@@ -278,10 +278,10 @@ def _resolve_family_odcs_contract(
     except ODCSContractError as exc:
         raise PublicationError(f"{family} ODCS contract check failed: {exc}") from exc
     if loaded is None:
-        if require_odcs_contract:
+        if require_odcs_contract or family in _HISTORICAL_DISBURSEMENT_FAMILIES:
             raise PublicationError(
-                f"{family} requires an enrolled ODCS v3.2.0 DataContract in {contracts_dir}; "
-                "pass --odcs-contract or enroll the family before publishing"
+                f"{family} requires an enrolled ODCS v3.2.0 DataContract in {contracts_dir}. "
+                "Pass --odcs-contract or point --odcs-dir to an export that enrolls this family."
             )
         return None
     contract, contract_path = loaded
@@ -342,6 +342,12 @@ def _verify_family_schemas(
     if historical_disbursements:
         from spicy_regs.schemas.disbursement_pages import PARTITION_COLUMNS
 
+        assert declared is not None
+        expected_keys = {f"{name}.parquet" for name in declared}
+        if missing := expected_keys - tables.keys():
+            raise PublicationError(f"{family} candidate generation is missing required tables {sorted(missing)}")
+        if unexpected := tables.keys() - expected_keys:
+            raise PublicationError(f"{family} candidate generation declares unexpected tables {sorted(unexpected)}")
         for table_key, spec in tables.items():
             if spec.get("partitionColumns") != list(PARTITION_COLUMNS):
                 raise PublicationError(
@@ -394,7 +400,7 @@ def _verify_family_schemas(
             candidate_files,
             check_order=True,
             check_nullability=historical_disbursements,
-            allow_subset_tables=True,
+            allow_subset_tables=not historical_disbursements,
         )
     except ODCSContractError as exc:
         raise PublicationError(f"{family} ODCS schema parity check failed ({contract_source}): {exc}") from exc
@@ -917,10 +923,10 @@ def main(argv=None):
                         help="Dry run only: the build is a rehearsal on a scratch raw archive, which a publish refuses")
     parser.add_argument("--odcs-contract", type=Path, default=None,
                         help="Explicit ODCS v3.2.0 DataContract JSON file to enforce Arrow schema parity against")
-    parser.add_argument("--odcs-contracts-dir", type=Path, default=None,
+    parser.add_argument("--odcs-contracts-dir", "--odcs-dir", type=Path, default=None,
                         help="Directory holding ODCS manifest.json and families/*.odcs.json for enrolled families")
     parser.add_argument("--require-odcs-contract", action="store_true",
-                        help="Fail closed unless this family has an explicit or manifest-enrolled ODCS v3.2.0 contract")
+                        help="Require an ODCS v3.2.0 contract for this family. Historical disbursements always require one.")
     args = parser.parse_args(argv)
     if (args.live_index or args.scratch_raw) and not args.dry_run:
         parser.error("--live-index and --scratch-raw are dry-run inputs; a publish uses the stored index "
