@@ -405,6 +405,10 @@ def build_crs_report_files(
         raise ValueError("CRS file bounds must be positive integers")
     if not reports or len(reports) > max_reports:
         raise ValueError("CRS report cohort exceeds its declared bound")
+    if offline and allow_network:
+        raise ValueError("CRS offline preparation cannot be combined with allow_network")
+    if publishable and not offline and public_url is not None and not public_url.strip():
+        raise ValueError("Publishable CRS build requires a live public_url or explicit offline=True")
     if prior_bundle is not None and not re.fullmatch(r"sha256:[0-9a-f]{64}", prior_subject_sha256 or ""):
         raise ValueError("CRS prior bundle requires --prior-subject-sha256 with the expected subject digest")
     if prior_bundle is None and prior_subject_sha256 is not None:
@@ -427,11 +431,11 @@ def build_crs_report_files(
     reused_bodies = reused_text = 0
     recovered_captures = None
     try:
-        configured = public_url if public_url is not None else getenv("R2_PUBLIC_URL")
-        explicit_blank = configured is not None and not configured.strip()
-        use_live = not offline and not explicit_blank and (publishable or configured is not None)
+        env_url = (getenv("R2_PUBLIC_URL") or "").strip() or None
+        live_url = None if offline else (public_url.strip() if public_url is not None else env_url)
+        use_live = not offline and (publishable or bool(live_url))
         if use_live:
-            publication.preflight_receipt_cutover([DATASET], public_url=configured)
+            publication.preflight_receipt_cutover([DATASET], public_url=live_url)
         elif read_index is not None:
             publication.preflight_receipt_cutover(
                 [DATASET],

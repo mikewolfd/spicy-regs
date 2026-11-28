@@ -413,10 +413,36 @@ def test_manual_offline_preparation_skips_live_index_and_checks_supplied_snapsho
         pdf_out, [(opinion, pdf_cap)], read_snapshot=pdf_snapshot, public_url="", parent_subjects=[parent_path],
     )
     assert Path(pdf_result["generation_directory"]).is_dir()
+    # Offline PDF preparation must refuse rather than hit remote root/R2 when a prior extraction generation exists.
+    prior_pdf_snapshot = publication.empty_index()
+    prior_pdf_snapshot["families"]["court-opinions"] = pdf_snapshot["families"]["court-opinions"]
+    prior_pdf_snapshot["families"][pdf.FAMILY] = _entry(Path(pdf_result["generation_directory"]))
+    for tag, pub_url, is_offline in (("blank", "", False), ("offline", BASE, True)):
+        refused_dir = tmp_path / f"pdf-prior-offline-{tag}"
+        with pytest.raises(ValueError, match="cannot carry a remote prior extraction generation"):
+            pdf.prepare_captured_opinions(
+                refused_dir, [(opinion, pdf_cap)], read_snapshot=prior_pdf_snapshot,
+                public_url=pub_url, parent_subjects=[parent_path], offline=is_offline,
+            )
+        assert not refused_dir.exists()
 
     # 3. CRS local build with --read-index (no R2_PUBLIC_URL) AND publishable + offline=True both stay offline.
     monkeypatch.delenv("R2_PUBLIC_URL", raising=False)
     selected = qualified()
+    with pytest.raises(ValueError, match="cannot be combined with allow_network"):
+        crs.build_crs_report_files(tmp_path / "crs-conflict", [selected], offline=True, allow_network=True)
+    with pytest.raises(ValueError, match="requires a live public_url or explicit offline=True"):
+        crs.build_crs_report_files(tmp_path / "crs-blank-pub", [selected], publishable=True, public_url="")
+    # Blank R2_PUBLIC_URL with publishable=True must still run live preflight against VERIFIED_PUBLIC_URL.
+    monkeypatch.setenv("R2_PUBLIC_URL", "")
+    seen_default: list[str] = []
+    with monkeypatch.context() as patch:
+        patch.setattr(publication, "load_index", lambda url: (seen_default.append(url), publication.empty_index())[1])
+        crs_blank_env_out = tmp_path / "crs-blank-env"
+        with pytest.raises(ValueError, match="not retained"):
+            crs.build_crs_report_files(crs_blank_env_out, [selected], publishable=True)
+    assert seen_default == [r2.VERIFIED_PUBLIC_URL]
+    monkeypatch.delenv("R2_PUBLIC_URL", raising=False)
     _, rows = capture(tmp_path, selected)
     old_crs = _legacy_bundle(tmp_path / "crs-old", rows, crs.POLICY)
     clean_idx = tmp_path / "clean-index.json"

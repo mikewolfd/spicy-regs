@@ -142,6 +142,8 @@ def prepare_captured_opinions(
         offline=offline,
         read_snapshot=read_snapshot,
     )
+    if (offline or not public_url.strip()) and FAMILY in read_snapshot.get("families", {}):
+        raise ValueError("Offline PDF preparation cannot carry a remote prior extraction generation")
     parent = read_snapshot['families']['court-opinions']
     qualify_parent_opinions(parent, parent_subjects, [opinion for opinion, _ in items])
     output.mkdir(parents=True, exist_ok=False)
