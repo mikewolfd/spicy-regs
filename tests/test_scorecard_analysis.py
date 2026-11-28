@@ -15,9 +15,9 @@ from spicy_regs.sources import publication as pub
 from spicy_regs.transforms.build_scorecard_analysis import _read
 from tests.generation_fakes import Store
 
-# The votes trio's tables publish no receipts since ss-vse3; here they stand in for the receipt route it last
-# published under (tests/conftest.py).
-pytestmark = pytest.mark.usefixtures("votes_receipts_unretired")
+# The votes trio and small Congress tables publish no receipts since ss-vse3; here they stand in for the receipt route
+# they last published under (tests/conftest.py).
+pytestmark = pytest.mark.usefixtures("votes_receipts_unretired", "small_congress_receipts_unretired")
 
 
 def test_old_member_artifact_reports_missing_votesmart_column(tmp_path):

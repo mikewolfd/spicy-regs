@@ -326,7 +326,7 @@ def recorded_rows(journal: Path, *, generation_id: str):
                     pin = scope.get("input") or {}
                     row["scope_read_results"].append({"package_id": package, "outcome": scope.get("outcome"),
                         "marker": scope.get("marker"), "rule_version": scope.get("rule"),
-                        "input_generation": pin.get("generationId"),
+                        "input_generation": pin.get("generationId") or (pin.get("publication") or {}).get("artifactDigest"),
                         "input_processing_sha256": pin.get("processing", {}).get("sha256"),
                         "body_witnesses": [{"granule_id": body.get("granule_id"), "sha256": body.get("sha256"),
                                            "source_url": body.get("locator")} for body in scope.get("bodies", [])]})
@@ -340,7 +340,8 @@ def recorded_rows(journal: Path, *, generation_id: str):
                     row["witnesses"].append({"record_package_id": entry.get("record_package_id"),
                         "record_granule_id": entry.get("record_granule_id"),
                         "body_sha256": body.get("sha256"), "body_url": body.get("locator"),
-                        "marker": witness.get("marker"), "input_generation": pin.get("generationId"),
+                        "marker": witness.get("marker"),
+                        "input_generation": pin.get("generationId") or (pin.get("publication") or {}).get("artifactDigest"),
                         "input_processing_sha256": pin.get("processing", {}).get("sha256")})
             yield HOUSE_TABLE, row, event
 
@@ -386,3 +387,65 @@ def write_recorded_outcomes(journal, directory, *, generation_id, tables, priors
         subjects.append(subject)
         receipts.append(receipt)
     return subjects, receipts
+
+
+def _copy_outcome_subjects(subjects, schema, writer):
+    import pyarrow.parquet as pq
+
+    for path in subjects:
+        if not pq.read_schema(path).equals(schema, check_metadata=False):
+            raise ValueError(f"{path.name}: prior outcome table schema differs from {schema.names}")
+        with pq.ParquetFile(path) as reader:
+            for batch in reader.iter_batches(batch_size=50_000):
+                if batch.num_rows:
+                    writer.write_table(pa.Table.from_batches([batch], schema=schema))
+
+
+def write_recorded_outcome_tables(journal, directory, *, generation_id, tables, priors=None) -> list[Path]:
+    """Write bounded observed status tables without per-row receipts (ss-vse3)."""
+    import pyarrow.parquet as pq
+
+    tables = tuple(tables)
+    directory = Path(directory)
+    directory.mkdir(parents=True, exist_ok=True)
+    fresh: dict[str, list[dict]] = {name: [] for name in tables}
+    if journal is not None and journal.exists():
+        for dataset, row, _ in recorded_rows(journal, generation_id=generation_id):
+            if dataset in fresh:
+                fresh[dataset].append(row)
+    written: list[Path] = []
+    for name in tables:
+        policy = POLICIES[name]
+        schema = policy.subject_schema
+        keys = policy.identity_fields
+        destination = directory / f"{name}.parquet"
+        staged = destination.with_name(f".{destination.name}.partial")
+        selection = (priors or {}).get(name)
+        with pq.ParquetWriter(staged, schema, compression="zstd") as writer:
+            if selection is not None:
+                if selection.receipts is not None and name in (HOUSE_TABLE, DETAIL_TABLES["house_communications"]):
+                    prior_policy = selected_subject_policy(policy, selection.subjects)
+                    if not prior_policy.subject_schema.equals(schema, check_metadata=False):
+                        with TemporaryDirectory(prefix="outcomes-scoped-") as scratch:
+                            scoped = select_receipts(selection.receipts, Path(scratch) / "receipts.parquet", dataset=name)
+                            carried = []
+                            for recorded in read_with_receipts(selection.subjects, [scoped], prior_policy,
+                                                               generation_id=selection.generation_id):
+                                event = recorded["recorded_event"]
+                                identity = event | (event.get("source_identity") or event)
+                                recorded.update(_house_communication_key(identity))
+                                carried.append({col: recorded.get(col) for col in schema.names})
+                            if carried:
+                                writer.write_table(pa.Table.from_pylist(carried, schema=schema))
+                    else:
+                        _copy_outcome_subjects(selection.subjects, schema, writer)
+                else:
+                    _copy_outcome_subjects(selection.subjects, schema, writer)
+            if fresh[name]:
+                for row in fresh[name]:
+                    if any(row.get(k) is None for k in keys):
+                        raise ValueError(f"{name}: recorded outcome missing identity {keys}")
+                writer.write_table(pa.Table.from_pylist(fresh[name], schema=schema))
+        staged.replace(destination)
+        written.append(destination)
+    return written

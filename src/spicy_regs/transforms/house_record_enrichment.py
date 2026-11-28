@@ -149,7 +149,11 @@ def enrich_house_record(output: Path, *, download_prior, selected_input, evidenc
                     outcome="unread", complete_scope=False, reason="No exact selected Record issues")
         return
     pin = selected_input("record_issues")
-    if (not isinstance(pin, dict) or pin.get("dataset") != "record_issues" or not pin.get("generationId")
+    has_selected_origin = bool(
+        isinstance(pin, dict)
+        and (pin.get("generationId") or (pin.get("receipts") is None and pin.get("subjects")))
+    )
+    if (not isinstance(pin, dict) or pin.get("dataset") != "record_issues" or not has_selected_origin
             or pin.get("processing", {}).get("byteSize") != issue_path.stat().st_size
             or pin.get("processing", {}).get("sha256") != "sha256:" + hashlib.sha256(issue_path.read_bytes()).hexdigest()):
         raise ValueError("Record issue processing input differs from selected receipts")

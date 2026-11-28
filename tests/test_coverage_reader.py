@@ -377,9 +377,9 @@ def test_declared_earlier_policy_receipts_are_admitted_and_undeclared_ones_refus
         source, tmp_path / "native", dataset="committee_meetings", generation_id="congress-coverage"
     )
     policy = bridge.dataset_policy("committee_meetings")
-    assert policy.policy_version == "congress-subjects/2"
+    assert policy.policy_version == "congress-subjects/3"
     table = pq.read_table(receipts)
-    assert set(table["policy_version"].to_pylist()) == {"congress-subjects/2"}
+    assert set(table["policy_version"].to_pylist()) == {"congress-subjects/3"}
 
     def relabelled(name, version):
         path = tmp_path / name
@@ -387,6 +387,9 @@ def test_declared_earlier_policy_receipts_are_admitted_and_undeclared_ones_refus
         return path
 
     bridge.current_receipts(receipts, "committee_meetings", policy)
+    bridge.current_receipts(
+        relabelled("declared-v2.parquet", "congress-subjects/2"), "committee_meetings", policy
+    )
     bridge.current_receipts(
         relabelled("declared.parquet", "congress-subjects/1"), "committee_meetings", policy
     )

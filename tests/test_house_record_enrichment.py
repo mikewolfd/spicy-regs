@@ -365,9 +365,9 @@ def test_cached_interpretation_must_equal_the_checked_body_and_rule(tmp_path, ch
 
 def test_actual_receipt_build_injects_selected_issue_pin_through_house_wrapper(tmp_path, monkeypatch):
     from tests.test_congress_index import FixtureReader
+    from spicy_regs.congress_tables import to_public
     from spicy_regs.pipelines.rollups.congress_index import HouseCommunicationsRollup
     from spicy_regs.pipelines.rollups.subject_receipts import SelectedPriors
-    from spicy_regs.selected_generations import SelectedDataset, remember_selection
     from spicy_regs.transforms.build_congress_index import build_house_communications
 
     monkeypatch.delenv("R2_PUBLIC_URL", raising=False)
@@ -378,16 +378,15 @@ def test_actual_receipt_build_injects_selected_issue_pin_through_house_wrapper(t
     value = dict.fromkeys(schema.names) | {"volume":"172", "issue":"147", "congress":"119", "session":"2",
         "issue_date":"2026-09-17T04:00:00Z", "package_id":package, "update_date":"2026-09-17T00:00:00Z", "detail_read":"true"}
     pq.write_table(pa.Table.from_pylist([value], schema=schema), issue)
-    subject, receipts = write_congress_dataset(issue, tmp_path / "selected-native-issues", dataset="record_issues", generation_id="record-pinned")
-    assert subject is not None
-    remember_selection(tmp_path, [SelectedDataset("record_issues", (subject,), receipts, "record-pinned")])
+    to_public("record_issues", issue, tmp_path / "record_issues.parquet")
     pipeline = HouseCommunicationsRollup(output_dir=tmp_path)
     pipeline.source_evidence = args["evidence"]
-    output = pipeline.build_receipts(tmp_path, build_house_communications, reader=FixtureReader(), congresses=[119],
+    output = pipeline.build_tables(tmp_path, build_house_communications, reader=FixtureReader(), congresses=[119],
         max_details=3, evidence=pipeline.source_evidence, record_reader=args["reader"], record_acquirer=args["acquirer"])
     restored = SelectedPriors(tmp_path / "verify-restored", root=tmp_path).get("house_communications")
     row = next(row for row in pq.read_table(restored).to_pylist() if row["number"] == "4752")
     assert {path.name for path in output} == {"house_communications.parquet", "house_communications_detail_reads.parquet", "house_record_enrichment_results.parquet"}
+    assert not (tmp_path / "etl_receipts.parquet").exists()
     assert row["record_package_id"] == package
     assert row["congressional_record_date"] == "2026-09-17"
     package_witness = next(row for row in events(pipeline.source_evidence)
@@ -395,7 +394,9 @@ def test_actual_receipt_build_injects_selected_issue_pin_through_house_wrapper(t
     assert package_witness["issue"]["issue_date"] == "2026-09-17T04:00:00Z"
     matched = next(row for row in events(pipeline.source_evidence)
                    if row.get("event") == "house-record-result" and row.get("outcome") == "matched")
-    assert matched["witnesses"][0]["input"]["generationId"] == "record-pinned"
+    assert matched["witnesses"][0]["input"]["dataset"] == "record_issues"
+    assert matched["witnesses"][0]["input"]["receipts"] is None
+    assert matched["witnesses"][0]["input"]["subjects"]
     assert matched["congressional_record_date"] == "2026-09-17"
     assert matched["record_calendar_day"] == "2026-09-17"
     assert matched["witnesses"][0]["input"]["processing"]["sha256"].startswith("sha256:")
