@@ -433,6 +433,17 @@ def test_manual_offline_preparation_skips_live_index_and_checks_supplied_snapsho
         crs.build_crs_report_files(tmp_path / "crs-conflict", [selected], offline=True, allow_network=True)
     with pytest.raises(ValueError, match="requires a live public_url or explicit offline=True"):
         crs.build_crs_report_files(tmp_path / "crs-blank-pub", [selected], publishable=True, public_url="")
+    # CLI main() rejects both flag combinations during argument parsing before touching --selection.
+    for argv in (
+        ["build_crs_report_files", "--selection", "/dev/null/missing.json", "--output", "/dev/null/out",
+         "--offline", "--allow-network"],
+        ["build_crs_report_files", "--selection", "/dev/null/missing.json", "--output", "/dev/null/out",
+         "--publishable", "--public-url", ""],
+    ):
+        with monkeypatch.context() as patch, pytest.raises(SystemExit) as exc:
+            patch.setattr("sys.argv", argv)
+            crs.main()
+        assert exc.value.code == 2
     # Blank R2_PUBLIC_URL with publishable=True must still run live preflight against VERIFIED_PUBLIC_URL.
     monkeypatch.setenv("R2_PUBLIC_URL", "")
     seen_default: list[str] = []

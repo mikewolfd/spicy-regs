@@ -634,6 +634,10 @@ def main() -> None:
                           ("max-prior-rows", 10000)):
         parser.add_argument("--" + name, type=int, default=default)
     args = parser.parse_args()
+    if args.offline and args.allow_network:
+        parser.error("--offline cannot be combined with --allow-network")
+    if args.publishable and not args.offline and args.public_url is not None and not args.public_url.strip():
+        parser.error("--publishable requires a non-blank --public-url or explicit --offline")
     if args.selection.stat().st_size > 2 * 1024 * 1024:
         parser.error("selection exceeds 2 MiB")
     selection = json.loads(args.selection.read_bytes())
