@@ -66,11 +66,13 @@ because it includes the physical source path.
 ## Prepare and publish `table3-history`
 
 Use `prepare` to build a `table3-history` generation with shared-archive source
-evidence. It first checks the live receipt archive pin against `R2_PUBLIC_URL`
-or the default publication target. To reuse a local replay, pass `--candidate`.
-Preparation checks its bytes against a matching table digest in `--read-index`
-or compares every row with the retained archive. Then dry-run the publish with
-`publish-local-generation`.
+evidence. When `R2_PUBLIC_URL` or `--public-url` is configured (unless `--offline`
+is passed), preparation first checks the live receipt archive pin; without live
+configuration, preparation stays offline and checks any supplied `--read-index`
+locally. To reuse a local replay, pass `--candidate`; preparation always compares
+every row against the retained archive. Then dry-run the publish with
+`publish-local-generation`, which always enforces the live receipt archive pin
+before publication.
 
 ```sh
 unset SPICYGOV_RAW_ROOT R2_ALLOW_SHRINK R2_MIN_SIZE_RATIO

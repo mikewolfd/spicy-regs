@@ -121,6 +121,7 @@ def prepare_captured_opinions(
     read_snapshot: dict, public_url: str, max_records: int = 10,
     max_capture_bytes: int = 16 * 1024 * 1024,
     parent_subjects: Sequence[Path] = (),
+    offline: bool = False,
 ) -> dict:
     """Seal an explicit bounded cohort using existing generation/evidence APIs.
 
@@ -135,7 +136,12 @@ def prepare_captured_opinions(
         raise ValueError('Repeated opinion IDs require explicit version selection')
     if any(len(capture.body) > max_capture_bytes for _, capture in items):
         raise ValueError('Opinion capture exceeds its explicit byte bound')
-    publication.preflight_receipt_cutover([KEY.removesuffix(".parquet")], public_url=public_url)
+    publication.preflight_receipt_cutover(
+        [KEY.removesuffix(".parquet")],
+        public_url=public_url,
+        offline=offline,
+        read_snapshot=read_snapshot,
+    )
     parent = read_snapshot['families']['court-opinions']
     qualify_parent_opinions(parent, parent_subjects, [opinion for opinion, _ in items])
     output.mkdir(parents=True, exist_ok=False)

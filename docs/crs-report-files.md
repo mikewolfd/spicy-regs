@@ -57,13 +57,15 @@ and their immutable receipts remain under the raw archive's existing owner.
 
 The module CLI accepts a JSON object containing `reports` and optional
 `retained_files`. Use `--allow-network` to permit new source acquisition. For a
-publishable build, a build with `--read-index`, or a build with `R2_PUBLIC_URL`
-set, the collector checks the live publication index before starting work. The
-saved index records what the build read, and the live index identifies the
-receipt-era generation that must be archived. Set bounds for the report count,
-requests, per-file bytes, decoded body bytes, and prior table. The prior-state
-limit also checks uncompressed Parquet sizes and local recovery-journal bytes
-before decoding.
+publishable build (`--publishable`) or a build with `R2_PUBLIC_URL` / `--public-url`
+set, the collector checks the live publication index before starting work unless
+`--offline` is passed. Local builds without live configuration stay offline and
+check any supplied `--read-index` locally; publication itself always enforces the
+live receipt archive pin. The saved index records what the build read, and the
+live index identifies the receipt-era generation that must be archived. Set bounds
+for the report count, requests, per-file bytes, decoded body bytes, and prior
+table. The prior-state limit also checks uncompressed Parquet sizes and local
+recovery-journal bytes before decoding.
 
 ```sh
 python -m spicy_regs.transforms.build_crs_report_files \

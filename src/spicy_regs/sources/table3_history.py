@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import stat
 import sys
 from collections import Counter
@@ -202,17 +203,9 @@ def _verify_constant_columns(path: Path, expected: Mapping[str, str], *, label: 
 
 
 def _verify_candidate(
-    path: Path, archive: Path, *, expected_sha256: str, release_point: str, snapshot: dict | None,
+    path: Path, archive: Path, *, expected_sha256: str, release_point: str,
 ) -> None:
-    """Check a held table against its byte pin or the exact retained archive."""
-    if snapshot is not None and publication.table_owner(snapshot, path.name) is not None:
-        member = publication.single_member(snapshot, path.name)
-        with path.open("rb") as stream:
-            actual = "sha256:" + hashlib.file_digest(stream, "sha256").hexdigest()
-        if actual == member.sha256 and path.stat().st_size == member.byte_size:
-            return
-
-    # Without an independent byte pin, compare every row with the retained original.
+    """Compare every row of a held table against the exact retained archive."""
     body = _read_bounded_archive(archive, expected_sha256=expected_sha256)
     expected = historical_records(body, expected_sha256=expected_sha256, release_point=release_point)
     with pq.ParquetFile(path) as parquet:
@@ -286,11 +279,13 @@ def prepare_generation(
     release_point: str,
     candidate: Path | None = None,
     read_snapshot: Mapping | None = None,
+    public_url: str | None = None,
+    offline: bool = False,
 ) -> dict:
     """Package one verified Table III historical replay into an admitted ``table3-history`` generation.
 
     When ``candidate`` is provided, reuses its ``table3_historical_records.parquet``
-    after verifying the archive, schema, provenance, and either its pinned bytes or every row. Otherwise runs
+    after verifying the archive, schema, provenance, and every row against the retained archive. Otherwise runs
     :func:`replay` first in a private staging directory. Never publishes to R2; pass the
     printed ``generation`` and ``evidence`` paths to ``publish-local-generation --family table3-history``.
     """
@@ -317,7 +312,12 @@ def prepare_generation(
         publication.parse_index(json.dumps(read_snapshot).encode()) if read_snapshot is not None else None
     )
 
-    publication.preflight_receipt_cutover([POLICY.dataset])
+    configured = public_url if public_url is not None else os.getenv("R2_PUBLIC_URL")
+    explicit_blank = configured is not None and not configured.strip()
+    if not offline and not explicit_blank and configured is not None:
+        publication.preflight_receipt_cutover([POLICY.dataset], public_url=configured)
+    elif parsed_snapshot is not None:
+        publication.preflight_receipt_cutover([POLICY.dataset], offline=True, read_snapshot=parsed_snapshot)
 
     body = _read_bounded_archive(archive, expected_sha256=expected_sha256)
     member_name, stated_point, member = read_table3_bulk_member(
@@ -365,7 +365,6 @@ def prepare_generation(
         if candidate is not None:
             _verify_candidate(
                 subject_src, archive, expected_sha256=expected_sha256, release_point=release_point,
-                snapshot=parsed_snapshot,
             )
 
         evidence = CaptureEvidence(output, FAMILY)
@@ -440,6 +439,8 @@ def main(argv: list[str] | None = None) -> None:
         parser.add_argument("--output", type=Path, required=True)
         parser.add_argument("--candidate", type=Path, default=None)
         parser.add_argument("--read-index", type=Path, default=None)
+        parser.add_argument("--public-url", default=None)
+        parser.add_argument("--offline", action="store_true")
         args = parser.parse_args(args_in)
         snapshot = json.loads(args.read_index.read_bytes()) if args.read_index is not None else None
         print(
@@ -451,6 +452,8 @@ def main(argv: list[str] | None = None) -> None:
                     release_point=args.release_point,
                     candidate=args.candidate,
                     read_snapshot=snapshot,
+                    public_url=args.public_url,
+                    offline=args.offline,
                 ),
                 indent=2,
                 sort_keys=True,

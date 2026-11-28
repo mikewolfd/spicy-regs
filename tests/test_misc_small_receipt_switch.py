@@ -250,7 +250,8 @@ def test_pdf_cutover_reads_native_parent_and_carries_prior_without_receipts(tmp_
 
 
 def test_table3_replay_and_both_candidate_reuses_match_receipt_era(tmp_path, monkeypatch):
-    monkeypatch.setattr(publication, "load_index", lambda _: publication.empty_index())
+    monkeypatch.delenv("R2_PUBLIC_URL", raising=False)
+    monkeypatch.setattr(publication, "load_index", lambda *_: pytest.fail("Offline Table III build contacted live index"))
     body = archive(FIXTURE.read_bytes())
     source = tmp_path / "table3.zip"
     source.write_bytes(body)
@@ -338,7 +339,7 @@ def test_stale_pin_refuses_before_inputs_or_build(tmp_path, monkeypatch, family,
 @pytest.mark.parametrize("family,mode", [
     (pdf.FAMILY, "stale"), (crs.FAMILY, "stale"), (table3_history.FAMILY, "stale"),
     (crs.FAMILY, "configured"), (table3_history.FAMILY, "configured"),
-    (crs.FAMILY, "default"), (table3_history.FAMILY, "default"),
+    (crs.FAMILY, "default"), (table3_history.FAMILY, "explicit"),
 ])
 def test_manual_receipt_preflight_checks_live_owner(tmp_path, monkeypatch, family, mode):
     dataset = FAMILIES[family]
@@ -354,9 +355,9 @@ def test_manual_receipt_preflight_checks_live_owner(tmp_path, monkeypatch, famil
     index_path = tmp_path / "publication.v2.json"
     index_path.write_text(json.dumps(old))
     monkeypatch.delenv("R2_PUBLIC_URL", raising=False)
-    if mode == "configured":
+    if mode == "configured" or (family == table3_history.FAMILY and mode == "stale"):
         monkeypatch.setenv("R2_PUBLIC_URL", BASE)
-    target = BASE if mode == "configured" or family == pdf.FAMILY else r2.VERIFIED_PUBLIC_URL
+    target = BASE if mode in {"configured", "explicit"} or family in {pdf.FAMILY, table3_history.FAMILY} else r2.VERIFIED_PUBLIC_URL
     checked = []
 
     def load_live(url):
@@ -372,10 +373,11 @@ def test_manual_receipt_preflight_checks_live_owner(tmp_path, monkeypatch, famil
         elif family == table3_history.FAMILY:
             table3_history.prepare_generation(tmp_path / "missing.zip", output,
                 expected_sha256="sha256:" + "a" * 64, release_point="119-73",
-                read_snapshot=old if mode == "stale" else None)
+                read_snapshot=old if mode == "stale" else None,
+                public_url=BASE if mode == "explicit" else None)
         else:
             crs.build_crs_report_files(output, [qualified()], read_index=index_path if mode == "stale" else None,
-                                       publishable=mode == "default")
+                                       publishable=mode in {"default", "stale"})
     assert checked == [target]
     assert not list(output.rglob("*.parquet"))
     if family == crs.FAMILY:
@@ -383,6 +385,83 @@ def test_manual_receipt_preflight_checks_live_owner(tmp_path, monkeypatch, famil
         assert json.loads(outcome.read_text())["outcome"] == "failed"
     else:
         assert not output.exists()
+
+
+def test_manual_offline_preparation_skips_live_index_and_checks_supplied_snapshot(tmp_path, monkeypatch):
+    monkeypatch.delenv("R2_PUBLIC_URL", raising=False)
+    monkeypatch.setattr(publication, "load_index", lambda *_: pytest.fail("Offline preparation contacted live index"))
+
+    # 1. Table III preparation with no live config (and with R2_PUBLIC_URL + offline=True) never touches network.
+    body = archive(FIXTURE.read_bytes())
+    source = tmp_path / "table3.zip"
+    source.write_bytes(body)
+    sha = table3_history.digest(body)
+    prepared = table3_history.prepare_generation(source, tmp_path / "t3-offline", expected_sha256=sha, release_point="119-73")
+    assert Path(prepared["generation"]).is_dir()
+
+    # 2. PDF preparation with blank public_url stays offline (even if R2_PUBLIC_URL is set) and checks read_snapshot locally.
+    opinion, pdf_cap = case()
+    pdf_cap.media_type = "application/pdf"
+    parent_path = tmp_path / "court_opinions.parquet"
+    pq.write_table(pa.Table.from_pylist([opinion], schema=SUBJECT_SCHEMAS["court_opinions"]), parent_path)
+    build_generation(tmp_path / "parent", family="court-opinions", files=[parent_path], expected_keys=[parent_path.name])
+    pdf_snapshot = publication.empty_index()
+    pdf_snapshot["families"]["court-opinions"] = _entry(tmp_path / "parent")
+    monkeypatch.setenv("R2_PUBLIC_URL", BASE)
+    pdf_out = tmp_path / "pdf-offline"
+    pdf_result = pdf.prepare_captured_opinions(
+        pdf_out, [(opinion, pdf_cap)], read_snapshot=pdf_snapshot, public_url="", parent_subjects=[parent_path],
+    )
+    assert Path(pdf_result["generation_directory"]).is_dir()
+
+    # 3. CRS local build with --read-index (no R2_PUBLIC_URL) AND publishable + offline=True both stay offline.
+    monkeypatch.delenv("R2_PUBLIC_URL", raising=False)
+    selected = qualified()
+    _, rows = capture(tmp_path, selected)
+    old_crs = _legacy_bundle(tmp_path / "crs-old", rows, crs.POLICY)
+    clean_idx = tmp_path / "clean-index.json"
+    clean_idx.write_text(json.dumps(publication.empty_index()))
+    crs_local = crs.build_crs_report_files(
+        tmp_path / "crs-local-read-index", [selected],
+        prior_bundle=old_crs.parent, prior_subject_sha256=crs_file_preparation._sha(old_crs), read_index=clean_idx,
+    )
+    assert Path(crs_local["generation_directory"]).is_dir()
+    monkeypatch.setenv("R2_PUBLIC_URL", BASE)
+    crs_pub_offline = crs.build_crs_report_files(
+        tmp_path / "crs-pub-offline", [selected],
+        prior_bundle=old_crs.parent, prior_subject_sha256=crs_file_preparation._sha(old_crs),
+        read_index=clean_idx, publishable=True, offline=True,
+    )
+    assert crs_pub_offline["publication_status"] == "complete-family"
+
+    # 4. Offline paths still refuse a supplied snapshot that names an unpinned live receipt generation.
+    for family, dataset in (
+        (table3_history.FAMILY, table3_history.POLICY.dataset),
+        (pdf.FAMILY, pdf.KEY.removesuffix(".parquet")),
+        (crs.FAMILY, crs.DATASET),
+    ):
+        stale = publication.empty_index()
+        entry = _family_entry(family, dataset + ".parquet", seed="unpinned-offline")
+        entry["etlReceipts"] = {**entry["tables"][dataset + ".parquet"], "key": "etl_receipts.parquet",
+                                "datasets": [dataset], "generationId": "receipted"}
+        stale["families"][family] = entry
+        _pin_prior(monkeypatch, dataset, family, {"artifactDigest": "sha256:" + "0" * 64})
+        stale_path = tmp_path / f"{family}-stale.json"
+        stale_path.write_text(json.dumps(stale))
+        with pytest.raises(publication.PublicationError, match="pin the live generation"):
+            if family == table3_history.FAMILY:
+                table3_history.prepare_generation(
+                    source, tmp_path / "t3-refused", expected_sha256=sha, release_point="119-73",
+                    read_snapshot=stale, offline=True,
+                )
+            elif family == pdf.FAMILY:
+                pdf.prepare_captured_opinions(
+                    tmp_path / "pdf-refused", [(opinion, pdf_cap)], read_snapshot=stale, public_url="",
+                )
+            else:
+                crs.build_crs_report_files(
+                    tmp_path / "crs-refused", [selected], read_index=stale_path, offline=True,
+                )
 
 
 def test_receipt_free_runbooks_describe_current_inputs_and_outputs():

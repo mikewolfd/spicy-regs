@@ -16,8 +16,9 @@ FIXTURE = Path(__file__).parent / "fixtures/congress_laws/table3-bulk-119-73-exc
 
 
 @pytest.fixture(autouse=True)
-def live_index(monkeypatch):
-    monkeypatch.setattr(publication, "load_index", lambda _: publication.empty_index())
+def offline_default(monkeypatch):
+    monkeypatch.delenv("R2_PUBLIC_URL", raising=False)
+    monkeypatch.setattr(publication, "load_index", lambda *_: pytest.fail("Offline Table III test contacted live index"))
 
 
 def archive(member: bytes) -> bytes:
@@ -243,3 +244,15 @@ def test_prepare_refuses_one_row_candidate_with_self_asserted_replay_receipt(tmp
         prepare_generation(source, output, expected_sha256=pin, release_point="119-73",
                            candidate=candidate, read_snapshot=snapshot)
     assert not (output / "generation").exists()
+
+    # Even a forged --read-index that pins the truncated 1-row candidate's bytes must be refused.
+    forged_gen = tmp_path / "forged-published"
+    forged_artifact = build_generation(forged_gen, family=FAMILY, files=[path], expected_keys=[path.name])
+    forged_snapshot = publication.empty_index()
+    forged_snapshot["families"][FAMILY] = publication.generation_entry(
+        forged_artifact, iter_member_descriptors(forged_artifact, LocalMemberSource(forged_gen)))
+    forged_output = tmp_path / "refused-forged"
+    with pytest.raises(ValueError, match="differs from the retained archive"):
+        prepare_generation(source, forged_output, expected_sha256=pin, release_point="119-73",
+                           candidate=candidate, read_snapshot=forged_snapshot)
+    assert not (forged_output / "generation").exists()

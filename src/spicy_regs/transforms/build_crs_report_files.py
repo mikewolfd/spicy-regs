@@ -383,6 +383,7 @@ def build_crs_report_files(
     max_file_bytes: int = 8 * 1024 * 1024, max_total_bytes: int = 64 * 1024 * 1024,
     max_prior_bytes: int = 128 * 1024 * 1024, max_prior_rows: int = 10000,
     generation_id: str | None = None, publishable: bool = False, read_index: Path | None = None,
+    public_url: str | None = None, offline: bool = False,
 ) -> dict:
     """Prepare a local candidate; explicit reports and offered URLs bound the work.
 
@@ -426,8 +427,17 @@ def build_crs_report_files(
     reused_bodies = reused_text = 0
     recovered_captures = None
     try:
-        if publishable or read_index is not None or getenv("R2_PUBLIC_URL"):
-            publication.preflight_receipt_cutover([DATASET])
+        configured = public_url if public_url is not None else getenv("R2_PUBLIC_URL")
+        explicit_blank = configured is not None and not configured.strip()
+        use_live = not offline and not explicit_blank and (publishable or configured is not None)
+        if use_live:
+            publication.preflight_receipt_cutover([DATASET], public_url=configured)
+        elif read_index is not None:
+            publication.preflight_receipt_cutover(
+                [DATASET],
+                offline=True,
+                read_snapshot=publication.parse_index(read_index.read_bytes()),
+            )
         read_snapshot = inherit_read_index(evidence, read_index)
         rows = _read(prior_bundle, max_bytes=max_prior_bytes, max_rows=max_prior_rows,
                      subject_sha256=prior_subject_sha256) if prior_bundle is not None else []
@@ -608,6 +618,9 @@ def main() -> None:
     parser.add_argument("--prior-bundle", type=Path)
     parser.add_argument("--prior-subject-sha256", help="Expected sha256: digest of the prior CRS file table")
     parser.add_argument("--read-index", type=Path)
+    parser.add_argument("--public-url", default=None)
+    parser.add_argument("--offline", action="store_true",
+                        help="Skip live publication-index preflight; publication still enforces live archive pins")
     parser.add_argument("--include-html", action="store_true")
     parser.add_argument("--allow-network", action="store_true")
     parser.add_argument("--publishable", action="store_true",
