@@ -24,7 +24,7 @@ as the builders do. Members, terms and affiliations returned their receipts' tex
 from __future__ import annotations
 
 from collections.abc import Sequence
-from itertools import islice
+from itertools import islice, zip_longest
 from pathlib import Path
 
 import pyarrow as pa
@@ -36,7 +36,7 @@ from spicy_regs.congress_subjects import (
     subject_schema, target_name,
 )
 from spicy_regs.processing_checkpoints import (
-    SOURCE_COLUMNS_KEY, custom_metadata, open_columns, restore_columns, write_columns,
+    SOURCE_COLUMNS_KEY, column_schema, custom_metadata, open_columns, restore_columns, write_columns,
 )
 
 # These writers' stored values include retry qualifiers, merge clocks and
@@ -106,7 +106,8 @@ def to_public(dataset: str, source: Path, destination: Path) -> tuple[int, list[
                 writer.write_table(table, row_group_size=_BATCH)
         if left_out and dataset in BILL_TABLES and dataset != _ACTIVITY:
             raise ValueError(f"{dataset}: processing checkpoint requires a public row for every source row")
-        write_columns(writer, source, _checkpoint_columns(dataset))
+        keys = () if dataset == _ACTIVITY else tuple(schema.field(name) for name in IDENTITIES[dataset])
+        write_columns(writer, source, _checkpoint_columns(dataset), keys)
     staged.replace(destination)
     return left_out, shown
 
@@ -194,9 +195,7 @@ def as_builder_input(dataset: str, tables: Sequence[Path], destination: Path) ->
         for table in tables:
             with pq.ParquetFile(table) as reader:
                 if dataset == _ACTIVITY:
-                    with open_columns(reader, columns) as checkpoint:
-                        for batch in checkpoint.iter_batches(batch_size=_BATCH):
-                            writer.write_batch(batch)
+                    _restore_activity(reader, writer, schema)
                     continue
                 for batch in _restored_batches(dataset, reader, schema, columns):
                     writer.write_table(batch, row_group_size=_BATCH)
@@ -206,9 +205,9 @@ def as_builder_input(dataset: str, tables: Sequence[Path], destination: Path) ->
 
 def _restored_batches(dataset, reader, schema, columns):
     if columns:
-        rows = (_source_row(dataset, row) for batch in reader.iter_batches(batch_size=2_000)
-                for row in batch.to_pylist())
-        restored = restore_columns(reader, columns, rows)
+        keys = tuple(reader.schema_arrow.field(name) for name in IDENTITIES[dataset])
+        rows = (row for batch in reader.iter_batches(batch_size=2_000) for row in batch.to_pylist())
+        restored = restore_columns(reader, columns, keys, rows, lambda row: _source_row(dataset, row))
         while piece := list(islice(restored, 2_000)):
             yield pa.Table.from_pylist(piece, schema=schema)
         return
@@ -221,6 +220,24 @@ def _restored_batches(dataset, reader, schema, columns):
                                    else pa.nulls(rows.num_rows, pa.string())) for name in schema.names})
         else:
             yield pa.Table.from_pylist([_source_row(dataset, row) for row in batch.to_pylist()], schema=schema)
+
+
+def _restore_activity(reader, writer, schema):
+    # The checkpoint also holds model-generated events that have no public row.
+    keys = IDENTITIES[_ACTIVITY]
+    public = (tuple(row[key] for key in keys)
+              for batch in reader.iter_batches(columns=list(keys)) for row in batch.to_pylist())
+    with open_columns(reader, column_schema(_checkpoint_columns(_ACTIVITY))) as checkpoint:
+        def published_identities():
+            for batch in checkpoint.iter_batches(batch_size=_BATCH):
+                for raw in batch.to_pylist():
+                    mapped = map_record(_ACTIVITY, raw).subject
+                    if mapped is not None:
+                        yield tuple(mapped[key] for key in keys)
+                writer.write_batch(pa.RecordBatch.from_arrays(list(batch.columns), schema=schema))
+
+        if any(left != right for left, right in zip_longest(public, published_identities())):
+            raise ValueError("Selected activity checkpoint row identity differs from its public row")
 
 
 def _source_row(dataset: str, row: dict) -> dict:

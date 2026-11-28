@@ -1858,6 +1858,7 @@
           "name": "update_date",
           "logicalType": "string",
           "physicalType": "Utf8",
+          "required": true,
           "customProperties": [
             {
               "vendor": "spicy-regs",
@@ -1915,6 +1916,7 @@
           "name": "source_schema_version",
           "logicalType": "string",
           "physicalType": "Utf8",
+          "required": true,
           "customProperties": [
             {
               "vendor": "spicy-regs",
@@ -1979,7 +1981,7 @@
         {
           "vendor": "spicy-regs",
           "property": "arrowSchemaSha256",
-          "value": "0ea49576dcc309cf65013dc8120590fe77867421eaf6610f85020c4dbdbd98df"
+          "value": "402372e7dd6c66312da20848980f56a8b51cce85afcb0d3aae87ab93771a0f93"
         },
         {
           "vendor": "spicy-regs",

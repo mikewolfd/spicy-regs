@@ -3,6 +3,8 @@
 import json
 import shutil
 from dataclasses import replace
+from datetime import UTC, datetime
+from importlib import import_module
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -14,7 +16,7 @@ from spicy_regs import subject_catalog
 from spicy_regs.generations import verify_generation
 from spicy_regs.pipelines.rollups import bill_family, bill_subjects, press_releases
 from spicy_regs.pipelines.rollups.subject_receipts import SelectedPriors, SubjectReceiptRollup
-from spicy_regs.selected_generations import remember_generation
+from spicy_regs.selected_generations import SelectedDataset, remember_generation, remember_selection
 from spicy_regs.sources import publication
 from spicy_regs.transforms.build_bill_family import STATUS_REFUSALS_KEY, build_bill_family
 from spicy_regs.transforms.build_press_releases import build_press_releases
@@ -80,6 +82,7 @@ def test_bill_family_receipt_cutover(tmp_path, monkeypatch):
     from spicy_docs.sources.cbo import card_row, parse_cbo_estimate_card
     from spicy_docs.sources.congress.bill_status import BillIdentity
     from spicy_regs.congress_subjects import subject_schema
+    from spicy_regs.legislative_tables import has_checkpoint_metadata
     from tests.test_bill_family_cbo import CARD
 
     card = card_row(parse_cbo_estimate_card(CARD, publication_id="62720",
@@ -125,9 +128,15 @@ def test_bill_family_receipt_cutover(tmp_path, monkeypatch):
             restored = legacy_priors.get(dataset)
             assert restored is not None
             saved[dataset] = pq.ParquetFile(restored).read()
+        inactive_processing = legacy_priors.download_members(
+            "bill_sections.parquet", tmp_path / "old-processing", partitions={"119"}
+        )
 
     original_receipts = set(tmp_path.rglob("etl_receipts.parquet"))
     monkeypatch.setattr(bill_family, "build_bill_family", builder)
+    monkeypatch.setenv("BILL_FAMILY_CONGRESSES", "92")
+    inactive = sorted((old / "bill_sections/congress=119").glob("*.parquet"))
+    assert inactive and all(not has_checkpoint_metadata(member) for member in inactive)
     first = _run(bill_family.BillFamilyRollup, tmp_path)
     night2 = tmp_path / "night2"
     prior = night2 / "night1"
@@ -147,6 +156,8 @@ def test_bill_family_receipt_cutover(tmp_path, monkeypatch):
         assert bulk.zip_downloads == []
         assert bodies.requested == []
         assert older.requested == []
+        for member in inactive:
+            assert (generation / member.relative_to(old)).read_bytes() == member.read_bytes()
         file_rows = pq.read_table(generation / "bill_family_document_file_outcomes.parquet").to_pylist()
         assert sum(row["row_count"] for row in file_rows if row["source_dataset"] == "bill_sections") > 0
     expected_refusals = json.loads(saved["bill_family_archives"].schema.metadata[STATUS_REFUSALS_KEY.encode()])
@@ -161,11 +172,12 @@ def test_bill_family_receipt_cutover(tmp_path, monkeypatch):
         assert (actual.schema.metadata or {}) == (expected.schema.metadata or {}), dataset
         assert reader.select(dataset).receipts is None
 
-    monkeypatch.setenv("BILL_FAMILY_CONGRESSES", "92")
-    narrower = _run(bill_family.BillFamilyRollup, night2)
-    _assert_no_receipts(narrower)
-    for part in (second / "bill_sections").rglob("*.parquet"):
-        assert part.read_bytes() == (narrower / part.relative_to(second)).read_bytes()
+    reactivated = SelectedPriors(tmp_path / "reactivated", root=night2).download_members(
+        "bill_sections.parquet", tmp_path / "reactivated-processing", partitions={"119"}
+    )
+    assert reactivated and inactive_processing
+    for before, after in zip(inactive_processing, reactivated, strict=True):
+        assert pq.ParquetFile(before).read().equals(pq.ParquetFile(after).read())
 
 
 @pytest.mark.parametrize(("rollup", "dataset"), [
@@ -184,14 +196,64 @@ def test_stale_archive_refuses_before_native_reads(tmp_path, monkeypatch, rollup
         pipeline._prime(tmp_path, index)
 
 
+def _embedded_checkpoint(tmp_path, dataset, *, malformed=False):
+    from spicy_regs.congress_subjects import INPUT_COLUMNS
+    from spicy_regs.navigation_read_outcomes import FILE_CHECKPOINTS, FILE_SCHEMA
+    from spicy_regs.processing_checkpoints import PREFIX
+
+    outcome_table = FILE_CHECKPOINTS[dataset]
+    checkpoint = tmp_path / "checkpoint.parquet"
+    columns = INPUT_COLUMNS[dataset]
+    schema = pa.schema([(name, pa.string()) for name in columns])
+    row = dict.fromkeys(columns, "selected")
+    if malformed:
+        schema = schema.set(0, pa.field(columns[0], pa.int64()))
+        row = row | {columns[0]: 1}
+    pq.write_table(pa.Table.from_pylist([row], schema=schema), checkpoint)
+    member = tmp_path / "pinned" / f"{outcome_table}.parquet"
+    member.parent.mkdir()
+    metadata = {PREFIX + dataset.encode(): checkpoint.read_bytes()}
+    pq.write_table(FILE_SCHEMA.with_metadata(metadata).empty_table(), member)
+    remember_selection(tmp_path, [SelectedDataset(outcome_table, (member,), None, None)])
+    return pq.read_table(checkpoint)
+
+
+@pytest.mark.parametrize("dataset", ["bill_family_archives", "bill_family_backfills", "bill_family_backfill_walks"])
+def test_embedded_checkpoint_refuses_wrong_schema(tmp_path, dataset):
+    _embedded_checkpoint(tmp_path, dataset, malformed=True)
+    priors = SelectedPriors(tmp_path / "read", root=tmp_path)
+    with pytest.raises(ValueError, match=f"{dataset}: embedded processing checkpoint schema differs"):
+        priors.get(dataset)
+    assert not list((tmp_path / "read").rglob("*.parquet"))
+
+
+def test_selected_generation_checkpoint_wins_over_stale_loose_file(tmp_path):
+    dataset = "bill_family_backfills"
+    expected = _embedded_checkpoint(tmp_path, dataset)
+    stale = pa.Table.from_pylist([dict.fromkeys(expected.column_names, "stale")], schema=expected.schema)
+    pq.write_table(stale, tmp_path / f"{dataset}.parquet")
+    priors = SelectedPriors(tmp_path / "read", root=tmp_path)
+    restored = priors.get(dataset)
+    assert restored is not None
+    assert pq.read_table(restored).equals(expected)
+
+
 def test_single_table_cutovers_read_bill_family_in_both_formats(tmp_path, monkeypatch):
     from spicy_regs.congress_tables import to_public
     from tests.test_bill_subjects import _Folders, _StubFetcher, _bill, _write_bills
     from tests.test_press_releases import PUBLISHED_BILLS
     from spicy_regs.congress_receipts import write_congress_dataset
-    from spicy_regs.selected_generations import SelectedDataset, remember_selection
 
     bill_raw = tmp_path / "bills.parquet"
+    subjects_transform = import_module("spicy_regs.transforms.enrich_bill_subjects")
+    build_clocks = iter(datetime(2026, 11, day, tzinfo=UTC) for day in (26, 27, 28))
+
+    class BuildClock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return next(build_clocks).astimezone(tz)
+
+    monkeypatch.setattr(subjects_transform, "datetime", BuildClock)
     _write_bills(bill_raw, [
         _bill(f"{congress}-{kind}-{number}", family=("Health", ["Medicare", "Medicare"]))
         for congress, kind, number in PUBLISHED_BILLS
@@ -263,6 +325,19 @@ def test_single_table_cutovers_read_bill_family_in_both_formats(tmp_path, monkey
     assert released is not None and subjects is not None
     assert "match_rule" in pq.read_schema(released).names
     assert "carrier" in pq.read_schema(subjects).names
+    for generation in (old_subjects, first_subjects, second_subjects):
+        if generation == old_subjects:
+            # Restore the original timestamp from the historical generation's receipt.
+            selected_input = SelectedDataset("bill_subjects", (generation / "bill_subjects.parquet",),
+                                             generation / "etl_receipts.parquet",
+                                             verify_generation(generation).root["spec"]["etlReceipts"]["generationId"])
+        else:
+            selected_input = SelectedDataset("bill_subjects", (generation / "bill_subjects.parquet",), None, None)
+        selected_root = tmp_path / f"subjects-{generation.name}"
+        remember_selection(selected_root, [selected_input])
+        restored = SelectedPriors(selected_root / "read", root=selected_root).get("bill_subjects")
+        assert restored is not None
+        assert pq.read_table(restored)["enriched_at"].to_pylist() == ["2026-11-26T00:00:00+00:00"] * len(PUBLISHED_BILLS)
     assert set(pq.read_table(second_subjects / "bill_subjects.parquet")["policy_area"].to_pylist()) == {"Health"}
     assert sum(value is not None for value in
                pq.read_table(second_releases / "press_releases.parquet")["bill_id"].to_pylist()) == 4

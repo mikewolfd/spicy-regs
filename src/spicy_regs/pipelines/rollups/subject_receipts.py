@@ -110,12 +110,17 @@ class SelectedPriors:
             if dataset in self.selected.local:
                 return self.selected.select(dataset, last_receipts=True)
             return self.selected.select(READ_TABLES[dataset])
-        selection = self.selected.select(
+        if dataset in FILE_CHECKPOINTS and dataset in self.last_receipts:
+            outcome_table = FILE_CHECKPOINTS[dataset]
+            if self.selected.index is not None or outcome_table in self.selected.local:
+                outcomes = self.selected.select(outcome_table, last_receipts=True)
+                if outcomes is not None and outcomes.receipts is None:
+                    return outcomes
+            selection = self.selected.select(dataset, last_receipts=True)
+            return selection if selection is not None else self.selected.select(outcome_table)
+        return self.selected.select(
             dataset, ranged=dataset in self.ranged, last_receipts=dataset in self.last_receipts
         )
-        if selection is None and dataset in FILE_CHECKPOINTS and dataset in self.last_receipts:
-            return self.selected.select(FILE_CHECKPOINTS[dataset])
-        return selection
 
     def get(self, dataset):
         if dataset in self.carried_partitions:
@@ -262,10 +267,22 @@ class SelectedPriors:
         output.parent.mkdir(parents=True)
         with phase_log("prior-published-input", dataset=dataset):
             if dataset in FILE_CHECKPOINTS:
+                import pyarrow as pa
+
                 from spicy_regs.processing_checkpoints import PREFIX, custom_metadata
 
-                if len(subjects) != 1 or (saved := custom_metadata(subjects[0]).get(PREFIX + dataset.encode())) is None:
+                outcome_schema = NAVIGATION_OUTCOME_POLICIES[FILE_CHECKPOINTS[dataset]].subject_schema
+                if len(subjects) != 1 or not pq.read_schema(subjects[0]).equals(outcome_schema):
+                    raise ValueError(f"{dataset}: selected file outcomes have an unexpected schema or member count")
+                if (saved := custom_metadata(subjects[0]).get(PREFIX + dataset.encode())) is None:
                     raise ValueError(f"{dataset}: selected file outcomes lack the processing checkpoint")
+                expected = pa.schema([(name, pa.string()) for name in CONGRESS[dataset]])
+                try:
+                    schema = pq.read_schema(pa.BufferReader(saved))
+                except pa.ArrowException as error:
+                    raise ValueError(f"{dataset}: invalid embedded processing checkpoint") from error
+                if not schema.equals(expected):
+                    raise ValueError(f"{dataset}: embedded processing checkpoint schema differs")
                 output.write_bytes(saved)
             elif dataset in READABLE:
                 as_builder_input(dataset, subjects, output)
@@ -326,12 +343,15 @@ class SelectedPriors:
         if current_policy.identity_fields[:1] != ("bill_id",):
             return None
         if receipt_path is not None:
-            if dataset in retired_receipt_datasets():
-                # Older members need a one-time conversion to persist the builder columns.
-                return None
             selected_policy = selected_subject_policy(legislative_input_policy(dataset, subjects), subjects)
             if replay_reason(selected_policy) is not None or selected_policy != current_policy:
                 return None
+            if dataset in retired_receipt_datasets():
+                from spicy_regs.legislative_tables import has_checkpoint_metadata
+
+                # The native section rows already carry everything needed to reconstruct builder inputs.
+                if dataset != "bill_sections" or any(has_checkpoint_metadata(path) for path in subjects):
+                    return None
         elif dataset != "bill_sections":
             return None
         by_subject = []
@@ -347,10 +367,13 @@ class SelectedPriors:
     def _carry_published_partitions(self, dataset, restore_subjects, carried_pairs, partitions):
         from spicy_regs import legislative_tables
 
-        selection = self.selected.select(FILE_TABLES["bill-family"])
+        selection = self.selected.select(FILE_TABLES["bill-family"], last_receipts=True)
         if selection is None:
             # An offline copy of a table may omit its file outcomes.
             return self._get(dataset)
+        carried_members = [path for path, _ in carried_pairs]
+        pins = {path: self.selected.member_pin(path) for path in (*restore_subjects, *carried_members)}
+        outcomes = legislative_tables.pinned_partition_outcomes(dataset, selection.subjects, pins)
         output = self.directory / dataset / "processing" / dataset
         output.mkdir(parents=True)
         for subject in restore_subjects:
@@ -359,8 +382,7 @@ class SelectedPriors:
         self.restored[dataset] = output
         self.processing_members[dataset] = tuple(sorted(output.rglob("*.parquet")))
         self.carried_partitions[dataset] = {
-            "members": tuple((path, self.selected.member_pin(path)) for path, _ in carried_pairs),
-            "outcomes": selection.subjects,
+            "members": {path: outcomes[path] for path in carried_members},
             "restore_partitions": partitions,
         }
         self._check_processing(dataset)
@@ -392,7 +414,9 @@ class SelectedPriors:
             carried_pairs = [(subject, value) for subject, value in by_subject if value not in partitions]
             if not carried_pairs:
                 return self._get(dataset)
-            if receipt_path is None:
+            from spicy_regs.subject_catalog import retired_receipt_datasets
+
+            if dataset in retired_receipt_datasets():
                 return self._carry_published_partitions(dataset, restore_subjects, carried_pairs, partitions)
             import pyarrow as pa
             import pyarrow.compute as pc

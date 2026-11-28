@@ -23,21 +23,25 @@ import base64
 import hashlib
 import shutil
 from collections.abc import Mapping, Sequence
+from contextlib import nullcontext
 from decimal import Decimal
-from functools import cache
+from functools import cache, lru_cache
 from itertools import islice
 from pathlib import Path
 from typing import Any
 
 import pyarrow as pa
 import pyarrow.parquet as pq
-from spicy_docs.schemas.tables import json_column
+from spicy_docs.schemas.bill_version_tables import BILL_VERSION_SOURCES
+from spicy_docs.schemas.tables import digest, joined, json_column
 
 from spicy_regs.legislative_documents import (
     LegislativeShapeError,
     _key,
+    body_version_id,
     field_registry,
     map_subject,
+    printing_id,
     subject_schema,
 )
 from spicy_regs.navigation_read_outcomes import (
@@ -46,7 +50,9 @@ from spicy_regs.navigation_read_outcomes import (
     READ_TABLES,
     checkpoint_rows,
 )
-from spicy_regs.processing_checkpoints import PREFIX, SOURCE_COLUMNS_KEY, custom_metadata, restore_columns, write_columns
+from spicy_regs.processing_checkpoints import (
+    PREFIX, SOURCE_COLUMNS_KEY, column_schema, column_writer, custom_metadata, restore_columns,
+)
 from spicy_regs.transforms.committee_report_reads import READ_COLUMNS as COMMITTEE_REPORT_READ_COLUMNS
 
 BILL_TABLES = frozenset({
@@ -121,7 +127,7 @@ def _source_rows(path: Path):
 
 @cache
 def _bill_checkpoint_columns(dataset: str) -> tuple[str, ...]:
-    if dataset not in BILL_TABLES:
+    if dataset not in BILL_TABLES or dataset == "bill_sections":
         return ()
     # Printing keys do not spell their original source. These JSON fields also
     # carry values (e.g. CBO restatement URLs) the native shape does not keep.
@@ -130,6 +136,27 @@ def _bill_checkpoint_columns(dataset: str) -> tuple[str, ...]:
         if field["target"] is None or field["decision"] == "stable-key"
         or field["name"] in {"restatements_json", "financial_from_amounts_json", "financial_to_amounts_json"}
     )
+
+
+@lru_cache(maxsize=4096)
+def _section_source(bill_id: str, version_code: str, key: str) -> str:
+    source = next((name for name in BILL_VERSION_SOURCES
+                   if printing_id(bill_id, version_code, name) == key), None)
+    if source is None:
+        raise ValueError("bill_sections: printing identity does not match a declared source")
+    return source
+
+
+def _section_processing_fields(row: Mapping[str, Any]) -> dict[str, str | None]:
+    """Invert the section producer's source key, duplicate path and body digest."""
+    source = _section_source(row["bill_id"], row["version_code"], row["printing_id"])
+    path = row["match_path"]
+    if path is not None and any(not isinstance(part, str) for part in path):
+        raise ValueError("bill_sections: match path contains a non-text element")
+    body_digest = digest(row["body"])
+    if body_version_id(body_digest) != row["body_version_id"]:
+        raise ValueError("bill_sections: body digest differs from its published identity")
+    return {"source": source, "match_path": None if path is None else joined(path), "body_sha256": body_digest}
 
 
 def _write_mapped_member(
@@ -148,8 +175,22 @@ def _write_mapped_member(
     staged = destination.with_name(f".{destination.name}.partial")
     ordinal = ordinal_start
     batch_rows: list[dict[str, Any]] = []
+    checkpoint_rows: list[dict[str, Any]] = []
+    columns = _bill_checkpoint_columns(dataset)
+    checkpoint_schema = column_schema(columns, [schema.field(name) for name in identity_fields])
+
+    def flush(writer, checkpoint):
+        writer.write_table(pa.Table.from_pylist(batch_rows, schema=out_schema))
+        batch_rows.clear()
+        if checkpoint is not None:
+            checkpoint.write_table(pa.Table.from_pylist(checkpoint_rows, schema=checkpoint_schema))
+            checkpoint_rows.clear()
+
     try:
-        with pq.ParquetWriter(staged, out_schema, compression="zstd") as writer:
+        with (
+            pq.ParquetWriter(staged, out_schema, compression="zstd") as writer,
+            column_writer(writer, checkpoint_schema) if columns else nullcontext() as checkpoint,
+        ):
             for raw in _source_rows(source):
                 try:
                     mapped = map_subject(dataset, raw)
@@ -171,14 +212,19 @@ def _write_mapped_member(
                         f"{dataset}: duplicate identity at source row {ordinal}; nothing is published"
                     )
                 seen.add(identity)
+                if dataset == "bill_sections":
+                    if any(raw.get(name) != value for name, value in _section_processing_fields(mapped).items()):
+                        raise ValueError(f"{dataset}: source row {ordinal} loses processing fields on publication")
+                if checkpoint is not None:
+                    checkpoint_rows.append(
+                        {key: mapped[key] for key in identity_fields} | {name: raw.get(name) for name in columns}
+                    )
                 batch_rows.append(mapped)
                 ordinal += 1
                 if len(batch_rows) >= _BATCH:
-                    writer.write_table(pa.Table.from_pylist(batch_rows, schema=out_schema))
-                    batch_rows.clear()
+                    flush(writer, checkpoint)
             if batch_rows:
-                writer.write_table(pa.Table.from_pylist(batch_rows, schema=out_schema))
-            write_columns(writer, source, _bill_checkpoint_columns(dataset))
+                flush(writer, checkpoint)
     except BaseException:
         staged.unlink(missing_ok=True)
         raise
@@ -390,26 +436,40 @@ def write_file_outcomes(
     return destination
 
 
-def _carry_file_outcomes(dataset, entry, stage, generation_id, rows):
+def pinned_partition_outcomes(dataset, outcomes, member_pins):
+    """Bind both active and carried section members to their selected file outcomes."""
     held = {}
-    for path in entry["outcomes"]:
+    for path in outcomes:
+        if not pq.read_schema(path).equals(FILE_POLICIES["bill_family_document_file_outcomes"].subject_schema):
+            raise ValueError(f"{dataset}: selected file outcomes have an unexpected schema")
         for row in _source_rows(path):
             if row["source_dataset"] == dataset:
+                if row["relative_path"] in held:
+                    raise ValueError(f"{dataset}: duplicate prior file outcome for {row['relative_path']}")
                 held[row["relative_path"]] = row
-    transferred = []
-    active = {row["relative_path"] for row in rows if row["source_dataset"] == dataset}
-    for member, pin in entry["members"]:
+    matched = {}
+    for member, pin in member_pins.items():
         relative = member.relative_to(member.parent.parent).as_posix()
         path = f"{dataset}/{relative}"
         old = held.get(relative)
-        if relative in active or old is None or len(old["native_members"]) != 1:
+        if old is None or len(old["native_members"]) != 1:
             raise ValueError(f"{dataset}: missing or conflicting prior file outcome for {relative}")
         native = old["native_members"][0]
-        if (native["relative_path"], native["sha256"], native["byte_size"]) != (
-            path, pin["sha256"], pin["byteSize"]
-        ):
+        if (native["relative_path"], native["sha256"], native["byte_size"], native["row_count"]) != (
+            path, pin["sha256"], pin["byteSize"], pq.read_metadata(member).num_rows
+        ) or native["row_count"] != old["row_count"]:
             raise ValueError(f"{dataset}: selected member differs from its prior file outcome")
-        destination = stage / path
+        matched[member] = old
+    return matched
+
+
+def _carry_file_outcomes(dataset, entry, stage, generation_id, rows):
+    transferred = []
+    active = {row["relative_path"] for row in rows if row["source_dataset"] == dataset}
+    for member, old in entry["members"].items():
+        if old["relative_path"] in active:
+            raise ValueError(f"{dataset}: rebuilt output overlaps carried member {old['relative_path']}")
+        destination = stage / old["native_members"][0]["relative_path"]
         destination.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(member, destination)
         transferred.append({**old, "generation_id": generation_id})
@@ -491,12 +551,12 @@ def _derived_sources(dataset: str) -> dict[str, tuple[tuple[str, str], ...]]:
 def _source_row(dataset: str, row: Mapping[str, Any]) -> dict[str, str | None]:
     spec = field_registry()[dataset]
     derived_by_source = _derived_sources(dataset)
-    result: dict[str, str | None] = {}
+    result = _section_processing_fields(row) if dataset == "bill_sections" else {}
     for field in spec["fields"]:
         name = field["name"]
         target = field["target"]
         decision = field["decision"]
-        if name in _bill_checkpoint_columns(dataset):
+        if name in result or name in _bill_checkpoint_columns(dataset):
             continue
         if target is None:
             if pairs := derived_by_source.get(name):
@@ -608,9 +668,11 @@ def as_builder_input(
         with pq.ParquetWriter(staged, schema, compression="zstd") as writer:
             for table_path in tables:
                 with pq.ParquetFile(table_path) as reader:
-                    rows = (_source_row(dataset, row)
-                            for batch in reader.iter_batches(batch_size=_BATCH) for row in batch.to_pylist())
-                    restored = restore_columns(reader, _bill_checkpoint_columns(dataset), rows)
+                    rows = (row for batch in reader.iter_batches(batch_size=_BATCH) for row in batch.to_pylist())
+                    keys = tuple(reader.schema_arrow.field(name) for name in spec["identity_fields"])
+                    restored = restore_columns(
+                        reader, _bill_checkpoint_columns(dataset), keys, rows, lambda row: _source_row(dataset, row)
+                    )
                     while piece := list(islice(restored, _BATCH)):
                         writer.write_table(pa.Table.from_pylist(piece, schema=schema))
     except BaseException:
