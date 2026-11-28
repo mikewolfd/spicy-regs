@@ -431,7 +431,9 @@ def test_actual_receipt_build_injects_selected_issue_pin_through_house_wrapper(t
 
     monkeypatch.delenv("R2_PUBLIC_URL", raising=False)
     package = "CREC-2026-09-17"
-    _, _, args, _ = fixture(tmp_path, entries={"a":"EC-4752. " + SENTENCE}, package=package)
+    fixture_dir = tmp_path / "fixture"
+    fixture_dir.mkdir()
+    _, _, args, _ = fixture(fixture_dir, entries={"a":"EC-4752. " + SENTENCE}, package=package)
     issue = tmp_path / "selected-record-issue.parquet"
     schema = pa.schema([(name, pa.string()) for name in TABLE_CONTRACTS["record_issues"].columns])
     value = dict.fromkeys(schema.names) | {"volume":"172", "issue":"147", "congress":"119", "session":"2",
