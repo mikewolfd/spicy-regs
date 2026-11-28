@@ -205,7 +205,10 @@ def as_builder_input(dataset: str, tables: Sequence[Path], destination: Path) ->
     """
     if dataset not in READABLE:
         raise ValueError(f"{dataset}: no reader of its published table as builder input (congress_tables.READABLE)")
+    from spicy_regs.etl_policy_registry import installed_policies
+
     schema = _source_schema(dataset)
+    expected_schema = installed_policies()[dataset].subject_schema.remove_metadata()
     kept: dict[bytes, bytes] | None = None
     if tables and dataset in BILL_TABLES:
         metadata = custom_metadata(tables[0])
@@ -218,6 +221,8 @@ def as_builder_input(dataset: str, tables: Sequence[Path], destination: Path) ->
         if missing := [name for name in PROMOTED.get(dataset, ()) if name not in names]:
             raise ValueError(f"{dataset}: the published table predates its promoted columns {missing}; read it "
                              "through the receipts its generation lists")
+        if table_schema.remove_metadata() != expected_schema:
+            raise ValueError(f"{dataset}: published table schema differs for {table.name}")
         if dataset not in BILL_TABLES and (meta := _own_metadata(table_schema)):
             if kept is not None and kept != meta:
                 raise ValueError(f"{dataset}: published table members disagree on key-value metadata")

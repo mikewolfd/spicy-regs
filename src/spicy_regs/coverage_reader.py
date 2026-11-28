@@ -187,8 +187,9 @@ def checked_request(request, policy_for, *, one_subject=False, checked=None):
     policy = policy_for(dataset)
     subjects = tuple(checked_member(member, checked=checked) for member in request["subjects"])
     if receipt_free:
+        expected_schema = policy.subject_schema.remove_metadata()
         for path in subjects:
-            if not pq.read_schema(path).equals(policy.subject_schema):
+            if pq.read_schema(path).remove_metadata() != expected_schema:
                 raise ValueError(f"{dataset}: coverage subject schema differs for {path.name}")
         return policy, subjects, None, destination
     receipts = checked_member(request["receipts"], checked=checked)

@@ -376,6 +376,16 @@ def test_retired_congress_coverage_restores_published_members_and_archived_recei
     assert archived["generationId"] == "old" and archived["rows"] == 2
     assert pq.read_table(archived["urls"][0]).to_pylist() == rows
 
+    # A pinned Parquet member from another retired Congress table (e.g., treaties, which also has detail_read)
+    # must be refused before creating the destination directory or silently counting wrong-table rows.
+    treaty_source, treaty_subject = tmp_path / "treaty-source.parquet", tmp_path / "treaty-member.parquet"
+    pq.write_table(pa.Table.from_pylist([{"treaty_id": "119-1", "detail_read": "true"}]), treaty_source)
+    to_public("treaties", treaty_source, treaty_subject)
+    mixed_dest = tmp_path / "mixed-table-refused"
+    with pytest.raises(ValueError, match="schema differs"):
+        bridge.restore(request | {"subjects": [subjects[0], member(treaty_subject)], "destination": str(mixed_dest)})
+    assert not mixed_dest.exists()
+
 
 def test_coverage_refuses_a_missing_receipt_member_for_an_unretired_dataset(tmp_path):
     source = tmp_path / "cfr.parquet"
