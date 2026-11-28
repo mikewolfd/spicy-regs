@@ -152,8 +152,17 @@ def test_record_writes_measured_baselines_that_the_registry_then_enforces(monkey
     assert checker.main([*args[:-1], empty.name]) == 1
     assert measurements.read_text() == before
 
-@pytest.mark.parametrize("http_status", [404, 403, 429, 500])
-def test_http_failure_is_attributed_per_join_and_does_not_abort(monkeypatch, tmp_path, http_status):
+@pytest.mark.parametrize(("http_status", "selected", "parent_kind", "expected_exit"), [
+    (404, False, "unmeasured", 0),
+    (404, False, "complete", 3),
+    (404, True, "unmeasured", 3),
+    (403, False, "unmeasured", 3),
+    (429, False, "unmeasured", 3),
+    (500, False, "unmeasured", 3),
+])
+def test_http_failure_is_attributed_per_join_and_does_not_abort(
+    monkeypatch, tmp_path, http_status, selected, parent_kind, expected_exit,
+):
     """Read Parquet with httpfs against a loopback server, including genuine HTTP failures."""
     pq.write_table(pa.table({"id": ["one"], "other_id": ["one"]}), tmp_path / "parent.parquet")
 
@@ -183,16 +192,18 @@ def test_http_failure_is_attributed_per_join_and_does_not_abort(monkeypatch, tmp
         return con
 
     monkeypatch.setattr(checker, "connect", connect)
-    monkeypatch.setattr(checker, "table_urls", lambda _: checker.TableURLs(base, {}))
+    selection = {"child": [f"{base}/child.parquet"]} if selected else {}
+    monkeypatch.setattr(checker, "table_urls", lambda _: checker.TableURLs(base, selection))
     declarations = (
         replace(join(), baseline_keys=0, kind="empty"),
-        replace(join(), child="parent", parent="child", parent_columns=("other_id",)),
+        replace(join(), child="parent", parent="child", parent_columns=("other_id",),
+                kind=parent_kind, baseline_keys=int(parent_kind == "complete")),
         replace(join(), child="parent", parent="parent"),
     )
     monkeypatch.setattr(table_joins, "JOINS", declarations)
     receipt = tmp_path / "receipt.json"
     try:
-        assert checker.main(["--index-url", base, "--receipt", str(receipt)]) == 3
+        assert checker.main(["--index-url", base, "--receipt", str(receipt)]) == expected_exit
     finally:
         server.shutdown()
         server.server_close()
@@ -200,8 +211,9 @@ def test_http_failure_is_attributed_per_join_and_does_not_abort(monkeypatch, tmp
     missing_child, missing_parent, live_join = json.loads(receipt.read_text())["results"]
     expected_status = "NOT_PUBLISHED" if http_status == 404 else "UNREACHABLE"
     assert missing_child["status"] == missing_parent["status"] == expected_status
-    assert missing_child["qualification_pending"] is (http_status == 404)
-    assert missing_parent["qualification_pending"] is False
+    pending = http_status == 404 and not selected
+    assert missing_child["qualification_pending"] is pending
+    assert missing_parent["qualification_pending"] is (pending and parent_kind == "unmeasured")
     assert missing_child["keys"] is missing_parent["keys"] is None
     assert missing_child["reason"].startswith("child table child:")
     assert missing_parent["reason"].startswith("parent table child:")

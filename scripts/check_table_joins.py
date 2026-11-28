@@ -267,14 +267,17 @@ def _measure(keys: KeyCache, join: table_joins.Join, unpublished_allowed: bool,
               "expected_cardinality": join.expected_cardinality}
     if join.child_filter:
         common["child_filter"] = dict(join.child_filter)
+    def unreadable(side: str, key: Key, failure: ReadFailure) -> dict:
+        pending = (failure.status == "NOT_PUBLISHED" and unpublished_allowed
+                   and selected is not None and key[0] not in selected)
+        return {**_unreadable(join, failure, side, key[0], pending), **common}
+
     child = keys.get(child_key)
     if isinstance(child, ReadFailure):
-        pending = (child.status == "NOT_PUBLISHED" and unpublished_allowed
-                   and selected is not None and child_key[0] not in selected)
-        return {**_unreadable(join, child, "child", child_key[0], pending), **common}
+        return unreadable("child", child_key, child)
     parent = keys.get(parent_key)
     if isinstance(parent, ReadFailure):
-        return {**_unreadable(join, parent, "parent", parent_key[0], False), **common}
+        return unreadable("parent", parent_key, parent)
 
     query = _join_sql(child_key, child.sql, parent.sql, child.count_column(join.child_filter), parent.count_column(()))
     row = keys.con.execute(query).fetchone()
@@ -379,7 +382,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--receipt", type=Path, help="Write every measurement to this JSON file")
     parser.add_argument("--changed-since", help="Check only declarations added or changed since this full Git commit SHA")
     parser.add_argument("--allow-unpublished-new", action="store_true",
-                        help="With --changed-since, report newly declared, unmeasured absent children as NOT_PUBLISHED; "
+                        help="With --changed-since, report absent inputs to eligible new unmeasured joins as NOT_PUBLISHED; "
                              "does not qualify live joins or waive missing previously declared/selected tables")
     parser.add_argument("--aggregate", action="append", help="Run this named aggregate check instead of join checks; repeatable")
     parser.add_argument("--timeout-seconds", type=float, default=90, help="Aggregate query timeout, at most 90 seconds")
