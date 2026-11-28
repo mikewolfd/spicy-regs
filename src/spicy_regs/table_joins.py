@@ -226,7 +226,7 @@ JOINS: tuple[Join, ...] = (
     _join("cbo_estimate_cards", "publication_id", "cbo_feed_items", "publication_id", 0, 0, "unmeasured",
           "Each archived card comes from a CBO feed publication.",
           expected_cardinality="one"),
-    _join("cbo_estimate_cards", "publication_id", "cbo_cost_estimates", "publication_id", 0, 0, "unmeasured",
+    _join("cbo_estimate_cards", "publication_id", "cbo_cost_estimates", "publication_id", 777, 1, "scope",
           "Join publication_id to cbo_cost_estimates for source-stated bill links (multiple rows per publication "
           "when a publication names several bills, or none when no bill link resolves). Feed item 62413 names "
           "Senate committee reconciliation legislation and has an empty bill_number.",
@@ -296,7 +296,7 @@ JOINS: tuple[Join, ...] = (
     _join("law_code_sections", "law_id", "laws", "law_id", 70, 0),
     # The contract's own sentence: both OLRC tables key the bare section, so they meet on title, key and place.
     _join("law_code_sections", ("law_number", "usc_title", "usc_section_key", "usc_place"),
-          "table3_records", ("act_key", "usc_title", "usc_section_key", "usc_place"), 2_778, 557, "scope",
+          "table3_records", ("act_key", "usc_title", "usc_section_key", "usc_place"), 2_823, 602, "scope",
           "Table III lags enactment (release point 119-73 on 2026-10-03): 517 of the 557 lines are of laws it does not "
           "hold yet. The other 40 are lines of held acts the two tables state differently (119-65: 20, 119-60: 18). "
           "Without usc_place 569 note or preceding lines met a record of another place; with it, 9. Measured on the "
@@ -348,13 +348,13 @@ JOINS: tuple[Join, ...] = (
           "'none'), pre-1994 numbers the table does not reach and malformed values. The resolved link is "
           "interpretation and belongs in a typed layer over both tables, not here. Receipt "
           "join-map-2026-09-26/fr-link-classify.txt."),
-    _join("dockets", "rin", "unified_agenda", "rin", 14_421, 994, "scope",
+    _join("dockets", "rin", "unified_agenda", "rin", 14_531, 1_018, "scope",
           "unified_agenda holds every readable edition, Fall 1995 to the newest (not Spring 1995 or Spring 2012, "
           "never published, nor the two 2004 editions SpicyDocs refuses). Of the 994 RINs no edition lists, 536 "
           "are NMFS's 0648-X series, which it assigns to in-season actions and never puts on the agenda, 115 name "
           "2026 dockets newer than the newest edition, and 9 are malformed. Receipt "
           "join-map-2026-09-26/unified-agenda-rin-after-backfill.json. On 2026-11-28 the newest edition is "
-          "still 202510, behind the new 2026 docket cohort.", expected_cardinality="many"),
+          "still 202510, behind the new 2026 docket cohort (14,531 keys, 1,018 unlisted).", expected_cardinality="many"),
     _join("federal_register", "rin", "unified_agenda", "rin", 35_859, 6_090, "scope",
           "unified_agenda holds every readable edition, Fall 1995 to the newest. Of the 6,090 RINs no edition "
           "lists, 2,211 are NMFS's 0648-X in-season series (every one), 1,409 first appear before Fall 1995, 179 "
@@ -379,7 +379,7 @@ JOINS: tuple[Join, ...] = (
           f"untyped Register rows and carry Register ids. {_RULEMAKING}"),
     _join("regulatory_agenda_items", ("rin", "latest_agenda_edition"), "unified_agenda", ("rin", "agenda_edition"),
           46_247, 0, reason=f"An item with no latest edition is one no edition lists. {_RULEMAKING}"),
-    _join("rule_targets", "rin", "unified_agenda", "rin", 22_290, 2_299, "scope",
+    _join("rule_targets", "rin", "unified_agenda", "rin", 22_427, 2_328, "scope",
           _unlisted_rins(1_269, 1_058, 1) + " The 2026-11-28 check against the same agenda snapshot on both sides "
           "found 65 additional unlisted RINs first seen in 2026 and no removals from the child key set.",
           expected_cardinality="many"),
@@ -451,7 +451,7 @@ JOINS: tuple[Join, ...] = (
           "summaries (2024 and 2026 cycles) that the bulk committee master does not list either; the rest are a few "
           "bundling, leadership and committee-summary filers and the empty string. " + _FEC_R6),
     _join("fec_reported_financial_summaries", "candidate_native_id", "fec_candidate_history", "candidate_id",
-          10_405, 21, "scope", _LITERAL_IDS + "The 21 not in the bulk candidate master are FEC's aggregate codes "
+          10_405, 50, "scope", _LITERAL_IDS + "The 21 not in the bulk candidate master are FEC's aggregate codes "
           "P00000001-P00000003, committee ids the file puts in its candidate column, the empty string and ten "
           "candidate ids no cycle's master lists. A candidate has one row per cycle, so a key meets several. "
           + _FEC_R6 + " On 2026-11-28 the summary key set was unchanged, but the FEC's current 2024 and "
@@ -1188,8 +1188,7 @@ def _measured(join, *, declared_cardinality=False):
     return replace(
         join, baseline_keys=measurement["keys"], baseline_missing=measurement["missing"],
         kind=measurement.get("kind", join.kind) if receipt else "complete",
-        expected_cardinality=(join.expected_cardinality
-                              if (declared_cardinality or receipt) and join.expected_cardinality != "unspecified"
+        expected_cardinality=(join.expected_cardinality if declared_cardinality and join.expected_cardinality != "unspecified"
                               else "one"),
         measurement=measurement,
         reason=join.reason if receipt else f"Full selected-input measurement on {measurement.get('measured_on', _MEASUREMENTS['measured_on'])}; "

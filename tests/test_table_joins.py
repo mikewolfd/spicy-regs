@@ -353,7 +353,7 @@ def test_cbo_estimate_cards_joins_target_feed_items_and_cost_estimates():
     assert cost_join.parent_columns == ("publication_id",)
     assert cost_join.kind == "scope"
     assert (cost_join.baseline_keys, cost_join.baseline_missing) == (777, 1)
-    assert cost_join.measurement is not None and cost_join.measurement["examples"] == ["62413"]
+    assert cost_join.measurement is None and "62413" in cost_join.reason
     assert cost_join.expected_cardinality == "many"
 
 
