@@ -259,25 +259,26 @@ def _unreadable(join: table_joins.Join, failure: ReadFailure, side: str, table: 
             "reason": reason, "qualification_pending": pending}
 
 
-def _measure(keys: KeyCache, join: table_joins.Join, unpublished_allowed: bool,
-             selected: dict[str, list[str]] | None) -> dict:
+def _measure(keys: KeyCache, join: table_joins.Join, selected: dict[str, list[str]] | None, *,
+             child_unpublished_allowed: bool, parent_unpublished_allowed: bool) -> dict:
     child_key, parent_key = _keys(join)
     child_urls, parent_urls = keys.urls(child_key[0]), keys.urls(parent_key[0])
     common: dict = {"child_urls": child_urls, "parent_urls": parent_urls,
               "expected_cardinality": join.expected_cardinality}
     if join.child_filter:
         common["child_filter"] = dict(join.child_filter)
-    def unreadable(side: str, key: Key, failure: ReadFailure) -> dict:
-        pending = (failure.status == "NOT_PUBLISHED" and unpublished_allowed
-                   and selected is not None and key[0] not in selected)
-        return {**_unreadable(join, failure, side, key[0], pending), **common}
-
     child = keys.get(child_key)
-    if isinstance(child, ReadFailure):
-        return unreadable("child", child_key, child)
     parent = keys.get(parent_key)
-    if isinstance(parent, ReadFailure):
-        return unreadable("parent", parent_key, parent)
+    if isinstance(child, ReadFailure) or isinstance(parent, ReadFailure):
+        failures = []
+        for side, key, source, allowed in (("child", child_key, child, child_unpublished_allowed),
+                                           ("parent", parent_key, parent, parent_unpublished_allowed)):
+            if isinstance(source, ReadFailure):
+                pending = (source.status == "NOT_PUBLISHED" and allowed
+                           and selected is not None and key[0] not in selected)
+                failures.append(_unreadable(join, source, side, key[0], pending))
+        # A pending 404 must never mask a hard failure on the other side.
+        return {**min(failures, key=lambda result: result["qualification_pending"]), **common}
 
     query = _join_sql(child_key, child.sql, parent.sql, child.count_column(join.child_filter), parent.count_column(()))
     row = keys.con.execute(query).fetchone()
@@ -328,9 +329,12 @@ def check(con: duckdb.DuckDBPyConnection, joins: Iterable[table_joins.Join],
     results = []
     try:
         for join in declarations:
-            allowed = join.kind == "empty" or (join.name in unpublished_new and join.kind == "unmeasured"
-                                             and join.baseline_keys == join.baseline_missing == 0)
-            result = _measure(keys, join, allowed, selected)
+            parent_unpublished_allowed = (join.name in unpublished_new and join.kind == "unmeasured"
+                                          and join.baseline_keys == join.baseline_missing == 0)
+            # An empty declaration applies to the child's keys, not the availability of its parent.
+            child_unpublished_allowed = join.kind == "empty" or parent_unpublished_allowed
+            result = _measure(keys, join, selected, child_unpublished_allowed=child_unpublished_allowed,
+                              parent_unpublished_allowed=parent_unpublished_allowed)
             results.append(result)
             for key in _keys(join):
                 keys.release(key)
