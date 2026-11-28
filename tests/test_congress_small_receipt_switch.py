@@ -343,7 +343,9 @@ def test_round_trip_to_public_and_as_builder_input_is_exact(tmp_path: Path, data
         assert [r["detail_captured"] for r in read_back] == ["true", "false"]
     elif dataset == "nominations":
         assert [r["detail_read"] for r in read_back] == ["true", "false", "false"]
-        assert [r["nomination_type_json"] for r in read_back] == ['{"isCivilian":true}', '{"isMilitary":true}', None]
+        assert [r["nomination_type_json"] for r in read_back] == [
+            '{"isCivilian":true}', '{"isCivilian":false,"isMilitary":"true"}', None,
+        ]
     elif dataset == "committee_meetings":
         assert [r["detail_read"] for r in read_back] == ["true", "true"]
         # Absent struct fields stay omitted (matching shape_committee_meeting for retained replay).
@@ -381,42 +383,109 @@ def test_amendments_night1_restores_checked_through_from_receipts_and_night2_run
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
     """Night 1 backfills amendments' checked_through Parquet footer via last_receipts; Night 2 reads the footer directly."""
+    from spicy_regs.pipelines.rollups import amendments
     from spicy_regs.selected_generations import SelectedDataset, remember_selection
 
     monkeypatch.delenv("R2_PUBLIC_URL", raising=False)
-    meta = {b"spicy_regs.amendments.checked_through.v1": b'{"119":"2026-11-27T00:00:00Z"}'}
+    checkpoint = b"spicy_regs.amendments.checked_through.v1"
+    meta = {checkpoint: b'{"119":"2026-11-27T00:00:00Z"}'}
+    advanced = {checkpoint: b'{"119":"2026-11-28T00:00:00Z"}'}
     legacy = _write_builder_table(tmp_path / "legacy.parquet", "amendments", _sample_rows()["amendments"], metadata=meta)
     subject, receipts = write_congress_dataset(legacy, tmp_path / "night0", dataset="amendments", generation_id="g0")
     assert subject is not None
     # Receipt-era published amendments.parquet had no footer metadata; only etl_receipts held checked_through.
-    assert not (pq.read_schema(subject).metadata or {}).get(b"spicy_regs.amendments.checked_through.v1")
+    assert not (pq.read_schema(subject).metadata or {}).get(checkpoint)
 
-    night1_dir = tmp_path / "night1"
-    night1_dir.mkdir()
-    remember_selection(night1_dir, [SelectedDataset("amendments", (subject,), receipts, "g0")])
+    root = tmp_path / "local"
+    root.mkdir()
+    published = root / "amendments.parquet"
+    published.write_bytes(subject.read_bytes())
+    remember_selection(root, [SelectedDataset("amendments", (subject,), receipts, "g0")])
     seen_meta: list[bytes | None] = []
 
     def fake_builder(work: Path, *, download_prior, evidence=None) -> Path:
         prior = work / "prior.parquet"
         assert download_prior("amendments.parquet", prior)
-        seen_meta.append((pq.read_schema(prior).metadata or {}).get(b"spicy_regs.amendments.checked_through.v1"))
-        out = work / "amendments.parquet"
-        out.write_bytes(prior.read_bytes())
-        return out
+        seen_meta.append((pq.read_schema(prior).metadata or {}).get(checkpoint))
+        return _write_builder_table(work / "amendments.parquet", "amendments",
+                                    pq.read_table(prior).to_pylist(), metadata=advanced)
 
-    built1 = AmendmentsRollup(output_dir=night1_dir).build_tables(night1_dir, fake_builder)
-    assert seen_meta == [meta[b"spicy_regs.amendments.checked_through.v1"]]
-    assert receipt_files(night1_dir) == []
-    assert pq.read_schema(built1).metadata[b"spicy_regs.amendments.checked_through.v1"] == meta[
-        b"spicy_regs.amendments.checked_through.v1"
+    monkeypatch.setattr(amendments, "build_amendments", fake_builder)
+    AmendmentsRollup(output_dir=root, skip_upload=True).run()
+    assert seen_meta == [meta[checkpoint]]
+    assert pq.read_schema(published).metadata[checkpoint] == advanced[checkpoint]
+    assert "amendments" not in json.loads((root / ".native-state" / "selection.json").read_text())
+    built1, = (root / "generations").glob("*/amendments.parquet")
+
+    AmendmentsRollup(output_dir=root, skip_upload=True).run()
+    assert seen_meta == [meta[checkpoint], advanced[checkpoint]]
+    assert receipt_files(root) == []
+    assert table_differences(published, built1, key=IDENTITIES["amendments"]) == []
+
+
+@pytest.mark.parametrize("dataset", [d for d in SUBJECT_DATASETS if d in PROMOTED])
+def test_local_night1_prefers_saved_receipts_when_prepromotion_table_exists(tmp_path: Path, dataset: str):
+    from spicy_regs.selected_generations import SelectedDataset, remember_selection
+
+    rows = _sample_rows()[dataset]
+    source = _write_builder_table(tmp_path / "source.parquet", dataset, rows)
+    subject, receipts = write_congress_dataset(source, tmp_path / "archived", dataset=dataset, generation_id="night0")
+    assert subject is not None
+    published = tmp_path / f"{dataset}.parquet"
+    pq.write_table(pq.read_table(subject).drop_columns([name for name in PROMOTED[dataset]
+                                                       if name in pq.read_schema(subject).names]), published)
+    assert not set(PROMOTED[dataset]).intersection(pq.read_schema(published).names)
+    remember_selection(tmp_path, [SelectedDataset(dataset, (subject,), receipts, "night0")])
+    priors = SelectedPriors(tmp_path / "work", root=tmp_path, public_url="")
+
+    assert priors.selected.select(dataset).subjects == (published,)
+    restored = priors.get(dataset)
+    assert restored is not None
+    assert pq.read_table(restored).select(PROMOTED[dataset]).to_pylist() == [
+        {name: row[name] for name in PROMOTED[dataset]} for row in rows
     ]
+    assert priors.selected.select(dataset).receipts is None
 
-    # Night 2: receipt-free prior carries checked_through in its own Parquet footer with zero receipts.
-    night2_dir = receipt_free_prior(night1_dir, tmp_path / "night2")
-    built2 = AmendmentsRollup(output_dir=night2_dir).build_tables(night2_dir, fake_builder)
-    assert seen_meta[-1] == meta[b"spicy_regs.amendments.checked_through.v1"]
-    assert receipt_files(night2_dir) == []
-    assert table_differences(built2, built1, key=IDENTITIES["amendments"]) == []
+
+@pytest.mark.parametrize(
+    ("nomination_type", "civilian", "military"),
+    [
+        ({"isMilitary": "true"}, None, True),
+        ({"isMilitary": "false"}, None, False),
+        ({"isCivilian": True}, True, None),
+        ({"isCivilian": False}, False, None),
+        ({"isCivilian": False, "isMilitary": True}, False, True),
+        ({"isCivilian": True, "isMilitary": True}, True, True),
+        ({"isCivilian": None, "isMilitary": None}, None, None),
+    ],
+)
+def test_nominations_round_trip_through_nightly_builder(tmp_path, nomination_type, civilian, military):
+    from spicy_regs.transforms.build_congress_index import build_nominations
+    from spicy_regs.transforms.table_merge import prior_scratch_path
+    from tests.test_congress_index import Listing
+    from tests.test_incremental_rollups import no_download
+
+    dataset = "nominations"
+    source = _write_builder_table(tmp_path / "source.parquet", dataset, [
+        _row(dataset, nomination_id="119-pn-1", citation="PN1", congress="119", number="1",
+             is_civilian=None if civilian is None else str(civilian).lower(),
+             nomination_type_json=json.dumps(nomination_type), detail_read="true",
+             committees_json="[]", hearings_json="[]", update_date="2026-11-28T00:00:00Z"),
+    ])
+    public = tmp_path / "public.parquet"
+    to_public(dataset, source, public)
+    row, = pq.read_table(public).to_pylist()
+    assert row["is_military"] is military and row["is_civilian"] is civilian
+
+    as_builder_input(dataset, [public], prior_scratch_path(tmp_path, dataset))
+    reader = Listing(lambda record: False)
+    built = build_nominations(tmp_path, reader=reader, congresses=[119], max_details=0, download_prior=no_download)
+    again = tmp_path / "again.parquet"
+    to_public(dataset, built, again)
+    rebuilt, = pq.read_table(again).to_pylist()
+    assert rebuilt["is_military"] is military and rebuilt["is_civilian"] is civilian
+    assert again.read_bytes() == public.read_bytes()
+    assert reader.details == []
 
 
 @pytest.mark.parametrize(

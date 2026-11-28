@@ -65,8 +65,7 @@ READABLE = frozenset({
     "committees", "committee_assignments", "committee_directory_entries",
     "committee_meetings", "house_communications", "nominations", "record_issues", "treaties",
 }) | BILL_TABLES
-#: Struct-bearing Congress tables whose API shapers omit absent keys rather than stating them null; omitting null
-#: struct members on read-back preserves exact JSON equality for retained-capture replay (``meeting_reference_replay``).
+#: Struct-bearing Congress tables whose API shapers omit absent keys. Read back null members in that spelling.
 _OMIT_NULL_STRUCT_KEYS = frozenset({
     "committees", "committee_meetings", "house_communications", "record_issues", "treaties",
 })
@@ -82,11 +81,12 @@ def _own_metadata(schema: pa.Schema) -> dict[bytes, bytes]:
             if not key.startswith(b"ARROW:") and key != b"pandas"}
 
 
-def _without_null_keys(value):
+def without_null_struct_keys(value):
+    """Use the same spelling for null and absent struct members, keeping list elements and order."""
     if isinstance(value, list):
-        return [_without_null_keys(item) for item in value]
+        return [without_null_struct_keys(item) for item in value]
     if isinstance(value, dict):
-        return {key: _without_null_keys(item) for key, item in value.items() if item is not None}
+        return {key: without_null_struct_keys(item) for key, item in value.items() if item is not None}
     return value
 
 
@@ -289,8 +289,10 @@ def _source_row(dataset: str, row: dict) -> dict:
         elif (dataset, name) == ("nominations", "nomination_type_json"):
             obj = {}
             if row.get("is_military") is not None:
-                obj["isMilitary"] = row["is_military"]
-            if row.get("is_civilian") is not None and (row["is_civilian"] is True or row.get("is_military") is not True):
+                # The shaper accepts the stored civilian value as-is and infers its complement only from
+                # a JSON boolean isMilitary. The mapper also accepts the text spelling for isMilitary.
+                obj["isMilitary"] = text(row["is_military"])
+            if row.get("is_civilian") is not None:
                 obj["isCivilian"] = row["is_civilian"]
             value = None if not obj else json_column(obj)
         elif (dataset, name) == ("treaties", "parts_json"):
@@ -315,7 +317,7 @@ def _source_row(dataset: str, row: dict) -> dict:
                 elif dataset == "house_communications" and name == "rin_occurrences_json":
                     value = [None if item is None else {"rin": item} for item in value]
                 elif dataset in _OMIT_NULL_STRUCT_KEYS:
-                    value = _without_null_keys(value)
+                    value = without_null_struct_keys(value)
             value = None if value is None else json_column(value)
         else:
             value = row.get(target_name(dataset, name))

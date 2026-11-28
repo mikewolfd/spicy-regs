@@ -389,20 +389,42 @@ def write_recorded_outcomes(journal, directory, *, generation_id, tables, priors
     return subjects, receipts
 
 
-def _copy_outcome_subjects(subjects, schema, writer):
+def _carried_outcome_batches(selection, policy):
     import pyarrow.parquet as pq
 
-    for path in subjects:
+    schema = policy.subject_schema
+    if selection.receipts is not None and policy.dataset in (HOUSE_TABLE, DETAIL_TABLES["house_communications"]):
+        prior_policy = selected_subject_policy(policy, selection.subjects)
+        if not prior_policy.subject_schema.equals(schema, check_metadata=False):
+            with TemporaryDirectory(prefix="outcomes-scoped-") as scratch:
+                scoped = select_receipts(selection.receipts, Path(scratch) / "receipts.parquet", dataset=policy.dataset)
+                carried = []
+                for recorded in read_with_receipts(selection.subjects, [scoped], prior_policy,
+                                                   generation_id=selection.generation_id):
+                    event = recorded["recorded_event"]
+                    identity = event | (event.get("source_identity") or event)
+                    recorded.update(_house_communication_key(identity))
+                    carried.append(recorded)
+                if carried:
+                    yield pa.Table.from_pylist(carried, schema=schema)
+            return
+    for path in selection.subjects:
         if not pq.read_schema(path).equals(schema, check_metadata=False):
             raise ValueError(f"{path.name}: prior outcome table schema differs from {schema.names}")
         with pq.ParquetFile(path) as reader:
             for batch in reader.iter_batches(batch_size=50_000):
                 if batch.num_rows:
-                    writer.write_table(pa.Table.from_batches([batch], schema=schema))
+                    yield pa.Table.from_batches([batch], schema=schema)
+
+
+def _outcome_key(name, keys, values):
+    if any(value is None for value in values):
+        raise ValueError(f"{name}: recorded outcome missing identity {keys}")
+    return values
 
 
 def write_recorded_outcome_tables(journal, directory, *, generation_id, tables, priors=None) -> list[Path]:
-    """Write bounded observed status tables without per-row receipts (ss-vse3)."""
+    """Carry keyed attempts forward and append fresh attempts, allowing exact retries."""
     import pyarrow.parquet as pq
 
     tables = tuple(tables)
@@ -413,39 +435,34 @@ def write_recorded_outcome_tables(journal, directory, *, generation_id, tables, 
         for dataset, row, _ in recorded_rows(journal, generation_id=generation_id):
             if dataset in fresh:
                 fresh[dataset].append(row)
-    written: list[Path] = []
-    for name in tables:
-        policy = POLICIES[name]
-        schema = policy.subject_schema
-        keys = policy.identity_fields
-        destination = directory / f"{name}.parquet"
-        staged = destination.with_name(f".{destination.name}.partial")
-        selection = (priors or {}).get(name)
-        with pq.ParquetWriter(staged, schema, compression="zstd") as writer:
-            if selection is not None:
-                if selection.receipts is not None and name in (HOUSE_TABLE, DETAIL_TABLES["house_communications"]):
-                    prior_policy = selected_subject_policy(policy, selection.subjects)
-                    if not prior_policy.subject_schema.equals(schema, check_metadata=False):
-                        with TemporaryDirectory(prefix="outcomes-scoped-") as scratch:
-                            scoped = select_receipts(selection.receipts, Path(scratch) / "receipts.parquet", dataset=name)
-                            carried = []
-                            for recorded in read_with_receipts(selection.subjects, [scoped], prior_policy,
-                                                               generation_id=selection.generation_id):
-                                event = recorded["recorded_event"]
-                                identity = event | (event.get("source_identity") or event)
-                                recorded.update(_house_communication_key(identity))
-                                carried.append({col: recorded.get(col) for col in schema.names})
-                            if carried:
-                                writer.write_table(pa.Table.from_pylist(carried, schema=schema))
-                    else:
-                        _copy_outcome_subjects(selection.subjects, schema, writer)
-                else:
-                    _copy_outcome_subjects(selection.subjects, schema, writer)
-            if fresh[name]:
-                for row in fresh[name]:
-                    if any(row.get(k) is None for k in keys):
-                        raise ValueError(f"{name}: recorded outcome missing identity {keys}")
-                writer.write_table(pa.Table.from_pylist(fresh[name], schema=schema))
-        staged.replace(destination)
-        written.append(destination)
-    return written
+    destinations = [directory / f"{name}.parquet" for name in tables]
+    with TemporaryDirectory(prefix=".read-outcomes-", dir=directory) as staging:
+        for name, destination in zip(tables, destinations, strict=True):
+            policy = POLICIES[name]
+            schema, keys = policy.subject_schema, policy.identity_fields
+            pending = {}
+            for row in pa.Table.from_pylist(fresh[name], schema=schema).to_pylist():
+                key = _outcome_key(name, keys, tuple(row[k] for k in keys))
+                if key in pending:
+                    raise ValueError(f"{name}: duplicate fresh outcome identity {key}")
+                pending[key] = row
+            seen = set()
+            selection = (priors or {}).get(name)
+            with pq.ParquetWriter(Path(staging) / destination.name, schema, compression="zstd") as writer:
+                if selection is not None:
+                    for batch in _carried_outcome_batches(selection, policy):
+                        identities = zip(*(batch[k].to_pylist() for k in keys), strict=True)
+                        for position, values in enumerate(identities):
+                            key = _outcome_key(name, keys, values)
+                            if key in seen:
+                                raise ValueError(f"{name}: duplicate prior outcome identity {key}")
+                            seen.add(key)
+                            retry = pending.pop(key, None)
+                            if retry is not None and retry != batch.slice(position, 1).to_pylist()[0]:
+                                raise ValueError(f"{name}: conflicting retry for outcome identity {key}")
+                        writer.write_table(batch)
+                if pending:
+                    writer.write_table(pa.Table.from_pylist(list(pending.values()), schema=schema))
+        for destination in destinations:
+            (Path(staging) / destination.name).replace(destination)
+    return destinations

@@ -22,6 +22,7 @@ from spicy_docs.transport.captured import CapturedBodyResponse
 from spicy_docs.sources.govinfo.discovery import package_granules_url
 from spicy_docs.transport.credentials import CredentialRefusedError
 
+from spicy_regs.congress_subjects import map_record
 from spicy_regs.sources import publication
 from spicy_regs.sources.congress_bills import _resolve_api_key
 from spicy_regs.sources.retained import RetainedGovInfoBodyAcquirer, RetainedGovInfoDiscoveryReader
@@ -48,6 +49,11 @@ def _calendar_day(value):
 
 def _digest(value):
     return "sha256:" + hashlib.sha256(json.dumps(value, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+
+
+def _issue_marker(issue):
+    """Hash the issue facts retained by both the receipt-era and the published-table readers."""
+    return _digest({"rule": RULE, "issue": map_record("record_issues", issue).subject})
 
 
 def _retain_body(evidence, body, locator):
@@ -193,14 +199,26 @@ def enrich_house_record(output: Path, *, download_prior, selected_input, evidenc
                 package_result( package_id=package, outcome="refused", reason="Issue/package identity differs", issue=issue, input=pin)
                 complete = False
                 continue
-            marker = _digest({"rule": RULE, "issue": issue})
+            marker = _issue_marker(issue)
             prior = evidence.inherited_event(EVENT, package_id=package, marker=marker)
+            if prior is None:
+                # Older journals hashed the full processing row. Reuse one only if its published issue facts match.
+                legacy = evidence.inherited_event(EVENT, package_id=package)
+                if legacy is not None and isinstance(legacy.get("issue"), dict):
+                    saved_issue = legacy["issue"]
+                    if legacy.get("marker") == _digest({"rule": RULE, "issue": saved_issue}) and (
+                            _issue_marker(saved_issue) == marker):
+                        prior = legacy
             checkpoint = None
             if prior is not None and prior.get("outcome") in ("read", "empty"):
                 try:
                     checkpoint = {k: v for k, v in prior.items() if k not in ("event", "observed_at")}
-                    if (checkpoint.get("rule") != RULE or checkpoint.get("issue") != issue
-                            or checkpoint.get("package_id") != package or checkpoint.get("marker") != marker):
+                    if (checkpoint.get("rule") != RULE or checkpoint.get("package_id") != package
+                            or not isinstance(checkpoint.get("issue"), dict)
+                            or checkpoint.get("marker") not in (
+                                marker, _digest({"rule": RULE, "issue": checkpoint["issue"]}),
+                            )
+                            or _issue_marker(checkpoint["issue"]) != marker):
                         raise ValueError("Record checkpoint differs from exact issue context or current rule")
                     needs_replay = any(not all(rows[position].get(field) for field in FIELDS) for position in positions)
                     if needs_replay:
@@ -214,6 +232,7 @@ def enrich_house_record(output: Path, *, download_prior, selected_input, evidenc
                     checkpoint["retained_input"] = checkpoint["input"]
                     checkpoint["input"] = pin
                     checkpoint["issue"] = issue
+                    checkpoint["marker"] = marker
                 except (ValueError, OSError) as error:
                     package_result( package_id=package, marker=marker, outcome="refused", reason=str(error))
                     complete = False

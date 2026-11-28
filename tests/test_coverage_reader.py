@@ -341,6 +341,53 @@ def test_congress_native_source_fields_restore_using_its_maintained_reader(tmp_p
     assert result["policyVersion"] == "congress-subjects/2"
 
 
+def test_retired_congress_coverage_restores_published_members_and_archived_receipts(tmp_path):
+    from spicy_regs.congress_receipts import write_congress_dataset
+    from spicy_regs.congress_tables import to_public
+
+    dataset = "committee_meetings"
+    rows = [
+        {"congress": "119", "chamber": "senate", "event_id": str(number), "detail_read": "true",
+         "url": f"https://api.congress.gov/v3/committee-meeting/119/senate/{number}"}
+        for number in (1, 2)
+    ]
+    subjects = []
+    for index, row in enumerate(rows):
+        source, subject = tmp_path / f"source-{index}.parquet", tmp_path / f"member-{index}.parquet"
+        pq.write_table(pa.Table.from_pylist([row]), source)
+        to_public(dataset, source, subject)
+        subjects.append(member(subject))
+
+    request = {"dataset": dataset, "generationId": None, "subjects": subjects, "receipts": None,
+               "destination": str(tmp_path / "published-restored")}
+    published = bridge.restore(request)
+    assert published["generationId"] is None and published["rows"] == 2
+    assert published["selection"] == {"subjects": subjects, "receipts": None}
+    expected = [{**row, "url": None} for row in rows]
+    assert pq.read_table(published["urls"][0]).select(list(rows[0])).to_pylist() == expected
+
+    source = tmp_path / "archived-source.parquet"
+    pq.write_table(pa.Table.from_pylist(rows), source)
+    archived_subject, receipts = write_congress_dataset(source, tmp_path / "native", dataset=dataset, generation_id="old")
+    assert archived_subject is not None
+    archived = bridge.restore(request | {"generationId": "old", "subjects": [member(archived_subject)],
+                                         "receipts": member(receipts),
+                                         "destination": str(tmp_path / "archived-restored")})
+    assert archived["generationId"] == "old" and archived["rows"] == 2
+    assert pq.read_table(archived["urls"][0]).to_pylist() == rows
+
+
+def test_coverage_refuses_a_missing_receipt_member_for_an_unretired_dataset(tmp_path):
+    source = tmp_path / "cfr.parquet"
+    pq.write_table(pa.table({"granule_id": ["CFR-2025-title1-vol1-sec1-1"], "last_modified": ["2025-01-01"]}), source)
+    subject, _ = write_held_dataset("cfr_sections", source, tmp_path / "cfr", generation_id="cfr1")
+    request = {"dataset": "cfr_sections", "generationId": None, "subjects": [member(subject)], "receipts": None,
+               "destination": str(tmp_path / "restored")}
+    with pytest.raises(ValueError, match="coverage requires selected receipts"):
+        bridge.restore(request)
+    assert not Path(request["destination"]).exists()
+
+
 def rewrite_receipts(request, edit):
     """Rewrite the fixture receipts through `edit(table) -> table` and re-pin the member."""
     path = Path(request["receipts"]["path"])

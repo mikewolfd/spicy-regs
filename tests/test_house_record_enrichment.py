@@ -244,6 +244,65 @@ def test_resume_checks_declared_retained_body_and_never_recaptures(tmp_path, cha
     current.seal(outcome="build-complete")
 
 
+@pytest.mark.parametrize("changed_issue", [False, True])
+def test_record_issue_cutover_reuses_legacy_checkpoint_for_unchanged_facts(tmp_path, changed_issue):
+    from spicy_docs.schemas.congress_index_tables import shape_record_issue
+    from spicy_regs.congress_tables import as_builder_input, to_public
+    from spicy_regs.transforms import house_record_enrichment as enrichment
+    from spicy_regs.transforms.table_merge import set_column
+
+    output, _, args, pin = fixture(tmp_path)
+    issue_source = tmp_path / "issue-source.parquet"
+    detail = {"volumeNumber": 171, "issueNumber": 2, "congress": 119, "sessionNumber": 1,
+              "issueDate": "2025-01-06", "updateDate": "2025-01-07",
+              "url": "https://api.congress.gov/v3/daily-congressional-record/171/2",
+              "fullIssue": {"sections": [{"name": "House"}], "entireIssue": [
+                  {"part": "1", "url": f"https://www.congress.gov/{PACKAGE}.pdf", "type": None}
+              ], "articles": {"count": 1, "url": "https://api.congress.gov/articles"}}}
+    issue = shape_record_issue(detail, detail)
+    columns = TABLE_CONTRACTS["record_issues"].columns
+    pq.write_table(pa.Table.from_pylist([issue], schema=pa.schema([(name, pa.string()) for name in columns])),
+                   issue_source)
+    pin["processing"] = {"sha256": "sha256:" + hashlib.sha256(issue_source.read_bytes()).hexdigest(),
+                         "byteSize": issue_source.stat().st_size}
+    with patch.object(enrichment, "_issue_marker",
+                      side_effect=lambda row: enrichment._digest({"rule": enrichment.RULE, "issue": row})):
+        enrich_house_record(output, **args)
+    old = args["evidence"]
+    root = old.seal(outcome="build-complete").root
+    assert len(args["acquirer"].calls) == 1
+
+    public = tmp_path / "record_issues.parquet"
+    to_public("record_issues", issue_source, public)
+    restored = as_builder_input("record_issues", [public], tmp_path / "restored-issues.parquet")
+    assert issue["package_id_rule"] and pq.read_table(restored)["package_id_rule"].to_pylist() == [None]
+    if changed_issue:
+        pq.write_table(set_column(pq.read_table(restored), "update_date", ["2025-01-08"]), restored)
+    shutil.copyfile(restored, issue_source)
+    pin.update(generationId=None, receipts=None,
+               processing={"sha256": "sha256:" + hashlib.sha256(restored.read_bytes()).hexdigest(),
+                           "byteSize": restored.stat().st_size})
+    table = pq.read_table(output)
+    for name in enrichment.FIELDS:
+        table = set_column(table, name, [None])
+    pq.write_table(table, output)
+
+    current = CaptureEvidence(tmp_path, "house-communications")
+    current._prior_evidence = ("https://evidence.test", {"artifactDigest": root["artifactDigest"], "logicalId": root["logicalId"]})
+    args["evidence"] = current
+    with patch("spicy_regs.sources.publication.load_evidence_journal", return_value=(old.artifact_dir / "journal.jsonl").read_bytes()):
+        enrich_house_record(output, **args, max_packages=0, fetch_retained=published_fetch(old, root))
+    assert len(args["acquirer"].calls) == args["reader"].calls == 1
+    checkpoint = next(event for event in events(current) if event["event"] == enrichment.EVENT)
+    if changed_issue:
+        assert checkpoint["outcome"] == "unread"
+        assert pq.read_table(output)["record_package_id"].to_pylist() == [None]
+    else:
+        assert checkpoint["acquisition"] == "retained-source-reuse"
+        assert checkpoint["input"] == pin
+        assert pq.read_table(output)["record_entry_text"].to_pylist() == [SENTENCE]
+
+
 def test_locator_prose_describes_api_enrichment(tmp_path):
     from spicy_regs.data_dictionary import contract_column_prose, load_descriptions
 
