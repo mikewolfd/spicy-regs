@@ -1,13 +1,20 @@
 # Raw-archive anomaly dispositions — 2026-11-28
 
-This is a read-only custody review for ss-q9ir, not an archive verification,
-catalog rebuild, repair, or publication. The archive's active inventory is its
-frozen base plus immutable acquisitions. `VERIFIED.json` still reports
-`2026-10-27T14:16:34.503756+00:00`: 6,593 acquisition receipts, with only the
-89 additions checked against an inherited 6,504-receipt baseline. The current
-read-only count of 64-hex files at `acquisitions/sha256/*/*` was **105,191**
-(98,598 more than that count). Neither that difference nor this review
-establishes byte-level verification of the new population.
+This records the ss-q9ir custody review and completed Job 2. Job 2 backed up
+7,268 broken symlinks from `~/Work/corpora` to
+`scratch/ss-q9ir-pruned-symlinks-20261128.json` before unlinking them. Its
+post-unlink scan found 0 remaining within the same maximum depth of 4, excluding
+`.git`, `.venv`, and `objects` directories.
+
+The full `spicy_docs.storage.raw_archive verify --root ~/Work/corpora/spicyregs/raw`
+pass reported `verified: true` at `2026-11-28T21:05:27.615574+00:00` for
+105,191 acquisition receipts, 2,245,675 base records, and 3,806,851 objects,
+with 0 pending files and 0 uncommitted objects. The verification covered index
+pins, references, paths and stored sizes; it was not a fresh rehash of every
+object. Job 2 atomically updated `VERIFIED.json` with that result and these pins:
+
+- `acquisition_receipt_set_sha256`: `7cae7bdd0cf67ea6582b91e61840d8da1ad1fadf8d8e80f1ae906eae9739ea82`
+- `verifier_sha256`: `95d8b64033b40eba810b3ccaf93be85aa6e5e1fce79c364b5f37c04cef1b2b50`
 
 | Historical anomaly | Observed custody and disposition |
 | --- | --- |
@@ -24,7 +31,7 @@ All 20 owner-approved fake/placeholder receipt paths in the 2026-10-31
 `cb8ab84a77c204d6db40411070dbeb5e6c3de223f7e06455bd0ee4b0204d91a3`
 (1,837 bytes) and the 12-byte object
 `ed41915c09594a9cfbd60c7094cde97444d46c73277d2d84947f73edfc251742`
-also rehash at their exact addresses. Their removal and disposal receipt remain
-queued for the **next necessary shared raw-catalog rebuild**. Do not trigger a
-rebuild for this alone, alter `raw/`, prune symlinks, replace `VERIFIED.json`,
-or make a new verification/custody claim from the inventory count.
+also rehash at their exact addresses. Removal of all these items and the
+disposal receipt remain queued for the **next necessary shared raw-catalog
+rebuild**. Do not trigger a rebuild for this alone or remove them outside the
+coordinated rebuild. Job 2 verified inventory; it did not dispose of these items.
