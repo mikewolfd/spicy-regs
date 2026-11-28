@@ -89,9 +89,9 @@
     },
     "court_dockets": {
       "family": "courtlistener",
-      "artifactDigest": "sha256:af871b812db833b0f93d7d03f7e65617635c1b03fc723303ffa3b65d283e3cca",
-      "publishedAt": "2026-11-27T18:37:40Z",
-      "receipts": "generations/courtlistener/af871b812db833b0f93d7d03f7e65617635c1b03fc723303ffa3b65d283e3cca/etl_receipts.parquet"
+      "artifactDigest": "sha256:2090292e45575a1a77bca717951a7254c16c1249d49005fa72a47920838f4f45",
+      "publishedAt": "2026-11-28T18:37:24Z",
+      "receipts": "generations/courtlistener/2090292e45575a1a77bca717951a7254c16c1249d49005fa72a47920838f4f45/etl_receipts.parquet"
     },
     "court_opinion_clusters": {
       "family": "court-opinion-clusters",
