@@ -15,6 +15,8 @@ import sys
 from collections import Counter
 from collections.abc import Iterator, Mapping
 from dataclasses import asdict
+from itertools import islice
+from os import getenv
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -24,7 +26,8 @@ from spicy_docs.schemas.law_tables import usc_section_place
 from spicy_docs.sources.uscode import iter_act_fragments, read_table3_bulk_member
 from spicy_docs.sources.uscode.table3 import parse_act_fragment
 
-from spicy_regs.etl_receipts import DatasetPolicy, RECEIPT_KEY, RECEIPT_SCHEMA, ReceiptContext, write_dataset
+from spicy_regs.etl_receipts import DatasetPolicy
+from spicy_regs.sources import publication
 
 FAMILY = "table3-history"
 READER_VERSION = "table3-historical-public/2"
@@ -76,9 +79,9 @@ def digest(body: bytes) -> str:
     return "sha256:" + hashlib.sha256(body).hexdigest()
 
 
-def receipt_generation_id(*, expected_sha256: str, release_point: str) -> str:
-    """Deterministic receipt generation identity for one pinned Table III replay."""
-    return digest(json.dumps([READER_VERSION, expected_sha256, release_point], separators=(",", ":")).encode())
+def _record_id(identity: tuple) -> str:
+    body = json.dumps(identity, separators=(",", ":")).encode()
+    return "table3-history:" + hashlib.sha256(body).hexdigest()
 
 
 def historical_records(body: bytes, *, expected_sha256: str, release_point: str) -> Iterator[dict]:
@@ -105,9 +108,9 @@ def historical_records(body: bytes, *, expected_sha256: str, release_point: str)
             position = positions[act.search_key]
             positions[act.search_key] += 1
             section_key, place = usc_section_place(record.usc_section)
-            identity = json.dumps([member_sha, release_point, act.search_key, position], separators=(",", ":"))
+            identity = (member_sha, release_point, act.search_key, position)
             yield {
-                "id": "table3-history:" + hashlib.sha256(identity.encode()).hexdigest(),
+                "id": _record_id(identity),
                 "source_sha256": expected_sha256,
                 "member_sha256": member_sha,
                 "member_name": member_name,
@@ -198,13 +201,44 @@ def _verify_constant_columns(path: Path, expected: Mapping[str, str], *, label: 
         return total
 
 
+def _verify_candidate(
+    path: Path, archive: Path, *, expected_sha256: str, release_point: str, snapshot: dict | None,
+) -> None:
+    """Check a held table against its byte pin or the exact retained archive."""
+    if snapshot is not None and publication.table_owner(snapshot, path.name) is not None:
+        member = publication.single_member(snapshot, path.name)
+        with path.open("rb") as stream:
+            actual = "sha256:" + hashlib.file_digest(stream, "sha256").hexdigest()
+        if actual == member.sha256 and path.stat().st_size == member.byte_size:
+            return
+
+    proof = path.parent / "receipt.json"
+    if proof.is_file() and not proof.is_symlink():
+        recorded = json.loads(proof.read_bytes())
+        with path.open("rb") as stream:
+            actual = "sha256:" + hashlib.file_digest(stream, "sha256").hexdigest()
+        if (recorded.get("status"), recorded.get("source_sha256"), recorded.get("release_point"),
+                recorded.get("output_sha256")) != ("candidate-verified", expected_sha256, release_point, actual):
+            raise ValueError("Table III candidate differs from its replay proof")
+        return
+
+    # A table copied on its own has no independent local byte pin. Compare the
+    # typed rows against the same exact original without loading the full table.
+    body = _read_bounded_archive(archive, expected_sha256=expected_sha256)
+    expected = historical_records(body, expected_sha256=expected_sha256, release_point=release_point)
+    with pq.ParquetFile(path) as parquet:
+        held = (row for batch in parquet.iter_batches(batch_size=2048) for row in batch.to_pylist())
+        for actual_row, expected_row in zip(held, expected, strict=True):
+            if actual_row != expected_row:
+                raise ValueError("Table III candidate differs from the retained archive records")
+
+
 def replay(
     archive: Path,
     output: Path,
     *,
     expected_sha256: str,
     release_point: str,
-    validation_backend: str = "reference",
 ) -> dict:
     """Write a fresh local candidate, or retain a refusal receipt without data output."""
     output.mkdir(parents=True, exist_ok=False)
@@ -221,73 +255,27 @@ def replay(
         "identity_fields": list(IDENTITY_FIELDS),
         "scope": "All records in this exact retained member; no publisher completeness or publication claim",
     }
-    generation = receipt_generation_id(expected_sha256=expected_sha256, release_point=release_point)
-    receipt["generation"] = generation
     try:
-        with archive.open("rb") as stream:
-            body = stream.read(MAX_ARCHIVE_BYTES + 1)
-        if len(body) > MAX_ARCHIVE_BYTES:
-            raise ValueError("Table III archive exceeds byte bound")
+        body = _read_bounded_archive(archive, expected_sha256=expected_sha256)
+        rows = historical_records(body, expected_sha256=expected_sha256, release_point=release_point)
+        staged.mkdir()
+        candidate = staged / "table3_historical_records.parquet"
         count = 0
         acts = set()
-        metadata = None
-
-        def records():
-            nonlocal count, metadata
-            for row in historical_records(body, expected_sha256=expected_sha256, release_point=release_point):
-                metadata = {key: row[key] for key in ("member_name", "member_sha256")}
-                count += 1
-                acts.add(row["act_key"])
-                position = {
-                    key: row[key]
-                    for key in (
-                        *IDENTITY_FIELDS,
-                        "member_name",
-                        "fragment_position",
-                        "fragment_record_position",
-                        "record_native_id",
-                    )
-                }
-                context = ReceiptContext(
-                    generation,
-                    row["id"],
-                    READER_VERSION,
-                    [
-                        {
-                            "source_id": expected_sha256,
-                            "source_uri": expected_sha256,
-                            "sha256": expected_sha256,
-                            "locator": json.dumps(position, sort_keys=True),
-                            "body_version": release_point,
-                        },
-                        {
-                            "source_id": row["member_sha256"],
-                            "sha256": row["member_sha256"],
-                            "locator": row["member_name"],
-                        },
-                    ],
-                )
-                yield {**row, "source_position": position}, context
-
-        candidate, etl_receipts = write_dataset(
-            records(),
-            staged,
-            POLICY,
-            batch_size=2048,
-            validation_backend=validation_backend,
-            generation_id=generation,
-        )
-        assert candidate is not None
-        output_digest = hashlib.sha256()
+        metadata = {}
+        with pq.ParquetWriter(candidate, SCHEMA, compression="zstd") as writer:
+            while batch := list(islice(rows, 2048)):
+                writer.write_table(pa.Table.from_pylist(batch, schema=SCHEMA))
+                count += len(batch)
+                acts.update(row["act_key"] for row in batch)
+                metadata = {key: batch[0][key] for key in ("member_name", "member_sha256")}
         with candidate.open("rb") as stream:
-            for chunk in iter(lambda: stream.read(1024 * 1024), b""):
-                output_digest.update(chunk)
+            output_digest = hashlib.file_digest(stream, "sha256").hexdigest()
         target = output / "table3_historical_records.parquet"
         candidate.rename(target)
-        etl_receipts.rename(output / RECEIPT_KEY)
         staged.rmdir()
-        receipt.update(status="candidate-verified", records=count, acts=len(acts), **(metadata or {}))
-        receipt["output_sha256"] = "sha256:" + output_digest.hexdigest()
+        receipt.update(status="candidate-verified", records=count, acts=len(acts), **metadata)
+        receipt["output_sha256"] = "sha256:" + output_digest
         receipt["schema"] = str(SCHEMA)
         receipt["policy"] = POLICY.descriptor()
     except Exception as error:
@@ -309,13 +297,11 @@ def prepare_generation(
     release_point: str,
     candidate: Path | None = None,
     read_snapshot: Mapping | None = None,
-    validation_backend: str = "reference",
 ) -> dict:
     """Package one verified Table III historical replay into an admitted ``table3-history`` generation.
 
-    When ``candidate`` is provided, reuses its ``table3_historical_records.parquet`` and
-    ``etl_receipts.parquet`` after verifying the archive digest, member digest, release
-    point, schema, and constant provenance pins across every row group. Otherwise runs
+    When ``candidate`` is provided, reuses its ``table3_historical_records.parquet``
+    after verifying the archive, schema, record identities, and provenance columns. Otherwise runs
     :func:`replay` first in a private staging directory. Never publishes to R2; pass the
     printed ``generation`` and ``evidence`` paths to ``publish-local-generation --family table3-history``.
     """
@@ -324,7 +310,6 @@ def prepare_generation(
     from spicy_regs import generations
     from spicy_regs.native_types import described_schema
     from spicy_regs.source_evidence import CaptureEvidence, PRIOR_ROLE
-    from spicy_regs.sources import publication
 
     if archive.is_symlink():
         raise ValueError("Table III archive must not be a symlink")
@@ -343,6 +328,11 @@ def prepare_generation(
         publication.parse_index(json.dumps(read_snapshot).encode()) if read_snapshot is not None else None
     )
 
+    if parsed_snapshot is not None:
+        publication.require_live_receipt_pins(parsed_snapshot, [POLICY.dataset])
+    elif public_url := getenv("R2_PUBLIC_URL"):
+        publication.require_live_receipt_pins(publication.current_index(public_url), [POLICY.dataset])
+
     body = _read_bounded_archive(archive, expected_sha256=expected_sha256)
     member_name, stated_point, member = read_table3_bulk_member(
         body, max_bytes=MAX_ARCHIVE_BYTES, max_member_bytes=MAX_MEMBER_BYTES
@@ -351,8 +341,6 @@ def prepare_generation(
         raise ValueError("Table III member states a different release point")
     member_sha = digest(member)
     del member, body
-
-    gen_id = receipt_generation_id(expected_sha256=expected_sha256, release_point=release_point)
 
     output.mkdir(parents=True, exist_ok=False)
     with TemporaryDirectory(dir=output.parent, prefix=".table3-history-stage-") as scratch:
@@ -363,21 +351,15 @@ def prepare_generation(
                 replay_dir,
                 expected_sha256=expected_sha256,
                 release_point=release_point,
-                validation_backend=validation_backend,
             )
             subject_src = replay_dir / "table3_historical_records.parquet"
-            receipt_src = replay_dir / RECEIPT_KEY
         else:
             subject_src = candidate / "table3_historical_records.parquet"
-            receipt_src = candidate / RECEIPT_KEY
-            for path in (subject_src, receipt_src):
-                if path.is_symlink() or not path.is_file():
-                    raise ValueError(f"Candidate is missing regular file {path.name}")
+            if subject_src.is_symlink() or not subject_src.is_file():
+                raise ValueError(f"Candidate is missing regular file {subject_src.name}")
 
         if not pq.read_schema(subject_src).equals(SCHEMA):
             raise ValueError("Candidate table3_historical_records.parquet schema differs from POLICY")
-        if not pq.read_schema(receipt_src).equals(RECEIPT_SCHEMA):
-            raise ValueError("Candidate etl_receipts.parquet schema differs from RECEIPT_SCHEMA")
 
         subject_rows = _verify_constant_columns(
             subject_src,
@@ -390,19 +372,10 @@ def prepare_generation(
             },
             label="table3_historical_records.parquet",
         )
-        receipt_rows = _verify_constant_columns(
-            receipt_src,
-            {
-                "dataset": POLICY.dataset,
-                "policy_version": READER_VERSION,
-                "generation_id": gen_id,
-                "outcome": "accepted",
-            },
-            label="etl_receipts.parquet",
-        )
-        if receipt_rows != subject_rows:
-            raise ValueError(
-                f"Candidate receipt rows ({receipt_rows}) differ from subject rows ({subject_rows})"
+        if candidate is not None:
+            _verify_candidate(
+                subject_src, archive, expected_sha256=expected_sha256, release_point=release_point,
+                snapshot=parsed_snapshot,
             )
 
         evidence = CaptureEvidence(output, FAMILY)
@@ -430,7 +403,6 @@ def prepare_generation(
             member_name=member_name,
             member_sha256=member_sha,
             reader_version=READER_VERSION,
-            receipt_generation_id=gen_id,
             records=subject_rows,
             reused_candidate=candidate is not None,
         )
@@ -441,9 +413,6 @@ def prepare_generation(
             files=[subject_src],
             expected_keys=["table3_historical_records.parquet"],
             schemas={"table3_historical_records": described_schema(SCHEMA)},
-            receipt_path=receipt_src,
-            receipt_policies=[POLICY],
-            receipt_generation_id=gen_id,
             read_snapshot=parsed_snapshot,
             inputs=evidence.inputs(),
         )
@@ -461,7 +430,6 @@ def prepare_generation(
         "member_name": member_name,
         "member_sha256": member_sha,
         "reader_version": READER_VERSION,
-        "receipt_generation_id": gen_id,
         "records": subject_rows,
         "reused_candidate": candidate is not None,
         "published": False,
@@ -481,7 +449,6 @@ def main(argv: list[str] | None = None) -> None:
         parser.add_argument("--output", type=Path, required=True)
         parser.add_argument("--candidate", type=Path, default=None)
         parser.add_argument("--read-index", type=Path, default=None)
-        parser.add_argument("--validation-backend", choices=["reference", "bulk"], default="reference")
         args = parser.parse_args(args_in)
         snapshot = json.loads(args.read_index.read_bytes()) if args.read_index is not None else None
         print(
@@ -493,7 +460,6 @@ def main(argv: list[str] | None = None) -> None:
                     release_point=args.release_point,
                     candidate=args.candidate,
                     read_snapshot=snapshot,
-                    validation_backend=args.validation_backend,
                 ),
                 indent=2,
                 sort_keys=True,
@@ -504,7 +470,6 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--sha256", required=True)
     parser.add_argument("--release-point", required=True)
     parser.add_argument("--output", type=Path, required=True)
-    parser.add_argument("--validation-backend", choices=["reference", "bulk"], default="reference")
     args = parser.parse_args(args_in)
     print(
         json.dumps(
@@ -513,7 +478,6 @@ def main(argv: list[str] | None = None) -> None:
                 args.output,
                 expected_sha256=args.sha256,
                 release_point=args.release_point,
-                validation_backend=args.validation_backend,
             ),
             indent=2,
         )

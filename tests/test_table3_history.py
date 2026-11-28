@@ -65,16 +65,8 @@ def test_replay_writes_new_candidate_and_refuses_overwrite(tmp_path):
     table = pq.read_table(output / "table3_historical_records.parquet")
     assert table.num_rows == receipt["records"]
     assert receipt["status"] == "candidate-verified"
-    receipts = pq.read_table(output / "etl_receipts.parquet").to_pylist()
-    assert len(receipts) == table.num_rows
-    for item, row in zip(receipts, table.to_pylist()):
-        position = json.loads(item["witnesses"][0]["locator"])
-        assert position["act_record_position"] == row["act_record_position"]
-        assert item["witnesses"][1]["sha256"] == row["member_sha256"]
-        assert item["attempt_id"] == row["id"]
-        assert item["witnesses"][0]["source_uri"] == digest(body)
-        assert item["generation_id"] == receipt["generation"] != digest(body)
-        assert str(tmp_path) not in json.dumps(item)
+    assert not (output / "etl_receipts.parquet").exists()
+    assert table.to_pylist() == list(historical_records(body, expected_sha256=digest(body), release_point="119-73"))
     with pytest.raises(FileExistsError):
         replay(source, output, expected_sha256=digest(body), release_point="119-73")
 
@@ -132,7 +124,7 @@ def test_prepare_generation_from_fresh_replay_and_candidate_passes_local_publica
     assert dry_receipt["family"] == FAMILY
     assert dry_receipt["artifactDigest"] == prepared["artifactDigest"]
     assert dry_receipt["tables"]["table3_historical_records.parquet"]["rows"] == prepared["records"]
-    assert dry_receipt["etlReceipts"]["rows"] == prepared["records"]
+    assert dry_receipt["etlReceipts"] is None
 
     # 2. Consumer SQL join against laws: modern public laws join cleanly while pre-1957 chapters stay separate.
     gen_parquet = Path(prepared["generation"]) / "table3_historical_records.parquet"
@@ -178,16 +170,15 @@ def test_prepare_generation_from_fresh_replay_and_candidate_passes_local_publica
     )
     assert reused["reused_candidate"] is True
     assert reused["records"] == prepared["records"]
-    assert reused["receipt_generation_id"] == prepared["receipt_generation_id"]
+    assert pq.read_table(Path(reused["generation"]) / gen_parquet.name).equals(pq.read_table(gen_parquet))
 
-    # 4. Tampered candidate release_point or receipt generation_id is refused before generation creation.
+    # 4. Tampered candidate release_point is refused before generation creation.
     bad_candidate = tmp_path / "tampered-candidate"
     bad_candidate.mkdir()
     table = pq.read_table(candidate / "table3_historical_records.parquet")
     idx = table.schema.get_field_index("release_point")
     tampered = table.set_column(idx, "release_point", pa.array(["119-99"] * table.num_rows, type=pa.string()))
     pq.write_table(tampered, bad_candidate / "table3_historical_records.parquet")
-    (bad_candidate / "etl_receipts.parquet").write_bytes((candidate / "etl_receipts.parquet").read_bytes())
     with pytest.raises(ValueError, match="release_point"):
         prepare_generation(
             source,
@@ -196,3 +187,23 @@ def test_prepare_generation_from_fresh_replay_and_candidate_passes_local_publica
             release_point="119-73",
             candidate=bad_candidate,
         )
+
+
+
+def test_prepare_refuses_changed_row_even_when_identity_and_source_pins_match(tmp_path):
+    from spicy_regs.sources.table3_history import prepare_generation
+
+    body = archive(FIXTURE.read_bytes())
+    source = tmp_path / "source.zip"
+    source.write_bytes(body)
+    candidate = tmp_path / "candidate"
+    pin = digest(body)
+    replay(source, candidate, expected_sha256=pin, release_point="119-73")
+    (candidate / "receipt.json").unlink()
+    path = candidate / "table3_historical_records.parquet"
+    table = pq.read_table(path)
+    pq.write_table(table.set_column(table.schema.get_field_index("status"), "status",
+                                    pa.array(["tampered"] * table.num_rows)), path)
+
+    with pytest.raises(ValueError, match="differs from the retained archive"):
+        prepare_generation(source, tmp_path / "refused", expected_sha256=pin, release_point="119-73", candidate=candidate)

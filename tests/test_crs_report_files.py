@@ -109,10 +109,10 @@ def test_interrupted_capture_or_extraction_recovers_without_download(tmp_path, s
     directory = tmp_path / "run"
     writer, extract = files._write, files.extract_text
     if phase == "body":
-        def fail_body(rows, path, generation_id):
+        def fail_body(rows, path):
             if path.name.endswith("-body"):
                 raise RuntimeError("injected body phase interruption")
-            return writer(rows, path, generation_id)
+            return writer(rows, path)
         monkeypatch.setattr(files, "_write", fail_body)
     else:
         monkeypatch.setattr(files, "extract_text", lambda *_: (_ for _ in ()).throw(RuntimeError("injected extraction interruption")))
@@ -155,15 +155,19 @@ def test_unavailable_and_content_mismatch_are_explicit(tmp_path, source, status)
 
 
 @pytest.mark.parametrize("status", [404, 200])
-def test_unavailable_and_refused_receipts_witness_only_the_actual_metadata_original(tmp_path, source, status):
+def test_unavailable_and_refused_rows_pin_the_actual_metadata_original(tmp_path, source, status):
+    from spicy_docs.storage.raw_archive import CentralRawArchiveStore
     _, _transport = source
     transport = httpx.MockTransport(lambda _: httpx.Response(status,
         stream=httpx.ByteStream(b"<html>missing or mismatched file</html>"), headers={"Content-Type": "text/html"}))
-    result = files.build_crs_report_files(tmp_path / "run", [report()], allow_network=True, transport=transport)
+    metadata = report()
+    result = files.build_crs_report_files(tmp_path / "run", [metadata], allow_network=True, transport=transport)
     [row] = rows(result)
-    [receipt] = pq.read_table(Path(result["bundle"]) / "etl_receipts.parquet").to_pylist()
-    assert receipt["witnesses"] == [{"source_id": "congress.gov:crs-detail", "source_uri": None,
-        "sha256": row["metadata_source_sha256"], "locator": "/CRSReport", "body_version": None}]
+    expected = json.loads(metadata["detail_witness_json"])[0]["sha256"]
+    receipt = files._receipt(CentralRawArchiveStore(), row["association_receipt_key"], row["association_receipt_sha256"])
+    assert row["metadata_source_sha256"] == expected == receipt["receipt"]["selection"][-1]
+    assert receipt["files"] == [] and row["source_sha256"] is None
+    assert not (Path(result["bundle"]) / "etl_receipts.parquet").exists()
 
 
 def test_named_html_challenge_counts_retained_bytes_and_stops_at_whole_run_bound(tmp_path, source):

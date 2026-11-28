@@ -1,8 +1,8 @@
 """Hermetic tests for the bulk-docket mapping (no network, no big files)."""
 from __future__ import annotations
 
+from spicy_regs.transforms.build_courtlistener import COLUMNS
 from spicy_regs.transforms.build_court_dockets_bulk import (
-    COLUMNS,
     is_apa_nature,
     shape_bulk_docket,
 )

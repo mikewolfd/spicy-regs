@@ -21,12 +21,13 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 from loguru import logger
 
-from spicy_regs.transforms.build_courtlistener import CL_BASE_URL, COLUMNS
-from spicy_regs.court_receipts import file_witness, finish_court_output
+from spicy_regs.transforms.build_courtlistener import CL_BASE_URL
+from spicy_regs.court_receipts import file_witness
+from spicy_regs.court_subjects import REFUSED, SUBJECT_SCHEMAS, normalize_court_row
 
 BATCH_ROWS = 50_000
 
-_SCHEMA = pa.schema([(c, pa.string()) for c in COLUMNS])
+_SCHEMA = SUBJECT_SCHEMAS["court_dockets"]
 
 #: Native columns whose empty string is NULL in the host schema.
 _EMPTY_IS_NULL = (
@@ -178,7 +179,6 @@ def build_court_dockets_bulk(
     missing_courts = 0
     null_case_name = 0
     blocked = 0
-    receipts = []
     try:
         batch: list[dict] = []
         for row in reader.iter_records():
@@ -189,17 +189,17 @@ def build_court_dockets_bulk(
                 null_case_name += 1
             if (row.get("blocked") or "").strip() == "t":
                 blocked += 1
-            batch.append(mapped)
+            try:
+                batch.append(normalize_court_row("court_dockets", mapped))
+            except REFUSED as error:
+                logger.warning("Court docket {} was refused: {}", mapped["cl_docket_id"], error)
+                continue
             if len(batch) >= batch_rows:
                 table = pa.Table.from_pylist(batch, schema=_SCHEMA)
                 if writer is None:
                     writer = pq.ParquetWriter(out_file, schema=_SCHEMA, compression="zstd")
                 writer.write_table(table)
                 rows_mapped += len(batch)
-                receipts.append({
-                    "rows": rows_mapped,
-                    "compressed_bytes": out_file.stat().st_size,
-                })
                 batch = []
         if batch:
             table = pa.Table.from_pylist(batch, schema=_SCHEMA)
@@ -223,6 +223,7 @@ def build_court_dockets_bulk(
     identity = {
         "source": str(dockets_file),
         "source_bytes": dockets_file.stat().st_size,
+        "inputs": [file_witness(path) for path in (dockets_file, courts_file)],
         "dump_date": dump_date.isoformat(),
         "reader": {name: getattr(reader, name) for name in ("rows_scanned", "rows_yielded",
                                                            "compressed_bytes", "decompressed_bytes", "stopped_early")},
@@ -230,14 +231,13 @@ def build_court_dockets_bulk(
         "missing_courts": missing_courts,
         "null_case_name": null_case_name,
         "blocked": blocked,
-        "output": str(out_file),
+        "output": str(output_dir / "court_dockets.parquet"),
         "output_bytes": out_file.stat().st_size,
         "sha256": sha256,
-        "schema": COLUMNS,
+        "schema": _SCHEMA.names,
     }
     (output_dir / "court_dockets.parquet.receipt.json").write_text(
         json.dumps(identity, indent=2, sort_keys=True) + "\n")
     logger.info("Court dockets bulk: {:,} rows, {:,} blocked, {:,} missing courts, sha={}",
                 rows_mapped, blocked, missing_courts, sha256[:24])
-    return finish_court_output('court_dockets', out_file, output_dir,
-                               witnesses=[file_witness(dockets_file), file_witness(courts_file), file_witness(out_file)])
+    return out_file.replace(output_dir / "court_dockets.parquet")
