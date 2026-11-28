@@ -893,10 +893,10 @@ def _seed_native_bill_family_selection(root: Path, monkeypatch) -> Path:
                             "version_code": "introduced-in-house",
                             "source": "govinfo",
                             "seq": "0",
-                            "match_path": "sec-1",
+                            "match_path": None,
                             "body": "Short title.",
                             "body_chars": "12",
-                            "body_sha256": f"sha256:{HEX}",
+                            "body_sha256": f"sha256:{hashlib.sha256(b'Short title.').hexdigest()}",
                             "congress": "119",
                         }
                     ],
