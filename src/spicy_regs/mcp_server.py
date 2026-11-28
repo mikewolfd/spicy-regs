@@ -2962,30 +2962,53 @@ def _tools() -> list[Tool]:
         namespace: Namespace,
         identifier: Annotated[str, Field(min_length=1, max_length=256)],
         on_date: Annotated[str | None, Field(pattern=r"^\d{4}-\d{2}-\d{2}$")] = None,
+        as_of: Annotated[str | None, Field(pattern=r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$")] = None,
     ) -> dict[str, Any]:
-        """Look up an agency identifier or reviewed alias in RefSpec Agency Registry View 1.4.
+        """Look up an agency identifier or reviewed name in RefSpec Agency Registry View 1.5.
 
-        Namespaces are regulations.gov:agency (e.g. OPM), federal_register_agency
-        (e.g. 406), and name (e.g. Bureau of Land Management, USMC). Labels are
-        not identifiers under regulations.gov:agency or federal_register_agency;
-        name matches strictly by RefSpec's published name_key against the 157
-        owner-reviewed aliases and 472 pinned Federal Register organizations,
-        never fuzzy. Return mapping evidence, publication pins and documented
-        abstentions. Parent relationships, partOf aliases, and succession events
-        are not identity: whether two names are one agency is the registry's own
-        judgment, stated in each evidence row's reasoning sentence. parent_labels
-        gives each parent's name where the registry's rows state one (null where
-        none does). REF-072 bridge and event evidence and REF-075/REF-077 alias
-        evidence stay separate from REF-038 candidates.
+        Use regulations.gov:agency (OPM), federal_register_agency (406), or name
+        (Bureau of Land Management). Name lookup uses reviewed aliases and
+        roster names, not fuzzy matching. Evidence rows give the registry's
+        reasoning; parent_labels names known parents. Parents, partOf aliases
+        and successors do not assert identity.
+
+        Use as_of (YYYY-MM-DD) to follow dated succession from the match.
+        registry_evidence.lineage_as_of gives effective agencies and later
+        transitions; undated mappings do not prove historical existence.
         registry_evidence.current_lineage is computed for federal_register_agency
-        ids only (regulations.gov:agency and name read not_applicable) and
-        follows the owner policy without dates; on_date preserves evidence but
-        cannot establish historical identity. No acquisition, new adjudication,
-        or money attribution is performed.
+        ids only, without dates. Legacy on_date keeps evidence without resolving
+        dated lineage; do not combine it with as_of.
         """
         from spicy_regs.vocabulary_mapping import lookup_agency as lookup
 
-        return lookup(namespace, identifier, on_date=on_date)
+        return lookup(namespace, identifier, on_date=on_date, as_of=as_of)
+
+    @tool
+    def lookup_concept(
+        query: Annotated[str, Field(min_length=1, max_length=200)],
+        limit: Annotated[int, Field(strict=True, ge=1, le=50)] = 10,
+        schemes: list[Annotated[str, Field(min_length=1)]] | None = None,
+    ) -> dict[str, Any]:
+        """Search RefSpec's pinned U.S. civic vocabulary, optionally filtered by scheme URIs.
+
+        Returns ranked concepts, the match tier, any spelling correction, and
+        pack provenance. An empty list means the pack found no match.
+        """
+        from spicy_regs.refspec_tools import lookup_concept as lookup
+
+        return lookup(query, limit, schemes)
+
+    @tool
+    def explain_identifier(value: Annotated[str, Field(min_length=1, max_length=256)]) -> dict[str, Any]:
+        """Explain one CFR, U.S. Code, Federal Register, RIN, or FERC docket identifier.
+
+        Describes citation structure or cites the published FERC docket prefix.
+        It does not confirm that a particular record exists or say what a
+        proceeding concerns. Unsupported identifiers return unrecognized.
+        """
+        from spicy_regs.refspec_tools import explain_identifier as explain
+
+        return explain(value)
 
     @tool
     def list_sources(subject: Annotated[str | None, Field(min_length=1, max_length=64)] = None) -> dict[str, Any]:

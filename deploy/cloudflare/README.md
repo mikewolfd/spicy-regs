@@ -226,6 +226,21 @@ and public objects. Direct catalog access showed no freshness benefit in that
 measurement. ETL credentials belong to the ingestion workflows, independently
 of this public serving configuration.
 
+### RefSpec vocabulary pack
+
+The image verifies and installs the pinned RefSpec wheel separately from
+`uv.lock`. `lookup_concept` fetches the immutable `us-civic-core` pack on first
+use, checks its SHA-256, and reuses a read-only reader. Verify that the immutable
+pack URL is published before enabling traffic that relies on this tool.
+`lookup_agency` and `explain_identifier` do not fetch the pack.
+
+For an offline image, set `SPICY_REGS_REFSPEC_PACK_PATH` to a mounted pack.
+To select a different verified pack, set `SPICY_REGS_REFSPEC_PACK_SHA256` to its
+64-character lowercase digest and supply either a local path or
+`SPICY_REGS_REFSPEC_PACK_URL` (HTTPS). The server snapshots verified bytes in a
+private, digest-keyed directory under `/tmp/refspec-pack`. A corrupt cache entry
+is refused, not silently replaced; remove that entry and restart the reader.
+
 ## Before cutover (don't skip)
 
 `mcp.spicy-regs.dev` points at Vercel today. Bring this up alongside it, then:
