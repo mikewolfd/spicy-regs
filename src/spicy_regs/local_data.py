@@ -46,6 +46,12 @@ class LocalSelection:
         """Every local file of table ``name``: a split table's members in index order, else its one file."""
         return self.split[name] if name in self.split else (self.files[name][0],)
 
+    @property
+    def native_public_members(self) -> dict[str, list[str]]:
+        """Only public members from the verified native selection."""
+        return {name: [str(path) for path in value.subjects] for name, value in self.native.items()
+                if value.receipts is None}
+
 
 def receipt_local_key(member) -> Path:
     """Family and generation stay in the local key, avoiding shared-name collisions."""

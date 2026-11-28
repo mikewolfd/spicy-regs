@@ -52,9 +52,8 @@ def test_the_shared_logs_are_exactly_the_datasets_several_families_declare():
     assert subject_catalog.shared_receipt_logs() == SHARED
     assert set(several) == {"congress_acquisition"}, several
     # The shared marker also applies to archived generations from earlier writers.
-    assert writers["legislative_document_file_states"] == {"print-citations"}
-    # Two rollups publishing into one family are one writer: the citation reads have one owner.
-    assert writers["document_citation_reads"] == {"print-citations"}
+    assert "legislative_document_file_states" not in writers
+    assert "document_citation_reads" not in writers
     # Some source-owner checkpoints have policies before their rollup declares them.
     # This guard tests actual writers, without assigning undeclared checkpoints an owner.
     for dataset, families in writers.items():

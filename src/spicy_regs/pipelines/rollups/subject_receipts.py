@@ -107,9 +107,11 @@ class SelectedPriors:
         from spicy_regs.subject_catalog import retired_receipt_datasets
 
         if dataset in READ_TABLES and dataset in retired_receipt_datasets():
-            if dataset in self.selected.local:
-                return self.selected.select(dataset, last_receipts=True)
-            return self.selected.select(READ_TABLES[dataset])
+            if dataset not in self.selected.local:
+                outcome = self.selected.select(READ_TABLES[dataset])
+                if outcome is not None:
+                    return outcome
+            return self.selected.select(dataset, last_receipts=True)
         if dataset in FILE_CHECKPOINTS and dataset in self.last_receipts:
             outcome_table = FILE_CHECKPOINTS[dataset]
             if self.selected.index is not None or outcome_table in self.selected.local:
@@ -1017,12 +1019,14 @@ class LegislativeTableRollup(NativeReceiptLifecycle):
                 schemas[dataset] = described_schema(subject_schema(dataset))
         return schemas
 
-    def _prime(self, output_dir, snapshot=None):
-        if snapshot is not None:
-            from spicy_regs.sources import publication
+    def _new_receipt_work(self, output_dir, snapshot=None):
+        from spicy_regs.sources import publication
 
+        if snapshot is None and (public_url := os.getenv("R2_PUBLIC_URL")):
+            snapshot = publication.current_index(public_url)
+        if snapshot is not None:
             publication.require_live_receipt_pins(dict(snapshot), self.retired_receipt_datasets)
-        return super()._prime(output_dir, snapshot)
+        return super()._new_receipt_work(output_dir, snapshot)
 
     def build_tables(self, output_dir, builder, **kwargs):
         from spicy_regs import congress_tables, legislative_tables
@@ -1039,6 +1043,14 @@ class LegislativeTableRollup(NativeReceiptLifecycle):
             raise ValueError("Producer outputs differ from the complete classified family")
         self.retain_replaced_priors(prior, paths)
         registry = field_registry()
+        family = getattr(self, "publication_family", None) or self.name
+
+        def carry_outcomes(path):
+            if family == "print-citations":
+                selected = prior.selected.select(path.stem)
+                if selected is not None and len(selected.subjects) == 1:
+                    legislative_tables.carry_unchanged_outcomes(path, selected.subjects[0])
+
         mapped_subjects: dict[str, list[str]] = {}
         source_outputs: list[tuple[str, Path]] = []
         subjects: list[Path] = []
@@ -1069,9 +1081,9 @@ class LegislativeTableRollup(NativeReceiptLifecycle):
                     legislative_tables.write_read_outcomes(
                         dataset, path, outcome_target, generation_id=self.receipt_generation_id
                     )
+                carry_outcomes(outcome_target)
                 mapped_subjects[outcome_name] = [f"{outcome_name}.parquet"]
                 subjects.append(outcome_target)
-        family = getattr(self, "publication_family", None) or self.name
         if file_table := FILE_TABLES.get(family):
             file_target = candidate / f"{file_table}.parquet"
             with phase_log("file-outcomes", dataset=file_table):
@@ -1085,7 +1097,12 @@ class LegislativeTableRollup(NativeReceiptLifecycle):
                     checkpoints=checkpoints,
                     carried=prior.carried_partitions,
                 )
+            carry_outcomes(file_target)
             subjects.append(file_target)
+        if family == "print-citations":
+            # Receipt-era inputs have been verified and converted. Keep the
+            # original pinned generation and release the temporary copies.
+            shutil.rmtree(prior.directory)
         visible: list[Path] = []
         with phase_log("visible-copies", files=len(subjects)):
             for source in subjects:

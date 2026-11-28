@@ -6,8 +6,8 @@ is acquired here. Successful zero-result reads replace only that kind/key/text/
 rule scope; refused reads leave prior findings and checkpoints untouched.
 
 Every successful read is a checkpoint in ``document_citations``' metadata, and
-``document_citation_reads`` (:func:`write_citation_reads`) publishes them as
-rows, so a field read with no citation is told from one never read.
+:func:`write_citation_reads` supplies those rows to the rollup's public
+``document_citation_read_outcomes`` table, including successful zeroes.
 """
 
 from dataclasses import dataclass
@@ -31,7 +31,7 @@ from spicy_docs.interpretation.citations import (
 )
 from spicy_docs.schemas.document_citation_tables import DocumentProvenance, shape_document_citation
 
-from spicy_regs.citation_sources import TEXT_SOURCES, document_key
+from spicy_regs.citation_sources import TEXT_SOURCES, check_citation_key, document_key
 from spicy_regs.legislative_documents import native_document_key
 from spicy_regs.transforms.read_checkpoints import checkpoint_metadata, read_checkpoints
 from spicy_regs.transforms.table_merge import merge_contract_table, prior_scratch_path, published_table
@@ -177,9 +177,7 @@ def _normalize_prior_keys(prior: Path | None) -> list[dict[str, Any]]:
         kind, original = row.get("document_kind"), row.get("document_key")
         key = native_document_key(kind, original)
         scope = kind, key
-        if scope in spellings and spellings[scope] != original:
-            raise ValueError("Historical citation keys converge on one native scope")
-        spellings[scope] = original
+        check_citation_key(spellings, scope, original)
         return {**row, "document_key": key}
 
     checkpoints = [normalize(state) for state in read_checkpoints(prior, NAMESPACE)]

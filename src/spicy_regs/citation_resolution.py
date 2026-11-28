@@ -16,7 +16,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from spicy_regs.identifiers import normalize_rin, section_order_sql
-from spicy_regs.citation_sources import TEXT_SOURCES
+from spicy_regs.citation_sources import TEXT_SOURCES, check_citation_key
 from spicy_regs.gao_citation_keys import CITATION_PRODUCT_SQL
 
 #: /2: a usc_section citation is looked up in the published U.S. Code (release point sections) rather than in
@@ -164,6 +164,17 @@ def _snapshot(snapshots: Mapping[str, Mapping[str, Any]], route: Route) -> Mappi
 def _occurrence_key(item: Mapping[str, Any]) -> str:
     fields = ("document_kind", "document_key", "text_sha256", "cite_kind", "target_key", "span_start")
     return hashlib.sha256(json.dumps([item.get(k) for k in fields], ensure_ascii=False).encode()).hexdigest()
+
+
+def normalize_citation_key(row: Mapping[str, Any], key: Any, court_keys: dict) -> dict:
+    """Use the body key shared by current extraction and historical receipt lookup."""
+    from spicy_regs.legislative_documents import native_document_key
+
+    kind = row["document_kind"]
+    normalized = native_document_key(kind, key)
+    if kind == "court_opinion_derived_pdf":
+        check_citation_key(court_keys, normalized, row["document_key"])
+    return {**row, "document_key": normalized}
 
 
 def _holds(cursor: Any, route: Route, columns: tuple[str, ...]) -> bool:

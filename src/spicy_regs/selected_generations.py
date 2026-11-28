@@ -411,7 +411,13 @@ def remember_generation(root: Path, directory: Path, artifact) -> None:
         # The outcome table now owns incremental checkpoint reads for this dataset.
         removed = [dataset for dataset, outcome in (READ_TABLES | FILE_CHECKPOINTS).items()
                    if outcome in public_datasets and dataset in retired]
-        selected = [SelectedDataset(name, tuple(subjects.get(name, ())), None, None) for name in sorted(public_datasets)]
+        # Citation resolution joins occurrences and read outcomes from one
+        # immutable artifact. Other receipt-free selections keep their existing IDs.
+        generation = artifact.pin.artifact_digest if "document_citations" in public_datasets else None
+        selected = [
+            SelectedDataset(name, tuple(subjects.get(name, ())), None, generation)
+            for name in sorted(public_datasets)
+        ]
         _remember_selection(root, selected, checked, removed=removed)
     else:
         selected = [

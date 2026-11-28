@@ -268,7 +268,7 @@ def _native_print_family(tmp_path, monkeypatch):
 
 
 def test_the_print_citations_family_rebuilds_the_reads_from_its_merged_citation_table(tmp_path, monkeypatch):
-    """Successful empty reads survive as shared receipts beside the complete native subject family."""
+    """Successful empty reads survive in the public outcomes beside the complete subject family."""
     from spicy_regs.pipelines.rollups.print_citations import PrintCitationsRollup
     from spicy_regs.pipelines.rollups.subject_receipts import SelectedPriors
 
@@ -277,7 +277,8 @@ def test_the_print_citations_family_rebuilds_the_reads_from_its_merged_citation_
     assert [row["document_key"] for row in pq.read_table(reads).to_pylist()] == ["empty"]
     assert "document_citation_reads.parquet" not in PrintCitationsRollup.outputs
     assert "document_citation_reads.parquet" in PrintCitationsRollup.source_outputs
-    assert next(p for p in PrintCitationsRollup.receipt_policies if p.dataset == "document_citation_reads").receipt_only
+    assert PrintCitationsRollup.receipt_policies == ()
+    assert "document_citation_read_outcomes.parquet" in PrintCitationsRollup.outputs
 
 
 def test_the_held_citations_rollup_records_its_familys_citation_table_as_no_parent(tmp_path, monkeypatch):

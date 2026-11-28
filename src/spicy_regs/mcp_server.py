@@ -1107,6 +1107,7 @@ def _build_connection_inputs(con, publication):
                                    for name, value in local.native.items() if value.receipts is not None},
                         "native_receipt_free": {name: value.generation_id for name, value in local.native.items()
                                                 if value.receipts is None},
+                        "native_public_members": local.native_public_members,
                     }
                 )
             ],
@@ -2655,7 +2656,7 @@ def _source_read(
     if parent not in tables:
         return {"table": parent, "status": "unavailable"}, None
     if parent not in selected["selected_sources"]:
-        raise ValueError(f"Citation source {parent} requires selected native ETL receipts")
+        raise ValueError(f"Citation source {parent} requires selected native ETL receipts or verified public tables")
     try:
         if kind not in TEXT_SOURCES:
             from spicy_regs.govinfo_revisions import latest_package_rows
@@ -3448,11 +3449,10 @@ def _tools() -> list[Tool]:
             if capped or offset or source_read["status"] == "not_read":
                 result["coverage"]["partial"] = True
         # Each resolved target carries its own target_snapshot; publication names the tables the lookup read.
-        pins = _reply_pins(cursor, status["publication"], [
-            name for name in ("document_citations", parent, *([HELD_FIELD_READS] if held_field else ()))
-            if name in status["publication"]
-        ])
-        for name in ("document_citations", parent, *([HELD_FIELD_READS] if held_field else ())):
+        reads = processing.get("read_outcomes") or HELD_FIELD_READS
+        input_tables = ("document_citations", parent, *([reads] if held_field else ()))
+        pins = _reply_pins(cursor, status["publication"], [name for name in input_tables if name in status["publication"]])
+        for name in input_tables:
             if name in processing["publication"]:
                 pins.setdefault(name, processing["publication"][name])
         source_pin = status["publication"].get(parent, {})
