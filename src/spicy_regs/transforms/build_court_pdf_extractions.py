@@ -130,13 +130,13 @@ def prepare_captured_opinions(
     """
     if not items or len(items) > max_records:
         raise ValueError('Opinion extraction cohort exceeds its explicit record bound')
-    publication.require_live_receipt_pins(read_snapshot, [KEY.removesuffix(".parquet")])
-    parent = read_snapshot['families']['court-opinions']
     ids = [str(item[0].get('opinion_id')) for item in items]
     if len(set(ids)) != len(ids):
         raise ValueError('Repeated opinion IDs require explicit version selection')
     if any(len(capture.body) > max_capture_bytes for _, capture in items):
         raise ValueError('Opinion capture exceeds its explicit byte bound')
+    publication.preflight_receipt_cutover([KEY.removesuffix(".parquet")], public_url=public_url)
+    parent = read_snapshot['families']['court-opinions']
     qualify_parent_opinions(parent, parent_subjects, [opinion for opinion, _ in items])
     output.mkdir(parents=True, exist_ok=False)
     evidence = CaptureEvidence(output, FAMILY)

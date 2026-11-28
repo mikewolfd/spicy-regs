@@ -9,9 +9,15 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
+from spicy_regs.sources import publication
 from spicy_regs.sources.table3_history import digest, historical_records, replay
 
 FIXTURE = Path(__file__).parent / "fixtures/congress_laws/table3-bulk-119-73-excerpt.xml"
+
+
+@pytest.fixture(autouse=True)
+def live_index(monkeypatch):
+    monkeypatch.setattr(publication, "load_index", lambda _: publication.empty_index())
 
 
 def archive(member: bytes) -> bytes:
@@ -207,3 +213,33 @@ def test_prepare_refuses_changed_row_even_when_identity_and_source_pins_match(tm
 
     with pytest.raises(ValueError, match="differs from the retained archive"):
         prepare_generation(source, tmp_path / "refused", expected_sha256=pin, release_point="119-73", candidate=candidate)
+
+
+def test_prepare_refuses_one_row_candidate_with_self_asserted_replay_receipt(tmp_path):
+    from spicy_regs.generations import build_generation
+    from spicy_regs.sources.table3_history import FAMILY, prepare_generation
+    from rulespec_artifacts import LocalMemberSource, iter_member_descriptors
+
+    body = archive(FIXTURE.read_bytes())
+    source = tmp_path / "source.zip"
+    source.write_bytes(body)
+    candidate = tmp_path / "candidate"
+    pin = digest(body)
+    proof = replay(source, candidate, expected_sha256=pin, release_point="119-73")
+    path = candidate / "table3_historical_records.parquet"
+    table = pq.read_table(path)
+    assert table.num_rows == 129
+    generation = tmp_path / "published"
+    artifact = build_generation(generation, family=FAMILY, files=[path], expected_keys=[path.name])
+    snapshot = publication.empty_index()
+    snapshot["families"][FAMILY] = publication.generation_entry(
+        artifact, iter_member_descriptors(artifact, LocalMemberSource(generation)))
+
+    pq.write_table(table.slice(0, 1), path)
+    proof.update(records=1, output_sha256=digest(path.read_bytes()))
+    (candidate / "receipt.json").write_text(json.dumps(proof))
+    output = tmp_path / "refused"
+    with pytest.raises(ValueError, match="differs from the retained archive"):
+        prepare_generation(source, output, expected_sha256=pin, release_point="119-73",
+                           candidate=candidate, read_snapshot=snapshot)
+    assert not (output / "generation").exists()

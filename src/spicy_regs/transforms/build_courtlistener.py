@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import date, timedelta
 from pathlib import Path
+from shutil import copyfile
 from tempfile import TemporaryDirectory
 from typing import TYPE_CHECKING
 from uuid import uuid4
@@ -219,13 +220,13 @@ def build_courtlistener(
         with pq.ParquetFile(staged) as merged, pq.ParquetWriter(ready, schema, compression="zstd") as writer:
             for batch in merged.iter_batches(columns=schema.names):
                 writer.write_batch(batch.cast(schema))
-        # Keep earlier returned candidates immutable, and switch the local pointer atomically.
+        # Keep earlier candidates immutable and atomically replace the regular local table.
+        local_table = Path(scratch) / "current.parquet"
+        copyfile(ready, local_table)
         completed = output_dir / ".court-dockets" / uuid4().hex / OUTPUT
         completed.parent.mkdir(parents=True)
         ready.replace(completed)
-        pointer = Path(scratch) / "current.parquet"
-        pointer.symlink_to(completed.relative_to(output_dir))
-        pointer.replace(out_file)
+        local_table.replace(out_file)
 
     logger.info("Court dockets: {:,} rows", pq.ParquetFile(completed).metadata.num_rows)
     return completed

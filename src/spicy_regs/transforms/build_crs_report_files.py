@@ -12,6 +12,7 @@ import json
 import re
 from collections.abc import Mapping, Sequence
 from importlib.metadata import version
+from os import getenv
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from uuid import uuid4
@@ -19,13 +20,15 @@ from typing import TYPE_CHECKING
 
 import pyarrow as pa
 import pyarrow.parquet as pq
-from rulespec_artifacts import publish_directory_no_replace
+from rulespec_artifacts import LocalMemberSource, iter_member_descriptors, publish_directory_no_replace
 
 from spicy_regs.etl_receipts import DatasetPolicy
+from spicy_regs.local_data import file_signature
 from spicy_regs.native_types import described_schema
 from spicy_regs.generations import build_generation, verify_generation
 from spicy_regs.pipelines.raw_releases import inherit_read_index
 from spicy_regs.source_evidence import CaptureEvidence
+from spicy_regs.sources import publication
 from spicy_regs.transforms.pdf_text import PYPDF_VERSION, extract_pdf_text
 
 if TYPE_CHECKING:
@@ -151,23 +154,36 @@ def _write(rows: Sequence[dict], directory: Path) -> Path:
     return directory / KEY
 
 
-def _read(bundle: Path, *, max_bytes: int, max_rows: int) -> list[dict]:
+def _read(bundle: Path, *, max_bytes: int, max_rows: int, subject_sha256: str | None = None) -> list[dict]:
     """Admit the bounded file table before using any completion."""
     subjects = bundle / KEY
-    if subjects.stat().st_size > max_bytes:
+    signature = file_signature(subjects)
+    if signature[2] > max_bytes:
         raise ValueError("CRS prior/phase subject bytes exceed the declared bound")
-    with pq.ParquetFile(subjects) as parquet:
-        metadata = parquet.metadata
-        if metadata.num_rows > max_rows:
-            raise ValueError("CRS prior/phase rows exceed the declared bound")
-        if not parquet.schema_arrow.equals(SCHEMA):
-            raise ValueError("CRS prior/phase subject must use the native file schema")
-        decoded = sum(metadata.row_group(i).column(j).total_uncompressed_size
-                      for i in range(metadata.num_row_groups) for j in range(metadata.num_columns))
-        if decoded > max_bytes:
-            raise ValueError("CRS prior/phase decoded subject bytes exceed the declared bound")
-        rows = parquet.read().to_pylist()
+    with subjects.open("rb") as stream:
+        if subject_sha256 is not None:
+            actual = "sha256:" + hashlib.file_digest(stream, "sha256").hexdigest()
+            if actual != subject_sha256:
+                raise ValueError("CRS prior bundle differs from its pinned subject SHA-256")
+            stream.seek(0)
+        with pq.ParquetFile(stream) as parquet:
+            metadata = parquet.metadata
+            if metadata.num_rows > max_rows:
+                raise ValueError("CRS prior/phase rows exceed the declared bound")
+            if not parquet.schema_arrow.equals(SCHEMA):
+                raise ValueError("CRS prior/phase subject must use the native file schema")
+            decoded = sum(metadata.row_group(i).column(j).total_uncompressed_size
+                          for i in range(metadata.num_row_groups) for j in range(metadata.num_columns))
+            if decoded > max_bytes:
+                raise ValueError("CRS prior/phase decoded subject bytes exceed the declared bound")
+            rows = parquet.read().to_pylist()
+    if file_signature(subjects) != signature:
+        raise ValueError("CRS prior/phase subject changed during admission")
     _validate_identities(rows)
+    for row in rows:
+        text = row["text_content"]
+        if row["text_sha256"] != (_sha(text.encode()) if text is not None else None):
+            raise ValueError("CRS completed text differs from its pinned digest")
     return rows
 
 
@@ -361,7 +377,8 @@ def _validate_file(row: dict, body: bytes, locator: CrsFileSelection | CrsHtmlSe
 
 def build_crs_report_files(
     output_dir: Path, reports: Sequence[Mapping], *, include_html: bool = False,
-    prior_bundle: Path | None = None, retained_files: Mapping[str, Mapping] | None = None,
+    prior_bundle: Path | None = None, prior_subject_sha256: str | None = None,
+    retained_files: Mapping[str, Mapping] | None = None,
     transport=None, allow_network: bool = False, max_reports: int = 10, max_requests: int = 20,
     max_file_bytes: int = 8 * 1024 * 1024, max_total_bytes: int = 64 * 1024 * 1024,
     max_prior_bytes: int = 128 * 1024 * 1024, max_prior_rows: int = 10000,
@@ -370,9 +387,9 @@ def build_crs_report_files(
     """Prepare a local candidate; explicit reports and offered URLs bound the work.
 
     ``retained_files`` pins existing archive bodies using this table's capture
-    fields. ``prior_bundle`` carries file observations independently of metadata
-    history. Persistent phase bundles beneath ``output_dir`` survive failed text
-    extraction or generation admission. The caller owns that directory until
+    fields. A ``prior_bundle`` pinned by ``prior_subject_sha256`` carries file
+    observations independently of metadata history. Phase bundles beneath
+    ``output_dir`` survive failed text extraction or generation admission. The caller owns that directory until
     candidate acceptance; central originals are never cleanup candidates.
     """
     from spicy_docs.sources.congress.crs_files import (
@@ -387,6 +404,10 @@ def build_crs_report_files(
         raise ValueError("CRS file bounds must be positive integers")
     if not reports or len(reports) > max_reports:
         raise ValueError("CRS report cohort exceeds its declared bound")
+    if prior_bundle is not None and not re.fullmatch(r"sha256:[0-9a-f]{64}", prior_subject_sha256 or ""):
+        raise ValueError("CRS prior bundle requires --prior-subject-sha256 with the expected subject digest")
+    if prior_bundle is None and prior_subject_sha256 is not None:
+        raise ValueError("CRS prior subject digest requires --prior-bundle")
     selected = [(report, *_qualified_report(report)) for report in reports]
     coordinates = [(report["report_id"], report["update_date"]) for report, _, _ in selected]
     if len(set(coordinates)) != len(coordinates):
@@ -405,8 +426,11 @@ def build_crs_report_files(
     reused_bodies = reused_text = 0
     recovered_captures = None
     try:
-        read_snapshot = inherit_read_index(evidence, read_index, receipt_pin_datasets=(DATASET,))
-        rows = _read(prior_bundle, max_bytes=max_prior_bytes, max_rows=max_prior_rows) if prior_bundle else []
+        if publishable or read_index is not None or getenv("R2_PUBLIC_URL"):
+            publication.preflight_receipt_cutover([DATASET])
+        read_snapshot = inherit_read_index(evidence, read_index)
+        rows = _read(prior_bundle, max_bytes=max_prior_bytes, max_rows=max_prior_rows,
+                     subject_sha256=prior_subject_sha256) if prior_bundle is not None else []
         with CrsFileAcquirer(budget=budget, transport=transport) as acquirer:
             for report, selection, metadata_digest in selected:
                 _check_metadata_original(evidence, report, selection, metadata_digest)
@@ -520,8 +544,6 @@ def build_crs_report_files(
                             raise ValueError("CRS text phase does not establish a completed extraction")
                         if completed["text_input_sha256"] != row["source_sha256"] or completed["text_processor_sha256"] != processor_pin:
                             raise ValueError("CRS text completion differs from its input/processor")
-                        if completed["text_content"] is not None and _sha(completed["text_content"].encode()) != completed["text_sha256"]:
-                            raise ValueError("CRS completed text differs from its pinned digest")
                         row = completed
                         reused_text += 1
                     else:
@@ -530,6 +552,8 @@ def build_crs_report_files(
                                           and held["text_processor_sha256"] == processor_pin
                                           and held["text_state"] in {"ok", "empty"}), None)
                         if completed:
+                            if completed["text_input_sha256"] != row["source_sha256"]:
+                                raise ValueError("CRS completed text differs from its pinned input")
                             row.update({key: completed[key] for key in ("text_content", "text_state", "page_count", "error")})
                             if completed["association_receipt_sha256"] == row["association_receipt_sha256"]:
                                 row["provider_version"] = completed["provider_version"]
@@ -561,8 +585,10 @@ def build_crs_report_files(
     artifact = build_generation(generation, family=FAMILY, files=[subject], expected_keys=[KEY],
         read_snapshot=read_snapshot, inputs=evidence.inputs(), schemas={DATASET: described_schema(SCHEMA)},
         publication_status=pub_status)
-    verify_generation(generation, expected_pin=artifact.pin)
+    artifact = verify_generation(generation, expected_pin=artifact.pin)
+    [member] = iter_member_descriptors(artifact, LocalMemberSource(generation))
     return {"bundle": str(bundle), "generation_directory": str(generation), "candidate_pin": artifact.pin.as_dict(),
+            "subject_sha256": member.sha256,
             "rows": len(rows), "requests": requests, "downloaded_bytes": downloaded_bytes,
             "decoded_body_bytes": decoded_bytes,
             "reused_bodies": reused_bodies, "reused_text": reused_text,
@@ -580,6 +606,7 @@ def main() -> None:
                         help="JSON with reports and optional retained_files capture pins")
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--prior-bundle", type=Path)
+    parser.add_argument("--prior-subject-sha256", help="Expected sha256: digest of the prior CRS file table")
     parser.add_argument("--read-index", type=Path)
     parser.add_argument("--include-html", action="store_true")
     parser.add_argument("--allow-network", action="store_true")

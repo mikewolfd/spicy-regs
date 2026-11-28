@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import json
 from datetime import UTC, datetime
-from os import getenv
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from urllib.parse import urlsplit, urlunsplit
@@ -171,7 +170,7 @@ def restore_originals(store, digests, base_url: str, *, max_bytes: int, transpor
     return fetched
 
 
-def inherit_read_index(evidence, read_index: Path | None, *, receipt_pin_datasets: tuple[str, ...] = ()) -> dict | None:
+def inherit_read_index(evidence, read_index: Path | None) -> dict | None:
     """Bind a hand build to the published index it read; returns it for the generation's ``readSnapshot``.
 
     ``read_index`` is the pointer snapshot ``spicy-regs mirror`` saved (``<mirror>/publication.v2/<sha>.json``);
@@ -182,12 +181,8 @@ def inherit_read_index(evidence, read_index: Path | None, *, receipt_pin_dataset
     from spicy_regs.sources import publication
 
     if read_index is None:
-        if receipt_pin_datasets and (public_url := getenv("R2_PUBLIC_URL")):
-            publication.require_live_receipt_pins(publication.current_index(public_url), receipt_pin_datasets)
         return None
     index = publication.parse_index(read_index.read_bytes())
-    if receipt_pin_datasets:
-        publication.require_live_receipt_pins(index, receipt_pin_datasets)
     prior = index["families"].get(evidence.family)
     if prior is not None:
         evidence.inherit_pinned_root(index, (read_index.parent.parent / prior["prefix"] / "artifact.json").read_bytes())

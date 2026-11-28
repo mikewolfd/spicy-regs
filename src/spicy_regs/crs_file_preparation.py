@@ -199,7 +199,8 @@ def prepare_crs_report_files(
         if [member["sha256"] for member in prior_admission["members"]] != expected:
             raise ValueError("CRS prior file bundle differs from its expected SHA256")
         pins.extend(prior_admission["members"])
-        prior_rows = collector._read(prior_bundle, max_bytes=max_input_bytes, max_rows=max_input_rows)
+        prior_rows = collector._read(prior_bundle, max_bytes=max_input_bytes, max_rows=max_input_rows,
+                                     subject_sha256=prior_subject_sha256)
 
     # Resolve the declared evidence set before opening any raw originals.
     catalog_rows = []

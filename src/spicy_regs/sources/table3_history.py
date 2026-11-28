@@ -15,9 +15,9 @@ import sys
 from collections import Counter
 from collections.abc import Iterator, Mapping
 from dataclasses import asdict
-from itertools import islice
-from os import getenv
+from itertools import islice, zip_longest
 from pathlib import Path
+from shutil import copyfile
 from tempfile import TemporaryDirectory
 
 import pyarrow as pa
@@ -212,23 +212,12 @@ def _verify_candidate(
         if actual == member.sha256 and path.stat().st_size == member.byte_size:
             return
 
-    proof = path.parent / "receipt.json"
-    if proof.is_file() and not proof.is_symlink():
-        recorded = json.loads(proof.read_bytes())
-        with path.open("rb") as stream:
-            actual = "sha256:" + hashlib.file_digest(stream, "sha256").hexdigest()
-        if (recorded.get("status"), recorded.get("source_sha256"), recorded.get("release_point"),
-                recorded.get("output_sha256")) != ("candidate-verified", expected_sha256, release_point, actual):
-            raise ValueError("Table III candidate differs from its replay proof")
-        return
-
-    # A table copied on its own has no independent local byte pin. Compare the
-    # typed rows against the same exact original without loading the full table.
+    # Without an independent byte pin, compare every row with the retained original.
     body = _read_bounded_archive(archive, expected_sha256=expected_sha256)
     expected = historical_records(body, expected_sha256=expected_sha256, release_point=release_point)
     with pq.ParquetFile(path) as parquet:
         held = (row for batch in parquet.iter_batches(batch_size=2048) for row in batch.to_pylist())
-        for actual_row, expected_row in zip(held, expected, strict=True):
+        for actual_row, expected_row in zip_longest(held, expected):
             if actual_row != expected_row:
                 raise ValueError("Table III candidate differs from the retained archive records")
 
@@ -301,7 +290,7 @@ def prepare_generation(
     """Package one verified Table III historical replay into an admitted ``table3-history`` generation.
 
     When ``candidate`` is provided, reuses its ``table3_historical_records.parquet``
-    after verifying the archive, schema, record identities, and provenance columns. Otherwise runs
+    after verifying the archive, schema, provenance, and either its pinned bytes or every row. Otherwise runs
     :func:`replay` first in a private staging directory. Never publishes to R2; pass the
     printed ``generation`` and ``evidence`` paths to ``publish-local-generation --family table3-history``.
     """
@@ -328,10 +317,7 @@ def prepare_generation(
         publication.parse_index(json.dumps(read_snapshot).encode()) if read_snapshot is not None else None
     )
 
-    if parsed_snapshot is not None:
-        publication.require_live_receipt_pins(parsed_snapshot, [POLICY.dataset])
-    elif public_url := getenv("R2_PUBLIC_URL"):
-        publication.require_live_receipt_pins(publication.current_index(public_url), [POLICY.dataset])
+    publication.preflight_receipt_cutover([POLICY.dataset])
 
     body = _read_bounded_archive(archive, expected_sha256=expected_sha256)
     member_name, stated_point, member = read_table3_bulk_member(
@@ -343,7 +329,8 @@ def prepare_generation(
     del member, body
 
     output.mkdir(parents=True, exist_ok=False)
-    with TemporaryDirectory(dir=output.parent, prefix=".table3-history-stage-") as scratch:
+    with TemporaryDirectory(dir=output, prefix=".table3-history-stage-") as scratch:
+        key = "table3_historical_records.parquet"
         if candidate is None:
             replay_dir = Path(scratch) / "replay"
             replay(
@@ -352,11 +339,14 @@ def prepare_generation(
                 expected_sha256=expected_sha256,
                 release_point=release_point,
             )
-            subject_src = replay_dir / "table3_historical_records.parquet"
+            subject_src = replay_dir / key
         else:
-            subject_src = candidate / "table3_historical_records.parquet"
-            if subject_src.is_symlink() or not subject_src.is_file():
-                raise ValueError(f"Candidate is missing regular file {subject_src.name}")
+            held = candidate / key
+            if held.is_symlink() or not held.is_file():
+                raise ValueError(f"Candidate is missing regular file {key}")
+            # Verify and publish the same bytes even when the original candidate is replaced.
+            subject_src = Path(scratch) / key
+            copyfile(held, subject_src)
 
         if not pq.read_schema(subject_src).equals(SCHEMA):
             raise ValueError("Candidate table3_historical_records.parquet schema differs from POLICY")
@@ -411,10 +401,11 @@ def prepare_generation(
             output / "generation",
             family=FAMILY,
             files=[subject_src],
-            expected_keys=["table3_historical_records.parquet"],
+            expected_keys=[key],
             schemas={"table3_historical_records": described_schema(SCHEMA)},
             read_snapshot=parsed_snapshot,
             inputs=evidence.inputs(),
+            owned_output_root=output,
         )
         evidence.finish()
 

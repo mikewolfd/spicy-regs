@@ -2200,6 +2200,16 @@ def require_live_receipt_pins(index: dict, datasets) -> None:
             _require_receipt_archive_pins(owner[0], owner[1]["artifactDigest"], [name])
 
 
+def preflight_receipt_cutover(datasets: Iterable[str], *, public_url: str | None = None) -> None:
+    """Check the current publication target before preparing a manual build."""
+    from spicy_regs.public_url import resolve_r2_base_url
+    from spicy_regs.sources.r2 import VERIFIED_PUBLIC_URL
+
+    # A captured read snapshot can be older than the receipt generation the publisher must archive.
+    base = resolve_r2_base_url(public_url or os.getenv("R2_PUBLIC_URL") or VERIFIED_PUBLIC_URL)
+    require_live_receipt_pins(load_index(base), datasets)
+
+
 def _member_byte_size(source, key: str) -> int:
     """Measure exact byte size of an artifact root/manifest member from ``source``."""
     with source.open(key) as stream:

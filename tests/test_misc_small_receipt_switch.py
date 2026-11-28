@@ -14,15 +14,17 @@ import pytest
 
 from rulespec_artifacts import LocalMemberSource, iter_member_descriptors
 
-from spicy_regs import crs_file_preparation, generation_retention
+from spicy_regs import crs_file_preparation, generation_retention, mcp_server
 from spicy_regs.court_receipts import write_court_rows
 from spicy_regs.court_subjects import SUBJECT_SCHEMAS
 from spicy_regs.etl_receipts import DatasetPolicy, ReceiptContext, write_dataset
 from spicy_regs.generations import build_generation, verify_generation
+from spicy_regs.local_data import local_selection
 from spicy_regs.pipelines.rollups.court_docket_groups import CourtDocketGroupsRollup
 from spicy_regs.pipelines.rollups.courtlistener import CourtListenerRollup
 from spicy_regs.receipt_switch import receipt_files, table_differences
-from spicy_regs.sources import publication, table3_history
+from spicy_regs.selected_generations import SelectedDataset, remember_selection
+from spicy_regs.sources import publication, r2, table3_history
 from spicy_regs.transforms import build_court_pdf_extractions as pdf
 from spicy_regs.transforms import build_courtlistener as docket
 from spicy_regs.transforms import build_crs_report_files as crs
@@ -147,6 +149,56 @@ def test_docket_groups_rebuild_over_both_docket_formats(tmp_path):
         assert receipt_files(output) == []
 
 
+def test_court_rollups_cut_over_existing_local_selections_and_open_in_mcp(tmp_path, monkeypatch):
+    from spicy_docs.storage.raw_archive import CentralRawArchiveStore
+
+    monkeypatch.delenv("R2_PUBLIC_URL", raising=False)
+    monkeypatch.setattr(mcp_server, "DATA_DIR", tmp_path)
+    monkeypatch.setattr(mcp_server, "TABLES", ())
+    monkeypatch.setattr(docket.CourtListenerReader, "iter_records", lambda _: iter([
+        {"docket_id": 1, "caseName": "New docket", "party": []},
+    ]))
+    parent_rows = [{"cl_docket_id": row["id"], "court_id": row["court_id"], "docket_number": row["docket_number"],
+                    "parties_json": "[]"} for row in CLEMENTS]
+    prior_rows = {
+        "court_dockets": parent_rows,
+        "court_docket_groups": [{"cl_docket_id": CLEMENTS[0]["id"], "parent_cl_docket_id": CLEMENTS[0]["id"],
+                                 "confidence_tier": "duplicate_records", "group_size": 2, "edition": "2026-06-29",
+                                 "rule_version": "2", "match_basis": "same_caption"}],
+    }
+    legacy = []
+    for dataset, rows in prior_rows.items():
+        subject = write_court_rows(dataset, rows, tmp_path, witnesses=[WITNESS], generation_id="legacy")
+        legacy.append(SelectedDataset(dataset, (subject,), subject.parent / "etl_receipts.parquet", "legacy"))
+    remember_selection(tmp_path, legacy)
+    assert (tmp_path / docket.OUTPUT).is_symlink()
+    assert len(local_selection(tmp_path).receipts) == 2
+
+    CourtListenerRollup(output_dir=tmp_path).run()
+    assert not (tmp_path / docket.OUTPUT).is_symlink()
+    assert local_selection(tmp_path).native["court_dockets"].receipts is None
+    with mcp_server._build_connection() as con:
+        assert con.execute("SELECT case_name FROM court_dockets WHERE cl_docket_id = '1'").fetchall() == [("New docket",)]
+
+    native = _export([*CLEMENTS, *ALMD])
+    native_pin = crs._sha(native)
+    archive_root = tmp_path / "raw"
+    CentralRawArchiveStore(archive_root).put_blob(native_pin, len(native), [native])
+    CourtDocketGroupsRollup(native_sha256=native_pin, edition="2026-06-30", output_dir=tmp_path,
+                           archive_root=archive_root).run()
+
+    selected = local_selection(tmp_path)
+    assert selected.receipts == {}
+    for dataset in prior_rows:
+        [path] = selected.paths(dataset)
+        assert path.is_relative_to(tmp_path / "generations") and not path.is_symlink()
+    with mcp_server._build_connection() as con:
+        assert con.execute("SELECT d.cl_docket_id FROM court_dockets d JOIN court_docket_groups g "
+                           "USING (cl_docket_id) ORDER BY d.cl_docket_id").fetchall() == [
+            ("18766389",), ("69130490",),
+        ]
+
+
 def test_pdf_cutover_reads_native_parent_and_carries_prior_without_receipts(tmp_path, monkeypatch):
     opinion, body = case()
     body.media_type = "application/pdf"
@@ -165,6 +217,7 @@ def test_pdf_cutover_reads_native_parent_and_carries_prior_without_receipts(tmp_
     snapshot = publication.empty_index()
     snapshot["families"].update({"court-opinions": parent, pdf.FAMILY: _entry(old_generation)})
     _pin_prior(monkeypatch, FAMILIES[pdf.FAMILY], pdf.FAMILY, snapshot["families"][pdf.FAMILY])
+    monkeypatch.setattr(publication, "load_index", lambda _: snapshot)
 
     prior_generation = old_generation
 
@@ -196,7 +249,8 @@ def test_pdf_cutover_reads_native_parent_and_carries_prior_without_receipts(tmp_
         assert receipt_files(output) == []
 
 
-def test_table3_replay_and_both_candidate_reuses_match_receipt_era(tmp_path):
+def test_table3_replay_and_both_candidate_reuses_match_receipt_era(tmp_path, monkeypatch):
+    monkeypatch.setattr(publication, "load_index", lambda _: publication.empty_index())
     body = archive(FIXTURE.read_bytes())
     source = tmp_path / "table3.zip"
     source.write_bytes(body)
@@ -241,7 +295,8 @@ def test_crs_native_metadata_and_both_file_priors_reuse_exact_text(tmp_path, mon
             prior_bundle=prior, prior_subject_sha256=crs_file_preparation._sha(prior / crs.KEY),
         )
         output = tmp_path / label
-        result = crs.build_crs_report_files(output, prepared["selection"]["reports"], prior_bundle=prior)
+        result = crs.build_crs_report_files(output, prepared["selection"]["reports"], prior_bundle=prior,
+                                            prior_subject_sha256=crs_file_preparation._sha(prior / crs.KEY))
         prior = Path(result["generation_directory"])
         _same_table(prior / crs.KEY, old, *crs.POLICY.identity_fields)
         assert result["requests"] == 0 and result["reused_text"] == 1
@@ -262,6 +317,7 @@ def test_stale_pin_refuses_before_inputs_or_build(tmp_path, monkeypatch, family,
     index_path.write_text(json.dumps(snapshot))
     _pin_prior(monkeypatch, dataset, family, {"artifactDigest": "sha256:" + "0" * 64})
     monkeypatch.setattr(publication, "snapshot", lambda _: nullcontext(snapshot))
+    monkeypatch.setattr(publication, "load_index", lambda _: snapshot)
     monkeypatch.setenv("R2_PUBLIC_URL", BASE)
     output = tmp_path / "refused"
     with pytest.raises(publication.PublicationError, match="pin the live generation"):
@@ -275,5 +331,68 @@ def test_stale_pin_refuses_before_inputs_or_build(tmp_path, monkeypatch, family,
             table3_history.prepare_generation(tmp_path / "missing.zip", output,
                 expected_sha256="sha256:" + "a" * 64, release_point="119-73", read_snapshot=snapshot)
         else:
-            crs.build_crs_report_files(output, [qualified()], prior_bundle=tmp_path / "missing", read_index=index_path)
+            crs.build_crs_report_files(output, [qualified()], read_index=index_path)
     assert not list(output.rglob("*.parquet"))
+
+
+@pytest.mark.parametrize("family,mode", [
+    (pdf.FAMILY, "stale"), (crs.FAMILY, "stale"), (table3_history.FAMILY, "stale"),
+    (crs.FAMILY, "configured"), (table3_history.FAMILY, "configured"),
+    (crs.FAMILY, "default"), (table3_history.FAMILY, "default"),
+])
+def test_manual_receipt_preflight_checks_live_owner(tmp_path, monkeypatch, family, mode):
+    dataset = FAMILIES[family]
+    key = dataset + ".parquet"
+    old, live = publication.empty_index(), publication.empty_index()
+    for index, seed in ((old, "pinned"), (live, "new-and-unpinned")):
+        entry = _family_entry(family, key, seed=seed)
+        entry["etlReceipts"] = {**entry["tables"][key], "key": "etl_receipts.parquet",
+                                "datasets": [dataset], "generationId": "receipted"}
+        index["families"][family] = entry
+    _pin_prior(monkeypatch, dataset, family, old["families"][family])
+    publication.require_live_receipt_pins(old, [dataset])
+    index_path = tmp_path / "publication.v2.json"
+    index_path.write_text(json.dumps(old))
+    monkeypatch.delenv("R2_PUBLIC_URL", raising=False)
+    if mode == "configured":
+        monkeypatch.setenv("R2_PUBLIC_URL", BASE)
+    target = BASE if mode == "configured" or family == pdf.FAMILY else r2.VERIFIED_PUBLIC_URL
+    checked = []
+
+    def load_live(url):
+        checked.append(url)
+        return live
+
+    monkeypatch.setattr(publication, "load_index", load_live)
+    output = tmp_path / "refused"
+    # An active read scope can also hold the old pointer. Preflight must read through it.
+    with publication.with_snapshot(target, old), pytest.raises(publication.PublicationError, match="pin the live generation"):
+        if family == pdf.FAMILY:
+            pdf.prepare_captured_opinions(output, [case()], read_snapshot=old, public_url=target)
+        elif family == table3_history.FAMILY:
+            table3_history.prepare_generation(tmp_path / "missing.zip", output,
+                expected_sha256="sha256:" + "a" * 64, release_point="119-73",
+                read_snapshot=old if mode == "stale" else None)
+        else:
+            crs.build_crs_report_files(output, [qualified()], read_index=index_path if mode == "stale" else None,
+                                       publishable=mode == "default")
+    assert checked == [target]
+    assert not list(output.rglob("*.parquet"))
+    if family == crs.FAMILY:
+        [outcome] = output.glob("source-evidence/*/run-outcome.json")
+        assert json.loads(outcome.read_text())["outcome"] == "failed"
+    else:
+        assert not output.exists()
+
+
+def test_receipt_free_runbooks_describe_current_inputs_and_outputs():
+    docs = Path(__file__).resolve().parents[1] / "docs"
+    crs_guide = (docs / "crs-report-files.md").read_text()
+    assert "--prior-bundle <directory>" in crs_guide and "--prior-subject-sha256 <digest>" in crs_guide
+    assert "--prior-receipt-sha256" not in crs_guide
+    assert "shared ETL receipts" not in crs_guide
+
+    table3_guide = (docs / "table3-historical-replay.md").read_text()
+    output = table3_guide.split("Successful output contains ", 1)[1].split("\n\n", 1)[0]
+    assert "`table3_historical_records.parquet`" in output and "`receipt.json`" in output
+    assert "etl_receipts.parquet" not in table3_guide

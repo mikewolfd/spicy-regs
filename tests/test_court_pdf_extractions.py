@@ -103,6 +103,7 @@ def test_pdf_failure_survives_unrelated_refresh_until_fresh_matching_success(tmp
     monkeypatch.setattr(publication, 'fetch_member', lambda *_: pytest.fail("Unexpected receipt fetch"))
     snapshot: dict[str, Any] = {'families': {'court-opinions': {'artifactDigest': 'sha256:' + 'a' * 64,
         'tables': {'court_opinions.parquet': {'sha256': 'sha256:' + 'b' * 64, 'byteSize': 1}}}}}
+    monkeypatch.setattr(publication, 'load_index', lambda _: snapshot)
     opinion, capture = case()
     capture.media_type = 'application/pdf'
 

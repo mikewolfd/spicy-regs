@@ -133,7 +133,9 @@ def test_incremental_rerun_uses_latest_complete_local_table(tmp_path, monkeypatc
     assert restored["1"]["parties"] == ["Agency", None, "", "Agency"]
     assert restored["2"]["parties"] == []
     assert first.read_bytes() == first_bytes
-    assert (tmp_path / "court_dockets.parquet").resolve() == second
+    public = tmp_path / "court_dockets.parquet"
+    assert not public.is_symlink()
+    assert public.read_bytes() == second.read_bytes()
     assert not list(tmp_path.rglob("etl_receipts.parquet"))
 
 

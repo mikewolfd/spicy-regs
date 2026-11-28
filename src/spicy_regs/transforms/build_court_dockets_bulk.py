@@ -1,10 +1,9 @@
 """Build a complete-population court docket candidate from retained bulk bytes.
 
 The source-owned reader decodes the CSV. The mapper retains docket facts and
-publisher blocked/date_blocked status; unavailable party, attorney and firm
-lists remain NULL. Source references and raw date conversion inputs become
-receipts. Original dates and timestamps remain diagnosable alongside normalized
-filing dates. The source must reach its end before selecting the output pair.
+publisher blocked/date_blocked status. Unavailable party, attorney and firm
+lists remain NULL. Original dates and timestamps remain diagnosable alongside
+normalized filing dates. The source must reach its end before selecting the table.
 
 This creates a local candidate without a prior search merge or publication.
 """
@@ -15,8 +14,10 @@ import hashlib
 import json
 from datetime import date
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from uuid import uuid4
 
+import duckdb
 import pyarrow as pa
 import pyarrow.parquet as pq
 from loguru import logger
@@ -215,6 +216,19 @@ def build_court_dockets_bulk(
         raise RuntimeError("dockets dump was not consumed to EOF")
     if writer is None:
         pq.write_table(_SCHEMA.empty_table(), out_file)
+    else:
+        # Scan only the ID column. DuckDB can spill the grouping for a full bulk edition.
+        with TemporaryDirectory(prefix=".court-dockets-check-", dir=output_dir) as scratch, duckdb.connect() as con:
+            con.execute("SET memory_limit='1GB'")
+            con.execute("SET threads=2")
+            con.execute("SET temp_directory = ?", [scratch])
+            duplicate = con.execute(
+                "SELECT cl_docket_id FROM read_parquet(?) GROUP BY cl_docket_id HAVING count(*) > 1 LIMIT 1",
+                [str(out_file)],
+            ).fetchone()
+        if duplicate is not None:
+            out_file.unlink()
+            raise ValueError(f"Duplicate cl_docket_id in court docket bulk build: {duplicate[0]}")
     digest = hashlib.sha256()
     with out_file.open("rb") as stream:
         for chunk in iter(lambda: stream.read(1 << 20), b""):
