@@ -414,7 +414,9 @@ def test_amendments_night1_restores_checked_through_from_receipts_and_night2_run
     AmendmentsRollup(output_dir=root, skip_upload=True).run()
     assert seen_meta == [meta[checkpoint]]
     assert pq.read_schema(published).metadata[checkpoint] == advanced[checkpoint]
-    assert "amendments" not in json.loads((root / ".native-state" / "selection.json").read_text())
+    saved = json.loads((root / ".native-state" / "selection.json").read_text())
+    assert saved["amendments"]["receipts"] is None
+    assert saved["amendments"]["generation_id"] is None
     built1, = (root / "generations").glob("*/amendments.parquet")
 
     AmendmentsRollup(output_dir=root, skip_upload=True).run()
