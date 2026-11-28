@@ -25,6 +25,7 @@ import shutil
 from collections.abc import Mapping, Sequence
 from decimal import Decimal
 from functools import cache
+from itertools import islice
 from pathlib import Path
 from typing import Any
 
@@ -45,7 +46,13 @@ from spicy_regs.navigation_read_outcomes import (
     READ_TABLES,
     checkpoint_rows,
 )
+from spicy_regs.processing_checkpoints import PREFIX, SOURCE_COLUMNS_KEY, custom_metadata, restore_columns, write_columns
 from spicy_regs.transforms.committee_report_reads import READ_COLUMNS as COMMITTEE_REPORT_READ_COLUMNS
+
+BILL_TABLES = frozenset({
+    "bill_publisher_summaries", "bill_versions", "bill_sections", "section_diffs", "section_diff_items",
+    "financial_changes", "section_classifications", "bill_summaries", "diff_summaries", "cbo_cost_estimates",
+})
 
 #: Retired legislative datasets whose published tables read back cleanly as builder inputs.
 READABLE: frozenset[str] = frozenset({
@@ -62,7 +69,7 @@ READABLE: frozenset[str] = frozenset({
     "hearing_bill_links",
     "committee_report_cbo_letters",
     "committee_report_reads",
-})
+}) | BILL_TABLES
 
 #: Datasets whose pre-retirement live Parquet files lacked Parquet KV metadata because the receipt writer
 #: recorded ``source_metadata`` in the family's public ``*_document_file_outcomes`` table instead.
@@ -83,14 +90,9 @@ def _sha(path: Path) -> str:
         return "sha256:" + hashlib.file_digest(stream, "sha256").hexdigest()
 
 
-def _custom_metadata(path: Path) -> dict[bytes, bytes]:
-    raw = pq.read_metadata(path).metadata or {}
-    return {k: v for k, v in raw.items() if k != b"ARROW:schema"}
-
-
 def has_checkpoint_metadata(path: Path) -> bool:
     """Whether ``path`` already carries ``spicy_regs.read_checkpoints.*`` Parquet KV metadata."""
-    return any(key.startswith(b"spicy_regs.read_checkpoints.") for key in _custom_metadata(path))
+    return any(key.startswith(PREFIX) for key in custom_metadata(path))
 
 
 def _file_outcome_metadata(dataset: str, file_outcomes: Sequence[Path]) -> dict[bytes, bytes]:
@@ -117,6 +119,19 @@ def _source_rows(path: Path):
             yield from batch.to_pylist()
 
 
+@cache
+def _bill_checkpoint_columns(dataset: str) -> tuple[str, ...]:
+    if dataset not in BILL_TABLES:
+        return ()
+    # Printing keys do not spell their original source. These JSON fields also
+    # carry values (e.g. CBO restatement URLs) the native shape does not keep.
+    return tuple(
+        field["name"] for field in field_registry()[dataset]["fields"]
+        if field["target"] is None or field["decision"] == "stable-key"
+        or field["name"] in {"restatements_json", "financial_from_amounts_json", "financial_to_amounts_json"}
+    )
+
+
 def _write_mapped_member(
     dataset: str,
     source: Path,
@@ -127,7 +142,7 @@ def _write_mapped_member(
     seen: set[tuple[Any, ...]],
     ordinal_start: int = 0,
 ) -> int:
-    metadata = _custom_metadata(source)
+    metadata = custom_metadata(source)
     out_schema = schema.with_metadata(metadata) if metadata else schema
     destination.parent.mkdir(parents=True, exist_ok=True)
     staged = destination.with_name(f".{destination.name}.partial")
@@ -163,6 +178,7 @@ def _write_mapped_member(
                     batch_rows.clear()
             if batch_rows:
                 writer.write_table(pa.Table.from_pylist(batch_rows, schema=out_schema))
+            write_columns(writer, source, _bill_checkpoint_columns(dataset))
     except BaseException:
         staged.unlink(missing_ok=True)
         raise
@@ -265,6 +281,8 @@ def write_file_outcomes(
     destination: Path,
     *,
     generation_id: str,
+    checkpoints: Mapping[str, Path] | None = None,
+    carried: Mapping[str, Any] | None = None,
 ) -> Path:
     """Write ``*_document_file_outcomes.parquet`` directly from producer outputs and mapped native tables."""
     from spicy_regs.etl_receipts import exact_json
@@ -273,10 +291,13 @@ def write_file_outcomes(
     schema = outcome_policy.subject_schema
     rows: list[dict[str, Any]] = []
     accounted: dict[str, set[str]] = {}
+    carried = carried or {}
     for dataset, output in source_outputs:
         members = sorted(output.rglob("*.parquet")) if output.is_dir() else [output]
         subject_members = list(mapped_subjects.get(dataset, ()))
         if output.is_dir() and not members:
+            if dataset in carried:
+                continue
             if subject_members:
                 raise ValueError(f"{table_name}: empty state has an invented physical member for {dataset}")
             state = {"dataset": dataset, "relative_path": None, "partitioned": True, "rows": 0}
@@ -351,16 +372,52 @@ def write_file_outcomes(
         expected_list = list(mapped_subjects.get(native_dataset, ()))
         if members_set != set(expected_list) or len(members_set) != len(expected_list):
             raise ValueError(f"{table_name}: unmatched or duplicate native member mapping for {native_dataset}")
+    for dataset, entry in carried.items():
+        # Untouched public members and their original source witnesses travel together.
+        rows.extend(_carry_file_outcomes(dataset, entry, stage, generation_id, rows))
     destination.parent.mkdir(parents=True, exist_ok=True)
     staged = destination.with_name(f".{destination.name}.partial")
     try:
         table = pa.Table.from_pylist(rows, schema=schema) if rows else schema.empty_table()
-        pq.write_table(table, staged, compression="zstd")
+        with pq.ParquetWriter(staged, schema, compression="zstd") as writer:
+            writer.write_table(table)
+            for name, path in (checkpoints or {}).items():
+                writer.add_key_value_metadata({PREFIX + name.encode(): path.read_bytes()})
     except BaseException:
         staged.unlink(missing_ok=True)
         raise
     staged.replace(destination)
     return destination
+
+
+def _carry_file_outcomes(dataset, entry, stage, generation_id, rows):
+    held = {}
+    for path in entry["outcomes"]:
+        for row in _source_rows(path):
+            if row["source_dataset"] == dataset:
+                held[row["relative_path"]] = row
+    transferred = []
+    active = {row["relative_path"] for row in rows if row["source_dataset"] == dataset}
+    for member, pin in entry["members"]:
+        relative = member.relative_to(member.parent.parent).as_posix()
+        path = f"{dataset}/{relative}"
+        old = held.get(relative)
+        if relative in active or old is None or len(old["native_members"]) != 1:
+            raise ValueError(f"{dataset}: missing or conflicting prior file outcome for {relative}")
+        native = old["native_members"][0]
+        if (native["relative_path"], native["sha256"], native["byte_size"]) != (
+            path, pin["sha256"], pin["byteSize"]
+        ):
+            raise ValueError(f"{dataset}: selected member differs from its prior file outcome")
+        destination = stage / path
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(member, destination)
+        transferred.append({**old, "generation_id": generation_id})
+    for ordinal, row in enumerate(sorted(
+        [row for row in rows if row["source_dataset"] == dataset] + transferred, key=lambda row: row["relative_path"]
+    )):
+        row["member_ordinal"] = ordinal
+    return transferred
 
 
 @cache
@@ -439,6 +496,8 @@ def _source_row(dataset: str, row: Mapping[str, Any]) -> dict[str, str | None]:
         name = field["name"]
         target = field["target"]
         decision = field["decision"]
+        if name in _bill_checkpoint_columns(dataset):
+            continue
         if target is None:
             if pairs := derived_by_source.get(name):
                 synthesized = {prop: row[col] for prop, col in pairs if row.get(col) is not None}
@@ -457,7 +516,7 @@ def _source_row(dataset: str, row: Mapping[str, Any]) -> dict[str, str | None]:
         elif decision == "flatten":
             if type(value) is bool:
                 result[name] = "true" if value else "false"
-            elif type(value) is int:
+            elif type(value) is int or isinstance(value, Decimal):
                 result[name] = str(value)
             elif isinstance(value, str):
                 result[name] = value
@@ -532,9 +591,15 @@ def as_builder_input(
     if dataset == "committee_report_reads":
         return _as_committee_report_reads(tables, destination)
     spec = field_registry()[dataset]
-    base_schema = pa.schema([(field["name"], pa.string()) for field in spec["fields"]])
-    metadata = _custom_metadata(tables[0]) if tables else {}
-    if not any(k.startswith(b"spicy_regs.read_checkpoints.") for k in metadata) and file_outcomes:
+    columns = tuple(field["name"] for field in spec["fields"])
+    if dataset in BILL_TABLES:
+        from spicy_docs.schemas import TABLE_CONTRACTS
+
+        columns = TABLE_CONTRACTS[dataset].columns
+    base_schema = pa.schema([(name, pa.string()) for name in columns])
+    metadata = custom_metadata(tables[0]) if tables else {}
+    metadata.pop(SOURCE_COLUMNS_KEY, None)
+    if not any(k.startswith(PREFIX) for k in metadata) and file_outcomes:
         metadata = {**_file_outcome_metadata(dataset, file_outcomes), **metadata}
     schema = base_schema.with_metadata(metadata) if metadata else base_schema
     destination.parent.mkdir(parents=True, exist_ok=True)
@@ -543,9 +608,11 @@ def as_builder_input(
         with pq.ParquetWriter(staged, schema, compression="zstd") as writer:
             for table_path in tables:
                 with pq.ParquetFile(table_path) as reader:
-                    for batch in reader.iter_batches(batch_size=_BATCH):
-                        rows = [_source_row(dataset, row) for row in batch.to_pylist()]
-                        writer.write_table(pa.Table.from_pylist(rows, schema=schema))
+                    rows = (_source_row(dataset, row)
+                            for batch in reader.iter_batches(batch_size=_BATCH) for row in batch.to_pylist())
+                    restored = restore_columns(reader, _bill_checkpoint_columns(dataset), rows)
+                    while piece := list(islice(restored, _BATCH)):
+                        writer.write_table(pa.Table.from_pylist(piece, schema=schema))
     except BaseException:
         staged.unlink(missing_ok=True)
         raise

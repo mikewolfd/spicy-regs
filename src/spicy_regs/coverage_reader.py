@@ -42,9 +42,9 @@ def _admission_files():
 
 RESTORATION_FILES = {
     "congress": ("congress_receipts.py", "congress_subjects.py", "congress_bulk.py", "congress_tables.py",
-                 "votes_batch_receipts.py", "receipt_history.py"),
+                 "votes_batch_receipts.py", "receipt_history.py", "processing_checkpoints.py"),
     "legislative": ("legislative_receipts.py", "legislative_documents.py", "legislative_tables.py",
-                    "legislative_document_fields.json", "navigation_read_outcomes.py"),
+                    "legislative_document_fields.json", "navigation_read_outcomes.py", "processing_checkpoints.py"),
     "regulation": ("regulations_bulk.py", "transforms/regulations_receipts.py",
                    "transforms/regulations_shape.py", "schemas/regulations_subjects.py",
                    "sources/regulatory_catalog.py"),
@@ -183,7 +183,7 @@ def restore(request):
     dataset = request["dataset"]
     destination.mkdir(parents=True)
     remember_selection(destination, [SelectedDataset(dataset, subjects, receipts, request["generationId"])])
-    selected = SelectedPriors(destination / "selected", root=destination, public_url="")
+    selected = SelectedPriors(destination / "selected", root=destination, public_url="", last_receipts={dataset})
     restored = selected.get(dataset)
     if restored is None:
         raise ValueError("Selected coverage input is absent")
