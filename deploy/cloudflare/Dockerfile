@@ -62,8 +62,9 @@ RUN python /app/lock/runtime_readers.py
 # etl_receipts and etl_policy_registry are imported inside calls, which
 # importing the calling module does not run, so they are named here.
 RUN python -c "import spicy_regs.mcp_server, spicy_regs.mcp_rule_tools, spicy_regs.sources.publication, spicy_regs.local_data; import pyarrow, spicy_regs.etl_receipts, spicy_regs.etl_policy_registry, spicy_regs.fec_receipt_adapter, spicy_regs.citation_receipts; import spicy_regs.subject_catalog; assert spicy_regs.subject_catalog.policies(); import spicy_regs.relationship_views, spicy_regs.citation_resolution, spicy_regs.acquisition_queue; from spicy_regs.vocabulary_mapping import lookup_agency; assert lookup_agency('regulations.gov:agency', 'OPM')['status'] == 'reviewed_mapping'; import duckdb; duckdb.sql(\"SELECT TIMESTAMPTZ '2026-01-01 00:00:00+00'\").fetchall()"
-RUN python -c "from refspec.atlas.vocabulary_pack import AtlasVocabularyPack; \
-    from spicy_regs.refspec_tools import explain_identifier; \
+COPY deploy/cloudflare/refspec_smoke.py /app/lock/
+RUN python /app/lock/refspec_smoke.py
+RUN python -c "from spicy_regs.refspec_tools import explain_identifier; \
     from spicy_regs.vocabulary_mapping import lookup_agency; \
     nea = lookup_agency('name', 'National Endowment for the Arts'); \
     assert nea['publication']['schema_version'] == '1.5'; \

@@ -67,6 +67,7 @@ from spicy_regs.mcp_rule_tools import (
     get_rule_text as _get_rule_text_impl,
     prepare_comment as _prepare_comment_impl,
 )
+from spicy_regs.refspec_tools import SCHEME_MAX_COUNT, SCHEME_MAX_LENGTH
 from spicy_regs.vocabulary_mapping import Namespace
 
 TABLES = (
@@ -2882,9 +2883,10 @@ def _run_observed_tool(fn, arguments):
 
 
 def _tools() -> list[Tool]:
-    """Data tools share a worker limiter; discovery tools keep their own so slow queries cannot starve them."""
+    """Give discovery and pack lookup their own worker slots, separate from data tools."""
     limiter = anyio.CapacityLimiter(TOOL_CONCURRENCY)
     discovery_limiter = anyio.CapacityLimiter(TOOL_CONCURRENCY)
+    pack_limiter = anyio.CapacityLimiter(TOOL_CONCURRENCY)
     tools: list[Tool] = []
 
     def tool(fn: Callable[..., dict[str, Any]]) -> Callable[..., Any]:
@@ -2941,7 +2943,12 @@ def _tools() -> list[Tool]:
                     if requested_token is not None:
                         _requested_relations.reset(requested_token)
                     _discovery_only.reset(token)
-            active_limiter = discovery_limiter if name in ("list_sources", "describe_table") else limiter
+            if name == "lookup_concept":
+                active_limiter = pack_limiter
+            elif name in ("list_sources", "describe_table"):
+                active_limiter = discovery_limiter
+            else:
+                active_limiter = limiter
             try:
                 with anyio.fail_after(timeout):
                     result = await anyio.to_thread.run_sync(run, limiter=active_limiter, abandon_on_cancel=True)
@@ -2987,12 +2994,16 @@ def _tools() -> list[Tool]:
     def lookup_concept(
         query: Annotated[str, Field(min_length=1, max_length=200)],
         limit: Annotated[int, Field(strict=True, ge=1, le=50)] = 10,
-        schemes: list[Annotated[str, Field(min_length=1)]] | None = None,
+        schemes: Annotated[
+            list[Annotated[str, Field(min_length=1, max_length=SCHEME_MAX_LENGTH)]] | None,
+            Field(min_length=1, max_length=SCHEME_MAX_COUNT),
+        ] = None,
     ) -> dict[str, Any]:
         """Search RefSpec's pinned U.S. civic vocabulary, optionally filtered by scheme URIs.
 
-        Returns ranked concepts, the match tier, any spelling correction, and
-        pack provenance. An empty list means the pack found no match.
+        Omit schemes to search all schemes, or provide 1 to 25 URN or HTTP(S)
+        scheme URIs. Returns ranked concepts, the match tier, any spelling
+        correction, and pack provenance. An empty concepts list means no match.
         """
         from spicy_regs.refspec_tools import lookup_concept as lookup
 

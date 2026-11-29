@@ -322,11 +322,14 @@ def lookup_agency(
             if org_row is not None:
                 matched_org = dict(org_row)
 
+    # Dated resolution follows organizations, not the number of native codes
+    # that name them. Keep the legacy row-count status for undated lookups.
+    candidate_count = len({row["org"] for row in candidates}) if requested is not None else len(candidates)
     status = (
         "contested"
         if candidates and abstentions
         else "ambiguous"
-        if len(candidates) > 1
+        if candidate_count > 1
         else "reviewed_mapping"
         if candidates
         else "reviewed_alias"

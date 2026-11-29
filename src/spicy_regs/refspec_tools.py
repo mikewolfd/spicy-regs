@@ -2,24 +2,26 @@
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import os
 import re
 import sqlite3
 import stat
-from collections.abc import Generator, Iterable, Iterator
-from contextlib import closing
-from dataclasses import asdict
+from collections.abc import Callable
+from contextlib import ExitStack, closing
+from dataclasses import asdict, dataclass
 from functools import cache
 from importlib import import_module
 from importlib.metadata import version
 from pathlib import Path
-from tempfile import NamedTemporaryFile
+from tempfile import NamedTemporaryFile, TemporaryDirectory
 from threading import Lock
 from time import monotonic
 from types import ModuleType
 from typing import Any
 from urllib.parse import urlsplit
+from weakref import finalize
 
 from spicy_regs.identifiers import explain_regulatory_identifier
 from spicy_regs.runtime_bounds import checkpoint, remaining_timeout
@@ -31,16 +33,31 @@ REFSPEC_PACK_SHA256 = "382f02d23bfb4aebaafaa1ca7187450dbf807fbd77b55698da57b6873
 
 QUERY_MAX_LENGTH = 200  # AtlasVocabularyPack's published reader limit.
 IDENTIFIER_MAX_LENGTH = 256
+SCHEME_MAX_COUNT = 25
+SCHEME_MAX_LENGTH = 256
 PACK_PROFILE = "us-civic-core"
 _PACK_FILE = "vocabulary-pack.sqlite"
 _CACHE_ROOT = Path("/tmp/refspec-pack")
 _PACK_MAX_BYTES = 32 * 1024 * 1024
 _READ_BYTES = 64 * 1024
+_DOWNLOAD_TIMEOUT_SECONDS = 30.0
+_PACK_LOCK_TIMEOUT_SECONDS = 2.0
 _PACK_LOCK = Lock()
 _NO_RUNTIME = "The optional RefSpec runtime is unavailable on this server."
+_URI_ATOM = r"(?:[a-z0-9._~!$&'()*+,;=-]|%[0-9a-f]{2})"
+_URI_PART = rf"(?:{_URI_ATOM}|[:@/])"
+_URI_TAIL = rf"(?:\?(?:{_URI_PART}|\?)*)?(?:\#(?:{_URI_PART}|\?)*)?"
+_HTTP_URI = re.compile(
+    rf"https?://(?:{_URI_ATOM}+|\[[a-z0-9:.%-]+\])(?::[0-9]+)?(?:/{_URI_PART}*)?{_URI_TAIL}",
+    re.IGNORECASE | re.ASCII,
+)
+_URN = re.compile(
+    rf"urn:[a-z0-9][a-z0-9-]{{0,30}}[a-z0-9]:(?!/){_URI_PART}+{_URI_TAIL}",
+    re.IGNORECASE | re.ASCII,
+)
 # Used only to report degraded service, never to classify or explain a docket.
 _POSSIBLE_FERC = re.compile(
-    r"(?:FERC\s+.+|(?:(?:Docket|Project)\s+(?:No\.?\s+)?)?(?:[A-Z]{2}[0-9]{2}|P)-[0-9]+(?:-[0-9]+)*)",
+    r"(?:FERC\s+)?(?:(?:Docket|Project)\s+(?:No\.?\s+)?)?[A-Z]{2}[0-9]{2}-[0-9]+-[0-9]{3}",
     re.IGNORECASE | re.ASCII,
 )
 
@@ -73,19 +90,47 @@ def _private_directory(path: Path) -> None:
         os.close(fd)
 
 
-def _file_chunks(path: Path) -> Generator[bytes, None, None]:
+class _PackCopy:
+    """Check the same byte stream that is written, without reopening its source."""
+
+    def __init__(self, digest: str, write: Callable[[bytes], int] | None):
+        self.expected = digest
+        self.write = write
+        self.digest = hashlib.sha256()
+        self.size = 0
+
+    def append(self, chunk: bytes) -> None:
+        checkpoint()
+        self.size += len(chunk)
+        if self.size > _PACK_MAX_BYTES:
+            raise PackAdmissionError("The RefSpec pack exceeds the size limit.")
+        self.digest.update(chunk)
+        if self.write is not None:
+            self.write(chunk)
+
+    def verify(self) -> None:
+        checkpoint()
+        if self.digest.hexdigest() != self.expected:
+            raise PackAdmissionError("The RefSpec pack SHA-256 does not match the configured pin.")
+
+
+def _copy_file(path: Path, copy: _PackCopy, *, cache_entry: bool = False) -> None:
     # NONBLOCK prevents opening a FIFO from hanging before the regular-file check.
     fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
     try:
         info = os.fstat(fd)
         if not stat.S_ISREG(info.st_mode) or info.st_size > _PACK_MAX_BYTES:
             raise PackAdmissionError("The RefSpec pack must be a regular file within the size limit.")
-        yield from iter(lambda: os.read(fd, _READ_BYTES), b"")
+        if cache_entry and (info.st_mode & 0o222 or info.st_nlink != 1):
+            raise PackAdmissionError("The RefSpec cache entry must be read-only and have exactly one link.")
+        for chunk in iter(lambda: os.read(fd, _READ_BYTES), b""):
+            copy.append(chunk)
+        copy.verify()
     finally:
         os.close(fd)
 
 
-def _download(url: str) -> Generator[bytes, None, None]:
+async def _download(url: str, copy: _PackCopy, deadline: float) -> None:
     import httpx
 
     try:
@@ -93,80 +138,87 @@ def _download(url: str) -> Generator[bytes, None, None]:
         if parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password or parsed.fragment:
             raise PackAdmissionError("The RefSpec pack URL must use HTTPS with no credentials or fragment.")
         headers = {"User-Agent": f"spicy-regs-mcp/{version('spicy-regs')}", "Accept-Encoding": "identity"}
-        deadline = monotonic() + 30
-        with httpx.stream("GET", url, headers=headers, timeout=remaining_timeout(5.0), follow_redirects=False) as response:
+        # A socket read timeout resets as data arrives. This deadline also
+        # covers DNS, TLS, and headers that never finish arriving.
+        async with asyncio.timeout(deadline - monotonic()), httpx.AsyncClient(
+            headers=headers, timeout=5.0, follow_redirects=False,
+        ) as client, client.stream("GET", url) as response:
             response.raise_for_status()
-            for chunk in response.iter_raw():
-                if monotonic() >= deadline:
-                    raise PackAdmissionError("The RefSpec pack download exceeded its time limit.")
-                yield chunk
+            async for chunk in response.aiter_raw():
+                copy.append(chunk)
+        if monotonic() >= deadline:
+            raise TimeoutError
+        copy.verify()
+    except TimeoutError as exc:
+        checkpoint()
+        raise PackAdmissionError("The RefSpec pack download exceeded its time limit.") from exc
     except (httpx.HTTPError, httpx.InvalidURL, ValueError) as exc:
         raise PackAdmissionError("The pinned RefSpec pack could not be downloaded.") from exc
 
 
-def _verify_chunks(chunks: Iterable[bytes], expected: str) -> Iterator[bytes]:
-    digest = hashlib.sha256()
-    size = 0
-    for chunk in chunks:
-        checkpoint()
-        size += len(chunk)
-        if size > _PACK_MAX_BYTES:
-            raise PackAdmissionError("The RefSpec pack exceeds the download size limit.")
-        digest.update(chunk)
-        yield chunk
-    if digest.hexdigest() != expected:
-        raise PackAdmissionError("The RefSpec pack SHA-256 does not match the configured pin.")
+def _fetch(url: str, copy: _PackCopy) -> None:
+    deadline = monotonic() + remaining_timeout(_DOWNLOAD_TIMEOUT_SECONDS)
+    # This synchronous tool runs off the MCP event loop. Close its download
+    # loop without waiting for a cancelled OS resolver call to finish.
+    with closing(asyncio.new_event_loop()) as loop:
+        try:
+            loop.run_until_complete(_download(url, copy, deadline))
+        finally:
+            loop.run_until_complete(loop.shutdown_asyncgens())
 
 
-def _admit_pack(local_path: str | None, url: str, digest: str) -> Path:
-    # Resolve only the system temp parent (/tmp is a system symlink on macOS).
-    # Validate the cache directories without following their final components.
-    root = _CACHE_ROOT.parent.resolve(strict=True) / _CACHE_ROOT.name
+def _admit_pack(root: Path, local_path: str | None, url: str, digest: str, write: Callable[[bytes], int]) -> None:
     directory = root / digest
     _private_directory(root)
     _private_directory(directory)
     cached = directory / _PACK_FILE
     try:
-        with closing(_file_chunks(cached)) as chunks:
-            for _ in _verify_chunks(chunks, digest):
-                pass
+        _copy_file(cached, _PackCopy(digest, write), cache_entry=True)
     except FileNotFoundError:
         pass
     else:
         if local_path is not None:
-            with closing(_file_chunks(Path(local_path))) as chunks:
-                for _ in _verify_chunks(chunks, digest):
-                    pass
-        return cached
+            _copy_file(Path(local_path), _PackCopy(digest, None))
+        return
 
-    # Copy local overrides too, so SQLite opens a verified private snapshot,
-    # not the caller's path a second time. Publish only after verification.
-    chunks = _file_chunks(Path(local_path)) if local_path is not None else _download(url)
     with NamedTemporaryFile(dir=directory, prefix=".incoming-", delete_on_close=False) as staging:
-        with closing(chunks):
-            for chunk in _verify_chunks(chunks, digest):
-                staging.write(chunk)
+        copy = _PackCopy(digest, staging.write)
+        if local_path is None:
+            _fetch(url, copy)
+        else:
+            _copy_file(Path(local_path), copy)
         staging.flush()
-        os.fchmod(staging.fileno(), 0o400)
+        os.fchmod(staging.fileno(), 0o444)
         os.replace(staging.name, cached)
-    return cached
+    _copy_file(cached, _PackCopy(digest, write), cache_entry=True)
+
+
+@dataclass
+class _OpenedPack:
+    reader: Any
 
 
 @cache
-def _open_pack(local_path: str | None, url: str, digest: str) -> Any:
-    """Called under the admission lock. RefSpec pools read-only connections for concurrent readers."""
+def _open_pack(local_path: str | None, url: str, digest: str) -> _OpenedPack | None:
+    """Keep a separate, verified snapshot alive for every connection in the SQLite pool."""
     runtime = _optional_module("refspec.atlas.vocabulary_pack")
     if runtime is None:
         return None
     try:
-        path = _admit_pack(local_path, url, digest)
-        if digest != REFSPEC_PACK_SHA256:
-            # The release pin already vouches for the default pack's profile.
-            with closing(sqlite3.connect(f"{path.as_uri()}?mode=ro&immutable=1", uri=True)) as conn:
-                profile = conn.execute("SELECT value FROM pack_meta WHERE key = 'pack_profile'").fetchone()
-            if profile != (PACK_PROFILE,):
-                raise PackAdmissionError("The RefSpec pack is not a us-civic-core pack.")
-        return runtime.AtlasVocabularyPack.open(path)
+        # Resolve the system temp parent, not the cache directory itself.
+        parent = _CACHE_ROOT.parent.resolve(strict=True)
+        with ExitStack() as cleanup:
+            private = cleanup.enter_context(TemporaryDirectory(dir=parent, prefix=".refspec-snapshot-"))
+            path = Path(private) / _PACK_FILE
+            with path.open("xb") as snapshot:
+                _admit_pack(parent / _CACHE_ROOT.name, local_path, url, digest, snapshot.write)
+                snapshot.flush()
+                os.fchmod(snapshot.fileno(), 0o444)
+            _check_profile(path, digest)
+            opened = _OpenedPack(runtime.AtlasVocabularyPack.open(path))
+            cleanup.callback(opened.reader.close)
+            finalize(opened, cleanup.pop_all().close)
+            return opened
     except TimeoutError:
         raise
     except OSError as exc:
@@ -175,16 +227,41 @@ def _open_pack(local_path: str | None, url: str, digest: str) -> Any:
         raise PackAdmissionError("The verified RefSpec pack could not be opened.") from exc
 
 
+def _check_profile(path: Path, digest: str) -> None:
+    if digest == REFSPEC_PACK_SHA256:
+        return  # The release pin already vouches for the default pack's profile.
+    with closing(sqlite3.connect(f"{path.as_uri()}?mode=ro&immutable=1", uri=True)) as conn:
+        profile = conn.execute("SELECT value FROM pack_meta WHERE key = 'pack_profile'").fetchone()
+    if profile != (PACK_PROFILE,):
+        raise PackAdmissionError("The RefSpec pack is not a us-civic-core pack.")
+
+
+def _valid_scheme_uri(scheme: str) -> bool:
+    if not isinstance(scheme, str) or len(scheme) > SCHEME_MAX_LENGTH:
+        return False
+    if _URN.fullmatch(scheme):
+        return True
+    if not _HTTP_URI.fullmatch(scheme):
+        return False
+    try:
+        parsed = urlsplit(scheme)
+        port = parsed.port  # Validate bracketed hosts and port range.
+        return bool(parsed.hostname) and port != 0
+    except ValueError:
+        return False
+
+
 def lookup_concept(query: str, limit: int = 10, schemes: list[str] | None = None) -> dict[str, Any]:
     """Search the sealed civic vocabulary and return the reader's match tier and source pins."""
     if not isinstance(query, str) or not query.strip() or len(query) > QUERY_MAX_LENGTH:
         raise ValueError(f"query must be non-empty text of at most {QUERY_MAX_LENGTH} characters")
     if type(limit) is not int or not 1 <= limit <= 50:
         raise ValueError("limit must be an integer from 1 to 50")
-    if schemes is not None and (not isinstance(schemes, list) or any(
-        not isinstance(scheme, str) or not scheme.strip() for scheme in schemes
-    )):
-        raise ValueError("schemes must be a list of non-empty scheme identifiers")
+    if schemes is not None:
+        if not isinstance(schemes, list) or not 1 <= len(schemes) <= SCHEME_MAX_COUNT:
+            raise ValueError(f"schemes must be a list of 1 to {SCHEME_MAX_COUNT} scheme URIs, or omitted")
+        if not all(_valid_scheme_uri(scheme) for scheme in schemes):
+            raise ValueError(f"schemes must contain valid URN or HTTP(S) URIs of at most {SCHEME_MAX_LENGTH} characters")
 
     digest = os.environ.get("SPICY_REGS_REFSPEC_PACK_SHA256", REFSPEC_PACK_SHA256)
     if not re.fullmatch(r"[0-9a-f]{64}", digest):
@@ -192,15 +269,20 @@ def lookup_concept(query: str, limit: int = 10, schemes: list[str] | None = None
     local_path = os.environ.get("SPICY_REGS_REFSPEC_PACK_PATH")
     url = os.environ.get("SPICY_REGS_REFSPEC_PACK_URL", REFSPEC_PACK_URL)
     try:
-        with _PACK_LOCK:
+        if not _PACK_LOCK.acquire(timeout=remaining_timeout(_PACK_LOCK_TIMEOUT_SECONDS)):
+            checkpoint()
+            raise PackAdmissionError("The RefSpec pack is busy. Try again.")
+        try:
             checkpoint()
             pack = _open_pack(local_path, url, digest)
+        finally:
+            _PACK_LOCK.release()
     except PackAdmissionError as exc:
         return _error("pack_unavailable", str(exc))
     if pack is None:
         return _error("refspec_unavailable", _NO_RUNTIME)
 
-    found = pack.lookup_with_meta_sync(query, limit=limit, schemes=tuple(schemes) if schemes else None)
+    found = pack.reader.lookup_with_meta_sync(query, limit=limit, schemes=tuple(schemes) if schemes is not None else None)
     concepts = [
         {
             "id": row["id"], "label": row["label"], "scheme": row["scheme"], "definition": row["definition"],

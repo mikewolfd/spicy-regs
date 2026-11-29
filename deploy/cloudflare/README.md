@@ -237,9 +237,12 @@ pack URL is published before enabling traffic that relies on this tool.
 For an offline image, set `SPICY_REGS_REFSPEC_PACK_PATH` to a mounted pack.
 To select a different verified pack, set `SPICY_REGS_REFSPEC_PACK_SHA256` to its
 64-character lowercase digest and supply either a local path or
-`SPICY_REGS_REFSPEC_PACK_URL` (HTTPS). The server snapshots verified bytes in a
-private, digest-keyed directory under `/tmp/refspec-pack`. A corrupt cache entry
-is refused, not silently replaced; remove that entry and restart the reader.
+`SPICY_REGS_REFSPEC_PACK_URL` (HTTPS). The server caches verified bytes in a
+private, digest-keyed directory under `/tmp/refspec-pack` and opens a separate,
+read-only copy for each server process. A download has 30 seconds to finish;
+a lookup waits at most 2 seconds for another lookup to finish opening the
+pack. A corrupt, writable, or linked cache entry is refused; remove that
+entry and restart the reader.
 
 ## Before cutover (don't skip)
 

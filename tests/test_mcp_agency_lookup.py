@@ -128,6 +128,32 @@ def test_bad_as_of_is_refused_in_python_and_mcp(bad):
         _tool_data(mcp_server.build_server(), "lookup_agency", args)
 
 
+@pytest.mark.parametrize(("fr_id", "name", "codes"), [
+    (225, "Advisory Council on Historic Preservation", ["ACHP", "HPAC"]),
+    (78, "Community Development Financial Institutions Fund", ["CDFI", "CDFIF"]),
+    (91, "Corporation for National and Community Service", ["CNCS", "CORP"]),
+    (184, "Federal Procurement Policy Office", ["FPPO", "OFPP"]),
+])
+def test_dated_lineage_counts_organizations_not_codes(fr_id, name, codes):
+    server = mcp_server.build_server()
+
+    def lookup(namespace, identifier, **kwargs):
+        args = {"namespace": namespace, "identifier": identifier, **kwargs}
+        return _tool_data(server, "lookup_agency", args)
+
+    undated = lookup("federal_register_agency", str(fr_id))
+    assert undated["status"] == "ambiguous"
+    assert sorted(row["source_value"] for row in undated["candidates"]) == codes
+    dated = lookup("federal_register_agency", str(fr_id), as_of="2024-01-01")
+    assert dated["status"] == "reviewed_mapping"
+    lineage = dated["registry_evidence"]["lineage_as_of"]
+    assert lineage["status"] == "resolved"
+    assert lineage["agency"]["fr_id"] == fr_id
+    assert lineage["agency"]["regulations_gov_codes"] == codes
+    by_name = lookup("name", name, as_of="2024-01-01")
+    assert by_name["registry_evidence"]["lineage_as_of"] == lineage
+
+
 def test_dated_lookup_does_not_collapse_splits_or_treat_part_of_as_identity():
     split = vocabulary_mapping.lookup_agency("federal_register_agency", "232", as_of="2003-03-01")
     dated = split["registry_evidence"]["lineage_as_of"]

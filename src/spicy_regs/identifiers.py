@@ -12,13 +12,13 @@ import re
 #: only damage and placeholders (parsing survey 2026-09-23, section 5).
 #: ASCII digits, spelled so Python ``re`` and DuckDB's RE2 read the one pattern identically.
 RIN_PATTERN = "[0-9]{4}-[A-Z]{2}[0-9]{2}"
-_RIN = re.compile(f"^{RIN_PATTERN}$")
+_RIN = re.compile(RIN_PATTERN, re.IGNORECASE | re.ASCII)
 
 
 def normalize_rin(value: object) -> str | None:
     """Return the canonical RIN a value states, or ``None`` when it states none."""
-    text = str(value or "").strip().upper()
-    return text if _RIN.fullmatch(text) else None
+    text = str(value or "").strip()
+    return text.upper() if _RIN.fullmatch(text) else None
 
 
 #: X-pattern codes (``0648-XC39``, ``0660-XC00``): agencies spell a non-regulatory action's
@@ -88,8 +88,7 @@ _USC_CITE = re.compile(
 
 def explain_regulatory_identifier(value: str) -> dict[str, str | int | bool | None] | None:
     """Explain the structure of one CFR, U.S. Code, RIN or Federal Register identifier."""
-    folded = value.translate(str.maketrans(dict.fromkeys(USC_DASH_SPELLINGS, "-")))
-    rin = normalize_rin(re.sub(r"^RIN\s+", "", folded, flags=re.IGNORECASE))
+    rin = normalize_rin(re.sub(r"^RIN\s+", "", value, flags=re.IGNORECASE | re.ASCII))
     if rin:
         return {
             "kind": "rin", "subject": rin,
@@ -98,6 +97,7 @@ def explain_regulatory_identifier(value: str) -> dict[str, str | int | bool | No
             "agency_code": rin[:4], "suffix": rin[5:], "action_evidence_eligible": action_evidence_rin(rin) is not None,
         }
 
+    folded = value.translate(str.maketrans(dict.fromkeys(USC_DASH_SPELLINGS, "-")))
     if match := _CFR_CITE.fullmatch(folded):
         title, marker, part, section, subsections = match.groups()
         if (marker == "§" and not section) or (marker and marker.lower() == "part" and section) or (
