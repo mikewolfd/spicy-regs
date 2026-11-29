@@ -614,33 +614,6 @@
         ]
       },
       {
-        "dataset": "bill_committee_actions",
-        "receipt_only": false,
-        "policy_version": "legislative-documents/1",
-        "identity_columns": [
-          "document_key",
-          "body_version_id",
-          "bill_id",
-          "print_phrasing",
-          "span_start"
-        ],
-        "processing_fields": [
-          "raw_source_row"
-        ]
-      },
-      {
-        "dataset": "budget_volumes",
-        "receipt_only": false,
-        "policy_version": "legislative-documents/3",
-        "identity_columns": [
-          "package_id",
-          "last_modified"
-        ],
-        "processing_fields": [
-          "raw_source_row"
-        ]
-      },
-      {
         "dataset": "comment_periods",
         "receipt_only": false,
         "policy_version": "regulations-native-v2",
@@ -744,57 +717,6 @@
         ]
       },
       {
-        "dataset": "document_citation_read_outcomes",
-        "receipt_only": false,
-        "policy_version": "navigation-read-outcomes/1",
-        "identity_columns": [
-          "generation_id",
-          "document_kind",
-          "document_key",
-          "body_version_id"
-        ],
-        "processing_fields": [
-          "recorded_event"
-        ]
-      },
-      {
-        "dataset": "document_citation_reads",
-        "receipt_only": true,
-        "policy_version": "legislative-documents/1",
-        "identity_columns": [],
-        "processing_fields": [
-          "raw_source_row"
-        ]
-      },
-      {
-        "dataset": "document_citations",
-        "receipt_only": false,
-        "policy_version": "legislative-documents/2",
-        "identity_columns": [
-          "document_kind",
-          "document_key",
-          "body_version_id",
-          "cite_kind",
-          "target_key",
-          "span_start"
-        ],
-        "processing_fields": [
-          "raw_source_row"
-        ]
-      },
-      {
-        "dataset": "house_activity_reports",
-        "receipt_only": false,
-        "policy_version": "legislative-documents/3",
-        "identity_columns": [
-          "package_id",
-          "last_modified"
-        ],
-        "processing_fields": [
-          "raw_source_row"
-        ]
-      },
-      {
         "dataset": "house_communications",
         "receipt_only": false,
         "policy_version": "congress-subjects/2",
@@ -881,19 +803,6 @@
         "identity_columns": [
           "generation_id",
           "attempt_id"
-        ],
-        "processing_fields": [
-          "recorded_event"
-        ]
-      },
-      {
-        "dataset": "print_citations_document_file_outcomes",
-        "receipt_only": false,
-        "policy_version": "navigation-read-outcomes/1",
-        "identity_columns": [
-          "generation_id",
-          "source_dataset",
-          "member_ordinal"
         ],
         "processing_fields": [
           "recorded_event"

@@ -5,7 +5,7 @@
   "arrow_profile": "urn:ddk:odcs:arrow-declaration:3",
   "scope": "pilot",
   "source_digests": {
-    "table_metadata_sha256": "20e2cbd47c300315eb938339ad669d1e48c5acb554793f98d2ac1c78dfcb67a5",
+    "table_metadata_sha256": "da182f081471ba6e78adbd98dcd4c5cbb5ed1dfa176d7d8e821029faed8738fe",
     "table_joins_sha256": "25b0be64a1e6e03bf9fc95f30599bf0904f9ed78c0a2ca3a89c10918b0388a05"
   },
   "pilot_families": [
@@ -32,7 +32,7 @@
     "amendments": {
       "family": "amendments",
       "path": "families/amendments.odcs.json",
-      "sha256": "fd1238fce51a850117be122680320bebacc5fdf702d8671f63b453a20694616b",
+      "sha256": "acbae49d52ba3edeaa600243329e4067794928b35e019b3c6431cd565a222af2",
       "contract_id": "urn:spicy-regs:odcs:family:amendments",
       "domain": "spicycongress",
       "secondary_domains": [],
@@ -48,7 +48,7 @@
     "bill-family": {
       "family": "bill-family",
       "path": "families/bill-family.odcs.json",
-      "sha256": "fc6d8358268c8ec877ff2f6d4935605abdf9fbb8746008ceee6becf940f90169",
+      "sha256": "30975848ba13034317385c843815d00b5a875042e98694c3c903a852ed067756",
       "contract_id": "urn:spicy-regs:odcs:family:bill-family",
       "domain": "spicycongress",
       "secondary_domains": [
@@ -85,7 +85,7 @@
     "committee-rosters": {
       "family": "committee-rosters",
       "path": "families/committee-rosters.odcs.json",
-      "sha256": "1d238a45d2cf07eb0e621977f937204d15796b49212be535134ceeaa5858e545",
+      "sha256": "c58c8ab213e8d1ebb98eeff8201f36000bf3dae61c8482de52ceab16a76803a4",
       "contract_id": "urn:spicy-regs:odcs:family:committee-rosters",
       "domain": "spicycongress",
       "secondary_domains": [
@@ -105,7 +105,7 @@
     "federal-register": {
       "family": "federal-register",
       "path": "families/federal-register.odcs.json",
-      "sha256": "56287578674e44a5ad594c7770c660b40a12883e82d7ce33a188f5a7d30177f7",
+      "sha256": "193655c26125b448ca49f0767f201a965754a7d659aa2a6116bdd96afb5bd486",
       "contract_id": "urn:spicy-regs:odcs:family:federal-register",
       "domain": "spicygov",
       "secondary_domains": [
@@ -123,7 +123,7 @@
     "members": {
       "family": "members",
       "path": "families/members.odcs.json",
-      "sha256": "55b4bc8367a1f05f1ec1729a6948237c099580af8ed17e77900d14df4bc25ff2",
+      "sha256": "f7fa9974a8960a7d9bb0406f50764fbaabf22aa3fc1e5e627986c7dceebf7c2a",
       "contract_id": "urn:spicy-regs:odcs:family:members",
       "domain": "spicycongress",
       "secondary_domains": [
@@ -143,7 +143,7 @@
     "nominations": {
       "family": "nominations",
       "path": "families/nominations.odcs.json",
-      "sha256": "3704b216a666291747d750f79cfcebdfb7dd8aadc2b31c60f4f3e9266577040f",
+      "sha256": "16c1ca48ee29869bc1473f633378fc99f79b67b0b1a73bcba36afb4716a9b6ca",
       "contract_id": "urn:spicy-regs:odcs:family:nominations",
       "domain": "spicycongress",
       "secondary_domains": [
@@ -162,7 +162,7 @@
     "roll-call-votes": {
       "family": "roll-call-votes",
       "path": "families/roll-call-votes.odcs.json",
-      "sha256": "94a89d0b519ef8f36a665d9d2daf6415cbe6ce09afa39a45d407684dd30e11c6",
+      "sha256": "6f11be184eaf73af05bd75484c01c3443a2b763a3ddb1dbb559abadda9f72872",
       "contract_id": "urn:spicy-regs:odcs:family:roll-call-votes",
       "domain": "spicycongress",
       "secondary_domains": [],
@@ -179,7 +179,7 @@
     "rulemaking": {
       "family": "rulemaking",
       "path": "families/rulemaking.odcs.json",
-      "sha256": "f4872365ab3da386f1d99732f8dc3aa6be5c7e7ac3d992a2569995deab8af9fb",
+      "sha256": "a1427685f6f06077e5ff194d30478d461abb934ce44f292a110c309a14d1245e",
       "contract_id": "urn:spicy-regs:odcs:family:rulemaking",
       "domain": "spicygov",
       "secondary_domains": [

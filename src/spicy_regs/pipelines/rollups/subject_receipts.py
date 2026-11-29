@@ -1019,6 +1019,13 @@ class LegislativeTableRollup(NativeReceiptLifecycle):
                 schemas[dataset] = described_schema(subject_schema(dataset))
         return schemas
 
+    def _prime(self, output_dir, snapshot=None):
+        if snapshot is not None:
+            from spicy_regs.sources import publication
+
+            publication.require_live_receipt_pins(dict(snapshot), self.retired_receipt_datasets)
+        return super()._prime(output_dir, snapshot)
+
     def _new_receipt_work(self, output_dir, snapshot=None):
         from spicy_regs.sources import publication
 

@@ -35,7 +35,7 @@ from typing import Any
 import pyarrow as pa
 import pyarrow.parquet as pq
 from spicy_docs.schemas.bill_version_tables import BILL_VERSION_SOURCES
-from spicy_docs.schemas.tables import digest, joined, json_column
+from spicy_docs.schemas.tables import digest, joined
 
 from spicy_regs.citation_sources import check_citation_key
 from spicy_regs.legislative_documents import (
@@ -56,7 +56,6 @@ from spicy_regs.navigation_read_outcomes import (
 from spicy_regs.processing_checkpoints import (
     PREFIX, SOURCE_COLUMNS_KEY, column_schema, column_writer, custom_metadata, restore_columns,
 )
-from spicy_regs.transforms.committee_report_reads import READ_COLUMNS as COMMITTEE_REPORT_READ_COLUMNS
 
 PRINT_SUBJECTS = frozenset({
     "house_activity_reports", "budget_volumes", "bill_committee_actions", "document_citations",
