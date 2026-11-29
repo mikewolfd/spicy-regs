@@ -297,7 +297,7 @@ def _sample_rows() -> dict[str, list[dict[str, str | None]]]:
     }
 
 
-def test_all_seven_small_congress_families_are_retired_and_use_subject_table_rollup():
+def test_all_seven_small_congress_families_are_retired_and_use_subject_table_rollup(monkeypatch):
     assert RETIRED_SMALL_CONGRESS <= retired_receipt_datasets()
     assert set(SUBJECT_DATASETS) <= READABLE
     for rollup in ROLLUPS:
@@ -310,6 +310,8 @@ def test_all_seven_small_congress_families_are_retired_and_use_subject_table_rol
         "house_record_enrichment_results.parquet",
     )
     assert NominationsRollup.outputs == ("nominations.parquet", "nominations_detail_reads.parquet")
+    retired_without_press = retired_receipt_datasets() - {"press_releases"}
+    monkeypatch.setattr("spicy_regs.subject_catalog.retired_receipt_datasets", lambda: retired_without_press)
     with pytest.raises(ValueError, match="still publish receipts"):
         class PressReleases(SubjectTableRollup):  # noqa: F841
             name = "press-releases-test"
