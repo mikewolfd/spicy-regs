@@ -23,7 +23,8 @@ from spicy_regs.local_data import local_selection
 from spicy_regs.native_types import described_schema
 from spicy_regs.navigation_read_outcomes import POLICIES
 from spicy_regs.pipelines.rollups import held_citations, print_citations
-from spicy_regs.pipelines.rollups.subject_receipts import SelectedPriors, SubjectReceiptRollup
+from spicy_regs.pipelines.rollups.subject_receipts import SelectedPriors
+from tests.receipt_era_rollup import ReceiptEraRollup
 from spicy_regs.receipt_switch import receipt_files, table_differences
 from spicy_regs.selected_generations import SelectedDataset, remember_selection
 from spicy_regs.sources import publication
@@ -52,7 +53,7 @@ HOUSE_PIN = {"family": "house-communications", "artifactDigest": "sha256:" + "f"
 
 
 
-class ReceiptEraPrint(SubjectReceiptRollup):
+class ReceiptEraPrint(ReceiptEraRollup):
     name = "print-citations"
     outputs = PRINT.source_outputs
 
