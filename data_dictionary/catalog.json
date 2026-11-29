@@ -744,35 +744,6 @@
         ]
       },
       {
-        "dataset": "congress_bills",
-        "receipt_only": false,
-        "policy_version": "congress-subjects/2",
-        "identity_columns": [
-          "bill_id"
-        ],
-        "processing_fields": [
-          "source_fields",
-          "source_metadata",
-          "source_schema",
-          "entry_kind"
-        ]
-      },
-      {
-        "dataset": "diff_summaries",
-        "receipt_only": false,
-        "policy_version": "legislative-documents/1",
-        "identity_columns": [
-          "bill_id",
-          "from_version_code",
-          "from_printing_id",
-          "to_version_code",
-          "to_printing_id"
-        ],
-        "processing_fields": [
-          "raw_source_row"
-        ]
-      },
-      {
         "dataset": "document_citation_read_outcomes",
         "receipt_only": false,
         "policy_version": "navigation-read-outcomes/1",
@@ -1016,52 +987,6 @@
           "raw_conversion_inputs",
           "input_metadata",
           "raw_source_record"
-        ]
-      },
-      {
-        "dataset": "section_classifications",
-        "receipt_only": false,
-        "policy_version": "legislative-documents/1",
-        "identity_columns": [
-          "bill_id",
-          "version_code",
-          "printing_id",
-          "seq",
-          "label"
-        ],
-        "processing_fields": [
-          "raw_source_row"
-        ]
-      },
-      {
-        "dataset": "section_diff_items",
-        "receipt_only": false,
-        "policy_version": "legislative-documents/1",
-        "identity_columns": [
-          "bill_id",
-          "from_version_code",
-          "from_printing_id",
-          "to_version_code",
-          "to_printing_id",
-          "seq"
-        ],
-        "processing_fields": [
-          "raw_source_row"
-        ]
-      },
-      {
-        "dataset": "section_diffs",
-        "receipt_only": false,
-        "policy_version": "legislative-documents/1",
-        "identity_columns": [
-          "bill_id",
-          "from_version_code",
-          "from_printing_id",
-          "to_version_code",
-          "to_printing_id"
-        ],
-        "processing_fields": [
-          "raw_source_row"
         ]
       },
       {
