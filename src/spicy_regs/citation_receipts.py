@@ -82,6 +82,18 @@ def _copy_inputs(source, destination, record, previous):
     _write_inputs(destination, record, previous)
 
 
+def assert_citation_receipts_unchanged(record, kind):
+    """Recheck only the prepared receipt files used for this document kind."""
+    from spicy_regs.citation_resolution import SOURCE_TABLES
+    from spicy_regs.citation_sources import TEXT_SOURCES
+    from spicy_regs.local_data import assert_local_members_unchanged
+
+    source = kind if kind in TEXT_SOURCES else SOURCE_TABLES.get(kind)
+    signatures = record.get("receipt_signatures", {})
+    for name in (*PROCESSING_TABLES[:2], source):
+        assert_local_members_unchanged(signatures.get(name, {}))
+
+
 def ensure_citation_inputs(connection, cursor, index, base_url, available, *,
                            kind=None, local_directory=None, local_selection=None, memory_limit=None, temp_directory=None):
     """Prepare on demand without changing the serving connection's locked file access.
@@ -92,7 +104,6 @@ def ensure_citation_inputs(connection, cursor, index, base_url, available, *,
     """
     import duckdb
     from spicy_regs.citation_resolution import SOURCE_TABLES
-    from spicy_regs.citation_sources import TEXT_SOURCES
     from spicy_regs.fec_receipt_adapter import ReceiptAdapter
     from spicy_regs.local_data import assert_local_members_unchanged
 
@@ -102,10 +113,7 @@ def ensure_citation_inputs(connection, cursor, index, base_url, available, *,
         previous = _input_record(cursor)
         parent = SOURCE_TABLES[kind] if kind is not None else None
         if previous is not None:
-            source = kind if kind in TEXT_SOURCES else parent
-            signatures = previous.get("receipt_signatures", {})
-            for name in (*PROCESSING_TABLES[:2], source):
-                assert_local_members_unchanged(signatures.get(name, {}))
+            assert_citation_receipts_unchanged(previous, kind)
         if previous is not None and (
             parent not in available or kind in previous["sources"] or parent in previous["tables"]
         ):

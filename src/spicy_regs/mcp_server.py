@@ -979,9 +979,12 @@ def _query_inputs(requested, dependencies):
 
 
 def _local_receipt_request(requested: set[str] | None) -> set[str] | None:
-    """Select local receipt datasets for SQL. Citation preparation verifies its own inputs."""
+    """Select receipt datasets read by serving SQL. Citation preparation verifies its source separately."""
     if _resolving_citations.get():
-        return set()
+        from spicy_regs.citation_resolution import ROUTES
+
+        # Target lookups still run on the serving connection.
+        return {route.pinned_by or route.table for route in ROUTES.values()}
     if requested is None or "etl_receipts" in requested or _discovery_only.get():
         return None
     if not requested:
@@ -1095,6 +1098,7 @@ def _build_connection_inputs(con, publication):
         raise RuntimeError("DocSpec exports require an explicit SPICY_REGS_DATA_DIR")
     local = None
     local_receipts: dict[str, str] = {}
+    deferred_local_paths: set[str] = set()
     comments = None
     if DATA_DIR is not None:
         from spicy_regs.local_data import local_selection, verify_local_members
@@ -1147,6 +1151,11 @@ def _build_connection_inputs(con, publication):
         receipt_scope = _local_receipt_scope(local_record, receipt_request)
         if receipt_scope["shared"]:
             local_receipts = selected_receipts
+        else:
+            deferred_datasets = local.receipt_datasets.difference(receipt_scope["datasets"])
+            deferred_local_paths = receipt_paths | {
+                str(path) for name in local.files.keys() & deferred_datasets for path in local.paths(name)
+            }
         local_record["receipt_admission"] = {
             "scope": receipt_scope,
             "rows_validated": [] if _discovery_only.get() else receipt_scope["datasets"],
@@ -1412,7 +1421,10 @@ def _build_connection_inputs(con, publication):
 
         # The vendored reference files are package bytes, not immutable published members: admit them after the
         # metadata-cache check so they do not turn that cache off.
-        _apply_security_settings(con, [*allowed_paths, *reference_paths()])
+        # A direct Parquet scan can bypass named-relation admission. Apply the
+        # path restriction even when another view uses the same file.
+        _apply_security_settings(con, [path for path in (*allowed_paths, *reference_paths())
+                                       if path not in deferred_local_paths])
     except BaseException:
         con.close()
         raise
@@ -2877,7 +2889,7 @@ def _refuse_oversized_page(reply: dict[str, Any], page: Callable[[list[dict[str,
         f"and offset={offset}, then offset={offset + fit} for the next page (cite_kind selects one kind).")
 
 
-def _unheld_document(cursor: duckdb.DuckDBPyConnection, kind: str, key: str, parent: str) -> str:
+def _unheld_document(cursor: duckdb.DuckDBPyConnection, kind: str, key: str, parent: str, citations: str) -> str:
     """The refusal for a document_key that neither ``parent`` nor any citation row of ``kind`` holds.
 
     It names each held spelling of the key that differs only in case, under any
@@ -2885,7 +2897,7 @@ def _unheld_document(cursor: duckdb.DuckDBPyConnection, kind: str, key: str, par
     too large to scan for a case-folded key.
     """
     held = cursor.execute(
-        "SELECT DISTINCT document_kind, document_key FROM document_citations "
+        f'SELECT DISTINCT document_kind, document_key FROM "{citations}" '
         "WHERE lower(document_key) = lower(?) ORDER BY ALL LIMIT 3",
         [key],
     ).fetchall()
@@ -3429,7 +3441,9 @@ def _tools() -> list[Tool]:
         document; never whole-document coverage.
         """
         from spicy_regs.acquisition_queue import build_missing_target_queue
-        from spicy_regs.citation_receipts import READ_OUTCOMES, ensure_citation_inputs, selected_citation_inputs
+        from spicy_regs.citation_receipts import (
+            READ_OUTCOMES, assert_citation_receipts_unchanged, ensure_citation_inputs, selected_citation_inputs,
+        )
         from spicy_regs.citation_resolution import CITE_KINDS, ROUTES, resolve_citations
         from spicy_regs.citation_sources import TEXT_SOURCES
 
@@ -3475,7 +3489,7 @@ def _tools() -> list[Tool]:
             source_read, digest = _source_read(cursor, status["tables"], processing, document_kind, document_key,
                                                cited=bool(kind_counts))
             if source_read["status"] == "not_held" and not kind_counts:
-                raise ValueError(_unheld_document(cursor, document_kind, document_key, parent))
+                raise ValueError(_unheld_document(cursor, document_kind, document_key, parent, citations))
             if cite_kind is not None:
                 requested, cite_kind = cite_kind, cite_kind.lower()
                 if cite_kind not in CITE_KINDS:
@@ -3513,6 +3527,7 @@ def _tools() -> list[Tool]:
             }
             if capped or offset or source_read["status"] == "not_read":
                 result["coverage"]["partial"] = True
+            assert_citation_receipts_unchanged(processing, document_kind)
         # Each resolved target carries its own target_snapshot; publication names the tables the lookup read.
         reads = READ_OUTCOMES if READ_OUTCOMES in processing["publication"] else HELD_FIELD_READS
         input_tables = ("document_citations", parent, *([reads] if held_field else ()))

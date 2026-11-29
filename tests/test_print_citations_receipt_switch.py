@@ -517,7 +517,7 @@ def test_public_citations_do_not_reopen_receipts_from_warm_remote_sql(mixed_rece
 
 @pytest.mark.parametrize("layout", ["download", "native"])
 def test_mixed_local_citations_read_only_required_receipts(mixed_receipt_selection, tmp_path, monkeypatch, layout):
-    from spicy_regs import etl_receipts, local_data
+    from spicy_regs import citation_resolution, etl_receipts, local_data
 
     index, files, _, _ = mixed_receipt_selection
     root = tmp_path / layout
@@ -577,14 +577,29 @@ def test_mixed_local_citations_read_only_required_receipts(mixed_receipt_selecti
     assert observed == opened == set()
     assert validated == []
 
+    bill_path, = selection.paths("bill_sections")
+    direct_bill = f"read_parquet('{bill_path}')"
+    with pytest.raises(ToolError, match="file system operations are disabled"):
+        _tool_data(server, "query_sql", {"sql": f"SELECT bill_id FROM {direct_bill}"})
+    assert observed == opened == set()
+    assert validated == []
+
     bills = {"sql": "SELECT bill_id FROM bill_sections"}
     assert _tool_data(server, "query_sql", bills)["rows"] == [["119-hr-1"]]
     assert observed == opened == {bill_receipt}
     assert validated == (["bill_sections"] if layout == "native" else [])
+    joined = {"sql": f"SELECT file.bill_id FROM bill_sections CROSS JOIN {direct_bill} AS file"}
+    assert _tool_data(server, "query_sql", joined)["rows"] == [["119-hr-1"]]
 
     observed.clear()
     opened.clear()
     validated.clear()
+    for path in (bill_path, bill_receipt):
+        with pytest.raises(ToolError, match="file system operations are disabled"):
+            _tool_data(server, "query_sql", {"sql": f"SELECT * FROM read_parquet('{path}')"})
+    assert observed == opened == set()
+    assert validated == []
+
     query = {"sql": "SELECT DISTINCT dataset FROM etl_receipts ORDER BY dataset"}
     assert _tool_data(server, "query_sql", query)["rows"] == [["bill_sections"], ["house_communications"]]
     assert observed == opened == receipt_paths
@@ -603,7 +618,19 @@ def test_mixed_local_citations_read_only_required_receipts(mixed_receipt_selecti
     reply, = _resolve(server, [("communication_record_entry", RECORD_KEY)])
     assert reply["source_read"]["status"] == "not_read"
     assert observed == opened == {house_receipt}
-    house_receipt.write_bytes(b"changed after fallback")
+
+    resolve = citation_resolution.resolve_citations
+
+    def resolve_then_change_receipt(*args, **kwargs):
+        result = resolve(*args, **kwargs)
+        house_receipt.write_bytes(b"changed during resolution")
+        return result
+
+    with monkeypatch.context() as patch:
+        patch.setattr(citation_resolution, "resolve_citations", resolve_then_change_receipt)
+        with pytest.raises(ToolError, match="changed after verification.*etl_receipts"):
+            _resolve(server, [("communication_record_entry", RECORD_KEY)])
+    assert observed == opened == {house_receipt}
     with pytest.raises(ToolError, match="changed after verification"):
         _resolve(server, [("communication_record_entry", RECORD_KEY)])
     with pytest.raises(ToolError, match="generation pin|native member changed"):
