@@ -7,6 +7,7 @@ import hashlib
 import threading
 import weakref
 from contextlib import contextmanager, nullcontext
+from pathlib import Path
 
 from spicy_regs.runtime_bounds import bounded_connection, checkpoint
 
@@ -51,6 +52,7 @@ def _write_inputs(connection, record, previous):
         merged = {**previous, **record}
         for name in ("tables", "sources", "publication"):
             merged[name] = {**previous[name], **record[name]}
+        merged["receipt_signatures"] = {**previous.get("receipt_signatures", {}), **record.get("receipt_signatures", {})}
         connection.execute(f"UPDATE {INPUT_RECORD} SET snapshot = ?", [json.dumps(merged)])
 
 
@@ -90,13 +92,20 @@ def ensure_citation_inputs(connection, cursor, index, base_url, available, *,
     """
     import duckdb
     from spicy_regs.citation_resolution import SOURCE_TABLES
+    from spicy_regs.citation_sources import TEXT_SOURCES
     from spicy_regs.fec_receipt_adapter import ReceiptAdapter
+    from spicy_regs.local_data import assert_local_members_unchanged
 
     with _registry_lock:
         lock = _initialization_locks.setdefault(connection, threading.Lock())
     with _bounded_lock(lock), bounded_connection(cursor):
         previous = _input_record(cursor)
         parent = SOURCE_TABLES[kind] if kind is not None else None
+        if previous is not None:
+            source = kind if kind in TEXT_SOURCES else parent
+            signatures = previous.get("receipt_signatures", {})
+            for name in (*PROCESSING_TABLES[:2], source):
+                assert_local_members_unchanged(signatures.get(name, {}))
         if previous is not None and (
             parent not in available or kind in previous["sources"] or parent in previous["tables"]
         ):
@@ -121,6 +130,8 @@ def ensure_citation_inputs(connection, cursor, index, base_url, available, *,
                 cursor.execute("BEGIN TRANSACTION")
                 try:
                     _copy_inputs(private, cursor, record, previous)
+                    for signatures in record.get("receipt_signatures", {}).values():
+                        assert_local_members_unchanged(signatures)
                     cursor.execute("COMMIT")
                 except BaseException:
                     cursor.execute("ROLLBACK")
@@ -147,6 +158,23 @@ def _receipt_pin(adapter, table):
         return {"status": "published", "family": owner[0], "artifact_digest": owner[1]["artifactDigest"],
                 "generation_id": receipt["generationId"], "receipt_sha256": receipt["sha256"]}
     return None
+
+
+def _local_receipt_signature(adapter, table):
+    """Check the exact local receipt opened by a fallback and guard the read."""
+    from spicy_regs.local_data import file_signature, verify_local_receipt
+    from spicy_regs.sources.publication import receipt_members
+
+    if (native := adapter.local_native.get(table)) is not None:
+        if "receipt_sha256" in native:
+            path = Path(native["receipts"])
+            return {str(path): verify_local_receipt(path, native["receipt_sha256"])}
+    elif adapter.local_receipts is not None:
+        for member in receipt_members(adapter.index, dataset=table):
+            if path := adapter.local_receipts.get(member.path):
+                # The adapter verifies the download's SHA-256 and size.
+                return {str(path): file_signature(Path(path))}
+    return {}
 
 
 def _public_processing_rows(adapter, dataset, public_table, normalize):
@@ -197,7 +225,7 @@ def _public_text_rows(table, fields, members):
                 yield from batch.to_pylist()
 
 
-def _source_digest_relation(adapter, kind, spec):
+def _source_digest_relation(adapter, kind, spec, receipt_signatures):
     import pyarrow as pa
     import pyarrow.parquet as pq
     from spicy_regs.citation_sources import held_field_value
@@ -218,6 +246,7 @@ def _source_digest_relation(adapter, kind, spec):
         if (kind == "communication_record_entry"
                 and any(field not in pq.read_schema(member).names for member in members)
                 and _receipt_pin(adapter, table) is not None):
+            receipt_signatures[kind] = _local_receipt_signature(adapter, table)
             return adapter.restore_rows(target, schema, (digests(row) for row in adapter.selected_rows(table)))
         return adapter.restore_rows(target, schema,
                                     (digests(row) for row in _public_text_rows(table, (*keys, field), members)))
@@ -234,9 +263,12 @@ def install_citation_inputs(adapter, available, *, kind=None, previous=None):
     tables = {}
     pins = {}
     sources = {}
+    receipt_signatures = {}
 
     def bind(table, pin, public_table=None):
         schema = pa.schema([(field["name"], pa.string()) for field in registry[table]["fields"]])
+        if public_table is None:
+            receipt_signatures[table] = _local_receipt_signature(adapter, table)
         tables[table] = _processing_relation(adapter, table, schema, public_table)
         pins[public_table or table] = pin
 
@@ -263,7 +295,7 @@ def install_citation_inputs(adapter, available, *, kind=None, previous=None):
 
     if kind is not None and (parent := SOURCE_TABLES[kind]) in available:
         if kind in TEXT_SOURCES and _public_pin(adapter, parent) is not None:
-            sources[kind] = _source_digest_relation(adapter, kind, TEXT_SOURCES[kind])
+            sources[kind] = _source_digest_relation(adapter, kind, TEXT_SOURCES[kind], receipt_signatures)
         elif kind not in TEXT_SOURCES:
             if pin := _receipt_pin(adapter, parent):
                 bind(parent, pin)
@@ -271,7 +303,7 @@ def install_citation_inputs(adapter, available, *, kind=None, previous=None):
                 bind(parent, pin, parent)
         if kind not in sources and parent not in tables:
             raise ValueError(f"Citation source {parent} requires selected native ETL receipts or verified public tables")
-    return {"tables": tables, "publication": pins, "sources": sources}
+    return {"tables": tables, "publication": pins, "sources": sources, "receipt_signatures": receipt_signatures}
 
 
 def selected_citation_inputs(cursor):

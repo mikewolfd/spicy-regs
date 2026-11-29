@@ -189,6 +189,21 @@ class SelectedInputs:
         for path in self.checked:
             _member_pin(path, self.checked)
 
+    def local_dataset(self, dataset, *, verify_receipt=True):
+        """Read a captured local entry, always checking subjects and optionally its receipt."""
+        value = self.local[dataset]
+
+        def checked(member):
+            path = Path(member["path"])
+            if _member_pin(path, self.checked) != member["sha256"]:
+                raise ValueError("Selected local native member changed")
+            return path
+
+        subjects = tuple(checked(member) for member in value["subjects"])
+        receipt = value["receipts"]
+        path = (checked(receipt) if verify_receipt else Path(receipt["path"])) if receipt is not None else None
+        return SelectedDataset(dataset, subjects, path, value["generation_id"])
+
     def select_scoped(self, datasets):
         """Select datasets together, splitting each shared receipt member only once."""
         from spicy_regs.etl_receipts import select_receipt_family
@@ -286,18 +301,7 @@ class SelectedInputs:
             if value is None:
                 return None
 
-            def checked(member):
-                path = Path(member["path"])
-                if _member_pin(path, self.checked) != member["sha256"]:
-                    raise ValueError("Selected local native member changed")
-                return path
-
-            result = SelectedDataset(
-                dataset,
-                tuple(checked(p) for p in value["subjects"]),
-                checked(value["receipts"]) if value["receipts"] is not None else None,
-                value["generation_id"],
-            )
+            result = self.local_dataset(dataset)
         else:
             owner = publication.table_owner(self.index, dataset + ".parquet")
             owners = [

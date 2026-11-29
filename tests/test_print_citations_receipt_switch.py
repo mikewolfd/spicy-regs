@@ -219,6 +219,7 @@ def _index_entry(family, generation, tables, receipts=None, datasets=(), generat
         paths[prefix + "/etl_receipts.parquet"] = receipts
         entry["etlReceipts"] = {"key": "etl_receipts.parquet", "sha256": pin["sha256"], "byteSize": pin["bytes"],
                                 "rows": pq.read_metadata(receipts).num_rows, "datasets": list(datasets),
+                                "columns": [list(col) for col in described_schema(pq.read_schema(receipts))],
                                 "generationId": generation_id}
     return entry, paths
 
@@ -427,9 +428,7 @@ def test_cutover_refuses_historical_court_keys_that_converge(tmp_path):
     assert not output.exists()
 
 
-def test_selective_citation_download_includes_the_public_outcomes(tmp_path, monkeypatch):
-    from tests.test_citation_receipts import connection
-
+def _public_comment_citation_files(tmp_path):
     with duckdb.connect() as con:
         con.execute("CREATE TABLE comments AS SELECT 'empty' AS comment_id, 'No citations here.' AS comment")
         raw = build_held_citations(
@@ -440,9 +439,184 @@ def test_selective_citation_download_includes_the_public_outcomes(tmp_path, monk
     to_public("document_citations", raw, citations)
     outcomes = write_read_outcomes("document_citation_reads", write_citation_reads(tmp_path, raw),
                                    tmp_path / f"{OUTCOMES}.parquet", generation_id="test")
-    entry, store = _index_entry("print-citations", "b" * 64, [citations, outcomes])
     comments = tmp_path / "comments.parquet"
     pq.write_table(pa.table({"comment_id": ["empty"], "comment": ["No citations here."]}), comments)
+    return citations, outcomes, comments
+
+
+@pytest.fixture
+def mixed_receipt_selection(tmp_path, monkeypatch):
+    citations, outcomes, comments = _public_comment_citation_files(tmp_path)
+    bill, bill_receipts = select(tmp_path / "bills", "bill_sections", [
+        row("bill_sections", bill_id="119-hr-1", version_code="ih", source="govinfo", seq="0", body="Bill text.")
+    ])
+    house, house_receipts = _house_communication(tmp_path / "house", legacy=True)
+    index = publication.empty_index()
+    files = {}
+    for family, digest, tables, receipts, datasets, generation in (
+        ("print-citations", "a", [citations, outcomes], None, (), "public-print"),
+        ("comments", "b", [comments], None, (), "public-comments"),
+        ("bill-family", "c", [bill], bill_receipts, ("bill_sections",), "citation-generation"),
+        ("house-communications", "d", [house], house_receipts, ("house_communications",), "house-gen"),
+    ):
+        entry, paths = _index_entry(family, digest * 64, tables, receipts, datasets, generation)
+        index["families"][family] = entry
+        files.update(paths)
+    fetched = []
+
+    def fetch(_base, member, path, *_args, **_kwargs):
+        fetched.append(member.path)
+        shutil.copyfile(files[member.path], path)
+        return True
+
+    monkeypatch.setattr(publication, "load_index", lambda _: index)
+    monkeypatch.setattr(publication, "fetch_member", fetch)
+    monkeypatch.setattr(mcp_server, "_cached_connection", None)
+    monkeypatch.setattr(mcp_server, "_last_pointer_refresh_at", None)
+    return index, files, bill, fetched
+
+
+def test_public_citations_do_not_reopen_receipts_from_warm_remote_sql(mixed_receipt_selection, tmp_path, monkeypatch):
+    from tests.test_mcp_admission_bounds import _remote_fixture
+
+    index, files, bill, fetched = mixed_receipt_selection
+    bucket = tmp_path / "bucket"
+    receipts = []
+    for key, source in files.items():
+        path = bucket / key
+        path.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(source, path)
+        if path.name == "etl_receipts.parquet":
+            receipts.append(path)
+    admitted = _remote_fixture(bucket, monkeypatch, index)
+    server = mcp_server.build_server()
+    query = {"sql": "SELECT DISTINCT dataset FROM etl_receipts ORDER BY dataset"}
+    assert _tool_data(server, "query_sql", query)["rows"] == [["bill_sections"], ["house_communications"]]
+    warm = mcp_server._cached_connection
+    assert warm is not None
+    assert admitted == []
+
+    # A new DuckDB receipt scan would fail. Private receipt fetches are tracked
+    # separately and would still be able to read their original stand-ins.
+    for path in receipts:
+        path.unlink()
+    reply, = _resolve(server, [("comment_inline", "empty")])
+    assert reply["source_read"]["status"] == "read_none_found"
+    assert mcp_server._cached_connection is not warm
+    assert "bill_sections" not in admitted
+    [held] = pq.read_table(bill).to_pylist()
+    key = document_key("bill_section", tuple(str(held[column]) for column in TEXT_SOURCES["bill_section"].keys))
+    reply, = _resolve(server, [("bill_section", key)])
+    assert reply["source_read"]["status"] == "not_read"
+    assert "bill_sections" in admitted
+    assert not any(path.endswith("/etl_receipts.parquet") for path in fetched)
+    cached = mcp_server._cached_connection
+    assert cached is not None
+    assert "etl_receipts" not in mcp_server._registered_tables(cached)
+
+
+@pytest.mark.parametrize("layout", ["download", "native"])
+def test_mixed_local_citations_read_only_required_receipts(mixed_receipt_selection, tmp_path, monkeypatch, layout):
+    from spicy_regs import etl_receipts, local_data
+
+    index, files, _, _ = mixed_receipt_selection
+    root = tmp_path / layout
+    if layout == "download":
+        cli.cmd_download(argparse.Namespace(types=["document_citations", "comments", "bill_sections", "house_communications"],
+                                            output_dir=root, force=False))
+    else:
+        datasets = []
+        for family in index["families"].values():
+            prefix = family["prefix"]
+            receipt = family.get("etlReceipts")
+            for key in family["tables"]:
+                datasets.append(SelectedDataset(
+                    key.removesuffix(".parquet"), (files[f"{prefix}/{key}"],),
+                    files[f"{prefix}/{receipt['key']}"] if receipt else None,
+                    receipt["generationId"] if receipt else family["artifactDigest"],
+                ))
+        remember_selection(root, datasets)
+    selection = local_selection(root)
+    receipt_paths = set(selection.receipts.values())
+    bill_receipt, = (path for path in receipt_paths if {"bill-family", "bill_sections"}.intersection(path.parts))
+    house_receipt, = receipt_paths - {bill_receipt}
+
+    observed, opened, validated = set(), set(), []
+    real_open = Path.open
+    real_signature = local_data.file_signature
+    real_validate = etl_receipts.validate_receipt_bundle
+    real_scan = publication.parquet_scan
+
+    def open_file(path, *args, **kwargs):
+        if path in receipt_paths:
+            opened.add(path)
+        return real_open(path, *args, **kwargs)
+
+    def signature(path):
+        if path in receipt_paths:
+            observed.add(path)
+        return real_signature(path)
+
+    def validate(subjects, *args, **kwargs):
+        validated.extend(subjects)
+        return real_validate(subjects, *args, **kwargs)
+
+    def scan(paths, **kwargs):
+        observed.update(receipt_paths.intersection(map(Path, paths)))
+        return real_scan(paths, **kwargs)
+
+    monkeypatch.setattr(Path, "open", open_file)
+    monkeypatch.setattr(local_data, "file_signature", signature)
+    monkeypatch.setattr(etl_receipts, "validate_receipt_bundle", validate)
+    monkeypatch.setattr(publication, "parquet_scan", scan)
+    monkeypatch.setattr(mcp_server, "DATA_DIR", root)
+    monkeypatch.setattr(mcp_server, "TABLES", ())
+    server = mcp_server.build_server()
+    reply, = _resolve(server, [("comment_inline", "empty")])
+    assert reply["source_read"]["status"] == "read_none_found"
+    assert observed == opened == set()
+    assert validated == []
+
+    bills = {"sql": "SELECT bill_id FROM bill_sections"}
+    assert _tool_data(server, "query_sql", bills)["rows"] == [["119-hr-1"]]
+    assert observed == opened == {bill_receipt}
+    assert validated == (["bill_sections"] if layout == "native" else [])
+
+    observed.clear()
+    opened.clear()
+    validated.clear()
+    query = {"sql": "SELECT DISTINCT dataset FROM etl_receipts ORDER BY dataset"}
+    assert _tool_data(server, "query_sql", query)["rows"] == [["bill_sections"], ["house_communications"]]
+    assert observed == opened == receipt_paths
+    assert set(validated) == ({"bill_sections", "house_communications"} if layout == "native" else set())
+
+    # The warm shared-log connection must not touch the bill receipt on the
+    # next citation. The legacy Record fallback uses only the House member.
+    bill_receipt.write_bytes(b"changed after admission")
+    observed.clear()
+    opened.clear()
+    validated.clear()
+    reply, = _resolve(server, [("comment_inline", "empty")])
+    assert reply["source_read"]["status"] == "read_none_found"
+    assert observed == opened == set()
+    assert validated == []
+    reply, = _resolve(server, [("communication_record_entry", RECORD_KEY)])
+    assert reply["source_read"]["status"] == "not_read"
+    assert observed == opened == {house_receipt}
+    house_receipt.write_bytes(b"changed after fallback")
+    with pytest.raises(ToolError, match="changed after verification"):
+        _resolve(server, [("communication_record_entry", RECORD_KEY)])
+    with pytest.raises(ToolError, match="generation pin|native member changed"):
+        _tool_data(server, "query_sql", bills)
+    with pytest.raises(ToolError, match="generation pin|native member changed"):
+        _tool_data(server, "query_sql", query)
+
+
+def test_selective_citation_download_includes_the_public_outcomes(tmp_path, monkeypatch):
+    from tests.test_citation_receipts import connection
+
+    citations, outcomes, comments = _public_comment_citation_files(tmp_path)
+    entry, store = _index_entry("print-citations", "b" * 64, [citations, outcomes])
     comment_entry, comment_files = _index_entry("comments", "c" * 64, [comments])
     store.update(comment_files)
     index = publication.empty_index()
