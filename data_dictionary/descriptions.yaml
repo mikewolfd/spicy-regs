@@ -2885,9 +2885,9 @@ tables:
       stage's slug. Public/private laws are distinct publisher listings, not
       enrolled BILLS printings. Unsupported law bodies remain unacquired: their
       offered URLs, labels and dates are retained, with no acquired body or
-      section claims. The matching `etl_receipts` processing evidence retains
-      original offered format URLs, body capture time and body digest when
-      stated. See docs/bill-source-detail.md.
+      section claims. The `publication_dates` array carries publisher date
+      observations with source locators and digests. See docs/bill-source-detail.md
+      for printing evidence and historical archive access.
     columns_from: spicy_docs
 
   bill_sections:
