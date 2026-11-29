@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import argparse
 from collections import Counter
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Generator, Mapping, Sequence
+from contextlib import closing
 from datetime import UTC, datetime
 import gc
 import hashlib
@@ -25,6 +26,10 @@ from spicy_regs.transforms.build_irs_form990 import (
     DEFAULT_BATCH_SIZE,
     DEFAULT_MAX_QUARANTINED_RATIO,
     DEFAULT_MAX_QUARANTINED_ROWS,
+    FILINGS,
+    GRANTS,
+    LEGACY_ARCHIVE_YEARS,
+    OFFICERS,
     PARTITIONED_TABLES,
     SCHEMAS,
     build_irs_form990_year,
@@ -37,6 +42,7 @@ INDEX_PUBLISHER_ID = "irs-form990-index"
 INDEX_POLICY_DECISION = "ss-umeo-irs990-annual-index-full"
 XML_ARCHIVES_PUBLISHER_ID = "irs-form990-xml-archives"
 XML_ARCHIVES_POLICY_DECISION = "ss-umeo-irs990-teos-zip-hash-only"
+LEGACY_INDEX_MATCHING = "2019-2020-archive-membership-v1"
 
 _SHA256_RE = re.compile(r"sha256:[0-9a-f]{64}", re.ASCII)
 _PARTITION_YEAR_RE = re.compile(r"submission_year=(20\d{2})", re.ASCII)
@@ -112,11 +118,13 @@ def discover(
     clock: Callable[[], float] | None = None,
     sleeper: Callable[[float], None] | None = None,
 ) -> dict[str, Any]:
-    """Fetch the official IRS downloads page once and sequentially HEAD requested year assets."""
+    """Probe requested ZIP groups and all index CSVs those groups depend on."""
     import httpx
     from spicy_docs.sources import irs_form990 as source
 
     selected_years = _validate_years(years)
+    legacy_years = LEGACY_ARCHIVE_YEARS if LEGACY_ARCHIVE_YEARS.intersection(selected_years) else frozenset()
+    index_years = sorted(set(selected_years) | legacy_years)
     pacer = _RequestPacer(min_interval, clock=clock, sleeper=sleeper)
     headers = {"User-Agent": user_agent, "Accept-Encoding": "identity"}
 
@@ -131,70 +139,75 @@ def discover(
         links = source.parse_downloads_page(page_response.content)
 
         by_year: dict[int, dict[str, list[str]]] = {
-            year: {"index": [], "archive": []} for year in selected_years
+            year: {"index": [], "archive": []} for year in index_years
         }
         for link in links:
             if link.year in by_year:
                 by_year[link.year][link.kind].append(link.url)
 
+        def probe(url: str, *, kind: str) -> dict[str, Any]:
+            source.validate_url(url)
+            pacer.wait()
+            observed_at = datetime.now(UTC).isoformat()
+            resp = client.head(url)
+            _check_http_access(resp.status_code, url)
+            if resp.status_code != 200:
+                raise source.IRS990Error(f"IRS HEAD returned HTTP {resp.status_code} for {url}")
+            raw_lengths = resp.headers.get_list("content-length")
+            raw_etag = resp.headers.get("etag")
+            etag = raw_etag.strip() if isinstance(raw_etag, str) and raw_etag.strip() else None
+            content_length: int | None
+            if not raw_lengths:
+                if not etag:
+                    raise source.IRS990Error(
+                        f"IRS HEAD omitted both Content-Length and ETag for {url}"
+                    )
+                content_length = None
+            else:
+                if len(raw_lengths) != 1:
+                    raise source.IRS990Error(
+                        f"IRS HEAD returned multiple Content-Length headers for {url}"
+                    )
+                raw_length = raw_lengths[0]
+                if not raw_length or not raw_length.isascii() or not raw_length.isdigit():
+                    raise source.IRS990Error(
+                        f"IRS HEAD returned malformed Content-Length {raw_length!r} for {url}"
+                    )
+                content_length = int(raw_length)
+                bound = source.MAX_INDEX_BYTES if kind == "index" else source.MAX_ARCHIVE_BYTES
+                if not 0 < content_length <= bound:
+                    raise source.IRS990Error(
+                        f"IRS HEAD Content-Length {content_length} is outside allowed {kind} bound (1..{bound}) for {url}"
+                    )
+            return {
+                "url": url,
+                "content_length": content_length,
+                "etag": etag,
+                "last_modified": resp.headers.get("last-modified"),
+                "observed_at": observed_at,
+            }
+
         discovered_years: dict[str, Any] = {}
-        for year in selected_years:
+        legacy_indexes: dict[str, Any] = {}
+        for year in index_years:
             index_urls = by_year[year]["index"]
-            archive_urls = sorted(by_year[year]["archive"])
             if len(index_urls) != 1:
                 raise source.IRS990Error(
                     f"IRS downloads page lists {len(index_urls)} index CSVs for submission_year={year}; expected 1"
                 )
+            index = probe(index_urls[0], kind="index")
+            if year in legacy_years:
+                legacy_indexes[str(year)] = index
+            if year not in selected_years:
+                continue
+            archive_urls = sorted(by_year[year]["archive"])
             if not archive_urls:
                 raise source.IRS990Error(
                     f"IRS downloads page lists zero XML archives for submission_year={year}"
                 )
-
-            def probe(url: str, *, kind: str) -> dict[str, Any]:
-                source.validate_url(url)
-                pacer.wait()
-                observed_at = datetime.now(UTC).isoformat()
-                resp = client.head(url)
-                _check_http_access(resp.status_code, url)
-                if resp.status_code != 200:
-                    raise source.IRS990Error(f"IRS HEAD returned HTTP {resp.status_code} for {url}")
-                raw_lengths = resp.headers.get_list("content-length")
-                raw_etag = resp.headers.get("etag")
-                etag = raw_etag.strip() if isinstance(raw_etag, str) and raw_etag.strip() else None
-                content_length: int | None
-                if not raw_lengths:
-                    if not etag:
-                        raise source.IRS990Error(
-                            f"IRS HEAD omitted both Content-Length and ETag for {url}"
-                        )
-                    content_length = None
-                else:
-                    if len(raw_lengths) != 1:
-                        raise source.IRS990Error(
-                            f"IRS HEAD returned multiple Content-Length headers for {url}"
-                        )
-                    raw_length = raw_lengths[0]
-                    if not raw_length or not raw_length.isascii() or not raw_length.isdigit():
-                        raise source.IRS990Error(
-                            f"IRS HEAD returned malformed Content-Length {raw_length!r} for {url}"
-                        )
-                    content_length = int(raw_length)
-                    bound = source.MAX_INDEX_BYTES if kind == "index" else source.MAX_ARCHIVE_BYTES
-                    if not 0 < content_length <= bound:
-                        raise source.IRS990Error(
-                            f"IRS HEAD Content-Length {content_length} is outside allowed {kind} bound (1..{bound}) for {url}"
-                        )
-                return {
-                    "url": url,
-                    "content_length": content_length,
-                    "etag": etag,
-                    "last_modified": resp.headers.get("last-modified"),
-                    "observed_at": observed_at,
-                }
-
             discovered_years[str(year)] = {
                 "submission_year": year,
-                "index": probe(index_urls[0], kind="index"),
+                "index": index,
                 "archives": [probe(url, kind="archive") for url in archive_urls],
             }
 
@@ -204,6 +217,7 @@ def discover(
         "downloads_page_url": source.DOWNLOADS_PAGE_URL,
         "discovered_at": datetime.now(UTC).isoformat(),
         "years": discovered_years,
+        **({"legacy_indexes": legacy_indexes} if legacy_indexes else {}),
     }
 
 
@@ -251,19 +265,85 @@ def _entry_fingerprint_matches(cur_entry: Mapping[Any, Any], old_entry: Mapping[
     return cur_size > 0 and cur_size == old_size
 
 
-LEGACY_RETURN_TYPE_ALIAS_YEARS = frozenset({2019, 2020})
-RETURN_TYPE_NORMALIZATION_VERSION = "2019-2020-legacy-aliases-v1"
+def _legacy_index_url(year: int) -> str:
+    from spicy_docs.sources.irs_form990 import BASE_URL
+
+    return f"{BASE_URL}{year}/index_{year}.csv"
 
 
-def _has_required_return_type_normalization(
+def _manifest_legacy_indexes(
+    manifest: Mapping[str, Any], manifest_years: Mapping[str, Any], requested_years: Sequence[int]
+) -> Mapping[str, Any] | None:
+    requested_legacy = LEGACY_ARCHIVE_YEARS.intersection(requested_years)
+    if not requested_legacy:
+        return None
+    indexes = manifest.get("legacy_indexes")
+    if not isinstance(indexes, Mapping) or set(indexes) != {str(year) for year in LEGACY_ARCHIVE_YEARS}:
+        raise ValueError("IRS 2019–2020 archive matching requires both index_2019.csv and index_2020.csv; rerun discovery")
+    for year in LEGACY_ARCHIVE_YEARS:
+        key = str(year)
+        entry = indexes[key]
+        if not isinstance(entry, Mapping) or entry.get("url") != _legacy_index_url(year):
+            raise ValueError(f"IRS legacy discovery requires the official index_{year}.csv descriptor")
+        if year in requested_legacy and manifest_years[key].get("index") != entry:
+            raise ValueError(f"IRS legacy discovery disagrees on the index_{year}.csv descriptor")
+    return indexes
+
+
+def _source_index_fingerprint(descriptor: Mapping[str, Any]) -> dict[str, Any]:
+    return {
+        "url": descriptor["request_url"],
+        "sha256": descriptor["response_sha256"],
+        "byte_size": descriptor["byte_size"],
+        "content_length": descriptor["byte_size"],
+        "etag": descriptor.get("etag"),
+    }
+
+
+def _legacy_indexes_match(
     prior_year_summary: Mapping[str, Any],
-    *,
-    submission_year: int | None = None,
+    current_indexes: Mapping[str, Any] | None = None,
 ) -> bool:
-    year = submission_year if submission_year is not None else prior_year_summary.get("submission_year")
-    if type(year) is int and year in LEGACY_RETURN_TYPE_ALIAS_YEARS:
-        return prior_year_summary.get("return_type_normalization") == RETURN_TYPE_NORMALIZATION_VERSION
+    prior_indexes = prior_year_summary.get("source_indexes")
+    if prior_year_summary.get("index_matching") != LEGACY_INDEX_MATCHING or not isinstance(prior_indexes, Mapping):
+        return False
+    if set(prior_indexes) != {str(year) for year in LEGACY_ARCHIVE_YEARS}:
+        return False
+    for year in LEGACY_ARCHIVE_YEARS:
+        key = str(year)
+        prior = prior_indexes[key]
+        if not isinstance(prior, Mapping) or prior.get("url") != _legacy_index_url(year):
+            return False
+        prior_size = _entry_size(prior)
+        prior_sha = prior.get("sha256")
+        if prior_size is None or prior_size <= 0 or not isinstance(prior_sha, str) or not _SHA256_RE.fullmatch(prior_sha):
+            return False
+        if current_indexes is not None:
+            current = current_indexes.get(key)
+            if not isinstance(current, Mapping) or current.get("url") != prior["url"]:
+                return False
+            current_shas = [current[field] for field in ("sha256", "response_sha256") if current.get(field) is not None]
+            if current_shas:
+                if any(sha != prior_sha for sha in current_shas) or _entry_size(current) not in (None, prior_size):
+                    return False
+            elif not _entry_fingerprint_matches(current, prior):
+                return False
     return True
+
+
+def _require_unlisted_legacy_indexes(
+    year: int,
+    prior_summary: Mapping[str, Any],
+    current_indexes: Mapping[str, Any] | None,
+    *,
+    truncated: bool = False,
+) -> None:
+    if truncated or not _legacy_indexes_match(prior_summary, current_indexes):
+        raise ValueError(
+            f"Cannot carry forward unlisted closed year {year}: requires a complete build with "
+            f"index_matching={LEGACY_INDEX_MATCHING!r} and matching fingerprints for index_2019.csv and "
+            f"index_2020.csv; include {year} in discovery to rebuild it"
+        )
 
 
 def _year_fingerprint_matches(
@@ -271,9 +351,12 @@ def _year_fingerprint_matches(
     prior_year_summary: Mapping[str, Any],
     *,
     submission_year: int | None = None,
+    legacy_indexes: Mapping[str, Any] | None = None,
 ) -> bool:
-    """Return True when index + every archive URL, non-empty ETag, and (when present) byte size match."""
-    if not _has_required_return_type_normalization(prior_year_summary, submission_year=submission_year):
+    """Match each required index and ZIP against the prior year's source fingerprints."""
+    year = submission_year if submission_year is not None else prior_year_summary.get("submission_year")
+    is_legacy = type(year) is int and year in LEGACY_ARCHIVE_YEARS
+    if is_legacy and (legacy_indexes is None or not _legacy_indexes_match(prior_year_summary, legacy_indexes)):
         return False
     prior_index = prior_year_summary.get("source_index")
     prior_archives = prior_year_summary.get("source_archives")
@@ -289,7 +372,7 @@ def _year_fingerprint_matches(
         or len(cur_archives) != len(prior_archives)
     ):
         return False
-    if not _entry_fingerprint_matches(cur_index, prior_index):
+    if not is_legacy and not _entry_fingerprint_matches(cur_index, prior_index):
         return False
     return all(
         isinstance(cur_item, Mapping)
@@ -361,6 +444,40 @@ def _copy_year_partitions(carry_forward_dir: Path, candidate_dir: Path, year: in
             table_rows += pq.read_metadata(dest).num_rows
         rows[table_name] = table_rows
     return rows
+
+
+def _validate_generation_keys(candidate_dir: Path) -> None:
+    """Read only key columns from built and carried Parquet files before sealing."""
+    import duckdb
+
+    with TemporaryDirectory(dir=candidate_dir.parent, prefix=".irs990-key-check-") as spill, duckdb.connect(
+        config={"memory_limit": "1GB", "threads": 2, "temp_directory": spill}
+    ) as con:
+        for table in SCHEMAS:
+            files = sorted((candidate_dir / table).glob("submission_year=*/part-*.parquet"))
+            con.read_parquet([str(path) for path in files], hive_partitioning=False).create_view(table)
+
+        duplicate = con.execute(f"""
+            SELECT filing_id, min(submission_year), max(submission_year)
+            FROM {FILINGS} GROUP BY filing_id HAVING count(*) > 1 LIMIT 1
+        """).fetchone()
+        if duplicate is not None:
+            filing_id, first_year, last_year = duplicate
+            raise ValueError(f"Duplicate IRS filing_id {filing_id} in generation (submission years {first_year}–{last_year})")
+
+        for table in (OFFICERS, GRANTS):
+            duplicate = con.execute(f"""
+                SELECT filing_id, entry_ordinal FROM {table}
+                GROUP BY filing_id, entry_ordinal HAVING count(*) > 1 LIMIT 1
+            """).fetchone()
+            if duplicate is not None:
+                raise ValueError(f"Duplicate IRS child key in {table} (filing_id, entry_ordinal)={duplicate}")
+            orphan = con.execute(f"""
+                SELECT filing_id, ein, submission_year FROM {table}
+                ANTI JOIN {FILINGS} USING (filing_id, ein, submission_year) LIMIT 1
+            """).fetchone()
+            if orphan is not None:
+                raise ValueError(f"Missing same-year IRS filing parent in {table} (filing_id, ein, submission_year)={orphan}")
 
 
 def _receipt_etag(receipt: Mapping[str, Any]) -> str | None:
@@ -437,6 +554,8 @@ def _find_local_raw_match(
         candidates: list[Any] = []
         if isinstance(year_meta.get("source_index"), Mapping):
             candidates.append(year_meta["source_index"])
+        if isinstance(year_meta.get("source_indexes"), Mapping):
+            candidates.extend(year_meta["source_indexes"].values())
         if isinstance(year_meta.get("source_archives"), list):
             candidates.extend(year_meta["source_archives"])
         for item in candidates:
@@ -453,6 +572,7 @@ def _find_local_raw_match(
                 and item_size > 0
                 and (size is None or item_size == size)
                 and isinstance(item_sha, str)
+                and (item_sha, item_size) not in prior_matches
             ):
                 matched = _match_verified_local_blob(store, item_sha, item_size, observed_at)
                 if matched is not None:
@@ -845,85 +965,16 @@ def sync_build(
         )
 
         requested_years = _validate_years([int(k) for k in manifest_years])
+        legacy_indexes = _manifest_legacy_indexes(manifest, manifest_years, requested_years)
+        legacy_index_inputs: dict[str, tuple[source.IRS990IndexMap, dict[str, Any]]] = {}
         used_inputs: list[dict[str, Any]] = []
         years_summary: dict[str, Any] = {}
         all_quarantined: list[dict[str, Any]] = []
 
-        # Carry forward any unlisted closed years already present in carry_forward_generation.
-        if carry_forward_unlisted and carry_forward_generation is not None:
-            for prior_year in _discover_prior_partition_years(carry_forward_generation):
-                if prior_year in requested_years:
-                    continue
-                prior_year_meta = prior_years_meta.get(str(prior_year))
-                if (
-                    not isinstance(prior_year_meta, Mapping)
-                    or not isinstance(prior_year_meta.get("source_index"), Mapping)
-                    or not isinstance(prior_year_meta.get("source_archives"), list)
-                    or not prior_year_meta["source_archives"]
-                ):
-                    raise ValueError(
-                        f"Cannot carry forward unlisted closed year {prior_year}: missing prior year "
-                        "metadata/fingerprints in carry_forward_summary"
-                    )
-                if not _has_required_return_type_normalization(prior_year_meta, submission_year=prior_year):
-                    raise ValueError(
-                        f"Cannot carry forward unlisted closed year {prior_year}: prior generation predates "
-                        f"return_type_normalization={RETURN_TYPE_NORMALIZATION_VERSION!r}; include {prior_year} "
-                        "in discovery to rebuild it with reviewed legacy return-type aliases"
-                    )
-                if not _can_copy_year_partitions(carry_forward_generation, prior_year):
-                    raise ValueError(
-                        f"Prior carry-forward year {prior_year} failed schema verification in {carry_forward_generation}"
-                    )
-                copied_rows = _copy_year_partitions(carry_forward_generation, candidate_dir, prior_year)
-                years_summary[str(prior_year)] = {
-                    **dict(prior_year_meta),
-                    "submission_year": prior_year,
-                    "mode": "carried_forward_unlisted",
-                    "rows": copied_rows,
-                }
-                evidence.event(
-                    "irs990-year-carried-forward",
-                    submission_year=prior_year,
-                    mode="unlisted_prior_year",
-                    rows=copied_rows,
-                )
-
-        for year in requested_years:
-            year_key = str(year)
-            year_spec = manifest_years[year_key]
-            index_entry = year_spec["index"]
-            archive_entries = list(year_spec["archives"])
-            if max_zips > 0:
-                archive_entries = archive_entries[:max_zips]
-            if not archive_entries:
-                raise ValueError(f"IRS Form 990 submission_year={year} has zero archives selected")
-
-            # Case B: requested year's discovered index + ZIP fingerprints match prior generation identically.
-            prior_meta = prior_years_meta.get(year_key)
-            if (
-                max_zips == 0
-                and carry_forward_generation is not None
-                and isinstance(prior_meta, Mapping)
-                and _year_fingerprint_matches(year_spec, prior_meta, submission_year=year)
-                and _can_copy_year_partitions(carry_forward_generation, year)
-            ):
-                copied_rows = _copy_year_partitions(carry_forward_generation, candidate_dir, year)
-                years_summary[year_key] = {
-                    **dict(prior_meta),
-                    "submission_year": year,
-                    "mode": "carried_forward",
-                    "rows": copied_rows,
-                }
-                evidence.event(
-                    "irs990-year-carried-forward",
-                    submission_year=year,
-                    mode="fingerprint_matched",
-                    rows=copied_rows,
-                )
-                continue
-
-            # Acquire or reuse the annual index CSV under policy="full".
+        def acquire_index(
+            index_year: int, index_entry: Mapping[str, Any]
+        ) -> tuple[source.IRS990IndexMap, dict[str, Any]]:
+            """Acquire or reuse the annual index CSV under policy="full"."""
             index_url = str(index_entry.get("url") or index_entry.get("request_url"))
             source.validate_url(index_url)
             local_index = _find_local_raw_match(evidence.store, index_entry, prior_years_meta=prior_years_meta)
@@ -960,6 +1011,10 @@ def sync_build(
                     pacer=pacer,
                     user_agent=user_agent,
                 )
+            for digest_field in ("sha256", "response_sha256"):
+                expected_digest = index_entry.get(digest_field)
+                if expected_digest is not None and expected_digest != index_descriptor["response_sha256"]:
+                    raise source.IRS990Error(f"IRS index digest differs from manifest for {index_url}")
             used_inputs.append({
                 "location": index_descriptor["request_url"],
                 "sha256": index_descriptor["response_sha256"],
@@ -968,7 +1023,111 @@ def sync_build(
             })
 
             with index_path.open("rb") as idx_stream:
-                index_map = source.load_index_map(idx_stream, submission_year=year)
+                index_map = source.load_index_map(idx_stream, submission_year=index_year)
+            return index_map, index_descriptor
+
+        # Carry forward any unlisted closed years already present in carry_forward_generation.
+        if carry_forward_unlisted and carry_forward_generation is not None:
+            for prior_year in _discover_prior_partition_years(carry_forward_generation):
+                if prior_year in requested_years:
+                    continue
+                prior_year_meta = prior_years_meta.get(str(prior_year))
+                if (
+                    not isinstance(prior_year_meta, Mapping)
+                    or not isinstance(prior_year_meta.get("source_index"), Mapping)
+                    or not isinstance(prior_year_meta.get("source_archives"), list)
+                    or not prior_year_meta["source_archives"]
+                ):
+                    raise ValueError(
+                        f"Cannot carry forward unlisted closed year {prior_year}: missing prior year "
+                        "metadata/fingerprints in carry_forward_summary"
+                    )
+                if prior_year in LEGACY_ARCHIVE_YEARS:
+                    _require_unlisted_legacy_indexes(
+                        prior_year, prior_year_meta, legacy_indexes, truncated=prior_summary_doc.get("truncated") is True
+                    )
+                if not _can_copy_year_partitions(carry_forward_generation, prior_year):
+                    raise ValueError(
+                        f"Prior carry-forward year {prior_year} failed schema verification in {carry_forward_generation}"
+                    )
+                copied_rows = _copy_year_partitions(carry_forward_generation, candidate_dir, prior_year)
+                years_summary[str(prior_year)] = {
+                    **dict(prior_year_meta),
+                    "submission_year": prior_year,
+                    "mode": "carried_forward_unlisted",
+                    "rows": copied_rows,
+                }
+                evidence.event(
+                    "irs990-year-carried-forward",
+                    submission_year=prior_year,
+                    mode="unlisted_prior_year",
+                    rows=copied_rows,
+                )
+
+        for year in requested_years:
+            if year not in LEGACY_ARCHIVE_YEARS:
+                legacy_index_inputs.clear()
+            year_key = str(year)
+            year_spec = manifest_years[year_key]
+            index_entry = year_spec["index"]
+            archive_entries = list(year_spec["archives"])
+            if max_zips > 0:
+                archive_entries = archive_entries[:max_zips]
+            if not archive_entries:
+                raise ValueError(f"IRS Form 990 submission_year={year} has zero archives selected")
+
+            # Case B: requested year's discovered index + ZIP fingerprints match prior generation identically.
+            prior_meta = prior_years_meta.get(year_key)
+            if (
+                max_zips == 0
+                and carry_forward_generation is not None
+                and isinstance(prior_meta, Mapping)
+                and (year not in LEGACY_ARCHIVE_YEARS or prior_summary_doc.get("truncated") is not True)
+                and _year_fingerprint_matches(
+                    year_spec, prior_meta, submission_year=year, legacy_indexes=legacy_indexes
+                )
+                and _can_copy_year_partitions(carry_forward_generation, year)
+            ):
+                copied_rows = _copy_year_partitions(carry_forward_generation, candidate_dir, year)
+                years_summary[year_key] = {
+                    **dict(prior_meta),
+                    "submission_year": year,
+                    "mode": "carried_forward",
+                    "rows": copied_rows,
+                }
+                evidence.event(
+                    "irs990-year-carried-forward",
+                    submission_year=year,
+                    mode="fingerprint_matched",
+                    rows=copied_rows,
+                )
+                continue
+
+            legacy_source: dict[str, Any] = {}
+            secondary_index = None
+            index_descriptors: dict[int | None, Any] = {None: None}
+            if legacy_indexes is not None and year in LEGACY_ARCHIVE_YEARS:
+                if not legacy_index_inputs:
+                    legacy_index_inputs.update(
+                        (key, acquire_index(int(key), entry)) for key, entry in sorted(legacy_indexes.items())
+                    )
+                index_map, index_descriptor = legacy_index_inputs[year_key]
+                adjacent_key = str(2019 if year == 2020 else 2020)
+                secondary_index, index_descriptors[int(adjacent_key)] = legacy_index_inputs[adjacent_key]
+                legacy_source = {
+                    "index_matching": LEGACY_INDEX_MATCHING,
+                    "source_indexes": {
+                        key: _source_index_fingerprint(descriptor)
+                        for key, (_, descriptor) in legacy_index_inputs.items()
+                    },
+                }
+                for prior_year in LEGACY_ARCHIVE_YEARS:
+                    unlisted = years_summary.get(str(prior_year))
+                    if unlisted is not None and unlisted["mode"] == "carried_forward_unlisted":
+                        _require_unlisted_legacy_indexes(prior_year, unlisted, legacy_source["source_indexes"])
+            else:
+                index_map, index_descriptor = acquire_index(year, index_entry)
+            index_descriptors[year] = index_descriptor
             index_summary = {
                 "url": index_descriptor["request_url"],
                 "sha256": index_descriptor["response_sha256"],
@@ -985,7 +1144,7 @@ def sync_build(
             completed_checkpoints: list[dict[str, Any]] = []
             pending_urls = [str(item.get("url") or item.get("request_url")) for item in archive_entries]
 
-            def iter_year_archives(year_index_map) -> Iterator[Any]:
+            def iter_year_archives(year_index_map, secondary_index_map) -> Generator[Any, None, None]:
                 nonlocal peak_temp_zip_bytes
                 with TemporaryDirectory(dir=output_dir, prefix=f".zip-spool-{year}-") as spool_dir:
                     spool = Path(spool_dir)
@@ -1060,11 +1219,17 @@ def sync_build(
                                 archive_sha256=str(archive_descriptor["response_sha256"]),
                                 return_types=("990",),
                                 on_anomaly="yield",
+                                archive_url=zip_url,
+                                archive_year=year if year in LEGACY_ARCHIVE_YEARS else None,
+                                secondary_index_by_oid=secondary_index_map,
+                                allow_xml_only=year in LEGACY_ARCHIVE_YEARS,
                             )
                             for item in archive_stream:
                                 if isinstance(item, source.IRS990ParsedReturn):
-                                    item.record["source_locator"].update({
-                                        "index": index_descriptor,
+                                    locator = item.record["source_locator"]
+                                    matched_index_year = locator.get("index_year", year)
+                                    locator.update({
+                                        "index": index_descriptors[matched_index_year],
                                         "archive": archive_descriptor,
                                     })
                                 yield item
@@ -1089,6 +1254,7 @@ def sync_build(
                                     "version": 1,
                                     "submission_year": year,
                                     "index": index_descriptor,
+                                    **legacy_source,
                                     "completed_zips": completed_checkpoints,
                                     "pending_zips": pending_urls[idx + 1 :],
                                     "peak_rss_bytes": _peak_rss_bytes(),
@@ -1100,32 +1266,28 @@ def sync_build(
                                 temp_zip.unlink(missing_ok=True)
 
             year_quarantined_path = output_dir / f"quarantined-anomalies-{year}.json"
-            year_summary = build_irs_form990_year(
-                year,
-                iter_year_archives(index_map),
-                candidate_dir,
-                batch_size=batch_size,
-                max_quarantined_rows=max_quarantined_rows,
-                max_quarantined_ratio=max_quarantined_ratio,
-                strict_versions=strict_versions,
-                index_summary=index_summary,
-                archive_dispositions=archive_dispositions,
-                quarantined_out=year_quarantined_path,
-            )
-            # Release the per-year compact index map (~150-200 MiB) before the next year or generation admission.
-            del index_map
+            with closing(iter_year_archives(index_map, secondary_index)) as archives:
+                year_summary = build_irs_form990_year(
+                    year,
+                    archives,
+                    candidate_dir,
+                    batch_size=batch_size,
+                    max_quarantined_rows=max_quarantined_rows,
+                    max_quarantined_ratio=max_quarantined_ratio,
+                    strict_versions=strict_versions,
+                    index_summary=index_summary,
+                    archive_dispositions=archive_dispositions,
+                    quarantined_out=year_quarantined_path,
+                )
+            # Keep both legacy maps only while processing legacy years.
+            del index_map, secondary_index
             gc.collect()
-            # Attach exact source fingerprints so future runs can carry forward closed years.
-            year_summary["mode"] = "built"
-            year_summary["source_index"] = {
-                "url": index_descriptor["request_url"],
-                "sha256": index_descriptor["response_sha256"],
-                "byte_size": index_descriptor["byte_size"],
-                "content_length": index_descriptor["byte_size"],
-                "etag": index_descriptor.get("etag"),
-            }
-            year_summary["source_archives"] = source_archives_meta
-            year_summary["return_type_normalization"] = RETURN_TYPE_NORMALIZATION_VERSION
+            year_summary.update(
+                mode="built",
+                source_index=_source_index_fingerprint(index_descriptor),
+                source_archives=source_archives_meta,
+                **legacy_source,
+            )
             years_summary[year_key] = year_summary
 
             if year_quarantined_path.is_file():
@@ -1143,6 +1305,10 @@ def sync_build(
                 quarantined_count=year_summary["quarantined_count"],
                 archives_processed=len(source_archives_meta),
             )
+
+        legacy_index_inputs.clear()
+        _validate_generation_keys(candidate_dir)
+        evidence.event("irs990-generation-keys-validated", submission_years=sorted(int(year) for year in years_summary))
 
         total_rows = {
             table_name: sum(int(y["rows"][table_name]) for y in years_summary.values())

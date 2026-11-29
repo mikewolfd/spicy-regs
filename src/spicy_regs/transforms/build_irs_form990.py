@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections import Counter
+from collections import Counter, defaultdict
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from decimal import Decimal
@@ -30,12 +30,13 @@ PARTITIONED_TABLES: dict[str, tuple[str, ...]] = {
 DEFAULT_BATCH_SIZE = 10_000
 DEFAULT_MAX_QUARANTINED_ROWS = 500
 DEFAULT_MAX_QUARANTINED_RATIO = 0.001
+LEGACY_ARCHIVE_YEARS = frozenset({2019, 2020})
 
 _VERSION_FAMILY_RE = re.compile(r"^(20\d{2}v\d+)\.\d+$", re.ASCII)
 _WHOLE_DOLLAR_RE = re.compile(r"[+-]?\d{1,38}", re.ASCII)
 _VALID_AMENDED_VALUES = frozenset({None, "", "true", "false", "1", "0", "X"})
 _VALID_DOCUMENT_CNT_STATUS = frozenset({"matched", "redacted_fewer", "absent"})
-_FATAL_ARCHIVE_ANOMALIES = frozenset({"unsafe_member_path", "encrypted_member"})
+_FATAL_ARCHIVE_ANOMALIES = frozenset({"unsafe_member_path", "encrypted_member", "ambiguous_index_match"})
 
 
 @dataclass(frozen=True, slots=True)
@@ -288,11 +289,39 @@ def interpret(record: Mapping[str, Any]) -> tuple[dict[str, Any], list[dict[str,
     """
     from spicy_docs.sources.irs_form990 import canonical_index_return_type
 
-    index = record["native_index"]
     submission_year = record["submission_year"]
-    return_type = canonical_index_return_type(index["RETURN_TYPE"], submission_year=submission_year)
+    index = record.get("native_index")
+    if index is None:
+        if (
+            submission_year not in LEGACY_ARCHIVE_YEARS
+            or record.get("archive_year") != submission_year
+            or record.get("index_match") != "xml_only_unindexed"
+            or record.get("index_year") is not None
+            or record.get("index_row") is not None
+            or "form_fields" not in record
+        ):
+            raise ValueError("Missing native index outside a validated legacy XML-only archive record")
+        return_type = record["return_type"]
+        identity = {
+            "ein": record["ein"],
+            "organization_name": record["organization_name"],
+            "return_id": None,
+            "tax_period": record["tax_period"],
+            "index_native_json": None,
+        }
+    else:
+        return_type = canonical_index_return_type(
+            index["RETURN_TYPE"], submission_year=record.get("index_year", submission_year)
+        )
+        identity = {
+            "ein": index["EIN"],
+            "organization_name": index["TAXPAYER_NAME"],
+            "return_id": index["RETURN_ID"],
+            "tax_period": index["TAX_PERIOD"],
+            "index_native_json": _json(index),
+        }
     if return_type != "990":
-        raise ValueError(f"Unsupported IRS form type for Form 990 interpretation: {index['RETURN_TYPE']!r}")
+        raise ValueError(f"Unsupported IRS form type for Form 990 interpretation: {return_type!r}")
     return_version = record.get("return_version")
     if resolve_version_spec(return_version) is None:
         raise UnsupportedReturnVersionError(
@@ -320,11 +349,8 @@ def interpret(record: Mapping[str, Any]) -> tuple[dict[str, Any], list[dict[str,
             raise ValueError(f"Unexpected IRS document_cnt_status: {document_cnt_status!r}")
 
         row: dict[str, Any] = {
+            **identity,
             "filing_id": record["object_id"],
-            "ein": index["EIN"],
-            "organization_name": index["TAXPAYER_NAME"],
-            "return_id": index["RETURN_ID"],
-            "tax_period": index["TAX_PERIOD"],
             "submission_year": submission_year,
             "return_type": return_type,
             "return_version": return_version,
@@ -334,7 +360,6 @@ def interpret(record: Mapping[str, Any]) -> tuple[dict[str, Any], list[dict[str,
             "amended_raw": amended,
             "amended_status": amended_status,
             "document_cnt_status": document_cnt_status,
-            "index_native_json": _json(index),
             "source_locator_json": locator,
         }
         revenue = _money_from_map(row, "revenue", form_fields, "CYTotalRevenueAmt")
@@ -363,11 +388,8 @@ def interpret(record: Mapping[str, Any]) -> tuple[dict[str, Any], list[dict[str,
         if document_cnt_status not in _VALID_DOCUMENT_CNT_STATUS:
             raise ValueError(f"Unexpected IRS document_cnt_status: {document_cnt_status!r}")
         row = {
+            **identity,
             "filing_id": record["object_id"],
-            "ein": index["EIN"],
-            "organization_name": index["TAXPAYER_NAME"],
-            "return_id": index["RETURN_ID"],
-            "tax_period": index["TAX_PERIOD"],
             "submission_year": submission_year,
             "return_type": return_type,
             "return_version": return_version,
@@ -377,7 +399,6 @@ def interpret(record: Mapping[str, Any]) -> tuple[dict[str, Any], list[dict[str,
             "amended_raw": amended,
             "amended_status": "absent" if amended_node is None else "empty" if amended in {None, ""} else "reported",
             "document_cnt_status": document_cnt_status,
-            "index_native_json": _json(index),
             "source_locator_json": locator,
         }
         revenue = _money_from_node(row, "revenue", form, "CYTotalRevenueAmt")
@@ -490,10 +511,13 @@ def build_irs_form990_year(
 
     seen_oids: dict[str, str] = {}
     duplicate_identical_oids = 0
+    admitted_by_index_match: Counter[str] = Counter()
+    admitted_by_archive: dict[str, Counter[str]] = defaultdict(Counter)
+    duplicates_by_archive: Counter[str] = Counter()
+    transform_anomalies_by_archive: dict[str, Counter[str]] = defaultdict(Counter)
     quarantined: list[dict[str, Any]] = []
     quarantined_by_reason: Counter[str] = Counter()
     excluded_by_return_type: Counter[str] = Counter()
-    skipped_by_reason: Counter[str] = Counter()
     return_version_counts: Counter[str] = Counter()
     document_cnt_status_counts: Counter[str] = Counter()
     amended_status_counts: Counter[str] = Counter()
@@ -502,7 +526,7 @@ def build_irs_form990_year(
     expenses_reconciliation_counts: Counter[str] = Counter()
     row_counts: dict[str, int] = {name: 0 for name in SCHEMAS}
 
-    def record_quarantine(entry: dict[str, Any]) -> None:
+    def record_quarantine(entry: dict[str, Any], *, archive_url: str | None = None) -> None:
         reason = str(entry["reason"])
         if len(quarantined) >= max_quarantined_rows:
             raise ValueError(
@@ -511,6 +535,8 @@ def build_irs_form990_year(
             )
         quarantined.append(entry)
         quarantined_by_reason[reason] += 1
+        if archive_url is not None:
+            transform_anomalies_by_archive[archive_url][reason] += 1
 
     with TemporaryDirectory(dir=output_dir, prefix=f".irs990-{submission_year}-") as scratch:
         scratch_dir = Path(scratch)
@@ -552,7 +578,6 @@ def build_irs_form990_year(
 
             for item in archive_iter:
                 if isinstance(item, IRS990SkippedMember):
-                    skipped_by_reason[item.reason] += 1
                     if item.reason == "excluded_return_type" and item.return_type:
                         excluded_by_return_type[item.return_type] += 1
                     continue
@@ -589,10 +614,14 @@ def build_irs_form990_year(
                 member_sha = locator.get("member_sha256")
                 archive_sha = locator.get("archive_sha256")
                 member_name = locator.get("member_name")
+                archive_url = (locator.get("archive") or {}).get("request_url")
+                index_match = record.get("index_match")
 
                 if oid in seen_oids:
                     if member_sha and seen_oids[oid] == member_sha:
                         duplicate_identical_oids += 1
+                        if archive_url is not None:
+                            duplicates_by_archive[archive_url] += 1
                         continue
                     record_quarantine({
                         "submission_year": submission_year,
@@ -603,7 +632,7 @@ def build_irs_form990_year(
                         "archive_sha256": archive_sha,
                         "member_sha256": member_sha,
                         "existing_member_sha256": seen_oids[oid],
-                    })
+                    }, archive_url=archive_url)
                     continue
 
                 try:
@@ -620,7 +649,7 @@ def build_irs_form990_year(
                         "member_name": member_name,
                         "archive_sha256": archive_sha,
                         "member_sha256": member_sha,
-                    })
+                    }, archive_url=archive_url)
                     continue
                 except ValueError as error:
                     record_quarantine({
@@ -632,10 +661,14 @@ def build_irs_form990_year(
                         "member_name": member_name,
                         "archive_sha256": archive_sha,
                         "member_sha256": member_sha,
-                    })
+                    }, archive_url=archive_url)
                     continue
 
                 seen_oids[oid] = member_sha or ""
+                if index_match is not None:
+                    admitted_by_index_match[index_match] += 1
+                if archive_url is not None:
+                    admitted_by_archive[archive_url][index_match or "indexed"] += 1
                 append_row(FILINGS, filing)
                 for officer in officers:
                     append_row(OFFICERS, officer)
@@ -672,10 +705,21 @@ def build_irs_form990_year(
 
         # Merge excluded return-type counts reported by ArchiveDisposition summaries when yielded skips were off.
         disposition_excluded: Counter[str] = Counter()
+        parsed_by_index_match: Counter[str] = Counter()
+        excluded_by_index_match: Counter[str] = Counter()
         disposition_list = [dict(d) for d in (archive_dispositions or ())]
         for disp in disposition_list:
-            for rtype, count in (disp.get("excluded_by_return_type") or {}).items():
-                disposition_excluded[str(rtype)] += int(count)
+            disposition_excluded.update(disp.get("excluded_by_return_type", {}))
+            parsed_by_index_match.update(disp.get("parsed_by_index_match", {}))
+            excluded_by_index_match.update(disp.get("excluded_by_index_match", {}))
+            if "url" in disp:
+                url = disp["url"]
+                admitted = admitted_by_archive[url]
+                disp["admitted_form990"] = sum(admitted.values())
+                disp["duplicate_identical_oids"] = duplicates_by_archive[url]
+                disp["transform_anomalies_by_reason"] = dict(sorted(transform_anomalies_by_archive[url].items()))
+                if submission_year in LEGACY_ARCHIVE_YEARS:
+                    disp["admitted_by_index_match"] = dict(sorted(admitted.items()))
         merged_excluded = dict(sorted((disposition_excluded or excluded_by_return_type).items()))
 
         summary: dict[str, Any] = {
@@ -701,6 +745,10 @@ def build_irs_form990_year(
             summary["index"] = dict(index_summary)
         if disposition_list:
             summary["archives"] = disposition_list
+        if submission_year in LEGACY_ARCHIVE_YEARS:
+            summary["admitted_by_index_match"] = dict(sorted(admitted_by_index_match.items()))
+            summary["parsed_by_index_match"] = dict(sorted(parsed_by_index_match.items()))
+            summary["excluded_by_index_match"] = dict(sorted(excluded_by_index_match.items()))
 
         moved: list[Path] = []
         try:
