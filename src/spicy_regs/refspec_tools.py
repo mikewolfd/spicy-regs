@@ -45,19 +45,25 @@ _PACK_LOCK_TIMEOUT_SECONDS = 2.0
 _PACK_LOCK = Lock()
 _NO_RUNTIME = "The optional RefSpec runtime is unavailable on this server."
 _URI_ATOM = r"(?:[a-z0-9._~!$&'()*+,;=-]|%[0-9a-f]{2})"
-_URI_PART = rf"(?:{_URI_ATOM}|[:@/])"
-_URI_TAIL = rf"(?:\?(?:{_URI_PART}|\?)*)?(?:\#(?:{_URI_PART}|\?)*)?"
+_URI_PCHAR = rf"(?:{_URI_ATOM}|[:@])"
+_URI_PART = rf"(?:{_URI_PCHAR}|/)"
+_URI_QUERY_CHAR = rf"(?:{_URI_PART}|\?)"
+_URI_FRAGMENT = rf"(?:\#{_URI_QUERY_CHAR}*)?"
 _HTTP_URI = re.compile(
-    rf"https?://(?:{_URI_ATOM}+|\[[a-z0-9:.%-]+\])(?::[0-9]+)?(?:/{_URI_PART}*)?{_URI_TAIL}",
+    rf"https?://(?:{_URI_ATOM}+|\[[a-z0-9:.%-]+\])(?::[0-9]+)?(?:/{_URI_PART}*)?"
+    rf"(?:\?{_URI_QUERY_CHAR}*)?{_URI_FRAGMENT}",
     re.IGNORECASE | re.ASCII,
 )
 _URN = re.compile(
-    rf"urn:[a-z0-9][a-z0-9-]{{0,30}}[a-z0-9]:(?!/){_URI_PART}+{_URI_TAIL}",
+    rf"urn:[a-z0-9][a-z0-9-]{{0,30}}[a-z0-9]:{_URI_PCHAR}{_URI_PART}*"
+    rf"(?:\?\+{_URI_PCHAR}(?:{_URI_PART}|\?(?!=))*)?"
+    rf"(?:\?={_URI_PCHAR}{_URI_QUERY_CHAR}*)?{_URI_FRAGMENT}",
     re.IGNORECASE | re.ASCII,
 )
 # Used only to report degraded service, never to classify or explain a docket.
 _POSSIBLE_FERC = re.compile(
-    r"(?:FERC\s+)?(?:(?:Docket|Project)\s+(?:No\.?\s+)?)?[A-Z]{2}[0-9]{2}-[0-9]+-[0-9]{3}",
+    r"(?:FERC\s+)?(?:Docket\s+(?:No\.?\s+)?)?[A-Z]{2}[0-9]{2}-[0-9]+-[0-9]{3}"
+    r"|FERC\s+(?:(?:Docket|Project)\s+(?:No\.?\s+)?)?P-[0-9]+(?:-[0-9]{3})?",
     re.IGNORECASE | re.ASCII,
 )
 
@@ -68,6 +74,10 @@ class PackAdmissionError(RuntimeError):
 
 def _error(code: str, message: str) -> dict[str, Any]:
     return {"status": "error", "error": {"code": code, "message": message}}
+
+
+def pack_busy() -> dict[str, Any]:
+    return _error("pack_unavailable", "The RefSpec pack is busy. Try again.")
 
 
 def _optional_module(name: str) -> ModuleType | None:
@@ -239,8 +249,8 @@ def _check_profile(path: Path, digest: str) -> None:
 def _valid_scheme_uri(scheme: str) -> bool:
     if not isinstance(scheme, str) or len(scheme) > SCHEME_MAX_LENGTH:
         return False
-    if _URN.fullmatch(scheme):
-        return True
+    if scheme[:4].lower() == "urn:":
+        return _URN.fullmatch(scheme) is not None
     if not _HTTP_URI.fullmatch(scheme):
         return False
     try:
@@ -271,7 +281,7 @@ def lookup_concept(query: str, limit: int = 10, schemes: list[str] | None = None
     try:
         if not _PACK_LOCK.acquire(timeout=remaining_timeout(_PACK_LOCK_TIMEOUT_SECONDS)):
             checkpoint()
-            raise PackAdmissionError("The RefSpec pack is busy. Try again.")
+            return pack_busy()
         try:
             checkpoint()
             pack = _open_pack(local_path, url, digest)

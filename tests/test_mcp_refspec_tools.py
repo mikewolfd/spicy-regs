@@ -81,7 +81,11 @@ def test_real_v3_pack_through_mcp(fixture_pack, monkeypatch):
     assert tools.lookup_concept(AGENCY_LABEL, schemes=[TOPICS_SCHEME])["concepts"] == []
     assert tools.lookup_concept("School meals", schemes=[TOPICS_SCHEME])["concepts"][0]["scheme"] == TOPICS_SCHEME
     long_uri = "urn:fixture:" + "x" * (256 - len("urn:fixture:"))
-    max_schemes = [AGENCIES_SCHEME, long_uri, *(f"urn:fixture:{i}" for i in range(23))]
+    max_schemes = [
+        AGENCIES_SCHEME, long_uri, "urn:fixture:topic?+resolver", "urn:fixture:topic?=query",
+        "urn:fixture:topic?+resolver?arg?=query?arg#fragment?arg", "https://example.com/topic?query",
+        *(f"urn:fixture:{i}" for i in range(19)),
+    ]
     assert _tool_data(server, "lookup_concept", args | {"schemes": max_schemes}) == reply
 
     monkeypatch.setenv("SPICY_REGS_REFSPEC_PACK_SHA256", "0" * 64)
@@ -267,8 +271,12 @@ def test_trickling_download_releases_pack_lock_and_leaves_other_tools_responsive
             other = await asyncio.wait_for(call("explain_identifier", {"value": "42 CFR 483.35"}), 0.4)
             assert other["kind"] == "cfr" and not pending.done()
 
-            lock_wait = await asyncio.wait_for(asyncio.to_thread(tools.lookup_concept, "test"), 0.4)
+            lock_wait, worker_wait = await asyncio.wait_for(asyncio.gather(
+                asyncio.to_thread(tools.lookup_concept, "test"),
+                call("lookup_concept", {"query": "test"}),
+            ), tools._PACK_LOCK_TIMEOUT_SECONDS + 0.15)
             assert lock_wait["error"]["code"] == "pack_unavailable" and "busy" in lock_wait["error"]["message"]
+            assert worker_wait == lock_wait
             assert not pending.done()
             failed = await asyncio.wait_for(pending, 1.5)
             assert monotonic() - start < 1.5
@@ -348,6 +356,17 @@ def test_published_ferc_prefix_through_mcp(example, refspec_wheel):
     assert prefix["source_sha256"] == "sha256:c32efae9f51a70b6f955821d2fb3d3025995ef0e17e57bf2d32dfa16c2508dcb"
 
 
+@pytest.mark.parametrize("runtime", ["refspec_wheel", "without_refspec"])
+def test_ferc_hydropower_project_with_or_without_wheel(runtime, request):
+    request.getfixturevalue(runtime)
+    result = _tool_data(mcp_server.build_server(), "explain_identifier", {"value": "FERC P-1234"})
+    if runtime == "refspec_wheel":
+        assert result["status"] == "explained" and result["kind"] == "ferc_docket"
+        assert result["subject"] == "P-1234" and result["ferc_docket_prefix"]["prefix"] == "P"
+    else:
+        assert result["status"] == "error" and result["error"]["code"] == "refspec_unavailable"
+
+
 @pytest.mark.parametrize(("example", "kind", "subject", "details"), [
     ("42 CFR 483.35", "cfr", "42 CFR 483.35", {"title": 42, "part": "483", "section": "483.35"}),
     ("18 C.F.R. § 157.5", "cfr", "18 CFR 157.5", {"section": "157.5"}),
@@ -375,7 +394,7 @@ def test_identifier_abstention(example, refspec_wheel):
 
 
 @pytest.mark.parametrize("runtime", ["refspec_wheel", "without_refspec"])
-@pytest.mark.parametrize("value", ["0938-ß25", "FERC made-up nonsense", "Docket No. P-7915"])
+@pytest.mark.parametrize("value", ["0938-ß25", "FERC made-up nonsense", "Docket No. P-7915", "Project No. CP26-20-000"])
 def test_identifier_abstention_with_or_without_wheel(runtime, value, request):
     request.getfixturevalue(runtime)
     assert _tool_data(mcp_server.build_server(), "explain_identifier", {"value": value})["status"] == "unrecognized"
@@ -398,17 +417,21 @@ def test_bad_concept_inputs_refused_before_runtime(kwargs, monkeypatch):
 
 @pytest.mark.parametrize("schemes", [
     [], [""], [" "], ["urn:foo"], ["urn:fixture:"], ["urn:fixture:bad value"],
+    ["urn:fixture:topic?oops"], ["urn:fixture:topic?+"], ["urn:fixture:topic?="], ["urn:fixture:topic?+resolver?="],
     ["urn:fixture:bad\u00a0value"], ["https://example.com/\x00"], ["https://example.com/\n"],
     ["https:///scheme"], ["https://[bad]/scheme"], ["https://example.com:99999/scheme"],
     ["https://example.com/bad%2"], ["file:///scheme"],
     ["urn:fixture:" + "x" * (257 - len("urn:fixture:"))], [f"urn:fixture:{i}" for i in range(26)],
 ])
 def test_invalid_schemes_refused_before_pack_in_python_and_mcp(schemes, monkeypatch):
-    monkeypatch.setattr(tools, "_optional_module", lambda name: pytest.fail("Invalid scheme filter opened the pack"))
+    lock = Mock()
+    lock.acquire.side_effect = AssertionError("Invalid scheme filter attempted pack admission")
+    monkeypatch.setattr(tools, "_PACK_LOCK", lock)
     with pytest.raises(ValueError, match="schemes"):
         tools.lookup_concept("test", schemes=schemes)
     with pytest.raises(ToolError, match="schemes"):
         _tool_data(mcp_server.build_server(), "lookup_concept", {"query": "test", "schemes": schemes})
+    lock.acquire.assert_not_called()
 
 
 @pytest.mark.parametrize("value", [" ", "x" * 257, 42])

@@ -67,7 +67,7 @@ from spicy_regs.mcp_rule_tools import (
     get_rule_text as _get_rule_text_impl,
     prepare_comment as _prepare_comment_impl,
 )
-from spicy_regs.refspec_tools import SCHEME_MAX_COUNT, SCHEME_MAX_LENGTH
+from spicy_regs import refspec_tools
 from spicy_regs.vocabulary_mapping import Namespace
 
 TABLES = (
@@ -2887,7 +2887,19 @@ def _tools() -> list[Tool]:
     limiter = anyio.CapacityLimiter(TOOL_CONCURRENCY)
     discovery_limiter = anyio.CapacityLimiter(TOOL_CONCURRENCY)
     pack_limiter = anyio.CapacityLimiter(TOOL_CONCURRENCY)
+    pack_slots = anyio.Semaphore(TOOL_CONCURRENCY)
     tools: list[Tool] = []
+
+    async def run_pack(run: Callable[[], dict[str, Any]]) -> dict[str, Any]:
+        # Limit only the wait for a slot, not the time spent downloading the pack.
+        with anyio.move_on_after(refspec_tools._PACK_LOCK_TIMEOUT_SECONDS) as admission:
+            await pack_slots.acquire()
+        if admission.cancelled_caught:
+            return refspec_tools.pack_busy()
+        try:
+            return await anyio.to_thread.run_sync(run, limiter=pack_limiter, abandon_on_cancel=True)
+        finally:
+            pack_slots.release()
 
     def tool(fn: Callable[..., dict[str, Any]]) -> Callable[..., Any]:
         """Register ``fn`` to run on a worker thread, at most TOOL_CONCURRENCY calls at once, off the event loop.
@@ -2943,15 +2955,13 @@ def _tools() -> list[Tool]:
                     if requested_token is not None:
                         _requested_relations.reset(requested_token)
                     _discovery_only.reset(token)
-            if name == "lookup_concept":
-                active_limiter = pack_limiter
-            elif name in ("list_sources", "describe_table"):
-                active_limiter = discovery_limiter
-            else:
-                active_limiter = limiter
             try:
                 with anyio.fail_after(timeout):
-                    result = await anyio.to_thread.run_sync(run, limiter=active_limiter, abandon_on_cancel=True)
+                    if name == "lookup_concept":
+                        result = await run_pack(run)
+                    else:
+                        active_limiter = discovery_limiter if name in ("list_sources", "describe_table") else limiter
+                        result = await anyio.to_thread.run_sync(run, limiter=active_limiter, abandon_on_cancel=True)
             except TimeoutError as exc:
                 raise ToolError(bound.label) from exc
             except Exception as exc:
@@ -2995,8 +3005,8 @@ def _tools() -> list[Tool]:
         query: Annotated[str, Field(min_length=1, max_length=200)],
         limit: Annotated[int, Field(strict=True, ge=1, le=50)] = 10,
         schemes: Annotated[
-            list[Annotated[str, Field(min_length=1, max_length=SCHEME_MAX_LENGTH)]] | None,
-            Field(min_length=1, max_length=SCHEME_MAX_COUNT),
+            list[Annotated[str, Field(min_length=1, max_length=refspec_tools.SCHEME_MAX_LENGTH)]] | None,
+            Field(min_length=1, max_length=refspec_tools.SCHEME_MAX_COUNT),
         ] = None,
     ) -> dict[str, Any]:
         """Search RefSpec's pinned U.S. civic vocabulary, optionally filtered by scheme URIs.
