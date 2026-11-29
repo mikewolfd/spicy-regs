@@ -18,6 +18,7 @@ import sys
 from tempfile import TemporaryDirectory
 import time
 from typing import Any
+from zipfile import ZipFile
 
 import pyarrow.parquet as pq
 
@@ -32,6 +33,7 @@ from spicy_regs.transforms.build_irs_form990 import (
     OFFICERS,
     PARTITIONED_TABLES,
     SCHEMAS,
+    XMLOnlyExclusion,
     build_irs_form990_year,
 )
 
@@ -251,10 +253,19 @@ def _fingerprint_entry(entry: Mapping[Any, Any]) -> tuple[str, str | None, int |
     return (url, _entry_etag(entry), _entry_size(entry))
 
 
+def _manifest_digest_matches(entry: Mapping[Any, Any], sha256: str | None) -> bool:
+    return all(
+        pin is None or (isinstance(pin, str) and _SHA256_RE.fullmatch(pin) and pin == sha256)
+        for pin in (entry.get("sha256"), entry.get("response_sha256"))
+    )
+
+
 def _entry_fingerprint_matches(cur_entry: Mapping[Any, Any], old_entry: Mapping[Any, Any]) -> bool:
     cur_url, cur_etag, cur_size = _fingerprint_entry(cur_entry)
     old_url, old_etag, old_size = _fingerprint_entry(old_entry)
     if not cur_url or cur_url != old_url:
+        return False
+    if not _manifest_digest_matches(cur_entry, old_entry.get("sha256") or old_entry.get("response_sha256")):
         return False
     if not cur_etag or not old_etag or cur_etag != old_etag:
         return False
@@ -322,11 +333,7 @@ def _legacy_indexes_match(
             current = current_indexes.get(key)
             if not isinstance(current, Mapping) or current.get("url") != prior["url"]:
                 return False
-            current_shas = [current[field] for field in ("sha256", "response_sha256") if current.get(field) is not None]
-            if current_shas:
-                if any(sha != prior_sha for sha in current_shas) or _entry_size(current) not in (None, prior_size):
-                    return False
-            elif not _entry_fingerprint_matches(current, prior):
+            if current.get("sha256") != prior_sha or _entry_size(current) != prior_size:
                 return False
     return True
 
@@ -456,6 +463,19 @@ def _validate_generation_keys(candidate_dir: Path) -> None:
         for table in SCHEMAS:
             files = sorted((candidate_dir / table).glob("submission_year=*/part-*.parquet"))
             con.read_parquet([str(path) for path in files], hive_partitioning=False).create_view(table)
+            child_key = table in (OFFICERS, GRANTS)
+            ordinal_column = ", entry_ordinal" if child_key else ""
+            ordinal_check = "OR entry_ordinal IS NULL" if child_key else ""
+            invalid_key = con.execute(f"""
+                SELECT filing_id, ein, submission_year{ordinal_column} FROM {table}
+                WHERE filing_id IS NULL OR filing_id = '' OR ein IS NULL OR ein = ''
+                   OR submission_year IS NULL {ordinal_check}
+                LIMIT 1
+            """).fetchone()
+            if invalid_key is not None:
+                raise ValueError(
+                    f"Missing IRS key in {table} (filing_id, ein, submission_year{ordinal_column})={invalid_key}"
+                )
 
         duplicate = con.execute(f"""
             SELECT filing_id, min(submission_year), max(submission_year)
@@ -762,6 +782,8 @@ def _stream_download_full_index(
     sha256 = "sha256:" + digest.hexdigest()
     if expected_size is not None and byte_size != expected_size:
         raise source.IRS990Error(f"IRS index size differs from manifest for {url}: {byte_size} != {expected_size}")
+    if not _manifest_digest_matches(entry, sha256):
+        raise source.IRS990Error(f"IRS index digest differs from manifest for {url}")
 
     receipt = _latest_capture_event(evidence, stage="irs-form990-index", url=url)
     if receipt["sha256"] != sha256 or receipt["byte_size"] != byte_size:
@@ -846,6 +868,8 @@ def _stream_download_hash_only_zip(
             raise source.IRS990Error(
                 f"IRS archive size differs from manifest for {url}: {byte_size} != {expected_size}"
             )
+        if not _manifest_digest_matches(entry, sha256):
+            raise source.IRS990Error(f"IRS archive digest differs from manifest for {url}")
 
         receipt = _latest_capture_event(evidence, stage="irs-form990-archive", url=url)
         if receipt["sha256"] != sha256 or receipt["byte_size"] != byte_size:
@@ -965,15 +989,13 @@ def sync_build(
         )
 
         requested_years = _validate_years([int(k) for k in manifest_years])
-        legacy_indexes = _manifest_legacy_indexes(manifest, manifest_years, requested_years)
-        legacy_index_inputs: dict[str, tuple[source.IRS990IndexMap, dict[str, Any]]] = {}
+        legacy_index_entries = _manifest_legacy_indexes(manifest, manifest_years, requested_years)
+        prior_truncated = prior_summary_doc.get("truncated") is True
         used_inputs: list[dict[str, Any]] = []
         years_summary: dict[str, Any] = {}
         all_quarantined: list[dict[str, Any]] = []
 
-        def acquire_index(
-            index_year: int, index_entry: Mapping[str, Any]
-        ) -> tuple[source.IRS990IndexMap, dict[str, Any]]:
+        def acquire_index(index_entry: Mapping[str, Any]) -> tuple[Path, dict[str, Any]]:
             """Acquire or reuse the annual index CSV under policy="full"."""
             index_url = str(index_entry.get("url") or index_entry.get("request_url"))
             source.validate_url(index_url)
@@ -1011,26 +1033,44 @@ def sync_build(
                     pacer=pacer,
                     user_agent=user_agent,
                 )
-            for digest_field in ("sha256", "response_sha256"):
-                expected_digest = index_entry.get(digest_field)
-                if expected_digest is not None and expected_digest != index_descriptor["response_sha256"]:
-                    raise source.IRS990Error(f"IRS index digest differs from manifest for {index_url}")
             used_inputs.append({
                 "location": index_descriptor["request_url"],
                 "sha256": index_descriptor["response_sha256"],
                 "bytes": index_descriptor["byte_size"],
                 "asset_kind": "index",
             })
+            return index_path, index_descriptor
 
+        def load_index(index_year: int, index_path: Path) -> source.IRS990IndexMap:
             with index_path.open("rb") as idx_stream:
-                index_map = source.load_index_map(idx_stream, submission_year=index_year)
-            return index_map, index_descriptor
+                return source.load_index_map(idx_stream, submission_year=index_year)
 
-        # Carry forward any unlisted closed years already present in carry_forward_generation.
+        unlisted_years = []
         if carry_forward_unlisted and carry_forward_generation is not None:
-            for prior_year in _discover_prior_partition_years(carry_forward_generation):
-                if prior_year in requested_years:
-                    continue
+            unlisted_years = [
+                year for year in _discover_prior_partition_years(carry_forward_generation) if year not in requested_years
+            ]
+        if legacy_index_entries is None:
+            # A modern-only discovery has no legacy descriptors. Verify the recorded inputs of its carried years.
+            for year in unlisted_years:
+                if year in LEGACY_ARCHIVE_YEARS:
+                    prior_meta = prior_years_meta.get(str(year))
+                    if not isinstance(prior_meta, Mapping):
+                        raise ValueError(f"Cannot carry forward unlisted closed year {year}: missing prior year metadata")
+                    _require_unlisted_legacy_indexes(year, prior_meta, None, truncated=prior_truncated)
+                    legacy_index_entries = prior_meta["source_indexes"]
+                    break
+
+        legacy_index_inputs = {
+            key: acquire_index(entry) for key, entry in sorted((legacy_index_entries or {}).items())
+        }
+        resolved_legacy_indexes = {
+            key: _source_index_fingerprint(descriptor) for key, (_, descriptor) in legacy_index_inputs.items()
+        }
+        legacy_index_maps: dict[str, source.IRS990IndexMap] = {}
+
+        if carry_forward_generation is not None:
+            for prior_year in unlisted_years:
                 prior_year_meta = prior_years_meta.get(str(prior_year))
                 if (
                     not isinstance(prior_year_meta, Mapping)
@@ -1044,7 +1084,7 @@ def sync_build(
                     )
                 if prior_year in LEGACY_ARCHIVE_YEARS:
                     _require_unlisted_legacy_indexes(
-                        prior_year, prior_year_meta, legacy_indexes, truncated=prior_summary_doc.get("truncated") is True
+                        prior_year, prior_year_meta, resolved_legacy_indexes, truncated=prior_truncated
                     )
                 if not _can_copy_year_partitions(carry_forward_generation, prior_year):
                     raise ValueError(
@@ -1065,8 +1105,9 @@ def sync_build(
                 )
 
         for year in requested_years:
-            if year not in LEGACY_ARCHIVE_YEARS:
-                legacy_index_inputs.clear()
+            is_legacy = year in LEGACY_ARCHIVE_YEARS
+            if not is_legacy:
+                legacy_index_maps.clear()
             year_key = str(year)
             year_spec = manifest_years[year_key]
             index_entry = year_spec["index"]
@@ -1082,9 +1123,9 @@ def sync_build(
                 max_zips == 0
                 and carry_forward_generation is not None
                 and isinstance(prior_meta, Mapping)
-                and (year not in LEGACY_ARCHIVE_YEARS or prior_summary_doc.get("truncated") is not True)
+                and (not is_legacy or not prior_truncated)
                 and _year_fingerprint_matches(
-                    year_spec, prior_meta, submission_year=year, legacy_indexes=legacy_indexes
+                    year_spec, prior_meta, submission_year=year, legacy_indexes=resolved_legacy_indexes
                 )
                 and _can_copy_year_partitions(carry_forward_generation, year)
             ):
@@ -1106,27 +1147,23 @@ def sync_build(
             legacy_source: dict[str, Any] = {}
             secondary_index = None
             index_descriptors: dict[int | None, Any] = {None: None}
-            if legacy_indexes is not None and year in LEGACY_ARCHIVE_YEARS:
-                if not legacy_index_inputs:
-                    legacy_index_inputs.update(
-                        (key, acquire_index(int(key), entry)) for key, entry in sorted(legacy_indexes.items())
-                    )
-                index_map, index_descriptor = legacy_index_inputs[year_key]
+            if is_legacy:
+                if not legacy_index_maps:
+                    legacy_index_maps = {
+                        key: load_index(int(key), path) for key, (path, _) in legacy_index_inputs.items()
+                    }
+                index_map = legacy_index_maps[year_key]
+                _, index_descriptor = legacy_index_inputs[year_key]
                 adjacent_key = str(2019 if year == 2020 else 2020)
-                secondary_index, index_descriptors[int(adjacent_key)] = legacy_index_inputs[adjacent_key]
+                secondary_index = legacy_index_maps[adjacent_key]
+                _, index_descriptors[int(adjacent_key)] = legacy_index_inputs[adjacent_key]
                 legacy_source = {
                     "index_matching": LEGACY_INDEX_MATCHING,
-                    "source_indexes": {
-                        key: _source_index_fingerprint(descriptor)
-                        for key, (_, descriptor) in legacy_index_inputs.items()
-                    },
+                    "source_indexes": resolved_legacy_indexes,
                 }
-                for prior_year in LEGACY_ARCHIVE_YEARS:
-                    unlisted = years_summary.get(str(prior_year))
-                    if unlisted is not None and unlisted["mode"] == "carried_forward_unlisted":
-                        _require_unlisted_legacy_indexes(prior_year, unlisted, legacy_source["source_indexes"])
             else:
-                index_map, index_descriptor = acquire_index(year, index_entry)
+                index_path, index_descriptor = acquire_index(index_entry)
+                index_map = load_index(year, index_path)
             index_descriptors[year] = index_descriptor
             index_summary = {
                 "url": index_descriptor["request_url"],
@@ -1143,6 +1180,45 @@ def sync_build(
             checkpoint_path = checkpoints_dir / f"{year}.json"
             completed_checkpoints: list[dict[str, Any]] = []
             pending_urls = [str(item.get("url") or item.get("request_url")) for item in archive_entries]
+
+            def read_exclusion_hashes(members: Sequence[XMLOnlyExclusion]) -> dict[XMLOnlyExclusion, str]:
+                """Reopen only the archives involved in XML-only exclusion collisions."""
+                by_archive: dict[tuple[Path, str, str], dict[str, XMLOnlyExclusion]] = {}
+                for member in members:
+                    archive_key = (member.archive_path, member.archive_url, member.archive_sha256)
+                    by_archive.setdefault(archive_key, {})[member.member_name] = member
+                archive_entries_by_identity = {
+                    (archive["url"], archive["sha256"]): archive for archive in source_archives_meta
+                }
+                hashes = {}
+                with TemporaryDirectory(dir=output_dir, prefix=f".zip-repost-{year}-") as spool_dir:
+                    spool_path = Path(spool_dir) / "archive.zip"
+                    for (archive_path, archive_url, archive_sha), by_name in by_archive.items():
+                        if not archive_path.is_file():
+                            if offline:
+                                raise FileNotFoundError(f"Offline IRS build missing retained repost source: {archive_url}")
+                            # The streaming spool is gone. Reacquire the exact ZIP and release it before opening the next.
+                            _stream_download_hash_only_zip(
+                                zip_owner, evidence, archive_entries_by_identity[archive_url, archive_sha], spool_path,
+                                transport=transport, pacer=pacer, user_agent=user_agent,
+                            )
+                            archive_path = spool_path
+                        with ZipFile(archive_path) as archive:
+                            # Match the same first entry as the reader if a ZIP repeats a member name.
+                            for entry in archive.infolist():
+                                member = by_name.pop(entry.filename, None)
+                                if member is not None:
+                                    digest = hashlib.sha256()
+                                    with archive.open(entry) as stream:
+                                        while chunk := stream.read(_CHUNK_BYTES):
+                                            digest.update(chunk)
+                                    hashes[member] = "sha256:" + digest.hexdigest()
+                                    if not by_name:
+                                        break
+                        spool_path.unlink(missing_ok=True)
+                        if by_name:
+                            raise ValueError(f"IRS repost members missing from verified archive {archive_url}")
+                return hashes
 
             def iter_year_archives(year_index_map, secondary_index_map) -> Generator[Any, None, None]:
                 nonlocal peak_temp_zip_bytes
@@ -1213,16 +1289,21 @@ def sync_build(
                                 "evidence_mode": evidence_mode,
                             })
 
+                            archive_sha = str(archive_descriptor["response_sha256"])
+                            legacy_reader_options: dict[str, Any] = {
+                                "archive_url": zip_url,
+                                "archive_year": year,
+                                "secondary_index_by_oid": secondary_index_map,
+                                "allow_xml_only": True,
+                                "yield_skipped": True,
+                            } if is_legacy else {}
                             archive_stream = source.iter_archive_returns(
                                 stream_path,
                                 index_by_oid=year_index_map,
-                                archive_sha256=str(archive_descriptor["response_sha256"]),
+                                archive_sha256=archive_sha,
                                 return_types=("990",),
                                 on_anomaly="yield",
-                                archive_url=zip_url,
-                                archive_year=year if year in LEGACY_ARCHIVE_YEARS else None,
-                                secondary_index_by_oid=secondary_index_map,
-                                allow_xml_only=year in LEGACY_ARCHIVE_YEARS,
+                                **legacy_reader_options,
                             )
                             for item in archive_stream:
                                 if isinstance(item, source.IRS990ParsedReturn):
@@ -1232,6 +1313,20 @@ def sync_build(
                                         "index": index_descriptors[matched_index_year],
                                         "archive": archive_descriptor,
                                     })
+                                elif (
+                                    isinstance(item, source.IRS990SkippedMember)
+                                    and item.reason == "excluded_return_type"
+                                    and item.object_id is not None
+                                    and item.return_type is not None
+                                    and secondary_index_map is not None
+                                    and item.object_id not in year_index_map
+                                    and item.object_id not in secondary_index_map
+                                ):
+                                    yield XMLOnlyExclusion(
+                                        item.object_id, item.return_type, stream_path, item.member_name,
+                                        zip_url, archive_sha,
+                                    )
+                                    continue
                                 yield item
 
                             disp = archive_stream.disposition.to_dict()
@@ -1278,6 +1373,7 @@ def sync_build(
                     index_summary=index_summary,
                     archive_dispositions=archive_dispositions,
                     quarantined_out=year_quarantined_path,
+                    read_exclusion_hashes=read_exclusion_hashes if is_legacy else None,
                 )
             # Keep both legacy maps only while processing legacy years.
             del index_map, secondary_index
@@ -1306,7 +1402,7 @@ def sync_build(
                 archives_processed=len(source_archives_meta),
             )
 
-        legacy_index_inputs.clear()
+        legacy_index_maps.clear()
         _validate_generation_keys(candidate_dir)
         evidence.event("irs990-generation-keys-validated", submission_years=sorted(int(year) for year in years_summary))
 

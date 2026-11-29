@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections import Counter, defaultdict
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from decimal import Decimal
 import gc
@@ -463,6 +463,18 @@ def interpret(record: Mapping[str, Any]) -> tuple[dict[str, Any], list[dict[str,
     return row, officers, grants
 
 
+@dataclass(frozen=True, slots=True)
+class XMLOnlyExclusion:
+    """A validated non-990 missing from both legacy indexes."""
+
+    object_id: str
+    return_type: str
+    archive_path: Path
+    member_name: str
+    archive_url: str
+    archive_sha256: str
+
+
 def build_irs_form990_year(
     submission_year: int,
     archive_iter: Iterable[Any],
@@ -476,6 +488,7 @@ def build_irs_form990_year(
     archive_dispositions: Sequence[Mapping[str, Any]] | None = None,
     summary_out: Path | None = None,
     quarantined_out: Path | None = None,
+    read_exclusion_hashes: Callable[[Sequence[XMLOnlyExclusion]], Mapping[XMLOnlyExclusion, str]] | None = None,
 ) -> dict[str, Any]:
     """Stream one submission year of Form 990 returns directly into partitioned Zstd Parquet files.
 
@@ -510,6 +523,8 @@ def build_irs_form990_year(
         raise ValueError(f"Use fresh output paths for IRS Form 990 submission_year={submission_year}")
 
     seen_oids: dict[str, str] = {}
+    seen_exclusions: dict[str, XMLOnlyExclusion] = {}
+    exclusion_reposts: list[tuple[XMLOnlyExclusion, XMLOnlyExclusion]] = []
     duplicate_identical_oids = 0
     admitted_by_index_match: Counter[str] = Counter()
     admitted_by_archive: dict[str, Counter[str]] = defaultdict(Counter)
@@ -537,6 +552,47 @@ def build_irs_form990_year(
         quarantined_by_reason[reason] += 1
         if archive_url is not None:
             transform_anomalies_by_archive[archive_url][reason] += 1
+
+    def record_identical_duplicate(archive_url: str | None) -> None:
+        nonlocal duplicate_identical_oids
+        duplicate_identical_oids += 1
+        if archive_url is not None:
+            duplicates_by_archive[archive_url] += 1
+
+    def record_conflicting_duplicate(
+        oid: str,
+        *,
+        member_name: str | None,
+        archive_sha: str | None,
+        member_sha: str | None,
+        existing_member_sha: str | None,
+        archive_url: str | None,
+        exclusion: XMLOnlyExclusion | None = None,
+        mixed_forms: bool = False,
+    ) -> None:
+        detail = "Duplicate OBJECT_ID with differing XML bytes within submission_year"
+        entry = {
+            "submission_year": submission_year,
+            "reason": "conflicting_duplicate_oid",
+            "detail": detail,
+            "object_id": oid,
+            "member_name": member_name,
+            "archive_sha256": archive_sha,
+            "member_sha256": member_sha,
+            "existing_member_sha256": existing_member_sha,
+        }
+        if exclusion is not None:
+            entry["excluded_return_type"] = exclusion.return_type
+            if mixed_forms:
+                detail = (
+                    f"XML-only Form 990 and {exclusion.return_type} share OBJECT_ID {oid} "
+                    f"(excluded member {exclusion.member_name} in {exclusion.archive_url})"
+                )
+                entry["detail"] = detail
+        record_quarantine(entry, archive_url=archive_url)
+        if mixed_forms:
+            # Refuse the scratch build even if the first filing has already been flushed.
+            raise ValueError(f"IRS Form 990 submission_year={submission_year} conflicting_duplicate_oid: {detail}")
 
     with TemporaryDirectory(dir=output_dir, prefix=f".irs990-{submission_year}-") as scratch:
         scratch_dir = Path(scratch)
@@ -577,6 +633,22 @@ def build_irs_form990_year(
                     flush(name)
 
             for item in archive_iter:
+                if isinstance(item, XMLOnlyExclusion):
+                    oid = item.object_id
+                    if oid in seen_oids:
+                        record_conflicting_duplicate(
+                            oid, member_name=item.member_name, archive_sha=item.archive_sha256,
+                            member_sha=None, existing_member_sha=seen_oids[oid], archive_url=item.archive_url,
+                            exclusion=item, mixed_forms=True,
+                        )
+                    prior_exclusion = seen_exclusions.get(oid)
+                    if prior_exclusion is None:
+                        seen_exclusions[oid] = item
+                        excluded_by_return_type[item.return_type] += 1
+                    else:
+                        exclusion_reposts.append((prior_exclusion, item))
+                    continue
+
                 if isinstance(item, IRS990SkippedMember):
                     if item.reason == "excluded_return_type" and item.return_type:
                         excluded_by_return_type[item.return_type] += 1
@@ -619,20 +691,12 @@ def build_irs_form990_year(
 
                 if oid in seen_oids:
                     if member_sha and seen_oids[oid] == member_sha:
-                        duplicate_identical_oids += 1
-                        if archive_url is not None:
-                            duplicates_by_archive[archive_url] += 1
+                        record_identical_duplicate(archive_url)
                         continue
-                    record_quarantine({
-                        "submission_year": submission_year,
-                        "reason": "conflicting_duplicate_oid",
-                        "detail": "Duplicate OBJECT_ID with differing XML bytes within submission_year",
-                        "object_id": oid,
-                        "member_name": member_name,
-                        "archive_sha256": archive_sha,
-                        "member_sha256": member_sha,
-                        "existing_member_sha256": seen_oids[oid],
-                    }, archive_url=archive_url)
+                    record_conflicting_duplicate(
+                        oid, member_name=member_name, archive_sha=archive_sha, member_sha=member_sha,
+                        existing_member_sha=seen_oids[oid], archive_url=archive_url,
+                    )
                     continue
 
                 try:
@@ -664,6 +728,11 @@ def build_irs_form990_year(
                     }, archive_url=archive_url)
                     continue
 
+                if index_match == "xml_only_unindexed" and (exclusion := seen_exclusions.get(oid)) is not None:
+                    record_conflicting_duplicate(
+                        oid, member_name=member_name, archive_sha=archive_sha, member_sha=member_sha,
+                        existing_member_sha=None, archive_url=archive_url, exclusion=exclusion, mixed_forms=True,
+                    )
                 seen_oids[oid] = member_sha or ""
                 if index_match is not None:
                     admitted_by_index_match[index_match] += 1
@@ -684,6 +753,23 @@ def build_irs_form990_year(
                 revenue_reconciliation_counts[filing["revenue_reconciliation"]] += 1
                 expenses_reconciliation_counts[filing["expenses_reconciliation"]] += 1
 
+            if exclusion_reposts:
+                if read_exclusion_hashes is None:
+                    raise ValueError("IRS XML-only exclusion reposts require a member hash reader")
+                members = list(dict.fromkeys(member for pair in exclusion_reposts for member in pair))
+                hashes = read_exclusion_hashes(members)
+                for prior_exclusion, repost in exclusion_reposts:
+                    member_sha = hashes[repost]
+                    existing_sha = hashes[prior_exclusion]
+                    if member_sha == existing_sha:
+                        record_identical_duplicate(repost.archive_url)
+                    else:
+                        record_conflicting_duplicate(
+                            repost.object_id, member_name=repost.member_name, archive_sha=repost.archive_sha256,
+                            member_sha=member_sha, existing_member_sha=existing_sha, archive_url=repost.archive_url,
+                            exclusion=repost,
+                        )
+
             if row_counts[FILINGS] == 0:
                 raise ValueError(
                     f"IRS Form 990 submission_year={submission_year} produced zero qualified Form 990 filings "
@@ -703,7 +789,7 @@ def build_irs_form990_year(
             for writer in writers.values():
                 writer.close()
 
-        # Merge excluded return-type counts reported by ArchiveDisposition summaries when yielded skips were off.
+        # The reader counts every ZIP entry. The legacy stream also resolves year-wide exclusion reposts.
         disposition_excluded: Counter[str] = Counter()
         parsed_by_index_match: Counter[str] = Counter()
         excluded_by_index_match: Counter[str] = Counter()
@@ -720,7 +806,10 @@ def build_irs_form990_year(
                 disp["transform_anomalies_by_reason"] = dict(sorted(transform_anomalies_by_archive[url].items()))
                 if submission_year in LEGACY_ARCHIVE_YEARS:
                     disp["admitted_by_index_match"] = dict(sorted(admitted.items()))
-        merged_excluded = dict(sorted((disposition_excluded or excluded_by_return_type).items()))
+        if seen_exclusions:
+            excluded_by_index_match["xml_only_unindexed"] = len(seen_exclusions)
+        if read_exclusion_hashes is None and disposition_excluded:
+            excluded_by_return_type = disposition_excluded
 
         summary: dict[str, Any] = {
             "format": "spicy-irs-form990-year-summary",
@@ -733,7 +822,7 @@ def build_irs_form990_year(
             "schedule_i_status_counts": dict(sorted(schedule_i_status_counts.items())),
             "revenue_reconciliation_counts": dict(sorted(revenue_reconciliation_counts.items())),
             "expenses_reconciliation_counts": dict(sorted(expenses_reconciliation_counts.items())),
-            "excluded_by_return_type": merged_excluded,
+            "excluded_by_return_type": dict(sorted(excluded_by_return_type.items())),
             "duplicate_identical_oids": duplicate_identical_oids,
             "quarantined_count": len(quarantined),
             "quarantined_by_reason": dict(sorted(quarantined_by_reason.items())),

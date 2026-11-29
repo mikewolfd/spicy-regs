@@ -2196,7 +2196,75 @@ def test_legacy_archive_counts_malformed_members_and_conflicting_reposts(tmp_pat
     assert filing["revenue_raw"] == "00100"
 
 
-def test_modern_unindexed_member_remains_quarantined(tmp_path):
+@pytest.mark.parametrize("form_990_first", [True, False])
+def test_legacy_xml_only_990_and_non_990_reposts_refuse_in_both_zip_orders(tmp_path, legacy_payloads, form_990_first):
+    member_name = f"{LEGACY_XML_ONLY_NAMED}_public.xml"
+    xml = _legacy_xml()
+    ez = xml.replace(b">990</ReturnTypeCd>", b">990EZ</ReturnTypeCd>").replace(b"IRS990>", b"IRS990EZ>")
+    first, second = (xml, ez) if form_990_first else (ez, xml)
+    legacy_payloads[LEGACY_ZIP_2019] = _zip_bytes({member_name: first})
+    legacy_payloads[LEGACY_REPOST_2019] = _zip_bytes({member_name: second})
+    transport = _teos_transport(legacy_payloads)
+    manifest = pipeline.discover([2019], min_interval=0, transport=transport)
+    out = tmp_path / "mixed-repost"
+
+    # Flush each filing immediately to test the case where the first ZIP has already emitted rows.
+    with pytest.raises(ValueError, match=f"conflicting_duplicate_oid.*990EZ.*{LEGACY_XML_ONLY_NAMED}"):
+        pipeline.sync_build(
+            manifest, out, min_interval=0, transport=transport, batch_size=1, max_quarantined_ratio=1,
+        )
+    assert not list((out / "candidate").rglob("*.parquet"))
+    assert not (out / "generation").exists()
+
+
+@pytest.mark.parametrize("identical", [True, False])
+@pytest.mark.parametrize("retained_archives", [True, False])
+def test_legacy_xml_only_non_990_reposts_deduplicate_or_quarantine(
+    tmp_path, legacy_payloads, identical, retained_archives,
+):
+    member_name = f"{LEGACY_XML_ONLY_NAMED}_public.xml"
+    xml = _legacy_xml()
+    ez = xml.replace(b">990</ReturnTypeCd>", b">990EZ</ReturnTypeCd>").replace(b"IRS990>", b"IRS990EZ>")
+    repost = ez if identical else ez.replace(b">00100<", b">00200<")
+    legacy_payloads[LEGACY_ZIP_2019] = _zip_bytes({f"{LEGACY_SAME}_public.xml": xml, member_name: ez})
+    legacy_payloads[LEGACY_REPOST_2019] = _zip_bytes({member_name: repost})
+    calls = []
+    transport = _teos_transport(legacy_payloads, calls)
+    manifest = pipeline.discover([2019], min_interval=0, transport=transport)
+    raw = tmp_path / "raw"
+    if retained_archives:
+        store = CentralRawArchiveStore(raw)
+        for entry in manifest["years"]["2019"]["archives"]:
+            body = legacy_payloads[entry["url"]]
+            entry["sha256"] = "sha256:" + hashlib.sha256(body).hexdigest()
+            store.put_blob(entry["sha256"], len(body), [body])
+    out = tmp_path / "excluded-repost"
+    _, _, result = pipeline.sync_build(
+        manifest, out, archive_root=raw, min_interval=0, transport=transport, max_quarantined_ratio=1,
+    )
+
+    year = result["years"]["2019"]
+    assert year["excluded_by_return_type"] == {"990EZ": 1}
+    assert year["excluded_by_index_match"] == {"xml_only_unindexed": 1}
+    first, second = year["archives"]
+    assert first["excluded_by_return_type"] == second["excluded_by_return_type"] == {"990EZ": 1}
+    assert first["duplicate_identical_oids"] == 0
+    assert year["duplicate_identical_oids"] == second["duplicate_identical_oids"] == int(identical)
+    expected_anomalies = {} if identical else {"conflicting_duplicate_oid": 1}
+    assert year["quarantined_by_reason"] == second["transform_anomalies_by_reason"] == expected_anomalies
+    assert [row["filing_id"] for row in _read_partitions(out, 2019)[transform.FILINGS]] == [LEGACY_SAME]
+    for url in (LEGACY_ZIP_2019, LEGACY_REPOST_2019):
+        assert calls.count(("GET", url)) == (0 if retained_archives else 2)
+    assert not list(out.glob(".zip-*"))
+    if not identical:
+        [quarantined] = json.loads((out / "quarantined-anomalies.json").read_text())["rows"]
+        assert quarantined["object_id"] == LEGACY_XML_ONLY_NAMED
+        assert quarantined["excluded_return_type"] == "990EZ"
+        assert quarantined["member_sha256"] == "sha256:" + hashlib.sha256(repost).hexdigest()
+        assert quarantined["existing_member_sha256"] == "sha256:" + hashlib.sha256(ez).hexdigest()
+
+
+def test_modern_unindexed_member_remains_quarantined(tmp_path, monkeypatch):
     index_url, index, archives = _year_fixture(2021)
     [(archive_url, body)] = archives.items()
     with ZipFile(BytesIO(body)) as archive:
@@ -2205,6 +2273,13 @@ def test_modern_unindexed_member_remains_quarantined(tmp_path):
     transport = _teos_transport({index_url: index, archive_url: _zip_bytes(members)})
     manifest = pipeline.discover([2021], min_interval=0, transport=transport)
     assert "legacy_indexes" not in manifest
+    reader = source.iter_archive_returns
+
+    def modern_reader(*args, **kwargs):
+        assert not {"archive_url", "archive_year", "secondary_index_by_oid", "allow_xml_only", "yield_skipped"} & kwargs.keys()
+        return reader(*args, **kwargs)
+
+    monkeypatch.setattr(source, "iter_archive_returns", modern_reader)
     _, _, result = pipeline.sync_build(
         manifest, tmp_path / "modern", min_interval=0, transport=transport, max_quarantined_ratio=0.5
     )
@@ -2257,7 +2332,7 @@ def test_legacy_carry_forward_checks_both_fingerprints_and_reuses_retained_csvs(
         )
     assert not (out / "generation").exists()
 
-    # An unchanged requested legacy year can be carried without opening its ZIPs or either index.
+    # Verified retained CSVs let an unchanged legacy year carry without any asset downloads.
     calls.clear()
     unchanged_manifest = pipeline.discover([2019], min_interval=0, transport=transport)
     _, _, unchanged = pipeline.sync_build(
@@ -2267,6 +2342,14 @@ def test_legacy_carry_forward_checks_both_fingerprints_and_reuses_retained_csvs(
     )
     assert unchanged["years"]["2019"]["mode"] == "carried_forward"
     assert [url for method, url in calls if method == "GET"] == [source.DOWNLOADS_PAGE_URL]
+
+    modern_manifest = pipeline.discover([2026], min_interval=0, transport=transport)
+    _, _, modern_only = pipeline.sync_build(
+        modern_manifest, tmp_path / "modern-only", carry_forward_summary=prior_summary_path,
+        carry_forward_generation=prior_generation, archive_root=raw, offline=True,
+    )
+    assert modern_only["years"]["2019"]["mode"] == "carried_forward_unlisted"
+    assert modern_only["years"]["2026"]["mode"] == "carried_forward"
 
     assert prior_summary["years"]["2019"]["index_matching"] == pipeline.LEGACY_INDEX_MATCHING
     for defect in ("missing_marker", "missing_secondary", "truncated"):
@@ -2292,6 +2375,108 @@ def test_legacy_carry_forward_checks_both_fingerprints_and_reuses_retained_csvs(
         )
         assert rebuilt["years"]["2019"]["mode"] == "built"
         assert rebuilt["years"]["2026"]["mode"] == "carried_forward_unlisted"
+
+
+@pytest.mark.parametrize("years", [(2019, 2020), (2020,)])
+def test_legacy_carry_forward_resolves_both_csv_hashes_when_discovery_headers_match(tmp_path, legacy_payloads, years):
+    discovery = _teos_transport(legacy_payloads)
+    prior = tmp_path / "prior"
+    prior_manifest = pipeline.discover([2019], min_interval=0, transport=discovery)
+    _, _, prior_summary = pipeline.sync_build(
+        prior_manifest, prior, archive_root=tmp_path / "prior-raw", min_interval=0, transport=discovery,
+    )
+    manifest = pipeline.discover(years, min_interval=0, transport=discovery)
+    old_indexes = prior_summary["years"]["2019"]["source_indexes"]
+    for key, entry in manifest["legacy_indexes"].items():
+        assert (entry["etag"], entry["content_length"]) == (old_indexes[key]["etag"], old_indexes[key]["byte_size"])
+
+    original = legacy_payloads[LEGACY_INDEX_2020]
+    changed = original.replace(b"0007", b"0008")
+    assert original != changed and len(original) == len(changed)
+    calls = []
+    actual = _teos_transport({**legacy_payloads, LEGACY_INDEX_2020: changed}, calls)
+
+    def handler(request):
+        response = actual.handle_request(request)
+        if str(request.url) == LEGACY_INDEX_2020:
+            del response.headers["etag"]
+        return response
+
+    out = tmp_path / "actual"
+
+    def build_actual():
+        return pipeline.sync_build(
+            manifest, out, archive_root=tmp_path / "actual-raw",
+            carry_forward_generation=prior / "generation",
+            carry_forward_summary=prior / "irs990-population-summary.json",
+            min_interval=0, transport=httpx.MockTransport(handler),
+        )
+
+    if years == (2020,):
+        with pytest.raises(ValueError, match="unlisted closed year 2019.*include 2019 in discovery"):
+            build_actual()
+        assert calls == [("GET", LEGACY_INDEX_2019), ("GET", LEGACY_INDEX_2020)]
+        assert not list((out / "candidate").rglob("*.parquet"))
+        assert not (out / "generation").exists()
+        return
+
+    _, _, result = build_actual()
+    assert calls[:2] == [("GET", LEGACY_INDEX_2019), ("GET", LEGACY_INDEX_2020)]
+    assert result["years"]["2019"]["mode"] == result["years"]["2020"]["mode"] == "built"
+    resolved = result["years"]["2019"]["source_indexes"]
+    assert resolved == result["years"]["2020"]["source_indexes"]
+    assert resolved["2019"] == old_indexes["2019"]
+    assert resolved["2020"]["sha256"] == "sha256:" + hashlib.sha256(changed).hexdigest()
+    assert resolved["2020"]["sha256"] != old_indexes["2020"]["sha256"]
+    adjacent = next(row for row in _read_partitions(out, 2019)[transform.FILINGS] if row["filing_id"] == LEGACY_ADJACENT)
+    assert adjacent["return_id"] == "0008"
+
+
+def test_archive_sha_pin_prevents_carry_forward_even_when_headers_match(tmp_path):
+    index_url, index, archives = _year_fixture(2021)
+    [(archive_url, original_zip)] = archives.items()
+    transport = _teos_transport({index_url: index, **archives})
+    manifest = pipeline.discover([2021], min_interval=0, transport=transport)
+    prior = tmp_path / "prior"
+    raw = tmp_path / "raw"
+    pipeline.sync_build(manifest, prior, archive_root=raw, min_interval=0, transport=transport)
+
+    with ZipFile(BytesIO(original_zip)) as archive:
+        [(name, body)] = [(name, archive.read(name)) for name in archive.namelist()]
+    changed_zip = _zip_bytes({name: body.replace(b">00100<", b">00200<")})
+    assert len(changed_zip) == len(original_zip) and changed_zip != original_zip
+    changed_sha = "sha256:" + hashlib.sha256(changed_zip).hexdigest()
+    CentralRawArchiveStore(raw).put_blob(changed_sha, len(changed_zip), [changed_zip])
+    archive_entry = manifest["years"]["2021"]["archives"][0]
+    assert archive_entry["url"] == archive_url
+    archive_entry["sha256"] = changed_sha
+
+    out = tmp_path / "changed-archive"
+    _, _, result = pipeline.sync_build(
+        manifest, out, archive_root=raw, offline=True,
+        carry_forward_generation=prior / "generation",
+        carry_forward_summary=prior / "irs990-population-summary.json",
+    )
+    assert result["years"]["2021"]["mode"] == "built"
+    assert result["years"]["2021"]["source_archives"][0]["sha256"] == changed_sha
+    [filing] = _read_partitions(out, 2021)[transform.FILINGS]
+    assert filing["revenue_raw"] == "00200"
+
+
+@pytest.mark.parametrize("kind", ["index", "archive"])
+def test_download_refuses_manifest_digest_mismatch_after_cache_miss(tmp_path, legacy_payloads, kind):
+    calls = []
+    transport = _teos_transport(legacy_payloads, calls)
+    manifest = pipeline.discover([2019], min_interval=0, transport=transport)
+    pinned = manifest["legacy_indexes"]["2020"] if kind == "index" else manifest["years"]["2019"]["archives"][0]
+    pinned["sha256"] = "sha256:" + "a" * 64
+    out = tmp_path / "wrong-pin"
+
+    with pytest.raises(source.IRS990Error, match=f"IRS {kind} digest differs from manifest for {pinned['url']}"):
+        pipeline.sync_build(manifest, out, archive_root=tmp_path / "raw", min_interval=0, transport=transport)
+    assert ("GET", pinned["url"]) in calls
+    assert not list(out.glob(".zip-spool-*"))
+    assert not (out / "generation").exists()
 
 
 @pytest.mark.parametrize("carry_modern", [False, True])
@@ -2357,6 +2542,34 @@ def test_generation_gate_validates_carried_child_keys_and_same_year_parents(tmp_
             carry_forward_summary=prior / "irs990-population-summary.json",
         )
     assert not (out / "generation").exists()
+
+
+@pytest.mark.parametrize(
+    ("table", "key", "value"),
+    [
+        (table, key, value)
+        for table in transform.SCHEMAS
+        for key, value in (("filing_id", None), ("filing_id", ""), ("ein", None), ("ein", ""), ("submission_year", None))
+    ] + [(table, "entry_ordinal", None) for table in (transform.OFFICERS, transform.GRANTS)],
+)
+def test_generation_gate_refuses_missing_key_values(tmp_path, table, key, value):
+    import pyarrow as pa
+
+    candidate = tmp_path / "candidate"
+    filing = {"filing_id": OID, "ein": INDEX["EIN"], "submission_year": 2021}
+    for name, schema in transform.SCHEMAS.items():
+        rows = []
+        if name == transform.FILINGS or name == table:
+            row = {**filing, "entry_ordinal": 1}
+            if name == table:
+                row[key] = value
+            rows.append(row)
+        dest = candidate / name / "submission_year=2021" / "part-000000.parquet"
+        dest.parent.mkdir(parents=True)
+        pq.write_table(pa.Table.from_pylist(rows, schema=schema), dest)
+
+    with pytest.raises(ValueError, match=f"Missing IRS key in {table}"):
+        pipeline._validate_generation_keys(candidate)
 
 
 def test_retained_irs_legacy_xml_witnesses(tmp_path):
