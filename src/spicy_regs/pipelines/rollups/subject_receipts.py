@@ -1078,6 +1078,14 @@ class LegislativeTableRollup(NativeReceiptLifecycle):
                 outcome_name = READ_TABLES[dataset]
                 outcome_target = candidate / f"{outcome_name}.parquet"
                 with phase_log("read-outcomes", dataset=outcome_name):
+                    if dataset == "document_citation_reads":
+                        from spicy_regs.transforms.held_citations import validate_citation_read_continuity
+
+                        selected = prior.selected.select(outcome_name)
+                        if selected is not None:
+                            validate_citation_read_continuity(
+                                prior.get("document_citations"), selected.subjects, path
+                            )
                     legislative_tables.write_read_outcomes(
                         dataset, path, outcome_target, generation_id=self.receipt_generation_id
                     )

@@ -2632,7 +2632,7 @@ HELD_FIELD_READS = "document_citation_reads"
 
 
 def _source_read(
-    cursor: duckdb.DuckDBPyConnection, tables: list[str], kind: str, key: str, *, cited: bool
+    cursor: duckdb.DuckDBPyConnection, tables: list[str], selected: Mapping, kind: str, key: str, *, cited: bool
 ) -> tuple[dict[str, Any], str | None]:
     """Whether ``kind``'s table holds ``key`` and records reading it, and the held text's digest.
 
@@ -2648,15 +2648,10 @@ def _source_read(
     """
     from spicy_regs.citation_sources import TEXT_SOURCES, source_digests
 
-    from spicy_regs.citation_receipts import selected_citation_inputs
-
-    selected = selected_citation_inputs(cursor)
     inputs = selected["tables"]
     parent = SOURCE_TABLES[kind]
     if parent not in tables:
         return {"table": parent, "status": "unavailable"}, None
-    if parent not in selected["selected_sources"]:
-        raise ValueError(f"Citation source {parent} requires selected native ETL receipts or verified public tables")
     try:
         if kind not in TEXT_SOURCES:
             from spicy_regs.govinfo_revisions import latest_package_rows
@@ -2669,7 +2664,7 @@ def _source_read(
             ).fetchall()
         else:
             values = [(digest, False, None) for (digest,) in source_digests(
-                cursor, kind, key, table=selected["sources"][parent],
+                cursor, kind, key, table=selected["sources"][kind],
                 digest_field="sha256_" + TEXT_SOURCES[kind].field)]
             if len(values) == 1 and values[0][0] and not cited and HELD_FIELD_READS in inputs:
                 # Every read published so far states no rule set and no time (round 6, 13 of 13): the dictionary
@@ -3373,7 +3368,8 @@ def _tools() -> list[Tool]:
         document; never whole-document coverage.
         """
         from spicy_regs.acquisition_queue import build_missing_target_queue
-        from spicy_regs.citation_resolution import CITE_KINDS, resolve_citations
+        from spicy_regs.citation_receipts import READ_OUTCOMES, ensure_citation_inputs, selected_citation_inputs
+        from spicy_regs.citation_resolution import CITE_KINDS, ROUTES, resolve_citations
         from spicy_regs.citation_sources import TEXT_SOURCES
 
         document_kind = _document_kind(document_kind)
@@ -3381,13 +3377,19 @@ def _tools() -> list[Tool]:
             raise ValueError(f"max_occurrences is at most {MAX_OCCURRENCES}; read a long document a page at a time "
                              "with offset (and cite_kind for one kind). coverage.cite_kind_counts states every "
                              "kind's rows.")
-        connection = _get_connection()
+        requested = _requested_relations.set({
+            "document_citations", READ_OUTCOMES, SOURCE_TABLES[document_kind],
+            *(route.table for route in ROUTES.values()),
+        })
+        try:
+            connection = _get_connection()
+        finally:
+            _requested_relations.reset(requested)
         cursor = connection.cursor()
         with _statement_timeout(cursor):
             status = _publication_status(cursor)
             if "document_citations" not in status["tables"]:
                 raise ValueError("document_citations is not available in this connection")
-        from spicy_regs.citation_receipts import ensure_citation_inputs, selected_citation_inputs
         local = _connection_local_selection(cursor)
         # Restoration previously ran during connection construction, outside
         # the SQL statement timer. Keep that boundary and check local member
@@ -3395,7 +3397,7 @@ def _tools() -> list[Tool]:
         with _diagnostic_phase("citation_preparation"):
             ensure_citation_inputs(
                 connection, cursor, _connection_index(cursor), R2_BASE_URL, status["tables"],
-                local_directory=local["directory"] if local else DATA_DIR,
+                kind=document_kind, local_directory=local["directory"] if local else DATA_DIR,
                 local_selection=local, memory_limit=MEMORY_LIMIT, temp_directory=TEMP_DIR,
             )
         with _statement_timeout(cursor):
@@ -3407,7 +3409,7 @@ def _tools() -> list[Tool]:
                 "GROUP BY cite_kind ORDER BY cite_kind", document,
             ).fetchall())
             parent, held_field = SOURCE_TABLES[document_kind], document_kind in TEXT_SOURCES
-            source_read, digest = _source_read(cursor, status["tables"], document_kind, document_key,
+            source_read, digest = _source_read(cursor, status["tables"], processing, document_kind, document_key,
                                                cited=bool(kind_counts))
             if source_read["status"] == "not_held" and not kind_counts:
                 raise ValueError(_unheld_document(cursor, document_kind, document_key, parent))
@@ -3449,7 +3451,7 @@ def _tools() -> list[Tool]:
             if capped or offset or source_read["status"] == "not_read":
                 result["coverage"]["partial"] = True
         # Each resolved target carries its own target_snapshot; publication names the tables the lookup read.
-        reads = processing.get("read_outcomes") or HELD_FIELD_READS
+        reads = READ_OUTCOMES if READ_OUTCOMES in processing["publication"] else HELD_FIELD_READS
         input_tables = ("document_citations", parent, *([reads] if held_field else ()))
         pins = _reply_pins(cursor, status["publication"], [name for name in input_tables if name in status["publication"]])
         for name in input_tables:

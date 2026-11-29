@@ -76,6 +76,20 @@ def selection_record(index: Mapping, name: str) -> dict:
             "status": "managed" if members[0].sha256 is not None else "legacy-unversioned"}
 
 
+def download_selection(index: Mapping, names: list[str]) -> dict[str, dict]:
+    """Include the public read evidence that belongs to a selected citation generation."""
+    selected = {name: selection_record(index, name) for name in names}
+    owner = table_owner(index, "document_citations.parquet") if "document_citations" in selected else None
+    if owner is not None and "etlReceipts" not in owner[1]:
+        from spicy_regs.citation_receipts import READ_OUTCOMES
+
+        key = READ_OUTCOMES + ".parquet"
+        if key not in owner[1]["tables"]:
+            raise ValueError(f"Incomplete citation generation: missing {READ_OUTCOMES}")
+        selected[READ_OUTCOMES] = selection_record(index, READ_OUTCOMES)
+    return selected
+
+
 def _unique_pairs(pairs):
     """JSON object hook that refuses a metadata document repeating a key."""
     result = {}

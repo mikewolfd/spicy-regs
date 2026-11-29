@@ -282,14 +282,7 @@ def build_held_citations(
     )
 
 
-def write_citation_reads(output_dir: Path, citations: Path) -> Path:
-    """``document_citation_reads.parquet``: each held-field read ``citations``' checkpoints record, one row per read.
-
-    Derived whole from the citation table's own checkpoints, so the two never disagree; a read checkpointed before
-    ``read_at`` and ``rule_set_version`` were kept states both NULL. A refused or capped read writes no checkpoint and
-    so no row: absence here is "not read". ``citation_rows`` counts the rows that read wrote, and the ``input_*``
-    columns the source table's generation the read was pinned to (NULL where the pin names no such part). O(reads).
-    """
+def _citation_read_rows(citations: Path):
     def text(value: Any) -> str | None:
         return None if value is None else str(value)
 
@@ -301,9 +294,49 @@ def write_citation_reads(output_dir: Path, citations: Path) -> Path:
                 "source_table": text(state.get("source_table")), "input_family": text(pin.get("family")),
                 "input_generation": text(pin.get("artifactDigest")), "input_sha256": text(pin.get("sha256"))}
 
-    states = read_checkpoints(citations, NAMESPACE)
+    return (row(state) for state in read_checkpoints(citations, NAMESPACE))
+
+
+def validate_citation_read_continuity(
+    prior_citations: Path | None, prior_outcomes: Sequence[Path], rebuilt_reads: Path,
+) -> None:
+    """Check prior evidence and retain each completed read's scope through a rebuild."""
+    from spicy_regs.legislative_tables import iter_source_batches
+
+    keys = ("document_kind", "document_key", "text_sha256")
+
+    def scope(row):
+        kind, key, digest = (row[name] for name in keys)
+        return kind, native_document_key(kind, key), digest
+
+    prior = {
+        scope(row): row
+        for batch in iter_source_batches(READS_TABLE, prior_outcomes)
+        for row in batch
+    }
+    checkpoints = {}
+    if prior_citations is not None:
+        for row in _citation_read_rows(prior_citations):
+            identity = scope(row)
+            if identity in checkpoints:
+                raise ValueError(f"Held citation checkpoints repeat scope {identity}")
+            checkpoints[identity] = {**row, "document_key": identity[1]}
+    if prior != checkpoints:
+        raise ValueError("Held citation checkpoints disagree with prior document_citation_read_outcomes")
+
+    rebuilt = {scope(row) for row in pq.read_table(rebuilt_reads, columns=list(keys)).to_pylist()}
+    if prior.keys() - rebuilt:
+        raise ValueError("Rebuilt held citation checkpoints omit a prior completed read")
+
+
+def write_citation_reads(output_dir: Path, citations: Path) -> Path:
+    """Write one row per completed held-field checkpoint in the citation table.
+
+    Older checkpoints can lack a timestamp or rule set. Refused and capped reads
+    write no checkpoint. Each row records its finding count and available input pins.
+    """
     rows = sorted(
-        (row(state) for state in states),
+        _citation_read_rows(citations),
         key=lambda row: (row["document_kind"] or "", row["document_key"] or "", row["text_sha256"] or ""),
     )
     schema = pa.schema([(column, pa.string()) for column in READS_COLUMNS])

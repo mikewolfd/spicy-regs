@@ -1,6 +1,7 @@
 """Compare the scheduled print/held producers and citation MCP across the receipt cutover."""
 
 import gzip
+import argparse
 import base64
 import json
 from pathlib import Path
@@ -12,11 +13,13 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
-from spicy_regs import mcp_server, native_conversion, subject_catalog
+from spicy_regs import cli, mcp_server, native_conversion, subject_catalog
+from spicy_regs.citation_sources import TEXT_SOURCES, document_key
 from spicy_regs.etl_receipts import DatasetPolicy, ReceiptContext, receipt_policies, write_dataset
 from spicy_regs.generations import verify_generation
 from spicy_regs.legislative_documents import field_registry, native_document_key
-from spicy_regs.legislative_tables import to_public
+from spicy_regs.legislative_tables import as_builder_input, to_public, write_read_outcomes
+from spicy_regs.local_data import local_selection
 from spicy_regs.native_types import described_schema
 from spicy_regs.navigation_read_outcomes import POLICIES
 from spicy_regs.pipelines.rollups import held_citations, print_citations
@@ -26,7 +29,7 @@ from spicy_regs.selected_generations import SelectedDataset, remember_selection
 from spicy_regs.sources import publication
 from spicy_regs.transforms import build_print_citations, read_checkpoints
 from spicy_regs.transforms.held_citations import NAMESPACE, build_held_citations, parse_selections, write_citation_reads
-from tests.test_citation_receipts import select
+from tests.test_citation_receipts import occurrence, select
 from tests.test_legislative_receipts import retained, row
 from tests.test_mcp_server import _tool_data
 from tests.test_print_citations import (
@@ -205,12 +208,12 @@ def test_stale_checkpoint_archive_refuses_before_build(tmp_path, monkeypatch, pi
 def _index_entry(family, generation, tables, receipts=None, datasets=(), generation_id="test"):
     prefix = f"generations/{family}/{generation}"
     paths = {prefix + "/" + path.name: path for path in tables}
-    entry = {"prefix": prefix, "artifactDigest": "sha256:" + generation, "tables": {}}
+    entry = {"prefix": prefix, "logicalId": f"urn:test:{family}", "artifactDigest": "sha256:" + generation, "tables": {}}
     for path in tables:
         pin = publication.file_identity(path)
         entry["tables"][path.name] = {"sha256": pin["sha256"], "byteSize": pin["bytes"],
                                      "rows": pq.read_metadata(path).num_rows,
-                                     "columns": described_schema(pq.read_schema(path))}
+                                     "columns": [list(column) for column in described_schema(pq.read_schema(path))]}
     if receipts is not None:
         pin = publication.file_identity(receipts)
         paths[prefix + "/etl_receipts.parquet"] = receipts
@@ -225,8 +228,8 @@ def _resolve(server, documents):
             for kind, key in documents]
 
 
-@pytest.mark.parametrize("remote", [False, True], ids=["local-selection", "remote-index"])
-def test_mcp_parity_across_both_generations(print_prior, tmp_path, monkeypatch, remote):
+@pytest.mark.parametrize("mode", ["local-selection", "remote-index", "mixed-index"])
+def test_mcp_parity_across_both_generations(print_prior, tmp_path, monkeypatch, mode):
     root, old, _ = print_prior
     PRINT(output_dir=root).run()
     current, = set((root / "generations").iterdir()) - {old}
@@ -237,7 +240,10 @@ def test_mcp_parity_across_both_generations(print_prior, tmp_path, monkeypatch, 
                 {"comment_id": "cited", "comment": "See 5 U.S.C. 552."}]
     from spicy_regs.transforms.regulations_receipts import write_held_dataset
     from tests.test_citation_receipts import connection
+    from spicy_regs.fec_receipt_adapter import ReceiptAdapter
+    from tests.test_mcp_admission_bounds import _remote_fixture
 
+    mixed = mode == "mixed-index"
     raw = tmp_path / "comments-source.parquet"
     pq.write_table(pa.Table.from_pylist(comments), raw)
     comment_public, comment_receipts = write_held_dataset("comments", raw, tmp_path / "comment-bundle",
@@ -250,11 +256,11 @@ def test_mcp_parity_across_both_generations(print_prior, tmp_path, monkeypatch, 
         store = {}
         index = publication.empty_index()
         print_receipts = old / "etl_receipts.parquet" if receipt_era else None
-        house_public, house_receipts = _house_communication(tmp_path / label / "house", legacy=receipt_era)
+        house_public, house_receipts = _house_communication(tmp_path / label / "house", legacy=receipt_era or mixed)
         for family, token, tables, receipts, datasets, generation_id in (
             ("print-citations", "a" if receipt_era else "b", [generation / key for key in PRINT.outputs],
              print_receipts, [p["dataset"] for p in legacy_root["policies"]], legacy_root["generationId"]),
-            ("comments", "c" if receipt_era else "d", [comment_public], comment_receipts if receipt_era else None,
+            ("comments", "c" if receipt_era else "d", [comment_public], comment_receipts if receipt_era or mixed else None,
              ["comments"], "comments-gen"),
             ("house-communications", "9" if receipt_era else "8", [house_public], house_receipts,
              ["house_communications"], "house-gen"),
@@ -263,17 +269,65 @@ def test_mcp_parity_across_both_generations(print_prior, tmp_path, monkeypatch, 
             entry, paths = _index_entry(family, token * 64, tables, receipts, datasets, generation_id)
             index["families"][family] = entry
             store.update(paths)
+        if mixed:
+            subject, receipts = select(tmp_path / label / "bills", "bill_sections", [
+                row("bill_sections", bill_id="119-hr-1", version_code="ih", source="govinfo", seq="0", body="Bill text.")
+            ])
+            entry, paths = _index_entry("bill-family", "e" * 64, [subject], receipts,
+                                        ["bill_sections"], "citation-generation")
+            index["families"]["bill-family"] = entry
+            store.update(paths)
         fetched = []
 
         def fetch(_base, member, target, *_args):
-            fetched.append(member.key)
-            assert receipt_era or member.key != "etl_receipts.parquet"
+            fetched.append(member.path)
+            assert receipt_era or mixed or member.key != "etl_receipts.parquet"
             shutil.copyfile(store[member.path], target)
             return True
 
         with monkeypatch.context() as patch:
             patch.setattr(publication, "fetch_member", fetch)
-            if remote:
+            if mixed and not receipt_era:
+                bucket = tmp_path / "mixed-bucket"
+                for path, source in store.items():
+                    if not path.endswith("/etl_receipts.parquet"):
+                        published = bucket / path
+                        published.parent.mkdir(parents=True, exist_ok=True)
+                        shutil.copyfile(source, published)
+                # The private adapter can fetch the real receipt stand-in. Any
+                # eager receipt view would fail because the bucket has no sidecar.
+                admitted = _remote_fixture(bucket, patch, index)
+                patch.setattr(mcp_server, "_cached_connection", None)
+                restored = []
+                restore = ReceiptAdapter._selected_rows_with_policy
+
+                def track_legacy_reads(adapter, table):
+                    restored.append(table)
+                    yield from restore(adapter, table)
+
+                patch.setattr(ReceiptAdapter, "_selected_rows_with_policy", track_legacy_reads)
+                server = mcp_server.build_server()
+                nonlegacy = _resolve(server, docs[:-1])
+                authority, = _resolve(server, [("communication_authority", RECORD_KEY)])
+                assert authority["source_read"]["status"] == "not_read"
+                assert "bill_sections" not in admitted
+                assert not restored
+                assert not any(path.endswith("/etl_receipts.parquet") for path in fetched)
+
+                bill = TEXT_SOURCES["bill_section"]
+                [held] = pq.read_table(subject).to_pylist()
+                key = document_key("bill_section", tuple(str(held[column]) for column in bill.keys))
+                bill_reply, = _resolve(server, [("bill_section", key)])
+                assert bill_reply["source_read"]["status"] == "not_read"
+                assert not restored
+                assert not any(path.endswith("/etl_receipts.parquet") for path in fetched)
+
+                replies.append(nonlegacy + _resolve(server, docs[-1:]))
+                assert restored == ["house_communications"]
+                assert [path for path in fetched if path.endswith("/etl_receipts.parquet")] == [
+                    index["families"]["house-communications"]["prefix"] + "/etl_receipts.parquet"
+                ]
+            elif mode != "local-selection":
                 # Expose the captured index with real immutable table members.
                 # DuckDB reads local stand-ins for the public HTTPS views.
                 patch.setattr(mcp_server, "DATA_DIR", None)
@@ -304,8 +358,8 @@ def test_mcp_parity_across_both_generations(print_prior, tmp_path, monkeypatch, 
                     with pytest.raises(ToolError, match="Internal"):
                         _tool_data(server, "query_sql", {
                             "sql": "SELECT * FROM _spicy_citation_processing_document_citation_reads"})
-        if remote and receipt_era:
-            assert "etl_receipts.parquet" in fetched
+        if mode != "local-selection" and receipt_era:
+            assert any(path.endswith("/etl_receipts.parquet") for path in fetched)
     before, after = replies
     assert after[2]["source_read"]["status"] == "read_none_found"
     assert OUTCOMES in after[2]["publication"]
@@ -371,3 +425,67 @@ def test_cutover_refuses_historical_court_keys_that_converge(tmp_path):
     with pytest.raises(ValueError, match="Historical citation keys converge"):
         to_public("document_citations", raw, output)
     assert not output.exists()
+
+
+def test_selective_citation_download_includes_the_public_outcomes(tmp_path, monkeypatch):
+    from tests.test_citation_receipts import connection
+
+    with duckdb.connect() as con:
+        con.execute("CREATE TABLE comments AS SELECT 'empty' AS comment_id, 'No citations here.' AS comment")
+        raw = build_held_citations(
+            tmp_path / "source", cursor=con, selections=parse_selections(SELECTIONS[:1]),
+            input_pins={"comments": INPUT_PIN}, download_prior=lambda *_: False,
+        )
+    citations = tmp_path / "document_citations.parquet"
+    to_public("document_citations", raw, citations)
+    outcomes = write_read_outcomes("document_citation_reads", write_citation_reads(tmp_path, raw),
+                                   tmp_path / f"{OUTCOMES}.parquet", generation_id="test")
+    entry, store = _index_entry("print-citations", "b" * 64, [citations, outcomes])
+    comments = tmp_path / "comments.parquet"
+    pq.write_table(pa.table({"comment_id": ["empty"], "comment": ["No citations here."]}), comments)
+    comment_entry, comment_files = _index_entry("comments", "c" * 64, [comments])
+    store.update(comment_files)
+    index = publication.empty_index()
+    index["families"].update({"print-citations": entry, "comments": comment_entry})
+    monkeypatch.setattr(publication, "load_index", lambda _: index)
+
+    def fetch(_base, member, path, *_args, **_kwargs):
+        shutil.copyfile(store[member.path], path)
+        return True
+
+    monkeypatch.setattr(publication, "fetch_member", fetch)
+    download = tmp_path / "download"
+    cli.cmd_download(argparse.Namespace(types=["document_citations", "comments"], output_dir=download, force=False))
+    selected = local_selection(download)
+    assert set(selected.files) == {"document_citations", OUTCOMES, "comments"}
+    assert selected.paths(OUTCOMES)[0].read_bytes() == outcomes.read_bytes()
+    con, server = connection(download, monkeypatch)
+    with con:
+        reply, = _resolve(server, [("comment_inline", "empty")])
+        assert reply["source_read"]["status"] == "read_none_found"
+
+    # Recreate a complete download from an older client that omitted the outcomes.
+    metadata_path = selected.directory / "download.json"
+    metadata = json.loads(metadata_path.read_text())
+    del metadata["selected"][OUTCOMES]
+    metadata_path.write_text(json.dumps(metadata))
+    selected.paths(OUTCOMES)[0].unlink()
+    con, server = connection(download, monkeypatch)
+    with con, pytest.raises(ToolError, match=f"Incomplete citation selection.*{OUTCOMES}"):
+        _resolve(server, [("comment_inline", "empty")])
+
+
+def test_nonempty_print_member_requires_context_but_empty_member_reads_cleanly(tmp_path):
+    table = "document_citations"
+    raw = retained(tmp_path / "source", table, [occurrence("sha256:" + "c" * 64)])
+    public = tmp_path / "public" / f"{table}.parquet"
+    to_public(table, raw, public)
+    public_rows = pq.read_table(public).replace_schema_metadata(None)
+    stripped = tmp_path / f"{table}.parquet"
+    restored = tmp_path / "restored.parquet"
+    pq.write_table(public_rows, stripped)
+    with pytest.raises(ValueError, match="incomplete print source context"):
+        as_builder_input(table, [stripped], restored)
+    assert not restored.exists()
+    pq.write_table(public_rows.slice(0, 0), stripped)
+    assert pq.read_metadata(as_builder_input(table, [stripped], restored)).num_rows == 0

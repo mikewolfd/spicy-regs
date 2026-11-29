@@ -702,22 +702,27 @@ def iter_source_batches(dataset: str, tables: Sequence[Path]):
             metadata = reader.metadata.metadata or {}
             context = {key: value for key, value in metadata.items() if key.startswith(_PRINT_CONTEXT)}
             if not context:
+                if fields and reader.metadata.num_rows:
+                    raise ValueError(f"{dataset}: incomplete print source context")
                 for batch in reader.iter_batches(batch_size=_BATCH):
                     checkpoint()
                     yield [_source_row(dataset, row) for row in batch.to_pylist()]
                 continue
-            if not fields or len(context) != reader.num_row_groups:
+            group_keys = [_PRINT_CONTEXT + str(group).encode() for group in range(reader.num_row_groups)]
+            if not fields or context.keys() != set(group_keys):
                 raise ValueError(f"{dataset}: incomplete print source context")
-            for group in range(reader.num_row_groups):
+            for group, key in enumerate(group_keys):
                 checkpoint()
-                encoded = context.get(_PRINT_CONTEXT + str(group).encode(), b"")
                 decoder = zlib.decompressobj()
-                raw = decoder.decompress(base64.b64decode(encoded, validate=True), _PRINT_CONTEXT_MAX_BYTES + 1)
+                raw = decoder.decompress(base64.b64decode(context[key], validate=True), _PRINT_CONTEXT_MAX_BYTES + 1)
                 if len(raw) > _PRINT_CONTEXT_MAX_BYTES or not decoder.eof or decoder.unused_data:
                     raise ValueError(f"{dataset}: invalid print source context")
                 values = json.loads(raw)
                 row_count = reader.metadata.row_group(group).num_rows
-                if len(values) != len(fields) or any(len(col) != row_count for col in values):
+                if (not isinstance(values, list) or len(values) != len(fields)
+                        or any(not isinstance(col, list) or len(col) != row_count
+                               or any(value is not None and not isinstance(value, str) for value in col)
+                               for col in values)):
                     raise ValueError(f"{dataset}: print source context differs from its row group")
                 additions = iter(zip(*values, strict=True))
                 for batch in reader.iter_batches(batch_size=_BATCH, row_groups=[group]):
