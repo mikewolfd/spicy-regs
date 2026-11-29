@@ -7,8 +7,11 @@ from decimal import Decimal
 import hashlib
 from io import BytesIO, StringIO
 import json
+import os
 from pathlib import Path
 import shutil
+import subprocess
+import sys
 from types import SimpleNamespace
 from unittest.mock import patch
 from zipfile import ZIP_STORED, ZipFile
@@ -17,6 +20,7 @@ import httpx
 import inflate64
 import pyarrow.parquet as pq
 import pytest
+from rulespec_artifacts import Producer, build_artifact_root, canonical_json_bytes
 import yaml
 
 from spicy_docs.sources import irs_form990 as source
@@ -700,15 +704,17 @@ def test_credential_refusal_is_retained_and_aborts_remaining_acquisitions(tmp_pa
     assert '"failed"' in roots[0].read_text()
 
 
-def test_refresh_irs_form990_workflow_structure_and_safety(tmp_path):
-    import os
-    import subprocess
-    import sys
+def _irs_workflow():
+    path = Path(__file__).parents[1] / ".github/workflows/refresh-irs-form990.yml"
+    return yaml.safe_load(path.read_text(encoding="utf-8"))
 
-    root = Path(__file__).parents[1]
-    wf_path = root / ".github/workflows/refresh-irs-form990.yml"
-    assert wf_path.is_file()
-    workflow = yaml.safe_load(wf_path.read_text(encoding="utf-8"))
+
+def _irs_workflow_step(step_id):
+    return next(step for step in _irs_workflow()["jobs"]["run"]["steps"] if step.get("id") == step_id)
+
+
+def test_refresh_irs_form990_workflow_structure_and_safety(tmp_path):
+    workflow = _irs_workflow()
     on_block = workflow.get("on", workflow.get(True))
     inputs = on_block["workflow_dispatch"]["inputs"]
     assert inputs["years"]["default"] == "2026"
@@ -729,6 +735,7 @@ def test_refresh_irs_form990_workflow_structure_and_safety(tmp_path):
     assert "/usr/share/dotnet" in free_step["run"] and "/usr/local/lib/android" in free_step["run"]
     assert "secrets." not in json.dumps(free_step) and "R2_" not in json.dumps(free_step)
     assert names.index(free_step["name"]) < names.index(discover_step["name"]) < names.index(build_step["name"]) < names.index(publish_step["name"])
+    assert names.index(live_step["name"]) < names.index(discover_step["name"])
 
     # Finding 1: Validate inputs MUST reject max_zips > 0 when skip_upload == false
     assert validate_step["env"]["SKIP_UPLOAD"] == "${{ inputs.skip_upload }}"
@@ -763,7 +770,7 @@ def test_refresh_irs_form990_workflow_structure_and_safety(tmp_path):
     # Finding 2: CARRY_GEN comes from mirror-output.jsonl, summary verifies blob_member + sha256 + JSON and fails closed
     live_run = live_step["run"]
     assert 'item.get("family") == "irs-form990"' in live_run
-    assert 'item["prefix"]' in live_run
+    assert live_step["env"]["EXPECT_PRIOR"] == "${{ inputs.expect_prior }}"
     assert r'blobs/sha256/[0-9a-f]{64}' in live_run
     assert "hashlib.sha256(sresp.content).hexdigest()" in live_run
     assert "except Exception:" not in live_run
@@ -773,6 +780,8 @@ def test_refresh_irs_form990_workflow_structure_and_safety(tmp_path):
     assert 'rm -rf "$WORK_DIR/live-mirror"' in build_run
     assert build_run.index("sync-build") < build_run.index('rm -rf "$WORK_DIR/live-mirror"') < build_run.index("publish-local-generation")
     assert '[ "$SKIP_UPLOAD" = "true" ] && [ "$MAX_ZIPS" = "0" ]' in build_run
+    assert '--live-index "$WORK_DIR/live-publication.v2.json"' in build_run
+    assert build_step["env"]["PRIOR_DIGEST"] == "${{ steps.live.outputs.prior_digest }}"
 
     assert publish_step["if"] == "inputs.skip_upload == false"
     assert "unset SPICYGOV_RAW_ROOT R2_ALLOW_SHRINK R2_MIN_SIZE_RATIO" in publish_step["run"]
@@ -780,6 +789,116 @@ def test_refresh_irs_form990_workflow_structure_and_safety(tmp_path):
     assert "publish-local-generation" in publish_step["run"]
     assert "--carry-forward-generation" in build_run
     assert "sync-build" in build_run
+    audit = next(step for step in steps if step.get("uses", "").startswith("actions/upload-artifact@"))
+    assert "output/irs990-reviewed-2020-reposts.jsonl" in audit["with"]["path"].splitlines()
+
+
+@pytest.mark.parametrize(
+    ("scenario", "error"),
+    [
+        ("full_digest", None),
+        ("hex_prefix", None),
+        ("blank_with_prior", None),
+        ("mismatch", "does not match expect_prior"),
+        ("absent", "No prior irs-form990 generation"),
+        ("blank_without_prior", None),
+        ("unrelated_family_update", None),
+        ("pointer_race", "selection differs from the index captured for the dry run"),
+        ("corrupt_snapshot", "snapshot differs from its pinned hash"),
+        ("wrong_prefix", "prefix differs from the publication snapshot"),
+        ("corrupt_root", "Pinned root differs from its captured pin"),
+    ],
+)
+def test_irs_workflow_guards_mirrored_prior_before_discovery(tmp_path, scenario, error):
+    family = "irs-form990"
+    implementation = "urn:fixture:implementation:" + _sha(b"fixture")
+    root = build_artifact_root(
+        kind="spicy-regs-rollup-generation",
+        spec={"family": family},
+        producer=Producer("fixture", implementation, "urn:fixture:verifier", "1", implementation),
+    )
+    digest = root["artifactDigest"]
+    prefix = f"generations/{family}/{digest.removeprefix('sha256:')}"
+    present = scenario not in {"absent", "blank_without_prior"}
+    index = publication.empty_index()
+    mirror = tmp_path / "live-mirror"
+    report = tmp_path / "fixture-report.jsonl"
+    if present:
+        entry = {
+            "prefix": prefix,
+            "artifactDigest": digest,
+            "logicalId": root["logicalId"],
+            "tables": {"irs990_filings.parquet": {
+                "sha256": _sha(b"table"), "rows": 1, "byteSize": 1, "columns": [["filing_id", "VARCHAR"]],
+            }},
+        }
+        index["families"][family] = entry
+        mirrored_index = index
+        if scenario == "pointer_race":
+            mirrored_index = {**index, "families": {family: {**entry, "publishedAt": "2026-01-01T00:00:00Z"}}}
+        elif scenario == "unrelated_family_update":
+            other = {
+                **entry,
+                "prefix": prefix.replace(family, "other-family"),
+                "tables": {"other_records.parquet": entry["tables"]["irs990_filings.parquet"]},
+            }
+            mirrored_index = {**index, "families": {family: entry, "other-family": other}}
+        snapshot = publication.mirror_index(mirror, canonical_json_bytes(mirrored_index))
+        if scenario == "corrupt_snapshot":
+            snapshot.write_bytes(canonical_json_bytes(publication.empty_index()))
+        generation = mirror / prefix
+        generation.mkdir(parents=True)
+        if scenario == "corrupt_root":
+            root["spec"]["family"] = "wrong-family"
+        (generation / "artifact.json").write_bytes(canonical_json_bytes(root))
+        report.write_text(
+            json.dumps({"family": family, "prefix": "wrong-prefix" if scenario == "wrong_prefix" else prefix})
+            + "\n" + json.dumps({"snapshot": snapshot.relative_to(mirror).as_posix()}) + "\n"
+        )
+    live_index = tmp_path / "fixture-index.json"
+    live_index.write_bytes(canonical_json_bytes(index))
+    expected = {
+        "hex_prefix": digest.removeprefix("sha256:")[:8],
+        "mismatch": "sha256:" + ("0" if digest[7] != "0" else "1") * 8,
+        "blank_with_prior": "",
+        "blank_without_prior": "",
+    }.get(scenario, digest)
+    output = tmp_path / "github-output"
+    stubs = """
+curl() { cp "$FIXTURE_INDEX" "$WORK_DIR/live-publication.v2.json"; }
+uv() {
+    shift 2
+    case "$1" in
+        python) shift; "$TEST_PYTHON" "$@" ;;
+        spicy-regs) cat "$FIXTURE_MIRROR_REPORT" ;;
+        *) return 1 ;;
+    esac
+}
+"""
+    run = subprocess.run(
+        ["bash", "-c", stubs + _irs_workflow_step("live")["run"]],
+        cwd=tmp_path,
+        env={
+            **os.environ, "WORK_DIR": str(tmp_path), "RUNNER_TEMP": str(tmp_path),
+            "R2_PUBLIC_URL": "https://fixture.invalid", "WORKFLOW_USER_AGENT": "fixture",
+            "EXPECT_PRIOR": expected, "GITHUB_OUTPUT": str(output), "TEST_PYTHON": sys.executable,
+            "FIXTURE_INDEX": str(live_index), "FIXTURE_MIRROR_REPORT": str(report),
+        },
+        text=True,
+        capture_output=True,
+    )
+    if error:
+        assert run.returncode != 0 and error in run.stderr
+        assert not output.exists()
+    else:
+        assert run.returncode == 0, run.stderr
+        outputs = dict(line.split("=", 1) for line in output.read_text().splitlines())
+        assert outputs == {
+            "read_index": str(snapshot) if present else "",
+            "carry_gen": str(generation) if present else "",
+            "carry_summary": "",
+            "prior_digest": digest if present else "",
+        }
 
 
 def _year_fixture(year: int, *, oid_suffix: str = "0001", return_version: str = "2023v6.0", extra_zips: int = 1):
@@ -2167,7 +2286,24 @@ def _reviewed_events(evidence_dir):
     return [event for event in events if event["event"] == "irs990-reviewed-2020-reposts"]
 
 
-def test_reviewed_2020_repost_through_offline_sync_build_cli(tmp_path, monkeypatch):
+def _run_irs_workflow_candidate_validation(run_dir, build_dir, build_result, *, prior_digest=""):
+    script = _irs_workflow_step("build")["run"].split("<<'PY'\n", 1)[1].split("\nPY", 1)[0]
+    (run_dir / "output").mkdir(parents=True)
+    result_path = run_dir / "build-result.json"
+    result_path.write_text(build_result)
+    return subprocess.run(
+        [sys.executable, "-c", script, str(result_path), str(build_dir / "generation")],
+        cwd=run_dir,
+        env={
+            **os.environ, "GITHUB_OUTPUT": str(run_dir / "github-output"),
+            "SKIP_UPLOAD": "true", "PRIOR_DIGEST": prior_digest,
+        },
+        text=True,
+        capture_output=True,
+    )
+
+
+def test_reviewed_2020_repost_through_offline_sync_build_cli(tmp_path, monkeypatch, capsys):
     first, later = _repost_xml()
     identical_oid, separate_oid, year_only_oid, ez_oid = (
         f"20201300934930024{i}" for i in (2, 3, 4, 5)
@@ -2195,10 +2331,12 @@ def test_reviewed_2020_repost_through_offline_sync_build_cli(tmp_path, monkeypat
     manifest_path = tmp_path / "manifest.json"
     manifest_path.write_text(json.dumps(manifest))
     out = tmp_path / "cli"
-    pipeline.main([
-        "sync-build", "--manifest", str(manifest_path), "--output-dir", str(out),
+    build_args = [
+        "sync-build", "--manifest", str(manifest_path),
         "--archive-root", str(raw), "--offline", "--max-quarantined-ratio", "1",
-    ])
+    ]
+    pipeline.main([*build_args, "--output-dir", str(out)])
+    build_result = capsys.readouterr().out
     summary = json.loads((out / "irs990-population-summary.json").read_text())["years"]["2020"]
     assert summary["duplicate_identical_oids"] == summary["duplicate_reviewed_repost_oids"] == 1
     assert summary["quarantined_by_reason"] == {"index_tax_period_year_only": 1}
@@ -2234,6 +2372,53 @@ def test_reviewed_2020_repost_through_offline_sync_build_cli(tmp_path, monkeypat
     for url in (LEGACY_ZIP_2020, REPOST_NUMBERED):
         with store.open(_sha(payloads[url])) as original:
             assert original.read() == payloads[url]
+
+    prior_digest = _sha(b"verified prior")
+    run = _run_irs_workflow_candidate_validation(tmp_path, out, build_result, prior_digest=prior_digest)
+    assert run.returncode == 0, run.stderr
+    export_name = "irs990-reviewed-2020-reposts.jsonl"
+    [exported] = map(json.loads, (tmp_path / "output" / export_name).read_text().splitlines())
+    locator_keys = ("request_url", "response_sha256", "byte_size", "observed_at", "etag")
+    assert exported == {
+        "event": "irs990-reviewed-2020-reposts",
+        "submission_year": 2020,
+        "classification": event["classification"],
+        "index_sha256": event["index_sha256"],
+        "first_archive": {key: event["first_archive"][key] for key in locator_keys},
+        "repost_archive": {key: event["repost_archive"][key] for key in locator_keys},
+        "pairs": event["pairs"],
+    }
+    validation = json.loads((tmp_path / "output/candidate-validation.json").read_text())
+    assert validation["reviewed_2020_repost_pairs"] == summary["duplicate_reviewed_repost_oids"]
+    assert validation["prior_artifact_digest"] == prior_digest
+
+    prior_summary = out / "irs990-population-summary.json"
+    carried = tmp_path / "carried"
+    pipeline.main([
+        *build_args, "--output-dir", str(carried), "--carry-forward-generation", str(out / "generation"),
+        "--carry-forward-summary", str(prior_summary),
+    ])
+    carried_result = capsys.readouterr().out
+    carried_year = json.loads((carried / prior_summary.name).read_text())["years"]["2020"]
+    assert carried_year["mode"] == "carried_forward" and carried_year["duplicate_reviewed_repost_oids"] == 1
+    run = _run_irs_workflow_candidate_validation(carried, carried, carried_result)
+    assert run.returncode == 0, run.stderr
+    assert not (carried / "output" / export_name).exists()
+    validation = json.loads((carried / "output/candidate-validation.json").read_text())
+    assert validation["reviewed_2020_repost_pairs"] == 0 and validation["prior_artifact_digest"] is None
+
+    changed_summary = json.loads(prior_summary.read_text())
+    changed_summary["years"]["2020"]["duplicate_reviewed_repost_oids"] = 2
+    prior_summary.write_text(json.dumps(changed_summary))
+    run = _run_irs_workflow_candidate_validation(tmp_path / "wrong-count", out, build_result)
+    assert run.returncode != 0 and "pair count differs" in run.stderr
+    assert not (tmp_path / "wrong-count/output" / export_name).exists()
+
+    with journal.open("ab") as stream:
+        stream.write(b'{"event":"extra"}\n')
+    run = _run_irs_workflow_candidate_validation(tmp_path / "changed-journal", out, build_result)
+    assert run.returncode != 0 and "journal differs from its pin" in run.stderr
+    assert not (tmp_path / "changed-journal/output" / export_name).exists()
 
 
 @pytest.mark.parametrize("scenario", [
