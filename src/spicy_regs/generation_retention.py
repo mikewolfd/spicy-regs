@@ -7,9 +7,9 @@ generation something cites and the last ``KEEP_LAST`` per family. Kept:
   all. Each root's ``readSnapshot`` is the index its publish swapped from, so
   its own family's entry there is the generation it replaced. A family the
   index no longer names keeps its newest ``KEEP_LAST`` by upload time;
-* every generation that a hex prefix of eight or more digits anywhere under
-  ``docs/`` or in the output ledger names. The ledger states its audits that
-  way, and the MCP's qualification record is parsed from it, so this covers both;
+* every generation named by the receipt archive or cited by eight or more hex
+  digits under ``docs/`` or in the output ledger. The ledger cites the
+  generations it audits this way, including the MCP's qualification records;
 * every generation DocSpec pins in its ``docs/pins/fork-generations.json``;
 * every generation the Congressional Tech archive pins in its
   ``pins/spicy-generations.json``;
@@ -81,11 +81,10 @@ _HEX64 = re.compile(r"[0-9a-f]{64}\Z")
 _KEY = re.compile(r"generations/([a-z][a-z0-9_-]*)/([0-9a-f]{64})/")
 _GENERATION_PREFIX = re.compile(r"generations/[a-z][a-z0-9_-]*/[0-9a-f]{64}")
 _NAME = re.compile(r"[a-z][a-z0-9_-]*\Z")
-_HEX = re.compile(r"(?<![0-9a-f])[0-9a-f]{8,64}(?![0-9a-f])")
-#: The last generation each family published with per-row receipts, for every table whose receipts are retired
-#: (``subject_catalog.RECEIPTS_RETIRED``). The docs scan below keeps each one, as it keeps any digest a docs file
-#: cites; :func:`receipt_archive_pins` reads and checks the entries.
+_NOTE_ID = re.compile(r"(snapshot_)?(?<![0-9a-f])([0-9a-f]{8,64})(?![0-9a-f])")
+#: The last generation or snapshot published with per-row receipts for each retired dataset.
 RECEIPT_ARCHIVE = DOCS / "pins/receipt-archive.json"
+_RECEIPT_ARCHIVE_NOTE = str(RECEIPT_ARCHIVE.relative_to(DOCS.parent))
 RECEIPT_ARCHIVE_FORMAT = "spicy-regs-receipt-archive"
 _DIGEST = re.compile(r"sha256:([0-9a-f]{64})\Z")
 _ARCHIVE_DIGEST = re.compile(r"(?:sha256:)?([0-9a-f]{64})\Z")
@@ -129,16 +128,23 @@ def inventory(client, bucket: str) -> tuple[dict[str, Generation], list[str]]:
 
 
 def note_pins(notes: Iterable[tuple[str, str]], identities: Iterable[str]) -> dict[str, set[str]]:
-    """Generation digests or snapshot IDs named by a hex run of at least eight digits."""
+    """Find typed archive pins and references in notes by hex prefixes of at least eight digits."""
+    identities = set(identities)
     by_prefix: dict[str, list[tuple[str, str]]] = {}
     for identity in identities:
         digits = identity.removeprefix("snapshot_")
         by_prefix.setdefault(digits[:8], []).append((identity, digits))
     named: dict[str, set[str]] = {}
     for name, text in notes:
-        for token in _HEX.findall(text):
+        if name == _RECEIPT_ARCHIVE_NOTE:
+            for pin in receipt_archive_pins(text.encode()).values():
+                identity = pin["snapshotId"] if "snapshotId" in pin else pin["artifactDigest"].removeprefix("sha256:")
+                if identity in identities:
+                    named.setdefault(identity, set()).add(name)
+            continue
+        for snapshot_prefix, token in _NOTE_ID.findall(text):
             for identity, digits in by_prefix.get(token[:8], ()):
-                if digits.startswith(token):
+                if digits.startswith(token) and (not snapshot_prefix or identity.startswith(snapshot_prefix)):
                     named.setdefault(identity, set()).add(name)
     return named
 

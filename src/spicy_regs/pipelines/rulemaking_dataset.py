@@ -196,31 +196,35 @@ class RulemakingDatasetPipeline(MaterializedDatasetPipeline):
             del self._rulemaking_pointer_guard
 
     def _require_receipt_archive(self, snapshot: str, manifest_key: str, prior: dict, raw: bytes) -> None:
-        """Bind the cutover to the exact receipted manifest currently selected for publication."""
+        """Verify the exact manifest of any pinned or receipted live snapshot."""
         from spicy_regs.generation_retention import RECEIPT_ARCHIVE, receipt_archive_pins
         from spicy_regs.sources.publication import PublicationError, rulemaking_receipt
 
-        receipt = rulemaking_receipt({"snapshot_id": snapshot, "manifest_key": manifest_key, "manifest": prior})
-        if receipt is None:
-            return
-        datasets = {Path(key).stem for key in self.published_outputs}
-        if set(receipt["datasets"]) != datasets:
-            raise PublicationError("Live rulemaking receipt policies differ from the eight snapshot datasets")
         if not RECEIPT_ARCHIVE.is_file():
             raise PublicationError(f"Cannot check the rulemaking receipt archive pins at {RECEIPT_ARCHIVE}")
         pins = receipt_archive_pins()
+        pinned = any(pin.get("snapshotId") == snapshot for pin in pins.values())
+        receipt_key = "etl_receipts.parquet"
+        if not pinned and "etlReceipts" not in prior and receipt_key not in prior.get("artifacts", {}):
+            return
+
+        datasets = {Path(key).stem for key in self.published_outputs}
+        prefix = manifest_key.removesuffix("/manifest.json")
         expected = {
             "family": self.dataset_name,
             "snapshotId": snapshot,
             "manifestSha256": "sha256:" + sha256(raw).hexdigest(),
-            "publishedAt": prior["asserted_at"],
-            "receipts": receipt["remote_key"],
+            "publishedAt": prior.get("asserted_at"),
+            "receipts": f"{prefix}/{receipt_key}",
         }
         if any(pins.get(name) != expected for name in datasets):
             raise PublicationError(
                 f"Pin the live rulemaking receipt archive {snapshot} ({expected['manifestSha256']}) "
                 "for all eight datasets before publication (scripts/pin_receipt_archive.py rulemaking)"
             )
+        receipt = rulemaking_receipt({"snapshot_id": snapshot, "manifest_key": manifest_key, "manifest": prior})
+        if receipt is None or set(receipt["datasets"]) != datasets:
+            raise PublicationError("Live rulemaking receipt policies differ from the eight snapshot datasets")
 
     def _publish_pointer(self, pointer_path: Path) -> None:
         from spicy_regs.sources import publication

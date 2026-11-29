@@ -210,12 +210,17 @@ def test_mcp_and_regulatory_views_read_both_snapshot_formats(build_and_publish, 
     assert all(RECEIPT_KEY not in url for url in [*reads, *connection.seen, *connection.allowed_paths])
 
 
-@pytest.mark.parametrize("damage", [None, "manifest", "pin"])
+@pytest.mark.parametrize("damage", [None, "manifest", "pin", "stripped_receipts"])
 def test_publication_guard_binds_all_pins_to_the_exact_archived_manifest(build_and_publish, monkeypatch, damage):
     pipeline, _, store, _, uploads = build_and_publish
     prior_bytes = gzip.decompress(RULEMAKING_MANIFEST.read_bytes())
     if damage == "manifest":
         prior_bytes += b"\n"
+    if damage == "stripped_receipts":
+        prior = json.loads(prior_bytes)
+        del prior["etlReceipts"]
+        del prior["artifacts"][RECEIPT_KEY]
+        prior_bytes = raw(prior)
     if damage == "pin":
         pins = generation_retention.receipt_archive_pins()
         del pins["proceedings"]
@@ -228,13 +233,16 @@ def test_publication_guard_binds_all_pins_to_the_exact_archived_manifest(build_a
     (output / "_rulemaking_latest.json").write_bytes(pointer)
     (output / "_rulemaking_previous_manifest.json").write_bytes(prior_bytes)
     uploads.clear()
+    store.conditions.clear()
     args = {"manifest_path": output / "rulemaking-dataset-manifest.json",
             "pointer_path": output / "rulemaking-dataset-latest.json",
             "artifact_paths": {key: output / key for key in pipeline.published_outputs}}
     if damage:
         with pytest.raises(publication.PublicationError, match="Pin the live rulemaking receipt archive"):
             pipeline._publish(**args)
-        assert not uploads and store.objects[publication.SNAPSHOT_POINTER] == pointer
+        assert uploads == []
+        assert store.conditions == []
+        assert store.objects[publication.SNAPSHOT_POINTER] == pointer
     else:
         pipeline._publish(**args)
         assert len(uploads) == len(RULEMAKING_TABLES) + 1
