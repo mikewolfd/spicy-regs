@@ -600,20 +600,6 @@
         ]
       },
       {
-        "dataset": "amendments",
-        "receipt_only": false,
-        "policy_version": "congress-subjects/1",
-        "identity_columns": [
-          "amendment_id"
-        ],
-        "processing_fields": [
-          "source_fields",
-          "source_metadata",
-          "source_schema",
-          "entry_kind"
-        ]
-      },
-      {
         "dataset": "comment_periods",
         "receipt_only": false,
         "policy_version": "regulations-native-v2",
@@ -632,81 +618,6 @@
         ]
       },
       {
-        "dataset": "committee_assignments",
-        "receipt_only": false,
-        "policy_version": "congress-subjects/2",
-        "identity_columns": [
-          "congress",
-          "system_code",
-          "bioguide_id"
-        ],
-        "processing_fields": [
-          "source_fields",
-          "source_metadata",
-          "source_schema",
-          "entry_kind"
-        ]
-      },
-      {
-        "dataset": "committee_directory_entries",
-        "receipt_only": false,
-        "policy_version": "congress-subjects/1",
-        "identity_columns": [
-          "congress",
-          "source_granule",
-          "source_line",
-          "side"
-        ],
-        "processing_fields": [
-          "source_fields",
-          "source_metadata",
-          "source_schema",
-          "entry_kind"
-        ]
-      },
-      {
-        "dataset": "committee_meetings",
-        "receipt_only": false,
-        "policy_version": "congress-subjects/2",
-        "identity_columns": [
-          "congress",
-          "chamber",
-          "event_id"
-        ],
-        "processing_fields": [
-          "source_fields",
-          "source_metadata",
-          "source_schema",
-          "entry_kind"
-        ]
-      },
-      {
-        "dataset": "committee_meetings_detail_reads",
-        "receipt_only": false,
-        "policy_version": "navigation-read-outcomes/1",
-        "identity_columns": [
-          "generation_id",
-          "attempt_id"
-        ],
-        "processing_fields": [
-          "recorded_event"
-        ]
-      },
-      {
-        "dataset": "committees",
-        "receipt_only": false,
-        "policy_version": "congress-subjects/1",
-        "identity_columns": [
-          "system_code"
-        ],
-        "processing_fields": [
-          "source_fields",
-          "source_metadata",
-          "source_schema",
-          "entry_kind"
-        ]
-      },
-      {
         "dataset": "congress_acquisition",
         "receipt_only": true,
         "policy_version": "congress-subjects/1",
@@ -714,44 +625,6 @@
         "processing_fields": [
           "capture_event",
           "build_event"
-        ]
-      },
-      {
-        "dataset": "house_communications",
-        "receipt_only": false,
-        "policy_version": "congress-subjects/2",
-        "identity_columns": [
-          "communication_id"
-        ],
-        "processing_fields": [
-          "source_fields",
-          "source_metadata",
-          "source_schema",
-          "entry_kind"
-        ]
-      },
-      {
-        "dataset": "house_communications_detail_reads",
-        "receipt_only": false,
-        "policy_version": "navigation-read-outcomes/2",
-        "identity_columns": [
-          "generation_id",
-          "attempt_id"
-        ],
-        "processing_fields": [
-          "recorded_event"
-        ]
-      },
-      {
-        "dataset": "house_record_enrichment_results",
-        "receipt_only": false,
-        "policy_version": "navigation-read-outcomes/2",
-        "identity_columns": [
-          "generation_id",
-          "attempt_id"
-        ],
-        "processing_fields": [
-          "recorded_event"
         ]
       },
       {
@@ -782,33 +655,6 @@
         ]
       },
       {
-        "dataset": "nominations",
-        "receipt_only": false,
-        "policy_version": "congress-subjects/3",
-        "identity_columns": [
-          "congress",
-          "citation"
-        ],
-        "processing_fields": [
-          "source_fields",
-          "source_metadata",
-          "source_schema",
-          "entry_kind"
-        ]
-      },
-      {
-        "dataset": "nominations_detail_reads",
-        "receipt_only": false,
-        "policy_version": "navigation-read-outcomes/1",
-        "identity_columns": [
-          "generation_id",
-          "attempt_id"
-        ],
-        "processing_fields": [
-          "recorded_event"
-        ]
-      },
-      {
         "dataset": "proceedings",
         "receipt_only": false,
         "policy_version": "regulations-native-v2",
@@ -824,21 +670,6 @@
           "raw_conversion_inputs",
           "input_metadata",
           "raw_source_record"
-        ]
-      },
-      {
-        "dataset": "record_issues",
-        "receipt_only": false,
-        "policy_version": "congress-subjects/1",
-        "identity_columns": [
-          "volume",
-          "issue"
-        ],
-        "processing_fields": [
-          "source_fields",
-          "source_metadata",
-          "source_schema",
-          "entry_kind"
         ]
       },
       {
@@ -896,20 +727,6 @@
           "raw_conversion_inputs",
           "input_metadata",
           "raw_source_record"
-        ]
-      },
-      {
-        "dataset": "treaties",
-        "receipt_only": false,
-        "policy_version": "congress-subjects/1",
-        "identity_columns": [
-          "treaty_id"
-        ],
-        "processing_fields": [
-          "source_fields",
-          "source_metadata",
-          "source_schema",
-          "entry_kind"
         ]
       }
     ]
@@ -11269,7 +11086,9 @@
         "edition_date",
         "position_basis",
         "printed_entry",
-        "entry_label"
+        "entry_label",
+        "file_date",
+        "observed_at"
       ]
     },
     {
@@ -11291,7 +11110,8 @@
         "committee_name",
         "subcommittee_name",
         "printed_text",
-        "note"
+        "note",
+        "observed_at"
       ]
     },
     {
@@ -11564,7 +11384,8 @@
         "source_route",
         "record_package_id",
         "record_granule_id",
-        "record_entry_text"
+        "record_entry_text",
+        "detail_read"
       ]
     },
     {
@@ -11603,7 +11424,8 @@
         "videos",
         "update_date",
         "nomination_references_json",
-        "treaty_references_json"
+        "treaty_references_json",
+        "detail_read"
       ]
     },
     {
@@ -11627,7 +11449,8 @@
         "entire_issue",
         "package_id",
         "article_count",
-        "update_date"
+        "update_date",
+        "detail_read"
       ]
     },
     {
@@ -11659,7 +11482,8 @@
         "parts_count",
         "action_count",
         "package_id",
-        "update_date"
+        "update_date",
+        "detail_read"
       ]
     },
     {
