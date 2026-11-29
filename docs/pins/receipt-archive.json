@@ -15,6 +15,20 @@
       "publishedAt": "2026-11-10T14:58:27Z",
       "receipts": "generations/administration-policy/9f019ad806bfd3f31286ff8be80c76d43344828da7976234486b3700918e4a20/etl_receipts.parquet"
     },
+    "agency_lifecycle_stats": {
+      "family": "rulemaking",
+      "snapshotId": "snapshot_c655e67ba7117875b975f0004f6fc670",
+      "manifestSha256": "sha256:bd6b495eb3c781215000da2fce445b3530d48540ebdf637a88e7b543734fd5c3",
+      "publishedAt": "2026-11-27T09:09:06Z",
+      "receipts": "materialized/rulemaking/snapshots/snapshot_c655e67ba7117875b975f0004f6fc670/etl_receipts.parquet"
+    },
+    "agenda_item_proceedings": {
+      "family": "rulemaking",
+      "snapshotId": "snapshot_c655e67ba7117875b975f0004f6fc670",
+      "manifestSha256": "sha256:bd6b495eb3c781215000da2fce445b3530d48540ebdf637a88e7b543734fd5c3",
+      "publishedAt": "2026-11-27T09:09:06Z",
+      "receipts": "materialized/rulemaking/snapshots/snapshot_c655e67ba7117875b975f0004f6fc670/etl_receipts.parquet"
+    },
     "amendments": {
       "family": "amendments",
       "artifactDigest": "sha256:e58da50f23db643b658195bddfbadb260fd8dd5c5c6fa3c4083b9727296c59d4",
@@ -32,6 +46,13 @@
       "artifactDigest": "sha256:252751c8589ce4c4bbff6fa5d35099db86b95df2d2debf1071d47ef739cf02a6",
       "publishedAt": "2026-11-11T01:56:31Z",
       "receipts": "generations/comment-attributes/252751c8589ce4c4bbff6fa5d35099db86b95df2d2debf1071d47ef739cf02a6/etl_receipts.parquet"
+    },
+    "comment_periods": {
+      "family": "rulemaking",
+      "snapshotId": "snapshot_c655e67ba7117875b975f0004f6fc670",
+      "manifestSha256": "sha256:bd6b495eb3c781215000da2fce445b3530d48540ebdf637a88e7b543734fd5c3",
+      "publishedAt": "2026-11-27T09:09:06Z",
+      "receipts": "materialized/rulemaking/snapshots/snapshot_c655e67ba7117875b975f0004f6fc670/etl_receipts.parquet"
     },
     "comments": {
       "family": "comments",
@@ -327,6 +348,13 @@
       "publishedAt": "2026-11-28T01:10:33Z",
       "receipts": "generations/laws/dfaf3bf4f2cb32962a67392750e207e6292f7825c99eb6a262954297f3d03207/etl_receipts.parquet"
     },
+    "lifecycle_events": {
+      "family": "rulemaking",
+      "snapshotId": "snapshot_c655e67ba7117875b975f0004f6fc670",
+      "manifestSha256": "sha256:bd6b495eb3c781215000da2fce445b3530d48540ebdf637a88e7b543734fd5c3",
+      "publishedAt": "2026-11-27T09:09:06Z",
+      "receipts": "materialized/rulemaking/snapshots/snapshot_c655e67ba7117875b975f0004f6fc670/etl_receipts.parquet"
+    },
     "lobbying_activities": {
       "family": "lobbying-filings",
       "artifactDigest": "sha256:233aef1f22cc036a22760e43fe48488ac32db9628dbe89e51d36db7f913cbfaf",
@@ -441,11 +469,25 @@
       "publishedAt": "2026-11-27T09:27:29Z",
       "receipts": "generations/org-committee-links/c1afb2a8680ae8ea0c9e388edebb1822df92d3a06d1c650ca147b894c9c32da0/etl_receipts.parquet"
     },
+    "proceedings": {
+      "family": "rulemaking",
+      "snapshotId": "snapshot_c655e67ba7117875b975f0004f6fc670",
+      "manifestSha256": "sha256:bd6b495eb3c781215000da2fce445b3530d48540ebdf637a88e7b543734fd5c3",
+      "publishedAt": "2026-11-27T09:09:06Z",
+      "receipts": "materialized/rulemaking/snapshots/snapshot_c655e67ba7117875b975f0004f6fc670/etl_receipts.parquet"
+    },
     "record_issues": {
       "family": "record-issues",
       "artifactDigest": "sha256:a728617b32b6675759374ddd52da60a04850deac20c44a078962856a6282e81b",
       "publishedAt": "2026-11-28T06:06:09Z",
       "receipts": "generations/record-issues/a728617b32b6675759374ddd52da60a04850deac20c44a078962856a6282e81b/etl_receipts.parquet"
+    },
+    "regulatory_agenda_items": {
+      "family": "rulemaking",
+      "snapshotId": "snapshot_c655e67ba7117875b975f0004f6fc670",
+      "manifestSha256": "sha256:bd6b495eb3c781215000da2fce445b3530d48540ebdf637a88e7b543734fd5c3",
+      "publishedAt": "2026-11-27T09:09:06Z",
+      "receipts": "materialized/rulemaking/snapshots/snapshot_c655e67ba7117875b975f0004f6fc670/etl_receipts.parquet"
     },
     "report_sections": {
       "family": "committee-reports",
@@ -458,6 +500,20 @@
       "artifactDigest": "sha256:a77051b2e3b1e1c22ca48363b1a636c2969b886224c4cf833866a85cdc20a46c",
       "publishedAt": "2026-11-11T04:05:38Z",
       "receipts": "generations/roll-call-votes/a77051b2e3b1e1c22ca48363b1a636c2969b886224c4cf833866a85cdc20a46c/etl_receipts.parquet"
+    },
+    "rule_targets": {
+      "family": "rulemaking",
+      "snapshotId": "snapshot_c655e67ba7117875b975f0004f6fc670",
+      "manifestSha256": "sha256:bd6b495eb3c781215000da2fce445b3530d48540ebdf637a88e7b543734fd5c3",
+      "publishedAt": "2026-11-27T09:09:06Z",
+      "receipts": "materialized/rulemaking/snapshots/snapshot_c655e67ba7117875b975f0004f6fc670/etl_receipts.parquet"
+    },
+    "rulemaking_lifecycles": {
+      "family": "rulemaking",
+      "snapshotId": "snapshot_c655e67ba7117875b975f0004f6fc670",
+      "manifestSha256": "sha256:bd6b495eb3c781215000da2fce445b3530d48540ebdf637a88e7b543734fd5c3",
+      "publishedAt": "2026-11-27T09:09:06Z",
+      "receipts": "materialized/rulemaking/snapshots/snapshot_c655e67ba7117875b975f0004f6fc670/etl_receipts.parquet"
     },
     "sam_entities": {
       "family": "sam-entities",
@@ -759,61 +815,47 @@
       "publishedAt": "2026-11-28T02:29:47Z",
       "receipts": "generations/press-releases/6522b0f82e57329854d86aa46e67e6393cba553c4b2501318bb0f27efcd12f69/etl_receipts.parquet"
     },
-    "agency_lifecycle_stats": {
-      "family": "rulemaking",
-      "snapshotId": "snapshot_c655e67ba7117875b975f0004f6fc670",
-      "manifestSha256": "sha256:bd6b495eb3c781215000da2fce445b3530d48540ebdf637a88e7b543734fd5c3",
-      "publishedAt": "2026-11-27T09:09:06Z",
-      "receipts": "materialized/rulemaking/snapshots/snapshot_c655e67ba7117875b975f0004f6fc670/etl_receipts.parquet"
+    "bill_committee_actions": {
+      "family": "print-citations",
+      "artifactDigest": "sha256:9b04e91b5209f19af9150552b3e9d667e5312497fcc3d6ba2409ed84388b6ff9",
+      "publishedAt": "2026-11-28T07:17:39Z",
+      "receipts": "generations/print-citations/9b04e91b5209f19af9150552b3e9d667e5312497fcc3d6ba2409ed84388b6ff9/etl_receipts.parquet"
     },
-    "agenda_item_proceedings": {
-      "family": "rulemaking",
-      "snapshotId": "snapshot_c655e67ba7117875b975f0004f6fc670",
-      "manifestSha256": "sha256:bd6b495eb3c781215000da2fce445b3530d48540ebdf637a88e7b543734fd5c3",
-      "publishedAt": "2026-11-27T09:09:06Z",
-      "receipts": "materialized/rulemaking/snapshots/snapshot_c655e67ba7117875b975f0004f6fc670/etl_receipts.parquet"
+    "budget_volumes": {
+      "family": "print-citations",
+      "artifactDigest": "sha256:9b04e91b5209f19af9150552b3e9d667e5312497fcc3d6ba2409ed84388b6ff9",
+      "publishedAt": "2026-11-28T07:17:39Z",
+      "receipts": "generations/print-citations/9b04e91b5209f19af9150552b3e9d667e5312497fcc3d6ba2409ed84388b6ff9/etl_receipts.parquet"
     },
-    "comment_periods": {
-      "family": "rulemaking",
-      "snapshotId": "snapshot_c655e67ba7117875b975f0004f6fc670",
-      "manifestSha256": "sha256:bd6b495eb3c781215000da2fce445b3530d48540ebdf637a88e7b543734fd5c3",
-      "publishedAt": "2026-11-27T09:09:06Z",
-      "receipts": "materialized/rulemaking/snapshots/snapshot_c655e67ba7117875b975f0004f6fc670/etl_receipts.parquet"
+    "document_citation_read_outcomes": {
+      "family": "print-citations",
+      "artifactDigest": "sha256:9b04e91b5209f19af9150552b3e9d667e5312497fcc3d6ba2409ed84388b6ff9",
+      "publishedAt": "2026-11-28T07:17:39Z",
+      "receipts": "generations/print-citations/9b04e91b5209f19af9150552b3e9d667e5312497fcc3d6ba2409ed84388b6ff9/etl_receipts.parquet"
     },
-    "lifecycle_events": {
-      "family": "rulemaking",
-      "snapshotId": "snapshot_c655e67ba7117875b975f0004f6fc670",
-      "manifestSha256": "sha256:bd6b495eb3c781215000da2fce445b3530d48540ebdf637a88e7b543734fd5c3",
-      "publishedAt": "2026-11-27T09:09:06Z",
-      "receipts": "materialized/rulemaking/snapshots/snapshot_c655e67ba7117875b975f0004f6fc670/etl_receipts.parquet"
+    "document_citation_reads": {
+      "family": "print-citations",
+      "artifactDigest": "sha256:9b04e91b5209f19af9150552b3e9d667e5312497fcc3d6ba2409ed84388b6ff9",
+      "publishedAt": "2026-11-28T07:17:39Z",
+      "receipts": "generations/print-citations/9b04e91b5209f19af9150552b3e9d667e5312497fcc3d6ba2409ed84388b6ff9/etl_receipts.parquet"
     },
-    "proceedings": {
-      "family": "rulemaking",
-      "snapshotId": "snapshot_c655e67ba7117875b975f0004f6fc670",
-      "manifestSha256": "sha256:bd6b495eb3c781215000da2fce445b3530d48540ebdf637a88e7b543734fd5c3",
-      "publishedAt": "2026-11-27T09:09:06Z",
-      "receipts": "materialized/rulemaking/snapshots/snapshot_c655e67ba7117875b975f0004f6fc670/etl_receipts.parquet"
+    "document_citations": {
+      "family": "print-citations",
+      "artifactDigest": "sha256:9b04e91b5209f19af9150552b3e9d667e5312497fcc3d6ba2409ed84388b6ff9",
+      "publishedAt": "2026-11-28T07:17:39Z",
+      "receipts": "generations/print-citations/9b04e91b5209f19af9150552b3e9d667e5312497fcc3d6ba2409ed84388b6ff9/etl_receipts.parquet"
     },
-    "regulatory_agenda_items": {
-      "family": "rulemaking",
-      "snapshotId": "snapshot_c655e67ba7117875b975f0004f6fc670",
-      "manifestSha256": "sha256:bd6b495eb3c781215000da2fce445b3530d48540ebdf637a88e7b543734fd5c3",
-      "publishedAt": "2026-11-27T09:09:06Z",
-      "receipts": "materialized/rulemaking/snapshots/snapshot_c655e67ba7117875b975f0004f6fc670/etl_receipts.parquet"
+    "house_activity_reports": {
+      "family": "print-citations",
+      "artifactDigest": "sha256:9b04e91b5209f19af9150552b3e9d667e5312497fcc3d6ba2409ed84388b6ff9",
+      "publishedAt": "2026-11-28T07:17:39Z",
+      "receipts": "generations/print-citations/9b04e91b5209f19af9150552b3e9d667e5312497fcc3d6ba2409ed84388b6ff9/etl_receipts.parquet"
     },
-    "rule_targets": {
-      "family": "rulemaking",
-      "snapshotId": "snapshot_c655e67ba7117875b975f0004f6fc670",
-      "manifestSha256": "sha256:bd6b495eb3c781215000da2fce445b3530d48540ebdf637a88e7b543734fd5c3",
-      "publishedAt": "2026-11-27T09:09:06Z",
-      "receipts": "materialized/rulemaking/snapshots/snapshot_c655e67ba7117875b975f0004f6fc670/etl_receipts.parquet"
-    },
-    "rulemaking_lifecycles": {
-      "family": "rulemaking",
-      "snapshotId": "snapshot_c655e67ba7117875b975f0004f6fc670",
-      "manifestSha256": "sha256:bd6b495eb3c781215000da2fce445b3530d48540ebdf637a88e7b543734fd5c3",
-      "publishedAt": "2026-11-27T09:09:06Z",
-      "receipts": "materialized/rulemaking/snapshots/snapshot_c655e67ba7117875b975f0004f6fc670/etl_receipts.parquet"
+    "print_citations_document_file_outcomes": {
+      "family": "print-citations",
+      "artifactDigest": "sha256:9b04e91b5209f19af9150552b3e9d667e5312497fcc3d6ba2409ed84388b6ff9",
+      "publishedAt": "2026-11-28T07:17:39Z",
+      "receipts": "generations/print-citations/9b04e91b5209f19af9150552b3e9d667e5312497fcc3d6ba2409ed84388b6ff9/etl_receipts.parquet"
     }
   },
   "never_published_with_receipts": {
