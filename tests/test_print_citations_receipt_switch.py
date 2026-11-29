@@ -428,11 +428,14 @@ def test_cutover_refuses_historical_court_keys_that_converge(tmp_path):
     assert not output.exists()
 
 
-def _public_comment_citation_files(tmp_path):
+def _public_comment_citation_files(tmp_path, texts=None):
+    texts = {"empty": "No citations here."} if texts is None else texts
+    data = pa.Table.from_pylist([{"comment_id": key, "comment": text} for key, text in texts.items()])
     with duckdb.connect() as con:
-        con.execute("CREATE TABLE comments AS SELECT 'empty' AS comment_id, 'No citations here.' AS comment")
+        con.register("comments", data)
         raw = build_held_citations(
-            tmp_path / "source", cursor=con, selections=parse_selections(SELECTIONS[:1]),
+            tmp_path / "source", cursor=con,
+            selections=parse_selections([{"kind": "comment_inline", "keys": [key]} for key in texts]),
             input_pins={"comments": INPUT_PIN}, download_prior=lambda *_: False,
         )
     citations = tmp_path / "document_citations.parquet"
@@ -440,7 +443,7 @@ def _public_comment_citation_files(tmp_path):
     outcomes = write_read_outcomes("document_citation_reads", write_citation_reads(tmp_path, raw),
                                    tmp_path / f"{OUTCOMES}.parquet", generation_id="test")
     comments = tmp_path / "comments.parquet"
-    pq.write_table(pa.table({"comment_id": ["empty"], "comment": ["No citations here."]}), comments)
+    pq.write_table(data, comments)
     return citations, outcomes, comments
 
 
@@ -515,15 +518,11 @@ def test_public_citations_do_not_reopen_receipts_from_warm_remote_sql(mixed_rece
     assert "etl_receipts" not in mcp_server._registered_tables(cached)
 
 
-@pytest.mark.parametrize("layout", ["download", "native"])
-def test_mixed_local_citations_read_only_required_receipts(mixed_receipt_selection, tmp_path, monkeypatch, layout):
-    from spicy_regs import citation_resolution, etl_receipts, local_data
-
-    index, files, _, _ = mixed_receipt_selection
-    root = tmp_path / layout
+def _select_local_citation_files(root, layout, index, files):
     if layout == "download":
-        cli.cmd_download(argparse.Namespace(types=["document_citations", "comments", "bill_sections", "house_communications"],
-                                            output_dir=root, force=False))
+        types = [key.removesuffix(".parquet") for family in index["families"].values() for key in family["tables"]
+                 if key != f"{OUTCOMES}.parquet"]
+        cli.cmd_download(argparse.Namespace(types=types, output_dir=root, force=False))
     else:
         datasets = []
         for family in index["families"].values():
@@ -536,6 +535,15 @@ def test_mixed_local_citations_read_only_required_receipts(mixed_receipt_selecti
                     receipt["generationId"] if receipt else family["artifactDigest"],
                 ))
         remember_selection(root, datasets)
+
+
+@pytest.mark.parametrize("layout", ["download", "native"])
+def test_mixed_local_citations_read_only_required_receipts(mixed_receipt_selection, tmp_path, monkeypatch, layout):
+    from spicy_regs import citation_resolution, etl_receipts, local_data
+
+    index, files, _, _ = mixed_receipt_selection
+    root = tmp_path / layout
+    _select_local_citation_files(root, layout, index, files)
     selection = local_selection(root)
     receipt_paths = set(selection.receipts.values())
     bill_receipt, = (path for path in receipt_paths if {"bill-family", "bill_sections"}.intersection(path.parts))
@@ -637,6 +645,109 @@ def test_mixed_local_citations_read_only_required_receipts(mixed_receipt_selecti
         _tool_data(server, "query_sql", bills)
     with pytest.raises(ToolError, match="generation pin|native member changed"):
         _tool_data(server, "query_sql", query)
+
+
+@pytest.mark.parametrize("layout", ["download", "native"])
+def test_local_citations_admit_bill_receipts_only_for_bill_lookups(tmp_path, monkeypatch, layout):
+    from spicy_regs import citation_resolution, local_data
+    from spicy_regs.congress_receipts import write_congress_dataset
+    from tests.test_congress_receipts import shaped
+
+    citations, outcomes, comments = _public_comment_citation_files(tmp_path, {
+        "empty": "No citations here.",
+        "bill": "See H.R. 1 (119th Congress).",
+        "law": "See Public Law No: 118-11.",
+    })
+    source = shaped(tmp_path / "bills-source.parquet", [{"bill_id": "119-hr-1"}])
+    bill, bill_receipts = write_congress_dataset(source, tmp_path / "bill-family", dataset="congress_bills",
+                                                generation_id="citation-generation")
+    law, law_receipts = select(tmp_path / "laws", "laws", [
+        row("laws", congress="118", law_type="public", number="11", law_id="118-public-11"),
+    ])
+    index, files = publication.empty_index(), {}
+    for family, digest, tables, receipts, datasets in (
+        ("print-citations", "a", [citations, outcomes], None, ()),
+        ("comments", "b", [comments], None, ()),
+        ("bill-family", "c", [bill], bill_receipts, ("congress_bills",)),
+        ("laws", "d", [law], law_receipts, ("laws",)),
+    ):
+        entry, paths = _index_entry(family, digest * 64, tables, receipts, datasets, "citation-generation")
+        index["families"][family] = entry
+        files.update(paths)
+
+    def fetch(_base, member, path, *_args, **_kwargs):
+        shutil.copyfile(files[member.path], path)
+        return True
+
+    monkeypatch.setattr(publication, "load_index", lambda _: index)
+    monkeypatch.setattr(publication, "fetch_member", fetch)
+    root = tmp_path / layout
+    _select_local_citation_files(root, layout, index, files)
+    bill_receipt, = (path for path in local_selection(root).receipts.values() if "bill-family" in path.parts)
+    original = bill_receipt.read_bytes()
+
+    bill_checks = []
+    real_open, real_signature = Path.open, local_data.file_signature
+
+    def open_file(path, mode="r", *args, **kwargs):
+        if path == bill_receipt and "r" in mode:
+            bill_checks.append("read")
+        return real_open(path, mode, *args, **kwargs)
+
+    def signature(path):
+        if path == bill_receipt:
+            bill_checks.append("signature")
+        return real_signature(path)
+
+    monkeypatch.setattr(Path, "open", open_file)
+    monkeypatch.setattr(local_data, "file_signature", signature)
+    monkeypatch.setattr(mcp_server, "DATA_DIR", root)
+    monkeypatch.setattr(mcp_server, "TABLES", ())
+    monkeypatch.setattr(mcp_server, "_cached_connection", None)
+    monkeypatch.setattr(mcp_server, "_last_pointer_refresh_at", None)
+    server = mcp_server.build_server()
+
+    bill_receipt.write_bytes(b"changed before resolution")
+    empty, unrelated = _resolve(server, [("comment_inline", "empty"), ("comment_inline", "law")])
+    assert empty["source_read"]["status"] == "read_none_found"
+    assert empty["occurrences"] == []
+    assert unrelated["coverage"]["target_status_counts"] == {"found": 1}
+    past_bill = _tool_data(server, "resolve_document_citations", {
+        "document_kind": "comment_inline", "document_key": "bill", "offset": 1,
+    })
+    assert past_bill["coverage"]["cite_kind_counts"] == {"bill_number": 1}
+    assert past_bill["occurrences"] == []
+    assert bill_checks == []
+
+    bill_document = [("comment_inline", "bill")]
+    with pytest.raises(ToolError, match="generation pin|native member changed"):
+        _resolve(server, bill_document)
+    assert "read" in bill_checks
+    with pytest.raises(ToolError, match="generation pin|native member changed"):
+        _tool_data(server, "query_sql", {"sql": "SELECT bill_id FROM congress_bills"})
+
+    bill_receipt.write_bytes(original)
+    found, = _resolve(server, bill_document)
+    assert found["coverage"]["target_status_counts"] == {"found": 1}
+    resolve = citation_resolution.resolve_citations
+
+    def resolve_then_change_receipt(*args, **kwargs):
+        result = resolve(*args, **kwargs)
+        bill_receipt.write_bytes(b"changed during resolution")
+        return result
+
+    with monkeypatch.context() as patch:
+        patch.setattr(citation_resolution, "resolve_citations", resolve_then_change_receipt)
+        with pytest.raises(ToolError, match="changed after verification.*etl_receipts"):
+            _resolve(server, bill_document)
+
+    bill_receipt.unlink()
+    bill_checks.clear()
+    empty, = _resolve(server, [("comment_inline", "empty")])
+    assert empty["source_read"]["status"] == "read_none_found"
+    assert bill_checks == []
+    with pytest.raises(ToolError, match="No such file.*etl_receipts"):
+        _resolve(server, bill_document)
 
 
 def test_selective_citation_download_includes_the_public_outcomes(tmp_path, monkeypatch):

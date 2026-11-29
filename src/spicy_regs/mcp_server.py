@@ -25,7 +25,7 @@ import threading
 from collections import Counter
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import contextmanager, nullcontext
+from contextlib import ExitStack, contextmanager, nullcontext
 from contextvars import ContextVar
 from copy import deepcopy
 from datetime import date, datetime, time, timedelta
@@ -952,7 +952,7 @@ def _comments_exports(comments: dict, served: list[str]) -> dict[str, dict]:
 
 _discovery_only = ContextVar("spicy_schema_discovery", default=False)
 _requested_relations: ContextVar[set[str] | None] = ContextVar("spicy_requested_relations", default=None)
-_resolving_citations = ContextVar("spicy_resolving_citations", default=False)
+_preparing_citation_sources = ContextVar("spicy_preparing_citation_sources", default=False)
 _DISCOVERY_CATALOG = "_spicy_discovery_catalog"
 
 
@@ -980,11 +980,10 @@ def _query_inputs(requested, dependencies):
 
 def _local_receipt_request(requested: set[str] | None) -> set[str] | None:
     """Select receipt datasets read by serving SQL. Citation preparation verifies its source separately."""
-    if _resolving_citations.get():
-        from spicy_regs.citation_resolution import ROUTES
-
-        # Target lookups still run on the serving connection.
-        return {route.pinned_by or route.table for route in ROUTES.values()}
+    if _preparing_citation_sources.get():
+        # Citation preparation owns source verification. Target receipts are
+        # admitted once the selected occurrences require a lookup.
+        return set()
     if requested is None or "etl_receipts" in requested or _discovery_only.get():
         return None
     if not requested:
@@ -3444,7 +3443,7 @@ def _tools() -> list[Tool]:
         from spicy_regs.citation_receipts import (
             READ_OUTCOMES, assert_citation_receipts_unchanged, ensure_citation_inputs, selected_citation_inputs,
         )
-        from spicy_regs.citation_resolution import CITE_KINDS, ROUTES, resolve_citations
+        from spicy_regs.citation_resolution import CITE_KINDS, ROUTES, Route, resolve_citations
         from spicy_regs.citation_sources import TEXT_SOURCES
 
         document_kind = _document_kind(document_kind)
@@ -3452,15 +3451,17 @@ def _tools() -> list[Tool]:
             raise ValueError(f"max_occurrences is at most {MAX_OCCURRENCES}; read a long document a page at a time "
                              "with offset (and cite_kind for one kind). coverage.cite_kind_counts states every "
                              "kind's rows.")
+        # Route names keep remote and receipt-free lookup views available.
+        # Local receipt admission stays empty during source preparation.
         requested = _requested_relations.set({
             "document_citations", READ_OUTCOMES, SOURCE_TABLES[document_kind],
             *(route.table for route in ROUTES.values()),
         })
-        resolving = _resolving_citations.set(True)
+        preparing = _preparing_citation_sources.set(True)
         try:
             connection = _get_connection()
         finally:
-            _resolving_citations.reset(resolving)
+            _preparing_citation_sources.reset(preparing)
             _requested_relations.reset(requested)
         cursor = connection.cursor()
         with _statement_timeout(cursor):
@@ -3477,7 +3478,25 @@ def _tools() -> list[Tool]:
                 kind=document_kind, local_directory=local["directory"] if local else DATA_DIR,
                 local_selection=local, memory_limit=MEMORY_LIMIT, temp_directory=TEMP_DIR,
             )
-        with _statement_timeout(cursor):
+        with _statement_timeout(cursor), ExitStack() as target_reads:
+            def prepare_targets(routes: set[Route]):
+                datasets = {route.pinned_by or route.table for route in routes}
+                if local is None or not datasets.intersection(local["receipt_datasets"]):
+                    return None
+                token = _requested_relations.set(datasets | {route.table for route in routes})
+                try:
+                    expanded = _expand_query_connection(connection)
+                finally:
+                    _requested_relations.reset(token)
+                if expanded is connection:
+                    return None
+                # Keep target signature checks active through the end of the
+                # citation statement on this request's pinned connection.
+                target_reads.enter_context(expanded)
+                target_cursor = target_reads.enter_context(expanded.cursor())
+                target_reads.enter_context(_statement_timeout(target_cursor))
+                return target_cursor, _publication_status(target_cursor)["publication"]
+
             processing = selected_citation_inputs(cursor)
             citations = processing["tables"]["document_citations"]
             document = [document_kind, document_key]
@@ -3517,6 +3536,7 @@ def _tools() -> list[Tool]:
                 cursor, occurrences, status["publication"],
                 source_digests={(document_kind, document_key): digest} if digest else {},
                 max_target_keys=max_occurrences,
+                prepare_targets=prepare_targets if local is not None else None,
             )
             capped = len(rows) > max_occurrences
             result["coverage"]["cite_kind_counts"] = kind_counts
