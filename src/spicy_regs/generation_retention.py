@@ -26,7 +26,9 @@ generation something cites and the last ``KEEP_LAST`` per family. Kept:
   its prefix before it swaps the pointer, so it may be in flight. One off the
   chain and older than current lost its swap and was never read.
 
-Everything else under ``generations/`` is planned for deletion. Source evidence
+Everything else under ``generations/`` is planned for deletion. Materialized
+rulemaking snapshots are outside that prefix. The plan reports their permanent
+receipt archive pins alongside the generation retention decisions. Source evidence
 under ``source-evidence/`` is content-addressed and shared, and is not planned
 here. Planning deletes nothing. ``execute`` takes an approved plan (one a
 person reviewed, or the weekly run's own, decision 63) and deletes only the
@@ -77,6 +79,7 @@ DDK_BRIDGE_CATALOG_ID = "urn:spicy-regs:catalog:public"
 DDK_LOCK_PINS_FORMAT = "ddk-release-lock-pins"
 _HEX64 = re.compile(r"[0-9a-f]{64}\Z")
 _KEY = re.compile(r"generations/([a-z][a-z0-9_-]*)/([0-9a-f]{64})/")
+_GENERATION_PREFIX = re.compile(r"generations/[a-z][a-z0-9_-]*/[0-9a-f]{64}")
 _NAME = re.compile(r"[a-z][a-z0-9_-]*\Z")
 _HEX = re.compile(r"(?<![0-9a-f])[0-9a-f]{8,64}(?![0-9a-f])")
 #: The last generation each family published with per-row receipts, for every table whose receipts are retired
@@ -125,22 +128,23 @@ def inventory(client, bucket: str) -> tuple[dict[str, Generation], list[str]]:
     return found, stray
 
 
-def note_pins(notes: Iterable[tuple[str, str]], generations: Mapping[str, Generation]) -> dict[str, set[str]]:
-    """Digests that a hex run of eight or more digits in a note prefixes, with the notes that name each."""
-    by_prefix: dict[str, list[str]] = {}
-    for digest in generations:
-        by_prefix.setdefault(digest[:8], []).append(digest)
+def note_pins(notes: Iterable[tuple[str, str]], identities: Iterable[str]) -> dict[str, set[str]]:
+    """Generation digests or snapshot IDs named by a hex run of at least eight digits."""
+    by_prefix: dict[str, list[tuple[str, str]]] = {}
+    for identity in identities:
+        digits = identity.removeprefix("snapshot_")
+        by_prefix.setdefault(digits[:8], []).append((identity, digits))
     named: dict[str, set[str]] = {}
     for name, text in notes:
         for token in _HEX.findall(text):
-            for digest in by_prefix.get(token[:8], ()):
-                if digest.startswith(token):
-                    named.setdefault(digest, set()).add(name)
+            for identity, digits in by_prefix.get(token[:8], ()):
+                if digits.startswith(token):
+                    named.setdefault(identity, set()).add(name)
     return named
 
 
 def receipt_archive_pins(raw: bytes | None = None) -> dict[str, dict]:
-    """Each retired table's archive pin, by dataset, checked: family, digest, publication instant, receipts key.
+    """Each retired table's archive pin, by dataset, for a generation or a rulemaking snapshot.
 
     The receipts key is the member under that very generation, so the pin names the bytes it keeps.
     """
@@ -149,11 +153,22 @@ def receipt_archive_pins(raw: bytes | None = None) -> dict[str, dict]:
         raise ValueError(f"{RECEIPT_ARCHIVE.name} is not a {RECEIPT_ARCHIVE_FORMAT} v1 document")
     pins = document["archives"]
     for dataset, pin in pins.items():
-        match = _DIGEST.fullmatch(str(pin.get("artifactDigest")))
+        if not isinstance(pin, dict):
+            raise ValueError(f"Invalid receipt archive pin for {dataset}: {pin}")
         family = pin.get("family")
-        if (set(pin) != {"family", "artifactDigest", "publishedAt", "receipts"} or match is None
-                or not isinstance(family, str) or not _NAME.fullmatch(family)
-                or pin["receipts"] != f"{PREFIX}{family}/{match[1]}/etl_receipts.parquet"):
+        fields = {"family", "publishedAt", "receipts"}
+        if "snapshotId" in pin:
+            snapshot = pin["snapshotId"]
+            valid = (set(pin) == fields | {"snapshotId", "manifestSha256"} and family == "rulemaking"
+                     and re.fullmatch(r"snapshot_[0-9a-f]{32}", str(snapshot))
+                     and _DIGEST.fullmatch(str(pin["manifestSha256"]))
+                     and pin["receipts"] == f"materialized/rulemaking/snapshots/{snapshot}/etl_receipts.parquet")
+        else:
+            match = _DIGEST.fullmatch(str(pin.get("artifactDigest")))
+            valid = (set(pin) == fields | {"artifactDigest"} and match is not None
+                     and isinstance(family, str) and _NAME.fullmatch(family)
+                     and pin["receipts"] == f"{PREFIX}{family}/{match[1]}/etl_receipts.parquet")
+        if not valid:
             raise ValueError(f"Invalid receipt archive pin for {dataset}: {pin}")
         datetime.fromisoformat(pin["publishedAt"])
     return pins
@@ -612,6 +627,10 @@ def plan(client, bucket: str, *, notes: Iterable[tuple[str, str]], docspec: Mapp
         "unlisted_docspec_pins": sorted(set(docspec) - set(generations)),
         "unlisted_archive_pins": sorted(set(archive_map) - set(generations)),
         "unlisted_ddk_pins": sorted((set(ddk_bridge_map) | set(ddk_lock_map)) - set(generations)),
+        "keep_materialized_snapshots": sorted({
+            pin["receipts"].removesuffix("/etl_receipts.parquet")
+            for pin in receipt_archive_pins().values() if "snapshotId" in pin
+        }),
         "stray_keys": stray,
         "delete": [g.prefix for g in deleted],
         "families": dict(sorted(families.items())),
@@ -623,6 +642,8 @@ def execute(client, bucket: str, approved: Mapping, fresh: Mapping) -> dict:
     if approved.get("format") != PLAN_FORMAT or approved.get("version") != 1 or approved.get("bucket") != bucket:
         raise publication.PublicationError(f"The approved plan is not a {PLAN_FORMAT} v1 plan for {bucket}")
     doomed = sorted(set(approved["delete"]) & set(fresh["delete"]))
+    if any(not _GENERATION_PREFIX.fullmatch(prefix) for prefix in doomed):
+        raise publication.PublicationError("Retention can delete only managed generation prefixes")
     for prefix in doomed:
         pages = client.get_paginator("list_objects_v2").paginate(Bucket=bucket, Prefix=f"{prefix}/")
         keys = sorted(item["Key"] for page in pages for item in page.get("Contents", ()))

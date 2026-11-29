@@ -13,6 +13,7 @@ import pytest
 from spicy_regs import generation_retention as retention
 from spicy_regs.pipelines.rollups.base import RollupPipeline
 from spicy_regs.sources import publication as pub, r2
+from tests.test_receipt_archive_pins import RULEMAKING_PREFIX
 
 LATER = datetime.now(timezone.utc) + timedelta(days=2)
 
@@ -82,6 +83,15 @@ def test_a_note_or_docspec_pin_keeps_an_older_generation(tmp_path, remote):
     assert kept[digests[0]] == ["named in docs/ledger.md"]
     assert kept[digests[1]] == ["DocSpec evidence pin (a receipt)"]
     assert record["delete"] == []
+
+
+def test_the_receipt_archive_snapshot_stays_outside_generation_deletion(remote):
+    key = f"{RULEMAKING_PREFIX}/etl_receipts.parquet"
+    remote.objects[key] = b"archived snapshot member"
+    record = _plan(remote, notes=retention._notes())
+    assert RULEMAKING_PREFIX in record["keep_materialized_snapshots"]
+    assert record["delete"] == []
+    assert remote.objects[key] == b"archived snapshot member"
 
 
 def test_archive_pins_keep_generations_from_s3_or_path_and_report_unlisted_pins(tmp_path, remote):
