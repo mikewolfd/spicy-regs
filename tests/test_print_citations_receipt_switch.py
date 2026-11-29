@@ -91,7 +91,7 @@ def test_live_root_matches_the_full_receipt_free_family():
     declared = {item["dataset"] for item in live["etlReceipts"]["policies"] if not subject_catalog.is_shared_log(item)}
     assert declared - {"legislative_document_file_states"} == set(PRINT.retired_receipt_datasets)
     assert set(PRINT.retired_receipt_datasets) <= subject_catalog.retired_receipt_datasets()
-    assert not {"legislative_document_file_states", "congress_acquisition"} & subject_catalog.retired_receipt_datasets()
+    assert subject_catalog.shared_receipt_logs() <= subject_catalog.retired_receipt_datasets()
     assert native_conversion._rollup_class("print-citations") is None
     for key, columns in PRINT().generation_schemas().items():
         assert [list(column) for column in columns] == live["tables"][key + ".parquet"]["columns"]
@@ -117,7 +117,8 @@ def print_prior(tmp_path, monkeypatch):
     root = tmp_path / "night-0"
     retired = subject_catalog.retired_receipt_datasets()
     with monkeypatch.context() as patch:
-        patch.setattr(subject_catalog, "retired_receipt_datasets", lambda: retired - set(PRINT.retired_receipt_datasets))
+        historical = set(PRINT.retired_receipt_datasets) | subject_catalog.shared_receipt_logs()
+        patch.setattr(subject_catalog, "retired_receipt_datasets", lambda: retired - historical)
         ReceiptEraPrint(output_dir=root).run()
     old, = (root / "generations").iterdir()
     return root, old, calls

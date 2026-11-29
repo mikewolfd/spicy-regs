@@ -133,7 +133,7 @@ def test_laws_parity_and_night1_night2_checkpoint_carry_without_receipts(tmp_pat
             return self.build_receipts(output_dir, receipt_era_builder, evidence=self.source_evidence)
 
     old_dir = tmp_path / "old"
-    retired = subject_catalog.retired_receipt_datasets()
+    retired = subject_catalog.retired_receipt_datasets() - subject_catalog.shared_receipt_logs()
     with monkeypatch.context() as patch:
         patch.setattr(subject_catalog, "retired_receipt_datasets", lambda: retired - {
             "laws", "law_code_sections", "table3_records", "law_sections", "laws_document_file_outcomes"
@@ -219,7 +219,7 @@ def test_senate_expenditures_parity_and_night1_night2_without_receipts(tmp_path,
             return self.build_receipts(output_dir, _builder, evidence=self.source_evidence)
 
     old_dir = tmp_path / "old"
-    retired = subject_catalog.retired_receipt_datasets()
+    retired = subject_catalog.retired_receipt_datasets() - subject_catalog.shared_receipt_logs()
     with monkeypatch.context() as patch:
         patch.setattr(subject_catalog, "retired_receipt_datasets", lambda: retired - {
             "senate_expenditures", "senate_expenditures_document_file_outcomes"
@@ -277,7 +277,7 @@ def test_native_legal_references_parity_and_roundtrip_without_receipts(tmp_path,
             )
 
     old_dir = tmp_path / "old"
-    retired = subject_catalog.retired_receipt_datasets()
+    retired = subject_catalog.retired_receipt_datasets() - subject_catalog.shared_receipt_logs()
     with monkeypatch.context() as patch:
         patch.setattr(subject_catalog, "retired_receipt_datasets", lambda: retired - {
             "native_legal_references",
@@ -366,7 +366,7 @@ def test_committee_reports_parity_read_checkpoints_and_hearing_body_reuse_withou
             return self.build_receipts(output_dir, receipt_era_builder, evidence=self.source_evidence)
 
     old_dir = tmp_path / "old"
-    retired = subject_catalog.retired_receipt_datasets()
+    retired = subject_catalog.retired_receipt_datasets() - subject_catalog.shared_receipt_logs()
     crpt_datasets = {
         "committee_reports",
         "report_sections",

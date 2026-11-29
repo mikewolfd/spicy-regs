@@ -31,7 +31,8 @@ SLICE = frozenset((*bill_family.BillFamilyRollup.retired_receipt_datasets, "bill
 
 def use_receipt_era(monkeypatch):
     retired = subject_catalog.retired_receipt_datasets()
-    monkeypatch.setattr(subject_catalog, "retired_receipt_datasets", lambda: retired - SLICE)
+    historical = SLICE | subject_catalog.shared_receipt_logs()
+    monkeypatch.setattr(subject_catalog, "retired_receipt_datasets", lambda: retired - historical)
 
 
 class BillFamilyReceiptRoute(SubjectReceiptRollup):

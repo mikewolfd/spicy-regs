@@ -54,6 +54,7 @@ def cfr_on_its_receipt_route(monkeypatch):
     receipt route's rollups standing in for the plain ones.
     """
     from spicy_regs import subject_catalog
+    from spicy_regs.pipelines.rollups.base import RollupPipeline
     from spicy_regs.pipelines.rollups.subject_receipts import SubjectReceiptRollup
     from spicy_regs.transforms.build_cfr_sections import build_cfr_sections
     from spicy_regs.transforms.build_congress_index import build_nominations, build_treaties
@@ -89,14 +90,15 @@ def cfr_on_its_receipt_route(monkeypatch):
         "treaties": TreatiesReceiptRoute,
         "nominations": NominationsReceiptRoute,
     }
-    retired = subject_catalog.retired_receipt_datasets()
+    # Import the installed rollups under the installed policies before changing fixture admission.
+    found = conversion._rollup_class
+    found("", RollupPipeline)
+    retired = subject_catalog.retired_receipt_datasets() - subject_catalog.shared_receipt_logs()
     monkeypatch.setattr(
         subject_catalog,
         "retired_receipt_datasets",
         lambda: retired - {"cfr_sections", "treaties", "nominations", "nominations_detail_reads"},
     )
-    found = conversion._rollup_class
-
     def receipt_route(family, base=None):
         # CFR's historical converter and its scheduled writer predate source-evidence retention.
         # Use the same stand-in for both lookups so prepared conversion tests model that era.

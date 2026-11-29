@@ -162,8 +162,9 @@ def test_selected_old_publication_stays_integer_and_cannot_claim_current_schema(
     from spicy_regs.selected_generations import SelectedDataset, remember_selection
 
     # Lift the retired marker for this test of historical integer-schema receipt admission.
-    retired = subject_catalog.retired_receipt_datasets()
-    monkeypatch.setattr(subject_catalog, "retired_receipt_datasets", lambda: retired - {DATASET})
+    historical = {DATASET, lr.FILE_STATES}
+    retired = subject_catalog.retired_receipt_datasets() - historical
+    monkeypatch.setattr(subject_catalog, "retired_receipt_datasets", lambda: retired)
     bundle, raw, _ = earlier_bundle
     subject, receipts = bundle / f"{DATASET}.parquet", bundle / "etl_receipts.parquet"
     current = installed_policies()[DATASET]

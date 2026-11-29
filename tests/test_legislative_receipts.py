@@ -313,7 +313,7 @@ def test_actual_committee_producer_keeps_empty_read_checkpoints(tmp_path, monkey
     from spicy_regs.transforms.build_committee_reports import build_committee_reports
 
     # Lift the retired marker for this unit test of the legacy receipt admission helper.
-    retired = subject_catalog.retired_receipt_datasets()
+    retired = subject_catalog.retired_receipt_datasets() - subject_catalog.shared_receipt_logs()
     committee_datasets = frozenset({
         "committee_reports",
         "report_sections",
