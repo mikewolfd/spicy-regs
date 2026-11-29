@@ -138,10 +138,10 @@ def test_a_published_table_without_its_promoted_columns_is_read_through_its_rece
     with pytest.raises(ValueError, match="predates its promoted columns"):
         as_builder_input("roll_call_votes", [FIXTURES / "roll_call_votes.public.parquet"], tmp_path / "x.parquet")
     with pytest.raises(ValueError, match="no reader of its published table"):
-        as_builder_input("press_releases", [FIXTURES / "members.public.parquet"], tmp_path / "y.parquet")
+        as_builder_input("unlisted_table", [FIXTURES / "members.public.parquet"], tmp_path / "y.parquet")
 
 
-def test_every_votes_table_is_retired_and_its_rollup_is_plain():
+def test_every_votes_table_is_retired_and_its_rollup_is_plain(monkeypatch):
     from spicy_regs.pipelines.rollups.member_vote_terms import MemberVoteTermsRollup
     from spicy_regs.pipelines.rollups.members import MembersRollup
     from spicy_regs.pipelines.rollups.roll_call_votes import RollCallVotesRollup
@@ -151,6 +151,8 @@ def test_every_votes_table_is_retired_and_its_rollup_is_plain():
     assert set(RETIRED) <= retired_receipt_datasets()
     for rollup in (MembersRollup, RollCallVotesRollup, MemberVoteTermsRollup):
         assert issubclass(rollup, SubjectTableRollup) and rollup.receipt_policies == ()
+    retired_without_press = retired_receipt_datasets() - {"press_releases"}
+    monkeypatch.setattr("spicy_regs.subject_catalog.retired_receipt_datasets", lambda: retired_without_press)
     with pytest.raises(ValueError, match="still publish receipts"):
         class PressReleases(SubjectTableRollup):  # noqa: F841
             name = "press-releases"
