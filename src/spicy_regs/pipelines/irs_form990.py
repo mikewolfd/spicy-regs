@@ -286,9 +286,9 @@ def _manifest_legacy_indexes(
     manifest: Mapping[str, Any], manifest_years: Mapping[str, Any], requested_years: Sequence[int]
 ) -> Mapping[str, Any] | None:
     requested_legacy = LEGACY_ARCHIVE_YEARS.intersection(requested_years)
-    if not requested_legacy:
-        return None
     indexes = manifest.get("legacy_indexes")
+    if not requested_legacy and indexes is None:
+        return None
     if not isinstance(indexes, Mapping) or set(indexes) != {str(year) for year in LEGACY_ARCHIVE_YEARS}:
         raise ValueError("IRS 2019–2020 archive matching requires both index_2019.csv and index_2020.csv; rerun discovery")
     for year in LEGACY_ARCHIVE_YEARS:
@@ -539,11 +539,13 @@ def _find_local_raw_match(
     entry: Mapping[str, Any],
     *,
     prior_years_meta: Mapping[str, Any] | None = None,
+    allow_header_match: bool = True,
 ) -> tuple[Path, str, int, str] | None:
     """Return ``(blob_path, sha256, byte_size, observed_at)`` for an exact verified local blob.
 
     Matches either by explicit ``sha256``/``response_sha256`` (never falling through to
-    ``(url, etag)`` when an explicit digest is supplied) or, for ``discover()`` manifests
+    ``(url, etag)`` when an explicit digest is supplied) or, when header matching is allowed,
+    for ``discover()`` manifests
     omitting ``sha256``, by verified ``(url, etag, byte_size)`` (or unambiguous ``(url, etag)``
     when ``HEAD`` omitted ``Content-Length``) against ``prior_years_meta`` or completed HTTP 200
     ``CentralRawArchiveStore`` capture receipts.
@@ -561,6 +563,8 @@ def _find_local_raw_match(
             return None
         return _match_verified_local_blob(store, sha, size, observed_at)
 
+    if not allow_header_match:
+        return None
     url = str(entry.get("url") or entry.get("request_url") or "")
     etag = _entry_etag(entry)
     if not url or not etag:
@@ -726,6 +730,7 @@ def _stream_download_full_index(
     transport=None,
     pacer: _RequestPacer,
     user_agent: str,
+    allow_unprobed: bool = False,
 ) -> tuple[Path, dict[str, Any]]:
     """Download an annual index CSV under policy='full' directly into CentralRawArchiveStore."""
     import httpx
@@ -737,7 +742,7 @@ def _stream_download_full_index(
         entry, bound=source.MAX_INDEX_BYTES, kind="index", url=url
     )
     expected_etag = _entry_etag(entry)
-    if expected_size is None and not expected_etag:
+    if not allow_unprobed and expected_size is None and not expected_etag:
         raise source.IRS990Error(f"IRS index manifest omitted both Content-Length and ETag for {url}")
 
     pacer.wait()
@@ -989,17 +994,21 @@ def sync_build(
         )
 
         requested_years = _validate_years([int(k) for k in manifest_years])
-        legacy_index_entries = _manifest_legacy_indexes(manifest, manifest_years, requested_years)
         prior_truncated = prior_summary_doc.get("truncated") is True
         used_inputs: list[dict[str, Any]] = []
         years_summary: dict[str, Any] = {}
         all_quarantined: list[dict[str, Any]] = []
 
-        def acquire_index(index_entry: Mapping[str, Any]) -> tuple[Path, dict[str, Any]]:
+        def acquire_index(
+            index_entry: Mapping[str, Any], *, legacy: bool = False, allow_unprobed: bool = False,
+        ) -> tuple[Path, dict[str, Any]]:
             """Acquire or reuse the annual index CSV under policy="full"."""
             index_url = str(index_entry.get("url") or index_entry.get("request_url"))
             source.validate_url(index_url)
-            local_index = _find_local_raw_match(evidence.store, index_entry, prior_years_meta=prior_years_meta)
+            local_index = _find_local_raw_match(
+                evidence.store, index_entry, prior_years_meta=prior_years_meta,
+                allow_header_match=offline or not legacy,
+            )
             if local_index is not None:
                 index_path, index_sha, index_size, index_obs = local_index
                 saved_idx = evidence.retain_file(
@@ -1032,6 +1041,7 @@ def sync_build(
                     transport=transport,
                     pacer=pacer,
                     user_agent=user_agent,
+                    allow_unprobed=allow_unprobed,
                 )
             used_inputs.append({
                 "location": index_descriptor["request_url"],
@@ -1050,19 +1060,28 @@ def sync_build(
             unlisted_years = [
                 year for year in _discover_prior_partition_years(carry_forward_generation) if year not in requested_years
             ]
-        if legacy_index_entries is None:
-            # A modern-only discovery has no legacy descriptors. Verify the recorded inputs of its carried years.
-            for year in unlisted_years:
-                if year in LEGACY_ARCHIVE_YEARS:
-                    prior_meta = prior_years_meta.get(str(year))
-                    if not isinstance(prior_meta, Mapping):
-                        raise ValueError(f"Cannot carry forward unlisted closed year {year}: missing prior year metadata")
-                    _require_unlisted_legacy_indexes(year, prior_meta, None, truncated=prior_truncated)
+        unlisted_legacy_year = next((year for year in unlisted_years if year in LEGACY_ARCHIVE_YEARS), None)
+        legacy_index_entries = None
+        unprobed_legacy_indexes = False
+        if unlisted_legacy_year is not None or LEGACY_ARCHIVE_YEARS.intersection(requested_years):
+            legacy_index_entries = _manifest_legacy_indexes(manifest, manifest_years, requested_years)
+            if legacy_index_entries is None and unlisted_legacy_year is not None:
+                # Modern-only discovery omits legacy headers. Offline replay uses the recorded inputs.
+                prior_meta = prior_years_meta.get(str(unlisted_legacy_year))
+                if not isinstance(prior_meta, Mapping):
+                    raise ValueError(
+                        f"Cannot carry forward unlisted closed year {unlisted_legacy_year}: missing prior year metadata"
+                    )
+                _require_unlisted_legacy_indexes(unlisted_legacy_year, prior_meta, None, truncated=prior_truncated)
+                if offline:
                     legacy_index_entries = prior_meta["source_indexes"]
-                    break
+                else:
+                    legacy_index_entries = {str(year): {"url": _legacy_index_url(year)} for year in LEGACY_ARCHIVE_YEARS}
+                    unprobed_legacy_indexes = True
 
         legacy_index_inputs = {
-            key: acquire_index(entry) for key, entry in sorted((legacy_index_entries or {}).items())
+            key: acquire_index(entry, legacy=True, allow_unprobed=unprobed_legacy_indexes)
+            for key, entry in sorted((legacy_index_entries or {}).items())
         }
         resolved_legacy_indexes = {
             key: _source_index_fingerprint(descriptor) for key, (_, descriptor) in legacy_index_inputs.items()
@@ -1208,11 +1227,11 @@ def sync_build(
                             for entry in archive.infolist():
                                 member = by_name.pop(entry.filename, None)
                                 if member is not None:
-                                    digest = hashlib.sha256()
-                                    with archive.open(entry) as stream:
-                                        while chunk := stream.read(_CHUNK_BYTES):
-                                            digest.update(chunk)
-                                    hashes[member] = "sha256:" + digest.hexdigest()
+                                    body = source._read_zip_member(archive, entry, max_bytes=source.MAX_RETURN_BYTES)
+                                    if len(body) > source.MAX_RETURN_BYTES:
+                                        raise source.IRS990Error(f"IRS repost member exceeds its byte bound: {entry.filename}")
+                                    hashes[member] = "sha256:" + hashlib.sha256(body).hexdigest()
+                                    del body
                                     if not by_name:
                                         break
                         spool_path.unlink(missing_ok=True)

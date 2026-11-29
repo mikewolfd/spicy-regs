@@ -10,9 +10,11 @@ import json
 from pathlib import Path
 import shutil
 from types import SimpleNamespace
-from zipfile import ZipFile
+from unittest.mock import patch
+from zipfile import ZIP_STORED, ZipFile
 
 import httpx
+import inflate64
 import pyarrow.parquet as pq
 import pytest
 import yaml
@@ -116,12 +118,22 @@ def _csv_bytes(rows: list[dict[str, str]]) -> bytes:
     return buf.getvalue().encode("utf-8")
 
 
-def _zip_bytes(members: dict[str, bytes]) -> bytes:
+def _zip_bytes(members: dict[str, bytes], *, compression: int = ZIP_STORED) -> bytes:
     buf = BytesIO()
-    with ZipFile(buf, "w") as zf:
+    with ZipFile(buf, "w", compression=compression) as zf:
         for name, content in members.items():
             zf.writestr(name, content)
     return buf.getvalue()
+
+
+def _deflate64_zip_bytes(members: dict[str, bytes]) -> bytes:
+    def make_compressor(*_args):
+        deflater = inflate64.Deflater()
+        return SimpleNamespace(compress=deflater.deflate, flush=deflater.flush)
+
+    # Let ZipFile write the headers and CRC using the Deflate64 compressor.
+    with patch("zipfile._check_compression"), patch("zipfile._get_compressor", side_effect=make_compressor):
+        return _zip_bytes(members, compression=9)
 
 
 @pytest.mark.parametrize("streaming", [True, False])
@@ -2219,15 +2231,16 @@ def test_legacy_xml_only_990_and_non_990_reposts_refuse_in_both_zip_orders(tmp_p
 
 @pytest.mark.parametrize("identical", [True, False])
 @pytest.mark.parametrize("retained_archives", [True, False])
+@pytest.mark.parametrize("zip_bytes", [_zip_bytes, _deflate64_zip_bytes], ids=["stored", "deflate64"])
 def test_legacy_xml_only_non_990_reposts_deduplicate_or_quarantine(
-    tmp_path, legacy_payloads, identical, retained_archives,
+    tmp_path, legacy_payloads, identical, retained_archives, zip_bytes,
 ):
     member_name = f"{LEGACY_XML_ONLY_NAMED}_public.xml"
     xml = _legacy_xml()
     ez = xml.replace(b">990</ReturnTypeCd>", b">990EZ</ReturnTypeCd>").replace(b"IRS990>", b"IRS990EZ>")
     repost = ez if identical else ez.replace(b">00100<", b">00200<")
-    legacy_payloads[LEGACY_ZIP_2019] = _zip_bytes({f"{LEGACY_SAME}_public.xml": xml, member_name: ez})
-    legacy_payloads[LEGACY_REPOST_2019] = _zip_bytes({member_name: repost})
+    legacy_payloads[LEGACY_ZIP_2019] = zip_bytes({f"{LEGACY_SAME}_public.xml": xml, member_name: ez})
+    legacy_payloads[LEGACY_REPOST_2019] = zip_bytes({member_name: repost})
     calls = []
     transport = _teos_transport(legacy_payloads, calls)
     manifest = pipeline.discover([2019], min_interval=0, transport=transport)
@@ -2311,7 +2324,9 @@ def test_legacy_carry_forward_checks_both_fingerprints_and_reuses_retained_csvs(
         carry_forward_generation=prior_generation, archive_root=raw, min_interval=0,
     )
     assert result["years"]["2019"]["mode"] == result["years"]["2026"]["mode"] == "carried_forward_unlisted"
-    assert [url for method, url in calls if method == "GET"] == [source.DOWNLOADS_PAGE_URL, LEGACY_ZIP_2020]
+    assert [url for method, url in calls if method == "GET"] == [
+        source.DOWNLOADS_PAGE_URL, LEGACY_INDEX_2019, LEGACY_INDEX_2020, LEGACY_ZIP_2020,
+    ]
     for year in (2019, 2026):
         for table, path in _partition_paths(carried, year).items():
             assert path.read_bytes() == _partition_paths(prior, year)[table].read_bytes()
@@ -2332,13 +2347,18 @@ def test_legacy_carry_forward_checks_both_fingerprints_and_reuses_retained_csvs(
         )
     assert not (out / "generation").exists()
 
-    # Verified retained CSVs let an unchanged legacy year carry without any asset downloads.
+    # Verified retained CSVs let a pinned legacy year carry offline.
     calls.clear()
     unchanged_manifest = pipeline.discover([2019], min_interval=0, transport=transport)
+    pinned_manifest = json.loads(json.dumps(unchanged_manifest))
+    for key, entry in pinned_manifest["legacy_indexes"].items():
+        pin = prior_summary["years"]["2019"]["source_indexes"][key]["sha256"]
+        entry["sha256"] = pin
+        if key in pinned_manifest["years"]:
+            pinned_manifest["years"][key]["index"]["sha256"] = pin
     _, _, unchanged = pipeline.sync_build(
-        unchanged_manifest, tmp_path / "unchanged", carry_forward_summary=prior_summary_path,
-        transport=transport,
-        carry_forward_generation=prior_generation, archive_root=raw, min_interval=0,
+        pinned_manifest, tmp_path / "unchanged", carry_forward_summary=prior_summary_path,
+        carry_forward_generation=prior_generation, archive_root=raw, offline=True,
     )
     assert unchanged["years"]["2019"]["mode"] == "carried_forward"
     assert [url for method, url in calls if method == "GET"] == [source.DOWNLOADS_PAGE_URL]
@@ -2350,6 +2370,12 @@ def test_legacy_carry_forward_checks_both_fingerprints_and_reuses_retained_csvs(
     )
     assert modern_only["years"]["2019"]["mode"] == "carried_forward_unlisted"
     assert modern_only["years"]["2026"]["mode"] == "carried_forward"
+    with pytest.raises(ValueError, match="unlisted closed year 2019.*include 2019 in discovery"):
+        pipeline.sync_build(
+            modern_manifest, tmp_path / "modern-only-changed-index", carry_forward_summary=prior_summary_path,
+            carry_forward_generation=prior_generation, archive_root=raw, min_interval=0, transport=changed_transport,
+        )
+    assert not (tmp_path / "modern-only-changed-index" / "generation").exists()
 
     assert prior_summary["years"]["2019"]["index_matching"] == pipeline.LEGACY_INDEX_MATCHING
     for defect in ("missing_marker", "missing_secondary", "truncated"):
@@ -2378,38 +2404,48 @@ def test_legacy_carry_forward_checks_both_fingerprints_and_reuses_retained_csvs(
 
 
 @pytest.mark.parametrize("years", [(2019, 2020), (2020,)])
-def test_legacy_carry_forward_resolves_both_csv_hashes_when_discovery_headers_match(tmp_path, legacy_payloads, years):
-    discovery = _teos_transport(legacy_payloads)
-    prior = tmp_path / "prior"
-    prior_manifest = pipeline.discover([2019], min_interval=0, transport=discovery)
-    _, _, prior_summary = pipeline.sync_build(
-        prior_manifest, prior, archive_root=tmp_path / "prior-raw", min_interval=0, transport=discovery,
-    )
-    manifest = pipeline.discover(years, min_interval=0, transport=discovery)
-    old_indexes = prior_summary["years"]["2019"]["source_indexes"]
-    for key, entry in manifest["legacy_indexes"].items():
-        assert (entry["etag"], entry["content_length"]) == (old_indexes[key]["etag"], old_indexes[key]["byte_size"])
-
+@pytest.mark.parametrize("with_etag", [True, False], ids=["same-etag", "no-etag"])
+def test_legacy_carry_forward_refreshes_cached_csvs_when_headers_match(tmp_path, legacy_payloads, years, with_etag):
     original = legacy_payloads[LEGACY_INDEX_2020]
     changed = original.replace(b"0007", b"0008")
     assert original != changed and len(original) == len(changed)
     calls = []
-    actual = _teos_transport({**legacy_payloads, LEGACY_INDEX_2020: changed}, calls)
+    upstream = _teos_transport(legacy_payloads, calls)
+    index_etag = '"unchanged"'
 
     def handler(request):
-        response = actual.handle_request(request)
-        if str(request.url) == LEGACY_INDEX_2020:
-            del response.headers["etag"]
+        response = upstream.handle_request(request)
+        if str(request.url) in (LEGACY_INDEX_2019, LEGACY_INDEX_2020):
+            if with_etag:
+                response.headers["etag"] = index_etag
+            else:
+                del response.headers["etag"]
         return response
 
+    transport = httpx.MockTransport(handler)
+    prior = tmp_path / "prior"
+    raw = tmp_path / "raw"
+    prior_manifest = pipeline.discover([2019, 2020], min_interval=0, transport=transport)
+    _, _, prior_summary = pipeline.sync_build(prior_manifest, prior, archive_root=raw, min_interval=0, transport=transport)
+    old_indexes = prior_summary["years"]["2019"]["source_indexes"]
+    legacy_payloads[LEGACY_INDEX_2020] = changed
+    manifest = pipeline.discover(years, min_interval=0, transport=transport)
+    store = CentralRawArchiveStore(raw)
+    for key, entry in manifest["legacy_indexes"].items():
+        old = old_indexes[key]
+        assert entry.get("etag") == old["etag"] == (index_etag if with_etag else None)
+        assert entry["content_length"] == old["byte_size"]
+        assert store.describe_blob(old["sha256"], old["byte_size"])["encoding"] == "raw"
+
+    calls.clear()
     out = tmp_path / "actual"
 
     def build_actual():
         return pipeline.sync_build(
-            manifest, out, archive_root=tmp_path / "actual-raw",
+            manifest, out, archive_root=raw,
             carry_forward_generation=prior / "generation",
             carry_forward_summary=prior / "irs990-population-summary.json",
-            min_interval=0, transport=httpx.MockTransport(handler),
+            min_interval=0, transport=transport,
         )
 
     if years == (2020,):
