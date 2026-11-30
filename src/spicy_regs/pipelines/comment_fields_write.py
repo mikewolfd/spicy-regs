@@ -1001,7 +1001,8 @@ def _write_batch(con, workdir, journal, prepared, table, files, expected, by_fil
                 if con.execute("SELECT count(*) FROM _filled").fetchone()[0] != planned:
                     raise FillVerificationError("Replacement rows differ from planned count")
                 try:
-                    with bulk_limits(threads=resources.threads, memory_limit=resources.memory, if_unset=True):
+                    with bulk_limits(threads=resources.threads, memory_limit=resources.memory,
+                                     max_spill=resources.max_spill or "32GB", if_unset=True):
                         native.replace_native(
                             con,
                             COMMENT,
@@ -1336,7 +1337,7 @@ def _committed_batch(workdir: Path, batch: str) -> tuple[Path, dict]:
     return found
 
 
-def undo(workdir: Path, batch: str, *, expected_snapshot: int, con=None) -> dict:
+def undo(workdir: Path, batch: str, *, expected_snapshot: int, resources: ExportResources | None = None, con=None) -> dict:
     """Restore a committed batch's rows from its pre-image, as a new commit checked like any catalog replacement.
 
     Moving the table's ref back instead leaves DuckDB reading the newer snapshot and refusing its next write (409), so
@@ -1385,7 +1386,8 @@ def undo(workdir: Path, batch: str, *, expected_snapshot: int, con=None) -> dict
             on_exit(con.execute, f"DROP {kind} temp.main.{name}")
             return name
 
-        WRITE_RESOURCES.configure(con, fill_dir(workdir) / "spill")
+        resources = resources or WRITE_RESOURCES
+        resources.configure(con, fill_dir(workdir) / "spill")
         storage_access(con)
         current = iceberg._read_snapshot(con, COMMENT)
         if current.snapshot_id != expected_snapshot:
@@ -1435,7 +1437,8 @@ def undo(workdir: Path, batch: str, *, expected_snapshot: int, con=None) -> dict
             restore_path = Path(undo_tmp.name) / "restore-source.parquet"
             native._copy(con, restore_query, restore_path, resources=native._layout(COMMENT.name), ordered=False)
             source_rows = CommentRestoreFile(restore_path, f"_undo_source_{suffix}")
-            with bulk_limits(threads=WRITE_RESOURCES.threads, memory_limit=WRITE_RESOURCES.memory, if_unset=True):
+            with bulk_limits(threads=resources.threads, memory_limit=resources.memory,
+                             max_spill=resources.max_spill or "32GB", if_unset=True):
                 iceberg.replace_rows(
                     con,
                     COMMENT,

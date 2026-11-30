@@ -26,7 +26,7 @@ from spicy_regs.sources.r2 import verified_target_client
 
 GiB = 2**30
 LIMITS = {**runner.LIMITS, "wall_seconds": 300 * 60, "rss_bytes": 8 * GiB, "output_bytes": 6 * GiB}
-RESOURCES = ExportResources(memory="2GB", threads=2)
+RESOURCES = ExportResources(memory="2GB", threads=2, max_spill="1GB")
 MAX_ROWS, MAX_VALUES = 1_000_000, 512 * 2**20
 SPILL_BYTES = GiB
 PLANNER_RESOURCES = ExportResources(memory="4GB", threads=1)
@@ -310,7 +310,6 @@ def run_group(args, client, bucket):
         require((writer.fill_dir(work) / "prepare.json").is_file(), "Reconcile requires the exact earlier prepare.json")
         maintenance.run("verify", args.workdir / "maintenance-state.json")
         with iceberg._connect() as con:
-            con.execute("SET max_temp_directory_size='1GB'")
             reconciled = writer.reconcile_pending(
                 work,
                 receipt_path=args.workdir / "recovery.json",
@@ -334,7 +333,8 @@ def run_group(args, client, bucket):
                     "This prepare was undone; use a fresh explicit pilot/prepare instead of resume")
     else:
         maintenance.run("verify", args.workdir / "maintenance-state.json")
-        result = writer.undo(work, args.config["undo_batch"], expected_snapshot=args.config["expected_snapshot"])
+        result = writer.undo(work, args.config["undo_batch"], expected_snapshot=args.config["expected_snapshot"],
+                             resources=RESOURCES)
         owner.durable(args.workdir / "result.json", {**identity(args), "operation": "undo", "status": "complete", "undo": result})
         return
     attempt = writer.fill_dir(work) / "attempt.json"
@@ -350,7 +350,6 @@ def run_group(args, client, bucket):
     fetch(client, bucket, group["reads"], stage / "reads.parquet", MAX_VALUES)
     groups._input(stage)
     with iceberg._connect() as con:
-        con.execute("SET max_temp_directory_size='1GB'")
         if args.operation == "resume" and (writer.fill_dir(work) / "prepare.json").exists():
             prepared = load(writer.fill_dir(work) / "prepare.json")
             require(prepared["profile"] == "attachments" and prepared["reads"] == str(stage / "reads.parquet"), "Prepared input differs")

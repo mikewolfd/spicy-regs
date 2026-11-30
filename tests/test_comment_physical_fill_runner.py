@@ -157,7 +157,22 @@ def test_real_group_write_resume_and_undo_preserve_conflicting_copies(tmp_path, 
     line = writer._lines(writer._journal(args.workdir / "writer", prepared))[-1]
     args.operation = "undo"
     args.config.update(undo_batch=line["batch"], expected_snapshot=line["snapshot_after"]["snapshot_id"])
+
+    from spicy_regs.etl_bulk import bulk_connection
+
+    observations = []
+    replace = run.iceberg.replace_rows
+
+    def observe_resources(con, *a, **kw):
+        query = "SELECT current_setting('threads'), current_setting('memory_limit'), current_setting('max_temp_directory_size')"
+        with bulk_connection() as (bulk, _):
+            observations.append((con.execute(query).fetchone(), bulk.execute(query).fetchone()))
+        return replace(con, *a, **kw)
+
+    monkeypatch.setattr(run.iceberg, "replace_rows", observe_resources)
     run.run_group(args, store, "test")
+    expected_limits = (2, "1.8 GiB", "953.6 MiB")
+    assert observations == [(expected_limits, expected_limits)]
     assert table(catalog)["B"]["attachments_json"] is None
     run.recovery(args)
     args.config["recovery_sha256"] = run.digest(args.workdir / "recovery.json")
