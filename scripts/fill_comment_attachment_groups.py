@@ -389,13 +389,11 @@ def run_group(args, client, bucket):
             expected = args.config["expected_pilot"]
             require(args.operation == "pilot" and prepared["snapshot"] == expected["comments"],
                     "Prepared comments snapshot differs from the approved pilot")
-            with iceberg._transaction(con):
-                current = iceberg._read_pair_snapshot(con, writer.COMMENT, namespace=iceberg._catalog_namespace(writer.COMMENT))
-            require(current.subject().__dict__ == expected["comments"] and current.receipts.__dict__ == expected["receipts"],
-                    "Catalog snapshot pair differs from the approved pilot")
+            require(isinstance(expected["receipts"], dict), "Expected receipt snapshot required")
             require(pilot_fill_pin(con, writer.fill_dir(work) / "fill.parquet") == expected["fill"],
                     "Prepared rows or attachment values differ from the approved pilot")
-        written = writer.write(work, resources=RESOURCES, con=con)
+        written = writer.write(work, resources=RESOURCES, con=con,
+                               expected_receipts=args.config.get("expected_pilot", {}).get("receipts"))
     total = sum(line.get("changed", 0) for line in writer._lines(writer._journal(work, prepared)) if line["state"] == "verified")
     written = {**written, "new_rows_changed": written["rows_changed"], "rows_changed": total}
     owner.durable(args.workdir / "result.json", {**identity(args), "operation": args.operation, "status": "complete",

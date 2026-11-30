@@ -876,7 +876,7 @@ def batches(files: dict[str, dict], batch_bytes: int, *, by_file: bool) -> list[
 
 def write(
     workdir: Path, *, batch_bytes: int = BATCH_BYTES, by_file: bool = True, clear_failure: bool = False,
-    resources: ExportResources | None = None, con=None,
+    resources: ExportResources | None = None, con=None, expected_receipts: dict | None = None,
 ) -> dict:
     """Apply the prepared fill under the catalog lock; see the module docstring. Never migrates the table."""
     if not getenv(iceberg.CATALOG_LOCK_ENV):
@@ -902,6 +902,8 @@ def write(
         _append(path, {"state": "cleared", "files": line["files"], "batch": line.get("batch"),
                        "prepare_id": prepared["prepare_id"], "at": _now()})
     lines = _lines(journal)
+    if expected_receipts is not None and lines:
+        raise RuntimeError("Snapshot-pinned pilot requires a fresh journal")
     verified = [line for line in lines if line["state"] == "verified"]
     done = {file for line in verified for file in line["files"]}
     expected = verified[-1]["snapshot_after"] if verified else prepared["snapshot"]
@@ -922,8 +924,12 @@ def write(
             expected = _recover(con, journal, pending, prepared, table, expected)
             done |= set(pending["files"]) if expected != pending["snapshot_before"] else set()
         todo = {file: meta for file, meta in prepared["files"].items() if file not in done}
-        for files in batches(todo, batch_bytes, by_file=by_file):
-            after, changed = _write_batch(con, workdir, journal, prepared, table, files, expected, by_file, resources)
+        selected_batches = batches(todo, batch_bytes, by_file=by_file)
+        if expected_receipts is not None and len(selected_batches) != 1:
+            raise RuntimeError("Snapshot-pinned pilot requires one fresh batch")
+        for files in selected_batches:
+            after, changed = _write_batch(con, workdir, journal, prepared, table, files, expected, by_file, resources,
+                                          expected_receipts)
             expected = after
             totals["batches"] += 1
             totals["rows_changed"] += changed
@@ -937,7 +943,7 @@ def _batch_id(files: list[str]) -> str:
     return hashlib.sha256("\n".join(files).encode()).hexdigest()[:16]
 
 
-def _write_batch(con, workdir, journal, prepared, table, files, expected, by_file, resources) -> tuple[dict, int]:
+def _write_batch(con, workdir, journal, prepared, table, files, expected, by_file, resources, expected_receipts=None) -> tuple[dict, int]:
     operation = _prepared_operation(prepared)
     columns = list(COMMENT.schema)
     col_list = ", ".join(f'"{c}"' for c in columns)
@@ -960,6 +966,10 @@ def _write_batch(con, workdir, journal, prepared, table, files, expected, by_fil
             if current.__dict__ != expected:
                 raise RuntimeError(f"the comments catalog moved from {expected} to {current.__dict__}: another writer or "
                                    "R2 compaction committed; prepare again under the lock")
+            if expected_receipts is not None:
+                metadata = iceberg._receipt_metadata(con, COMMENT, namespace=iceberg._catalog_namespace(COMMENT))
+                if iceberg._current_snapshot(metadata).__dict__ != expected_receipts:
+                    raise RuntimeError("Receipt snapshot differs from the approved pilot")
             before_files = live_files(con) if by_file else None
             con.execute(f"CREATE OR REPLACE TEMP VIEW _batch AS SELECT * FROM read_parquet({_sql(fill)}) "
                         f"WHERE _file IN ({file_list})")

@@ -831,8 +831,8 @@ def test_pilot_checks_exact_prepared_values_before_writing(tmp_path, catalog, mo
     with catalog() as con:
         subject = run.iceberg._read_snapshot(con, writer.COMMENT)
     receipts = run.iceberg.CatalogSnapshot("receipts", 41, 0)
-    pair = run.iceberg.CatalogPairSnapshot(**subject.__dict__, receipts=receipts)
-    monkeypatch.setattr(run.iceberg, "_read_pair_snapshot", lambda *a, **kw: pair)
+    receipt_metadata = {"table-uuid": "receipts", "current-snapshot-id": 41, "current-schema-id": 0}
+    monkeypatch.setattr(run.iceberg, "_receipt_metadata", lambda *a, **kw: receipt_metadata)
     args = arguments(tmp_path, plan)
     args.config["expected_pilot"] = {"comments": subject.__dict__, "receipts": receipts.__dict__,
                                      "fill": {"rows": 1, "sha256": "0" * 64}}
@@ -845,5 +845,13 @@ def test_pilot_checks_exact_prepared_values_before_writing(tmp_path, catalog, mo
     args.workdir = tmp_path / "next-attempt"
     args.workdir.mkdir()
     args.config["expected_pilot"]["fill"] = observed
+    receipt_metadata["current-snapshot-id"] += 1
+    with pytest.raises(RuntimeError, match="Receipt snapshot differs"):
+        run.run_group(args, store, "test")
+    assert table(catalog)["B"]["attachments_json"] is None
+    assert not list((args.workdir / "writer/fill").glob("write-journal-*.jsonl"))
+    receipt_metadata["current-snapshot-id"] -= 1
+    args.workdir = tmp_path / "approved-attempt"
+    args.workdir.mkdir()
     run.run_group(args, store, "test")
     assert run.load(args.workdir / "result.json")["written"]["rows_changed"] == observed["rows"] == 1
