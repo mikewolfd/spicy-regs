@@ -823,3 +823,27 @@ def test_reviewed_history_only_abandons_proven_unmodified_subjects(tmp_path, mon
             with pytest.raises(RuntimeError):
                 writer._reconcile_append_history(con, journal, pending, reviewed)
             assert journal.read_bytes() == original
+
+
+def test_pilot_checks_exact_prepared_values_before_writing(tmp_path, catalog, monkeypatch):
+    store, plan = setup_plan(tmp_path, catalog)
+    monkeypatch.setattr(run.maintenance, "run", lambda *a: {})
+    with catalog() as con:
+        subject = run.iceberg._read_snapshot(con, writer.COMMENT)
+    receipts = run.iceberg.CatalogSnapshot("receipts", 41, 0)
+    pair = run.iceberg.CatalogPairSnapshot(**subject.__dict__, receipts=receipts)
+    monkeypatch.setattr(run.iceberg, "_read_pair_snapshot", lambda *a, **kw: pair)
+    args = arguments(tmp_path, plan)
+    args.config["expected_pilot"] = {"comments": subject.__dict__, "receipts": receipts.__dict__,
+                                     "fill": {"rows": 1, "sha256": "0" * 64}}
+    with pytest.raises(ValueError, match="Prepared rows or attachment values differ"):
+        run.run_group(args, store, "test")
+    assert table(catalog)["B"]["attachments_json"] is None
+    with catalog() as con:
+        observed = run.pilot_fill_pin(con, args.workdir / "writer/fill/fill.parquet")
+    # Reprepare in a fresh worker. The prepare nonce and filesystem location can change.
+    args.workdir = tmp_path / "next-attempt"
+    args.workdir.mkdir()
+    args.config["expected_pilot"]["fill"] = observed
+    run.run_group(args, store, "test")
+    assert run.load(args.workdir / "result.json")["written"]["rows_changed"] == observed["rows"] == 1

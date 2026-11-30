@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 from collections import Counter
 import json
 import os
@@ -286,6 +287,19 @@ def recovery_identity(args):
     return {**identity(args), "runtime_ref": recovery_runtime_ref(args)}
 
 
+def pilot_fill_pin(con, path):
+    """Hash every proposed change, including the original value and physical source file, in stable key order."""
+    digest = hashlib.sha256()
+    rows = 0
+    cursor = con.execute("SELECT comment_id, modify_date, _file, attachments_json, _held_attachments_json "
+                         "FROM read_parquet(?) ORDER BY comment_id, modify_date", [str(path)])
+    while batch := cursor.fetchmany(256):
+        for row in batch:
+            digest.update((json.dumps(row, ensure_ascii=False, separators=(",", ":")) + "\n").encode())
+        rows += len(batch)
+    return {"rows": rows, "sha256": digest.hexdigest()}
+
+
 @bulk_limits(threads=RESOURCES.threads, memory_limit=RESOURCES.memory, max_spill=RESOURCES.max_spill or "32GB")
 def run_group(args, client, bucket):
     require(int(args.group) in choose(args, client, bucket), "Group is outside the approved operation")
@@ -371,6 +385,16 @@ def run_group(args, client, bucket):
         admission = admit(args.workdir, reserve=preimages + SPILL_BYTES)
         owner.durable(args.workdir / "admission.json", {**admission, "estimated_preimage_bytes": preimages, "group": group})
         maintenance.run("verify", args.workdir / "maintenance-state.json")
+        if "expected_pilot" in args.config:
+            expected = args.config["expected_pilot"]
+            require(args.operation == "pilot" and prepared["snapshot"] == expected["comments"],
+                    "Prepared comments snapshot differs from the approved pilot")
+            with iceberg._transaction(con):
+                current = iceberg._read_pair_snapshot(con, writer.COMMENT, namespace=iceberg._catalog_namespace(writer.COMMENT))
+            require(current.subject().__dict__ == expected["comments"] and current.receipts.__dict__ == expected["receipts"],
+                    "Catalog snapshot pair differs from the approved pilot")
+            require(pilot_fill_pin(con, writer.fill_dir(work) / "fill.parquet") == expected["fill"],
+                    "Prepared rows or attachment values differ from the approved pilot")
         written = writer.write(work, resources=RESOURCES, con=con)
     total = sum(line.get("changed", 0) for line in writer._lines(writer._journal(work, prepared)) if line["state"] == "verified")
     written = {**written, "new_rows_changed": written["rows_changed"], "rows_changed": total}
