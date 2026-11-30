@@ -796,7 +796,7 @@ def test_reviewed_history_only_abandons_proven_unmodified_subjects(tmp_path, mon
     elif fault == "gap":
         snaps[1]["sequence-number"] += 1
     elif fault == "new_deletes":
-        added["total-position-deletes"] += 1
+        added["total-position-deletes"] = totals["total-position-deletes"] + 1
     elif fault == "rewrite_rows":
         rewritten["added-data-files"] = 1
     elif fault == "first_rewrite":
