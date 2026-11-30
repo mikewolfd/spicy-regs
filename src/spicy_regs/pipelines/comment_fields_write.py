@@ -1202,9 +1202,62 @@ def _verify_receipt_member(
     return expected_sha
 
 
+def _reconcile_append_history(con, journal: Path, pending: dict, reviewed: dict) -> dict:
+    """Prove that every successor preserved the original subject rows before abandoning a pending replacement."""
+    from spicy_regs.sources.regulatory_catalog import namespace
+
+    before = pending["snapshot_before"]
+    comments = iceberg._catalog_metadata(con, namespace(), COMMENT.name)
+    receipts = iceberg._catalog_metadata(con, namespace(), "etl_receipts")
+    current = iceberg._current_snapshot(comments).__dict__
+    if (pending["planned"] <= 0 or reviewed["batch"] != pending["batch"] or current != reviewed["comments"]
+            or iceberg._current_snapshot(receipts).__dict__ != reviewed["receipts"]
+            or (current["table_uuid"], current["schema_id"]) != (before["table_uuid"], before["schema_id"])):
+        raise RuntimeError("Reviewed batch or catalog snapshot pair differs")
+    log = comments["snapshot-log"]
+    starts = [i for i, row in enumerate(log) if row["snapshot-id"] == before["snapshot_id"]]
+    if len(starts) != 1:
+        raise RuntimeError("Original snapshot missing or repeated in catalog history")
+    chain = log[starts[0]:]
+    snaps = {s["snapshot-id"]: s for s in comments["snapshots"]}
+    if len(chain) < 2 or chain[-1]["snapshot-id"] != current["snapshot_id"]:
+        raise RuntimeError("Incomplete successor history for pending batch")
+    prior = snaps[before["snapshot_id"]]
+    totals = ("total-data-files", "total-records", "total-delete-files", "total-position-deletes")
+    for entry in chain[1:]:
+        child = snaps[entry["snapshot-id"]]
+        if (child.get("parent-snapshot-id") != prior["snapshot-id"]
+                or child["sequence-number"] != prior["sequence-number"] + 1):
+            raise RuntimeError("Snapshot history forked, rolled back or skipped a sequence")
+        summary = child["summary"]
+        if summary["operation"] == "append":
+            expected = (int(summary["added-data-files"]), int(summary["added-records"]), 0, 0)
+            if min(expected[:2]) <= 0 or any(int(summary.get(k, 0)) for k in (
+                "deleted-records", "deleted-data-files", "added-delete-files", "removed-delete-files",
+                "added-position-deletes", "removed-position-deletes", "added-equality-deletes",
+            )):
+                raise RuntimeError("Append changed existing files or deletes")
+        elif summary["operation"] == "replace" and int(summary.get("manifests-replaced", 0)) > 0:
+            # A manifest rewrite can change file descriptors' representation without rewriting a data or delete file.
+            if any(k.startswith(("added-", "deleted-", "removed-")) for k in summary):
+                raise RuntimeError("Replacement includes file or row changes")
+            expected = (0, 0, 0, 0)
+        else:
+            raise RuntimeError("Snapshot history includes a possible subject replacement")
+        if tuple(int(summary[k]) - int(prior["summary"][k]) for k in totals) != expected:
+            raise RuntimeError("Snapshot file, record or delete totals differ")
+        prior = child
+    if prior["sequence-number"] != comments["last-sequence-number"]:
+        raise RuntimeError("Unaccounted catalog sequence after the reviewed head")
+    _append(journal, {**{k: pending[k] for k in ("batch", "files", "prepare_id")}, "state": "abandoned",
+                      "reviewed_history": reviewed, "successors": len(chain) - 1})
+    return current
+
+
 def reconcile_pending(
     workdir: Path,
     *,
+    reviewed_history: dict | None = None,
     receipt_path: Path,
     receipt_sha256: str,
     resources: ExportResources | None = None,
@@ -1259,7 +1312,10 @@ def reconcile_pending(
     storage_access(con)
     table = iceberg._qualified(COMMENT)
     try:
-        after = _recover(con, journal, pending, prepared, table, expected)
+        if reviewed_history is None:
+            after = _recover(con, journal, pending, prepared, table, expected)
+        else:
+            after = _reconcile_append_history(con, journal, pending, reviewed_history)
     finally:
         if own:
             con.close()

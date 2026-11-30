@@ -773,3 +773,48 @@ def test_reconcile_row_count_failure_before_postimage_records_original_error(com
     assert not postimage.exists()
     with pytest.raises(RuntimeError, match="no recorded postimage"):
         writer.undo(rec_args.workdir / "writer", failed["batch"], expected_snapshot=failed["snapshot_after"]["snapshot_id"])
+
+
+@pytest.mark.parametrize("fault", [None, "moved_receipts", "overwrite", "gap", "new_deletes", "rewrite_rows", "rollback"])
+def test_reviewed_history_only_abandons_proven_unmodified_subjects(tmp_path, monkeypatch, fault):
+    before = {"table_uuid": "comments-id", "snapshot_id": 1, "schema_id": 1}
+    current = {**before, "snapshot_id": 3}
+    receipt = {"table_uuid": "receipts-id", "snapshot_id": 40, "schema_id": 0}
+    totals = {"total-data-files": 10, "total-records": 100, "total-delete-files": 2, "total-position-deletes": 5}
+    grown = {**totals, "total-data-files": 11, "total-records": 103}
+    added = {**grown, "operation": "append", "added-data-files": 1, "added-records": 3}
+    rewritten = {**grown, "operation": "replace", "manifests-replaced": 2}
+    snaps = [
+        {"snapshot-id": 1, "sequence-number": 10, "summary": totals},
+        {"snapshot-id": 2, "sequence-number": 11, "parent-snapshot-id": 1, "summary": added},
+        {"snapshot-id": 3, "sequence-number": 12, "parent-snapshot-id": 2, "summary": rewritten},
+    ]
+    reviewed = {"comments": current, "receipts": receipt, "batch": "test-batch"}
+    history = [{"snapshot-id": i} for i in (1, 2, 3)]
+    if fault == "overwrite":
+        added["operation"] = "overwrite"
+    elif fault == "gap":
+        snaps[1]["sequence-number"] += 1
+    elif fault == "new_deletes":
+        added["total-position-deletes"] += 1
+    elif fault == "rewrite_rows":
+        rewritten["added-data-files"] = 1
+    elif fault == "rollback":
+        history.insert(2, {"snapshot-id": 1})
+    comments = {"table-uuid": "comments-id", "current-schema-id": 1, "current-snapshot-id": 3,
+                "last-sequence-number": 12, "snapshots": snaps, "snapshot-log": history}
+    receipts = {"table-uuid": "receipts-id", "current-schema-id": 0, "current-snapshot-id": 41 if fault == "moved_receipts" else 40}
+    monkeypatch.setattr(run.iceberg, "_catalog_metadata", lambda con, namespace, table:
+                        {"comments": comments, "etl_receipts": receipts}[table])
+    journal = tmp_path / "journal.jsonl"
+    pending = {"state": "pending", "snapshot_before": before, "planned": 2, "batch": "test-batch", "files": ["a"], "prepare_id": "p"}
+    writer._append(journal, pending)
+    original = journal.read_bytes()
+    if fault is None:
+        assert writer._reconcile_append_history(None, journal, pending, reviewed) == current
+        assert journal.read_bytes().startswith(original)
+        assert writer._lines(journal)[-1]["state"] == "abandoned"
+    else:
+        with pytest.raises(RuntimeError):
+            writer._reconcile_append_history(None, journal, pending, reviewed)
+        assert journal.read_bytes() == original

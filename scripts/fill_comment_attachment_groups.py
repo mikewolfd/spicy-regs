@@ -316,6 +316,7 @@ def run_group(args, client, bucket):
                 work,
                 receipt_path=args.workdir / "recovery.json",
                 receipt_sha256=args.config["recovery_sha256"],
+                reviewed_history=args.config.get("reviewed_history"),
                 resources=RESOURCES,
                 con=con,
             )
