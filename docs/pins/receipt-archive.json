@@ -805,9 +805,9 @@
     },
     "bill_subjects": {
       "family": "bill-subjects",
-      "artifactDigest": "sha256:7c28819eccaaaa21469380e8dfa6d633d206213be7aaa835d1c8c27befa1e209",
-      "publishedAt": "2026-11-27T21:46:47Z",
-      "receipts": "generations/bill-subjects/7c28819eccaaaa21469380e8dfa6d633d206213be7aaa835d1c8c27befa1e209/etl_receipts.parquet"
+      "artifactDigest": "sha256:f3288cc89ed1411685cc834c60665a98108920b32ff0dc266f91e479aea2021e",
+      "publishedAt": "2026-11-28T21:45:44Z",
+      "receipts": "generations/bill-subjects/f3288cc89ed1411685cc834c60665a98108920b32ff0dc266f91e479aea2021e/etl_receipts.parquet"
     },
     "press_releases": {
       "family": "press-releases",
