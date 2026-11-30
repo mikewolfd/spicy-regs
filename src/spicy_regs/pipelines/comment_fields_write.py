@@ -1203,12 +1203,13 @@ def _verify_receipt_member(
 
 
 def _reconcile_append_history(con, journal: Path, pending: dict, reviewed: dict) -> dict:
-    """Prove that every successor preserved the original subject rows before abandoning a pending replacement."""
+    """Exclude the pending replacement from its parent and check the reviewed history before journaling."""
     from spicy_regs.sources.regulatory_catalog import namespace
 
     before = pending["snapshot_before"]
-    comments = iceberg._catalog_metadata(con, namespace(), COMMENT.name)
-    receipts = iceberg._catalog_metadata(con, namespace(), "etl_receipts")
+    with iceberg._transaction(con):
+        comments = iceberg._catalog_metadata(con, namespace(), COMMENT.name)
+        receipts = iceberg._catalog_metadata(con, namespace(), "etl_receipts")
     current = iceberg._current_snapshot(comments).__dict__
     if (pending["planned"] <= 0 or reviewed["batch"] != pending["batch"] or current != reviewed["comments"]
             or iceberg._current_snapshot(receipts).__dict__ != reviewed["receipts"]
@@ -1222,6 +1223,9 @@ def _reconcile_append_history(con, journal: Path, pending: dict, reviewed: dict)
     snaps = {s["snapshot-id"]: s for s in comments["snapshots"]}
     if len(chain) < 2 or chain[-1]["snapshot-id"] != current["snapshot_id"]:
         raise RuntimeError("Incomplete successor history for pending batch")
+    # A positive replacement adds position deletes at its parent. An append-only first child excludes it.
+    if snaps[chain[1]["snapshot-id"]]["summary"]["operation"] != "append":
+        raise RuntimeError("First successor must be an unrelated positive append")
     prior = snaps[before["snapshot_id"]]
     totals = ("total-data-files", "total-records", "total-delete-files", "total-position-deletes")
     for entry in chain[1:]:

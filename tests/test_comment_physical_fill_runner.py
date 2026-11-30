@@ -775,7 +775,7 @@ def test_reconcile_row_count_failure_before_postimage_records_original_error(com
         writer.undo(rec_args.workdir / "writer", failed["batch"], expected_snapshot=failed["snapshot_after"]["snapshot_id"])
 
 
-@pytest.mark.parametrize("fault", [None, "moved_receipts", "overwrite", "gap", "new_deletes", "rewrite_rows", "rollback"])
+@pytest.mark.parametrize("fault", [None, "moved_receipts", "overwrite", "gap", "new_deletes", "rewrite_rows", "first_rewrite", "rollback"])
 def test_reviewed_history_only_abandons_proven_unmodified_subjects(tmp_path, monkeypatch, fault):
     before = {"table_uuid": "comments-id", "snapshot_id": 1, "schema_id": 1}
     current = {**before, "snapshot_id": 3}
@@ -799,6 +799,8 @@ def test_reviewed_history_only_abandons_proven_unmodified_subjects(tmp_path, mon
         added["total-position-deletes"] += 1
     elif fault == "rewrite_rows":
         rewritten["added-data-files"] = 1
+    elif fault == "first_rewrite":
+        added.update(operation="replace", **{"manifests-replaced": 2})
     elif fault == "rollback":
         history.insert(2, {"snapshot-id": 1})
     comments = {"table-uuid": "comments-id", "current-schema-id": 1, "current-snapshot-id": 3,
@@ -810,11 +812,14 @@ def test_reviewed_history_only_abandons_proven_unmodified_subjects(tmp_path, mon
     pending = {"state": "pending", "snapshot_before": before, "planned": 2, "batch": "test-batch", "files": ["a"], "prepare_id": "p"}
     writer._append(journal, pending)
     original = journal.read_bytes()
-    if fault is None:
-        assert writer._reconcile_append_history(None, journal, pending, reviewed) == current
-        assert journal.read_bytes().startswith(original)
-        assert writer._lines(journal)[-1]["state"] == "abandoned"
-    else:
-        with pytest.raises(RuntimeError):
-            writer._reconcile_append_history(None, journal, pending, reviewed)
-        assert journal.read_bytes() == original
+    import duckdb
+
+    with duckdb.connect() as con:
+        if fault is None:
+            assert writer._reconcile_append_history(con, journal, pending, reviewed) == current
+            assert journal.read_bytes().startswith(original)
+            assert writer._lines(journal)[-1]["state"] == "abandoned"
+        else:
+            with pytest.raises(RuntimeError):
+                writer._reconcile_append_history(con, journal, pending, reviewed)
+            assert journal.read_bytes() == original
