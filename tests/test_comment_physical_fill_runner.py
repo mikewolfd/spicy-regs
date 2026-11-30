@@ -1,5 +1,6 @@
 """Hosted control exercises the actual maintained stage/prepare/write/undo with offline storage."""
 
+from contextlib import contextmanager
 import json
 from pathlib import Path
 import sys
@@ -8,6 +9,7 @@ from types import SimpleNamespace
 import pytest
 
 from scripts import fill_comment_attachment_groups as run
+from spicy_regs import etl_bulk
 from spicy_regs.pipelines import comment_fields as cf, comment_fields_write as writer
 from tests.test_comment_fields_write import LISTED, reads, row, seed, table
 from tests.test_comment_fields_write import catalog as _catalog
@@ -132,8 +134,27 @@ def test_real_group_write_resume_and_undo_preserve_conflicting_copies(tmp_path, 
     store, plan = setup_plan(tmp_path, catalog)
     monkeypatch.setattr(run.maintenance, "run", lambda *a: {})
     args = arguments(tmp_path, plan)
+    settings = "SELECT current_setting('threads'), current_setting('memory_limit'), current_setting('max_temp_directory_size')"
+    expected_limits = (2, "1.8 GiB", "953.6 MiB")
+    open_bulk = etl_bulk.bulk_connection
+
+    def run_and_check_private_connections():
+        observations = []
+
+        @contextmanager
+        def observe_bulk(*a, **kw):
+            with open_bulk(*a, **kw) as (con, scratch):
+                observations.append(con.execute(settings).fetchone())
+                yield con, scratch
+
+        with monkeypatch.context() as observed:
+            observed.setattr(etl_bulk, "bulk_connection", observe_bulk)
+            run.run_group(args, store, "test")
+        assert observations
+        assert set(observations) == {expected_limits}
+
     before_gets = len(store.gets)
-    run.run_group(args, store, "test")
+    run_and_check_private_connections()
     assert table(catalog)["B"]["attachments_json"] == LISTED
     assert table(catalog)["A"]["attachments_json"] is None
     assert not any("aggregate/reads" in key for key in store.gets[before_gets:])
@@ -158,21 +179,16 @@ def test_real_group_write_resume_and_undo_preserve_conflicting_copies(tmp_path, 
     args.operation = "undo"
     args.config.update(undo_batch=line["batch"], expected_snapshot=line["snapshot_after"]["snapshot_id"])
 
-    from spicy_regs.etl_bulk import bulk_connection
-
-    observations = []
+    main_connections = []
     replace = run.iceberg.replace_rows
 
     def observe_resources(con, *a, **kw):
-        query = "SELECT current_setting('threads'), current_setting('memory_limit'), current_setting('max_temp_directory_size')"
-        with bulk_connection() as (bulk, _):
-            observations.append((con.execute(query).fetchone(), bulk.execute(query).fetchone()))
+        main_connections.append(con.execute(settings).fetchone())
         return replace(con, *a, **kw)
 
     monkeypatch.setattr(run.iceberg, "replace_rows", observe_resources)
-    run.run_group(args, store, "test")
-    expected_limits = (2, "1.8 GiB", "953.6 MiB")
-    assert observations == [(expected_limits, expected_limits)]
+    run_and_check_private_connections()
+    assert main_connections == [expected_limits]
     assert table(catalog)["B"]["attachments_json"] is None
     run.recovery(args)
     args.config["recovery_sha256"] = run.digest(args.workdir / "recovery.json")
