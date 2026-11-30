@@ -122,7 +122,7 @@ def _registry_bytes(path: Any) -> bytes:
 
 def reviewed_history(fr_id: int, through: str | None) -> list[dict[str, Any]]:
     """Read the dated RefSpec facts for this FR agency, retaining the reviewed scope."""
-    raw = _registry_bytes(AGENCY_REGISTRY_VIEW_PATH.parent.joinpath("agency-history.json"))
+    raw = _registry_bytes(files("spicy_regs").joinpath("reference/refspec/agency-history.json"))
     if hashlib.sha256(raw).hexdigest() != "b7e5ab314434b2eb1f8443ed1b623cf875c0b5db088b03f449f1de6d6fced028":
         raise ValueError("RefSpec agency history differs from its pinned bytes")
     return [
