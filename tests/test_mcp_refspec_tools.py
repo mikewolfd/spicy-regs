@@ -24,7 +24,7 @@ from spicy_regs import mcp_server, refspec_tools as tools
 from spicy_regs.identifiers import normalize_rin
 from tests.test_mcp_server import _tool_data
 
-WHEEL = Path(__file__).parents[1] / "vendor/refspec-0.1.0.dev30+spicygov.3-py3-none-any.whl"
+WHEEL = Path(__file__).parents[1] / "vendor/refspec-0.1.0.dev30+spicygov.4-py3-none-any.whl"
 
 
 @pytest.fixture(autouse=True)
@@ -437,6 +437,17 @@ def test_labeled_omb_lookup_preserves_the_dated_inventory(number, references, re
     if not references:
         assert reply["reason"] == "omb_control_number_not_in_inventory"
         assert inventory["report_date"] in reply["statement"]
+
+
+@pytest.mark.parametrize(("value", "reference", "title"), [
+    ("OMB No. 1615-0040", "202607-1615-003", "Application for Employment Authorization"),
+    ("OMB No.1615-0047", "202401-1615-009", "Employment Eligibility Verification"),
+])
+def test_verbatim_omb_labels_through_mcp(value, reference, title, refspec_wheel):
+    reply = _tool_data(mcp_server.build_server(), "explain_identifier", {"value": value})
+    assert reply["status"] == "explained" and reply["kind"] == "omb_control_number"
+    request, = reply["omb_inventory"]["requests"]
+    assert (request["reference"], request["title"]) == (reference, title)
 
 
 @pytest.mark.parametrize("example", [

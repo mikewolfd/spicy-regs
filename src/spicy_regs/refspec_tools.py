@@ -69,7 +69,7 @@ _POSSIBLE_FERC = re.compile(
     r"|FERC\s+(?:(?:Docket|Project)\s+(?:No\.?\s+)?)?P-[0-9]+(?:-[0-9]{3})?",
     re.IGNORECASE | re.ASCII,
 )
-_POSSIBLE_OMB_LABEL = re.compile(r"OMB\s+Control\b", re.IGNORECASE | re.ASCII)
+_OMB_PREFIX = re.compile(r"OMB\b", re.IGNORECASE | re.ASCII)
 _BARE_FR_OR_OMB = re.compile(rf"[0-9]{{4}}[-{re.escape(USC_DASH_SPELLINGS)}][0-9]{{4}}")
 
 
@@ -386,7 +386,7 @@ def explain_identifier(value: str) -> dict[str, Any]:
         return {"status": "explained", "value": value, "basis": "identifier_structure", **answer}
 
     runtime = _optional_module("refspec.registry.term_explanation")
-    if _POSSIBLE_OMB_LABEL.match(text):
+    if _OMB_PREFIX.match(text):
         explain_omb = getattr(runtime, "explain_omb_control_number", None)
         if explain_omb is None:
             return {"value": value, **_error("refspec_unavailable", _NO_RUNTIME)}

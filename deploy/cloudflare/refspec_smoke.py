@@ -77,6 +77,8 @@ def main() -> None:
     omb = explain_identifier("OMB Control No. 0581-0006")
     assert omb["status"] == "explained"
     assert [row["reference"] for row in omb["omb_inventory"]["requests"]] == ["202308-0581-004"]
+    assert explain_identifier("OMB No. 1615-0040")["subject"] == "1615-0040"
+    assert explain_identifier("OMB No.1615-0047")["subject"] == "1615-0047"
     assert explain_identifier("0581-0006")["status"] == "ambiguous"
     assert explain_identifier("OMB Control No. 0000-0000")["status"] == "not_in_inventory"
 

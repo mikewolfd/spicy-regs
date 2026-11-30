@@ -3098,7 +3098,8 @@ def _tools() -> list[Tool]:
     def explain_identifier(value: Annotated[str, Field(min_length=1, max_length=256)]) -> dict[str, Any]:
         """Explain one CFR, U.S. Code, Federal Register, RIN, FERC docket or OMB control identifier.
 
-        For a form, include the printed label (for example OMB Control No. 0581-0006).
+        For a form, include the printed label (for example OMB No. 1615-0040
+        or OMB Control No. 0581-0006).
         The tool returns matching requests, inventory date, source and publisher
         history link. A miss is scoped to that inventory. A bare four-digit pair
         needs its printed label. Other explanations cover citation structure or
