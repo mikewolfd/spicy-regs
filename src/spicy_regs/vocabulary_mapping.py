@@ -98,6 +98,7 @@ def _registry_evidence(
     matched_alias: dict[str, Any] | None = None,
     matched_org: dict[str, Any] | None = None,
     matched_name_key: str | None = None,
+    history_through: str | None = None,
 ) -> dict[str, Any]:
     from spicy_regs.ontology import agencies  # here, not at import: the MCP server imports Namespace at start
 
@@ -194,6 +195,8 @@ def _registry_evidence(
         },
         "publication": publication,
     }
+    if primary_fr_id in {140, 258, 290}:
+        evidence["reviewed_history"] = agencies.reviewed_history(primary_fr_id, history_through)
     if namespace == NAME:
         evidence["matched_name_key"] = matched_name_key
     return evidence
@@ -346,6 +349,7 @@ def lookup_agency(
         matched_alias=matched_alias,
         matched_org=matched_org,
         matched_name_key=matched_name_key,
+        history_through=as_of or on_date,
     )
     if status == "unmatched" and registry["events"]:
         status = "succession_evidence"
