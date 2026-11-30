@@ -47,13 +47,17 @@ import secrets
 import shutil
 import time
 from collections.abc import Mapping
-from contextlib import suppress
+from contextlib import ExitStack, suppress
 from functools import cache
 from os import getenv
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
 
+from spicy_regs.comment_partitions import (
+    ARROW_BATCH_ROWS as ARROW_BATCH_ROWS, HASH_BUCKETS, CommentRestoreFile, _bucket_mask, _write_partitioned_parquet,
+)
+from spicy_regs.etl_bulk import bulk_limits
 from spicy_regs.duckdb_settings import ExportResources
 from spicy_regs.schemas import COMMENT
 from spicy_regs.sources import iceberg
@@ -195,10 +199,6 @@ BATCH_BYTES = 512 * 2**20
 #: The write connection's DuckDB budget and spill directory (``fill/spill``). A whole-table scan with eight threads ran
 #: out of memory at 4.6 GiB on 2026-09-28; one batch is at most about 512 MiB of compressed files.
 WRITE_RESOURCES = ExportResources(memory="6GB", threads=4)
-#: Disjoint ``comment_id`` hash buckets for duplicate checks and bounded joins/aggregations (must be a power of two).
-HASH_BUCKETS = 32
-#: Streaming Arrow record-batch size when writing partitioned Parquet intermediates and outputs directly.
-ARROW_BATCH_ROWS = 16_384
 
 
 class FillVerificationError(RuntimeError):
@@ -419,12 +419,6 @@ def _refuse_committed_failures(workdir: Path) -> None:
 # --------------------------------------------------------------------------- #
 # Prepare
 # --------------------------------------------------------------------------- #
-def _bucket_mask(buckets: int = HASH_BUCKETS) -> tuple[int, int]:
-    if buckets < 1 or (buckets & (buckets - 1)) != 0:
-        raise ValueError(f"HASH_BUCKETS must be a positive power of two: {buckets}")
-    return buckets, buckets - 1
-
-
 def _count_duplicate_comment_ids(con, relation: str, *, buckets: int = HASH_BUCKETS) -> int:
     """Count distinct ``comment_id`` values (including NULL) appearing more than once, partitioned by hash bucket."""
     count, mask = _bucket_mask(buckets)
@@ -438,33 +432,6 @@ def _count_duplicate_comment_ids(con, relation: str, *, buckets: int = HASH_BUCK
             f"GROUP BY 1 HAVING count(*) > 1)"
         ).fetchone()[0]
     return duplicated
-
-
-def _write_partitioned_parquet(
-    con,
-    target: Path,
-    bucket_sql,
-    *,
-    buckets: int = HASH_BUCKETS,
-    batch_size: int = ARROW_BATCH_ROWS,
-) -> None:
-    """Run ``bucket_sql(bucket, mask)`` across disjoint hash buckets and stream into one ZSTD Parquet file."""
-    import pyarrow.parquet as pq
-
-    count, mask = _bucket_mask(buckets)
-    writer: pq.ParquetWriter | None = None
-    try:
-        for bucket in range(count):
-            reader = con.execute(bucket_sql(bucket, mask)).to_arrow_reader(batch_size=batch_size)
-            if writer is None:
-                writer = pq.ParquetWriter(target, reader.schema, compression="zstd")
-            for batch in reader:
-                if batch.num_rows:
-                    writer.write_batch(batch)
-            del reader
-    finally:
-        if writer is not None:
-            writer.close()
 
 
 def prepare(
@@ -956,7 +923,7 @@ def write(
             done |= set(pending["files"]) if expected != pending["snapshot_before"] else set()
         todo = {file: meta for file, meta in prepared["files"].items() if file not in done}
         for files in batches(todo, batch_bytes, by_file=by_file):
-            after, changed = _write_batch(con, workdir, journal, prepared, table, files, expected, by_file)
+            after, changed = _write_batch(con, workdir, journal, prepared, table, files, expected, by_file, resources)
             expected = after
             totals["batches"] += 1
             totals["rows_changed"] += changed
@@ -970,7 +937,7 @@ def _batch_id(files: list[str]) -> str:
     return hashlib.sha256("\n".join(files).encode()).hexdigest()[:16]
 
 
-def _write_batch(con, workdir, journal, prepared, table, files, expected, by_file) -> tuple[dict, int]:
+def _write_batch(con, workdir, journal, prepared, table, files, expected, by_file, resources) -> tuple[dict, int]:
     operation = _prepared_operation(prepared)
     columns = list(COMMENT.schema)
     col_list = ", ".join(f'"{c}"' for c in columns)
@@ -1034,16 +1001,17 @@ def _write_batch(con, workdir, journal, prepared, table, files, expected, by_fil
                 if con.execute("SELECT count(*) FROM _filled").fetchone()[0] != planned:
                     raise FillVerificationError("Replacement rows differ from planned count")
                 try:
-                    native.replace_native(
-                        con,
-                        COMMENT,
-                        "_filled",
-                        expected_prior="_prior",
-                        in_transaction=True,
-                        source_files=files if by_file else None,
-                        before_files=before_files if by_file else None,
-                        file_column=FILE_COLUMN,
-                    )
+                    with bulk_limits(threads=resources.threads, memory_limit=resources.memory, if_unset=True):
+                        native.replace_native(
+                            con,
+                            COMMENT,
+                            "_filled",
+                            expected_prior="_prior",
+                            in_transaction=True,
+                            source_files=files if by_file else None,
+                            before_files=before_files if by_file else None,
+                            file_column=FILE_COLUMN,
+                        )
                 except (ValueError, RuntimeError) as error:
                     raise FillVerificationError(f"Native subject and receipt differ: {error}") from error
                 con.execute("DROP VIEW _filled")
@@ -1106,14 +1074,17 @@ def _check(con, table: str, columns: list[str], filled: list[str], files: list[s
     """
     if at is not None:
         table = f"(SELECT *, {FILE_COLUMN} FROM {table} AT (VERSION => {int(at)}))"
+    physical = by_file and at is None and FILE_COLUMN == "filename"
     if by_file:
         if before_files is None:
             raise FillVerificationError("the catalog's data files are unknown; refusing to check by full scan")
         old = ", ".join(map(_sql, files))
         new = ", ".join(map(_sql, sorted(before_files))) or "''"
         where = f"({FILE_COLUMN} IN ({old}) OR {FILE_COLUMN} NOT IN ({new}))"
+        stray = ("NOT EXISTS (SELECT 1 FROM _batch b WHERE b.comment_id=t.comment_id)" if physical
+                 else "comment_id NOT IN (SELECT comment_id FROM _batch)")
         total, strays = con.execute(f"""SELECT count(*), count(*) FILTER (WHERE {FILE_COLUMN} NOT IN ({new})
-                                        AND comment_id NOT IN (SELECT comment_id FROM _batch)) FROM {table}""").fetchone()
+                                        AND {stray}) FROM {table} t""").fetchone()
         if strays:
             raise FillVerificationError(f"the MERGE wrote {strays} rows outside the batch")
     else:
@@ -1130,7 +1101,8 @@ def _check(con, table: str, columns: list[str], filled: list[str], files: list[s
     )
     with TemporaryDirectory(prefix="comment-fill-check-") as check_tmp:
         table = native.processing_table(
-            con, COMMENT, where=check_where, in_transaction=at is None, output_dir=Path(check_tmp)
+            con, COMMENT, where=check_where, in_transaction=at is None, output_dir=Path(check_tmp),
+            location_keys="_prior" if physical else None,
         )
         # Rows are compared by key and whole-row digest: a multiset of narrow pairs, not of wide rows (live, 2026-09-29:
         # the wide EXCEPT ALL took 206-301 s of a 4.5-5.5M-row batch's 260-360 s).
@@ -1390,7 +1362,29 @@ def undo(workdir: Path, batch: str, *, expected_snapshot: int, con=None) -> dict
     col_list = ", ".join(f'"{c}"' for c in columns)
     own = con is None
     con = con or iceberg._connect()
-    try:
+    with ExitStack() as cleanup:
+        def on_exit(action, *args):
+            def release(_exc_type, primary, _tb):
+                try:
+                    action(*args)
+                except BaseException as error:
+                    if primary is None:
+                        raise
+                    primary.add_note(f"Undo cleanup failed: {error!r}")
+
+            cleanup.push(release)
+
+        if own:
+            on_exit(con.close)
+
+        suffix = secrets.token_hex(8)
+
+        def temporary(kind: str, label: str, query: str) -> str:
+            name = f"_undo_{label}_{suffix}"
+            con.execute(f"CREATE TEMP {kind} {name} AS {query}")
+            on_exit(con.execute, f"DROP {kind} temp.main.{name}")
+            return name
+
         WRITE_RESOURCES.configure(con, fill_dir(workdir) / "spill")
         storage_access(con)
         current = iceberg._read_snapshot(con, COMMENT)
@@ -1398,71 +1392,70 @@ def undo(workdir: Path, batch: str, *, expected_snapshot: int, con=None) -> dict
             raise RuntimeError(f"the comments catalog is at snapshot {current.snapshot_id}, not the expected "
                                f"{expected_snapshot}: review it and rerun with that snapshot")
         table = iceberg._qualified(COMMENT)
-        con.execute(f"CREATE OR REPLACE TEMP VIEW _undo_pre AS SELECT {col_list} FROM read_parquet("
-                    f"{_sql(images['preimage'])})")
-        con.execute(f"CREATE OR REPLACE TEMP TABLE _undo_written AS SELECT * FROM read_parquet("
-                    f"{_sql(images['postimage'])})")
+        pre_rows = temporary("VIEW", "pre", f"SELECT {col_list} FROM read_parquet({_sql(images['preimage'])})")
+        written_rows = temporary("TABLE", "written", f"SELECT * FROM read_parquet({_sql(images['postimage'])})")
         undo_files = [
             r[0]
             for r in con.execute(
                 f"SELECT DISTINCT {FILE_COLUMN} FROM {table} "
-                f"WHERE comment_id IN (SELECT comment_id FROM _undo_pre) AND {FILE_COLUMN} IS NOT NULL"
+                f"WHERE comment_id IN (SELECT comment_id FROM {pre_rows}) AND {FILE_COLUMN} IS NOT NULL"
             ).fetchall()
         ]
         undo_before_files = live_files(con) if undo_files else None
         if undo_files:
             undo_files_sql = ", ".join(map(_sql, undo_files))
-            undo_where = f"{FILE_COLUMN} IN ({undo_files_sql}) AND comment_id IN (SELECT comment_id FROM _undo_pre)"
+            undo_where = f"{FILE_COLUMN} IN ({undo_files_sql}) AND comment_id IN (SELECT comment_id FROM {pre_rows})"
         else:
             undo_where = "FALSE"
         from spicy_regs.sources import regulatory_catalog as native
-        with TemporaryDirectory(prefix="comment-fill-undo-") as undo_tmp:
-            table = native.processing_table(con, COMMENT, where=undo_where, output_dir=Path(undo_tmp))
-            con.execute(f"""CREATE OR REPLACE TEMP TABLE _undo_now AS SELECT {col_list} FROM {table}
-                            WHERE comment_id IN (SELECT comment_id FROM _undo_pre)""")
-            native._drop_relation(con, table)
+        undo_tmp = TemporaryDirectory(prefix="comment-fill-undo-")
+        on_exit(undo_tmp.cleanup)
+        table = native.processing_table(con, COMMENT, where=undo_where, output_dir=Path(undo_tmp.name))
+        on_exit(native._drop_relation, con, table)
+        now_rows = temporary("VIEW", "now", f"SELECT {col_list} FROM {table} "
+                             f"WHERE comment_id IN (SELECT comment_id FROM {pre_rows})")
         # The table must hold, key for key, exactly what the commit wrote: same digests, same number of rows.
-        now = f"SELECT comment_id, {_columns_md5(columns)} AS row_md5 FROM _undo_now"
+        now = f"SELECT comment_id, {_columns_md5(columns)} AS row_md5 FROM {now_rows}"
         changed = con.execute(f"""SELECT count(*) FROM (
-            (SELECT * FROM _undo_written EXCEPT ALL {now}) UNION ALL ({now} EXCEPT ALL SELECT * FROM _undo_written))
+            (SELECT * FROM {written_rows} EXCEPT ALL {now}) UNION ALL ({now} EXCEPT ALL SELECT * FROM {written_rows}))
         """).fetchone()[0]
         if changed:
             raise RuntimeError(f"{changed} rows of batch {batch} changed since its commit; nothing was undone: "
                                "restore them by hand (runbook)")
-        pre = f"SELECT comment_id, {_columns_md5(columns)} AS row_md5 FROM _undo_pre"
-        con.execute(f"""CREATE OR REPLACE TEMP TABLE _undo_keys AS SELECT DISTINCT comment_id FROM (
-            (SELECT * FROM _undo_written EXCEPT ALL {pre}) UNION ALL ({pre} EXCEPT ALL SELECT * FROM _undo_written))""")
-        con.execute("CREATE OR REPLACE TEMP TABLE _undo_source AS SELECT * FROM _undo_pre SEMI JOIN _undo_keys "
-                    "USING (comment_id)")
-        con.execute("CREATE OR REPLACE TEMP TABLE _undo_expected AS SELECT * FROM _undo_now SEMI JOIN _undo_keys "
-                    "USING (comment_id)")
-        restored, replaced = con.execute("SELECT (SELECT count(*) FROM _undo_source), "
-                                         "(SELECT count(*) FROM _undo_expected)").fetchone()
+        pre = f"SELECT comment_id, {_columns_md5(columns)} AS row_md5 FROM {pre_rows}"
+        changed_keys = temporary("TABLE", "keys", f"""SELECT DISTINCT comment_id FROM (
+            (SELECT * FROM {written_rows} EXCEPT ALL {pre}) UNION ALL ({pre} EXCEPT ALL SELECT * FROM {written_rows}))""")
+        restore_query = f"SELECT * FROM {pre_rows} SEMI JOIN {changed_keys} USING (comment_id)"
+        expected_rows = temporary("VIEW", "expected", f"SELECT * FROM {now_rows} SEMI JOIN {changed_keys} USING (comment_id)")
+        restored, replaced = con.execute(f"SELECT (SELECT count(*) FROM ({restore_query})), "
+                                         f"(SELECT count(*) FROM {expected_rows})").fetchone()
         after, problem = current.__dict__, None
         if restored:
-            iceberg.replace_rows(
-                con,
-                COMMENT,
-                "_undo_source",
-                expected_prior="_undo_expected",
-                expected_snapshot=current,
-                source_files=undo_files or None,
-                before_files=undo_before_files,
-                file_column=FILE_COLUMN,
-            )
+            # Freeze the selected preimages before staging joins their inherited receipts.
+            restore_path = Path(undo_tmp.name) / "restore-source.parquet"
+            native._copy(con, restore_query, restore_path, resources=native._layout(COMMENT.name), ordered=False)
+            source_rows = CommentRestoreFile(restore_path, f"_undo_source_{suffix}")
+            with bulk_limits(threads=WRITE_RESOURCES.threads, memory_limit=WRITE_RESOURCES.memory, if_unset=True):
+                iceberg.replace_rows(
+                    con,
+                    COMMENT,
+                    source_rows,
+                    expected_prior=expected_rows,
+                    expected_snapshot=current,
+                    source_files=undo_files or None,
+                    before_files=undo_before_files,
+                    file_column=FILE_COLUMN,
+                )
             after, problem = _our_commit(con, current.__dict__, restored, deletes=replaced)
-    finally:
-        if own:
-            con.close()
-    ids = {"batch": batch, "files": line["files"], "prepare_id": line["prepare_id"]}
-    _append(journal, {"state": "undone", **ids, "rows_restored": restored, "snapshot_before": current.__dict__,
-                      "snapshot_after": after, "at": _now()})
-    if problem:
-        _append(journal, {"state": "failed", **ids, "committed": True, "reason": f"undo: {problem}",
-                          **{k: line[k] for k in ("preimage", "preimage_sha256", "postimage", "postimage_sha256")},
-                          "snapshot_before": current.__dict__, "snapshot_after": after})
-        raise FillVerificationError(f"the undo of batch {batch} committed but {problem}; stop (runbook)")
-    return {"batch": batch, "rows_restored": restored, "snapshot_before": current.__dict__, "snapshot_after": after}
+        ids = {"batch": batch, "files": line["files"], "prepare_id": line["prepare_id"]}
+        _append(journal, {"state": "undone", **ids, "rows_restored": restored, "snapshot_before": current.__dict__,
+                          "snapshot_after": after, "at": _now()})
+        if problem:
+            _append(journal, {"state": "failed", **ids, "committed": True, "reason": f"undo: {problem}",
+                              **{k: line[k] for k in ("preimage", "preimage_sha256", "postimage", "postimage_sha256")},
+                              "snapshot_before": current.__dict__, "snapshot_after": after})
+            raise FillVerificationError(f"the undo of batch {batch} committed but {problem}; stop (runbook)")
+        return {"batch": batch, "rows_restored": restored, "snapshot_before": current.__dict__, "snapshot_after": after}
 
 
 def _cli_app():

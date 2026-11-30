@@ -116,9 +116,13 @@ _limits: ContextVar[BulkLimits | None] = ContextVar("spicy_bulk_limits", default
 
 
 @contextmanager
-def bulk_limits(*, threads: int, memory_limit: str, require_bulk: bool = False):
+def bulk_limits(*, threads: int, memory_limit: str, require_bulk: bool = False, if_unset: bool = False):
+    """With if_unset, keep an enclosing caller's complete resource and fallback policy."""
     if type(threads) is not int or threads < 1 or not isinstance(memory_limit, str) or not memory_limit.strip():
         raise ValueError("Bulk limits need positive threads and an explicit memory limit")
+    if if_unset and _limits.get() is not None:
+        yield
+        return
     token = _limits.set(BulkLimits(threads, memory_limit, require_bulk))
     try:
         yield
