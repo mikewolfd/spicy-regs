@@ -19,6 +19,7 @@ if __package__ is None:
 from scripts import read_comment_attachment_group as runner
 from spicy_regs import comments_maintenance as maintenance, operational_runner as owner
 from spicy_regs.duckdb_settings import ExportResources
+from spicy_regs.etl_bulk import bulk_limits
 from spicy_regs.pipelines import comment_fields_groups as groups, comment_fields_write as writer
 from spicy_regs.sources import iceberg
 from spicy_regs.sources.publication import _put_immutable
@@ -285,6 +286,7 @@ def recovery_identity(args):
     return {**identity(args), "runtime_ref": recovery_runtime_ref(args)}
 
 
+@bulk_limits(threads=RESOURCES.threads, memory_limit=RESOURCES.memory, max_spill=RESOURCES.max_spill or "32GB")
 def run_group(args, client, bucket):
     require(int(args.group) in choose(args, client, bucket), "Group is outside the approved operation")
     plan = selected(args, client, bucket)
