@@ -96,7 +96,7 @@ def build(stage, receipt, destination):
             files[filename] = {"bytes": path.stat().st_size, "sha256": digest(path)}
         stats = con.sql("""SELECT observation,count(*) AS versions,sum(source_copies) AS copies,
                            sum(attachment_count) AS attachments FROM final_coverage GROUP BY observation""").fetchall()
-        count = con.sql("SELECT count(*) FROM final_attachments").fetchone()[0]
+        [(count,)] = con.sql("SELECT count(*) FROM final_attachments").fetchall()
         if sum(row[2] for row in stats) != control["rows"] or sum(row[3] or 0 for row in stats) != count:
             raise ValueError("Coverage totals differ from stage or attachments")
         result = {

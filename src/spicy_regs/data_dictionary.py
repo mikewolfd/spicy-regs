@@ -1361,7 +1361,8 @@ def discover_schemas(source: str, base: str | None = None, *, index: dict | None
         base_url = resolve_r2_base_url(base)
         urls = published_urls(base_url, index=index)
         if base_url == ATTACHMENT_HOST:
-            urls = {**urls, **{name: [f"{ATTACHMENT_RELEASE}/{name}.parquet"] for name in ATTACHMENT_TABLES}}
+            for name in ATTACHMENT_TABLES:
+                urls.setdefault(name, [f"{ATTACHMENT_RELEASE}/{name}.parquet"])
         names = tuple(dict.fromkeys(("dockets", "documents", "comments", "comments_index", *urls)))
 
         def url_for(name: str) -> list[str]:
