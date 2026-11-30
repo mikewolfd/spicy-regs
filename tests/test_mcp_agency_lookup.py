@@ -186,7 +186,11 @@ def test_scoped_history_boundary_keeps_unassigned_functions_open():
         reply = _tool_data(server, "lookup_agency", {
             "namespace": "federal_register_agency", "identifier": "258", "as_of": day,
         })
-        return reply["registry_evidence"]["reviewed_history"]
+        evidence = reply["registry_evidence"]
+        if evidence["reviewed_history"]:
+            assert evidence["lineage_as_of"]["effective_agencies"] == []
+            assert evidence["lineage_as_of"]["status"] == "unresolved"
+        return evidence["reviewed_history"]
     assert facts("1999-03-31") == []
     rows = facts("1999-04-01")
     assert {row["kind"] for row in rows} == {"specified_funds", "director_opic_functions", "preserved_delegation"}

@@ -250,6 +250,10 @@ def _dated_lineage(
     origin = next(iter(fr_anchors), origin)
     leaves, applied, later = agencies.walk_dated_lineage(origin, registry["events"], as_of)
 
+    if registry.get("reviewed_history") and not applied:
+        return {**reply, "origin": origin, "reason": "see_reviewed_history_for_dated_scope",
+                "subsequent_transitions": later}
+
     effective = []
     names = _names(agencies.AGENCY_REGISTRY_VIEW_PATH)
     for urn in leaves:
