@@ -39,6 +39,14 @@ def test_reclassification_and_uncovered_appendix(browser):
     assert "<li>" not in gap.text
 
 
+def test_pasted_citation_with_edition_keeps_original_text_and_early_edition_guide(browser):
+    page = history(browser, "42 U.S.C. § 14141 (2012 ed.)", "2012")
+    assert page.status_code == 200 and "42 U.S.C. § 14141 (2012 ed.)" in page.text
+    assert "<li>34 U.S.C. § 12601</li>" in page.text
+    early = history(browser, "41 U.S.C. § 351", "1925")
+    assert early.status_code == 200 and "Library of Congress guide" in early.text
+
+
 def test_explicit_section_range_keeps_both_edition_links_and_all_successors(browser):
     page = history(browser, "41 U.S.C. §§ 351–352", "2006")
     assert page.status_code == 200 and "351, 352" in page.text
@@ -63,6 +71,7 @@ def test_historical_subsection_and_edition_outside_govinfo(browser):
     [
         ("41 U.S.C. § 351(a) note", "2006"),
         ("41 U.S.C. § 351 trailing words", "2006"),
+        ("42 U.S.C. § 14141 (2012)", "2006"),
         ("<script>alert(1)</script>", "2006"),
         ("41 U.S.C. § 351", ""),
         ("41 U.S.C. § 351", "3000"),

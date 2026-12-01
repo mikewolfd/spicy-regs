@@ -30,7 +30,7 @@ def _lookup(citation: str, edition: str) -> str:
         len(edition) != 4
         or not edition.isascii()
         or not edition.isdigit()
-        or not 1926 <= int(edition) <= date.today().year
+        or not 1925 <= int(edition) <= date.today().year
     ):
         raise _InvalidCitation("Enter the four-digit year printed on the edition.")
     if not citation.strip() or len(citation) > 256:
@@ -41,9 +41,13 @@ def _lookup(citation: str, edition: str) -> str:
         raise _InvalidCitation("Enter one U.S. Code section at a time.")
     mention = mentions[0]
     ref = mention.citation
+    # A separately printed edition follows the citation span. An attached
+    # numeric subsection is part of the span and stays with the section.
+    suffix = source[mention.end:].strip().casefold()
+    if suffix and suffix not in {f"({edition})", f"({edition} ed.)"}:
+        raise _InvalidCitation("Enter the section by itself, or use the same edition year in both fields.")
     if (
         mention.start != 0
-        or mention.end != len(source)
         or mention.refusal
         or ref.usc_title is None
         or ref.usc_section is None
