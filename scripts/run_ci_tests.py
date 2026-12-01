@@ -58,6 +58,8 @@ class Partition:
         self.reason = reason
         self.empty_leaf_partition = False
         self.selected_files: list[str] = []
+        self.selected_nodeids: list[str] = []
+        self.explicit_targets: list[str] = []
 
     def pytest_collection_modifyitems(self, config, items):
         import pytest
@@ -74,13 +76,16 @@ class Partition:
             affected = self.changed_files is None or file in self.changed_files
             (selected if affected and partition == self.index else deselected).append(item)
         self.selected_files = sorted({item.nodeid.split("::", 1)[0] for item in selected})
+        self.selected_nodeids = [item.nodeid for item in selected]
+        option = getattr(config, "option", None)
+        self.explicit_targets = list(getattr(option, "file_or_dir", ()) or ())
         manifest = {"partition": self.index,
                     "partitionCount": PARTITION_COUNT,
                     "selectionMode": "leaf-tests" if self.changed_files is not None else "full",
                     "selectionReason": self.reason,
                     "changedTestFiles": self.changed_files,
                     "collectedNodeIds": [item.nodeid for item in original],
-                    "selectedNodeIds": [item.nodeid for item in selected]}
+                    "selectedNodeIds": self.selected_nodeids}
         encoded = (json.dumps(manifest, sort_keys=True) + "\n").encode()
         self.manifest_path.write_bytes(encoded)
         print("CI_PARTITION " + json.dumps({"partition": self.index,
@@ -109,12 +114,14 @@ def _split_xdist_args(pytest_args: list[str]) -> tuple[bool, list[str]]:
             idx += 2
             continue
         if arg.startswith("-n") and len(arg) > 2:
-            if arg[2:] != "0":
+            val = arg[2:].lstrip("=")
+            if val and val != "0":
                 uses_xdist = True
             idx += 1
             continue
         if arg.startswith("--numprocesses="):
-            if arg.split("=", 1)[1] != "0":
+            val = arg.split("=", 1)[1]
+            if val and val != "0":
                 uses_xdist = True
             idx += 1
             continue
@@ -127,6 +134,23 @@ def _split_xdist_args(pytest_args: list[str]) -> tuple[bool, list[str]]:
         collect_args.append(arg)
         idx += 1
     return uses_xdist, collect_args
+
+
+def _strip_explicit_targets(pytest_args: list[str], explicit_targets: list[str]) -> list[str]:
+    """Remove explicit CLI test paths/nodeids from pytest_args without touching earlier option values."""
+    if not explicit_targets:
+        return list(pytest_args)
+    remaining = list(reversed(explicit_targets))
+    kept_rev: list[str] = []
+    for arg in reversed(pytest_args):
+        if remaining and arg == remaining[0]:
+            remaining.pop(0)
+            continue
+        kept_rev.append(arg)
+    kept = list(reversed(kept_rev))
+    if kept and kept[-1] == "--":
+        kept.pop()
+    return kept
 
 
 def main():
@@ -152,13 +176,21 @@ def main():
     uses_xdist, collect_args = _split_xdist_args(pytest_args)
     if uses_xdist:
         # Collect once in-process so Partition writes the exact complete manifest
-        # and computes this shard's file list before xdist spawns worker processes.
+        # and computes this shard's targets before xdist spawns worker processes.
         collect_rc = pytest.main(["--collect-only", "-q", *collect_args], plugins=[partition])
         if collect_rc == pytest.ExitCode.NO_TESTS_COLLECTED and partition.empty_leaf_partition:
             return 0
         if collect_rc != 0:
             return collect_rc
-        return pytest.main(["--maxfail=1", *pytest_args, *partition.selected_files])
+        if not partition.selected_files:
+            return 0
+        if partition.explicit_targets:
+            exec_args = _strip_explicit_targets(pytest_args, partition.explicit_targets)
+            targets = partition.selected_nodeids
+        else:
+            exec_args = pytest_args
+            targets = partition.selected_files
+        return pytest.main(["--maxfail=1", *exec_args, *targets])
     result = pytest.main(["--maxfail=1", *pytest_args], plugins=[partition])
     if result == pytest.ExitCode.NO_TESTS_COLLECTED and partition.empty_leaf_partition:
         return 0

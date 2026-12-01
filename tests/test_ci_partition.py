@@ -232,3 +232,79 @@ def test_xdist_flag_collects_exact_manifest_and_executes_only_selected_partition
         manifest = json.loads(path.read_text())
         selected.extend(manifest['selectedNodeIds'])
     assert sorted(selected) == sorted(f'{name}::test_ok' for name in fixture_names)
+
+
+@pytest.mark.parametrize(('args', 'expected'), [
+    (['-n', '0'], False),
+    (['-n0'], False),
+    (['-n=0'], False),
+    (['--numprocesses=0'], False),
+    (['-n', 'auto', '--dist', 'loadfile'], True),
+    (['-n=2'], True),
+    (['-n2'], True),
+    (['--numprocesses=2'], True),
+])
+def test_split_xdist_args_handles_zero_and_active_worker_forms(args, expected):
+    split = runpy.run_path(str(SCRIPT))['_split_xdist_args']
+    uses_xdist, collect_args = split([*args, '-q'])
+    assert uses_xdist is expected
+    assert collect_args == ['-q']
+
+
+def test_xdist_leaf_pr_empty_partitions_exit_cleanly_without_running_unrelated_tests(repository):
+    root, _ = repository
+    (root / 'tests/test_other.py').write_text('def test_unrelated(): raise AssertionError("unrelated executed")\n')
+    base = commit(root)
+    (root / 'tests/test_leaf.py').write_text('def test_first(): pass\ndef test_second(): pass\n')
+    head = commit(root)
+    env = {**os.environ, 'GITHUB_EVENT_NAME': 'pull_request', 'CHANGE_BASE': base, 'CHANGE_HEAD': head}
+    selected = []
+    empty_count = 0
+    for index in range(8):
+        manifest_path = root / f'manifest-xdist-{index}.json'
+        result = subprocess.run(
+            [sys.executable, '-B', str(SCRIPT), str(index), '--manifest', str(manifest_path),
+             '-n', '2', '--dist', 'loadfile', '-q'],
+            cwd=root, env=env, capture_output=True, text=True, timeout=60,
+        )
+        assert result.returncode == 0, result.stdout + result.stderr
+        manifest = json.loads(manifest_path.read_text())
+        assert manifest['selectionMode'] == 'leaf-tests'
+        if not manifest['selectedNodeIds']:
+            empty_count += 1
+        selected.extend(manifest['selectedNodeIds'])
+    assert empty_count == 7
+    assert sorted(selected) == ['tests/test_leaf.py::test_first', 'tests/test_leaf.py::test_second']
+
+
+def test_xdist_positional_nodeid_executes_only_selected_nodeid_in_partition(tmp_path):
+    target_file = 'test_target.py'
+    target_partition = int.from_bytes(hashlib.sha256(target_file.encode()).digest(), 'big') % 8
+    other_file = next(
+        f'test_other_{i}.py' for i in range(64)
+        if int.from_bytes(hashlib.sha256(f'test_other_{i}.py'.encode()).digest(), 'big') % 8 != target_partition
+    )
+    (tmp_path / target_file).write_text(
+        'def test_wanted(): pass\n'
+        'def test_unwanted(): raise AssertionError("unselected nodeid in same file executed")\n'
+    )
+    (tmp_path / other_file).write_text(
+        'def test_other_partition(): raise AssertionError("other partition executed")\n'
+    )
+    manifest_path = tmp_path / 'manifest.json'
+    result = subprocess.run(
+        [sys.executable, '-B', str(SCRIPT), str(target_partition), '--manifest', str(manifest_path),
+         '-n', '2', '-q', f'{target_file}::test_wanted', f'{other_file}::test_other_partition'],
+        cwd=tmp_path,
+        env={**os.environ, 'PYTHONDONTWRITEBYTECODE': '1'},
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    manifest = json.loads(manifest_path.read_text())
+    assert manifest['selectedNodeIds'] == [f'{target_file}::test_wanted']
+    assert sorted(manifest['collectedNodeIds']) == sorted([
+        f'{target_file}::test_wanted',
+        f'{other_file}::test_other_partition',
+    ])

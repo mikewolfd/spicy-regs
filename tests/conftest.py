@@ -371,7 +371,7 @@ def installed_httpfs() -> Path:
         import fcntl
     except ImportError:
         return _ensure()
-    lock_path = Path(tempfile.gettempdir()) / "spicy-regs-duckdb-httpfs.lock"
+    lock_path = Path(tempfile.gettempdir()) / f"spicy-regs-duckdb-httpfs-{os.getuid()}.lock"
     with lock_path.open("a+") as lock_file:
         fcntl.flock(lock_file, fcntl.LOCK_EX)
         try:
