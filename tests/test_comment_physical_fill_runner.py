@@ -855,3 +855,150 @@ def test_pilot_checks_exact_prepared_values_before_writing(tmp_path, catalog, mo
     args.workdir.mkdir()
     run.run_group(args, store, "test")
     assert run.load(args.workdir / "result.json")["written"]["rows_changed"] == observed["rows"] == 1
+
+
+@pytest.mark.parametrize(
+    "bad_case",
+    [
+        "planned_zero",
+        "table_uuid_drift",
+        "schema_id_drift",
+        "missing_before_in_log",
+        "expired_before_snapshot",
+        "forked_parent",
+        "zero_row_append",
+        "replace_with_deleted",
+        "last_sequence_mismatch",
+        "malformed_reviewed",
+    ],
+)
+def test_reconcile_append_history_additional_guards(tmp_path, monkeypatch, bad_case):
+    before = {"table_uuid": "comments-id", "snapshot_id": 1, "schema_id": 1}
+    current = {**before, "snapshot_id": 3}
+    receipt = {"table_uuid": "receipts-id", "snapshot_id": 40, "schema_id": 0}
+    totals = {"total-data-files": 10, "total-records": 100, "total-delete-files": 2, "total-position-deletes": 5}
+    grown = {**totals, "total-data-files": 11, "total-records": 103}
+    added = {**grown, "operation": "append", "added-data-files": 1, "added-records": 3}
+    rewritten = {**grown, "operation": "replace", "manifests-replaced": 2}
+    snaps = [
+        {"snapshot-id": 1, "sequence-number": 10, "summary": totals},
+        {"snapshot-id": 2, "sequence-number": 11, "parent-snapshot-id": 1, "summary": added},
+        {"snapshot-id": 3, "sequence-number": 12, "parent-snapshot-id": 2, "summary": rewritten},
+    ]
+    reviewed = {"comments": current, "receipts": receipt, "batch": "test-batch"}
+    history = [{"snapshot-id": i} for i in (1, 2, 3)]
+    last_seq = 12
+    pending = {"state": "pending", "snapshot_before": before, "planned": 2, "batch": "test-batch", "files": ["a"], "prepare_id": "p"}
+    if bad_case == "planned_zero":
+        pending["planned"] = 0
+    elif bad_case == "table_uuid_drift":
+        before["table_uuid"] = "other-id"
+    elif bad_case == "schema_id_drift":
+        before["schema_id"] = 0
+    elif bad_case == "missing_before_in_log":
+        history = [{"snapshot-id": 2}, {"snapshot-id": 3}]
+    elif bad_case == "expired_before_snapshot":
+        snaps = snaps[1:]
+    elif bad_case == "forked_parent":
+        snaps[2]["parent-snapshot-id"] = 1
+    elif bad_case == "zero_row_append":
+        added["added-records"] = 0
+        grown["total-records"] = 100
+    elif bad_case == "replace_with_deleted":
+        rewritten["deleted-records"] = 0
+    elif bad_case == "last_sequence_mismatch":
+        last_seq = 13
+    elif bad_case == "malformed_reviewed":
+        reviewed = {"batch": "test-batch"}
+    comments = {
+        "table-uuid": current["table_uuid"], "current-schema-id": current["schema_id"], "current-snapshot-id": 3,
+        "last-sequence-number": last_seq, "snapshots": snaps, "snapshot-log": history,
+    }
+    receipts = {"table-uuid": "receipts-id", "current-schema-id": 0, "current-snapshot-id": 40}
+    monkeypatch.setattr(run.iceberg, "_catalog_metadata", lambda con, namespace, table:
+                        {"comments": comments, "etl_receipts": receipts}[table])
+    journal = tmp_path / "journal.jsonl"
+    writer._append(journal, pending)
+    original = journal.read_bytes()
+    import duckdb
+
+    with duckdb.connect() as con:
+        with pytest.raises(RuntimeError):
+            writer._reconcile_append_history(con, journal, pending, reviewed)
+        assert journal.read_bytes() == original
+
+
+def test_reconcile_pending_with_reviewed_history_end_to_end_and_direct_limits(tmp_path, catalog, monkeypatch):
+    """End-to-end reconcile_pending(..., reviewed_history=...) appends abandoned and direct writer calls apply resources."""
+    from spicy_regs.duckdb_settings import ExportResources
+
+    with pytest.raises(ValueError, match="max_spill"):
+        with etl_bulk.bulk_limits(threads=1, memory_limit="1GB", max_spill=" "):
+            pass
+
+    observed_limits: list[etl_bulk.BulkLimits | None] = []
+    from spicy_regs.sources import regulatory_catalog as native
+    real_processing = native.processing_table
+
+    def spy_processing(*args, **kwargs):
+        observed_limits.append(etl_bulk._limits.get())
+        return real_processing(*args, **kwargs)
+
+    monkeypatch.setattr(native, "processing_table", spy_processing)
+    seed(catalog, [row("A", agency="EPA")])
+    reads(tmp_path, [{"key": "a", "comment_id": "A", "attachments_json": LISTED}])
+    res = ExportResources(memory="2GB", threads=2, max_spill="1GB")
+    observed_limits.clear()
+    with catalog() as con:
+        writer.prepare(tmp_path, con=con, resources=res)
+        written = writer.write(tmp_path, con=con, resources=res)
+        assert written["rows_changed"] == 1
+        verified_line = [ln for ln in writer._lines(next((tmp_path / "fill").glob("write-journal-*.jsonl")))
+                         if ln["state"] == "verified"][-1]
+        writer.undo(tmp_path, verified_line["batch"], expected_snapshot=verified_line["snapshot_after"]["snapshot_id"],
+                    resources=res, con=con)
+    assert len(observed_limits) >= 3
+    assert observed_limits == [etl_bulk.BulkLimits(2, "2GB", False, "1GB")] * len(observed_limits)
+
+    # Now test reconcile_pending(..., reviewed_history=...) end-to-end via mocked catalog metadata.
+    out = writer.fill_dir(tmp_path)
+    jpath = next(out.glob("write-journal-*.jsonl"))
+    prepare_json = json.loads((out / "prepare.json").read_text())
+    pre = out / "preimage" / "pending-pre.parquet"
+    pre.write_bytes(b"preimage-bytes")
+    before = {"table_uuid": "comments-id", "snapshot_id": 1, "schema_id": 1}
+    current = {**before, "snapshot_id": 2}
+    pending = {"state": "pending", "batch": "p-batch", "files": ["EPA"], "prepare_id": prepare_json["prepare_id"],
+               "planned": 1, "snapshot_before": before, "preimage": str(pre), "preimage_sha256": run.digest(pre)}
+    writer._append(jpath, pending)
+    receipt = out / "recovery.json"
+    receipt.write_text(json.dumps({
+        "files": {
+            "prepare.json": {"sha256": run.digest(out / "prepare.json"), "bytes": (out / "prepare.json").stat().st_size},
+            jpath.name: {"sha256": run.digest(jpath), "bytes": jpath.stat().st_size},
+            "preimage/pending-pre.parquet": {"sha256": pending["preimage_sha256"], "bytes": pre.stat().st_size},
+        }
+    }))
+    reviewed = {"comments": current, "receipts": {"table_uuid": "r-id", "snapshot_id": 9, "schema_id": 0}, "batch": "p-batch"}
+    totals = {"total-data-files": 1, "total-records": 1, "total-delete-files": 0, "total-position-deletes": 0}
+    comments_meta = {
+        "table-uuid": "comments-id", "current-schema-id": 1, "current-snapshot-id": 2, "last-sequence-number": 2,
+        "snapshot-log": [{"snapshot-id": 1}, {"snapshot-id": 2}],
+        "snapshots": [
+            {"snapshot-id": 1, "sequence-number": 1, "summary": totals},
+            {"snapshot-id": 2, "sequence-number": 2, "parent-snapshot-id": 1,
+             "summary": {**totals, "operation": "append", "added-data-files": 1, "added-records": 2,
+                         "total-data-files": 2, "total-records": 3}},
+        ],
+    }
+    receipts_meta = {"table-uuid": "r-id", "current-schema-id": 0, "current-snapshot-id": 9}
+    monkeypatch.setattr(writer.iceberg, "_catalog_metadata", lambda con, ns, tbl:
+                        {"comments": comments_meta, "etl_receipts": receipts_meta}[tbl])
+    with catalog() as con:
+        outcome = writer.reconcile_pending(
+            tmp_path, reviewed_history=reviewed, receipt_path=receipt, receipt_sha256=run.digest(receipt),
+            resources=res, con=con,
+        )
+    assert outcome["outcome"] == "abandoned"
+    assert outcome["snapshot_after"] == current
+    assert writer._lines(jpath)[-1]["state"] == "abandoned"

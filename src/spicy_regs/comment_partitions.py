@@ -139,7 +139,7 @@ def copy_restore_with_receipts(con, restore, prior, schema, target):
             groups = defaultdict(list)
             for i in range(file.num_row_groups):
                 stats = file.metadata.row_group(i).column(0).statistics
-                if not stats or stats.min != stats.max:
+                if not stats or not stats.has_min_max or stats.min != stats.max:
                     raise ValueError("Mixed comment join bucket")
                 groups[stats.min].append(i)
             streams = [_ordered_bucket(file, indices) for indices in groups.values()]

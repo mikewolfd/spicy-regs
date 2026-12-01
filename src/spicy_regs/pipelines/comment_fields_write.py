@@ -201,6 +201,16 @@ BATCH_BYTES = 512 * 2**20
 WRITE_RESOURCES = ExportResources(memory="6GB", threads=4)
 
 
+def _apply_bulk_limits(resources: ExportResources):
+    """Apply ``resources`` as default bulk limits unless an enclosing caller already set them."""
+    return bulk_limits(
+        threads=resources.threads,
+        memory_limit=resources.memory,
+        max_spill=resources.max_spill or "32GB",
+        if_unset=True,
+    )
+
+
 class FillVerificationError(RuntimeError):
     """A batch's rows, read back inside its transaction, differ from its pre-image with the fill applied."""
 
@@ -454,8 +464,19 @@ def prepare(
     con = con or iceberg._connect()
     out = fill_dir(workdir)
     out.mkdir(parents=True, exist_ok=True)
-    try:
-        (resources or WRITE_RESOURCES).configure(con, out / "spill")
+    active_resources = resources or WRITE_RESOURCES
+    with ExitStack() as cleanup:
+        if own:
+            cleanup.callback(con.close)
+        cleanup.enter_context(_apply_bulk_limits(active_resources))
+
+        def remove_udfs():
+            for c in additive:
+                with suppress(Exception):
+                    con.remove_function(f"_additive_{c}")
+
+        cleanup.callback(remove_udfs)
+        active_resources.configure(con, out / "spill")
         storage_access(con)
         namespace = iceberg._selected_catalog_namespace(con, COMMENT)
         snapshot = iceberg._read_snapshot(con, COMMENT, namespace=namespace)
@@ -695,12 +716,6 @@ def prepare(
         files = con.execute(f"SELECT file, rows FROM read_parquet({_sql(out / 'files.parquet')})").fetchall()
         if iceberg._read_snapshot(con, COMMENT) != snapshot:
             raise RuntimeError('Catalog changed while preparing field fill; retry')
-    finally:
-        for c in additive:
-            with suppress(Exception):
-                con.remove_function(f"_additive_{c}")
-        if own:
-            con.close()
     unsized = [file for file, _ in files if sizes.get(file) is None]
     if unsized:
         raise RuntimeError(f"no size read for {len(unsized)} data files (first {unsized[0]}); the batches pack by "
@@ -746,8 +761,12 @@ def prepare_empty_original_document_id(
     con = con or iceberg._connect()
     out = fill_dir(workdir)
     out.mkdir(parents=True, exist_ok=True)
-    try:
-        (resources or WRITE_RESOURCES).configure(con, out / "spill")
+    active_resources = resources or WRITE_RESOURCES
+    with ExitStack() as cleanup:
+        if own:
+            cleanup.callback(con.close)
+        cleanup.enter_context(_apply_bulk_limits(active_resources))
+        active_resources.configure(con, out / "spill")
         storage_access(con)
         namespace = iceberg._selected_catalog_namespace(con, COMMENT)
         snapshot = iceberg._read_snapshot(con, COMMENT, namespace=namespace)
@@ -817,9 +836,6 @@ def prepare_empty_original_document_id(
         files = con.execute(f"SELECT file, rows FROM read_parquet({_sql(out / 'files.parquet')})").fetchall()
         if iceberg._read_snapshot(con, COMMENT, namespace=namespace) != snapshot:
             raise RuntimeError("Catalog changed while preparing empty_original_document_id nullification; retry")
-    finally:
-        if own:
-            con.close()
     unsized = [file for file, _ in files if sizes.get(file) is None]
     if unsized:
         raise RuntimeError(
@@ -918,7 +934,10 @@ def write(
     if missing:
         raise RuntimeError(f"the comments catalog lacks {missing}; the fill never migrates it")
     totals = {"batches": 0, "rows_changed": 0, "files_skipped_verified": len(done)}
-    try:
+    with ExitStack() as cleanup:
+        if own:
+            cleanup.callback(con.close)
+        cleanup.enter_context(_apply_bulk_limits(resources))
         pending = lines[-1] if lines and lines[-1]["state"] == "pending" else None
         if pending is not None:
             expected = _recover(con, journal, pending, prepared, table, expected)
@@ -933,9 +952,6 @@ def write(
             expected = after
             totals["batches"] += 1
             totals["rows_changed"] += changed
-    finally:
-        if own:
-            con.close()
     return totals
 
 
@@ -1216,52 +1232,71 @@ def _reconcile_append_history(con, journal: Path, pending: dict, reviewed: dict)
     """Exclude the pending replacement from its parent and check the reviewed history before journaling."""
     from spicy_regs.sources.regulatory_catalog import namespace
 
-    before = pending["snapshot_before"]
+    before = pending.get("snapshot_before")
+    if not isinstance(before, dict) or not isinstance(reviewed, dict):
+        raise RuntimeError("Reviewed batch or catalog snapshot pair differs")
     with iceberg._transaction(con):
         comments = iceberg._catalog_metadata(con, namespace(), COMMENT.name)
         receipts = iceberg._catalog_metadata(con, namespace(), "etl_receipts")
     current = iceberg._current_snapshot(comments).__dict__
-    if (pending["planned"] <= 0 or reviewed["batch"] != pending["batch"] or current != reviewed["comments"]
-            or iceberg._current_snapshot(receipts).__dict__ != reviewed["receipts"]
-            or (current["table_uuid"], current["schema_id"]) != (before["table_uuid"], before["schema_id"])):
+    planned = pending.get("planned")
+    if (
+        type(planned) is not int
+        or planned <= 0
+        or reviewed.get("batch") != pending.get("batch")
+        or current != reviewed.get("comments")
+        or iceberg._current_snapshot(receipts).__dict__ != reviewed.get("receipts")
+        or (current.get("table_uuid"), current.get("schema_id"))
+        != (before.get("table_uuid"), before.get("schema_id"))
+    ):
         raise RuntimeError("Reviewed batch or catalog snapshot pair differs")
-    log = comments["snapshot-log"]
-    starts = [i for i, row in enumerate(log) if row["snapshot-id"] == before["snapshot_id"]]
+    log = comments.get("snapshot-log") or []
+    starts = [i for i, row in enumerate(log) if row.get("snapshot-id") == before.get("snapshot_id")]
     if len(starts) != 1:
         raise RuntimeError("Original snapshot missing or repeated in catalog history")
     chain = log[starts[0]:]
-    snaps = {s["snapshot-id"]: s for s in comments["snapshots"]}
-    if len(chain) < 2 or chain[-1]["snapshot-id"] != current["snapshot_id"]:
+    snaps = {s["snapshot-id"]: s for s in (comments.get("snapshots") or ()) if "snapshot-id" in s}
+    if len(chain) < 2 or chain[-1].get("snapshot-id") != current["snapshot_id"]:
         raise RuntimeError("Incomplete successor history for pending batch")
+    prior = snaps.get(before.get("snapshot_id"))
+    first_child = snaps.get(chain[1].get("snapshot-id"))
+    if prior is None or first_child is None:
+        raise RuntimeError("Snapshot metadata is missing from catalog history")
     # A positive replacement adds position deletes at its parent. An append-only first child excludes it.
-    if snaps[chain[1]["snapshot-id"]]["summary"]["operation"] != "append":
+    if (first_child.get("summary") or {}).get("operation") != "append":
         raise RuntimeError("First successor must be an unrelated positive append")
-    prior = snaps[before["snapshot_id"]]
     totals = ("total-data-files", "total-records", "total-delete-files", "total-position-deletes")
     for entry in chain[1:]:
-        child = snaps[entry["snapshot-id"]]
+        child = snaps.get(entry.get("snapshot-id"))
+        if child is None:
+            raise RuntimeError("Successor snapshot is missing from catalog history")
         if (child.get("parent-snapshot-id") != prior["snapshot-id"]
-                or child["sequence-number"] != prior["sequence-number"] + 1):
+                or child.get("sequence-number") != prior["sequence-number"] + 1):
             raise RuntimeError("Snapshot history forked, rolled back or skipped a sequence")
-        summary = child["summary"]
-        if summary["operation"] == "append":
-            expected = (int(summary["added-data-files"]), int(summary["added-records"]), 0, 0)
+        summary = child.get("summary")
+        prior_summary = prior.get("summary")
+        if not isinstance(summary, dict) or not isinstance(prior_summary, dict) or any(
+            k not in summary or k not in prior_summary for k in totals
+        ):
+            raise RuntimeError("Snapshot summary metadata is incomplete")
+        if summary.get("operation") == "append":
+            expected = (int(summary.get("added-data-files", 0)), int(summary.get("added-records", 0)), 0, 0)
             if min(expected[:2]) <= 0 or any(int(summary.get(k, 0)) for k in (
                 "deleted-records", "deleted-data-files", "added-delete-files", "removed-delete-files",
                 "added-position-deletes", "removed-position-deletes", "added-equality-deletes",
             )):
                 raise RuntimeError("Append changed existing files or deletes")
-        elif summary["operation"] == "replace" and int(summary.get("manifests-replaced", 0)) > 0:
+        elif summary.get("operation") == "replace" and int(summary.get("manifests-replaced", 0)) > 0:
             # A manifest rewrite can change file descriptors' representation without rewriting a data or delete file.
             if any(k.startswith(("added-", "deleted-", "removed-")) for k in summary):
                 raise RuntimeError("Replacement includes file or row changes")
             expected = (0, 0, 0, 0)
         else:
             raise RuntimeError("Snapshot history includes a possible subject replacement")
-        if tuple(int(summary[k]) - int(prior["summary"][k]) for k in totals) != expected:
+        if tuple(int(summary[k]) - int(prior_summary[k]) for k in totals) != expected:
             raise RuntimeError("Snapshot file, record or delete totals differ")
         prior = child
-    if prior["sequence-number"] != comments["last-sequence-number"]:
+    if prior["sequence-number"] != comments.get("last-sequence-number"):
         raise RuntimeError("Unaccounted catalog sequence after the reviewed head")
     _append(journal, {**{k: pending[k] for k in ("batch", "files", "prepare_id")}, "state": "abandoned",
                       "reviewed_history": reviewed, "successors": len(chain) - 1})
@@ -1325,14 +1360,14 @@ def reconcile_pending(
     resources.configure(con, out / "spill")
     storage_access(con)
     table = iceberg._qualified(COMMENT)
-    try:
+    with ExitStack() as cleanup:
+        if own:
+            cleanup.callback(con.close)
+        cleanup.enter_context(_apply_bulk_limits(resources))
         if reviewed_history is None:
             after = _recover(con, journal, pending, prepared, table, expected)
         else:
             after = _reconcile_append_history(con, journal, pending, reviewed_history)
-    finally:
-        if own:
-            con.close()
     terminal = _lines(journal)[-1]
     return {
         "outcome": terminal["state"],
@@ -1457,6 +1492,7 @@ def undo(workdir: Path, batch: str, *, expected_snapshot: int, resources: Export
             return name
 
         resources = resources or WRITE_RESOURCES
+        cleanup.enter_context(_apply_bulk_limits(resources))
         resources.configure(con, fill_dir(workdir) / "spill")
         storage_access(con)
         current = iceberg._read_snapshot(con, COMMENT)

@@ -543,6 +543,77 @@ def _comment_footer_fields(schema):
     return list(children(schema))
 
 
+def _legacy_comment_specs(current_schema, *, target_attachments_sql: str, schemas):
+    """Return validated pre-migration comments schema specs that safely widen into the current schema."""
+    from spicy_regs.policy_migrations import earlier_policy
+    from spicy_regs.transforms.regulations_shape import COMMENT_ATTACHMENT_METADATA
+
+    added = [name for _, name, _ in COMMENT_ATTACHMENT_METADATA]
+    v2 = earlier_policy('comments', 'regulations-native-v2')
+    v2_declared = described_schema(v2.subject_schema)
+    specs = []
+    for schema in schemas:
+        if schema['schema-id'] == current_schema['schema-id'] or len(schema['fields']) != len(current_schema['fields']):
+            continue
+        if any(
+            (s_field != c_field if c_field['name'] != 'attachments' else False)
+            for s_field, c_field in zip(schema['fields'], current_schema['fields'], strict=True)
+        ):
+            continue
+        s_att = next((f for f in schema['fields'] if f['name'] == 'attachments'), None)
+        c_att = next((f for f in current_schema['fields'] if f['name'] == 'attachments'), None)
+        if s_att is None or c_att is None:
+            continue
+        if (s_att.get('id'), s_att.get('name'), s_att.get('required')) != (
+            c_att.get('id'), c_att.get('name'), c_att.get('required')
+        ):
+            continue
+        s_type, c_type = s_att.get('type'), c_att.get('type')
+        if not isinstance(s_type, dict) or not isinstance(c_type, dict):
+            continue
+        if (s_type.get('type'), s_type.get('element-id'), s_type.get('element-required')) != (
+            'list', c_type.get('element-id'), c_type.get('element-required')
+        ) or c_type.get('type') != 'list':
+            continue
+        s_elem_type, c_elem_type = s_type.get('element'), c_type.get('element')
+        if (not isinstance(s_elem_type, dict) or not isinstance(c_elem_type, dict)
+                or s_elem_type.get('type') != 'struct' or c_elem_type.get('type') != 'struct'):
+            continue
+        s_elem = s_elem_type.get('fields', [])
+        c_elem = c_elem_type.get('fields', [])
+        if (len(c_elem) != len(s_elem) + len(added)
+                or s_elem != c_elem[:-len(added)]
+                or [f.get('name') for f in c_elem[-len(added):]] != added
+                or any(f.get('required') is not False for f in c_elem[-len(added):])):
+            continue
+        specs.append((
+            _comment_footer_fields(schema),
+            len(schema['fields']),
+            v2_declared,
+            f'p.* EXCLUDE (filename, file_row_number) REPLACE (CAST(p.attachments AS {target_attachments_sql}) AS attachments)',
+        ))
+    return specs
+
+
+def _comment_read_projection(con, path: str, *, current_spec, legacy_specs) -> str:
+    """Validate physical Parquet columns and Iceberg field IDs for ``path`` and return its SELECT projection."""
+    footer = con.execute('''SELECT name, field_id, repetition_type, num_children, type, duckdb_type,
+        coalesce(converted_type='LIST' OR logical_type LIKE 'ListType%', false)
+        FROM parquet_schema(?) ORDER BY column_id''', [path]).fetchall()
+    logical = [(r[0], r[1]) for r in con.execute(
+        'DESCRIBE SELECT * FROM read_parquet(?, hive_partitioning=false)', [path]).fetchall()]
+    matched_columns = False
+    for expected_fields, top_count, expected_declared, projection in (current_spec, *legacy_specs):
+        if logical != expected_declared:
+            continue
+        matched_columns = True
+        if footer[1:] == expected_fields and footer[0][1:] == (None, 'REQUIRED', top_count, None, None, False):
+            return projection
+    if matched_columns:
+        raise ValueError(f'Physical comment schema or field IDs differ in {path}')
+    raise ValueError(f'Physical comment columns differ from declared policy in {path}')
+
+
 def _copy_visible_comments(con, record_type, keys, where, subject):
     """Resolve positions through Iceberg deletes before reading selected physical subjects."""
     from . import iceberg
@@ -558,37 +629,32 @@ def _copy_visible_comments(con, record_type, keys, where, subject):
         expected = con.execute(f'SELECT count(*) FROM {keys}').fetchone()[0]
         if invalid or not (expected == count == distinct_keys == distinct_positions):
             raise ValueError('Missing, duplicate or out-of-scope visible comment location')
-        bounds = con.execute(f'SELECT filename, min(file_row_number), max(file_row_number) '
+        bounds = con.execute(f'SELECT filename, count(*), min(file_row_number), max(file_row_number) '
                              f'FROM {addresses} GROUP BY filename').fetchall()
-        paths = [path for path, _, _ in bounds]
+        paths = [path for path, _, _, _ in bounds]
         if not paths or any(not (p.startswith('s3://') or Path(p).is_absolute())
                             or any(c in p for c in '*?[]{}') for p in paths):
             raise ValueError('Expected literal comment data file paths')
         metadata = iceberg._table_metadata(con, record_type, namespace=namespace())
         schema, = [s for s in metadata['schemas'] if s['schema-id'] == metadata['current-schema-id']]
-        fields = _comment_footer_fields(schema)
         declared = described_schema(policy('comments').subject_schema)
-        for path in paths:
-            # Root has no Iceberg ID. Check every child in order, including list wrappers.
-            footer = con.execute('''SELECT name, field_id, repetition_type, num_children, type, duckdb_type,
-                coalesce(converted_type='LIST' OR logical_type LIKE 'ListType%', false)
-                FROM parquet_schema(?) ORDER BY column_id''', [path]).fetchall()
-            logical = con.execute('DESCRIBE SELECT * FROM read_parquet(?, hive_partitioning=false)', [path]).fetchall()
-            if [(r[0], r[1]) for r in logical] != declared:
-                raise ValueError(f'Physical comment columns differ from declared policy in {path}')
-            if footer[1:] != fields or footer[0][1:] != (None, 'REQUIRED', len(schema['fields']), None, None, False):
-                raise ValueError(f'Physical comment schema or field IDs differ in {path}')
-        # Hive directory names must never supply or override subject columns.
+        current_spec = (_comment_footer_fields(schema), len(schema['fields']), declared,
+                        'p.* EXCLUDE (filename, file_row_number)')
+        legacy_specs = _legacy_comment_specs(
+            schema, target_attachments_sql=dict(declared)['attachments'], schemas=metadata['schemas'],
+        )
+        # Validate each file independently so mixed pre/post-migration Parquet schemas never collide,
+        # and verify per-file row counts before projecting bounded row ranges.
         scan = 'read_parquet(?, filename=true, file_row_number=true, hive_partitioning=false)'
         join = f'FROM {scan} p SEMI JOIN {addresses} a USING (filename, file_row_number, comment_id)'
-        if con.execute(f'SELECT count(*) {join}', [paths]).fetchone()[0] != count:
-            raise ValueError('Raw comment key or position differs from the visible Iceberg location')
-        # Give each wide scan its own physical bounds. The join excludes holes and deleted predecessors.
         queries = []
         parameters = []
-        for path, first, last in bounds:
-            queries.append(f'SELECT p.* EXCLUDE (filename, file_row_number) {join} '
-                           'WHERE p.file_row_number BETWEEN ? AND ? AND p.filename=?')
+        for path, file_count, first, last in bounds:
+            projection = _comment_read_projection(con, path, current_spec=current_spec, legacy_specs=legacy_specs)
+            bound_filter = 'WHERE p.file_row_number BETWEEN ? AND ? AND p.filename=?'
+            if con.execute(f'SELECT count(*) {join} {bound_filter}', [path, first, last, path]).fetchone()[0] != file_count:
+                raise ValueError('Raw comment key or position differs from the visible Iceberg location')
+            queries.append(f'SELECT {projection} {join} {bound_filter}')
             parameters.extend([path, first, last, path])
         _copy(con, ' UNION ALL '.join(queries), subject, parameters=parameters,
               resources=_layout('comments'), ordered=False)

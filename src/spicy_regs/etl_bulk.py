@@ -120,8 +120,15 @@ _limits: ContextVar[BulkLimits | None] = ContextVar("spicy_bulk_limits", default
 def bulk_limits(*, threads: int, memory_limit: str, require_bulk: bool = False, if_unset: bool = False,
                 max_spill: str = "32GB"):
     """With if_unset, keep an enclosing caller's complete resource and fallback policy."""
-    if type(threads) is not int or threads < 1 or not isinstance(memory_limit, str) or not memory_limit.strip():
-        raise ValueError("Bulk limits need positive threads and an explicit memory limit")
+    if (
+        type(threads) is not int
+        or threads < 1
+        or not isinstance(memory_limit, str)
+        or not memory_limit.strip()
+        or not isinstance(max_spill, str)
+        or not max_spill.strip()
+    ):
+        raise ValueError("Bulk limits need positive threads, memory_limit, and max_spill")
     if if_unset and _limits.get() is not None:
         yield
         return
