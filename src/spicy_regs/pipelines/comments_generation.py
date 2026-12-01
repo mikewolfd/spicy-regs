@@ -260,9 +260,14 @@ def build_comments_generation(output_dir, result, *, owned_output_root: Path | N
         if owned_output_root is not None
         else None
     )
-    if adopt_plan is not None and output_dir.resolve().is_relative_to(adopt_plan[0]):
+    resolved_output = output_dir.resolve()
+    existing_output = next(p for p in (resolved_output, *resolved_output.parents) if p.exists())
+    if (
+        adopt_plan is not None
+        and resolved_output.is_relative_to(adopt_plan[0])
+        and existing_output.stat().st_dev == adopt_plan[0].stat().st_dev
+    ):
         resolved_root, resolved_files = adopt_plan
-        resolved_output = output_dir.resolve()
         directory = resolved_output / ".comments-generations" / uuid4().hex
         build_generation(
             directory,

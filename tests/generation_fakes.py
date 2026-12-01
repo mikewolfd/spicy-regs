@@ -96,11 +96,13 @@ class Store:
     def _etag(self, key):
         return self.etags.get(key) or '"' + _md5(self.objects[key]).hex() + '"'
 
-    def copy_object(self, *, Bucket, Key, CopySource, **kwargs):
+    def copy_object(self, *, Bucket, Key, CopySource, CopySourceIfMatch=None, **kwargs):
         source_key = CopySource["Key"]
         with self._lock:
             if source_key not in self.objects:
                 raise error("NoSuchKey")
+            if CopySourceIfMatch is not None and self._etag(source_key).strip('"') != str(CopySourceIfMatch).strip('"'):
+                raise error("PreconditionFailed")
             if Key in self.objects:
                 raise error("PreconditionFailed")
             self.objects[Key] = self.objects[source_key]

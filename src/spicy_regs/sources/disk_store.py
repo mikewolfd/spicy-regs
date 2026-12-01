@@ -448,13 +448,15 @@ class DiskStore:
             if temporary is not None:
                 temporary.unlink(missing_ok=True)
 
-    def copy_object(self, *, Bucket, Key, CopySource):
+    def copy_object(self, *, Bucket, Key, CopySource, CopySourceIfMatch=None):
         """A server-side copy as R2 makes one: the source's bytes and ETag, no stored SHA-256, never an overwrite."""
         target, source = self.path(Bucket, Key), CopySource['Key']
         self.path(CopySource['Bucket'], source)
         with self.lock:
             if not self._exists(source):
                 raise refused('NoSuchKey')
+            if CopySourceIfMatch is not None and self.etags.get(source, '').strip('"') != str(CopySourceIfMatch).strip('"'):
+                raise refused('PreconditionFailed')
             if self._exists(Key):
                 raise refused('PreconditionFailed')
             if source in self._references:

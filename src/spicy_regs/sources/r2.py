@@ -22,6 +22,7 @@ from pathlib import Path
 
 import boto3
 from boto3.exceptions import S3UploadFailedError
+from botocore.config import Config
 import httpx
 from loguru import logger
 
@@ -177,6 +178,7 @@ def get_r2_client():
         aws_access_key_id=getenv("R2_ACCESS_KEY_ID"),
         aws_secret_access_key=getenv("R2_SECRET_ACCESS_KEY"),
         region_name="auto",
+        config=Config(max_pool_connections=16),
     )
 
 

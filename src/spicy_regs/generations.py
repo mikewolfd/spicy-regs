@@ -36,6 +36,7 @@ _PART_NAME = re.compile(r"part-\d{6}\.parquet\Z")
 # always call verify_generation/verify_generation_source and perform full admission.
 _OWNER_ADMISSIONS: OrderedDict[str, None] = OrderedDict()
 _DEFAULT_PACKAGE_ROOT = Path(__file__).resolve().parent
+_DEFAULT_RULESPEC_ROOT: Path | None = None
 
 
 @functools.cache
@@ -65,11 +66,14 @@ def validation_identity() -> dict:
     instead of repeating it: SpicyDocs is held by its code bytes, not only its release string, and the platform
     by system and machine (not the OS point release, which would refuse a minor update for no reason).
     """
+    global _DEFAULT_RULESPEC_ROOT
     import rulespec_artifacts
 
     spicy_regs_root = Path(__file__).resolve().parent
     rulespec_root = Path(rulespec_artifacts.__file__).resolve().parent
-    if spicy_regs_root == _DEFAULT_PACKAGE_ROOT:
+    if _DEFAULT_RULESPEC_ROOT is None:
+        _DEFAULT_RULESPEC_ROOT = rulespec_root
+    if spicy_regs_root == _DEFAULT_PACKAGE_ROOT and rulespec_root == _DEFAULT_RULESPEC_ROOT:
         return _copy_validation_identity(_cached_validation_identity(spicy_regs_root, rulespec_root))
     return {
         "spicy_regs": _package_tree(spicy_regs_root),
@@ -97,6 +101,28 @@ def _control_file_states(directory: Path, artifact) -> dict[str, object]:
     return {key: LocalFileState.from_stat(os.lstat(directory / key)) for key in keys}
 
 
+def _read_local_control(source, key: str) -> bytes:
+    """Read a small control file through ``LocalMemberSource.open`` with ``O_NOFOLLOW`` containment."""
+    from rulespec_artifacts import (
+        ArtifactVerificationError,
+        MemberNotFoundError,
+        MemberSourceError,
+        VerificationIssue,
+    )
+
+    try:
+        with source.open(key) as stream:
+            return stream.read()
+    except MemberNotFoundError as exc:
+        raise ArtifactVerificationError(
+            VerificationIssue("invalid.membership-missing", key, f"control file is missing: {exc}")
+        ) from exc
+    except (MemberSourceError, OSError) as exc:
+        raise ArtifactVerificationError(
+            VerificationIssue("invalid.manifest", key, f"control file could not be read safely: {exc}")
+        ) from exc
+
+
 def verify_admitted_local_states(
     directory: Path,
     artifact,
@@ -110,6 +136,10 @@ def verify_admitted_local_states(
         LocalMemberSource,
         ROOT_OBJECT_KEY,
         VerificationIssue,
+        expected_artifact_digest,
+        expected_logical_id,
+        parse_canonical_json,
+        sha256_digest,
     )
 
     states = artifact.local_member_states
@@ -117,11 +147,31 @@ def verify_admitted_local_states(
         raise ArtifactVerificationError(
             VerificationIssue("invalid.identity", str(directory), "admitted artifact has no local file states")
         )
+    source = LocalMemberSource(directory)
     expected_controls = (
         dict(control_states)
         if control_states is not None
         else {key: None for key in (ROOT_OBJECT_KEY, *(m.object_key for m in artifact.manifests))}
     )
+    if control_states is None:
+        raw_root = _read_local_control(source, ROOT_OBJECT_KEY)
+        parsed_root = parse_canonical_json(raw_root)
+        if (
+            not isinstance(parsed_root, dict)
+            or expected_artifact_digest(parsed_root) != artifact.pin.artifact_digest
+            or parsed_root.get("artifactDigest") != artifact.pin.artifact_digest
+            or expected_logical_id(parsed_root) != artifact.pin.logical_id
+            or parsed_root.get("logicalId") != artifact.pin.logical_id
+        ):
+            raise ArtifactVerificationError(
+                VerificationIssue("invalid.identity", ROOT_OBJECT_KEY, "control root changed after admission")
+            )
+        for manifest in artifact.manifests:
+            raw_manifest = _read_local_control(source, manifest.object_key)
+            if sha256_digest(raw_manifest) != manifest.sha256:
+                raise ArtifactVerificationError(
+                    VerificationIssue("invalid.manifest", manifest.object_key, "control manifest changed after admission")
+                )
     for key, expected in expected_controls.items():
         path = directory / key
         try:
@@ -147,7 +197,7 @@ def verify_admitted_local_states(
             raise ArtifactVerificationError(
                 VerificationIssue("invalid.member-digest", key, "member file changed during admission")
             )
-    current_keys = set(LocalMemberSource(directory).keys())
+    current_keys = set(source.keys())
     expected_keys = set(expected_controls) | set(member_keys)
     if extra := sorted(current_keys - expected_keys):
         raise ArtifactVerificationError(
@@ -277,6 +327,31 @@ def _stat_scalar_as_varchar(value: object) -> str | None:
     return None
 
 
+_SIMPLE_INT_CONVERTED_TYPES = frozenset({
+    "NONE",
+    "INT_8",
+    "INT_16",
+    "INT_32",
+    "INT_64",
+    "UINT_8",
+    "UINT_16",
+    "UINT_32",
+    "UINT_64",
+})
+
+
+def _is_simple_partition_column(col) -> bool:
+    """True only for UTF-8 strings or plain integer columns whose DuckDB VARCHAR cast matches Parquet stats."""
+    phys = col.physical_type
+    logical = col.logical_type.type if col.logical_type is not None else "NONE"
+    converted = col.converted_type or "NONE"
+    if phys == "BYTE_ARRAY":
+        return logical == "STRING" or converted == "UTF8"
+    if phys in {"INT32", "INT64"}:
+        return logical in {"NONE", "INT"} and converted in _SIMPLE_INT_CONVERTED_TYPES
+    return False
+
+
 def _partition_proven_by_footer_stats(path: Path, partition: Mapping[str, str]) -> bool:
     """True when Parquet row-group min/max stats mathematically prove every row equals ``partition``."""
     if not partition or any(len(expected) > 32 for expected in partition.values()):
@@ -284,18 +359,22 @@ def _partition_proven_by_footer_stats(path: Path, partition: Mapping[str, str]) 
     try:
         with pq.ParquetFile(path) as parquet:
             metadata = parquet.metadata
+            schema = metadata.schema
+            col_indices: dict[str, int] = {}
+            for idx in range(len(schema)):
+                col = schema.column(idx)
+                col_path = col.path
+                if col_path in partition:
+                    if not _is_simple_partition_column(col):
+                        return False
+                    col_indices[col_path] = idx
+            if len(col_indices) != len(partition):
+                return False
             if metadata.num_rows == 0:
                 return True
             if metadata.num_row_groups == 0:
                 return False
-            schema = metadata.schema
-            col_indices: dict[str, int] = {}
-            for idx in range(len(schema)):
-                col_path = schema.column(idx).path
-                if col_path in partition:
-                    col_indices[col_path] = idx
-            if len(col_indices) != len(partition):
-                return False
+            seen_rows = 0
             for rg_idx in range(metadata.num_row_groups):
                 rg = metadata.row_group(rg_idx)
                 if rg.num_rows == 0:
@@ -311,7 +390,8 @@ def _partition_proven_by_footer_stats(path: Path, partition: Mapping[str, str]) 
                     hi = _stat_scalar_as_varchar(stats.max)
                     if lo != expected or hi != expected:
                         return False
-            return True
+                seen_rows += rg.num_rows
+            return seen_rows == metadata.num_rows
     except Exception:
         return False
 
@@ -410,7 +490,7 @@ def verify_generation_metadata(directory: Path, *, expected_pin=None):
     )
 
     source = LocalMemberSource(directory)
-    raw_root = (directory / ROOT_OBJECT_KEY).read_bytes()
+    raw_root = _read_local_control(source, ROOT_OBJECT_KEY)
     root = parse_canonical_json(raw_root)
     if (
         not isinstance(root, dict)
@@ -429,14 +509,15 @@ def verify_generation_metadata(directory: Path, *, expected_pin=None):
     members: list[MemberDescriptor] = []
     manifest_keys: set[str] = set()
     for ref in root.get("memberManifests", ()):
-        manifest_key = ref["objectKey"]
+        manifest_ref = MemberManifestReference.from_dict(ref, path="memberManifests")
+        manifest_key = manifest_ref.object_key
         manifest_keys.add(manifest_key)
-        raw_manifest = (directory / manifest_key).read_bytes()
-        if sha256_digest(raw_manifest) != ref["sha256"]:
+        raw_manifest = _read_local_control(source, manifest_key)
+        if sha256_digest(raw_manifest) != manifest_ref.sha256:
             raise ArtifactVerificationError(
                 VerificationIssue("invalid.manifest", manifest_key, "member manifest digest mismatch")
             )
-        manifest_refs.append(MemberManifestReference.from_dict(ref, path="memberManifests"))
+        manifest_refs.append(manifest_ref)
         manifest_doc = parse_admitted_json(raw_manifest)
         for item in manifest_doc.get("members", ()):
             members.append(MemberDescriptor.from_dict(item, path=manifest_key))

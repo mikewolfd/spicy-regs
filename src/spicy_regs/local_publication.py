@@ -886,6 +886,16 @@ def _dry_run_metadata_only(
         if item.root["inputs"] != expected_prior_inputs:
             raise PublicationError("Source evidence and generation name different inherited inputs")
 
+    from spicy_regs.source_catalog.input_proof import input_proof
+
+    generation_source = LocalMemberSource(args.generation)
+    input_proof(
+        artifact,
+        generation_source,
+        tuple((EvidenceMemberSource(path), item) for path, item in zip(evidence_dirs, evidence, strict=True)),
+        members=members,
+    )
+
     already_current = publication._generation_entry(live) == entry
     moved = live if already_current else {**entry, "publishedAt": publication._instant()}
     after, raw_after = publication._merge_family(stored_v2, family, moved)
@@ -903,7 +913,7 @@ def _dry_run_metadata_only(
         and member.byte_size <= publication._MAX_SINGLE_COPY_BYTES
     }
     store_bytes_written = len(raw_after)
-    for key in LocalMemberSource(args.generation).keys():
+    for key in generation_source.keys():
         if key not in copied_keys:
             store_bytes_written += (args.generation / key).stat().st_size
     seen_blobs: set[str] = set()

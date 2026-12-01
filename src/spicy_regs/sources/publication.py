@@ -995,6 +995,32 @@ def _public_range_get(url: str, *, headers: Mapping[str, str], timeout: float = 
     raise AssertionError("unreachable")  # pragma: no cover
 
 
+def _normalize_strong_etag(value: Any) -> str | None:
+    """Return the unquoted strong ETag token, or ``None`` if absent, empty, or weak (``W/...``)."""
+    if not isinstance(value, str):
+        return None
+    trimmed = value.strip()
+    if not trimmed or trimmed.startswith(("W/", "w/")):
+        return None
+    unquoted = trimmed[1:-1] if len(trimmed) >= 2 and trimmed[0] == '"' and trimmed[-1] == '"' else trimmed
+    return unquoted if unquoted and '"' not in unquoted else None
+
+
+def _quote_strong_etag(value: str) -> str:
+    """Format a validated strong ETag as a quoted HTTP/S3 entity-tag (``"..."``)."""
+    token = _normalize_strong_etag(value)
+    if token is None:
+        raise PublicationError(f"Weak or invalid ETag refused: {value!r}")
+    return f'"{token}"'
+
+
+def _etags_equal(left: Any, right: Any) -> bool:
+    """Compare two strong ETags ignoring outer quote wrapping; weak or absent ETags never match."""
+    norm_left = _normalize_strong_etag(left)
+    norm_right = _normalize_strong_etag(right)
+    return norm_left is not None and norm_left == norm_right
+
+
 def verify_public_parquet_footer(
     url: str,
     *,
@@ -1004,10 +1030,9 @@ def verify_public_parquet_footer(
     attempts: int = 4,
 ) -> int:
     """Read only the trailing 64 KiB range of a public Parquet object and verify 206 + PAR1 trailer."""
-    if byte_size == 0:
-        return 0
     if byte_size < 12:
         raise PublicationError(f"Public Parquet object is too small ({byte_size} bytes): {url}")
+    quoted_etag = _quote_strong_etag(etag)
     start = max(0, byte_size - PARQUET_FOOTER_TAIL_BYTES)
     end = byte_size - 1
     expected_len = end - start + 1
@@ -1015,21 +1040,21 @@ def verify_public_parquet_footer(
         **PUBLIC_HEADERS,
         "Cache-Control": "no-cache",
         "Range": f"bytes={start}-{end}",
-        "If-Match": etag,
+        "If-Match": quoted_etag,
     }
     response = _public_range_get(url, headers=headers, timeout=timeout, attempts=attempts)
     if response.status_code != 206:
         raise PublicationError(f"Public Parquet footer check returned HTTP {response.status_code}, expected 206: {url}")
     content_range = response.headers.get("content-range")
     expected_range = f"bytes {start}-{end}/{byte_size}"
-    if content_range is not None and content_range != expected_range:
+    if content_range != expected_range:
         raise PublicationError(
             f"Public Parquet footer check returned Content-Range {content_range!r}, expected {expected_range!r}: {url}"
         )
     response_etag = response.headers.get("etag")
-    if response_etag and response_etag != etag:
+    if response_etag is not None and not _etags_equal(response_etag, quoted_etag):
         raise PublicationError(
-            f"Public Parquet footer check observed ETag drift ({response_etag!r} != {etag!r}): {url}"
+            f"Public Parquet footer check observed ETag drift ({response_etag!r} != {quoted_etag!r}): {url}"
         )
     tail = response.content
     if len(tail) != expected_len:
@@ -1041,7 +1066,7 @@ def verify_public_parquet_footer(
     if tail[-4:] != b"PAR1":
         raise PublicationError(f"Public Parquet object lacks PAR1 trailer magic: {url}")
     footer_len = int.from_bytes(tail[-8:-4], "little")
-    if footer_len <= 0 or footer_len + 8 > byte_size:
+    if footer_len <= 0 or footer_len + 12 > byte_size:
         raise PublicationError(f"Public Parquet object has invalid footer length {footer_len}: {url}")
     return len(tail)
 
@@ -1056,7 +1081,7 @@ def verify_member_head_and_footer(
 ) -> int:
     """Verify one pinned member anonymously via HEAD (200, ContentLength, ETag) + 64 KiB Parquet footer range check.
 
-    Returns the footer bytes read (0 for non-Parquet or empty members).
+    Returns the footer bytes read (0 for non-Parquet members).
     """
     if member.sha256 is None or member.byte_size is None:
         raise ValueError(f"Read-back needs a pinned member: {member.path}")
@@ -1068,11 +1093,13 @@ def verify_member_head_and_footer(
         raise PublicationError(
             f"Public member {member.path} has Content-Length {version['bytes']}, expected {member.byte_size}"
         )
-    if expected_etag is not None and version["etag"] != expected_etag:
+    if _normalize_strong_etag(version.get("etag")) is None:
+        raise PublicationError(f"Public member {member.path} has missing or weak ETag {version.get('etag')!r}")
+    if expected_etag is not None and not _etags_equal(version["etag"], expected_etag):
         raise PublicationError(
             f"Public member {member.path} has ETag {version['etag']!r}, expected {expected_etag!r}"
         )
-    if not member.path.endswith(".parquet") or member.byte_size == 0:
+    if not member.path.endswith(".parquet"):
         return 0
     return verify_public_parquet_footer(
         url,
@@ -1726,7 +1753,7 @@ class ImmutableUploadResult:
     server_etag: str | None = None
 
     def __bool__(self) -> bool:
-        return self.created and self.server_etag == self.etag
+        return self.created and _etags_equal(self.server_etag, self.etag)
 
 
 def _copy_unchanged_member(
@@ -1736,33 +1763,41 @@ def _copy_unchanged_member(
     destination_key: str,
     *,
     check_absent: bool = True,
+    source_if_match: str | None = None,
 ) -> str | None:
     """Copy an unchanged member server-side instead of re-uploading its bytes.
 
-    Returns the destination object's ``ETag`` from ``CopyObjectResult`` when storage reports it.
+    Returns the destination object's strong ``ETag`` from ``CopyObjectResult`` when storage reports it.
     When ``check_absent`` is ``False``, the caller has already verified absence via ``_head``,
-    avoiding a redundant HEAD round-trip; a concurrent ``PreconditionFailed`` is treated as
-    already-present so the caller's post-staging verification decides.
+    avoiding a redundant HEAD round-trip; a concurrent ``PreconditionFailed`` when the destination now
+    exists returns ``None`` so the caller's post-staging verification decides. When ``source_if_match``
+    is provided, ``CopySourceIfMatch`` pins a mutable source object to that exact ETag and a source-side
+    ``PreconditionFailed`` propagates loudly.
     """
     from botocore.exceptions import ClientError
 
     if check_absent and _head(client, bucket, destination_key) is not None:
         return None
+    extra: dict[str, Any] = {}
+    if source_if_match is not None:
+        extra["CopySourceIfMatch"] = _quote_strong_etag(source_if_match)
     try:
         result = client.copy_object(
             Bucket=bucket,
             Key=destination_key,
             CopySource={"Bucket": bucket, "Key": source_key},
+            **extra,
         )
     except ClientError as exc:
         if not check_absent and _precondition(exc):
-            return None
+            if source_if_match is None or _head(client, bucket, destination_key) is not None:
+                return None
         raise
     if isinstance(result, Mapping):
         copy_result = result.get("CopyObjectResult")
         if isinstance(copy_result, Mapping):
             etag = copy_result.get("ETag")
-            if isinstance(etag, str) and etag:
+            if _normalize_strong_etag(etag) is not None:
                 return etag
     return None
 
@@ -1898,22 +1933,26 @@ def _put_immutable_stream(
         with ThreadPoolExecutor(max_workers=workers) as pool:
             try:
                 with open_body() as stream:
-                    while chunk := stream.read(PART_BYTES):
-                        checkpoint()
-                        observed += len(chunk)
-                        if observed > size:
-                            raise PublicationError(f"Bytes sent for {key} exceed their declared size")
-                        part_number += 1
-                        digest.update(chunk)
-                        md5_raw = hashlib.md5(chunk, usedforsecurity=False).digest()
-                        part_md5s.append(md5_raw)
-                        md5_b64 = base64.b64encode(md5_raw).decode()
+                    while True:
                         while len(in_flight) >= workers:
                             done, in_flight = wait_futures(in_flight, return_when=FIRST_COMPLETED)
                             for fut in done:
                                 parts.append(fut.result())
                         _PART_BUFFER_SEMAPHORE.acquire()
                         try:
+                            chunk = stream.read(PART_BYTES)
+                            if not chunk:
+                                _PART_BUFFER_SEMAPHORE.release()
+                                break
+                            checkpoint()
+                            observed += len(chunk)
+                            if observed > size:
+                                raise PublicationError(f"Bytes sent for {key} exceed their declared size")
+                            part_number += 1
+                            digest.update(chunk)
+                            md5_raw = hashlib.md5(chunk, usedforsecurity=False).digest()
+                            part_md5s.append(md5_raw)
+                            md5_b64 = base64.b64encode(md5_raw).decode()
                             fut = pool.submit(send_part, part_number, chunk, md5_b64)
                         except BaseException:
                             _PART_BUFFER_SEMAPHORE.release()
@@ -1924,10 +1963,14 @@ def _put_immutable_stream(
                     for fut in done:
                         parts.append(fut.result())
             except BaseException:
+                still_running = []
                 for fut in in_flight:
-                    fut.cancel()
-                if in_flight:
-                    wait_futures(in_flight)
+                    if fut.cancel():
+                        _PART_BUFFER_SEMAPHORE.release()
+                    else:
+                        still_running.append(fut)
+                if still_running:
+                    wait_futures(still_running)
                 raise
         if observed != size:
             raise PublicationError(f"Bytes sent for {key} differ from their declared size")
@@ -1973,15 +2016,15 @@ def verify_stored_member(
     differs = RuntimeError(f"Published generation member differs from its pin: {member.path}")
     if head["ContentLength"] != member.byte_size:
         raise differs
-    checksum, etag = head.get("ChecksumSHA256"), str(head.get("ETag") or "").strip('"')
+    checksum = head.get("ChecksumSHA256")
+    etag = _normalize_strong_etag(head.get("ETag")) or ""
     if expected_etag is not None:
-        wanted_etag = expected_etag.strip('"')
-        if etag and etag == wanted_etag:
-            return "md5"
-        if etag and "-" not in etag and "-" not in wanted_etag:
-            raise differs
-        if etag and "-" in etag and "-" in wanted_etag and etag.rsplit("-", 1)[1] == wanted_etag.rsplit("-", 1)[1]:
-            raise differs
+        wanted_etag = _normalize_strong_etag(expected_etag)
+        if wanted_etag is not None:
+            if etag and etag == wanted_etag:
+                return "md5"
+            if etag and "-" not in etag and "-" not in wanted_etag:
+                raise differs
         if open_local is None:
             return None
     # The uploader puts an object of at most PART_BYTES whole, so its checksum is the SHA-256 the pin names.
@@ -2225,9 +2268,9 @@ def publish_evidence(
                         "Stored evidence blob {} is absent or wrong length after upload; admission will refuse it", key
                     )
                     return None
-                if upload and after.get("ETag") == upload.etag:
+                if upload and _etags_equal(after.get("ETag"), upload.etag):
                     return "verified via HEAD"
-                if not upload.created and after.get("ETag") == upload.etag:
+                if not upload.created and _etags_equal(after.get("ETag"), upload.etag):
                     return "already stored"
                 # Fallback to bounded read-back only when storage returned no ETag or a foreign/other-width ETag.
                 if stored_bytes_match(key):
@@ -2249,7 +2292,7 @@ def publish_evidence(
             else:
                 with local.open(key) as stream:
                     identity = _stream_identity(stream)
-                if (stored["ContentLength"], stored.get("ETag")) == (identity["bytes"], identity["etag"]):
+                if stored["ContentLength"] == identity["bytes"] and _etags_equal(stored.get("ETag"), identity["etag"]):
                     return "already stored"
         if stored_bytes_match(key):
             return how
@@ -2779,7 +2822,6 @@ def _verify_staged_generation_head(
     members: list,
     outcomes: Mapping[str, tuple[str, Any]],
     *,
-    copy_source_etags: Mapping[str, str] | None = None,
     staged_etags: dict[str, str] | None = None,
 ) -> None:
     """Verify staged generation control files via GET and data members via HEAD (ContentLength, ETag)."""
@@ -2816,7 +2858,11 @@ def _verify_staged_generation_head(
                 raise _verification_error(
                     "invalid.member-digest", key, "uploaded bytes differ from declared member digest"
                 )
-            if receipt.created and receipt.server_etag is not None and receipt.server_etag != receipt.etag:
+            if (
+                receipt.created
+                and receipt.server_etag is not None
+                and not _etags_equal(receipt.server_etag, receipt.etag)
+            ):
                 raise _verification_error(
                     "invalid.member-digest",
                     key,
@@ -2828,8 +2874,8 @@ def _verify_staged_generation_head(
                     "invalid.member-digest", key, "stored generation member missing or wrong ContentLength after upload"
                 )
             head_etag = head.get("ETag")
-            if head_etag == receipt.etag:
-                return remote_key, head_etag
+            if _etags_equal(head_etag, receipt.etag):
+                return remote_key, _quote_strong_etag(head_etag)
             if receipt.created:
                 raise _verification_error(
                     "invalid.member-digest",
@@ -2843,31 +2889,26 @@ def _verify_staged_generation_head(
                 raise _verification_error("invalid.member-digest", key, str(exc)) from exc
             if how is None:
                 _stream_verify_s3_member(remote, key, expected_sha256=expected_sha, expected_size=expected_size)
-            return remote_key, head_etag if isinstance(head_etag, str) and head_etag else None
-        if kind == "copied":
+            norm_head = _normalize_strong_etag(head_etag)
+            return remote_key, f'"{norm_head}"' if norm_head is not None else None
+        if kind == "copied" and _normalize_strong_etag(receipt) is not None:
             head = _head(client, bucket, remote_key)
             if head is None or head.get("ContentLength") != expected_size:
                 raise _verification_error(
                     "invalid.member-digest", key, "copied generation member missing or wrong ContentLength"
                 )
             head_etag = head.get("ETag")
-            if not isinstance(head_etag, str) or not head_etag:
-                raise _verification_error("invalid.member-digest", key, "copied generation member has no ETag")
-            if isinstance(receipt, str) and head_etag != receipt:
+            if _normalize_strong_etag(head_etag) is None:
+                raise _verification_error("invalid.member-digest", key, "copied generation member has no strong ETag")
+            if not _etags_equal(head_etag, receipt):
                 raise _verification_error(
                     "invalid.member-digest",
                     key,
                     f"copied generation member ETag {head_etag!r} differs from CopyObjectResult {receipt!r}",
                 )
-            expected_copy_etag = (copy_source_etags or {}).get(key)
-            if expected_copy_etag is not None and head_etag != expected_copy_etag:
-                raise _verification_error(
-                    "invalid.member-digest",
-                    key,
-                    f"copied generation member ETag {head_etag!r} differs from source ETag {expected_copy_etag!r}",
-                )
-            return remote_key, head_etag
-        # Already staged (or custom upload_member returning None): HEAD + verify_stored_member, falling back to GET only if opaque.
+            return remote_key, _quote_strong_etag(head_etag)
+        # Already staged (or copy returned None / custom upload_member returning None):
+        # HEAD + verify_stored_member, falling back to GET only if opaque.
         try:
             how = verify_stored_member(client, bucket, pinned, lambda k=key: source.open(k))
         except RuntimeError as exc:
@@ -2876,7 +2917,8 @@ def _verify_staged_generation_head(
             _stream_verify_s3_member(remote, key, expected_sha256=expected_sha, expected_size=expected_size)
         head = _head(client, bucket, remote_key)
         head_etag = head.get("ETag") if isinstance(head, Mapping) else None
-        return remote_key, head_etag if isinstance(head_etag, str) and head_etag else None
+        norm_head = _normalize_strong_etag(head_etag)
+        return remote_key, f'"{norm_head}"' if norm_head is not None else None
 
     member_keys = sorted(declared_members)
     if len(member_keys) <= 1:
@@ -2963,6 +3005,8 @@ def _stage_verified_generation(
             copy_etag = _copy_unchanged_member(
                 client, bucket, f"{prior_prefix}/{key}", destination_key, check_absent=False
             )
+            if copy_etag is None:
+                return key, "already_staged", None
             return key, "copied", copy_etag
         if (
             copy_sources is not None
@@ -2971,8 +3015,15 @@ def _stage_verified_generation(
             and current[key][1] <= _MAX_SINGLE_COPY_BYTES
         ):
             copy_etag = _copy_unchanged_member(
-                client, bucket, copy_sources[key], destination_key, check_absent=False
+                client,
+                bucket,
+                copy_sources[key],
+                destination_key,
+                check_absent=False,
+                source_if_match=(copy_source_etags or {}).get(key),
             )
+            if copy_etag is None:
+                return key, "already_staged", None
             return key, "copied", copy_etag
         upload_result = upload_member(prefix, key)
         return key, "uploaded", upload_result
@@ -3006,7 +3057,6 @@ def _stage_verified_generation(
             source,
             members,
             outcomes,
-            copy_source_etags=copy_source_etags,
             staged_etags=staged_etags,
         )
     # Coverage metadata has its own prefix: table artifacts remain Parquet-only.
@@ -3053,10 +3103,10 @@ def _stage_verified_generation(
                 if (
                     upload_receipt.created
                     and upload_receipt.server_etag is not None
-                    and upload_receipt.server_etag != upload_receipt.etag
+                    and not _etags_equal(upload_receipt.server_etag, upload_receipt.etag)
                 ):
                     raise PublicationError("Stored generation input proof differs from its exact inputs")
-                if head.get("ETag") != upload_receipt.etag:
+                if not _etags_equal(head.get("ETag"), upload_receipt.etag):
                     with _S3Members(client, bucket, proof_prefix).open(name) as body:
                         if _stream_identity(body)["sha256"] != expected_sha:
                             raise PublicationError("Stored generation input proof differs from its exact inputs")
@@ -3065,7 +3115,7 @@ def _stage_verified_generation(
                     local_id = _stream_identity(local_stream)
                 if local_id["sha256"] != expected_sha or local_id["bytes"] != size:
                     raise PublicationError("Stored generation input proof differs from its exact inputs")
-                if head.get("ETag") != local_id["etag"]:
+                if not _etags_equal(head.get("ETag"), local_id["etag"]):
                     with _S3Members(client, bucket, proof_prefix).open(name) as body:
                         if _stream_identity(body)["sha256"] != expected_sha:
                             raise PublicationError("Stored generation input proof differs from its exact inputs")

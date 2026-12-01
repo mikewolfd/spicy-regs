@@ -479,3 +479,326 @@ def test_materialized_pipeline_caches_file_records_and_detects_post_admission_mu
 
     with pytest.raises(ValueError, match="changed after materialized admission"):
         MutatingMaterialized(output_dir=tmp_path / "mutated", skip_upload=False, allow_bootstrap=True).run()
+
+
+# --- Verifier blocker & warning regression tests -----------------------------
+
+
+def test_multipart_cancellation_releases_part_buffer_semaphore_without_leak(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Blocker #1 + Warning #8: cancelled queued futures and read errors release _PART_BUFFER_SEMAPHORE cleanly."""
+    import threading
+
+    monkeypatch.setattr(pub, "PART_BYTES", 64)
+    monkeypatch.setattr(pub, "MULTIPART_WORKERS", 2)
+    initial_permits = pub._PART_BUFFER_SEMAPHORE._value
+    assert initial_permits == pub._MAX_IN_FLIGHT_PARTS
+
+    # 1. Force a mid-upload failure while another worker is blocked and a subsequent future is queued/cancelled.
+    payload = os.urandom(64 * 6)
+    blob_path = tmp_path / "multi.bin"
+    blob_path.write_bytes(payload)
+    gate = threading.Event()
+    part1_started = threading.Event()
+
+    class FailingMultipartStore(Store):
+        def upload_part(self, *, Bucket, Key, UploadId, PartNumber, Body, ContentMD5, ChecksumSHA256=None):
+            if PartNumber == 1:
+                part1_started.set()
+                gate.wait(timeout=2)
+                raise OSError("part 1 transport failure")
+            if PartNumber == 2:
+                part1_started.wait(timeout=2)
+                gate.set()
+                raise OSError("part 2 transport failure")
+            return super().upload_part(
+                Bucket=Bucket, Key=Key, UploadId=UploadId, PartNumber=PartNumber,
+                Body=Body, ContentMD5=ContentMD5, ChecksumSHA256=ChecksumSHA256,
+            )
+
+    with pytest.raises(OSError, match="transport failure"):
+        pub._put_immutable(FailingMultipartStore(), "test", "k/multi.bin", blob_path)
+    assert pub._PART_BUFFER_SEMAPHORE._value == initial_permits
+
+    # 2. Explicitly exercise a queued future whose fut.cancel() returns True.
+    from concurrent.futures import Future, ThreadPoolExecutor as RealExecutor
+
+    cancelled_holder: list[Future] = []
+
+    class QueuingExecutor(RealExecutor):
+        def submit(self, fn, *args, **kwargs):
+            if args and args[0] == 2:
+                fut: Future = Future()
+                cancelled_holder.append(fut)
+                return fut
+            return super().submit(fn, *args, **kwargs)
+
+    class FailPart1Store(Store):
+        def upload_part(self, *, Bucket, Key, UploadId, PartNumber, Body, ContentMD5, ChecksumSHA256=None):
+            if PartNumber == 1:
+                raise OSError("immediate part 1 boom")
+            return super().upload_part(
+                Bucket=Bucket, Key=Key, UploadId=UploadId, PartNumber=PartNumber,
+                Body=Body, ContentMD5=ContentMD5, ChecksumSHA256=ChecksumSHA256,
+            )
+
+    monkeypatch.setattr(pub, "ThreadPoolExecutor", QueuingExecutor)
+    with pytest.raises(OSError, match="immediate part 1 boom"):
+        pub._put_immutable(FailPart1Store(), "test", "k/multi2.bin", blob_path)
+    assert cancelled_holder and cancelled_holder[0].cancelled()
+    assert pub._PART_BUFFER_SEMAPHORE._value == initial_permits
+
+    # 3. Stream read error after acquire releases semaphore cleanly.
+    monkeypatch.setattr(pub, "ThreadPoolExecutor", RealExecutor)
+
+    class BrokenStream:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def read(self, n=-1):
+            raise OSError("disk read failure")
+
+    with pytest.raises(OSError, match="disk read failure"):
+        pub._put_immutable_stream(Store(), "test", "k/broken.bin", BrokenStream, 200)
+    assert pub._PART_BUFFER_SEMAPHORE._value == initial_permits
+
+
+def test_copy_object_precondition_if_match_and_multipart_dest_etag_semantics(tmp_path: Path) -> None:
+    """Blocker #2: copy PreconditionFailed falls back to verify_stored_member; CopySourceIfMatch pins mutable source; differing dest ETag accepted."""
+    from botocore.exceptions import ClientError
+
+    pq_path = _make_parquet(tmp_path / "comments.parquet", rows=5, extra_bytes=256)
+    raw = pq_path.read_bytes()
+    src_multipart_etag = f'"{hashlib.md5(b"part1part2", usedforsecurity=False).hexdigest()}-2"'
+    dest_single_etag = f'"{hashlib.md5(raw, usedforsecurity=False).hexdigest()}"'
+
+    gen_dir = tmp_path / "gen"
+    artifact = generations.build_generation(
+        gen_dir, family="comments", files=[pq_path], expected_keys=["comments.parquet"]
+    )
+    gen_key = f"generations/comments/{artifact.pin.artifact_digest.removeprefix('sha256:')}/comments.parquet"
+
+    # (a) copy_object racing with a concurrent PreconditionFailed (corrupt bytes at destination) MUST refuse!
+    class RaceCorruptCopyStore(Store):
+        def copy_object(self, *, Bucket, Key, CopySource, CopySourceIfMatch=None, **kwargs):
+            if Key == gen_key:
+                # Simulate another writer sneaking in corrupt same-size bytes between HEAD and CopyObject.
+                corrupt = bytearray(raw)
+                corrupt[-1] ^= 0xFF
+                self.objects[gen_key] = bytes(corrupt)
+                raise ClientError({"Error": {"Code": "PreconditionFailed", "Message": "race"}}, "CopyObject")
+            return super().copy_object(
+                Bucket=Bucket, Key=Key, CopySource=CopySource, CopySourceIfMatch=CopySourceIfMatch, **kwargs
+            )
+
+    race_store = RaceCorruptCopyStore()
+    race_store.objects["comments.parquet"] = raw
+    race_store.etags["comments.parquet"] = src_multipart_etag
+    with pytest.raises(ArtifactVerificationError):
+        pub.publish_generation(
+            gen_dir,
+            client=race_store,
+            bucket="test",
+            prior_index=pub.empty_index(),
+            copy_sources={"comments.parquet": "comments.parquet"},
+            copy_source_etags={"comments.parquet": src_multipart_etag},
+        )
+    assert pub.INDEX_V2_KEY not in race_store.objects
+
+    # (b) CopySourceIfMatch rejects mutable source whose ETag moved before CopyObject!
+    moved_store = Store()
+    moved_store.objects["comments.parquet"] = raw
+    moved_store.etags["comments.parquet"] = '"moved-source-etag"'
+    with pytest.raises(ClientError, match="PreconditionFailed"):
+        pub.publish_generation(
+            gen_dir,
+            client=moved_store,
+            bucket="test",
+            prior_index=pub.empty_index(),
+            copy_sources={"comments.parquet": "comments.parquet"},
+            copy_source_etags={"comments.parquet": src_multipart_etag},
+        )
+    assert pub.INDEX_V2_KEY not in moved_store.objects
+
+    # (c) CopyObjectResult["ETag"] differing from multipart source ETag succeeds when HEAD matches CopyObjectResult["ETag"]!
+    seen_if_match: list[str | None] = []
+
+    class RecomputingCopyStore(Store):
+        def copy_object(self, *, Bucket, Key, CopySource, CopySourceIfMatch=None, **kwargs):
+            seen_if_match.append(CopySourceIfMatch)
+            result = super().copy_object(
+                Bucket=Bucket, Key=Key, CopySource=CopySource, CopySourceIfMatch=CopySourceIfMatch, **kwargs
+            )
+            if Key == gen_key:
+                # S3/R2 CopyObject produces a single-part ETag for a copied multipart source.
+                self.etags[gen_key] = dest_single_etag
+                return {"CopyObjectResult": {"ETag": dest_single_etag}}
+            return result
+
+    ok_store = RecomputingCopyStore()
+    ok_store.objects["comments.parquet"] = raw
+    ok_store.etags["comments.parquet"] = src_multipart_etag
+    published = pub.publish_generation(
+        gen_dir,
+        client=ok_store,
+        bucket="test",
+        prior_index=pub.empty_index(),
+        copy_sources={"comments.parquet": "comments.parquet"},
+        copy_source_etags={"comments.parquet": src_multipart_etag},
+    )
+    assert seen_if_match == [src_multipart_etag]
+    assert published.member_etags[gen_key] == dest_single_etag
+    assert ok_store.reads[gen_key] == 0
+
+
+def test_verify_stored_member_multipart_same_part_count_falls_back_to_stream(tmp_path: Path) -> None:
+    """Blocker #3: differing multipart ETags with the same -N part count return None (fallback) instead of raising."""
+    raw = b"multipart-payload" * 32
+    sha = "sha256:" + hashlib.sha256(raw).hexdigest()
+    store = Store()
+    key = "generations/demo/abc/table.parquet"
+    store.objects[key] = raw
+    store.etags[key] = '"' + ("a" * 32) + '-3"'
+    member = pub.Member(key, sha, len(raw), 1)
+    # Different multipart ETag with the same -3 part count (e.g. different part split boundaries) -> None, NOT RuntimeError!
+    result = pub.verify_stored_member(store, "test", member, expected_etag='"' + ("b" * 32) + '-3"')
+    assert result is None
+
+
+def test_partition_footer_stats_rejects_missing_column_zero_rows_and_binary_columns(tmp_path: Path) -> None:
+    """Blocker #4: 0-row Parquet missing partition column fails closed; raw BINARY / DATE columns fall back to DuckDB."""
+    # (a) 0-row Parquet missing partition column "year" must NOT be proven by footer stats and must fail _check_partition!
+    empty_missing = tmp_path / "empty_missing.parquet"
+    pq.write_table(pa.table({"id": pa.array([], type=pa.string())}), empty_missing)
+    assert generations._partition_proven_by_footer_stats(empty_missing, {"year": "2025"}) is False
+    with pytest.raises(Exception):
+        generations._check_partition(empty_missing, {"year": "2025"})
+
+    # 0-row Parquet that DOES have the valid partition column still returns True cleanly.
+    empty_valid = tmp_path / "empty_valid.parquet"
+    pq.write_table(
+        pa.table({"id": pa.array([], type=pa.string()), "year": pa.array([], type=pa.int32())}),
+        empty_valid,
+    )
+    assert generations._partition_proven_by_footer_stats(empty_valid, {"year": "2025"}) is True
+
+    # (b) Raw BINARY column with backslash bytes falls back to DuckDB (not proven by footer stats).
+    binary_pq = tmp_path / "binary_col.parquet"
+    pq.write_table(pa.table({"part": pa.array([b"a\\b"], type=pa.binary())}), binary_pq)
+    assert generations._partition_proven_by_footer_stats(binary_pq, {"part": "a\\b"}) is False
+
+    # (c) DATE32 logical type on INT32 physical type falls back to DuckDB.
+    date_pq = tmp_path / "date_col.parquet"
+    pq.write_table(pa.table({"d": pa.array([1], type=pa.date32())}), date_pq)
+    assert generations._partition_proven_by_footer_stats(date_pq, {"d": "1"}) is False
+
+
+def test_verify_generation_metadata_refuses_symlinks_and_parent_traversal(tmp_path: Path) -> None:
+    """Blocker #5: verify_generation_metadata reads via LocalMemberSource.open and refuses symlinked root or ../ manifest."""
+    from rulespec_artifacts import canonical_json_bytes, expected_artifact_digest, expected_logical_id
+
+    src = tmp_path / "src"
+    src.mkdir()
+    a_path = _make_parquet(src / "a.parquet", rows=2)
+    gen_dir = tmp_path / "gen"
+    generations.build_generation(gen_dir, family="test", files=[a_path], expected_keys=["a.parquet"])
+
+    # (a) Symlink at artifact.json -> ArtifactVerificationError!
+    sym_dir = tmp_path / "sym-gen"
+    shutil.copytree(gen_dir, sym_dir)
+    outside = tmp_path / "outside-artifact.json"
+    outside.write_bytes((sym_dir / "artifact.json").read_bytes())
+    (sym_dir / "artifact.json").unlink()
+    os.symlink(outside, sym_dir / "artifact.json")
+    with pytest.raises(ArtifactVerificationError):
+        generations.verify_generation_metadata(sym_dir)
+
+    # (b) '../' traversal in memberManifests[*].objectKey with valid forged root digest -> ArtifactVerificationError!
+    trav_dir = tmp_path / "trav-gen"
+    shutil.copytree(gen_dir, trav_dir)
+    escape_manifest = tmp_path / "escape.json"
+    escape_manifest.write_bytes((trav_dir / "members.json").read_bytes())
+    root = json.loads((trav_dir / "artifact.json").read_bytes())
+    root["memberManifests"][0]["objectKey"] = "../escape.json"
+    root["logicalId"] = expected_logical_id(root)
+    root["artifactDigest"] = expected_artifact_digest(root)
+    (trav_dir / "artifact.json").write_bytes(canonical_json_bytes(root))
+    with pytest.raises(ArtifactVerificationError):
+        generations.verify_generation_metadata(trav_dir)
+
+
+def test_warnings_etag_footer_control_tamper_input_proof_pool_and_rulespec_cache(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Warnings #1-#7: weak/unquoted ETags, 0-byte/Content-Range/footer+12 Parquet checks, control tamper, input_proof, pool=16, rulespec cache."""
+    # Warning #1 + #2: ETag normalization, weak ETag refusal, 0-byte parquet refusal, missing Content-Range, footer_len + 12 > byte_size.
+    assert pub._etags_equal('"abc"', "abc")
+    assert not pub._etags_equal('W/"abc"', '"abc"')
+    with pytest.raises(pub.PublicationError, match="Weak or invalid ETag"):
+        pub._quote_strong_etag('W/"weak"')
+    with pytest.raises(pub.PublicationError, match="too small"):
+        pub.verify_public_parquet_footer("https://data.spicygov.ai/empty.parquet", byte_size=0, etag='"abc"', attempts=1)
+
+    pq_path = _make_parquet(tmp_path / "sample.parquet", rows=2)
+    raw = pq_path.read_bytes()
+    etag_unquoted = hashlib.md5(raw, usedforsecurity=False).hexdigest()
+
+    # Missing Content-Range on 206 refuses fail-closed.
+    def missing_cr(request: httpx.Request) -> httpx.Response:
+        if request.method == "HEAD":
+            return httpx.Response(200, headers={"content-length": str(len(raw)), "etag": etag_unquoted})
+        assert request.headers.get("if-match") == f'"{etag_unquoted}"'
+        return httpx.Response(206, content=raw, headers={"content-length": str(len(raw)), "etag": etag_unquoted})
+
+    client_cr = httpx.Client(transport=httpx.MockTransport(missing_cr))
+    monkeypatch.setattr(httpx, "head", client_cr.head)
+    monkeypatch.setattr(httpx, "get", client_cr.get)
+    monkeypatch.setattr(pub.time, "sleep", lambda _: None)
+    with pytest.raises(pub.PublicationError, match="Content-Range"):
+        pub.verify_public_parquet_footer(
+            "https://data.spicygov.ai/sample.parquet", byte_size=len(raw), etag=etag_unquoted, attempts=1
+        )
+
+    # footer_len + 12 > byte_size (e.g., byte_size=16, footer_len=8 -> 8+12=20 > 16) refuses fail-closed.
+    bad_footer = b"PAR1" + b"\x00\x00\x00\x00" + (8).to_bytes(4, "little") + b"PAR1"
+    bad_etag = f'"{hashlib.md5(bad_footer, usedforsecurity=False).hexdigest()}"'
+    client_bad = httpx.Client(transport=_parquet_transport({"bad.parquet": (bad_footer, bad_etag)}, []))
+    monkeypatch.setattr(httpx, "head", client_bad.head)
+    monkeypatch.setattr(httpx, "get", client_bad.get)
+    with pytest.raises(pub.PublicationError, match="invalid footer length"):
+        pub.verify_public_parquet_footer(
+            "https://data.spicygov.ai/bad.parquet", byte_size=len(bad_footer), etag=bad_etag, attempts=1
+        )
+
+    # Warning #3: verify_admitted_local_states(dir, artifact) without control_states catches tampered members.json.
+    src = tmp_path / "ctrl-src"
+    src.mkdir()
+    _make_parquet(src / "a.parquet", rows=2)
+    gen_dir = tmp_path / "ctrl-gen"
+    artifact = generations.build_generation(gen_dir, family="test", files=[src / "a.parquet"], expected_keys=["a.parquet"])
+    generations.verify_admitted_local_states(gen_dir, artifact)  # clean passes
+    (gen_dir / "members.json").write_bytes((gen_dir / "members.json").read_bytes() + b" ")
+    with pytest.raises(ArtifactVerificationError):
+        generations.verify_admitted_local_states(gen_dir, artifact)
+
+    # Warning #5: r2.get_r2_client() sets max_pool_connections=16.
+    monkeypatch.setenv("R2_ENDPOINT", "https://example.r2.cloudflarestorage.com")
+    monkeypatch.setenv("R2_ACCESS_KEY_ID", "k")
+    monkeypatch.setenv("R2_SECRET_ACCESS_KEY", "s")
+    assert r2.get_r2_client().meta.config.max_pool_connections == 16
+
+    # Warning #7: validation_identity() invalidates cache when rulespec_artifacts.__file__ changes.
+    import rulespec_artifacts
+
+    base_vi = generations.validation_identity()
+    fake_rs = tmp_path / "fake_rulespec"
+    fake_rs.mkdir()
+    (fake_rs / "__init__.py").write_text("# altered rulespec\n")
+    monkeypatch.setattr(rulespec_artifacts, "__file__", str(fake_rs / "__init__.py"))
+    altered_vi = generations.validation_identity()
+    assert altered_vi["rulespec_artifacts"] != base_vi["rulespec_artifacts"]
+
