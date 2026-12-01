@@ -2334,7 +2334,7 @@ def build_mcp_metadata(descriptions: dict, schemas: dict[str, list[tuple[str, st
 
             admitted = [set(p.subject_schema.names) for p in receipt_policies(policy) if not p.receipt_only]
             common = set.intersection(*admitted)
-            later = [name for name in policy.subject_schema.names if name not in common]
+            later = [name for name, _dtype in schemas[table] if name not in common]
             if later:
                 result[table]["later_policy_columns"] = later
         checks = [{"name": check.name, "role": "output" if table == check.output else "input",

@@ -1707,7 +1707,8 @@
       "constitutional_authority_statement_text",
       "source_create_date",
       "origin_chamber_code",
-      "child_routes"
+      "child_routes",
+      "source_sha256"
     ]
   },
   "bill_subjects": {
@@ -3248,7 +3249,8 @@
       "registrant_country",
       "registrant_ppb_country",
       "registrant_different_address",
-      "url"
+      "url",
+      "source_sha256"
     ],
     "documented_values": {
       "filing_type": {
@@ -3519,6 +3521,9 @@
     "identity_columns": [
       "filing_uuid",
       "activity_index"
+    ],
+    "later_policy_columns": [
+      "source_sha256"
     ],
     "documented_values": {
       "general_issue_code": {
@@ -4973,6 +4978,9 @@
       "filing_uuid",
       "activity_index",
       "lobbyist_index"
+    ],
+    "later_policy_columns": [
+      "source_sha256"
     ]
   },
   "lobbying_foreign_entities": {
@@ -5075,6 +5083,9 @@
     "identity_columns": [
       "filing_uuid",
       "foreign_entity_index"
+    ],
+    "later_policy_columns": [
+      "source_sha256"
     ]
   },
   "lobbying_affiliated_organizations": {
@@ -5192,6 +5203,9 @@
     "identity_columns": [
       "filing_uuid",
       "affiliated_organization_index"
+    ],
+    "later_policy_columns": [
+      "source_sha256"
     ]
   },
   "lobbying_conviction_disclosures": {
@@ -5269,6 +5283,9 @@
     "identity_columns": [
       "filing_uuid",
       "conviction_disclosure_index"
+    ],
+    "later_policy_columns": [
+      "source_sha256"
     ]
   },
   "lobbying_registrants": {
@@ -5397,7 +5414,8 @@
       "registrant_id"
     ],
     "later_policy_columns": [
-      "url"
+      "url",
+      "source_sha256"
     ]
   },
   "lobbying_clients": {
@@ -5516,7 +5534,8 @@
       "client_id"
     ],
     "later_policy_columns": [
-      "url"
+      "url",
+      "source_sha256"
     ]
   },
   "fec_committees": {
@@ -42066,7 +42085,8 @@
       "action_recorded_votes",
       "source_page_sha256",
       "source_page_observed_at",
-      "source_page_row_index"
+      "source_page_row_index",
+      "source_sha256"
     ],
     "documented_values": {
       "action_type": {
@@ -42396,6 +42416,9 @@
     "identity_columns": [
       "bill_id",
       "system_code"
+    ],
+    "later_policy_columns": [
+      "source_sha256"
     ]
   },
   "bill_committee_activities": {
@@ -42451,6 +42474,9 @@
       "activity_name",
       "activity_date",
       "occurrence"
+    ],
+    "later_policy_columns": [
+      "source_sha256"
     ]
   },
   "bill_cosponsors": {
@@ -42523,6 +42549,9 @@
     "identity_columns": [
       "bill_id",
       "cosponsor_index"
+    ],
+    "later_policy_columns": [
+      "source_sha256"
     ]
   },
   "bill_publisher_summaries": {
@@ -42595,7 +42624,8 @@
     ],
     "later_policy_columns": [
       "last_summary_update_date",
-      "source_schema_version"
+      "source_schema_version",
+      "source_sha256"
     ]
   },
   "bill_versions": {
@@ -42707,7 +42737,8 @@
     ],
     "later_policy_columns": [
       "publication_dates",
-      "publication_evidence_status"
+      "publication_evidence_status",
+      "source_sha256"
     ]
   },
   "bill_sections": {
@@ -42822,6 +42853,9 @@
       "version_code",
       "printing_id",
       "seq"
+    ],
+    "later_policy_columns": [
+      "source_sha256"
     ]
   },
   "section_diffs": {
@@ -44754,6 +44788,9 @@
     "identity_columns": [
       "bill_id",
       "publication_id"
+    ],
+    "later_policy_columns": [
+      "source_sha256"
     ]
   },
   "cbo_feed_items": {
@@ -44810,6 +44847,9 @@
     "grain": "One row per item of CBO's keyless per-Congress cost-estimate feed, as CBO lists it, whether or not the item names a bill.",
     "identity_columns": [
       "publication_id"
+    ],
+    "later_policy_columns": [
+      "source_sha256"
     ]
   },
   "cbo_estimate_cards": {
@@ -49782,6 +49822,9 @@
       "session",
       "roll_number",
       "action_index"
+    ],
+    "later_policy_columns": [
+      "source_sha256"
     ]
   },
   "comment_attachments": {
