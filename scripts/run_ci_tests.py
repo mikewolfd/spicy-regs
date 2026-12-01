@@ -101,7 +101,7 @@ class Partition:
 
 
 def _split_xdist_args(pytest_args: list[str]) -> tuple[bool, list[str]]:
-    """Detect active pytest-xdist worker flags and return non-xdist args for collection."""
+    """Detect active pytest-xdist worker flags and return non-xdist args for quiet collection."""
     uses_xdist = False
     collect_args: list[str] = []
     idx = 0
@@ -129,6 +129,17 @@ def _split_xdist_args(pytest_args: list[str]) -> tuple[bool, list[str]]:
             idx += 2
             continue
         if arg.startswith("--dist="):
+            idx += 1
+            continue
+        # Strip verbosity/summary flags from Pass 1 so --collect-only -qq never dumps
+        # collected nodeids (including multi-MB parametrized byte payloads) to CI stdout.
+        if arg in {"--verbose", "--quiet"} or re.fullmatch(r"-[vq]+", arg):
+            idx += 1
+            continue
+        if arg == "-r":
+            idx += 2
+            continue
+        if arg.startswith("-r") and len(arg) > 2:
             idx += 1
             continue
         collect_args.append(arg)
@@ -175,9 +186,10 @@ def main():
     partition = Partition(args.partition, manifest, changed_files, reason)
     uses_xdist, collect_args = _split_xdist_args(pytest_args)
     if uses_xdist:
-        # Collect once in-process so Partition writes the exact complete manifest
-        # and computes this shard's targets before xdist spawns worker processes.
-        collect_rc = pytest.main(["--collect-only", "-q", *collect_args], plugins=[partition])
+        # Collect once in-process with -qq (file counts only, never raw nodeids,
+        # which can contain 1 MiB+ parametrized literals that stall CI log masking)
+        # so Partition writes the exact manifest before xdist spawns workers.
+        collect_rc = pytest.main(["--collect-only", "-qq", *collect_args], plugins=[partition])
         if collect_rc == pytest.ExitCode.NO_TESTS_COLLECTED and partition.empty_leaf_partition:
             return 0
         if collect_rc != 0:
@@ -186,7 +198,11 @@ def main():
             return 0
         if partition.explicit_targets:
             exec_args = _strip_explicit_targets(pytest_args, partition.explicit_targets)
-            targets = partition.selected_nodeids
+            targets = (
+                partition.selected_nodeids
+                if any("::" in target for target in partition.explicit_targets)
+                else partition.selected_files
+            )
         else:
             exec_args = pytest_args
             targets = partition.selected_files

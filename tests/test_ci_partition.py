@@ -246,9 +246,34 @@ def test_xdist_flag_collects_exact_manifest_and_executes_only_selected_partition
 ])
 def test_split_xdist_args_handles_zero_and_active_worker_forms(args, expected):
     split = runpy.run_path(str(SCRIPT))['_split_xdist_args']
-    uses_xdist, collect_args = split([*args, '-q'])
+    uses_xdist, collect_args = split([*args, '-q', '-v', '-ra', '--maxfail=0'])
     assert uses_xdist is expected
-    assert collect_args == ['-q']
+    assert collect_args == ['--maxfail=0']
+
+
+def test_xdist_collection_pass_never_prints_large_parametrized_nodeids(tmp_path):
+    target_file = 'test_large_param.py'
+    target_partition = int.from_bytes(hashlib.sha256(target_file.encode()).digest(), 'big') % 8
+    (tmp_path / target_file).write_text(
+        'import pytest\n'
+        '@pytest.mark.parametrize("raw", [b"x" * 20000])\n'
+        'def test_big(raw): assert len(raw) == 20000\n'
+    )
+    manifest_path = tmp_path / 'manifest.json'
+    result = subprocess.run(
+        [sys.executable, '-B', str(SCRIPT), str(target_partition), '--manifest', str(manifest_path),
+         '-n', '2', '--dist', 'loadfile', '--maxfail=0', '-ra'],
+        cwd=tmp_path,
+        env={**os.environ, 'PYTHONDONTWRITEBYTECODE': '1'},
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert 'x' * 1000 not in result.stdout
+    assert max((len(line) for line in result.stdout.splitlines()), default=0) < 500
+    manifest = json.loads(manifest_path.read_text())
+    assert len(manifest['selectedNodeIds']) == 1
 
 
 def test_xdist_leaf_pr_empty_partitions_exit_cleanly_without_running_unrelated_tests(repository):
