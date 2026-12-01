@@ -459,6 +459,40 @@ def verify_public_file(local_path: Path, remote_key: str, base_url: str) -> dict
     return {**version, "sha256": digest}
 
 
+def verify_public_file_head(
+    local_path: Path,
+    remote_key: str,
+    base_url: str,
+    *,
+    expected_sha256: str | None = None,
+) -> dict:
+    """Verify public object visibility via HEAD (ETag, size) + 64 KiB Parquet footer check without full GET."""
+    from spicy_regs.sources.publication import verify_public_parquet_footer
+
+    size = local_path.stat().st_size
+    if expected_sha256 is not None:
+        digest = expected_sha256.removeprefix("sha256:")
+    else:
+        with local_path.open("rb") as file:
+            digest = hashlib.file_digest(file, "sha256").hexdigest()
+    before = object_version(remote_key)
+    url = f"{base_url.rstrip('/')}/{remote_key}"
+    observed = public_object_version(url)
+    if (
+        before is None
+        or observed is None
+        or not observed.get("etag")
+        or observed["bytes"] != size
+        or before != observed
+    ):
+        raise RuntimeError(f"Public readback differs from the candidate: {remote_key}")
+    if remote_key.endswith(".parquet"):
+        verify_public_parquet_footer(url, byte_size=size, etag=observed["etag"])
+    if object_version(remote_key) != observed:
+        raise RuntimeError(f"Public readback differs from the candidate: {remote_key}")
+    return {**observed, "sha256": digest}
+
+
 def upload_directory_to_r2(local_dir: Path, remote_prefix: str | None = None) -> None:
     """Recursively upload a directory of Parquet to R2, preserving relative paths."""
     if not local_dir.is_dir():
