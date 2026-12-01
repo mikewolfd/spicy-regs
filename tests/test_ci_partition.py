@@ -207,3 +207,28 @@ def test_failure_stops_execution_but_manifest_retains_all_selected_tests(tmp_pat
     manifest = json.loads(path.read_text())
     assert manifest['selectedNodeIds'] == manifest['collectedNodeIds'] == [
         file + '::test_first', file + '::test_second']
+
+
+def test_xdist_flag_collects_exact_manifest_and_executes_only_selected_partition(tmp_path):
+    script = Path(__file__).resolve().parents[1] / 'scripts/run_ci_tests.py'
+    (tmp_path / 'pytest.ini').write_text("[pytest]\naddopts = -m 'not integration'\nmarkers = integration: excluded live test\n")
+    fixture_names = [f'test_fixture_{number}.py' for number in range(48)]
+    for name in fixture_names:
+        (tmp_path / name).write_text(
+            'import pytest\ndef test_ok(): pass\n'
+            '@pytest.mark.integration\ndef test_live(): raise AssertionError()\n')
+    selected = []
+    for index in range(8):
+        path = tmp_path / f'manifest-{index}.json'
+        result = subprocess.run(
+            [sys.executable, '-B', str(script), str(index), '--manifest', str(path), '-n', '2', '--dist', 'loadfile', '-q'],
+            cwd=tmp_path,
+            env={**os.environ, 'PYTHONDONTWRITEBYTECODE': '1'},
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+        assert result.returncode == 0, result.stdout + result.stderr
+        manifest = json.loads(path.read_text())
+        selected.extend(manifest['selectedNodeIds'])
+    assert sorted(selected) == sorted(f'{name}::test_ok' for name in fixture_names)

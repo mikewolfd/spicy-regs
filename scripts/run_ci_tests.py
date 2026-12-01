@@ -57,6 +57,7 @@ class Partition:
         self.changed_files = changed_files
         self.reason = reason
         self.empty_leaf_partition = False
+        self.selected_files: list[str] = []
 
     def pytest_collection_modifyitems(self, config, items):
         import pytest
@@ -72,6 +73,7 @@ class Partition:
             partition = int.from_bytes(hashlib.sha256(file.encode()).digest(), "big") % PARTITION_COUNT
             affected = self.changed_files is None or file in self.changed_files
             (selected if affected and partition == self.index else deselected).append(item)
+        self.selected_files = sorted({item.nodeid.split("::", 1)[0] for item in selected})
         manifest = {"partition": self.index,
                     "partitionCount": PARTITION_COUNT,
                     "selectionMode": "leaf-tests" if self.changed_files is not None else "full",
@@ -91,6 +93,40 @@ class Partition:
         self.empty_leaf_partition = not selected
         items[:] = selected
         config.hook.pytest_deselected(items=deselected)
+
+
+def _split_xdist_args(pytest_args: list[str]) -> tuple[bool, list[str]]:
+    """Detect active pytest-xdist worker flags and return non-xdist args for collection."""
+    uses_xdist = False
+    collect_args: list[str] = []
+    idx = 0
+    while idx < len(pytest_args):
+        arg = pytest_args[idx]
+        if arg in {"-n", "--numprocesses"}:
+            val = pytest_args[idx + 1] if idx + 1 < len(pytest_args) else ""
+            if val and val != "0":
+                uses_xdist = True
+            idx += 2
+            continue
+        if arg.startswith("-n") and len(arg) > 2:
+            if arg[2:] != "0":
+                uses_xdist = True
+            idx += 1
+            continue
+        if arg.startswith("--numprocesses="):
+            if arg.split("=", 1)[1] != "0":
+                uses_xdist = True
+            idx += 1
+            continue
+        if arg == "--dist":
+            idx += 2
+            continue
+        if arg.startswith("--dist="):
+            idx += 1
+            continue
+        collect_args.append(arg)
+        idx += 1
+    return uses_xdist, collect_args
 
 
 def main():
@@ -113,6 +149,16 @@ def main():
     manifest = args.manifest or Path(f"ci-partition-{args.partition}.json")
     pytest.hookimpl(trylast=True)(Partition.pytest_collection_modifyitems)
     partition = Partition(args.partition, manifest, changed_files, reason)
+    uses_xdist, collect_args = _split_xdist_args(pytest_args)
+    if uses_xdist:
+        # Collect once in-process so Partition writes the exact complete manifest
+        # and computes this shard's file list before xdist spawns worker processes.
+        collect_rc = pytest.main(["--collect-only", "-q", *collect_args], plugins=[partition])
+        if collect_rc == pytest.ExitCode.NO_TESTS_COLLECTED and partition.empty_leaf_partition:
+            return 0
+        if collect_rc != 0:
+            return collect_rc
+        return pytest.main(["--maxfail=1", *pytest_args, *partition.selected_files])
     result = pytest.main(["--maxfail=1", *pytest_args], plugins=[partition])
     if result == pytest.ExitCode.NO_TESTS_COLLECTED and partition.empty_leaf_partition:
         return 0
