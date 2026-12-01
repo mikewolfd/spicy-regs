@@ -896,52 +896,90 @@ def test_explorer_court_opinion_texts_lineage_and_pending_pdf_fallback():
 
 
 def test_opinion_markdown_preserves_bodyless_footnotemarks_as_literal_text() -> None:
-    """Bodyless <footnotemark> markers stay literal text with zero dropped words or fabricated footnotes."""
+    """Bodyless footnote markers stay literal text; empty/whitespace/paired tags emit zero warnings."""
     from spicy_docs.sources.courtlistener import opinion_markdown
     from spicy_regs.court_text_search import court_opinion_search_text
 
+    # Actual retained 2026-09-30 opinion 8818687 (cluster 8833691) html_with_citations excerpt.
     row_8818687 = {
         "id": "8818687",
         "cluster_id": "8833691",
         "html_with_citations": (
-            '<opinion type="majority">'
-            "<p>First ruling<footnotemark>*</footnotemark> under "
-            '<span class="citation" data-id="123"><a href="/opinion/123/case/">1 U.S. 1</a></span>'
-            " second<footnotemark>*</footnotemark> third<footnotemark>*</footnotemark> "
-            "fourth<footnotemark>*</footnotemark> end.</p>"
-            "</opinion>"
+            '<opinion type="majority"> <author id="b399-11" pgmap="399">Mr. Justice Thompson</author> '
+            '<p id="A-H" pgmap="399">delivered the opinion of the court.</p> '
+            '<headnotes id="AlN" pgmap="400">2. Insurance, § 208<footnotemark>*</footnotemark>—warranties '
+            "and representations distinguished.</headnotes> "
+            '<headnotes id="AlE" pgmap="400">3. Insurance, § 209<footnotemark>*</footnotemark>—when '
+            "statements in an application for insurance will he construed representations rather than warranties."
+            "</headnotes> "
+            '<headnotes id="A7yX" pgmap="400">4. Insurance, § 209<footnotemark>*</footnotemark>—when '
+            "answers in application construed as representations.</headnotes> "
+            '<headnotes id="AmCL" pgmap="400">5. Set-off and recoupment, § 29<footnotemark>*</footnotemark>—'
+            "necessity of plea of set-off.</headnotes> </opinion>"
         ),
     }
     selected = opinion_markdown.select_source(row_8818687)
     assert selected.text_source == "html_with_citations"
     assert selected.markdown.count("\\*") == 4
     assert "[^" not in selected.markdown
-    assert [target for _, _, target in selected.cites] == [123]
-    assert court_opinion_search_text(selected.markdown) == "First ruling* under 1 U.S. 1 second* third* fourth* end."
-    assert build._count_bodyless_footnotemarks(row_8818687["html_with_citations"]) == 4
+    for snippet in ("§ 208\\*—", "§ 209\\*—when statements", "§ 209\\*—when answers", "§ 29\\*—"):
+        assert snippet in selected.markdown
+    search_8818687 = court_opinion_search_text(selected.markdown)
+    assert search_8818687 is not None and search_8818687.count("*") == 4
+    for snippet in ("§ 208*—", "§ 209*—when statements", "§ 209*—when answers", "§ 29*—"):
+        assert snippet in search_8818687
+    markers, counts = build._bodyless_footnote_markers(row_8818687["html_with_citations"])
+    assert markers == ["*", "*", "*", "*"]
+    assert counts == {"a": 0, "footnotemark": 4, "footnotereference": 0}
+    assert build._bodyless_markers_preserved(selected.markdown, markers)
 
-    bodyless_id_html = (
-        '<opinion><p>See <footnotemark id="fn1">1</footnotemark> '
-        'and <footnotemark id="fn2">**</footnotemark> text.</p></opinion>'
+    # Bodyless <footnotemark id="...">, uppercase <FOOTNOTEMARK>, <footnotereference>, and <a href="#fn...">
+    mixed_bodyless_html = (
+        '<OPINION><P>See <footnotemark id="fn1">1</footnotemark>, '
+        '<FOOTNOTEMARK>*</FOOTNOTEMARK>, '
+        '<footnotereference anchoridref="fn9">9</footnotereference>, and '
+        '<a href="#fn8">8</a>.</P></OPINION>'
     )
-    selected_id = opinion_markdown.select_source({"html_with_citations": bodyless_id_html})
-    assert selected_id.text_source == "html_with_citations"
-    assert selected_id.markdown == "See 1 and \\*\\* text.\n"
-    assert "[^" not in selected_id.markdown
-    assert court_opinion_search_text(selected_id.markdown) == "See 1 and ** text."
-    assert build._count_bodyless_footnotemarks(bodyless_id_html) == 2
+    selected_mixed = opinion_markdown.select_source({"html_with_citations": mixed_bodyless_html})
+    assert selected_mixed.markdown == "See 1, \\*, 9, and 8.\n"
+    assert "[^" not in selected_mixed.markdown
+    mixed_markers, mixed_counts = build._bodyless_footnote_markers(mixed_bodyless_html)
+    assert mixed_markers == ["1", "*", "9", "8"]
+    assert mixed_counts == {"a": 1, "footnotemark": 2, "footnotereference": 1}
+    assert build._bodyless_markers_preserved(selected_mixed.markdown, mixed_markers)
 
+    # Empty/whitespace <footnotemark> and <footnotemark><img/></footnotemark> emit zero warnings;
+    # whitespace-only <footnote label="  "> does not suppress a non-empty bodyless <footnotemark>.
+    empty_marks_html = (
+        '<opinion><p>Clean<footnotemark></footnotemark> <footnotemark>  \n </footnotemark> '
+        '<footnotemark><img alt="*"/></footnotemark>.</p>'
+        '<footnote label="  "><p>Whitespace label ignored.</p></footnote></opinion>'
+    )
+    assert build._bodyless_footnote_markers(empty_marks_html) == ([], {"a": 0, "footnotemark": 0, "footnotereference": 0})
+    ws_label_html = '<opinion><p>Orphan<footnotemark>1</footnotemark></p><footnote label="  "><p>B</p></footnote></opinion>'
+    assert build._bodyless_footnote_markers(ws_label_html) == (
+        ["1"],
+        {"a": 0, "footnotemark": 1, "footnotereference": 0},
+    )
+
+    # Paired markers across all three kinds (<footnotemark>, <footnotereference>, <a href="#fn..."> + backrefs).
     paired_html = (
         "<opinion><p>Notice<footnotemark>*</footnotemark> and repeated<footnotemark>*</footnotemark> "
-        'plus numbered<footnotemark id="fn2">2</footnotemark>.</p>'
+        'plus <footnotemark id="fn2">2</footnotemark>, '
+        '<footnotereference anchoridref="law3">3</footnotereference>, and '
+        '<a href="#fn4">4</a>.</p>'
         '<footnote label="*"><p>Star note body.</p></footnote>'
-        '<footnote label="2"><p>Numbered note body.</p></footnote></opinion>'
+        '<footnote label="2"><p>Numbered note body.</p></footnote>'
+        '<footnote id="law3"><p>Lawbox body.</p></footnote>'
+        '<div id="fn4" class="footnote"><p>HTML body <a href="#fnr4">^</a></p></div></opinion>'
     )
     selected_paired = opinion_markdown.select_source({"html_with_citations": paired_html})
     assert selected_paired.text_source == "html_with_citations"
     assert "[^fn1]" in selected_paired.markdown and "[^fn1]: Star note body." in selected_paired.markdown
     assert "[^2]" in selected_paired.markdown and "[^2]: Numbered note body." in selected_paired.markdown
-    assert build._count_bodyless_footnotemarks(paired_html) == 0
+    assert "[^3]" in selected_paired.markdown and "[^3]: Lawbox body." in selected_paired.markdown
+    assert "[^4]" in selected_paired.markdown and "[^4]: HTML body" in selected_paired.markdown
+    assert build._bodyless_footnote_markers(paired_html) == ([], {"a": 0, "footnotemark": 0, "footnotereference": 0})
 
 
 def test_bodyless_footnotemarks_preserve_literal_markers_and_record_warnings_and_annotations(
@@ -953,12 +991,12 @@ def test_bodyless_footnotemarks_preserve_literal_markers_and_record_warnings_and
     from spicy_regs.court_text_search import court_opinion_search_text
 
     html_8818687 = (
-        '<opinion type="majority">'
-        "<p>Order<footnotemark>*</footnotemark> citing "
-        '<span class="citation" data-id="123"><a href="/opinion/123/case/">1 U.S. 1</a></span>'
-        " alpha<footnotemark>*</footnotemark> beta<footnotemark>*</footnotemark> "
-        "gamma<footnotemark>*</footnotemark> final.</p>"
-        "</opinion>"
+        '<opinion type="majority"> <author id="b399-11" pgmap="399">Mr. Justice Thompson</author> '
+        '<p id="A-H" pgmap="399">delivered the opinion of the court.</p> '
+        '<headnotes id="AlN" pgmap="400">2. Insurance, § 208<footnotemark>*</footnotemark>—warranties.</headnotes> '
+        '<headnotes id="AlE" pgmap="400">3. Insurance, § 209<footnotemark>*</footnotemark>—statements.</headnotes> '
+        '<headnotes id="A7yX" pgmap="400">4. Insurance, § 209<footnotemark>*</footnotemark>—answers.</headnotes> '
+        '<headnotes id="AmCL" pgmap="400">5. Set-off, § 29<footnotemark>*</footnotemark>—plea.</headnotes> </opinion>'
     )
     html_paired = (
         '<opinion type="majority">'
@@ -967,13 +1005,17 @@ def test_bodyless_footnotemarks_preserve_literal_markers_and_record_warnings_and
         '<footnote label="**"><p>Not appropriate for publication.</p></footnote>'
         "</opinion>"
     )
-    html_bodyless_id = '<opinion><p>Ref <footnotemark id="fn7">7</footnotemark> missing body.</p></opinion>'
+    html_fallback = (
+        '<OPINION><P>Fallback <FOOTNOTEMARK>*</FOOTNOTEMARK>, '
+        '<footnotereference anchoridref="missing9">9</footnotereference>, and '
+        '<a href="#fn8">8</a>.</P></OPINION>'
+    )
     export = _export(
         tmp_path,
         [
             ("8818687", "8833691", "2026-09-30T00:00:00Z", html_8818687, None, None),
             ("8604252", "8624882", "2026-09-30T00:00:00Z", html_paired, None, None),
-            ("10", "30", "2026-09-30T00:00:00Z", html_bodyless_id, None, None),
+            ("10", "30", "2026-09-30T00:00:00Z", "", html_fallback, None),
         ],
         name="opinions-8818687.csv.bz2",
     )
@@ -1022,15 +1064,22 @@ def test_bodyless_footnotemarks_preserve_literal_markers_and_record_warnings_and
     assert summary["exceptions_path"] is None
     assert run["rows_with_bodyless_footnotemarks"] == 1
     assert run["bodyless_footnotemark_warnings"] == 4
+    assert run["rows_with_footnote_markers_without_target"] == 1
+    assert run["footnote_markers_without_target"] == 4
+    assert run["footnote_markers_without_target_by_kind"] == {"a": 0, "footnotemark": 4, "footnotereference": 0}
     diag = run["diagnostics"]
     assert diag["rows_with_bodyless_footnotemarks"] == 1
     assert diag["bodyless_footnotemark_warnings"] == 4
+    assert diag["rows_with_footnote_markers_without_target"] == 1
     assert diag["footnote_markers_without_target"] == 4
+    assert diag["footnote_markers_without_target_by_kind"] == {"a": 0, "footnotemark": 4, "footnotereference": 0}
     assert len(diag["annotations"]) == 1
     annotation = diag["annotations"][0]
     assert annotation["code"] == "footnote_markers_without_target"
     assert annotation["severity"] == "warning"
     assert annotation["disposition"] == "preserve_literal"
+    assert annotation["rows"] == 1 and annotation["markers"] == 4
+    assert annotation["by_kind"] == {"a": 0, "footnotemark": 4, "footnotereference": 0}
     assert annotation["rows_with_bodyless_footnotemarks"] == 1
     assert annotation["bodyless_footnotemark_warnings"] == 4
     assert json.loads(Path(summary["run_path"]).read_text()) == json.loads(json.dumps(run, default=str))
@@ -1043,7 +1092,10 @@ def test_bodyless_footnotemarks_preserve_literal_markers_and_record_warnings_and
     assert row_58["opinion_id"] == "8818687"
     assert row_58["markdown"].count("\\*") == 4
     assert "[^" not in row_58["markdown"]
-    assert court_opinion_search_text(row_58["markdown"]) == "Order* citing 1 U.S. 1 alpha* beta* gamma* final."
+    plain_58 = court_opinion_search_text(row_58["markdown"])
+    assert plain_58 is not None and plain_58.count("*") == 4
+    for snippet in ("§ 208*—warranties.", "§ 209*—statements.", "§ 209*—answers.", "§ 29*—plea."):
+        assert snippet in plain_58
     block_57 = pq.ParquetFile(gen_dir / build.DATASET / "opinion_block=57" / "part-000000.parquet").read()
     row_57 = block_57.to_pylist()[0]
     assert row_57["opinion_id"] == "8604252"
@@ -1055,21 +1107,26 @@ def test_bodyless_footnotemarks_preserve_literal_markers_and_record_warnings_and
     assert len(build_events) == 1
     assert build_events[0]["rows_with_bodyless_footnotemarks"] == 1
     assert build_events[0]["bodyless_footnotemark_warnings"] == 4
+    assert build_events[0]["rows_with_footnote_markers_without_target"] == 1
     assert build_events[0]["footnote_markers_without_target"] == 4
+    assert build_events[0]["footnote_markers_without_target_by_kind"] == {
+        "a": 0,
+        "footnotemark": 4,
+        "footnotereference": 0,
+    }
     assert build_events[0]["annotations"] == diag["annotations"]
     warning_events = [ev for ev in journal if ev.get("event") == "courtlistener-opinion-texts-warning"]
     assert len(warning_events) == 1
     assert warning_events[0]["code"] == "footnote_markers_without_target"
     assert warning_events[0]["severity"] == "warning"
     assert warning_events[0]["disposition"] == "preserve_literal"
-    assert warning_events[0]["rows_with_bodyless_footnotemarks"] == 1
-    assert warning_events[0]["bodyless_footnotemark_warnings"] == 4
+    assert warning_events[0]["rows"] == 1 and warning_events[0]["markers"] == 4
 
-    assert any("4 bodyless <footnotemark> marker(s) across 1 opinion(s)" in msg for msg in warnings)
+    assert any("4 bodyless footnote marker(s) across 1 opinion(s)" in msg for msg in warnings)
     assert any("footnote_markers_without_target" in msg for msg in infos)
 
-    # 2. Direct build_court_opinion_texts with multiprocessing workers=2 aggregates both '*' and id="..." rows,
-    # and preserves those counts across resume from _complete.json.
+    # 2. Multiprocessing workers=2 aggregates 8818687 + html fallback (uppercase <FOOTNOTEMARK>, <footnotereference>,
+    # and <a href="#fn8">), and preserves those counts across resume from _complete.json.
     mp_out = tmp_path / "mp-out"
     orig_rss = build._rss_bytes
     monkeypatch.setattr(build, "_rss_bytes", lambda: (_ for _ in ()).throw(RuntimeError("stop-before-run-json")))
@@ -1081,11 +1138,17 @@ def test_bodyless_footnotemarks_preserve_literal_markers_and_record_warnings_and
     assert resumed_run["rows_read"] == 3 and resumed_run["rows_written"] == 3 and resumed_run["refused"] == 0
     assert resumed_run["rows_with_bodyless_footnotemarks"] == 2
     assert resumed_run["bodyless_footnotemark_warnings"] == 5
-    assert resumed_run["diagnostics"]["footnote_markers_without_target"] == 5
+    assert resumed_run["rows_with_footnote_markers_without_target"] == 2
+    assert resumed_run["footnote_markers_without_target"] == 7
+    assert resumed_run["footnote_markers_without_target_by_kind"] == {
+        "a": 1,
+        "footnotemark": 5,
+        "footnotereference": 1,
+    }
 
 
-def test_paired_footnotemarks_with_matching_bodies_emit_zero_bodyless_warnings(tmp_path) -> None:
-    """Normal <footnotemark> elements with matching <footnote label=...> bodies produce zero warnings."""
+def test_paired_footnotemarks_with_matching_bodies_emit_zero_bodyless_warnings(tmp_path, monkeypatch) -> None:
+    """Paired/empty markers emit zero warnings; dropped bodyless markers refuse; pre-patch spill resumes cleanly."""
     from loguru import logger
     from spicy_docs.storage.raw_archive import CentralRawArchiveStore
 
@@ -1094,8 +1157,13 @@ def test_paired_footnotemarks_with_matching_bodies_emit_zero_bodyless_warnings(t
         '<footnote label="1"><p>First footnote body.</p></footnote></opinion>'
     )
     paired_2 = (
-        '<opinion><p>Note<footnotemark>**</footnotemark> here.</p>'
-        '<footnote label="**"><p>Star footnote body.</p></footnote></opinion>'
+        "<opinion><p>Note<footnotemark>**</footnotemark>, "
+        '<footnotereference anchoridref="law2">2</footnotereference>, '
+        '<a href="#fn3">3</a>, and empty<footnotemark></footnotemark> '
+        '<footnotemark><img alt="*"/></footnotemark>.</p>'
+        '<footnote label="**"><p>Star footnote body.</p></footnote>'
+        '<footnote id="law2"><p>Lawbox body.</p></footnote>'
+        '<div id="fn3" class="footnote"><p>HTML body <a href="#fnr3">^</a></p></div></opinion>'
     )
     plain_html = "<opinion><p>Plain opinion with no footnote marks.</p></opinion>"
     export = _export(
@@ -1131,9 +1199,9 @@ def test_paired_footnotemarks_with_matching_bodies_emit_zero_bodyless_warnings(t
     assert result.run["rows_read"] == 3 and result.run["rows_written"] == 3 and result.run["refused"] == 0
     assert result.run["rows_with_bodyless_footnotemarks"] == 0
     assert result.run["bodyless_footnotemark_warnings"] == 0
-    assert result.run["diagnostics"]["rows_with_bodyless_footnotemarks"] == 0
-    assert result.run["diagnostics"]["bodyless_footnotemark_warnings"] == 0
-    assert result.run["diagnostics"]["footnote_markers_without_target"] == 0
+    assert result.run["rows_with_footnote_markers_without_target"] == 0
+    assert result.run["footnote_markers_without_target"] == 0
+    assert result.run["footnote_markers_without_target_by_kind"] == {"a": 0, "footnotemark": 0, "footnotereference": 0}
     assert result.run["diagnostics"]["annotations"] == []
     assert warnings == []
 
@@ -1145,3 +1213,51 @@ def test_paired_footnotemarks_with_matching_bodies_emit_zero_bodyless_warnings(t
     assert build_events[0]["footnote_markers_without_target"] == 0
     assert build_events[0]["annotations"] == []
     assert not any(ev.get("event") == "courtlistener-opinion-texts-warning" for ev in journal)
+
+    # Dropped bodyless marker (real Converter 003 drops a <footnotemark> placed directly under <table> outside <tr>)
+    # is refused into court_opinion_texts.exceptions.parquet rather than silently succeeding.
+    dropped_export = _export(
+        tmp_path,
+        [("201", "301", "2026-09-30T00:00:00Z", "<table><footnotemark>*</footnotemark><tr><td>cell</td></tr></table>", None, None)],
+        name="opinions-dropped.csv.bz2",
+    )
+    dropped_out = tmp_path / "dropped-out"
+    dropped_run = build.build_court_opinion_texts(
+        dropped_export, dropped_out, dump_date=date(2026, 9, 30), workers=0, parse_workers=1
+    )
+    assert dropped_run["refused"] == 1 and dropped_run["rows_written"] == 0
+    assert dropped_run["exceptions_file"] == "court_opinion_texts.exceptions.parquet"
+    assert dropped_run["footnote_markers_without_target"] == 0
+    assert dropped_run["bodyless_footnotemark_warnings"] == 0
+    exc_rows = pq.read_table(dropped_out / "court_opinion_texts.exceptions.parquet").to_pylist()
+    assert len(exc_rows) == 1
+    assert exc_rows[0]["outcome"] == "refused"
+    assert "dropped bodyless footnote marker text" in exc_rows[0]["reason"]
+    assert "<footnotemark>" not in exc_rows[0]["source_record"]
+
+    # Resuming from a pre-patch _complete.json without new footnote counters populates clean 0 defaults.
+    prepatch_out = tmp_path / "prepatch-resume"
+    orig_rss = build._rss_bytes
+    monkeypatch.setattr(build, "_rss_bytes", lambda: (_ for _ in ()).throw(RuntimeError("pause-before-run")))
+    with pytest.raises(RuntimeError, match="pause-before-run"):
+        build.build_court_opinion_texts(export, prepatch_out, dump_date=date(2026, 9, 30), workers=0, parse_workers=1)
+    monkeypatch.setattr(build, "_rss_bytes", orig_rss)
+    marker_path = prepatch_out / f".{build.DATASET}-spill" / "_complete.json"
+    spill_marker = json.loads(marker_path.read_text())
+    for key in (
+        "rows_with_bodyless_footnotemarks",
+        "bodyless_footnotemark_warnings",
+        "rows_with_footnote_markers_without_target",
+        "footnote_markers_without_target",
+        "footnote_markers_without_target_by_kind",
+    ):
+        spill_marker["counts"].pop(key, None)
+    marker_path.write_text(json.dumps(spill_marker))
+    resumed = build.build_court_opinion_texts(export, prepatch_out, dump_date=date(2026, 9, 30), workers=0, parse_workers=1)
+    assert resumed["resumed"]
+    assert resumed["rows_with_bodyless_footnotemarks"] == 0
+    assert resumed["bodyless_footnotemark_warnings"] == 0
+    assert resumed["rows_with_footnote_markers_without_target"] == 0
+    assert resumed["footnote_markers_without_target"] == 0
+    assert resumed["footnote_markers_without_target_by_kind"] == {"a": 0, "footnotemark": 0, "footnotereference": 0}
+    assert resumed["diagnostics"]["annotations"] == []

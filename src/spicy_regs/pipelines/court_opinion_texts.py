@@ -218,7 +218,9 @@ def build_court_opinion_texts_generation(
             refused_by_text_source=run["refused_by_text_source"],
             rows_with_bodyless_footnotemarks=diagnostics["rows_with_bodyless_footnotemarks"],
             bodyless_footnotemark_warnings=diagnostics["bodyless_footnotemark_warnings"],
+            rows_with_footnote_markers_without_target=diagnostics["rows_with_footnote_markers_without_target"],
             footnote_markers_without_target=diagnostics["footnote_markers_without_target"],
+            footnote_markers_without_target_by_kind=diagnostics["footnote_markers_without_target_by_kind"],
             annotations=diagnostics["annotations"],
             converter=diagnostics["converter"],
             opinion_block_width=OPINION_BLOCK_WIDTH,
@@ -235,11 +237,10 @@ def build_court_opinion_texts_generation(
                 **annotation,
             )
             logger.info(
-                "{}: recorded warning annotation '{}' in evidence journal ({} marker(s) across {} row(s))",
+                "{}: recorded warning annotation '{}' in evidence journal — {}",
                 FAMILY,
-                annotation["code"],
-                annotation["bodyless_footnotemark_warnings"],
-                annotation["rows_with_bodyless_footnotemarks"],
+                annotation.get("code", "footnote_markers_without_target"),
+                annotation.get("message", ""),
             )
         if exceptions_path is not None:
             evidence.retain_file(
