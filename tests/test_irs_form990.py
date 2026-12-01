@@ -2257,7 +2257,7 @@ def _repost_sources(monkeypatch, first, later, *, numbered=REPOST_NUMBERED, labe
                     zip_bytes=_zip_bytes, extra_first=None, extra_later=None, index_extra=(), calls=None):
     member = f"{REPOST_OID}_public.xml"
     first_rows = [_legacy_row(LEGACY_SAME)]
-    index_rows = list(index_extra)
+    index_rows: list[dict[str, str]] = list(index_extra)
     if match == "same_year":
         index_rows.append(_legacy_row(REPOST_OID, RETURN_TYPE=label))
     if match == "adjacent_year":
@@ -2453,6 +2453,7 @@ def test_reviewed_repost_requires_source_order_and_scope(tmp_path, monkeypatch, 
         monkeypatch.setitem(irs990_reposts._ARCHIVES, numbered, ('"different"', size, digest))
     elif scenario == "changed-archive-bytes":
         etag, size, digest = irs990_reposts._ARCHIVES[numbered]
+        assert digest is not None
         monkeypatch.setitem(irs990_reposts._ARCHIVES, numbered, (etag, size, "0" * len(digest)))
     elif scenario == "changed-index":
         monkeypatch.setattr(pipeline, "_REVIEWED_2020_INDEX_SHA256", "sha256:" + "0" * 64)
