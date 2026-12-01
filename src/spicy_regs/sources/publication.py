@@ -1006,7 +1006,7 @@ def _normalize_strong_etag(value: Any) -> str | None:
     return unquoted if unquoted and '"' not in unquoted else None
 
 
-def _quote_strong_etag(value: str) -> str:
+def _quote_strong_etag(value: Any) -> str:
     """Format a validated strong ETag as a quoted HTTP/S3 entity-tag (``"..."``)."""
     token = _normalize_strong_etag(value)
     if token is None:
@@ -2389,7 +2389,7 @@ def publish_generation(directory: Path, *, client, bucket: str, prior_index: Map
                        verify_remote_bytes: bool = False,
                        admitted_artifact=None,
                        copy_sources: Mapping[str, str] | None = None,
-                       copy_source_etags: Mapping[str, str] | None = None) -> dict:
+                       copy_source_etags: Mapping[str, str] | None = None) -> PublishedIndex:
     """Verify/upload/verify, then compare-and-swap the publication pointer.
 
     Validation and conditional-write refusals preserve the current pointer.
@@ -3132,7 +3132,7 @@ def _publish_verified_generation(
     verify_remote_bytes: bool = False,
     copy_sources: Mapping[str, str] | None = None,
     copy_source_etags: Mapping[str, str] | None = None,
-) -> dict:
+) -> PublishedIndex:
     """Shared publication gates; both callers fully verify their source first.
 
     ``local`` is the directory ``upload_member`` reads, for the opt-in local mirror once the pointer moves; the

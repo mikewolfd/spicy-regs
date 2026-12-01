@@ -896,8 +896,8 @@ def _dry_run_metadata_only(
         members=members,
     )
 
-    already_current = publication._generation_entry(live) == entry
-    moved = live if already_current else {**entry, "publishedAt": publication._instant()}
+    already_current = live is not None and publication._generation_entry(live) == entry
+    moved = live if live is not None and already_current else {**entry, "publishedAt": publication._instant()}
     after, raw_after = publication._merge_family(stored_v2, family, moved)
 
     prior_members = {

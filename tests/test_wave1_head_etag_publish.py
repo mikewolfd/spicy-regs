@@ -129,6 +129,7 @@ def test_default_publish_and_input_proof_do_zero_full_s3_gets(tmp_path: Path, mo
         f'"{hashlib.md5(b"".join(hashlib.md5(p, usedforsecurity=False).digest() for p in parts), usedforsecurity=False).hexdigest()}-{len(parts)}"'
     )
     assert store._etag(a_key) == expected_multipart_etag
+    assert published.member_etags is not None
     assert published.member_etags[a_key] == expected_multipart_etag
     assert published.member_etags[b_key] == store._etag(b_key)
 
@@ -459,12 +460,15 @@ def test_materialized_pipeline_caches_file_records_and_detects_post_admission_mu
         published_outputs = ("mini.parquet",)
 
         def stages(self) -> tuple[DatasetStage, ...]:
+            def build_mini(out: Path, _ctx) -> None:
+                _make_parquet(out / "mini.parquet", rows=2)
+
             return (
                 DatasetStage(
                     name="build",
                     depends_on=(),
                     outputs=("mini.parquet",),
-                    build=lambda out, ctx: _make_parquet(out / "mini.parquet", rows=2),
+                    build=build_mini,
                 ),
             )
 
@@ -651,6 +655,7 @@ def test_copy_object_precondition_if_match_and_multipart_dest_etag_semantics(tmp
         copy_source_etags={"comments.parquet": src_multipart_etag},
     )
     assert seen_if_match == [src_multipart_etag]
+    assert published.member_etags is not None
     assert published.member_etags[gen_key] == dest_single_etag
     assert ok_store.reads[gen_key] == 0
 

@@ -1173,6 +1173,11 @@ class RollupPipeline(Pipeline):
         staging_parent = adoption[0] if adoption is not None else output_dir
         build_files = adoption[1] if adoption is not None else out_paths
         build_receipt = adoption[2] if adoption is not None else raw_receipt
+        owned_root = extra_kwargs.pop("owned_output_root", adoption[0] if adoption is not None else None)
+        adopt_receipt = extra_kwargs.pop(
+            "adopt_owned_receipt",
+            bool(self.receipt_policies and adoption is not None and adoption[3]),
+        )
         with TemporaryDirectory(prefix=".generation-", dir=staging_parent) as staging:
             directory = Path(staging) / "artifact"
             artifact = build_generation(
@@ -1189,18 +1194,12 @@ class RollupPipeline(Pipeline):
                 partitioned=partitioned,
                 read_operation=read_operation,
                 canonical_root=generations if read_operation is not None else None,
-                **({"owned_output_root": adoption[0]} if adoption is not None else {}),
+                owned_output_root=owned_root,
+                adopt_owned_receipt=adopt_receipt,
+                receipt_path=build_receipt if self.receipt_policies else None,
+                receipt_policies=self.receipt_policies if self.receipt_policies else None,
+                receipt_generation_id=self.receipt_generation_id if self.receipt_policies else None,
                 **extra_kwargs,
-                **(
-                    {
-                        "receipt_path": build_receipt,
-                        "receipt_policies": self.receipt_policies,
-                        "receipt_generation_id": self.receipt_generation_id,
-                        **({"adopt_owned_receipt": True} if adoption is not None and adoption[3] else {}),
-                    }
-                    if self.receipt_policies
-                    else {}
-                ),
             )
             destination = generations / artifact.pin.artifact_digest.removeprefix("sha256:")
             evidence = self.source_evidence
