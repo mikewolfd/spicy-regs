@@ -30,7 +30,7 @@
     "SPICY_REGS_R2_URL": "{{ R2_PUBLIC_URL }}",
     // Set these to the admitted release receipt and actual deployed image pins.
     // Empty values keep qualified FEC views disabled until release acceptance.
-    "SPICY_REGS_FEC_RELEASE_SHA256": "sha256:2a8c205b821110dfa53520e45fa7bb8091831a96056887d91929c5116230a964",
+    "SPICY_REGS_FEC_RELEASE_SHA256": "sha256:38196ca98f58ee1248ac849c3def4c71c0d4e537791fd8a7970c6d52465932e6",
     "SPICY_REGS_CONSUMER_IMAGE_DIGEST": "sha256:5ec083cf5c2924d8ec9afaeae1a8d03d2cea8976cf488988b2c07c017e84cd4b",
     "R2_CATALOG_URI": "",
     "R2_CATALOG_WAREHOUSE": "",
