@@ -893,3 +893,255 @@ def test_explorer_court_opinion_texts_lineage_and_pending_pdf_fallback():
     assert candidate["tables"][texts]["sourceEvidence"].endswith("build_court_opinion_texts.py")
     assert candidate["tables"][texts]["recordIdentity"]["columns"] == ["opinion_id"]
     assert any(join["child"] == pdf and join["parent"] == texts for join in candidate["joins"])
+
+
+def test_opinion_markdown_preserves_bodyless_footnotemarks_as_literal_text() -> None:
+    """Bodyless <footnotemark> markers stay literal text with zero dropped words or fabricated footnotes."""
+    from spicy_docs.sources.courtlistener import opinion_markdown
+    from spicy_regs.court_text_search import court_opinion_search_text
+
+    row_8818687 = {
+        "id": "8818687",
+        "cluster_id": "8833691",
+        "html_with_citations": (
+            '<opinion type="majority">'
+            "<p>First ruling<footnotemark>*</footnotemark> under "
+            '<span class="citation" data-id="123"><a href="/opinion/123/case/">1 U.S. 1</a></span>'
+            " second<footnotemark>*</footnotemark> third<footnotemark>*</footnotemark> "
+            "fourth<footnotemark>*</footnotemark> end.</p>"
+            "</opinion>"
+        ),
+    }
+    selected = opinion_markdown.select_source(row_8818687)
+    assert selected.text_source == "html_with_citations"
+    assert selected.markdown.count("\\*") == 4
+    assert "[^" not in selected.markdown
+    assert [target for _, _, target in selected.cites] == [123]
+    assert court_opinion_search_text(selected.markdown) == "First ruling* under 1 U.S. 1 second* third* fourth* end."
+    assert build._count_bodyless_footnotemarks(row_8818687["html_with_citations"]) == 4
+
+    bodyless_id_html = (
+        '<opinion><p>See <footnotemark id="fn1">1</footnotemark> '
+        'and <footnotemark id="fn2">**</footnotemark> text.</p></opinion>'
+    )
+    selected_id = opinion_markdown.select_source({"html_with_citations": bodyless_id_html})
+    assert selected_id.text_source == "html_with_citations"
+    assert selected_id.markdown == "See 1 and \\*\\* text.\n"
+    assert "[^" not in selected_id.markdown
+    assert court_opinion_search_text(selected_id.markdown) == "See 1 and ** text."
+    assert build._count_bodyless_footnotemarks(bodyless_id_html) == 2
+
+    paired_html = (
+        "<opinion><p>Notice<footnotemark>*</footnotemark> and repeated<footnotemark>*</footnotemark> "
+        'plus numbered<footnotemark id="fn2">2</footnotemark>.</p>'
+        '<footnote label="*"><p>Star note body.</p></footnote>'
+        '<footnote label="2"><p>Numbered note body.</p></footnote></opinion>'
+    )
+    selected_paired = opinion_markdown.select_source({"html_with_citations": paired_html})
+    assert selected_paired.text_source == "html_with_citations"
+    assert "[^fn1]" in selected_paired.markdown and "[^fn1]: Star note body." in selected_paired.markdown
+    assert "[^2]" in selected_paired.markdown and "[^2]: Numbered note body." in selected_paired.markdown
+    assert build._count_bodyless_footnotemarks(paired_html) == 0
+
+
+def test_bodyless_footnotemarks_preserve_literal_markers_and_record_warnings_and_annotations(
+    tmp_path, monkeypatch, capsys
+) -> None:
+    """A3 regression: 8818687-shaped 4-* opinion keeps literal '*', 0 refusals, and explicit warnings/evidence."""
+    from loguru import logger
+    from spicy_docs.storage.raw_archive import CentralRawArchiveStore
+    from spicy_regs.court_text_search import court_opinion_search_text
+
+    html_8818687 = (
+        '<opinion type="majority">'
+        "<p>Order<footnotemark>*</footnotemark> citing "
+        '<span class="citation" data-id="123"><a href="/opinion/123/case/">1 U.S. 1</a></span>'
+        " alpha<footnotemark>*</footnotemark> beta<footnotemark>*</footnotemark> "
+        "gamma<footnotemark>*</footnotemark> final.</p>"
+        "</opinion>"
+    )
+    html_paired = (
+        '<opinion type="majority">'
+        "<p>MEMORANDUM <footnotemark>**</footnotemark></p>"
+        "<p>Disposition body.</p>"
+        '<footnote label="**"><p>Not appropriate for publication.</p></footnote>'
+        "</opinion>"
+    )
+    html_bodyless_id = '<opinion><p>Ref <footnotemark id="fn7">7</footnotemark> missing body.</p></opinion>'
+    export = _export(
+        tmp_path,
+        [
+            ("8818687", "8833691", "2026-09-30T00:00:00Z", html_8818687, None, None),
+            ("8604252", "8624882", "2026-09-30T00:00:00Z", html_paired, None, None),
+            ("10", "30", "2026-09-30T00:00:00Z", html_bodyless_id, None, None),
+        ],
+        name="opinions-8818687.csv.bz2",
+    )
+    raw_root = tmp_path / "raw"
+    store = CentralRawArchiveStore(raw_root)
+    raw_bytes = export.read_bytes()
+    export_sha = "sha256:" + hashlib.sha256(raw_bytes).hexdigest()
+    store.put_blob(export_sha, len(raw_bytes), [raw_bytes])
+
+    # 1. Bounded CLI/pipeline build (--max-rows 2) exercises 8818687 + paired 8604252 via real select_source.
+    warnings: list[str] = []
+    infos: list[str] = []
+    warn_sink = logger.add(lambda msg: warnings.append(msg.record["message"]), level="WARNING")
+    info_sink = logger.add(lambda msg: infos.append(msg.record["message"]), level="INFO")
+    pipe_out = tmp_path / "pipe-out"
+    try:
+        rc = pipeline.main(
+            [
+                "--output-dir",
+                str(pipe_out),
+                "--dump-date",
+                "2026-09-30",
+                "--source-sha256",
+                export_sha,
+                "--export-path",
+                str(export),
+                "--archive-root",
+                str(raw_root),
+                "--max-rows",
+                "2",
+                "--workers",
+                "0",
+                "--parse-workers",
+                "1",
+            ]
+        )
+    finally:
+        logger.remove(warn_sink)
+        logger.remove(info_sink)
+
+    assert rc == 0
+    summary = json.loads(capsys.readouterr().out)
+    run = summary["run"]
+    assert run["status"] == "bounded"
+    assert run["rows_read"] == 2 and run["rows_written"] == 2 and run["refused"] == 0
+    assert summary["exceptions_path"] is None
+    assert run["rows_with_bodyless_footnotemarks"] == 1
+    assert run["bodyless_footnotemark_warnings"] == 4
+    diag = run["diagnostics"]
+    assert diag["rows_with_bodyless_footnotemarks"] == 1
+    assert diag["bodyless_footnotemark_warnings"] == 4
+    assert diag["footnote_markers_without_target"] == 4
+    assert len(diag["annotations"]) == 1
+    annotation = diag["annotations"][0]
+    assert annotation["code"] == "footnote_markers_without_target"
+    assert annotation["severity"] == "warning"
+    assert annotation["disposition"] == "preserve_literal"
+    assert annotation["rows_with_bodyless_footnotemarks"] == 1
+    assert annotation["bodyless_footnotemark_warnings"] == 4
+    assert json.loads(Path(summary["run_path"]).read_text()) == json.loads(json.dumps(run, default=str))
+
+    # Schema remains unchanged (courts/2) and literal '*' markers + searchable words are intact.
+    gen_dir = Path(summary["generation_dir"])
+    block_58 = pq.ParquetFile(gen_dir / build.DATASET / "opinion_block=58" / "part-000000.parquet").read()
+    assert block_58.schema.equals(SUBJECT_SCHEMAS[build.DATASET])
+    row_58 = block_58.to_pylist()[0]
+    assert row_58["opinion_id"] == "8818687"
+    assert row_58["markdown"].count("\\*") == 4
+    assert "[^" not in row_58["markdown"]
+    assert court_opinion_search_text(row_58["markdown"]) == "Order* citing 1 U.S. 1 alpha* beta* gamma* final."
+    block_57 = pq.ParquetFile(gen_dir / build.DATASET / "opinion_block=57" / "part-000000.parquet").read()
+    row_57 = block_57.to_pylist()[0]
+    assert row_57["opinion_id"] == "8604252"
+    assert "[^fn1]" in row_57["markdown"] and "[^fn1]: Not appropriate for publication." in row_57["markdown"]
+
+    # Evidence journal captures structured build counts + dedicated warning annotation event.
+    journal = [json.loads(line) for line in (Path(summary["evidence_dir"]) / "journal.jsonl").read_text().splitlines()]
+    build_events = [ev for ev in journal if ev.get("event") == "courtlistener-opinion-texts-build"]
+    assert len(build_events) == 1
+    assert build_events[0]["rows_with_bodyless_footnotemarks"] == 1
+    assert build_events[0]["bodyless_footnotemark_warnings"] == 4
+    assert build_events[0]["footnote_markers_without_target"] == 4
+    assert build_events[0]["annotations"] == diag["annotations"]
+    warning_events = [ev for ev in journal if ev.get("event") == "courtlistener-opinion-texts-warning"]
+    assert len(warning_events) == 1
+    assert warning_events[0]["code"] == "footnote_markers_without_target"
+    assert warning_events[0]["severity"] == "warning"
+    assert warning_events[0]["disposition"] == "preserve_literal"
+    assert warning_events[0]["rows_with_bodyless_footnotemarks"] == 1
+    assert warning_events[0]["bodyless_footnotemark_warnings"] == 4
+
+    assert any("4 bodyless <footnotemark> marker(s) across 1 opinion(s)" in msg for msg in warnings)
+    assert any("footnote_markers_without_target" in msg for msg in infos)
+
+    # 2. Direct build_court_opinion_texts with multiprocessing workers=2 aggregates both '*' and id="..." rows,
+    # and preserves those counts across resume from _complete.json.
+    mp_out = tmp_path / "mp-out"
+    orig_rss = build._rss_bytes
+    monkeypatch.setattr(build, "_rss_bytes", lambda: (_ for _ in ()).throw(RuntimeError("stop-before-run-json")))
+    with pytest.raises(RuntimeError, match="stop-before-run-json"):
+        build.build_court_opinion_texts(export, mp_out, dump_date=date(2026, 9, 30), workers=2, parse_workers=1)
+    monkeypatch.setattr(build, "_rss_bytes", orig_rss)
+    resumed_run = build.build_court_opinion_texts(export, mp_out, dump_date=date(2026, 9, 30), workers=2, parse_workers=1)
+    assert resumed_run["resumed"]
+    assert resumed_run["rows_read"] == 3 and resumed_run["rows_written"] == 3 and resumed_run["refused"] == 0
+    assert resumed_run["rows_with_bodyless_footnotemarks"] == 2
+    assert resumed_run["bodyless_footnotemark_warnings"] == 5
+    assert resumed_run["diagnostics"]["footnote_markers_without_target"] == 5
+
+
+def test_paired_footnotemarks_with_matching_bodies_emit_zero_bodyless_warnings(tmp_path) -> None:
+    """Normal <footnotemark> elements with matching <footnote label=...> bodies produce zero warnings."""
+    from loguru import logger
+    from spicy_docs.storage.raw_archive import CentralRawArchiveStore
+
+    paired_1 = (
+        "<opinion><p>Text<footnotemark>1</footnotemark> and again<footnotemark>1</footnotemark>.</p>"
+        '<footnote label="1"><p>First footnote body.</p></footnote></opinion>'
+    )
+    paired_2 = (
+        '<opinion><p>Note<footnotemark>**</footnotemark> here.</p>'
+        '<footnote label="**"><p>Star footnote body.</p></footnote></opinion>'
+    )
+    plain_html = "<opinion><p>Plain opinion with no footnote marks.</p></opinion>"
+    export = _export(
+        tmp_path,
+        [
+            ("101", "201", "2026-09-30T00:00:00Z", paired_1, None, None),
+            ("102", "202", "2026-09-30T00:00:00Z", paired_2, None, None),
+            ("103", "203", "2026-09-30T00:00:00Z", plain_html, None, None),
+        ],
+        name="opinions-paired.csv.bz2",
+    )
+    raw_root = tmp_path / "raw"
+    store = CentralRawArchiveStore(raw_root)
+    raw_bytes = export.read_bytes()
+    export_sha = "sha256:" + hashlib.sha256(raw_bytes).hexdigest()
+    store.put_blob(export_sha, len(raw_bytes), [raw_bytes])
+
+    warnings: list[str] = []
+    warn_sink = logger.add(lambda msg: warnings.append(msg.record["message"]), level="WARNING")
+    try:
+        result = pipeline.build_court_opinion_texts_generation(
+            tmp_path / "paired-out",
+            dump_date=date(2026, 9, 30),
+            source_sha256=export_sha,
+            archive_root=raw_root,
+            workers=0,
+            parse_workers=1,
+            disk_usage=lambda _: SimpleNamespace(free=100 * 1024**3),
+        )
+    finally:
+        logger.remove(warn_sink)
+
+    assert result.run["rows_read"] == 3 and result.run["rows_written"] == 3 and result.run["refused"] == 0
+    assert result.run["rows_with_bodyless_footnotemarks"] == 0
+    assert result.run["bodyless_footnotemark_warnings"] == 0
+    assert result.run["diagnostics"]["rows_with_bodyless_footnotemarks"] == 0
+    assert result.run["diagnostics"]["bodyless_footnotemark_warnings"] == 0
+    assert result.run["diagnostics"]["footnote_markers_without_target"] == 0
+    assert result.run["diagnostics"]["annotations"] == []
+    assert warnings == []
+
+    journal = [json.loads(line) for line in (result.evidence_dir / "journal.jsonl").read_text().splitlines()]
+    build_events = [ev for ev in journal if ev.get("event") == "courtlistener-opinion-texts-build"]
+    assert len(build_events) == 1
+    assert build_events[0]["rows_with_bodyless_footnotemarks"] == 0
+    assert build_events[0]["bodyless_footnotemark_warnings"] == 0
+    assert build_events[0]["footnote_markers_without_target"] == 0
+    assert build_events[0]["annotations"] == []
+    assert not any(ev.get("event") == "courtlistener-opinion-texts-warning" for ev in journal)
