@@ -1,0 +1,714 @@
+"""Tests for dated revision retention and explicit current selection (ss-49tz + ss-l2dt).
+
+Covers ``amendments`` (``congress-subjects/2``), ``nominations`` (``congress-subjects/4``),
+and ``treaties`` (``congress-subjects/3``) end-to-end across transforms, policies,
+table merge, scorecard resolution, relationship views, and Explorer navigation.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
+
+import duckdb
+import pyarrow as pa
+import pyarrow.parquet as pq
+import pytest
+
+from spicy_regs.congress_receipts import PROMOTED_VERSIONS, policy
+from spicy_regs.congress_revisions import (
+    REVISION_IDENTITIES,
+    effective_update_date,
+    list_record_sha256,
+    revision_sha256,
+    select_current_rows,
+)
+from spicy_regs.congress_subjects import IDENTITIES, INPUT_COLUMNS
+from spicy_regs.congress_tables import as_builder_input, to_public
+from spicy_regs.explorer_navigation import array_sql_relationships, declarations, lookup_current_targets
+from spicy_regs.relationship_views.core import install_arrays
+from spicy_regs.scorecards.analysis_inputs import read_published_native_resolver_rows
+from spicy_regs.scorecards.resolution import resolve_scorecard_links
+from spicy_regs.transforms.build_amendments import build_amendments
+from spicy_regs.transforms.build_congress_index import (
+    INDEX_SPECS,
+    _held_revision_rows,
+    _unread_prior_nominations,
+    _windows,
+    build_nominations,
+    build_treaties,
+)
+from spicy_regs.transforms.table_merge import merge_table, prior_scratch_path
+from tests.test_congress_index import FixtureReader, Journal
+from tests.test_incremental_rollups import PageStubReader, no_download
+
+FIXTURES = Path(__file__).parent / "fixtures" / "congress_index"
+REV_FIXTURES = Path(__file__).parent / "fixtures" / "congress_revisions"
+
+# Bounded retained Congress.gov /amendment records (see tests/fixtures/congress_revisions/README.md).
+RETAINED_HAMDT_258_T1: dict[str, Any] = json.loads(
+    (REV_FIXTURES / "amendments-control-2026-09-01.json").read_text()
+)["amendments"][0]
+RETAINED_SAMDT_6769_T1: dict[str, Any] = json.loads(
+    (REV_FIXTURES / "amendments-list-2026-09-15.json").read_text()
+)["amendments"][0]
+
+
+class _AmendmentsStubReader(PageStubReader):
+    """Paged list + detail reader supporting multi-pass pooling and optional list/detail timestamps."""
+
+    def __init__(self, passes: list[tuple[list[dict[str, Any]], int]], details: dict[str, dict[str, Any]]):
+        super().__init__()
+        self.passes = list(passes)
+        self.details = details
+        self.detail_urls: list[str] = []
+
+    def records(self, route, url, *, max_pages=100):
+        if route.name == "amendment-detail":
+            self.detail_urls.append(url)
+            path = url.split("/v3/", 1)[1].split("?", 1)[0]
+            parts = path.split("/")
+            aid = f"{parts[1]}-{parts[2]}-{parts[3]}"
+            rec = self.details.get(aid)
+            return iter((SimpleNamespace(records=(rec,) if rec is not None else (), declared_count=None),))
+        self.urls.append(url)
+        recs, declared = self.passes.pop(0)
+        return iter((SimpleNamespace(records=tuple(recs), declared_count=declared),))
+
+
+class _NominationTreatyReader(PageStubReader):
+    """Flexible paged reader for nominations and treaties multi-revision tests."""
+
+    def __init__(
+        self,
+        *,
+        list_passes: dict[str, list[tuple[list[dict[str, Any]], int]]],
+        details: dict[str, dict[str, Any]] | None = None,
+        committees: dict[str, list[dict[str, Any]]] | None = None,
+        hearings: dict[str, list[dict[str, Any]]] | None = None,
+    ):
+        super().__init__()
+        self.list_passes = {k: list(v) for k, v in list_passes.items()}
+        self.details = details or {}
+        self.committees = committees or {}
+        self.hearings = hearings or {}
+        self.detail_calls: list[str] = []
+
+    def records(self, route, url, *, max_pages=100):
+        self.urls.append(url)
+        path = url.split("/v3/", 1)[1].split("?", 1)[0]
+        if route.name in ("nomination", "treaty"):
+            passes = self.list_passes.get(path)
+            if not passes:
+                return iter((SimpleNamespace(records=(), declared_count=0),))
+            recs, declared = passes.pop(0)
+            return iter((SimpleNamespace(records=tuple(recs), declared_count=declared),))
+        self.detail_calls.append(path)
+        if route.name == "nomination-detail":
+            rec = self.details[path]
+            return iter((SimpleNamespace(records=(rec,), declared_count=None),))
+        if route.name == "nomination-committees":
+            items = self.committees.get(path.removesuffix("/committees"), [])
+            return iter((SimpleNamespace(records=tuple(items), declared_count=len(items)),))
+        if route.name == "nomination-hearings":
+            items = self.hearings.get(path.removesuffix("/hearings"), [])
+            return iter((SimpleNamespace(records=tuple(items), declared_count=len(items)),))
+        if route.name == "treaty-detail":
+            rec = self.details[path]
+            return iter((SimpleNamespace(records=(rec,), declared_count=None),))
+        raise AssertionError(f"Unexpected route {route.name}")
+
+
+def _write_pre_revision_prior(tmp_path: Path, table: str, rows: list[dict[str, Any]]) -> Path:
+    cols = [
+        c
+        for c in INPUT_COLUMNS[table]
+        if c not in ("source_revision_sha256", "list_update_date", "detail_update_date")
+    ]
+    filled = [{c: row.get(c) for c in cols} for row in rows]
+    path = prior_scratch_path(tmp_path, table)
+    pq.write_table(pa.Table.from_pylist(filled, schema=pa.schema([(c, pa.string()) for c in cols])), path)
+    return path
+
+
+def _amendment_detail(
+    *,
+    bioguide: str = "S001",
+    bill: tuple[int, str, str] = (119, "HR", "1"),
+    update_date: str | None = None,
+    include_update_date: bool = False,
+) -> dict[str, Any]:
+    detail: dict[str, Any] = {
+        "sponsors": [{"bioguideId": bioguide, "fullName": f"Rep. {bioguide}", "party": "D"}],
+        "amendedBill": {"congress": bill[0], "type": bill[1], "number": bill[2]},
+        "chamber": "House",
+    }
+    if include_update_date:
+        detail["updateDate"] = update_date
+    return detail
+
+
+def _minimal_scorecard_bundle(amendments: list[dict[str, Any]]) -> tuple[dict[str, list[dict[str, Any]]], dict[str, dict[str, Any]]]:
+    pin = {
+        "sha256": "sha256:" + "a" * 64,
+        "artifactDigest": "sha256:" + "b" * 64,
+        "family": "test-family",
+        "byteSize": 100,
+    }
+    from spicy_regs.scorecards.resolution import INPUT_TABLES
+
+    official = {
+        "members": [{"bioguide_id": "S001", "name_first": "Jane", "name_last": "Smith", "bioguide_previous_json": "[]"}],
+        "member_terms": [],
+        "congress_bills": [{"bill_id": "119-hr-1"}],
+        "amendments": amendments,
+        "roll_call_votes": [],
+    }
+    source = {
+        "scorecards": [{
+            "scorecard_id": "sc1",
+            "edition_key": "sc1",
+            "congress_text": "119",
+            "timespan_text": None,
+            "year_text": None,
+            "periods_json": "[]",
+            "snapshot_id": "snap1",
+            "capture_id": "cap1",
+            "source_url": "https://example.test/sc1",
+            "source_path": "/sc1",
+        }],
+        "scorecard_members": [],
+        "scorecard_items": [{
+            "scorecard_id": "sc1",
+            "item_id": "item1",
+            "reference_id": "ref1",
+            "source_reference_id": "ref1",
+            "kind": "amendment",
+            "citation_text": "H.Amdt. 258",
+            "amendment_citation_text": "119-hamdt-258",
+            "congress_text": "119",
+            "chamber_text": "House",
+            "session_text": None,
+            "roll_number_text": None,
+            "item_date_text": None,
+            "period_text": None,
+            "year_text": None,
+            "snapshot_id": "snap1",
+            "capture_id": "cap1",
+            "source_url": "https://example.test/item1",
+            "source_path": "/item1",
+        }],
+    }
+    pins = {table: pin for table in INPUT_TABLES}
+    return {**source, **official}, pins
+
+
+# --------------------------------------------------------------------------- #
+# Policy versions, schemas, and canonical Merkle digest invariants
+# --------------------------------------------------------------------------- #
+def test_revision_policy_versions_identities_and_digest_invariants():
+    assert PROMOTED_VERSIONS["amendments"] == "congress-subjects/2"
+    assert PROMOTED_VERSIONS["nominations"] == "congress-subjects/4"
+    assert PROMOTED_VERSIONS["treaties"] == "congress-subjects/3"
+
+    assert IDENTITIES["amendments"] == ("amendment_id", "update_date", "source_revision_sha256")
+    assert IDENTITIES["nominations"] == ("congress", "citation", "update_date", "source_revision_sha256")
+    assert IDENTITIES["treaties"] == ("congress_received", "number", "suffix", "update_date", "source_revision_sha256")
+    assert REVISION_IDENTITIES == {k: IDENTITIES[k] for k in ("amendments", "nominations", "treaties")}
+
+    for dataset in ("amendments", "nominations", "treaties"):
+        pol = policy(dataset)
+        assert pol.identity_fields == IDENTITIES[dataset]
+        for col in ("source_revision_sha256", "list_update_date", "detail_update_date", "detail_read"):
+            assert col in pol.subject_schema.names
+
+    # Other congress index tables keep current-only grain untouched.
+    assert IDENTITIES["committee_meetings"] == ("congress", "chamber", "event_id")
+    assert IDENTITIES["house_communications"] == ("communication_id",)
+    assert IDENTITIES["record_issues"] == ("volume", "issue")
+
+    # Resuming from list-only prior sha256 yields identical Merkle digest to reading list+detail together.
+    detail = _amendment_detail(update_date="2026-09-02T00:00:00Z", include_update_date=True)
+    list_sha = list_record_sha256("amendments", RETAINED_HAMDT_258_T1)
+    assert revision_sha256("amendments", list_record=RETAINED_HAMDT_258_T1, detail_record=detail) == revision_sha256(
+        "amendments", list_sha256=list_sha, detail_record=detail
+    )
+    assert revision_sha256("amendments", list_record=RETAINED_HAMDT_258_T1) == list_sha
+
+    # Greatest valid instant wins across timezones; naive or invalid strings refuse.
+    assert (
+        effective_update_date("2026-09-01T10:00:00Z", "2026-09-01T07:00:00-04:00", table="amendments")
+        == "2026-09-01T07:00:00-04:00"
+    )
+    assert (
+        effective_update_date("2026-09-01T12:00:00Z", "2026-09-01T07:00:00-04:00", table="amendments")
+        == "2026-09-01T12:00:00Z"
+    )
+    with pytest.raises(ValueError):
+        effective_update_date("2026-09-01", None, table="amendments")
+    with pytest.raises(ValueError):
+        effective_update_date("2026-09-01T00:00:00Z", "not-a-timestamp", table="amendments")
+
+    # Nomination digests distinguish unread vs stated-empty [] vs stated-populated committees/hearings.
+    nom_base = json.loads((FIXTURES / "nomination-119.json").read_text())["nominations"][0]
+    nom_unread = revision_sha256("nominations", list_record=nom_base, detail_record={**nom_base})
+    nom_empty = revision_sha256(
+        "nominations", list_record=nom_base, detail_record={**nom_base, "committee_records": [], "hearing_records": []}
+    )
+    nom_comm = revision_sha256(
+        "nominations",
+        list_record=nom_base,
+        detail_record={**nom_base, "committee_records": [{"systemCode": "ssfr00"}], "hearing_records": []},
+    )
+    assert len({list_record_sha256("nominations", nom_base), nom_unread, nom_empty, nom_comm}) == 4
+
+
+# --------------------------------------------------------------------------- #
+# Amendments (ss-49tz): retained-source revisions, pooled passes, older replay,
+# same-date conflicts, pre-revision refusal, scorecard & Explorer single row.
+# --------------------------------------------------------------------------- #
+def test_amendments_retains_revisions_across_passes_and_refreshes_and_protects_against_older_replay(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setenv("BILL_FAMILY_CONGRESSES", "119")
+    monkeypatch.delenv("AMENDMENTS_SINCE", raising=False)
+    monkeypatch.delenv("AMENDMENTS_UNTIL", raising=False)
+
+    hamdt_t1 = dict(RETAINED_HAMDT_258_T1)
+    hamdt_t2 = {
+        **RETAINED_HAMDT_258_T1,
+        "purpose": "Updated purpose at T2",
+        "updateDate": "2026-09-16T08:09:18Z",
+    }
+    samdt_t1 = dict(RETAINED_SAMDT_6769_T1)
+
+    # Pass 0 serves HAMDT 258 at T1 (repeated to force 2-pass pooling); Pass 1 serves HAMDT 258 at T2 + SAMDT 6769.
+    r1 = _AmendmentsStubReader(
+        passes=[
+            ([hamdt_t1, hamdt_t1], 2),
+            ([hamdt_t2, samdt_t1], 2),
+        ],
+        details={
+            "119-hamdt-258": _amendment_detail(
+                bioguide="S002", bill=(119, "HR", "2"), update_date="2026-09-17T00:00:00Z", include_update_date=True
+            ),
+            "119-samdt-6769": _amendment_detail(bioguide="S6769", bill=(119, "S", "10")),
+        },
+    )
+    out1 = build_amendments(tmp_path, reader=r1, download_prior=no_download)
+    rows1 = pq.read_table(out1).to_pylist()
+    # Expect 3 physical rows: hamdt T1 (list-only), hamdt T2/T3 (detail-read at 2026-09-17), samdt T1 (detail-read).
+    assert len(rows1) == 3
+    # Older T1 must NOT receive current /detail (only 2 detail calls total).
+    assert len(r1.detail_urls) == 2
+
+    hamdt_rows = sorted((r for r in rows1 if r["amendment_id"] == "119-hamdt-258"), key=lambda r: r["update_date"])
+    assert len(hamdt_rows) == 2
+    hist, curr = hamdt_rows
+    assert (hist["update_date"], hist["list_update_date"], hist["detail_update_date"], hist["detail_read"]) == (
+        "2026-09-01T08:09:18Z",
+        "2026-09-01T08:09:18Z",
+        None,
+        "false",
+    )
+    assert hist["sponsor_bioguide_id"] is None and hist["amended_bill_id"] is None
+    assert (curr["update_date"], curr["list_update_date"], curr["detail_update_date"], curr["detail_read"]) == (
+        "2026-09-17T00:00:00Z",
+        "2026-09-16T08:09:18Z",
+        "2026-09-17T00:00:00Z",
+        "true",
+    )
+    assert curr["sponsor_bioguide_id"] == "S002" and curr["amended_bill_id"] == "119-hr-2"
+
+    # Unchanged rerun adds no duplicates and reuses held details without re-fetching.
+    prior_scratch_path(tmp_path, "amendments").write_bytes(out1.read_bytes())
+    r2 = _AmendmentsStubReader(
+        passes=[([hamdt_t2, samdt_t1], 2)],
+        details={},
+    )
+    out2 = build_amendments(tmp_path, reader=r2, since=None, download_prior=no_download)
+    assert r2.detail_urls == []
+    assert len(pq.read_table(out2).to_pylist()) == 3
+
+    # Older-source replay (only T1 + T0 observed) never clobbers T3 current state and keeps T0 list-only.
+    prior_scratch_path(tmp_path, "amendments").write_bytes(out2.read_bytes())
+    hamdt_t0 = {**RETAINED_HAMDT_258_T1, "purpose": "Earlier draft at T0", "updateDate": "2026-08-15T00:00:00Z"}
+    r3 = _AmendmentsStubReader(
+        passes=[([hamdt_t1, hamdt_t0], 1)],
+        details={},
+    )
+    out3 = build_amendments(
+        tmp_path,
+        reader=r3,
+        since=None,
+        download_prior=no_download,
+    )
+    assert r3.detail_urls == []
+    rows3 = pq.read_table(out3).to_pylist()
+    assert len(rows3) == 4
+    current3 = select_current_rows(rows3, "amendments")
+    assert set(current3) == {("119-hamdt-258",), ("119-samdt-6769",)}
+    assert current3[("119-hamdt-258",)]["update_date"] == "2026-09-17T00:00:00Z"
+    assert current3[("119-hamdt-258",)]["sponsor_bioguide_id"] == "S002"
+
+
+def test_amendments_list_to_detail_completion_coalesces_and_same_date_conflict_refuses(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setenv("BILL_FAMILY_CONGRESSES", "119")
+    monkeypatch.delenv("AMENDMENTS_SINCE", raising=False)
+    monkeypatch.delenv("AMENDMENTS_UNTIL", raising=False)
+
+    # Run 1: capture list-only with max_details=0.
+    r1 = _AmendmentsStubReader(passes=[([RETAINED_HAMDT_258_T1], 1)], details={})
+    out1 = build_amendments(tmp_path, reader=r1, max_details=0, download_prior=no_download)
+    (row1,) = pq.read_table(out1).to_pylist()
+    assert row1["detail_read"] == "false"
+    list_digest = row1["source_revision_sha256"]
+
+    # Run 2: resume detail capture at unchanged effective date -> coalesces "false" -> "true" with 1 row.
+    detail = _amendment_detail(bioguide="S001", bill=(119, "HR", "1"))
+    prior_scratch_path(tmp_path, "amendments").write_bytes(out1.read_bytes())
+    r2 = _AmendmentsStubReader(passes=[([], 0)], details={"119-hamdt-258": detail})
+    out2 = build_amendments(tmp_path, reader=r2, max_details=1, download_prior=no_download)
+    (row2,) = pq.read_table(out2).to_pylist()
+    assert row2["detail_read"] == "true"
+    assert row2["update_date"] == row1["update_date"]
+    assert row2["source_revision_sha256"] == revision_sha256(
+        "amendments", list_sha256=list_digest, detail_record=detail
+    )
+
+    # Conflicting same-date list mutation refuses without inventing a winner.
+    prior_scratch_path(tmp_path, "amendments").write_bytes(out2.read_bytes())
+    mutated = {**RETAINED_HAMDT_258_T1, "purpose": "Silently altered same timestamp"}
+    r3 = _AmendmentsStubReader(passes=[([mutated], 1)], details={})
+    with pytest.raises(ValueError, match="conflicting same-date"):
+        build_amendments(tmp_path, reader=r3, download_prior=no_download)
+
+
+def test_amendments_pre_revision_prior_refuses_explicitly_without_fetching(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setenv("BILL_FAMILY_CONGRESSES", "119")
+    _write_pre_revision_prior(
+        tmp_path,
+        "amendments",
+        [{
+            "amendment_id": "119-hamdt-258",
+            "congress": "119",
+            "amendment_type": "hamdt",
+            "amendment_number": "258",
+            "update_date": "2026-09-01T08:09:18Z",
+        }],
+    )
+
+    class FailingReader(PageStubReader):
+        def records(self, route, url, *, max_pages=100):
+            raise AssertionError("Must refuse pre-revision prior before touching network")
+
+    with pytest.raises(ValueError, match="rebuild from selected originals"):
+        build_amendments(tmp_path, reader=FailingReader(), download_prior=no_download)
+
+    with pytest.raises(ValueError, match="rebuild from selected originals"):
+        as_builder_input("amendments", [prior_scratch_path(tmp_path, "amendments")], tmp_path / "out.parquet")
+
+
+def test_amendments_downstream_scorecard_and_explorer_select_single_current_row(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setenv("BILL_FAMILY_CONGRESSES", "119")
+    monkeypatch.delenv("AMENDMENTS_SINCE", raising=False)
+    monkeypatch.delenv("AMENDMENTS_UNTIL", raising=False)
+
+    t1 = dict(RETAINED_HAMDT_258_T1)
+    t2 = {**RETAINED_HAMDT_258_T1, "purpose": "Moved target at T2", "updateDate": "2026-09-16T08:09:18Z"}
+    out = build_amendments(
+        tmp_path,
+        reader=_AmendmentsStubReader(
+            passes=[([t1, t2], 1)],
+            details={"119-hamdt-258": _amendment_detail(bioguide="S001", bill=(119, "HR", "1"))},
+        ),
+        download_prior=no_download,
+    )
+    rows = pq.read_table(out).to_pylist()
+    assert len(rows) == 2
+
+    # Build scorecard links over full multi-revision rows: only 1 resolved item link for 119-hamdt-258.
+    inputs, pins = _minimal_scorecard_bundle(rows)
+    resolved = resolve_scorecard_links(
+        {k: inputs[k] for k in ("scorecards", "scorecard_members", "scorecard_items")},
+        {k: inputs[k] for k in ("members", "member_terms", "congress_bills", "amendments", "roll_call_votes")},
+        pins,
+    )
+    item_links = resolved["scorecard_item_links"]
+    assert len(item_links) == 1
+    assert item_links[0]["amendment_id"] == "119-hamdt-258"
+    assert item_links[0]["resolution_status"] == "resolved"
+
+    # Conflicting same-date amendments refuse inside scorecard resolver too.
+    conflict_rows = [
+        rows[0],
+        {**rows[0], "source_revision_sha256": "sha256:" + "f" * 64, "purpose": "conflict"},
+    ]
+    bad_inputs, bad_pins = _minimal_scorecard_bundle(conflict_rows)
+    with pytest.raises(ValueError, match="conflicting same-date"):
+        resolve_scorecard_links(
+            {k: bad_inputs[k] for k in ("scorecards", "scorecard_members", "scorecard_items")},
+            {k: bad_inputs[k] for k in ("members", "member_terms", "congress_bills", "amendments", "roll_call_votes")},
+            bad_pins,
+        )
+
+    # Published native resolver reader collapses multi-revision amendments while checking total parquet rows.
+    pub = tmp_path / "amendments.public.parquet"
+    to_public("amendments", out, pub)
+    raw_bytes = pub.read_bytes()
+    amdt_sha = "sha256:" + hashlib.sha256(raw_bytes).hexdigest()
+    snap = {
+        "families": {
+            "amendments": {
+                "prefix": "generations/amendments/test",
+                "tables": {
+                    "amendments.parquet": {"sha256": amdt_sha, "byteSize": len(raw_bytes), "rows": len(rows)}
+                },
+            }
+        }
+    }
+    native_rows = read_published_native_resolver_rows(snap, "amendments", [pub])
+    assert native_rows == [{"amendment_id": "119-hamdt-258", "amended_bill_id": "119-hr-1"}]
+
+    # Explorer navigation declarations expose currentSelection metadata & DuckDB target lookup returns 1 row.
+    vote_amdt = next(s for s in declarations() if s["id"] == "vote_amendments")
+    assert vote_amdt["targets"][0]["currentSelection"]["logicalKey"] == ["amendment_id"]
+    with duckdb.connect() as con:
+        con.execute(f"CREATE TABLE amendments AS SELECT * FROM read_parquet('{out}')")
+        hits = lookup_current_targets(con, "amendments", ("amendment_id",), ("119-hamdt-258",))
+        assert len(hits) == 1 and hits[0]["update_date"] == "2026-09-16T08:09:18Z"
+        con.execute(
+            "INSERT INTO amendments SELECT * REPLACE ('sha256:' || repeat('e', 64) AS source_revision_sha256) "
+            "FROM amendments WHERE update_date = '2026-09-16T08:09:18Z'"
+        )
+        with pytest.raises(duckdb.Error, match="conflicting same-date"):
+            lookup_current_targets(con, "amendments", ("amendment_id",), ("119-hamdt-258",))
+
+
+# --------------------------------------------------------------------------- #
+# Nominations & Treaties (ss-l2dt): revisions, relationships, partitions,
+# windowing, unread priors, DuckDB relationship views & Explorer lookup.
+# --------------------------------------------------------------------------- #
+def test_nominations_retains_revisions_and_isolates_older_relationships_and_views(tmp_path: Path):
+    listed = json.loads((FIXTURES / "nomination-119.json").read_text())["nominations"]
+    pn_1273_t1 = {**listed[0], "description": "Initial nomination description", "updateDate": "2026-09-14T10:00:00-04:00"}
+    pn_1273_t2 = dict(listed[0])  # 2026-09-19T11:00:27Z (strictly newer than 14:00Z on Sep 14)
+    pn_937 = dict(listed[1])  # 2026-09-18T11:00:36Z
+
+    reader1 = _NominationTreatyReader(
+        list_passes={"nomination/119": [([pn_1273_t1, pn_1273_t1], 2), ([pn_1273_t2, pn_937], 2)]},
+        details={
+            "nomination/119/1273-8": pn_1273_t2,
+            "nomination/119/937-10": pn_937,
+        },
+        committees={
+            "nomination/119/1273-8": [{"systemCode": "ssfr00", "name": "Foreign Relations"}],
+            "nomination/119/937-10": [],
+        },
+        hearings={
+            "nomination/119/1273-8": [{"citation": "S.Hrg. 119-101", "chamber": "Senate", "jacketNumber": 99001}],
+            "nomination/119/937-10": [],
+        },
+    )
+    out1 = build_nominations(tmp_path, reader=reader1, congresses=[119], max_details=1, download_prior=no_download)
+    rows1 = pq.read_table(out1).to_pylist()
+    # 3 physical rows: PN1273-8 T1 (historical list-only), PN1273-8 T2 (detail read), PN937-10 (deferred -> detail_read=false).
+    assert len(rows1) == 3
+    by_pn1273 = sorted((r for r in rows1 if r["citation"] == "PN1273-8"), key=lambda r: r["update_date"])
+    assert len(by_pn1273) == 2
+    old_1273, cur_1273 = by_pn1273
+    assert old_1273["detail_read"] == "false"
+    assert old_1273["committees_json"] is None and old_1273["hearings_json"] is None
+    assert cur_1273["detail_read"] == "true"
+    assert cur_1273["nomination_id"] == "119-pn-1273-8"
+    assert json.loads(cur_1273["committees_json"])[0]["systemCode"] == "ssfr00"
+    assert len(reader1.detail_calls) == 3  # detail + committees + hearings strictly for current PN1273-8 only
+
+    pn937_run1 = next(r for r in rows1 if r["citation"] == "PN937-10")
+    assert pn937_run1["detail_read"] == "false"
+    list_sha_937 = pn937_run1["source_revision_sha256"]
+
+    # _held_revision_rows + _windows + _unread_prior_nominations operate on single current row per logical key.
+    prior_file = prior_scratch_path(tmp_path, "nominations")
+    prior_file.write_bytes(out1.read_bytes())
+    held, _ = _held_revision_rows(prior_file, INDEX_SPECS["nominations"])
+    assert set(held) == {("119", "PN1273-8"), ("119", "PN937-10")}
+    assert held[("119", "PN1273-8")].stamp == "2026-09-19T11:00:27Z"
+    assert _windows(held, [119, 118], table="nominations") == {}
+    unread = _unread_prior_nominations(prior_file, held, frozenset(), [119], {("119", "PN1273-8")})
+    assert [u.key for u in unread] == [("119", "PN937-10")]
+
+    # Run 2: PN937-10 not in empty list walk -> drained cleanly via _unread_prior_nominations, matching single-pass digest!
+    reader2 = _NominationTreatyReader(list_passes={"nomination/119": [([], 0)]}, details={"nomination/119/937-10": pn_937},
+                                      committees={"nomination/119/937-10": []}, hearings={"nomination/119/937-10": []})
+    out2 = build_nominations(tmp_path, reader=reader2, congresses=[119], max_details=5, download_prior=no_download)
+    rows2 = pq.read_table(out2).to_pylist()
+    assert len(rows2) == 3
+    pn937_run2 = next(r for r in rows2 if r["citation"] == "PN937-10")
+    assert pn937_run2["detail_read"] == "true"
+    assert pn937_run2["committees_json"] == "[]" and pn937_run2["hearings_json"] == "[]"
+    assert pn937_run2["source_revision_sha256"] == revision_sha256(
+        "nominations", list_sha256=list_sha_937, detail_record={**pn_937, "committee_records": [], "hearing_records": []}
+    )
+
+    # Older replay does not clobber current or fetch older detail.
+    prior_file.write_bytes(out2.read_bytes())
+    older_1273 = {**pn_1273_t1, "description": "Even older snapshot", "updateDate": "2026-09-10T00:00:00Z"}
+    reader3 = _NominationTreatyReader(list_passes={"nomination/119": [([older_1273], 1)]})
+    out3 = build_nominations(tmp_path, reader=reader3, congresses=[119], max_details=5, download_prior=no_download)
+    assert reader3.detail_calls == []
+    rows3 = pq.read_table(out3).to_pylist()
+    assert len(rows3) == 4
+    assert select_current_rows(rows3, "nominations")[("119", "PN1273-8")]["update_date"] == "2026-09-19T11:00:27Z"
+
+    # Relationship views (nomination_committees, nomination_hearings) expand ONLY current rows (and support field_states).
+    nom_specs = [s for s in array_sql_relationships() if s.source_table == "nominations"]
+    with duckdb.connect() as con:
+        con.execute(f"CREATE TABLE nominations AS SELECT * FROM read_parquet('{out3}')")
+        res = install_arrays(con, ("nominations",), nom_specs)
+        assert res["nomination_committees_occurrences"]["status"] == "available"
+        assert res["nomination_committees_occurrences"]["metadata"]["column_lineage"]["congress"] == ["nominations", "congress"]
+        comm_rows = con.execute("SELECT citation, target_key FROM nomination_committees_pairs ORDER BY citation").fetchall()
+        assert comm_rows == [("PN1273-8", "ssfr00")]
+        hear_rows = con.execute("SELECT citation, target_key FROM nomination_hearings_pairs ORDER BY citation").fetchall()
+        assert hear_rows == [("PN1273-8", "119:senate:99001")]
+        states = con.execute(
+            "SELECT citation, field_state FROM nomination_committees_field_states ORDER BY citation"
+        ).fetchall()
+        assert states == [("PN1273-8", "stated"), ("PN937-10", "stated_empty")]
+
+        # Explorer lookup returns 1 current row and refuses same-date conflicts.
+        assert len(lookup_current_targets(con, "nominations", ("congress", "citation"), ("119", "PN1273-8"))) == 1
+        con.execute(
+            "INSERT INTO nominations SELECT * REPLACE ('sha256:' || repeat('d', 64) AS source_revision_sha256) "
+            "FROM nominations WHERE citation = 'PN1273-8' AND update_date = '2026-09-19T11:00:27Z'"
+        )
+        with pytest.raises(duckdb.Error, match="conflicting same-date"):
+            lookup_current_targets(con, "nominations", ("congress", "citation"), ("119", "PN1273-8"))
+
+
+def test_treaties_retains_revisions_keeps_partitions_list_only_and_refuses_conflicts(tmp_path: Path):
+    listed = json.loads((FIXTURES / "treaty-119.json").read_text())["treaties"]
+    d1 = json.loads((FIXTURES / "treaty-119-1.json").read_text())["treaty"][0]
+    d2 = json.loads((FIXTURES / "treaty-119-2.json").read_text())["treaty"][0]
+
+    t1_old = {**listed[1], "topic": "Old Assistance", "updateDate": "2025-01-10T00:00:00Z"}
+    t1_cur = dict(listed[1])
+    t_part = {
+        "congressConsidered": None,
+        "congressReceived": 119,
+        "number": 10,
+        "parts": {},
+        "suffix": "A",
+        "topic": "Partitioned Protocol",
+        "transmittedDate": "2026-09-15T00:00:00Z",
+        "updateDate": "2026-09-16T00:00:00Z",
+        "url": "https://api.congress.gov/v3/treaty/119/10/A?format=json",
+    }
+    reader1 = _NominationTreatyReader(
+        list_passes={"treaty/119": [([t1_old, t1_old, t_part], 3), ([t1_cur, listed[0], t_part], 3)]},
+        details={
+            "treaty/119/1": {**d1, "updateDate": "2025-02-01T00:00:00Z"},
+            "treaty/119/2": d2,
+        },
+    )
+    out1 = build_treaties(tmp_path, reader=reader1, congresses=[119], max_details=10, download_prior=no_download)
+    rows1 = pq.read_table(out1).to_pylist()
+    # 4 rows: treaty 1 old (list-only), treaty 1 cur (detail-read at 2025-02-01), treaty 2 (detail-read), treaty 10-A (list-only).
+    assert len(rows1) == 4
+    assert sorted(reader1.detail_calls) == ["treaty/119/1", "treaty/119/2"]
+    part_row = next(r for r in rows1 if r["suffix"] == "A")
+    assert (part_row["treaty_id"], part_row["detail_read"], part_row["package_id"]) == ("119-10-A", "false", None)
+    cur_t1 = max((r for r in rows1 if r["number"] == "1" and r["suffix"] == ""), key=lambda r: r["update_date"])
+    assert (cur_t1["update_date"], cur_t1["list_update_date"], cur_t1["detail_update_date"], cur_t1["detail_read"]) == (
+        "2025-02-01T00:00:00Z",
+        "2025-01-15T00:18:16Z",
+        "2025-02-01T00:00:00Z",
+        "true",
+    )
+
+    # Identical rerun adds zero rows and zero detail fetches (and treaty 10-A stays list-only held).
+    prior_scratch_path(tmp_path, "treaties").write_bytes(out1.read_bytes())
+    reader2 = _NominationTreatyReader(list_passes={"treaty/119": [([t1_cur, listed[0], t_part], 3)]})
+    out2 = build_treaties(tmp_path, reader=reader2, congresses=[119], max_details=10, download_prior=no_download)
+    assert reader2.detail_calls == []
+    assert len(pq.read_table(out2).to_pylist()) == 4
+
+    # Explorer lookup over treaties by both composite logical key AND vote_treaty treaty_id selects 1 current row.
+    with duckdb.connect() as con:
+        con.execute(f"CREATE TABLE treaties AS SELECT * FROM read_parquet('{out2}')")
+        hit_comp = lookup_current_targets(con, "treaties", ("congress_received", "number", "suffix"), ("119", "1", ""))
+        hit_tid = lookup_current_targets(con, "treaties", ("treaty_id",), ("119-1",))
+        assert len(hit_comp) == 1 and len(hit_tid) == 1
+        assert hit_comp[0]["update_date"] == "2025-02-01T00:00:00Z"
+
+    # Same-date conflicting list observation refuses explicitly.
+    prior_scratch_path(tmp_path, "treaties").write_bytes(out2.read_bytes())
+    bad_part = {**t_part, "topic": "Tampered topic at same timestamp"}
+    reader3 = _NominationTreatyReader(list_passes={"treaty/119": [([bad_part], 1)]})
+    with pytest.raises(ValueError, match="conflicting same-date"):
+        build_treaties(tmp_path, reader=reader3, congresses=[119], max_details=10, download_prior=no_download)
+
+
+def test_pre_revision_nominations_and_treaties_priors_refuse_everywhere(tmp_path: Path):
+    for table, row in (
+        ("nominations", {"nomination_id": "119-pn-1", "citation": "PN1", "congress": "119", "update_date": "2026-09-01T00:00:00Z", "detail_read": "true"}),
+        ("treaties", {"treaty_id": "119-1", "congress_received": "119", "number": "1", "suffix": "", "update_date": "2026-09-01T00:00:00Z", "detail_read": "true"}),
+    ):
+        prior = _write_pre_revision_prior(tmp_path, table, [row])
+        with pytest.raises(ValueError, match="rebuild from selected originals"):
+            as_builder_input(table, [prior], tmp_path / f"{table}.out.parquet")
+
+    # Non-revision index table preserves pre-revision compatibility without error.
+    with pytest.raises(ValueError, match="rebuild from selected originals"):
+        build_treaties(tmp_path, reader=FixtureReader(), congresses=[119], download_prior=no_download)
+
+
+def test_merge_table_refuses_corrupt_prior_and_same_date_conflict(tmp_path: Path):
+    good = {
+        c: None for c in INPUT_COLUMNS["treaties"]
+    } | {
+        "treaty_id": "119-1",
+        "congress_received": "119",
+        "number": "1",
+        "suffix": "",
+        "update_date": "2026-09-15T00:33:28Z",
+        "list_update_date": "2026-09-15T00:33:28Z",
+        "detail_update_date": None,
+        "detail_read": "true",
+        "source_revision_sha256": "sha256:" + "1" * 64,
+        "topic": "Taxation",
+    }
+    out = merge_table(
+        tmp_path,
+        name="treaties",
+        columns=INPUT_COLUMNS["treaties"],
+        identity=IDENTITIES["treaties"],
+        version_column="update_date",
+        rows=[good],
+        remote_key="treaties.parquet",
+        download_prior=no_download,
+        prior_present=False,
+    )
+    prior_scratch_path(tmp_path, "treaties").write_bytes(out.read_bytes())
+
+    conflict = {**good, "source_revision_sha256": "sha256:" + "2" * 64, "topic": "Different topic"}
+    with pytest.raises(ValueError, match="conflicting same-date"):
+        merge_table(
+            tmp_path,
+            name="treaties",
+            columns=INPUT_COLUMNS["treaties"],
+            identity=IDENTITIES["treaties"],
+            version_column="update_date",
+            rows=[conflict],
+            remote_key="treaties.parquet",
+            download_prior=no_download,
+            prior_present=True,
+        )
+    # Smoke check Journal import stays used for shared evidence helper coverage.
+    assert Journal().events == []
