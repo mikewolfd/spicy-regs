@@ -621,6 +621,7 @@ def test_auxiliary_prefix_retention_protects_live_pointers_and_spares_all_source
         live_dir, client=remote, bucket="spicy-regs", prior_index=pub.empty_index(), evidence_directories=(ev.artifact_dir,)
     )
     live_digest = live_art.pin.artifact_digest.removeprefix("sha256:")
+    assert ev.artifact is not None
     live_ev_digest = ev.artifact.pin.artifact_digest.removeprefix("sha256:")
 
     old_ts = datetime(2026, 1, 1, tzinfo=timezone.utc)
