@@ -399,7 +399,7 @@ def test_retired_congress_coverage_restores_published_members_and_archived_recei
         "number": "1",
         "suffix": "",
         "update_date": "2026-09-01T00:00:00Z",
-        "source_revision_sha256": "a" * 64,
+        "source_revision_sha256": "sha256:" + "a" * 64,
         "detail_read": "true",
     }]), treaty_source)
     to_public("treaties", treaty_source, treaty_subject)

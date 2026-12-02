@@ -548,10 +548,11 @@ def _windows(
     from the day before its newest held stamp, or before its oldest row whose
     detail is unread or unevidenced, so a row deferred by the detail cap is
     listed again until it is read (except ``nominations``, whose unread held
-    rows already carry their detail query columns in the prior table and are
-    queued directly from ``prior`` without re-walking the Congress list). A
-    Congress with nothing held is walked whole once. The key's first part is
-    its Congress.
+    rows already carry their detail query columns and list digest in the prior
+    table and are queued directly from ``prior`` without re-walking the
+    Congress list; unevidenced read nominations still widen the window so
+    ``_walk`` provides their genuine list record and digest). A Congress with
+    nothing held is walked whole once. The key's first part is its Congress.
     """
     current = current_congress(today)
     if table in DATED_CONGRESS_TABLES:
@@ -561,18 +562,22 @@ def _windows(
             if not state.stamp or not str(key[0]).isdecimal() or int(key[0]) >= current:
                 continue
             congress = int(key[0])
-            instant = validate_revision_instant(state.stamp, table=table)
+            list_instant = validate_revision_instant(
+                state.list_stamp or state.stamp, field="list_update_date", table=table
+            )
             prev_newest = newest_dt.get(congress)
-            if prev_newest is None or instant > prev_newest:
-                newest_dt[congress] = instant
-            if not state.read or key in unevidenced:
+            if prev_newest is None or list_instant > prev_newest:
+                newest_dt[congress] = list_instant
+            if (not state.read and table != "nominations") or key in unevidenced:
+                instant = validate_revision_instant(state.stamp, table=table)
+                window_instant = min(instant, list_instant)
                 prev_earliest = earliest_dt.get(congress)
-                if prev_earliest is None or instant < prev_earliest:
-                    earliest_dt[congress] = instant
+                if prev_earliest is None or window_instant < prev_earliest:
+                    earliest_dt[congress] = window_instant
         windows: dict[int, str] = {}
         for congress in congresses:
             if congress in newest_dt:
-                chosen = newest_dt[congress] if table == "nominations" else earliest_dt.get(congress, newest_dt[congress])
+                chosen = earliest_dt.get(congress, newest_dt[congress])
                 opens, _ = utc_day_window(chosen.astimezone(timezone.utc).date() - timedelta(days=1), None)
                 if opens:
                     windows[congress] = opens
@@ -585,12 +590,12 @@ def _windows(
             continue
         congress = int(key[0])
         newest[congress] = max(newest.get(congress, state.stamp), state.stamp)
-        if not state.read or key in unevidenced:
+        if (not state.read and table != "nominations") or key in unevidenced:
             earliest[congress] = min(earliest.get(congress, state.stamp), state.stamp)
     windows = {}
     for congress in congresses:
         if congress in newest:
-            stamp = newest[congress] if table == "nominations" else earliest.get(congress, newest[congress])
+            stamp = earliest.get(congress, newest[congress])
             opens, _ = utc_day_window(date.fromisoformat(stamp[:10]) - timedelta(days=1), None)
             if opens:
                 windows[congress] = opens
@@ -604,13 +609,14 @@ def _unread_prior_nominations(
     congresses: Sequence[int],
     seen_keys: Set[tuple[str, ...]],
 ) -> list[_Listed]:
-    """Synthesize ``_Listed`` entries for unread/unevidenced current ``nominations`` rows not in ``seen_keys``."""
+    """Synthesize ``_Listed`` entries for unread (``detail_read == "false"``) current ``nominations`` rows not in ``seen_keys``."""
+    del unevidenced  # Read rows lacking evidence must come from _walk so list_digest is list-only, not combined.
     if prior is None or not held:
         return []
     scoped = {str(int(c)) for c in congresses}
     entries: list[_Listed] = []
     for key, state in held.items():
-        if key in seen_keys or (state.read and key not in unevidenced):
+        if key in seen_keys or state.read:
             continue
         row = state.row
         if row is None:

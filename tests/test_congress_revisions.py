@@ -21,6 +21,7 @@ import pytest
 from spicy_regs.congress_receipts import PROMOTED_VERSIONS, policy
 from spicy_regs.congress_revisions import (
     REVISION_IDENTITIES,
+    compatible_list_observation,
     effective_update_date,
     list_record_sha256,
     revision_sha256,
@@ -712,3 +713,116 @@ def test_merge_table_refuses_corrupt_prior_and_same_date_conflict(tmp_path: Path
         )
     # Smoke check Journal import stays used for shared evidence helper coverage.
     assert Journal().events == []
+
+
+def test_compatible_list_observation_ignores_rederived_nomination_columns():
+    listed = json.loads((FIXTURES / "nomination-119.json").read_text())["nominations"]
+    rec = dict(listed[0])
+    from spicy_docs.schemas.congress_index_tables import shape_nomination
+
+    list_row = shape_nomination(rec, None)
+    list_row["update_date"] = rec["updateDate"]
+    list_row["list_update_date"] = rec["updateDate"]
+    list_row["detail_update_date"] = None
+    list_row["detail_read"] = "false"
+    list_row["source_revision_sha256"] = list_record_sha256("nominations", rec)
+
+    held_row = {
+        **list_row,
+        "detail_read": "true",
+        "source_revision_sha256": revision_sha256(
+            "nominations",
+            list_record=rec,
+            detail_record={**rec, "committee_records": [], "hearing_records": []},
+        ),
+        # Simulate post-merge _rederive_civilian changing derived columns on held_row.
+        "is_civilian": "false" if list_row.get("is_civilian") != "false" else "true",
+        "nomination_id": "rederived-override",
+    }
+    assert compatible_list_observation("nominations", held_row, list_row)
+
+    mutated = {**list_row, "description": "Silently mutated list description"}
+    assert not compatible_list_observation("nominations", held_row, mutated)
+
+
+def test_nominations_earlier_congress_unevidenced_reread_uses_walk_and_skips_unread_helper(tmp_path: Path):
+    listed_119 = json.loads((FIXTURES / "nomination-119.json").read_text())["nominations"]
+    pn5 = {**listed_119[0], "congress": 118, "citation": "PN5", "number": 5, "partNumber": None, "updateDate": "2024-02-01T00:00:00Z"}
+    pn10 = {**listed_119[0], "congress": 118, "citation": "PN10", "number": 10, "partNumber": None, "updateDate": "2024-05-10T00:00:00Z"}
+    pn20 = {**listed_119[1], "congress": 118, "citation": "PN20", "number": 20, "partNumber": None, "updateDate": "2024-06-20T00:00:00Z"}
+    comm = [{"systemCode": "ssju00", "name": "Judiciary"}]
+
+    from spicy_docs.schemas.congress_index_tables import shape_nomination
+
+    def _row_for(rec, detail_read: bool):
+        detail = {**rec, "committee_records": comm, "hearing_records": []} if detail_read else None
+        row = shape_nomination(rec, detail)
+        row["update_date"] = rec["updateDate"]
+        row["list_update_date"] = rec["updateDate"]
+        row["detail_update_date"] = None
+        row["detail_read"] = "true" if detail_read else "false"
+        row["source_revision_sha256"] = revision_sha256("nominations", list_record=rec, detail_record=detail)
+        return row
+
+    prior_rows = [_row_for(pn5, False), _row_for(pn10, True), _row_for(pn20, True)]
+    prior_file = prior_scratch_path(tmp_path, "nominations")
+    pq.write_table(
+        pa.Table.from_pylist(prior_rows, schema=pa.schema([(c, pa.string()) for c in INPUT_COLUMNS["nominations"]])),
+        prior_file,
+    )
+
+    held, _ = _held_revision_rows(prior_file, INDEX_SPECS["nominations"])
+    assert _windows(held, [118], unevidenced=frozenset(), table="nominations") == {118: "2024-06-18T23:59:59Z"}
+    assert _windows(held, [118], unevidenced={("118", "PN10")}, table="nominations") == {118: "2024-05-08T23:59:59Z"}
+    unread = _unread_prior_nominations(prior_file, held, {("118", "PN10")}, [118], set())
+    assert [u.key for u in unread] == [("118", "PN5")]
+
+    class _EarlierCongressJournalReader(PageStubReader):
+        def __init__(self, records_118):
+            super().__init__()
+            self.records_118 = list(records_118)
+            self.detail_calls: list[str] = []
+
+        def records(self, route, url, *, max_pages=100):
+            self.urls.append(url)
+            path = url.split("/v3/", 1)[1].split("?", 1)[0]
+            if route.name == "nomination":
+                from urllib.parse import parse_qs, urlparse
+
+                from_dt = parse_qs(urlparse(url).query).get("fromDateTime", [None])[0]
+                kept = [r for r in self.records_118 if not from_dt or str(r["updateDate"]) >= from_dt]
+                return iter((SimpleNamespace(records=tuple(kept), declared_count=len(kept)),))
+            self.detail_calls.append(path)
+            by_cit = {r["citation"]: r for r in (pn5, pn10, pn20)}
+            cit = "PN" + path.split("/")[2]
+            if route.name == "nomination-detail":
+                return iter((SimpleNamespace(records=(by_cit[cit],), declared_count=None),))
+            if route.name == "nomination-committees":
+                return iter((SimpleNamespace(records=tuple(comm), declared_count=len(comm)),))
+            if route.name == "nomination-hearings":
+                return iter((SimpleNamespace(records=(), declared_count=0),))
+            raise AssertionError(f"Unexpected route {route.name}")
+
+    # 1. If the publisher omits an unevidenced read row from the list, _unread_prior_nominations must not
+    # synthesize it with a combined digest; it remains safely in unevidenced without crashing merge_table.
+    dropped_dir = tmp_path / "dropped"
+    dropped_dir.mkdir()
+    prior_scratch_path(dropped_dir, "nominations").write_bytes(prior_file.read_bytes())
+    dropped_journal = Journal()
+    dropped_reader = _EarlierCongressJournalReader([pn20])
+    out_dropped = build_nominations(
+        dropped_dir, reader=dropped_reader, congresses=[118], max_details=10, download_prior=no_download, evidence=dropped_journal
+    )
+    assert dropped_journal.selection["unevidenced"] == [["118", "PN10"]]
+    assert all(r["detail_read"] == "true" for r in pq.read_table(out_dropped).to_pylist())
+
+    # 2. When PN10 is listed within the widened window, _walk provides genuine list_record_sha256 and re-reads cleanly.
+    journal = Journal()
+    reader = _EarlierCongressJournalReader([pn5, pn10, pn20])
+    out = build_nominations(
+        tmp_path, reader=reader, congresses=[118], max_details=10, download_prior=no_download, evidence=journal
+    )
+    rows = pq.read_table(out).to_pylist()
+    assert len(rows) == 3 and all(r["detail_read"] == "true" for r in rows)
+    assert journal.selection["unevidenced"] == []
+    assert journal.selection["outcomes"] == {"read": 1, "reread": 2}

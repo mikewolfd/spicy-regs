@@ -552,6 +552,7 @@ def merge_table(
     from spicy_regs.congress_revisions import (
         DATED_CONGRESS_TABLES,
         LOGICAL_IDENTITIES,
+        REDERIVED_REVISION_COLUMNS,
         compatible_list_to_detail_completion,
         logical_key_for_row,
         require_revision_schema,
@@ -646,7 +647,7 @@ def merge_table(
                 f"WHERE p.source_revision_sha256 <> n.source_revision_sha256"
             )
             pairs = con.execute(same_date_sql, [str(prior_file), str(new_file)]).fetchall()
-            ignore_cols = frozenset({"nomination_id", "is_civilian"}) if name == "nominations" else frozenset()
+            ignore_cols = REDERIVED_REVISION_COLUMNS.get(name, frozenset())
             for pair in pairs:
                 p_dict = dict(zip(columns, pair[: len(columns)], strict=True))
                 n_dict = dict(zip(columns, pair[len(columns) :], strict=True))

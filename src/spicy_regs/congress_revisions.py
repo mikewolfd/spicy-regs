@@ -51,6 +51,12 @@ _INSTANT_SQL_REGEX = (
 )
 _REVISION_META_COLUMNS = frozenset(REQUIRED_REVISION_COLUMNS)
 
+#: Derived non-list columns recomputed post-merge (e.g., ``_rederive_civilian``)
+#: that may differ legitimately between a held prior row and a freshly shaped list row.
+REDERIVED_REVISION_COLUMNS: dict[str, frozenset[str]] = {
+    "nominations": frozenset({"nomination_id", "is_civilian"}),
+}
+
 
 def _quoted(identifier: str) -> str:
     return '"' + identifier.replace('"', '""') + '"'
@@ -259,7 +265,11 @@ def compatible_list_to_detail_completion(
         cand_list_ts, field="list_update_date", table=table
     ):
         return False
-    return _compatible_non_null_fields(prior_row, candidate_row, ignore_columns=ignore_columns)
+    return _compatible_non_null_fields(
+        prior_row,
+        candidate_row,
+        ignore_columns=REDERIVED_REVISION_COLUMNS.get(table, frozenset()) | set(ignore_columns),
+    )
 
 
 def compatible_list_observation(
@@ -277,7 +287,11 @@ def compatible_list_observation(
     list_dt = validate_optional_instant(held_row.get("list_update_date"), field="list_update_date", table=table)
     detail_dt = validate_optional_instant(held_row.get("detail_update_date"), field="detail_update_date", table=table)
     if detail_dt is None or list_dt is None or detail_dt <= list_dt:
-        return _compatible_non_null_fields(list_row, held_row)
+        return _compatible_non_null_fields(
+            list_row,
+            held_row,
+            ignore_columns=REDERIVED_REVISION_COLUMNS.get(table, frozenset()),
+        )
     # Detail carried a strictly newer timestamp and may legitimately supersede overlapping fields;
     # list-only fields such as url/description/latestAction must still remain consistent.
     list_only_fields = {
