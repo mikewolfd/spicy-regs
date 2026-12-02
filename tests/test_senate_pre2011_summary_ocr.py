@@ -164,7 +164,9 @@ def test_parser_handles_combined_headings_trailing_years_gfm_and_duplicate_table
         "X",
     )
     assert r2.values["revolving_fund_receipts"] == "75.00"
-    assert r3.col7_shifted and r3.values["unexpended_balance"] == "90.00" and r3.values["revolving_fund_receipts"] is None
+    assert (
+        r3.col7_shifted and r3.values["unexpended_balance"] == "90.00" and r3.values["revolving_fund_receipts"] is None
+    )
     assert r4.row_kind == "report_total" and r4.label == "TOTALS" and r4.appropriation_number is None
 
     # GFM pipe table parity
@@ -176,10 +178,16 @@ def test_parser_handles_combined_headings_trailing_years_gfm_and_duplicate_table
         "| TEST ACCOUNT 2010 | 0100 | 100.00 | 0.00 | 0.00 | 0.00 | -25.00 |  | 75.00 |\n"
     ).encode("utf-8")
     gfm_parsed = parse_witness_capture("P1_gfm", gfm_text)
-    assert len(gfm_parsed.rows) == 1 and gfm_parsed.rows[0].balanced and gfm_parsed.rows[0].values["unexpended_balance"] == "75.00"
+    assert (
+        len(gfm_parsed.rows) == 1
+        and gfm_parsed.rows[0].balanced
+        and gfm_parsed.rows[0].values["unexpended_balance"] == "75.00"
+    )
 
     # Duplicate table (zoom_recover artifact) must be flagged and prevented from auto-balancing
-    dup_html = _html_capture(body_rows[:2], extra_after=f"<table>{_HEADER_HTML}{''.join(body_rows[:2])}</tbody></table>\n")
+    dup_html = _html_capture(
+        body_rows[:2], extra_after=f"<table>{_HEADER_HTML}{''.join(body_rows[:2])}</tbody></table>\n"
+    )
     dup_parsed = parse_witness_capture("P1_dup", dup_html)
     assert dup_parsed.duplicate_table_detected
     assert "duplicate_table_detected" in dup_parsed.parse_issues
@@ -586,7 +594,9 @@ def test_jbig2_quarantine_and_externally_blocked_period_contract():
         source=_source_descriptor(),
         source_page=14,
         printed_page="A-1",
-        witnesses=[{"label": "P1_full", "part_number": 1, "capture_bytes": _html_capture(jbig2_rows, p05_logprob=-0.030)}],
+        witnesses=[
+            {"label": "P1_full", "part_number": 1, "capture_bytes": _html_capture(jbig2_rows, p05_logprob=-0.030)}
+        ],
         scan_class="source_overinked_1bit_jbig2",
     )
     assert jbig2_page["status"] == "ocr_quarantined_jbig2"
@@ -644,7 +654,9 @@ def test_end_to_end_pipeline_parquet_generation_and_mcp_duckdb_readback(tmp_path
     monkeypatch.setenv("SPICYGOV_RAW_ROOT", str(tmp_path / "raw"))
     crisp_pdf = _make_pdf_bytes("crisp-2010-04", num_pages=2)
     jbig2_pdf = _make_pdf_bytes("jbig2-2009-04", num_pages=2)
-    url_crisp = "https://books.google.com/books/download/Report_of_the_Secretary_of_the_Senate.pdf?id=wEQTzPNPD8wC&output=pdf"
+    url_crisp = (
+        "https://books.google.com/books/download/Report_of_the_Secretary_of_the_Senate.pdf?id=wEQTzPNPD8wC&output=pdf"
+    )
     url_jbig2 = "https://books.google.com/books/download/Report_of_the_Secretary_of_the_Senate_Fr.pdf?id=_JqMqHqpkc0C&output=pdf"
 
     base_selection = {
@@ -967,10 +979,7 @@ def test_end_to_end_pipeline_parquet_generation_and_mcp_duckdb_readback(tmp_path
 
     events = [json.loads(line) for line in (evidence / "journal.jsonl").read_text().splitlines()]
     retained = {
-        event.get(key)
-        for event in events
-        if event["event"] == "retained-file"
-        for key in ("sha256", "local_sha256")
+        event.get(key) for event in events if event["event"] == "retained-file" for key in ("sha256", "local_sha256")
     }
     for src in (crisp_src, jbig2_src):
         for artifact_pin in processing_inputs(src):
@@ -992,7 +1001,9 @@ def test_end_to_end_pipeline_parquet_generation_and_mcp_duckdb_readback(tmp_path
             (2010, "A-5", "summary_read_from_local_ocr_with_reviewed_overrides", 1, None, None),
         ]
         # Zero JBIG2 rows leaked into rows/values tables!
-        assert con.execute("SELECT COUNT(*) FROM senate_financial_summary_rows WHERE report_year = 2009").fetchone() == (0,)
+        assert con.execute(
+            "SELECT COUNT(*) FROM senate_financial_summary_rows WHERE report_year = 2009"
+        ).fetchone() == (0,)
         assert con.execute("SELECT COUNT(*) FROM senate_financial_summary_rows").fetchone() == (3,)
         assert con.execute("SELECT COUNT(*) FROM senate_financial_summary_values").fetchone() == (21,)
 
@@ -1109,14 +1120,18 @@ def test_local_68pg_receipt_reconciles_exact_311_crisp_rows_and_honest_jbig2_qua
                 "independent_review_pin": receipt_pin,
                 "witness_sha256s": dict(wdigests),
                 "original_witness_values": dict(primary_parsed.rows[int(ov["row_ordinal"])].values),
+                "gpo_print_blank": bool(ov.get("gpo_print_blank", False)),
                 "resolved_values": {r: ov["resolved_values"][r] for r in APPROPRIATION_MONEY_ROLES},
             }
             for ov in ov_by_page.get((docno, label), ())
         ]
+        ov_pb_ords = {int(ov["row_ordinal"]) for ov in ov_by_page.get((docno, label), ()) if ov.get("gpo_print_blank")}
         pbs = []
         for pb in pb_by_page.get((docno, label), ()):
             ords = [i for i, r in enumerate(primary_parsed.rows) if r.money_cells["unexpended_balance"].is_blank]
             assert len(ords) == 1
+            if ords[0] in ov_pb_ords:
+                continue
             pbs.append(
                 {
                     "schema": PRINT_BLANK_SCHEMA,
@@ -1164,7 +1179,9 @@ def test_local_68pg_receipt_reconciles_exact_311_crisp_rows_and_honest_jbig2_qua
                 assert page["status"] == "ocr_quarantined_jbig2"
                 jbig2_quarantined_rows += len(page["quarantined_rows"])
 
-    assert (crisp_pages, crisp_rows, gpo_blank_rows, override_rows) == (22, 311, 3, 13)
+    assert (crisp_pages, crisp_rows) == (22, 311)
+    assert gpo_blank_rows + sum(1 for ov in receipt["audited_crisp_resolutions"] if ov.get("gpo_print_blank")) == 3
+    assert override_rows == len(receipt["audited_crisp_resolutions"])
     assert (jbig2_pages, jbig2_illegible) == (12, 1)
     # Stricter leading-zero-grouped rejection catches 66 JBIG2 quarantined rows (>= 62 in receipt).
     assert jbig2_quarantined_rows >= 62

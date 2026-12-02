@@ -162,9 +162,7 @@ def _collapse(text: str) -> str:
 
 
 def _canonical_json_bytes(value: Any) -> bytes:
-    return json.dumps(value, sort_keys=True, ensure_ascii=False, allow_nan=False, separators=(",", ":")).encode(
-        "utf-8"
-    )
+    return json.dumps(value, sort_keys=True, ensure_ascii=False, allow_nan=False, separators=(",", ":")).encode("utf-8")
 
 
 def _sha256_bytes(data: bytes) -> str:
@@ -286,7 +284,9 @@ def parse_money_literal(raw: str) -> ParsedMoneyCell:
 
     dot_match = _CLIPPED_THOUSANDS_DOT_RE.fullmatch(working)
     if dot_match is not None:
-        replaced = f"{dot_match.group('prefix')}{dot_match.group('groups').replace('.', ',')}.{dot_match.group('cents')}"
+        replaced = (
+            f"{dot_match.group('prefix')}{dot_match.group('groups').replace('.', ',')}.{dot_match.group('cents')}"
+        )
         normalizations.append({"rule": "clipped-thousands-dot-separator", "before": working, "after": replaced})
         working = replaced
 
@@ -1011,9 +1011,7 @@ def verify_visual_override(
         resolved_values, allow_blank_unexpended=allow_blank_unexp, tolerance=balance_tolerance
     )
     if not balanced:
-        raise ValueError(
-            f"Visual override resolved_values fails horizontal accounting balance (delta={delta})"
-        )
+        raise ValueError(f"Visual override resolved_values fails horizontal accounting balance (delta={delta})")
 
     raw_fields_in = override.get("raw_fields")
     if raw_fields_in is not None:
@@ -1131,9 +1129,7 @@ def verify_gpo_print_blank_attestation(
         for req_role in REQUIRED_MONEY_ROLES:
             req_cell = row.money_cells[req_role]
             if req_cell.is_blank or not req_cell.is_valid or req_cell.amount is None:
-                raise ValueError(
-                    f"GPO print-blank attestation refused: witness {wlabel!r} lacks valid {req_role!r}"
-                )
+                raise ValueError(f"GPO print-blank attestation refused: witness {wlabel!r} lacks valid {req_role!r}")
 
     return {
         "schema": PRINT_BLANK_SCHEMA,
@@ -1213,8 +1209,18 @@ def _select_context_metadata(
         return winner, distinct
 
     title, title_vals = _vote(lambda r: r.appropriation_title)
-    number, num_vals = _vote(lambda r: r.appropriation_number if r.appropriation_number and _FOUR_DIGIT_ACCOUNT_RE.fullmatch(r.appropriation_number) else None)
-    fy, fy_vals = _vote(lambda r: r.funding_year_literal if r.funding_year_literal and _FUNDING_RE.fullmatch(r.funding_year_literal) else None)
+    number, num_vals = _vote(
+        lambda r: (
+            r.appropriation_number
+            if r.appropriation_number and _FOUR_DIGIT_ACCOUNT_RE.fullmatch(r.appropriation_number)
+            else None
+        )
+    )
+    fy, fy_vals = _vote(
+        lambda r: (
+            r.funding_year_literal if r.funding_year_literal and _FUNDING_RE.fullmatch(r.funding_year_literal) else None
+        )
+    )
     if fy is None:
         fy, fy_vals = _vote(lambda r: r.funding_year_literal)
 
@@ -1482,11 +1488,12 @@ def reconcile_senate_summary_page(
             else:
                 # Multiple distinct balanced value tuples (e.g., zero-activity double digit misread on a noisy witness).
                 disagreement_detail = {
-                    w.label: {"p05_logprob": w.p05_logprob, "values": dict(r.values)}
-                    for w, r in balanced_candidates
+                    w.label: {"p05_logprob": w.p05_logprob, "values": dict(r.values)} for w, r in balanced_candidates
                 }
                 high_conf = [(w, r) for w, r in balanced_candidates if _passes_confidence(w, thresholds)]
-                hc_by_vt: dict[tuple[tuple[str, str | None], ...], list[tuple[ParsedWitnessPage, ParsedWitnessRow]]] = {}
+                hc_by_vt: dict[
+                    tuple[tuple[str, str | None], ...], list[tuple[ParsedWitnessPage, ParsedWitnessRow]]
+                ] = {}
                 for w, r in high_conf:
                     hc_by_vt.setdefault(r.value_tuple(), []).append((w, r))
 
@@ -1950,12 +1957,8 @@ def validate_local_ocr_senate_summary_page(page: Mapping[str, Any]) -> None:
         raise ValueError("Qualified local-OCR Senate summary page must contain at least one financial record")
 
     reconciliation = page["ocr_reconciliation"]
-    attested_blank_ordinals = {
-        item["row_ordinal"] for item in reconciliation.get("verified_gpo_print_blanks", [])
-    } | {
-        item["row_ordinal"]
-        for item in reconciliation.get("verified_overrides", [])
-        if item.get("gpo_print_blank")
+    attested_blank_ordinals = {item["row_ordinal"] for item in reconciliation.get("verified_gpo_print_blanks", [])} | {
+        item["row_ordinal"] for item in reconciliation.get("verified_overrides", []) if item.get("gpo_print_blank")
     }
 
     seen_rows: list[int] = []
@@ -2113,7 +2116,10 @@ def check_period_vertical_totals(pages: Sequence[Mapping[str, Any]]) -> dict[str
             "total_row_count": len(total_rows),
             "status": "missing_total_row" if not total_rows else "multiple_total_rows",
             "all_nonblank_columns_exact": False,
-            "columns": {role: {"computed_sum": _fmt_decimal(sums[role]), "stated_total": None, "delta": None} for role in APPROPRIATION_MONEY_ROLES},
+            "columns": {
+                role: {"computed_sum": _fmt_decimal(sums[role]), "stated_total": None, "delta": None}
+                for role in APPROPRIATION_MONEY_ROLES
+            },
         }
 
     total_row = total_rows[0]
@@ -2249,7 +2255,9 @@ def build_local_pre2011_senate_summary_proof(
         period_start = first_p1["period_start"]
         period_end = first_p1["period_end"]
         raw_sha = _normalize_sha256(first_p1["sha256"])
-        raw_path = archive_root / "objects" / "sha256" / raw_sha.removeprefix("sha256:")[:2] / raw_sha.removeprefix("sha256:")
+        raw_path = (
+            archive_root / "objects" / "sha256" / raw_sha.removeprefix("sha256:")[:2] / raw_sha.removeprefix("sha256:")
+        )
         if not raw_path.is_file():
             raise FileNotFoundError(f"Retained Part I PDF missing in raw archive: {raw_path}")
         raw_bytes_size = raw_path.stat().st_size
@@ -2280,22 +2288,16 @@ def build_local_pre2011_senate_summary_proof(
                 ("P1_full", 1, "full_page", full_dir / f"{p1['page_id']}.json", Path(p1["png_path"])),
             ]
             if p2 is not None:
-                candidates.append(
-                    ("P2_full", 2, "full_page", full_dir / f"{p2['page_id']}.json", Path(p2["png_path"]))
-                )
+                candidates.append(("P2_full", 2, "full_page", full_dir / f"{p2['page_id']}.json", Path(p2["png_path"])))
             p1_crop_json = crop_dir / f"{p1['page_id']}.json"
             if p1_crop_json.exists():
                 p1_crop_meta = json.loads(p1_crop_json.read_text(encoding="utf-8"))
-                candidates.append(
-                    ("P1_tight", 1, "tight_crop", p1_crop_json, Path(p1_crop_meta["tight_crop_png"]))
-                )
+                candidates.append(("P1_tight", 1, "tight_crop", p1_crop_json, Path(p1_crop_meta["tight_crop_png"])))
             if p2 is not None:
                 p2_crop_json = crop_dir / f"{p2['page_id']}.json"
                 if p2_crop_json.exists():
                     p2_crop_meta = json.loads(p2_crop_json.read_text(encoding="utf-8"))
-                    candidates.append(
-                        ("P2_tight", 2, "tight_crop", p2_crop_json, Path(p2_crop_meta["tight_crop_png"]))
-                    )
+                    candidates.append(("P2_tight", 2, "tight_crop", p2_crop_json, Path(p2_crop_meta["tight_crop_png"])))
 
             for wlabel, pnum, ckind, json_path, img_path in candidates:
                 w_pin = pin(json_path)
@@ -2347,24 +2349,28 @@ def build_local_pre2011_senate_summary_proof(
                         "independent_review_pin": receipt_pin,
                         "witness_sha256s": dict(witness_digests),
                         "original_witness_values": dict(primary_parsed.rows[row_ord].values),
+                        "gpo_print_blank": bool(ov_src.get("gpo_print_blank", False)),
                         "resolved_values": {
                             role: ov_src["resolved_values"][role] for role in APPROPRIATION_MONEY_ROLES
                         },
                     }
                 )
 
+            override_print_blank_ordinals = {
+                int(ov["row_ordinal"]) for ov in visual_overrides if ov.get("gpo_print_blank")
+            }
             gpo_print_blanks: list[dict[str, Any]] = []
             for pb_src in blanks_by_page.get((docno, printed_label), ()):
                 # Locate exact row_ordinal on this page where all witnesses have blank unexpended_balance.
                 matching_ordinals = [
-                    idx
-                    for idx, row in enumerate(primary_parsed.rows)
-                    if row.money_cells["unexpended_balance"].is_blank
+                    idx for idx, row in enumerate(primary_parsed.rows) if row.money_cells["unexpended_balance"].is_blank
                 ]
                 if len(matching_ordinals) != 1:
                     raise ValueError(
                         f"Expected exactly 1 blank unexpended_balance row on {docno} {printed_label}, found {matching_ordinals}"
                     )
+                if matching_ordinals[0] in override_print_blank_ordinals:
+                    continue
                 gpo_print_blanks.append(
                     {
                         "schema": PRINT_BLANK_SCHEMA,
@@ -2401,9 +2407,7 @@ def build_local_pre2011_senate_summary_proof(
 
             counts = {
                 "records": len(reconciled_page["records"]),
-                "amounts": sum(
-                    val is not None for row in reconciled_page["records"] for val in row["values"].values()
-                ),
+                "amounts": sum(val is not None for row in reconciled_page["records"] for val in row["values"].values()),
                 "blanks": sum(val is None for row in reconciled_page["records"] for val in row["values"].values()),
                 "quarantined_rows": len(reconciled_page["quarantined_rows"]),
                 "gpo_print_blank_rows": reconciled_page["ocr_reconciliation"]["gpo_print_blank_row_count"],
@@ -2605,7 +2609,5 @@ def build_local_pre2011_senate_summary_proof(
         "externally_blocked_periods": externally_blocked,
     }
 
-    (output_dir / "proof_readback_summary.json").write_text(
-        json.dumps(summary, indent=2) + "\n", encoding="utf-8"
-    )
+    (output_dir / "proof_readback_summary.json").write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
     return summary
