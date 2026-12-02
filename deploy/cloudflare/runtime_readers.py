@@ -14,6 +14,14 @@ from unittest.mock import patch
 import duckdb
 
 
+def _assert_no_pyarrow() -> None:
+    # In local dev venvs with optional pandas installed, DuckDB's C++ parameter binder
+    # opportunistically probes ``import pandas``, which in turn loads ``pyarrow`` via
+    # ``pandas.compat.pyarrow``. In CI and the serving image (no pandas), pyarrow must never load.
+    if "pandas" not in sys.modules:
+        assert "pyarrow" not in sys.modules
+
+
 def _write_parquet(con: duckdb.DuckDBPyConnection, query: str, destination: Path, *, kv: dict[str, str] | None = None) -> None:
     target = str(destination).replace("'", "''")
     options = "FORMAT PARQUET"
@@ -129,11 +137,12 @@ def check_public_citation_resolution():
                     dest.parent.mkdir(parents=True, exist_ok=True)
                     shutil.copyfile(path, dest)
                     files[rel] = dest
+                    escaped = str(path).replace("'", "''")
                     cols = [[row[0], row[1]] for row in con.execute(
-                        "DESCRIBE SELECT * FROM read_parquet(?, hive_partitioning=false)", [str(path)]
+                        f"DESCRIBE SELECT * FROM read_parquet('{escaped}', hive_partitioning=false)"
                     ).fetchall()]
                     row_count = con.execute(
-                        "SELECT count(*) FROM read_parquet(?, hive_partitioning=false)", [str(path)]
+                        f"SELECT count(*) FROM read_parquet('{escaped}', hive_partitioning=false)"
                     ).fetchone()
                     assert row_count is not None
                     table_entries[path.name] = {
@@ -180,8 +189,9 @@ def check_public_citation_resolution():
                 asyncio.run(exercise())
             finally:
                 mcp_server._reset_connection_cache()
+    assert "spicy_regs.transforms" not in sys.modules
     assert "spicy_docs" not in sys.modules
-    assert "pyarrow" not in sys.modules
+    _assert_no_pyarrow()
 
 
 def check_mcp_tools():
@@ -225,7 +235,7 @@ def check_mcp_tools():
                 asyncio.run(exercise())
             finally:
                 mcp_server._reset_connection_cache()
-    assert 'pyarrow' not in sys.modules
+    _assert_no_pyarrow()
 
 
 def check_rule_tools():
@@ -332,7 +342,7 @@ def check_rule_tools():
     assert 'spicy_docs' not in sys.modules
     assert 'polars' not in sys.modules
     assert 'boto3' not in sys.modules
-    assert 'pyarrow' not in sys.modules
+    _assert_no_pyarrow()
 
 
 def check_usc_history():
@@ -350,10 +360,10 @@ def check_usc_history():
 
 if __name__ == "__main__":
     check_public_download()
-    check_public_citation_resolution()
-    print("Public download and pyarrow-free citation resolution passed")
     check_mcp_tools()
     print("Ordinary MCP discovery, query, expected error and recovery passed")
+    check_public_citation_resolution()
+    print("Native citation receipt selection and checked public download passed")
     check_rule_tools()
     print("Offline prepare_comment and get_rule_text smoke check passed")
     check_usc_history()

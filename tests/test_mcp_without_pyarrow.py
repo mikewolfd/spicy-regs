@@ -245,6 +245,37 @@ def test_court_opinion_citation_and_search_udf_work_with_pyarrow_blocked():
     assert result.returncode == 0, f"STDOUT:\n{result.stdout}\nSTDERR:\n{result.stderr}"
 
 
+def test_runtime_readers_does_not_import_installed_pyarrow_without_pandas():
+    """Simulate CI .venv (pyarrow installed, pandas absent) and prove pyarrow is never imported."""
+    script = textwrap.dedent(
+        f"""
+        import importlib.abc
+        import runpy
+        import sys
+
+        class BlockPandas(importlib.abc.MetaPathFinder):
+            def find_spec(self, fullname, path, target=None):
+                if fullname == "pandas" or fullname.startswith("pandas."):
+                    raise ModuleNotFoundError("Simulated CI env without optional pandas")
+                return None
+
+        sys.meta_path.insert(0, BlockPandas())
+        runpy.run_path({str(ROOT / "deploy/cloudflare/runtime_readers.py")!r}, run_name="__main__")
+        assert "pyarrow" not in sys.modules
+        """
+    )
+    env = {**os.environ, "PYTHONPATH": str(ROOT / "src")}
+    result = subprocess.run(
+        [sys.executable, "-c", script],
+        capture_output=True,
+        text=True,
+        env=env,
+        timeout=60,
+        check=False,
+    )
+    assert result.returncode == 0, f"STDOUT:\n{result.stdout}\nSTDERR:\n{result.stderr}"
+
+
 def test_legislative_duckdb_schema_matches_arrow_subject_schema_for_all_datasets():
     from spicy_regs.legislative_documents import duckdb_schema, field_registry, subject_schema
     from spicy_regs.native_types import described_schema
