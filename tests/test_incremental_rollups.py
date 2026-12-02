@@ -208,6 +208,94 @@ def test_amendments_refuse_a_pool_holding_more_than_the_declared_count(tmp_path,
         build_amendments(tmp_path, reader=reader, download_prior=no_download)
 
 
+def test_amendments_degrade_gracefully_on_isolated_detail_500_and_fail_closed_on_429_or_outage(tmp_path, monkeypatch):
+    import json
+    import httpx
+    from spicy_docs.transport.http import RetryableHTTPStatusError
+    from spicy_regs.transforms import build_amendments as mod
+
+    monkeypatch.setenv("BILL_FAMILY_CONGRESSES", "112")
+    monkeypatch.delenv("AMENDMENTS_SINCE", raising=False)
+    monkeypatch.delenv("AMENDMENTS_UNTIL", raising=False)
+
+    def _http_err(status_code: int, url: str) -> RetryableHTTPStatusError:
+        req = httpx.Request("GET", url)
+        resp = httpx.Response(status_code, request=req, text='{"error":"MemberTerm DoesNotExist"}')
+        return RetryableHTTPStatusError(f"HTTP {status_code}", request=req, response=resp)
+
+    class DetailFaultReader(PageStubReader):
+        def __init__(self, list_items, fail_map):
+            super().__init__()
+            self.list_items = list_items
+            self.fail_map = fail_map
+            self.detail_calls: list[str] = []
+
+        def records(self, route, url, *, max_pages=100):
+            if route.name == "amendment-detail":
+                self.detail_calls.append(url)
+                for needle, status in self.fail_map.items():
+                    if needle in url:
+                        raise _http_err(status, url)
+                return iter((SimpleNamespace(
+                    records=({"sponsors": [{"bioguideId": "S000001"}], "amendedBill": {"congress": 112, "type": "S", "number": "1"}},),
+                    declared_count=1,
+                ),))
+            return iter((SimpleNamespace(records=tuple(self.list_items), declared_count=len(self.list_items)),))
+
+    def _item(num: int, stamp: str = "2026-01-01T00:00:00Z"):
+        return {"congress": 112, "type": "SAMDT", "number": str(num), "updateDate": stamp}
+
+    # 1. Isolated HTTP 500 on 3339 preserves healthy siblings 3340 & 3338 and records refusal metadata.
+    reader1 = DetailFaultReader([_item(3340), _item(3339), _item(3338)], {"/3339": 500})
+    out1 = mod.build_amendments(tmp_path, reader=reader1, max_details=10, download_prior=no_download)
+    rows1 = {r["amendment_number"]: r for r in pq.read_table(out1).to_pylist()}
+    assert rows1["3340"]["sponsor_bioguide_id"] == "S000001"
+    assert rows1["3338"]["sponsor_bioguide_id"] == "S000001"
+    assert rows1["3339"]["sponsor_bioguide_id"] is None
+    raw_meta = (pq.read_metadata(out1).metadata or {}).get(mod.DETAIL_REFUSED_KEY.encode())
+    assert raw_meta is not None
+    refused = json.loads(raw_meta)
+    assert "112:samdt:3339" in refused and refused["112:samdt:3339"]["status_code"] == 500
+
+    # 2. Next run within cooldown skips 3339 (no wasted detail request!) and enriches remaining healthy rows.
+    from spicy_regs.transforms.table_merge import prior_scratch_path
+
+    prior = prior_scratch_path(tmp_path, "amendments")
+    prior.parent.mkdir(parents=True, exist_ok=True)
+    prior.write_bytes(out1.read_bytes())
+    reader2 = DetailFaultReader([_item(3341)], {"/3339": 500})
+    out2 = mod.build_amendments(tmp_path, reader=reader2, max_details=10, download_prior=no_download)
+    assert all("/3339" not in u for u in reader2.detail_calls)
+    assert any("/3341" in u for u in reader2.detail_calls)
+    assert pq.read_table(out2).num_rows == 4
+
+    # 3. Self-heals when 3339 gets a newer updateDate and Congress.gov returns 200.
+    prior.write_bytes(out2.read_bytes())
+    reader3 = DetailFaultReader([_item(3339, "2026-02-01T00:00:00Z")], {})
+    out3 = mod.build_amendments(tmp_path, reader=reader3, max_details=10, download_prior=no_download)
+    rows3 = {r["amendment_number"]: r for r in pq.read_table(out3).to_pylist()}
+    assert rows3["3339"]["sponsor_bioguide_id"] == "S000001"
+    assert (pq.read_metadata(out3).metadata or {}).get(mod.DETAIL_REFUSED_KEY.encode()) is None
+
+    # 4. HTTP 429 STILL fails closed immediately (never degraded).
+    out_429_dir = tmp_path / "case429"
+    out_429_dir.mkdir()
+    with pytest.raises(RetryableHTTPStatusError):
+        mod.build_amendments(
+            out_429_dir, reader=DetailFaultReader([_item(1), _item(2)], {"/2": 429}),
+            max_details=10, download_prior=no_download,
+        )
+
+    # 5. Total HTTP 500 outage (0 succeeded) STILL fails closed.
+    out_outage_dir = tmp_path / "case_outage"
+    out_outage_dir.mkdir()
+    with pytest.raises(RetryableHTTPStatusError):
+        mod.build_amendments(
+            out_outage_dir, reader=DetailFaultReader([_item(1), _item(2)], {"/1": 500, "/2": 500}),
+            max_details=10, download_prior=no_download,
+        )
+
+
 # --------------------------------------------------------------------------- #
 # Roll-call votes: held roll calls are not re-read from the Clerk.
 # --------------------------------------------------------------------------- #
