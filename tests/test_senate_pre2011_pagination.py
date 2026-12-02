@@ -5,6 +5,7 @@ from __future__ import annotations
 import copy
 import dataclasses
 import json
+import os
 from pathlib import Path
 from typing import Any
 
@@ -27,7 +28,10 @@ from spicy_regs.pipelines.senate_pre2011_pagination import (
 )
 
 _LOCAL_SCRATCH_DIR = Path(
-    "/Users/mikewolfd/.gemini/antigravity/brain/5a1b3bd1-e467-47ab-86e0-485c43a8c7b1/scratch/ss-4a8e-pagination"
+    os.environ.get(
+        "SPICYREGS_PAGINATION_SCRATCH_DIR",
+        str(Path.home() / ".gemini/antigravity/brain/5a1b3bd1-e467-47ab-86e0-485c43a8c7b1/scratch/ss-4a8e-pagination"),
+    )
 )
 _LOCAL_RECEIPT_PATH = _LOCAL_SCRATCH_DIR / "senate_12vol_pagination_and_anomalies.json"
 _LOCAL_PAGE_MAPS_DIR = _LOCAL_SCRATCH_DIR / "page_maps"

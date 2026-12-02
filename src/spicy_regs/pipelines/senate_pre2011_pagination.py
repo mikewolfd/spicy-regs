@@ -1093,6 +1093,13 @@ def _validate_repeat_blocks(
             f"Volume {source_id!r} page map repeat_block_ids {sorted(observed_rb_ids)} differ from "
             f"declared repeat blocks {sorted(seen_ids)}"
         )
+    observed_rb_pages = {entry.physical_page for entry in entries_by_page.values() if entry.repeat_block_id is not None}
+    if observed_rb_pages != claimed_pages:
+        raise ValueError(
+            f"Volume {source_id!r} page map repeat_block pages differ from declared repeat block spans: "
+            f"extra={sorted(observed_rb_pages - claimed_pages)[:5]}, "
+            f"missing={sorted(claimed_pages - observed_rb_pages)[:5]}"
+        )
     return tuple(specs)
 
 
