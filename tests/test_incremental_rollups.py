@@ -211,6 +211,7 @@ def test_amendments_refuse_a_pool_holding_more_than_the_declared_count(tmp_path,
 def test_amendments_degrade_gracefully_on_isolated_detail_500_and_fail_closed_on_429_or_outage(tmp_path, monkeypatch):
     import json
     from datetime import timedelta
+    from typing import Any, cast
 
     import httpx
     from spicy_docs.transport.http import RetryableHTTPStatusError
@@ -275,14 +276,21 @@ def test_amendments_degrade_gracefully_on_isolated_detail_500_and_fail_closed_on
     def _item(num: int, stamp: str = "2026-01-01T00:00:00Z"):
         return {"congress": 112, "type": "SAMDT", "number": str(num), "updateDate": stamp}
 
-    def _read_refused(path: Path) -> dict | None:
+    def _read_refused(path: Path) -> dict[str, Any] | None:
         raw = (pq.read_metadata(path).metadata or {}).get(mod.DETAIL_REFUSED_KEY.encode())
         return None if raw is None else json.loads(raw)
+
+    def _require_refused(path: Path) -> dict[str, Any]:
+        refused = _read_refused(path)
+        assert refused is not None
+        return refused
 
     # 1. Isolated HTTP 500 on 3339 preserves healthy siblings 3340 & 3338, archives evidence.refusal, scrubs key.
     ev1 = StubEvidence()
     reader1 = DetailFaultReader([_item(3340), _item(3339), _item(3338)], {"/3339": 500})
-    out1 = mod.build_amendments(tmp_path, reader=reader1, max_details=10, download_prior=no_download, evidence=ev1)
+    out1 = mod.build_amendments(
+        tmp_path, reader=reader1, max_details=10, download_prior=no_download, evidence=cast(Any, ev1)
+    )
     rows1 = {r["amendment_number"]: r for r in pq.read_table(out1).to_pylist()}
     assert rows1["3340"]["sponsor_bioguide_id"] == "S000001"
     assert rows1["3338"]["sponsor_bioguide_id"] == "S000001"
@@ -320,7 +328,7 @@ def test_amendments_degrade_gracefully_on_isolated_detail_500_and_fail_closed_on
     out_upd_500 = mod.build_amendments(tmp_path, reader=reader_upd_500, max_details=10, download_prior=no_download)
     rows_upd = {r["amendment_number"]: r for r in pq.read_table(out_upd_500).to_pylist()}
     assert rows_upd["3339"]["update_date"] == "2026-01-15T00:00:00Z"
-    assert _read_refused(out_upd_500)["112:samdt:3339"]["update_date"] == "2026-01-15T00:00:00Z"
+    assert _require_refused(out_upd_500)["112:samdt:3339"]["update_date"] == "2026-01-15T00:00:00Z"
     upd_500_bytes = out_upd_500.read_bytes()
     # Subsequent empty-list run sees matching update_date in prior Parquet and honors cooldown!
     prior.write_bytes(upd_500_bytes)
@@ -346,7 +354,7 @@ def test_amendments_degrade_gracefully_on_isolated_detail_500_and_fail_closed_on
     assert rows_enr["3340"]["sponsor_bioguide_id"] == "S000001"
     assert rows_enr["3340"]["amended_bill_id"] == "112-s-1"
     assert rows_enr["3342"]["sponsor_bioguide_id"] == "S000001"
-    assert "112:samdt:3340" in _read_refused(out_enr_500)
+    assert "112:samdt:3340" in _require_refused(out_enr_500)
 
     # 5. max_details=0 persists new list row, preserves prior refusals, and does NOT emit bogus cooldown warning.
     annotations.clear()
@@ -366,7 +374,7 @@ def test_amendments_degrade_gracefully_on_isolated_detail_500_and_fail_closed_on
     reader_exp_500 = DetailFaultReader([], {"/3339": 500})
     out_exp_500 = mod.build_amendments(exp_dir, reader=reader_exp_500, max_details=10, download_prior=no_download)
     assert len(reader_exp_500.detail_calls) == 1 and "/3339" in reader_exp_500.detail_calls[0]
-    assert _read_refused(out_exp_500)["112:samdt:3339"]["observed_at"] == fake_today[0].isoformat()
+    assert _require_refused(out_exp_500)["112:samdt:3339"]["observed_at"] == fake_today[0].isoformat()
     exp_500_bytes = out_exp_500.read_bytes()
 
     # 6b. Cooldown expiration with a NEW unrelated 500 (0 healthy) STILL fails closed!
@@ -400,7 +408,7 @@ def test_amendments_degrade_gracefully_on_isolated_detail_500_and_fail_closed_on
     assert rows_none_1["3340"]["sponsor_bioguide_id"] == "S000001"
     assert rows_none_1["3340"]["amended_bill_id"] == "112-s-1"
     assert rows_none_1["3343"]["sponsor_bioguide_id"] == "S000001"
-    assert "112:samdt:3340" in _read_refused(out_none_1)
+    assert "112:samdt:3340" in _require_refused(out_none_1)
     # Next max_details=None run skips 3340 in cooldown even when it is the ONLY listed item (no crash, no overwrite).
     none_prior.write_bytes(out_none_1.read_bytes())
     reader_none_2 = DetailFaultReader([_item(3340, "2026-03-10T00:00:00Z")], {"/3340": 500})
@@ -449,7 +457,7 @@ def test_amendments_degrade_gracefully_on_isolated_detail_500_and_fail_closed_on
     out_cap_ok = mod.build_amendments(
         cap_ok_dir, reader=DetailFaultReader(items_ok, fails_ok), max_details=cap + 5, download_prior=no_download
     )
-    assert len(_read_refused(out_cap_ok)) == cap
+    assert len(_require_refused(out_cap_ok)) == cap
 
     cap_fail_dir = tmp_path / "case_cap_fail"
     cap_fail_dir.mkdir()
