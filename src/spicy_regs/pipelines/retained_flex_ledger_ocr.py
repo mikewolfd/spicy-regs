@@ -1536,11 +1536,12 @@ def project_house_flex_outcome_to_html(
         # Second pass: anchor non-office headings (org_group binds to the immediately following
         # office heading if one exists; program/category binds to the active preceding office
         # heading or top-of-page 0). Skip office/program/category headings already anchored to row > 0!
-        last_anchor = 0
+        last_anchor: int = 0
         for hi, h in enumerate(headings):
             if hi in in_table_later_indices:
-                if anchors[hi] is not None:
-                    last_anchor = anchors[hi]
+                later_ti = anchors[hi]
+                if later_ti is not None:
+                    last_anchor = later_ti
                 continue
             ti = anchors[hi]
             if ti is None:

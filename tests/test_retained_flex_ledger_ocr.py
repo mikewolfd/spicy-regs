@@ -422,7 +422,7 @@ def test_retained_flex_bundle_tamper_matrix():
         )
 
     # Request envelope mismatch, HTTP != 200, status != completed, error != None, text mismatch, extra chunks, NaN
-    bad_cases = [
+    bad_cases: list[tuple[dict[str, Any], str]] = [
         ({"tamper_request_key": "wrong-key"}, "request envelope"),
         ({"status_code": 500}, "HTTP status_code"),
         ({"resp_status": "incomplete"}, "completed"),
