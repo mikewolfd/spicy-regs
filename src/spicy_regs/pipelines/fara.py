@@ -22,17 +22,22 @@ EVIDENCE_POLICY = "hash_only"
 POLICY_DECISION_ID = "ss-3u95-fara-bulk-hash-only"
 
 
-def _source_context(evidence: CaptureEvidence, *, policy: str = EVIDENCE_POLICY):
+def parser_version() -> str:
+    """Content-addressed parser version tying FARA builds to the installed ``spicy_docs.sources.fara`` module."""
     from spicy_docs.sources import fara as fara_source
 
+    digest = hashlib.sha256(Path(fara_source.__file__).read_bytes()).hexdigest()
+    return "fara-bulk-v2:sha256:" + digest
+
+
+def _source_context(evidence: CaptureEvidence, *, policy: str = EVIDENCE_POLICY):
     if policy not in {"hash_only", "full"}:
         raise ValueError(f"Unsupported FARA evidence policy: {policy!r}")
-    digest = hashlib.sha256(Path(fara_source.__file__).read_bytes()).hexdigest()
     decision_id = POLICY_DECISION_ID if policy == "hash_only" else "ss-3u95-fara-explicit-full"
     return evidence.for_source(
         FAMILY,
         policy,
-        parser_version="fara-bulk-v2:sha256:" + digest,
+        parser_version=parser_version(),
         policy_decision_id=decision_id,
     )
 

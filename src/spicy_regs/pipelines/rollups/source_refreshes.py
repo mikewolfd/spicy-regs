@@ -408,6 +408,8 @@ class FaraRollup(SourceRefreshRollup):
         return parents
 
     def build(self, output_dir: Path) -> tuple[Path, ...]:
+        from spicy_regs.generations import implementation_id
+
         evidence = self.evidence
         download_dir = output_dir / "fara-downloads"
         scopes, zip_paths = fara.capture_bulk(
@@ -416,8 +418,19 @@ class FaraRollup(SourceRefreshRollup):
             transport=self.transport,
             policy=fara.EVIDENCE_POLICY,
         )
-        if (not self._live_table_keys or set(self.outputs) <= self._live_table_keys) and all(
-            published_before(evidence, fara.STAGE, scope["capture"]["response_sha256"]) for scope in scopes
+        current_parser = fara.parser_version()
+        prior_root = getattr(evidence, "prior_root", None)
+        prior_policy = evidence.inherited_event("source-policy", publisher_id=fara.FAMILY)
+        same_code = prior_root is None or (
+            prior_root["producer"]["implementationId"] == implementation_id()
+            and prior_policy is not None
+            and prior_policy.get("parser_version") == current_parser
+            and prior_policy.get("evidence_policy") == fara.EVIDENCE_POLICY
+        )
+        if (
+            same_code
+            and (not self._live_table_keys or set(self.outputs) <= self._live_table_keys)
+            and all(published_before(evidence, fara.STAGE, scope["capture"]["response_sha256"]) for scope in scopes)
         ):
             raise Unchanged("all four DOJ FARA bulk exports match the published generation")
         return tuple(fara.build_tables_from_paths(scopes, zip_paths, output_dir, evidence=evidence))

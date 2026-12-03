@@ -53,8 +53,8 @@ remain `unresolved`. Date diagnostics distinguish `value`, `absent`, `blank`, an
 `document_status=public_office_only`; online PDF links without separately retained
 PDF bytes record `document_status=not_selected`.
 
-This ordinary SQL example traces a registrant's foreign principals, short-form
-individual agents, and filed documents:
+This ordinary SQL example traces a registrant's foreign principals and filed
+documents, and a second query lists its individual short-form agents:
 
 ```sql
 SELECT r.registration_number, r.registrant_name,
@@ -66,6 +66,13 @@ JOIN fara_foreign_principals p USING (registration_number)
 JOIN fara_filings f ON f.foreign_principal_observation_id = p.source_record_id
 WHERE r.registration_number = '6335'
 ORDER BY f.stamped_date DESC;
+
+SELECT sf.registration_number, sf.registrant_name,
+       sf.short_form_first_name, sf.short_form_last_name,
+       sf.short_form_date, sf.termination_date, sf.short_form_status
+FROM fara_short_forms sf
+WHERE sf.registration_number = '6335'
+ORDER BY sf.short_form_date DESC;
 ```
 
 A filing joins to a principal observation only when registration number,

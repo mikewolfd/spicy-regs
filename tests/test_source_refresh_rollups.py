@@ -756,54 +756,23 @@ def test_sector_comparisons_rollup_builds_and_skips_unchanged_inputs(tmp_path, m
 
 
 def test_fara_rollup_publishes_hash_only_receipts_free_and_skips_unchanged_reruns(tmp_path, monkeypatch):
+    """Full FARA rollup lifecycle: 4-table pilot -> 5-table cutover -> unchanged no-op -> code/parser rebuild -> data update."""
     from spicy_docs.sources.fara import export_url
+    from spicy_regs import generations as gen_mod
+    from spicy_regs.contract_types import described_schema
+    from spicy_regs.parquet_rows import write_rows
     from spicy_regs.pipelines import fara
     from spicy_regs.sources import r2
-    from tests.test_fara import originals as fara_originals
+    from spicy_regs.transforms.build_fara import SCHEMAS as FARA_SCHEMAS
+    from tests.test_fara import export as fara_export, originals as fara_originals
 
-    bodies = {export_url(kind): body for kind, body in fara_originals(include_public_office=True).items()}
-    digests = {kind: "sha256:" + hashlib.sha256(body).hexdigest() for kind, body in fara_originals(include_public_office=True).items()}
-
-    def serve_fara(request):
-        return httpx.Response(200, content=bodies[str(request.url)], headers={"content-type": "application/zip"})
-
-    monkeypatch.setattr(rollups.FaraRollup, "transport", httpx.MockTransport(serve_fara))
-
-    # 1. Initial run publishes all 5 FARA tables receipts-free with hash_only evidence (zero raw ZIP blobs in R2).
-    first_dir = tmp_path / "first"
-    rollups.FaraRollup(output_dir=first_dir).run()
-    (generation,) = generations(first_dir)
-    (evidence,) = first_dir.glob("source-evidence/*/artifact")
-    assert local_paths(generation, evidence, also=(str(first_dir.parent),)) == []
-
-    store = Store()
-    index = publication.publish_generation(
-        generation,
-        client=store,
-        bucket="fixture",
-        prior_index=publication.empty_index(),
-        evidence_directories=(evidence,),
-        added_tables=frozenset(rollups.FaraRollup.added_tables),
-    )
-    assert "etlReceipts" not in index["families"]["fara"]
-    assert set(index["families"]["fara"]["tables"]) == {
-        "fara_registrants.parquet",
-        "fara_foreign_principals.parquet",
-        "fara_filings.parquet",
-        "fara_short_forms.parquet",
-        "fara_snapshots.parquet",
-    }
-    assert pq.read_table(generation / "fara_short_forms.parquet").num_rows == 1
-    assert not any(key.startswith("source-evidence/blobs/sha256/") for key in store.objects)
-    events = [json.loads(line) for line in (evidence / "journal.jsonl").read_text().splitlines()]
-    captures = [e for e in events if e["event"] == "capture" and e["stage"] == fara.STAGE]
-    assert len(captures) == 4
-    assert all(c["evidence_policy"] == "hash_only" and c["body_retained"] is False and "blob_member" not in c for c in captures)
-
-    # 2. Full end-to-end unchanged rerun against the live published Store (verifies _compare_evidence + zero R2 writes).
     live_url = "https://published.example"
     monkeypatch.setenv("R2_PUBLIC_URL", live_url)
     monkeypatch.setenv("R2_BUCKET_NAME", "fixture")
+    monkeypatch.delenv("CLOUDFLARE_API_TOKEN", raising=False)
+    monkeypatch.delenv("CLOUDFLARE_ZONE_ID", raising=False)
+
+    store = Store()
 
     def fake_bounded_get(url, *, allow_missing=False, **_):
         raw = store.objects.get(url.removeprefix(live_url + "/"))
@@ -814,9 +783,74 @@ def test_fara_rollup_publishes_hash_only_receipts_free_and_skips_unchanged_rerun
     monkeypatch.setattr(publication, "_bounded_get", fake_bounded_get)
     monkeypatch.setattr(r2, "get_r2_client", lambda: store)
     monkeypatch.setattr(r2, "require_credentials", lambda _: None)
+    # Must never carry stale R2 Parquet bytes forward when rebuilding on code/parser changes.
+    monkeypatch.setattr(
+        r2,
+        "download_members",
+        lambda *args, **kwargs: (_ for _ in ()).throw(AssertionError("FaraRollup must rebuild from ZIPs, not carry stale R2 tables")),
+    )
+
+    # 0. Seed a 4-table pilot prior generation (missing fara_short_forms.parquet) in the live Store.
+    pilot_dir = tmp_path / "pilot"
+    (pilot_dir / "tables").mkdir(parents=True)
+    pilot_tables = [name for name in FARA_SCHEMAS if name != "fara_short_forms"]
+    pilot_files = [write_rows([], pilot_dir / "tables" / f"{name}.parquet", FARA_SCHEMAS[name]) for name in pilot_tables]
+    pilot_ev = CaptureEvidence(pilot_dir / "ev", "fara")
+    pilot_ev.event("pilot-seed", note="4-table pilot before ss-3u95")
+    pilot_ev.seal(outcome="build-complete")
+    pilot_ev.finish()
+    gen_mod.build_generation(
+        pilot_dir / "generation",
+        family="fara",
+        files=pilot_files,
+        expected_keys=tuple(f"{name}.parquet" for name in pilot_tables),
+        schemas={name: described_schema(FARA_SCHEMAS[name]) for name in pilot_tables},
+        inputs=pilot_ev.inputs(),
+    )
+    pilot_index = publication.publish_generation(
+        pilot_dir / "generation",
+        client=store,
+        bucket="fixture",
+        prior_index=publication.empty_index(),
+        evidence_directories=(pilot_ev.artifact_dir,),
+    )
+    assert "fara_short_forms.parquet" not in pilot_index["families"]["fara"]["tables"]
+
+    bodies = {export_url(kind): body for kind, body in fara_originals(include_public_office=True).items()}
+
+    def serve_fara(request):
+        return httpx.Response(200, content=bodies[str(request.url)], headers={"content-type": "application/zip"})
+
+    monkeypatch.setattr(rollups.FaraRollup, "transport", httpx.MockTransport(serve_fara))
+
+    # 1. Cutover from 4-table pilot -> 5-table full FARA (added_tables active, receipts-free, hash_only, 0 R2 blobs).
+    first_dir = tmp_path / "first"
+    rollups.FaraRollup(output_dir=first_dir, skip_upload=False).run()
+    (generation,) = generations(first_dir)
+    (evidence,) = first_dir.glob("source-evidence/*/artifact")
+    assert local_paths(generation, evidence, also=(str(first_dir.parent),)) == []
+
+    index = publication.parse_index(store.objects[publication.INDEX_V2_KEY])
+    first_digest = index["families"]["fara"]["artifactDigest"]
+    assert "etlReceipts" not in index["families"]["fara"]
+    assert set(index["families"]["fara"]["tables"]) == {
+        "fara_registrants.parquet",
+        "fara_foreign_principals.parquet",
+        "fara_filings.parquet",
+        "fara_short_forms.parquet",
+        "fara_snapshots.parquet",
+    }
+    assert pq.read_table(generation / "fara_short_forms.parquet").num_rows == 1
+    zip_blob_keys = {"source-evidence/blobs/sha256/" + hashlib.sha256(b).hexdigest() for b in bodies.values()}
+    assert zip_blob_keys.isdisjoint(store.objects)
+    events = [json.loads(line) for line in (evidence / "journal.jsonl").read_text().splitlines()]
+    captures = [e for e in events if e["event"] == "capture" and e["stage"] == fara.STAGE]
+    assert len(captures) == 4
+    assert all(c["evidence_policy"] == "hash_only" and c["body_retained"] is False and "blob_member" not in c for c in captures)
+
+    # 2. Unchanged rerun against the live 5-table Store: zero generations, zero R2 writes.
     store.writes.clear()
     before_keys = dict(store.objects)
-
     unchanged_dir = tmp_path / "unchanged"
     rollups.FaraRollup(output_dir=unchanged_dir, skip_upload=False).run()
     assert generations(unchanged_dir) == []
@@ -825,13 +859,49 @@ def test_fara_rollup_publishes_hash_only_receipts_free_and_skips_unchanged_rerun
     (outcome,) = unchanged_dir.glob("source-evidence/*/run-outcome.json")
     assert json.loads(outcome.read_bytes())["outcome"] == "complete"
 
-    # 3. Changing any single export (e.g. ShortForms) rebuilds and publishes.
-    monkeypatch.delenv("R2_PUBLIC_URL")
-    changed_digests = {digests[k] for k in ("Registrants", "ForeignPrincipals", "RegistrantDocs")}
-    publish_as_prior(
-        monkeypatch,
-        lambda event, fields: fields.get("stage") == fara.STAGE and fields.get("sha256") in changed_digests,
+    # 3. Code change (bumped implementation_id) with UNCHANGED ZIPs must rebuild fresh tables (not skip or carry stale).
+    bumped_impl = "urn:spicy:implementation:git:" + "1" * 40
+    monkeypatch.setattr(gen_mod, "implementation_id", lambda: bumped_impl)
+    code_bump_dir = tmp_path / "code-bump"
+    rollups.FaraRollup(output_dir=code_bump_dir, skip_upload=False).run()
+    assert len(generations(code_bump_dir)) == 1
+    code_bump_index = publication.parse_index(store.objects[publication.INDEX_V2_KEY])
+    assert code_bump_index["families"]["fara"]["artifactDigest"] != first_digest
+    assert zip_blob_keys.isdisjoint(store.objects)
+
+    # 4. Parser version change with UNCHANGED ZIPs must rebuild fresh tables too (added_tables inert).
+    monkeypatch.setattr(fara, "parser_version", lambda: "fara-bulk-v2:sha256:" + "a" * 64)
+    parser_bump_dir = tmp_path / "parser-bump"
+    rollups.FaraRollup(output_dir=parser_bump_dir, skip_upload=False).run()
+    assert len(generations(parser_bump_dir)) == 1
+    parser_bump_digest = publication.parse_index(store.objects[publication.INDEX_V2_KEY])["families"]["fara"]["artifactDigest"]
+    assert parser_bump_digest != code_bump_index["families"]["fara"]["artifactDigest"]
+
+    # 5. Subsequent data update (ShortForms gains a second agent) publishes cleanly with added_tables inert.
+    bodies[export_url("ShortForms")] = fara_export(
+        "ShortForms",
+        [
+            {
+                "Registration_number": "0012",
+                "Registration_date": "01/08/2016",
+                "Registrant_name": "Agent",
+                "Short_form_date": "01/08/2016",
+                "Short_form_last_name": "O’Brien",
+                "Short_form_first_name": "Pat",
+            },
+            {
+                "Registration_number": "0012",
+                "Registration_date": "01/08/2016",
+                "Registrant_name": "Agent",
+                "Short_form_date": "02/01/2016",
+                "Short_form_last_name": "Smith",
+                "Short_form_first_name": "Alex",
+            },
+        ],
     )
-    partial_dir = tmp_path / "partial-change"
-    rollups.FaraRollup(output_dir=partial_dir).run()
-    assert len(generations(partial_dir)) == 1
+    updated_dir = tmp_path / "updated-data"
+    rollups.FaraRollup(output_dir=updated_dir, skip_upload=False).run()
+    (updated_gen,) = generations(updated_dir)
+    assert pq.read_table(updated_gen / "fara_short_forms.parquet").num_rows == 2
+    updated_zip_blob_keys = {"source-evidence/blobs/sha256/" + hashlib.sha256(b).hexdigest() for b in bodies.values()}
+    assert updated_zip_blob_keys.isdisjoint(store.objects)

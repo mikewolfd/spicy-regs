@@ -1597,10 +1597,12 @@ JOINS += (
           "for repeated DOJ registrant observations). Record baseline via scripts/check_table_joins.py --record once live.",
           expected_cardinality="many"),
     _join("fara_foreign_principals", "country", "lobbying_foreign_entities", "country_display",
-          3, 1, "scope",
+          265, 128, "scope",
           "FARA foreign principal countries linked to LDA foreign-entity disclosures by case-insensitive country name "
-          "(2 of 3 pilot countries matched: ALBANIA and ISRAEL; MACEDONIA uses North Macedonia in LDA). "
-          f"upper normalization aligns case without mutating raw publisher spellings. {_SS1Z3L}",
+          "(137 of 265 full DOJ export countries/historical jurisdictions matched against live LDA; historical "
+          "jurisdictions such as BIAFRA, CEYLON (SRI LANKA), and CZECHOSLOVAKIA have no modern LDA counterpart). "
+          "upper normalization aligns case without mutating raw publisher spellings. Measured 2026-12-03 against "
+          "full DOJ FARA_All_ForeignPrincipals.xml.zip and live lobbying_foreign_entities.parquet (ss-3u95).",
           expected_cardinality="many", child_transforms="upper", parent_transforms="upper"),
 
     # Cluster 7: Campaign finance & election outcomes (fec-election-results, fec-research-profiles, fec-query,
