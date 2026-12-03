@@ -410,18 +410,87 @@ def test_amendments_degrade_gracefully_on_isolated_detail_500_and_fail_closed_on
     assert rows_enr["3342"]["sponsor_bioguide_id"] == "S000001"
     assert "112:samdt:3340" in _require_refused(out_enr_500)
 
-    # 5. max_details=0 persists new list row, preserves prior refusals, and does NOT emit bogus cooldown warning.
+    # 5. max_details=0 persists new list row, preserves prior refusals, does NOT emit bogus cooldown warning,
+    #    and does NOT shadow an already-enriched amendment (or cooldown-refused enriched amendment) re-listed newer.
     annotations.clear()
-    zero_dir = _subdir_with_prior("case_zero_budget", upd_500_bytes)
-    reader_zero = DetailFaultReader([_item(3345, "2026-01-21T00:00:00Z")], {"/3339": 500})
+    zero_dir = _subdir_with_prior("case_zero_budget", out_enr_500.read_bytes())
+    reader_zero = DetailFaultReader(
+        [
+            _item(3345, "2026-01-21T00:00:00Z"),
+            _item(3342, "2026-01-25T00:00:00Z"),  # already enriched at 2026-01-20
+            _item(3340, "2026-01-20T00:00:00Z"),  # already enriched + in 5xx refusal cooldown
+        ],
+        {"/3339": 500, "/3340": 500},
+    )
     out_zero = mod.build_amendments(zero_dir, reader=reader_zero, max_details=0, download_prior=no_download)
     assert reader_zero.detail_calls == []
     assert annotations == []
-    assert "3345" in _current_by_number(out_zero)
-    assert _current_by_number(out_zero)["3345"]["detail_read"] == "false"
-    assert _read_refused(out_zero) == {
-        "112:samdt:3339": {"observed_at": "2026-03-01", "status_code": 500, "update_date": "2026-01-15T00:00:00Z"}
+    cur_zero = _current_by_number(out_zero)
+    assert "3345" in cur_zero and cur_zero["3345"]["detail_read"] == "false"
+    assert cur_zero["3342"]["sponsor_bioguide_id"] == "S000001" and cur_zero["3342"]["detail_read"] == "true"
+    assert cur_zero["3340"]["sponsor_bioguide_id"] == "S000001" and cur_zero["3340"]["detail_read"] == "true"
+    assert _require_refused(out_zero)["112:samdt:3339"] == {
+        "observed_at": "2026-03-01",
+        "status_code": 500,
+        "update_date": "2026-01-15T00:00:00Z",
     }
+    assert "112:samdt:3340" in _require_refused(out_zero)
+
+    # 5b. Multi-pass pooling with intermediate revision T0 < T1 < T2 on an already-enriched amendment:
+    #     if T2 hits 500 (or max_details=0), T1 MUST NOT be emitted to shadow T0; once T2 succeeds, both T1 & T2 emit.
+    class _MultiPassFaultReader(PageStubReader):
+        def __init__(self, passes, fail_map):
+            super().__init__()
+            self.api_key = "TOPSECRETKEY"
+            self.passes = list(passes)
+            self.fail_map = fail_map
+
+        def records(self, route, url, *, max_pages=100):
+            if route.name == "amendment-detail":
+                path = url.split("?")[0]
+                for needle, status in self.fail_map.items():
+                    if path.endswith(needle):
+                        raise _http_err(status, path)
+                return iter((SimpleNamespace(
+                    records=({"sponsors": [{"bioguideId": "S000002"}], "amendedBill": {"congress": 112, "type": "S", "number": "2"}},),
+                    declared_count=1,
+                ),))
+            recs, declared = self.passes.pop(0)
+            return iter((SimpleNamespace(records=tuple(recs), declared_count=declared),))
+
+    mp_500_dir = _subdir_with_prior("case_multipass_500", upd_500_bytes)
+    mp_reader_500 = _MultiPassFaultReader(
+        passes=[
+            ([_item(3340, "2026-01-10T00:00:00Z"), _item(3340, "2026-01-10T00:00:00Z")], 2),
+            ([_item(3340, "2026-01-20T00:00:00Z"), _item(3346, "2026-01-20T00:00:00Z")], 2),
+        ],
+        fail_map={"/3340": 500},
+    )
+    out_mp_500 = mod.build_amendments(mp_500_dir, reader=mp_reader_500, max_details=10, download_prior=no_download)
+    revs_3340_mp = [r for r in pq.read_table(out_mp_500).to_pylist() if r["amendment_number"] == "3340"]
+    assert [r["update_date"] for r in revs_3340_mp] == ["2026-01-01T00:00:00Z"]
+    assert _current_by_number(out_mp_500)["3340"]["sponsor_bioguide_id"] == "S000001"
+    assert _current_by_number(out_mp_500)["3340"]["detail_read"] == "true"
+
+    mp_ok_dir = _subdir_with_prior("case_multipass_ok", upd_500_bytes)
+    mp_reader_ok = _MultiPassFaultReader(
+        passes=[
+            ([_item(3340, "2026-01-10T00:00:00Z"), _item(3340, "2026-01-10T00:00:00Z")], 2),
+            ([_item(3340, "2026-01-20T00:00:00Z"), _item(3346, "2026-01-20T00:00:00Z")], 2),
+        ],
+        fail_map={},
+    )
+    out_mp_ok = mod.build_amendments(mp_ok_dir, reader=mp_reader_ok, max_details=10, download_prior=no_download)
+    revs_3340_ok = sorted(
+        (r["update_date"], r["detail_read"])
+        for r in pq.read_table(out_mp_ok).to_pylist()
+        if r["amendment_number"] == "3340"
+    )
+    assert revs_3340_ok == [
+        ("2026-01-01T00:00:00Z", "true"),
+        ("2026-01-10T00:00:00Z", "false"),
+        ("2026-01-20T00:00:00Z", "true"),
+    ]
 
     # 6. Cooldown expiration (+7 days) with 0 healthy siblings does NOT deadlock: re-probes, refreshes observed_at.
     fake_today[0] = date(2026, 3, 1) + timedelta(days=mod.DETAIL_REFUSAL_COOLDOWN_DAYS)
@@ -895,8 +964,8 @@ def test_amendments_per_congress_watermark_and_bounded_max_details_drain_across_
     assert rows2["118-samdt-10"]["amended_bill_id"] == "118-s-1"
 
     # When an already-enriched row is re-listed with a newer updateDate but deferred by max_details,
-    # its held historical revision (2024-04-01, S20) stays intact while the newer deferred revision is
-    # stored list-only (detail_read="false") so Run 4 can drain it without losing history.
+    # its held enriched revision (2024-04-01, S20) stays current (not shadowed by a detail_read="false"
+    # row), and Run 4's overlap window re-lists 2024-05-01 and enriches it alongside the 2024-04-01 revision.
     seed(tmp_path, "amendments", list(rows2.values()))
     r3 = MultiCongressReader(
         [
@@ -906,16 +975,17 @@ def test_amendments_per_congress_watermark_and_bounded_max_details_drain_across_
     )
     out3 = build_amendments(tmp_path, reader=r3, max_details=1, download_prior=no_download)
     all3 = pq.read_table(out3).to_pylist()
-    assert select_current_rows(all3, "amendments")[("118-samdt-30",)]["sponsor_bioguide_id"] == "S30"
-    revs_20 = {r["update_date"]: r for r in all3 if r["amendment_id"] == "118-samdt-20"}
-    assert revs_20["2024-04-01T00:00:00Z"]["sponsor_bioguide_id"] == "S20"
-    assert revs_20["2024-04-01T00:00:00Z"]["amended_bill_id"] == "118-s-1"
-    assert revs_20["2024-04-01T00:00:00Z"]["detail_read"] == "true"
-    assert revs_20["2024-05-01T00:00:00Z"]["detail_read"] == "false"
+    current3 = select_current_rows(all3, "amendments")
+    assert current3[("118-samdt-30",)]["sponsor_bioguide_id"] == "S30"
+    assert current3[("118-samdt-20",)]["update_date"] == "2024-04-01T00:00:00Z"
+    assert current3[("118-samdt-20",)]["sponsor_bioguide_id"] == "S20"
+    assert current3[("118-samdt-20",)]["amended_bill_id"] == "118-s-1"
+    assert current3[("118-samdt-20",)]["detail_read"] == "true"
 
     seed(tmp_path, "amendments", all3)
-    r4 = MultiCongressReader([])
+    r4 = MultiCongressReader([{**_amendment(20, "2024-05-01T00:00:00Z"), "congress": 118}])
     out4 = build_amendments(tmp_path, reader=r4, max_details=1, download_prior=no_download)
+    assert any("/amendment/118" in u and "fromDateTime=2024-04-29" in u for u in r4.urls)
     assert len(r4.detail_urls) == 1 and r4.detail_urls[0].split("?")[0].endswith("/118/samdt/20")
     revs_20_after = {r["update_date"]: r for r in pq.read_table(out4).to_pylist() if r["amendment_id"] == "118-samdt-20"}
     assert revs_20_after["2024-04-01T00:00:00Z"]["detail_read"] == "true"

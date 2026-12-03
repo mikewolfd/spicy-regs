@@ -57,6 +57,14 @@ REDERIVED_REVISION_COLUMNS: dict[str, frozenset[str]] = {
     "nominations": frozenset({"nomination_id", "is_civilian"}),
 }
 
+#: Builder-only processing columns dropped by ``congress_tables.to_public`` and
+#: restored as ``None`` by ``congress_tables.as_builder_input``.
+UNPERSISTED_REVISION_COLUMNS: dict[str, frozenset[str]] = {
+    "amendments": frozenset({"url"}),
+    "nominations": frozenset({"url"}),
+    "treaties": frozenset({"actions_url", "package_id_rule", "url"}),
+}
+
 
 def _quoted(identifier: str) -> str:
     return '"' + identifier.replace('"', '""') + '"'
@@ -226,17 +234,69 @@ def validate_revision_row(
     return instant
 
 
+def _coerce_bool(value: Any) -> bool | None:
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, str):
+        low = value.strip().lower()
+        if low == "true":
+            return True
+        if low == "false":
+            return False
+    return None
+
+
+def _normalize_revision_value(table: str | None, col: str, value: Any) -> Any:
+    """Normalize lossy ``to_public`` -> ``as_builder_input`` projections to their persisted semantics."""
+    if value is None or table is None:
+        return value
+    if (table, col) == ("nominations", "nomination_type_json") and isinstance(value, str):
+        try:
+            obj = json.loads(value)
+        except ValueError:
+            return value
+        if isinstance(obj, dict):
+            civ = _coerce_bool(obj.get("isCivilian"))
+            mil = _coerce_bool(obj.get("isMilitary"))
+            if civ is None and mil is not None:
+                civ = not mil
+            return None if (civ is None and mil is None) else (civ, mil)
+    if (table, col) == ("treaties", "parts_json") and isinstance(value, str):
+        try:
+            obj = json.loads(value)
+        except ValueError:
+            return value
+        if isinstance(obj, dict):
+            count = obj.get("count")
+            if count is None:
+                return None
+            try:
+                return int(count)
+            except (TypeError, ValueError):
+                return count
+    return value
+
+
 def _compatible_non_null_fields(
     baseline: Mapping[str, Any],
     candidate: Mapping[str, Any],
     *,
+    table: str | None = None,
     ignore_columns: set[str] | frozenset[str] = frozenset(),
+    allow_missing_in_candidate: set[str] | frozenset[str] = frozenset(),
 ) -> bool:
     skip = _REVISION_META_COLUMNS | set(ignore_columns)
-    for col, prior_val in baseline.items():
-        if col in skip or prior_val is None:
+    for col, raw_prior in baseline.items():
+        if col in skip:
             continue
-        if candidate.get(col) != prior_val:
+        prior_val = _normalize_revision_value(table, col, raw_prior)
+        if prior_val is None:
+            continue
+        cand_raw = candidate.get(col)
+        if cand_raw is None and col in allow_missing_in_candidate:
+            continue
+        cand_val = _normalize_revision_value(table, col, cand_raw)
+        if cand_val != prior_val:
             return False
     return True
 
@@ -268,6 +328,7 @@ def compatible_list_to_detail_completion(
     return _compatible_non_null_fields(
         prior_row,
         candidate_row,
+        table=table,
         ignore_columns=REDERIVED_REVISION_COLUMNS.get(table, frozenset()) | set(ignore_columns),
     )
 
@@ -282,6 +343,7 @@ def compatible_list_observation(
         return False
     if held_row.get("detail_read") == "false":
         return held_row.get("source_revision_sha256") == list_row.get("source_revision_sha256")
+    unpersisted = UNPERSISTED_REVISION_COLUMNS.get(table, frozenset())
     # For a detail-read row whose detail did not carry a newer updateDate than the list,
     # non-NULL list fields must agree with held_row (preventing silent same-date list mutation).
     list_dt = validate_optional_instant(held_row.get("list_update_date"), field="list_update_date", table=table)
@@ -290,7 +352,9 @@ def compatible_list_observation(
         return _compatible_non_null_fields(
             list_row,
             held_row,
+            table=table,
             ignore_columns=REDERIVED_REVISION_COLUMNS.get(table, frozenset()),
+            allow_missing_in_candidate=unpersisted,
         )
     # Detail carried a strictly newer timestamp and may legitimately supersede overlapping fields;
     # list-only fields such as url/description/latestAction must still remain consistent.
@@ -299,10 +363,16 @@ def compatible_list_observation(
         "nominations": ("url",),
         "treaties": ("url",),
     }[table]
-    return all(
-        list_row.get(col) is None or held_row.get(col) == list_row.get(col)
-        for col in list_only_fields
-    )
+    for col in list_only_fields:
+        list_val = _normalize_revision_value(table, col, list_row.get(col))
+        if list_val is None:
+            continue
+        held_raw = held_row.get(col)
+        if held_raw is None and col in unpersisted:
+            continue
+        if _normalize_revision_value(table, col, held_raw) != list_val:
+            return False
+    return True
 
 
 def select_current_rows(

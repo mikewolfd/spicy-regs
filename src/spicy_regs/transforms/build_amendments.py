@@ -367,6 +367,7 @@ class _DetailCandidate:
     held_rev: dict[str, Any] | None
     from_list: bool
     has_enriched_prior: bool
+    deferred_historical_rows: tuple[dict[str, Any], ...] = ()
 
 
 def build_amendments(
@@ -500,6 +501,7 @@ def build_amendments(
         )
         has_enriched_prior = prior_current is not None and prior_current.get("detail_read") == "true"
         max_listed_dt = max(by_dt)
+        pending_intermediate_rows: list[dict[str, Any]] = []
 
         for list_dt, by_digest in sorted(by_dt.items()):
             list_digest, list_record = next(iter(by_digest.items()))
@@ -521,12 +523,20 @@ def build_amendments(
             )
             if is_historical:
                 # Older list revisions stay list-only and never apply current /detail.
+                # For an already-enriched key, defer intermediate revisions strictly newer than
+                # prior_current_dt until max_listed_dt detail succeeds so a refusal/skip/deferral
+                # cannot shadow the enriched current revision with a detail_read='false' row.
                 if held_rev is None:
-                    rows.append(_shape_revision_row(list_record, list_digest=list_digest))
+                    hist_row = _shape_revision_row(list_record, list_digest=list_digest)
+                    if has_enriched_prior and prior_current_dt is not None and list_dt > prior_current_dt:
+                        pending_intermediate_rows.append(hist_row)
+                    else:
+                        rows.append(hist_row)
                 continue
 
             # Current list revision: already detail-read at this list instant -> reuse held state.
             if held_rev is not None and held_rev.get("detail_read") == "true":
+                rows.extend(pending_intermediate_rows)
                 continue
 
             candidates.append(
@@ -538,6 +548,7 @@ def build_amendments(
                     held_rev=held_rev,
                     from_list=True,
                     has_enriched_prior=has_enriched_prior,
+                    deferred_historical_rows=tuple(pending_intermediate_rows),
                 )
             )
 
@@ -576,8 +587,9 @@ def build_amendments(
             candidate.from_list and candidate.held_rev is None and not candidate.has_enriched_prior
         )
         if max_details is not None and detail_budget_used >= max_details:
-            if candidate.held_rev is None:
-                # Deferred by max_details: store list-only revision so subsequent runs drain its detail.
+            if keep_list_row_on_refusal:
+                # Deferred by max_details: store list-only revision so subsequent runs drain its detail,
+                # without shadowing an already-enriched prior current revision.
                 rows.append(_shape_revision_row(candidate.list_record, list_digest=candidate.list_digest))
             continue
         if _is_refusal_in_cooldown(detail_refused.get(rkey), stamp, today):
@@ -626,6 +638,7 @@ def build_amendments(
             continue
         detail_succeeded += 1
         detail_refused.pop(rkey, None)
+        rows.extend(candidate.deferred_historical_rows)
         rows.append(
             _shape_revision_row(
                 candidate.list_record,

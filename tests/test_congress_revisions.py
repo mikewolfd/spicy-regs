@@ -22,6 +22,7 @@ from spicy_regs.congress_receipts import PROMOTED_VERSIONS, policy
 from spicy_regs.congress_revisions import (
     REVISION_IDENTITIES,
     compatible_list_observation,
+    compatible_list_to_detail_completion,
     effective_update_date,
     list_record_sha256,
     revision_sha256,
@@ -826,3 +827,108 @@ def test_nominations_earlier_congress_unevidenced_reread_uses_walk_and_skips_unr
     assert len(rows) == 3 and all(r["detail_read"] == "true" for r in rows)
     assert journal.selection["unevidenced"] == []
     assert journal.selection["outcomes"] == {"read": 1, "reread": 2}
+
+
+def test_public_roundtrip_as_builder_input_preserves_compatibility_and_catches_mutations(tmp_path: Path):
+    """Public ``to_public`` -> ``as_builder_input`` round-trips must stay compatible on unchanged re-reads and still fail on real same-date mutations."""
+    from spicy_docs.schemas.congress_index_tables import shape_nomination, shape_treaty
+    from spicy_regs.transforms.build_amendments import _shape_revision_row as _shape_amendment_revision_row
+
+    def _roundtrip(dataset: str, row: dict[str, Any]) -> dict[str, Any]:
+        src = tmp_path / f"{dataset}_src.parquet"
+        pub = tmp_path / f"{dataset}_pub.parquet"
+        rt = tmp_path / f"{dataset}_rt.parquet"
+        cols = INPUT_COLUMNS[dataset]
+        pq.write_table(
+            pa.Table.from_pylist([{c: row.get(c) for c in cols}], schema=pa.schema([(c, pa.string()) for c in cols])),
+            src,
+        )
+        to_public(dataset, src, pub)
+        as_builder_input(dataset, [pub], rt)
+        return pq.read_table(rt).to_pylist()[0]
+
+    # 1. Amendments: ``url`` is dropped by to_public (None on as_builder_input); unchanged re-list passes (both detail<=list and detail>list), mutation fails.
+    a_list = dict(RETAINED_HAMDT_258_T1)
+    a_det_same = {**a_list, "sponsors": [{"bioguideId": "A000001"}], "amendedBill": {"congress": 119, "type": "HR", "number": "1"}}
+    a_det_newer = {**a_det_same, "updateDate": "2026-09-16T08:09:18Z"}
+    a_ld = list_record_sha256("amendments", a_list)
+    a_row_list = _shape_amendment_revision_row(a_list, list_digest=a_ld, detail_record=None)
+    a_row_det_same = _shape_amendment_revision_row(a_list, list_digest=a_ld, detail_record=a_det_same)
+    a_row_det_newer = _shape_amendment_revision_row(a_list, list_digest=a_ld, detail_record=a_det_newer)
+    rt_a_same = _roundtrip("amendments", a_row_det_same)
+    rt_a_newer = _roundtrip("amendments", a_row_det_newer)
+    rt_a_list = _roundtrip("amendments", a_row_list)
+    assert rt_a_same["url"] is None
+    assert compatible_list_observation("amendments", rt_a_same, a_row_list)
+    assert compatible_list_observation("amendments", rt_a_newer, a_row_list)
+    assert compatible_list_to_detail_completion("amendments", rt_a_list, a_row_det_same)
+    a_mutated = _shape_amendment_revision_row({**a_list, "description": "Silently mutated"}, list_digest=a_ld, detail_record=None)
+    assert not compatible_list_observation("amendments", rt_a_same, a_mutated)
+    assert not compatible_list_observation("amendments", rt_a_newer, a_mutated)
+
+    # 2. Nominations: ``url`` dropped + ``nomination_type_json`` projected through is_civilian/is_military (civilian & military).
+    n_base = json.loads((FIXTURES / "nomination-119.json").read_text())["nominations"][0]
+    for nom_type, mutated_type in [
+        ({"isCivilian": True, "isMilitary": False}, {"isCivilian": False, "isMilitary": True}),
+        ({"isMilitary": True}, {"isCivilian": True, "isMilitary": False}),
+    ]:
+        n_list = {**n_base, "nominationType": nom_type}
+        n_det = {**n_list, "committee_records": [{"systemCode": "ssfr00"}], "hearing_records": []}
+        n_ld = list_record_sha256("nominations", n_list)
+        n_row_list = {
+            **shape_nomination(n_list, None),
+            "update_date": n_list["updateDate"],
+            "list_update_date": n_list["updateDate"],
+            "detail_update_date": None,
+            "detail_read": "false",
+            "source_revision_sha256": n_ld,
+        }
+        n_row_det = {
+            **shape_nomination(n_list, n_det),
+            "update_date": n_list["updateDate"],
+            "list_update_date": n_list["updateDate"],
+            "detail_update_date": n_list["updateDate"],
+            "detail_read": "true",
+            "source_revision_sha256": revision_sha256("nominations", list_sha256=n_ld, detail_record=n_det),
+        }
+        rt_n_list = _roundtrip("nominations", n_row_list)
+        rt_n_det = _roundtrip("nominations", n_row_det)
+        assert rt_n_det["url"] is None
+        assert compatible_list_observation("nominations", rt_n_det, n_row_list)
+        assert compatible_list_to_detail_completion("nominations", rt_n_list, n_row_det)
+        n_mut = {**n_row_list, **shape_nomination({**n_list, "nominationType": mutated_type}, None)}
+        assert not compatible_list_observation("nominations", rt_n_det, n_mut)
+
+    # 3. Treaties: ``url``/``package_id_rule``/``actions_url`` dropped + ``parts_json`` ({} -> None, {count, urls} -> {count}).
+    t_base = next(t for t in json.loads((FIXTURES / "treaty-119.json").read_text())["treaties"] if str(t["number"]) == "1")
+    t_det_base = json.loads((FIXTURES / "treaty-119-1.json").read_text())["treaty"][0]
+    for parts_val, mutated_parts in [
+        ({}, {"count": 2}),
+        ({"count": 2, "urls": ["https://api.congress.gov/v3/treaty/119/1/A"]}, {"count": 3}),
+    ]:
+        t_list = {**t_base, "parts": parts_val}
+        t_det = {**t_det_base, "parts": parts_val}
+        t_ld = list_record_sha256("treaties", t_list)
+        t_row_list = {
+            **shape_treaty(t_list, None),
+            "update_date": t_list["updateDate"],
+            "list_update_date": t_list["updateDate"],
+            "detail_update_date": None,
+            "detail_read": "false",
+            "source_revision_sha256": t_ld,
+        }
+        t_row_det = {
+            **shape_treaty(t_list, t_det),
+            "update_date": t_list["updateDate"],
+            "list_update_date": t_list["updateDate"],
+            "detail_update_date": t_det["updateDate"],
+            "detail_read": "true",
+            "source_revision_sha256": revision_sha256("treaties", list_sha256=t_ld, detail_record=t_det),
+        }
+        rt_t_list = _roundtrip("treaties", t_row_list)
+        rt_t_det = _roundtrip("treaties", t_row_det)
+        assert rt_t_det["url"] is None and rt_t_det["package_id_rule"] is None
+        assert compatible_list_observation("treaties", rt_t_det, t_row_list)
+        assert compatible_list_to_detail_completion("treaties", rt_t_list, t_row_det)
+        t_mut = {**t_row_list, **shape_treaty({**t_list, "parts": mutated_parts}, None)}
+        assert not compatible_list_observation("treaties", rt_t_det, t_mut)

@@ -5,13 +5,17 @@ Reconstructs authentic revision-schema Parquet tables (``congress-subjects/2``
 for ``amendments``, ``congress-subjects/4`` for ``nominations``, and
 ``congress-subjects/3`` for ``treaties``) from immutable R2
 ``source-evidence/`` lineage blobs first, live-fetching from Congress.gov ONLY
-the remaining un-evidenced gaps (with resumable disk checkpoints and ``#405``
-HTTP 5xx refusal resilience), then enforcing a strict fail-closed parity check
-against the live pre-revision R2 table before optional publication.
+the remaining un-evidenced gaps (with resumable fsynced disk checkpoints and
+``#405`` HTTP 5xx refusal resilience), then enforcing a strict fail-closed
+parity check against the live pre-revision R2 table.
 
-Publication (``--publish``) is OFF by default. Use ``--dry-run`` to audit
-retained lineage coverage and compute exact live-fetch gaps without calling the
-Congress.gov API or writing to R2.
+Every verified local build stages an admitted immutable generation alongside its
+sealed ``CaptureEvidence`` (inheriting the live prior generation root and
+carrying ``congress-index-selection`` for nominations/treaties). Operators can
+inspect the local output and report first, then run ``--publish-staged`` to
+publish THAT exact verified generation and sealed evidence bundle without
+rebuilding or losing live Congress.gov wire provenance. Both ``--publish`` and
+``--publish-staged`` are OFF by default.
 """
 
 from __future__ import annotations
@@ -19,7 +23,7 @@ from __future__ import annotations
 import argparse
 from collections import Counter, defaultdict
 from collections.abc import Callable, Mapping, Sequence
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from dataclasses import dataclass, field
 from datetime import date, datetime
 import hashlib
@@ -33,13 +37,14 @@ import threading
 import time
 from typing import Any
 from urllib.parse import urlsplit
+from uuid import uuid4
 import zlib
 
 import duckdb
 import httpx
 from loguru import logger
 import pyarrow.parquet as pq
-from rulespec_artifacts import ArtifactInput, ArtifactPin
+from rulespec_artifacts import ArtifactPin
 from spicy_docs.reading.json_input import load_decimal_json
 from spicy_docs.reading.paged_json import PagedJsonSourceError
 from spicy_docs.sources.congress.listing import (
@@ -71,7 +76,7 @@ from spicy_regs.congress_tables import as_builder_input, to_public
 from spicy_regs.generations import admit_generation_for_publication, build_generation
 from spicy_regs.native_types import described_schema
 from spicy_regs.public_url import resolve_r2_base_url
-from spicy_regs.source_evidence import CaptureEvidence, SourceEvidenceError
+from spicy_regs.source_evidence import CaptureEvidence, SourceEvidenceError, verify_evidence
 from spicy_regs.sources import publication, r2
 from spicy_regs.sources.congress_bills import (
     API_KEY_ENV_VARS,
@@ -111,6 +116,7 @@ DEFAULT_WORKERS = 16
 MAX_CONTROL_BYTES = 64 * 1024 * 1024
 MAX_BLOB_BYTES = 32 * 1024 * 1024
 MAX_PARQUET_BYTES = 256 * 1024 * 1024
+_HASH_CHUNK = 64 * 1024
 _SHA256_RE = re.compile(r"^sha256:([0-9a-f]{64})$")
 _REVISION_META_COLUMNS = frozenset(REQUIRED_REVISION_COLUMNS)
 
@@ -191,6 +197,7 @@ class HopRecord:
 class LineageWalkResult:
     family: str
     live_entry: dict[str, Any]
+    live_root_raw: bytes
     total_hops: int
     evidenced_hops: int
     hops: tuple[HopRecord, ...]
@@ -333,6 +340,28 @@ def _verify_bytes(raw: bytes, expected_sha256: str, expected_size: int | None = 
     return raw
 
 
+def _verify_file_streaming(
+    path: Path, expected_sha256: str, expected_size: int | None = None, *, label: str = "blob"
+) -> None:
+    """Verify an on-disk cached file without buffering its full bytes in memory."""
+    match = _SHA256_RE.fullmatch(expected_sha256)
+    if match is None:
+        raise SourceEvidenceError(f"{label}: invalid expected sha256 {expected_sha256!r}")
+    digest = hashlib.sha256()
+    size = 0
+    with path.open("rb") as fh:
+        while chunk := fh.read(_HASH_CHUNK):
+            size += len(chunk)
+            digest.update(chunk)
+    actual_hex = digest.hexdigest()
+    if actual_hex != match.group(1):
+        raise SourceEvidenceError(
+            f"{label}: sha256 mismatch (expected {expected_sha256}, got sha256:{actual_hex})"
+        )
+    if expected_size is not None and size != expected_size:
+        raise SourceEvidenceError(f"{label}: byte_size mismatch (expected {expected_size}, got {size})")
+
+
 def _decode_blob(raw: bytes, content_encoding: str | None) -> bytes:
     enc = (content_encoding or "identity").strip().lower()
     if enc in ("", "identity"):
@@ -456,7 +485,13 @@ class R2ArtifactStore:
     def __exit__(self, *_exc: object) -> None:
         self.close()
 
-    def fetch_raw(self, key: str, *, max_bytes: int = MAX_CONTROL_BYTES) -> bytes:
+    def fetch_raw(
+        self,
+        key: str,
+        *,
+        max_bytes: int = MAX_CONTROL_BYTES,
+        headers: Mapping[str, str] | None = None,
+    ) -> bytes:
         clean_key = key.lstrip("/")
         if self._fetch_override is not None:
             raw = self._fetch_override(clean_key)
@@ -464,11 +499,12 @@ class R2ArtifactStore:
                 raise SourceEvidenceError(f"{clean_key}: exceeds byte bound ({len(raw)} > {max_bytes})")
             return raw
         url = f"{self.base_url}/{clean_key}"
+        req_headers = dict(headers) if headers else None
         last_error: Exception | None = None
         for attempt in range(5):
             try:
                 client = self._http_client()
-                with client.stream("GET", url) as response:
+                with client.stream("GET", url, headers=req_headers) as response:
                     if response.status_code in (429, 500, 502, 503, 504):
                         last_error = httpx.HTTPStatusError(
                             f"HTTP {response.status_code} for {clean_key}",
@@ -494,11 +530,18 @@ class R2ArtifactStore:
     def get_index(self) -> dict[str, Any]:
         if self._injected_index is not None:
             return dict(self._injected_index)
-        raw = self.fetch_raw(publication.INDEX_V2_KEY, max_bytes=MAX_CONTROL_BYTES)
+        raw = self.fetch_raw(
+            publication.INDEX_V2_KEY,
+            max_bytes=MAX_CONTROL_BYTES,
+            headers={"Cache-Control": "no-cache"},
+        )
         return publication.parse_index(raw)
 
     def _cache_path(self, subdir: str, sha256_digest: str) -> Path:
-        hex_digest = sha256_digest.removeprefix("sha256:")
+        match = _SHA256_RE.fullmatch(sha256_digest)
+        if match is None:
+            raise SourceEvidenceError(f"{subdir}: invalid cache digest {sha256_digest!r}")
+        hex_digest = match.group(1)
         return self.cache_dir / subdir / hex_digest[:2] / hex_digest
 
     def get_verified_bytes(
@@ -522,18 +565,38 @@ class R2ArtifactStore:
         _atomic_write_bytes(cached, raw)
         return raw
 
-    def get_artifact_root(self, key: str, entry: Mapping[str, Any], *, subdir: str = "artifacts") -> dict[str, Any]:
+    def ensure_cached_blob(self, sha256_digest: str, byte_size: int) -> None:
+        """Ensure blob ``sha256_digest`` is verified on disk without returning/pinning its bytes in RAM."""
+        key = "source-evidence/blobs/sha256/" + sha256_digest.removeprefix("sha256:")
+        cached = self._cache_path("blobs", sha256_digest)
+        if cached.exists():
+            try:
+                _verify_file_streaming(cached, sha256_digest, byte_size, label=key)
+                return
+            except SourceEvidenceError:
+                cached.unlink(missing_ok=True)
+        raw = self.fetch_raw(key, max_bytes=MAX_BLOB_BYTES)
+        _verify_bytes(raw, sha256_digest, byte_size, label=key)
+        _atomic_write_bytes(cached, raw)
+
+    def get_artifact_root_with_raw(
+        self, key: str, entry: Mapping[str, Any], *, subdir: str = "artifacts"
+    ) -> tuple[bytes, dict[str, Any]]:
         digest = str(entry["artifactDigest"])
         cached = self._cache_path(subdir, digest)
         if cached.exists():
             raw = cached.read_bytes()
             try:
-                return publication.family_root(raw, entry)
+                return raw, publication.family_root(raw, entry)
             except Exception:
                 cached.unlink(missing_ok=True)
         raw = self.fetch_raw(key, max_bytes=MAX_CONTROL_BYTES)
         root = publication.family_root(raw, entry)
         _atomic_write_bytes(cached, raw)
+        return raw, root
+
+    def get_artifact_root(self, key: str, entry: Mapping[str, Any], *, subdir: str = "artifacts") -> dict[str, Any]:
+        _, root = self.get_artifact_root_with_raw(key, entry, subdir=subdir)
         return root
 
     def read_cached_blob(self, sha256_digest: str, byte_size: int) -> bytes:
@@ -576,6 +639,7 @@ def walk_retained_lineage(
         raise CutoverError(f"Family {family!r} is absent from live R2 publication index")
     live_entry = dict(families[family])
     entry = dict(live_entry)
+    live_root_raw: bytes | None = None
     seen: set[str] = set()
     newest_first_hops: list[tuple[str, tuple[str, ...], tuple[RetainedCapture, ...]]] = []
     unique_blobs: dict[str, int] = {}
@@ -586,7 +650,9 @@ def walk_retained_lineage(
         if digest in seen:
             raise SourceEvidenceError(f"{family}: cycle in prior-generation lineage at {digest}")
         seen.add(digest)
-        root = store.get_artifact_root(entry["prefix"] + "/artifact.json", entry)
+        raw_root, root = store.get_artifact_root_with_raw(entry["prefix"] + "/artifact.json", entry)
+        if live_root_raw is None:
+            live_root_raw = raw_root
         if root["spec"].get("family") != family:
             raise SourceEvidenceError(f"{family}: generation {digest} changed family to {root['spec'].get('family')!r}")
 
@@ -636,6 +702,8 @@ def walk_retained_lineage(
                     or event.get("status_code") != 200
                     or event.get("response_complete", True) is not True
                     or event.get("body_retained", ev_version is None) is not True
+                    or event.get("source_validation") == "refused"
+                    or str(event.get("stage") or "").endswith(":refused")
                 ):
                     continue
                 classified = _classify_capture_url(family, str(event.get("requested_url") or ""))
@@ -689,6 +757,7 @@ def walk_retained_lineage(
     else:
         raise CutoverError(f"{family}: lineage exceeded max_history={max_history} hops")
 
+    assert live_root_raw is not None
     chronological: list[HopRecord] = []
     for hop_idx, (gen_digest, se_digests, raw_caps) in enumerate(reversed(newest_first_hops)):
         reindexed = tuple(
@@ -710,6 +779,7 @@ def walk_retained_lineage(
     return LineageWalkResult(
         family=family,
         live_entry=live_entry,
+        live_root_raw=live_root_raw,
         total_hops=len(chronological),
         evidenced_hops=evidenced_hops,
         hops=tuple(chronological),
@@ -799,6 +869,16 @@ def _merge_revision_row(
     if compatible_list_to_detail_completion(family, candidate, existing, ignore_columns=ignore_cols):
         return existing
 
+    # Cleanly absorb a compatible list-only observation at T2 when an already detail-read row
+    # at effective update_date=T2 (sourced from list_update_date < T2 with detail_update_date=T2)
+    # agrees on every non-null shaped column of the list-only row.
+    if existing.get("detail_read") == "true" and candidate.get("detail_read") == "false":
+        if _non_null_subset_compatible(candidate, existing, ignore_columns=ignore_cols):
+            return existing
+    elif existing.get("detail_read") == "false" and candidate.get("detail_read") == "true":
+        if _non_null_subset_compatible(existing, candidate, ignore_columns=ignore_cols):
+            return candidate
+
     # Two observations with the same detail_read state at the exact same effective timestamp:
     # allow lossless enrichment (e.g., nomination committees/hearings added on re-read) or
     # identical shaped facts (unmapped upstream raw JSON key addition), while failing closed
@@ -829,20 +909,29 @@ def _has_detail_read_at_list_dt(
     list_dt: datetime,
     list_row: Mapping[str, Any],
 ) -> bool:
-    """Whether ``state`` already holds a detail-read revision sourced from ``list_dt``."""
+    """Whether ``state`` already holds a detail-read revision covering ``list_dt``."""
+    ignore_cols = REDERIVED_REVISION_COLUMNS.get(state.family, frozenset())
     for existing in state.revisions.get(key, {}).values():
         if existing.get("detail_read") != "true":
             continue
         existing_list_ts = existing.get("list_update_date")
-        if existing_list_ts is None:
-            continue
-        existing_list_dt = validate_revision_instant(
-            existing_list_ts, field="list_update_date", table=state.family
-        )
-        if existing_list_dt == list_dt:
-            if not compatible_list_observation(state.family, existing, list_row):
+        if existing_list_ts is not None:
+            existing_list_dt = validate_revision_instant(
+                existing_list_ts, field="list_update_date", table=state.family
+            )
+            if existing_list_dt == list_dt:
+                if not compatible_list_observation(state.family, existing, list_row):
+                    raise CutoverConflictError(
+                        f"{state.family}: conflicting same-date list observation for {key} "
+                        f"at {list_row.get('list_update_date')}"
+                    )
+                return True
+        existing_eff_dt = validate_revision_instant(existing["update_date"], field="update_date", table=state.family)
+        if existing_eff_dt == list_dt:
+            if not _non_null_subset_compatible(list_row, existing, ignore_columns=ignore_cols):
                 raise CutoverConflictError(
-                    f"{state.family}: conflicting same-date list observation for {key} at {list_row.get('list_update_date')}"
+                    f"{state.family}: conflicting same-date list observation for {key} "
+                    f"at {list_row.get('list_update_date')}"
                 )
             return True
     return False
@@ -879,15 +968,20 @@ def _register_list_observation(
         existing = state.revisions.get(key, {}).get(list_dt)
         if existing is not None:
             if not compatible_list_observation(state.family, existing, list_row):
-                # Allow identical shaped list-only observations when only unmapped raw JSON keys changed.
-                if existing.get("detail_read") == "false" and _non_meta_facts_equal(existing, list_row):
+                ignore_cols = REDERIVED_REVISION_COLUMNS.get(state.family, frozenset())
+                if existing.get("detail_read") == "true" and _non_null_subset_compatible(
+                    list_row, existing, ignore_columns=ignore_cols
+                ):
+                    state.seen_list_digests[(key, list_dt)] = list_digest
+                elif existing.get("detail_read") == "false" and _non_meta_facts_equal(existing, list_row):
                     state.seen_list_digests[(key, list_dt)] = list_digest
                 else:
                     raise CutoverConflictError(
                         f"{state.family}: conflicting same-date list observation for {key} at {list_record['updateDate']}"
                     )
     cur_latest = state.latest_list.get(key)
-    if cur_latest is None or list_dt >= cur_latest[0]:
+    prior_max_dt = max(state.revisions[key]) if key in state.revisions else None
+    if (cur_latest is None or list_dt >= cur_latest[0]) and (prior_max_dt is None or list_dt >= prior_max_dt):
         state.latest_list[key] = (list_dt, list_digest, list_record)
 
 
@@ -922,6 +1016,39 @@ def _assemble_detail_from_refs(
     return detail
 
 
+def _prefetch_blobs_bounded(
+    store: R2ArtifactStore,
+    unique_blobs: Mapping[str, int],
+    *,
+    workers: int,
+) -> None:
+    """Download/verify all retained blobs to disk with bounded in-flight futures and zero RAM retention."""
+    if not unique_blobs:
+        return
+    worker_count = max(1, workers)
+    max_in_flight = worker_count * 4
+    blob_iter = iter(unique_blobs.items())
+    in_flight: set[Future[None]] = set()
+    with ThreadPoolExecutor(max_workers=worker_count) as pool:
+        try:
+            while True:
+                while len(in_flight) < max_in_flight:
+                    try:
+                        sha, size = next(blob_iter)
+                    except StopIteration:
+                        break
+                    in_flight.add(pool.submit(store.ensure_cached_blob, sha, size))
+                if not in_flight:
+                    break
+                done, in_flight = wait(in_flight, return_when=FIRST_COMPLETED)
+                for fut in done:
+                    fut.result()
+        except BaseException:
+            for fut in in_flight:
+                fut.cancel()
+            raise
+
+
 def replay_retained_captures(
     store: R2ArtifactStore,
     lineage: LineageWalkResult,
@@ -930,13 +1057,9 @@ def replay_retained_captures(
 ) -> ReplayState:
     """Download/verify retained blobs to disk cache and replay hops chronologically with bounded RAM."""
     family = lineage.family
-    blob_items = list(lineage.unique_blobs.items())
-    if blob_items:
-        logger.info("{}: verifying/caching {:,} unique retained R2 blobs...", family, len(blob_items))
-        with ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
-            futures = [pool.submit(store.read_cached_blob, sha, size) for sha, size in blob_items]
-            for fut in futures:
-                fut.result()
+    if lineage.unique_blobs:
+        logger.info("{}: verifying/caching {:,} unique retained R2 blobs...", family, len(lineage.unique_blobs))
+        _prefetch_blobs_bounded(store, lineage.unique_blobs, workers=workers)
 
     state = ReplayState(family=family)
     list_route = _ROUTE_NAME_BY_KIND[(family, "list")]
@@ -977,6 +1100,7 @@ def replay_retained_captures(
 
         # 2. Register list observations; emit historical list-only rows (and current list-only rows
         #    when no detail was captured for that key in this same hop).
+        deferred_same_hop_list: dict[tuple[str, ...], tuple[str, dict[str, Any]]] = {}
         for key, by_dt in hop_lists.items():
             max_dt_in_hop = max(by_dt)
             prior_max_dt = max(state.revisions[key]) if key in state.revisions else None
@@ -985,12 +1109,13 @@ def replay_retained_captures(
                 _register_list_observation(state, key, list_dt, list_digest, list_rec)
                 is_current_in_hop = list_dt == max_dt_in_hop and (prior_max_dt is None or list_dt >= prior_max_dt)
                 if is_current_in_hop and key in hop_detail_refs:
-                    # Will be emitted directly with this hop's detail below (avoiding spurious list-only stub).
+                    # Deferred until step 3 confirms detail_dt >= list_dt (avoids spurious list-only stub).
+                    deferred_same_hop_list[key] = (list_digest, list_rec)
                     continue
                 row = _shape_family_row(family, list_rec, list_digest=list_digest, detail_record=None)
                 _record_revision(state, key, row)
 
-        # 3. Pair each detail capture in this hop with latest_list[key] and emit immediately.
+        # 3. Pair each detail capture in this hop with latest_list[key] (enforcing detail_dt >= list_dt).
         for key, detail_ref in hop_detail_refs.items():
             state.detail_captures_replayed += 1
             comm_refs = tuple(hop_comm_by_url.get(key, {}).values())
@@ -1006,10 +1131,21 @@ def replay_retained_captures(
                     hearings_refs=hear_refs,
                 )
                 continue
-            _, list_digest, list_rec = latest
+            list_dt, list_digest, list_rec = latest
             detail = _assemble_detail_from_refs(store, family, key, detail_ref, comm_refs, hear_refs)
+            detail_raw_ts = detail.get("updateDate")
+            if detail_raw_ts is not None:
+                detail_dt = validate_revision_instant(detail_raw_ts, field="detail_update_date", table=family)
+                if detail_dt < list_dt:
+                    # Never attach a stale detail predating our latest list observation;
+                    # persist the list-only row if we deferred it above so gap-fill fetches fresh detail.
+                    if key in deferred_same_hop_list:
+                        d_digest, d_rec = deferred_same_hop_list.pop(key)
+                        _record_revision(state, key, _shape_family_row(family, d_rec, list_digest=d_digest))
+                    continue
             row = _shape_family_row(family, list_rec, list_digest=list_digest, detail_record=detail)
             _record_revision(state, key, row)
+            deferred_same_hop_list.pop(key, None)
             state.orphan_details.pop(key, None)
 
     state.multi_revision_keys = sum(1 for by_dt in state.revisions.values() if len(by_dt) > 1)
@@ -1182,10 +1318,21 @@ def _walk_live_list_for_congress(
     reader: Any,
     congress: int,
     checkpoint_file: Path,
+    *,
+    evidence: CaptureEvidence | None = None,
 ) -> list[dict[str, Any]]:
     if checkpoint_file.exists():
         loaded = json.loads(checkpoint_file.read_text(encoding="utf-8"))
         if isinstance(loaded, list):
+            if evidence is not None:
+                evidence.retain_file(
+                    checkpoint_file,
+                    stage=f"{family}-list-checkpoint-resume",
+                    raw_source=False,
+                    original_location=checkpoint_file.name,
+                    congress=congress,
+                    records=len(loaded),
+                )
             logger.info("{}: loaded {:,} live list records for Congress {} from checkpoint", family, len(loaded), congress)
             return loaded
 
@@ -1221,14 +1368,24 @@ def _walk_live_list_for_congress(
 
 
 def _load_detail_checkpoint(path: Path) -> dict[tuple[str, ...], dict[str, Any]]:
+    """Load verified HTTP 200 detail checkpoints, tolerating a crash-truncated final line only."""
     if not path.exists():
         return {}
+    raw_lines = [line for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
     entries: dict[tuple[str, ...], dict[str, Any]] = {}
-    for line in path.read_text(encoding="utf-8").splitlines():
-        if not line.strip():
+    last_idx = len(raw_lines) - 1
+    for idx, line in enumerate(raw_lines):
+        try:
+            item = json.loads(line)
+        except json.JSONDecodeError as exc:
+            if idx == last_idx:
+                logger.warning("Dropping crash-truncated final line in detail checkpoint {}: {}", path.name, exc)
+                break
+            raise ValueError(f"Malformed non-final line {idx + 1} in detail checkpoint {path.name}: {exc}") from exc
+        if not isinstance(item, dict) or item.get("status") != "ok" or not isinstance(item.get("key"), list):
+            # Ignore non-ok/legacy entries so 5xx refusals can never bypass cooldown, cap, or outage guards.
             continue
-        item = json.loads(line)
-        entries[tuple(item["key"])] = item
+        entries[tuple(str(part) for part in item["key"])] = item
     return entries
 
 
@@ -1237,25 +1394,7 @@ def _append_detail_checkpoint(path: Path, payload: Mapping[str, Any]) -> None:
     with path.open("a", encoding="utf-8") as fh:
         fh.write(json.dumps(payload, sort_keys=True, separators=(",", ":")) + "\n")
         fh.flush()
-
-
-def _detail_query_from_live_row(family: str, live_row: Mapping[str, Any]) -> dict[str, Any] | None:
-    if family == "amendments":
-        return {
-            "congress": int(str(live_row["congress"])),
-            "type": str(live_row["amendment_type"]).upper(),
-            "number": str(live_row["amendment_number"]),
-        }
-    if family == "nominations":
-        citation = str(live_row["citation"])
-        if not citation.startswith("PN"):
-            return None
-        return {"congress": int(str(live_row["congress"])), "nomination_number": citation[2:]}
-    if family == "treaties":
-        if live_row.get("suffix"):
-            return None
-        return {"congress": int(str(live_row["congress_received"])), "number": int(str(live_row["number"]))}
-    return None
+        os.fsync(fh.fileno())
 
 
 def fill_live_gaps(
@@ -1293,7 +1432,7 @@ def fill_live_gaps(
     for congress in gap_plan.list_gap_congresses:
         assert active_reader is not None
         cp_file = checkpoint_dir / f"list_congress_{congress}.json"
-        records = _walk_live_list_for_congress(family, active_reader, congress, cp_file)
+        records = _walk_live_list_for_congress(family, active_reader, congress, cp_file, evidence=evidence)
         walked_congresses.append(congress)
         for rec in records:
             key = _logical_key_from_list(family, rec)
@@ -1309,7 +1448,17 @@ def fill_live_gaps(
             prev = checked_through.get(ckey)
             checked_through[ckey] = run_today if prev is None else max(prev, run_today)
 
-    # Step 3b: Resolve any orphan retained details whose list record just arrived via live list walk!
+    # Fail closed if any missing live R2 key vanished from both retained source-evidence AND live Congress lists.
+    # Never fabricate list_update_date or a *_list digest from a /detail payload.
+    vanished_keys = sorted(key for key in gap_plan.missing_list_keys if key not in replay.latest_list)
+    if vanished_keys:
+        raise CutoverParityError(
+            f"{family}: {len(vanished_keys):,} live R2 logical key(s) absent from both retained source-evidence "
+            f"and live Congress.gov list walks (refusing to fabricate list_update_date/list digest; "
+            f"first 20: {vanished_keys[:20]})"
+        )
+
+    # Step 3b: Resolve any orphan retained details whose list record just arrived via live list walk.
     orphan_resolved = 0
     for key in list(replay.orphan_details):
         latest = replay.latest_list.get(key)
@@ -1336,7 +1485,9 @@ def fill_live_gaps(
 
     # Recompute exact detail keys still needing a live detail fetch after list walk & orphan resolution.
     live_by_key, _ = _read_live_rows(live_parquet_path, family)
-    current_after_lists = select_current_rows(replay.all_rows(), family, require_full_schema=True) if replay.revisions else {}
+    current_after_lists = (
+        select_current_rows(replay.all_rows(), family, require_full_schema=True) if replay.revisions else {}
+    )
 
     pending_detail_keys: list[tuple[str, ...]] = []
     for key in gap_plan.detail_gap_keys:
@@ -1353,11 +1504,6 @@ def fill_live_gaps(
                 ):
                     continue
         pending_detail_keys.append(key)
-
-    # Also catch any live keys that disappeared from the live list route (try direct detail fallback).
-    for key in gap_plan.missing_list_keys:
-        if key not in replay.latest_list and key not in pending_detail_keys:
-            pending_detail_keys.append(key)
 
     # Sort deterministically (newest live update_date first, then logical key).
     pending_detail_keys.sort(
@@ -1378,33 +1524,27 @@ def fill_live_gaps(
 
     for idx, key in enumerate(pending_detail_keys):
         latest = replay.latest_list.get(key)
+        if latest is None:
+            raise CutoverParityError(
+                f"{family}: cannot fetch detail for {key} without an authentic retained or live list observation"
+            )
+        _, list_digest, list_rec = latest
         live_row = live_by_key[key]
 
-        # Apply previously checkpointed detail / refusal without repeating API call.
+        # Apply previously checkpointed HTTP 200 detail without repeating API call.
         if key in cached_details:
             cp_entry = cached_details[key]
-            if cp_entry.get("status") == "ok":
-                detail = dict(cp_entry["detail"])
-                if latest is not None:
-                    _, list_digest, list_rec = latest
-                else:
-                    list_rec = {k: v for k, v in detail.items() if k not in ("committee_records", "hearing_records")}
-                    list_digest = list_record_sha256(family, list_rec)
-                row = _shape_family_row(family, list_rec, list_digest=list_digest, detail_record=detail)
-                _record_revision(replay, key, row)
-                if family == "amendments":
-                    detail_refused.pop(_refusal_key_for_amendment_row(live_row), None)
-                resumed_count += 1
-                continue
-            if cp_entry.get("status") == "refused_5xx" and family == "amendments":
-                rkey = str(cp_entry["refusal_key"])
-                detail_refused[rkey] = dict(cp_entry["entry"])
-                resumed_count += 1
-                continue
+            detail = dict(cp_entry["detail"])
+            row = _shape_family_row(family, list_rec, list_digest=list_digest, detail_record=detail)
+            _record_revision(replay, key, row)
+            if family == "amendments":
+                detail_refused.pop(_refusal_key_for_amendment_row(live_row), None)
+            resumed_count += 1
+            continue
 
         if family == "amendments":
             rkey = _refusal_key_for_amendment_row(live_row)
-            stamp = str(latest[2]["updateDate"]) if latest is not None else live_row.get("update_date")
+            stamp = str(list_rec["updateDate"])
             if _is_refusal_in_cooldown(detail_refused.get(rkey), stamp, run_today):
                 continue
 
@@ -1415,22 +1555,16 @@ def fill_live_gaps(
         assert active_reader is not None
         detail_attempted += 1
         if family == "amendments":
-            if latest is not None:
-                list_rec_for_req = latest[2]
-            else:
-                q = _detail_query_from_live_row(family, live_row)
-                assert q is not None
-                list_rec_for_req = q
             try:
-                detail = read_amendment_detail(active_reader, list_rec_for_req)
+                detail = read_amendment_detail(active_reader, list_rec)
             except RetryableHTTPStatusError as exc:
                 status_code = _is_server_5xx_error(exc)
                 if status_code is None:
                     raise
                 scrubbed = scrub_credential(str(exc), scrub_secret)
                 last_5xx_error = exc
-                rkey = _refusal_key(list_rec_for_req)
-                stamp = list_rec_for_req.get("updateDate") or live_row.get("update_date")
+                rkey = _refusal_key(list_rec)
+                stamp = list_rec.get("updateDate") or live_row.get("update_date")
                 refusal_entry = {
                     "update_date": stamp,
                     "status_code": status_code,
@@ -1455,39 +1589,35 @@ def fill_live_gaps(
                     )
                 if len(run_refusals) > MAX_DETAIL_REFUSALS_PER_RUN:
                     raise
-                _append_detail_checkpoint(
-                    detail_cp_path,
-                    {"key": list(key), "status": "refused_5xx", "refusal_key": rkey, "entry": refusal_entry},
-                )
+                # Never persist refused_5xx into details.jsonl so retries always honor cooldown/cap/outage guards.
                 fetched_count += 1
                 continue
             detail_succeeded += 1
-            detail_refused.pop(_refusal_key(list_rec_for_req), None)
+            detail_refused.pop(_refusal_key(list_rec), None)
         else:
             spec = INDEX_SPECS[family]
-            if latest is not None:
-                _, list_digest, list_rec = latest
-                shaped_list = _shape_index_revision_row(spec, list_rec, list_digest=list_digest, detail_record=None)
-                listed_entry = _Listed(key=key, record=list_rec, row=shaped_list, list_digest=list_digest)
-                assert spec.detail_query is not None
-                query = spec.detail_query(shaped_list)
-            else:
-                query = _detail_query_from_live_row(family, live_row)
-                listed_entry = _Listed(key=key, record=live_row, row=dict(live_row))
+            shaped_list = _shape_index_revision_row(spec, list_rec, list_digest=list_digest, detail_record=None)
+            listed_entry = _Listed(key=key, record=list_rec, row=shaped_list, list_digest=list_digest)
+            assert spec.detail_query is not None
+            query = spec.detail_query(shaped_list)
             if query is None:
                 continue
             detail = dict(read_index_detail(active_reader, spec, listed_entry, query, LOGICAL_IDENTITIES[family]))
             detail_succeeded += 1
 
-        if latest is not None:
-            _, list_digest, list_rec = latest
-        else:
-            list_rec = {k: v for k, v in detail.items() if k not in ("committee_records", "hearing_records")}
-            list_digest = list_record_sha256(family, list_rec)
         row = _shape_family_row(family, list_rec, list_digest=list_digest, detail_record=detail)
         _record_revision(replay, key, row)
         _append_detail_checkpoint(detail_cp_path, {"key": list(key), "status": "ok", "detail": detail})
         fetched_count += 1
+
+    if resumed_count > 0 and evidence is not None and detail_cp_path.exists():
+        evidence.retain_file(
+            detail_cp_path,
+            stage=f"{family}-detail-checkpoint-resume",
+            raw_source=False,
+            original_location=detail_cp_path.name,
+            resumed_details=resumed_count,
+        )
 
     if (
         family == "amendments"
@@ -1567,24 +1697,10 @@ def validate_table(
             f"{family}: DuckDB current selection returned {duck_count} rows, expected {len(current_by_key)}"
         )
 
-    # Verify as_builder_input round-trip (ensures #390 incremental rollups will accept this cutover table).
-    with tempfile.TemporaryDirectory(prefix=f"validate-{family}-") as tmp:
-        builder_rt = Path(tmp) / f"{family}_builder.parquet"
-        as_builder_input(family, [public_parquet_path], builder_rt)
-        rt_rows = pq.ParquetFile(builder_rt).metadata.num_rows
-        if rt_rows != len(rows):
-            raise CutoverParityError(
-                f"{family}: as_builder_input round-trip returned {rt_rows} rows, expected {len(rows)}"
-            )
-        if family == "amendments":
-            rt_meta = pq.read_metadata(builder_rt).metadata or {}
-            if CHECKED_THROUGH_KEY.encode() not in rt_meta:
-                raise CutoverParityError(f"amendments: as_builder_input dropped {CHECKED_THROUGH_KEY} metadata")
-
     checked_through_out: dict[str, str] = {}
     detail_refused_out: dict[str, dict[str, Any]] = {}
+    raw_meta = pq.read_metadata(public_parquet_path).metadata or {}
     if family == "amendments":
-        raw_meta = pq.read_metadata(public_parquet_path).metadata or {}
         if CHECKED_THROUGH_KEY.encode() not in raw_meta:
             raise CutoverParityError(f"amendments: missing required {CHECKED_THROUGH_KEY} metadata")
         parsed_checked = _prior_checked_through(public_parquet_path)
@@ -1604,7 +1720,6 @@ def validate_table(
             raise CutoverParityError(f"amendments: {DETAIL_REFUSED_KEY} present but unparseable or empty")
         if expected_detail_refused:
             for rkey in expected_detail_refused:
-                # Every prior refused key must either still be tracked in detail_refused OR have healed (detail_read="true").
                 parts = rkey.split(":")
                 aid = f"{parts[0]}-{parts[1]}-{parts[2]}" if len(parts) == 3 else None
                 cur = current_by_key.get((aid,)) if aid is not None else None
@@ -1613,6 +1728,25 @@ def validate_table(
                     raise CutoverParityError(
                         f"amendments: unhealed 5xx refused key {rkey!r} dropped from {DETAIL_REFUSED_KEY}"
                     )
+
+    # Verify as_builder_input round-trip (ensures #390 incremental rollups accept this cutover table & metadata).
+    with tempfile.TemporaryDirectory(prefix=f"validate-{family}-") as tmp:
+        builder_rt = Path(tmp) / f"{family}_builder.parquet"
+        as_builder_input(family, [public_parquet_path], builder_rt)
+        rt_rows = pq.ParquetFile(builder_rt).metadata.num_rows
+        if rt_rows != len(rows):
+            raise CutoverParityError(
+                f"{family}: as_builder_input round-trip returned {rt_rows} rows, expected {len(rows)}"
+            )
+        if family == "amendments":
+            rt_meta = pq.read_metadata(builder_rt).metadata or {}
+            if CHECKED_THROUGH_KEY.encode() not in rt_meta:
+                raise CutoverParityError(f"amendments: as_builder_input dropped {CHECKED_THROUGH_KEY} metadata")
+            if DETAIL_REFUSED_KEY.encode() in raw_meta:
+                if DETAIL_REFUSED_KEY.encode() not in rt_meta:
+                    raise CutoverParityError(f"amendments: as_builder_input dropped {DETAIL_REFUSED_KEY} metadata")
+                if _prior_detail_refused(builder_rt) != detail_refused_out:
+                    raise CutoverParityError(f"amendments: as_builder_input altered {DETAIL_REFUSED_KEY} metadata")
 
     return TableValidationReport(
         family=family,
@@ -1662,7 +1796,7 @@ def verify_cutover_parity(
                 f"{family}: Congress {congress} key count regressed ({got_count:,} < {live_count:,})"
             )
 
-    # 2. Zero regression in detail-read / sponsor / target counts (aggregate AND per-key!).
+    # 2. Zero regression in detail-read / sponsor / target / relationship / package_id counts (aggregate AND per-key!).
     metrics: dict[str, dict[str, int]] = {}
     if family == "amendments":
         live_detail = sum(1 for r in live_by_key.values() if _live_row_is_enriched("amendments", r))
@@ -1689,6 +1823,17 @@ def verify_cutover_parity(
                 f"amendments: {len(regressed_keys):,} previously enriched key(s) regressed to detail_read='false' "
                 f"(first 20: {regressed_keys[:20]})"
             )
+        for col in ("sponsor_bioguide_id", "amended_bill_id", "amended_amendment_id"):
+            field_regressed = [
+                key
+                for key, live_row in live_by_key.items()
+                if live_row.get(col) is not None and rebuilt_current[key].get(col) is None
+            ]
+            if field_regressed:
+                raise CutoverParityError(
+                    f"amendments: {len(field_regressed):,} key(s) regressed non-null {col} to NULL "
+                    f"(first 20: {field_regressed[:20]})"
+                )
     elif family == "nominations":
         live_detail = sum(1 for r in live_by_key.values() if _live_row_is_enriched("nominations", r))
         rebuilt_detail = sum(1 for r in rebuilt_current.values() if r.get("detail_read") == "true")
@@ -1727,11 +1872,14 @@ def verify_cutover_parity(
         regressed_keys = [
             key
             for key, live_row in live_by_key.items()
-            if _live_row_is_enriched("treaties", live_row) and rebuilt_current[key].get("detail_read") != "true"
+            if (
+                (_live_row_is_enriched("treaties", live_row) and rebuilt_current[key].get("detail_read") != "true")
+                or (live_row.get("package_id") is not None and rebuilt_current[key].get("package_id") is None)
+            )
         ]
         if regressed_keys:
             raise CutoverParityError(
-                f"treaties: {len(regressed_keys):,} previously detail-read key(s) regressed to detail_read='false' "
+                f"treaties: {len(regressed_keys):,} previously detail-read key(s) regressed in detail/package_id "
                 f"(first 20: {regressed_keys[:20]})"
             )
 
@@ -1788,18 +1936,41 @@ def _write_rebuilt_public_parquet(
     return public_path
 
 
-def publish_cutover_generation(
+def _staged_manifest_path(output_dir: Path, family: str) -> Path:
+    return output_dir / f"{family}_staged.json"
+
+
+def publish_staged_family(
     family: str,
-    public_parquet: Path,
     *,
     output_dir: Path,
-    captured_index: Mapping[str, Any],
-    evidence_dir: Path,
-    evidence_pin: ArtifactPin,
-    public_url: str,
-) -> str:
-    """Package and publish a verified cutover generation to R2 with exact prior-generation CAS."""
+    public_url: str | None = None,
+) -> dict[str, Any]:
+    """Publish a previously built and admitted cutover generation + sealed CaptureEvidence without rebuilding."""
     from spicy_regs.sources.cloudflare import purge_urls
+
+    manifest_path = _staged_manifest_path(output_dir, family)
+    if not manifest_path.exists():
+        raise CutoverError(
+            f"{family}: staged cutover manifest not found at {manifest_path}; run rebuild first without --publish-staged"
+        )
+    staged = json.loads(manifest_path.read_text(encoding="utf-8"))
+    if staged.get("family") != family:
+        raise CutoverError(f"{family}: staged manifest belongs to {staged.get('family')!r}")
+
+    gen_dir = Path(staged["generation_dir"])
+    evidence_dir = Path(staged["evidence_dir"])
+    public_parquet = Path(staged["output_parquet"])
+    live_parquet = Path(staged["live_parquet"])
+    gen_pin = ArtifactPin(staged["generation_pin"]["logicalId"], staged["generation_pin"]["artifactDigest"])
+    ev_pin = ArtifactPin(staged["evidence_pin"]["logicalId"], staged["evidence_pin"]["artifactDigest"])
+    captured_index = staged["captured_index"]
+    target_public_url = (public_url or staged["r2_base_url"]).rstrip("/")
+
+    # Re-verify parity, sealed CaptureEvidence, and admitted generation before touching R2.
+    verify_cutover_parity(family, public_parquet, live_parquet)
+    verify_evidence(evidence_dir, expected_pin=ev_pin)
+    admitted = admit_generation_for_publication(gen_dir, expected_pin=gen_pin)
 
     r2.require_credentials("Cutover generation publication")
     client = r2.get_r2_client()
@@ -1815,29 +1986,8 @@ def publish_cutover_generation(
             f"(expected {captured_entry.get('artifactDigest')}, found {(live_entry or {}).get('artifactDigest')}); "
             "re-run rebuild from the new live generation before publishing"
         )
+    publication.require_live_receipt_pins(live_index, [family])
 
-    prior_input = ArtifactInput(
-        role="prior-generation",
-        logical_id=str(captured_entry["logicalId"]),
-        artifact_digest=str(captured_entry["artifactDigest"]),
-    )
-    evidence_input = ArtifactInput(
-        role="source-evidence",
-        logical_id=evidence_pin.logical_id,
-        artifact_digest=evidence_pin.artifact_digest,
-    )
-    gen_root = output_dir / "_generations" / family
-    gen_dir = gen_root / f"cutover-{int(time.time())}"
-    artifact = build_generation(
-        gen_dir,
-        family=family,
-        files=[public_parquet],
-        expected_keys=[f"{family}.parquet"],
-        schemas={family: described_schema(subject_schema(family))},
-        read_snapshot=live_index,
-        inputs=(prior_input, evidence_input),
-    )
-    admitted = admit_generation_for_publication(gen_dir, expected_pin=artifact.pin)
     publication.publish_generation(
         directory=gen_dir,
         admitted_artifact=admitted,
@@ -1847,9 +1997,14 @@ def publish_cutover_generation(
         evidence_directories=(evidence_dir,),
         exact_prior=True,
     )
-    purge_urls([f"{public_url.rstrip('/')}/{publication.INDEX_V2_KEY}"])
+    purge_urls([f"{target_public_url}/{publication.INDEX_V2_KEY}"])
     logger.info("{}: published cutover generation {}", family, admitted.pin.artifact_digest)
-    return str(admitted.pin.artifact_digest)
+    return {
+        "family": family,
+        "published_generation_digest": str(admitted.pin.artifact_digest),
+        "evidence_digest": str(ev_pin.artifact_digest),
+        "generation_dir": str(gen_dir),
+    }
 
 
 def rebuild_family(
@@ -1865,7 +2020,7 @@ def rebuild_family(
     reader: Any | None = None,
     today: date | None = None,
 ) -> dict[str, Any]:
-    """Run lineage walk, retained replay, gap-fill, parity verification, and optional publish for one family."""
+    """Run lineage walk, retained replay, gap-fill, parity verification, staging, and optional publish."""
     if dry_run and publish:
         raise ValueError("--dry-run and --publish are mutually exclusive")
     output_dir.mkdir(parents=True, exist_ok=True)
@@ -1900,6 +2055,9 @@ def rebuild_family(
     archive_root = None if os.environ.get("SPICYGOV_RAW_ROOT") else (output_dir / "_raw_archive")
     evidence = CaptureEvidence(evidence_dir, family, archive_root=archive_root)
     try:
+        # Inherit the pinned live prior generation root so sealed CaptureEvidence inputs match
+        # the staged generation's prior-generation input during _stage_verified_generation.
+        evidence.inherit_pinned_root(index, lineage.live_root_raw)
         evidence.event(
             "cutover-lineage-replay",
             family=family,
@@ -1933,12 +2091,55 @@ def rebuild_family(
         )
         parity = verify_cutover_parity(family, public_path, live_parquet)
         evidence.event("cutover-parity-passed", **parity.to_dict())
-        ev_artifact = evidence.seal(outcome="build-complete")
+        if family in ("nominations", "treaties"):
+            spec = INDEX_SPECS[family]
+            evidence.event(
+                "congress-index-selection",
+                table=family,
+                congresses=sorted(int(c) for c in parity.rebuilt_by_congress if c.isdecimal()),
+                windows={},
+                max_details=0,
+                listed=parity.rebuilt_logical_keys,
+                outcomes={"cutover_rebuilt": parity.rebuilt_logical_keys},
+                unevidenced=[],
+                shape_version=spec.shape_version,
+            )
+        generation_inputs = tuple(evidence.inputs())
+        assert evidence.artifact is not None
+        ev_pin = evidence.artifact.pin
     except BaseException as exc:
         evidence.finish(exc)
         raise
     else:
         evidence.finish()
+
+    # Build & cryptographically admit the immutable staged generation so the operator can inspect locally
+    # and later run --publish-staged without rebuilding or losing CaptureEvidence wire provenance.
+    gen_dir = output_dir / "_generations" / family / f"cutover-{int(time.time())}-{uuid4().hex[:8]}"
+    artifact = build_generation(
+        gen_dir,
+        family=family,
+        files=[public_path],
+        expected_keys=[f"{family}.parquet"],
+        schemas={family: described_schema(subject_schema(family))},
+        read_snapshot=index,
+        inputs=generation_inputs,
+    )
+    admitted = admit_generation_for_publication(gen_dir, expected_pin=artifact.pin)
+    staged_payload = {
+        "family": family,
+        "r2_base_url": store.base_url,
+        "live_generation_digest": lineage.live_entry["artifactDigest"],
+        "output_parquet": str(public_path),
+        "live_parquet": str(live_parquet),
+        "generation_dir": str(gen_dir),
+        "generation_pin": admitted.pin.as_dict(),
+        "evidence_dir": str(evidence.artifact_dir),
+        "evidence_pin": ev_pin.as_dict(),
+        "captured_index": index,
+    }
+    staged_manifest = _staged_manifest_path(output_dir, family)
+    _atomic_write_bytes(staged_manifest, (json.dumps(staged_payload, indent=2, sort_keys=True) + "\n").encode("utf-8"))
 
     report["gap_fill"] = {
         "live_list_congresses_walked": list(gap_fill.live_list_congresses_walked),
@@ -1948,19 +2149,14 @@ def rebuild_family(
         "live_details_refused_5xx": list(gap_fill.live_details_refused_5xx),
     }
     report["output_parquet"] = str(public_path)
+    report["staged_manifest"] = str(staged_manifest)
+    report["staged_generation_digest"] = str(admitted.pin.artifact_digest)
+    report["evidence_digest"] = str(ev_pin.artifact_digest)
     report["parity"] = parity.to_dict()
 
     if publish:
-        published_digest = publish_cutover_generation(
-            family,
-            public_path,
-            output_dir=output_dir,
-            captured_index=index,
-            evidence_dir=evidence.artifact_dir,
-            evidence_pin=ev_artifact.pin,
-            public_url=store.base_url,
-        )
-        report["published_generation_digest"] = published_digest
+        pub_result = publish_staged_family(family, output_dir=output_dir, public_url=store.base_url)
+        report["published_generation_digest"] = pub_result["published_generation_digest"]
 
     report_path = output_dir / f"{family}_report.json"
     _atomic_write_bytes(report_path, (json.dumps(report, indent=2, sort_keys=True) + "\n").encode("utf-8"))
@@ -1981,7 +2177,7 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         "--output-dir",
         type=Path,
         default=Path("data/revisions_cutover"),
-        help="Directory for rebuilt Parquets, parity reports, checkpoints, and R2 cache.",
+        help="Directory for rebuilt Parquets, staged generations, parity reports, checkpoints, and R2 cache.",
     )
     parser.add_argument(
         "--cache-dir",
@@ -2002,7 +2198,12 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     parser.add_argument(
         "--publish",
         action="store_true",
-        help="Publish verified cutover generation(s) to live R2 (OFF by default; refused with --dry-run).",
+        help="Build, verify, and publish cutover generation(s) to live R2 in one step (OFF by default).",
+    )
+    parser.add_argument(
+        "--publish-staged",
+        action="store_true",
+        help="Publish previously verified & staged cutover generation(s) from --output-dir without rebuilding (OFF by default).",
     )
     parser.add_argument(
         "--max-history",
@@ -2027,15 +2228,22 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
 
 def main(argv: Sequence[str] | None = None) -> int:
     args = parse_args(argv)
-    if args.dry_run and args.publish:
-        raise SystemExit("ERROR: --dry-run and --publish cannot be combined")
+    if sum(bool(flag) for flag in (args.dry_run, args.publish, args.publish_staged)) > 1:
+        raise SystemExit("ERROR: --dry-run, --publish, and --publish-staged are mutually exclusive")
     families = [item.strip() for item in args.families.split(",") if item.strip()]
     if not families or any(fam not in SUPPORTED_FAMILIES for fam in families):
         raise SystemExit(f"ERROR: --families must be a subset of {', '.join(SUPPORTED_FAMILIES)}")
 
+    results: dict[str, Any] = {}
+    if args.publish_staged:
+        override_url = resolve_r2_base_url(args.r2_base_url) if args.r2_base_url else None
+        for family in families:
+            results[family] = publish_staged_family(family, output_dir=args.output_dir, public_url=override_url)
+        print(json.dumps(results, indent=2, sort_keys=True))
+        return 0
+
     base_url = resolve_r2_base_url(args.r2_base_url)
     cache_dir = args.cache_dir or (args.output_dir / "_r2_cache")
-    results: dict[str, Any] = {}
     with R2ArtifactStore(base_url=base_url, cache_dir=cache_dir) as store:
         for family in families:
             results[family] = rebuild_family(

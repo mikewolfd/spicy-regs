@@ -974,15 +974,23 @@ def test_verify_cutover_parity_fails_closed_on_missing_key_regression_or_metadat
     assert report.metrics["sponsor_bioguide_id"] == {"live": 2, "rebuilt": 2}
     assert report.metrics["detail_read"] == {"live": 2, "rebuilt": 2}
 
-    # 6. CLI rejects mutually exclusive --dry-run + --publish.
-    with pytest.raises(SystemExit, match="cannot be combined"):
+    # 6. CLI rejects mutually exclusive --dry-run / --publish / --publish-staged combinations.
+    with pytest.raises(SystemExit, match="mutually exclusive"):
         cutover.main(["--dry-run", "--publish", "--families", "treaties"])
+    with pytest.raises(SystemExit, match="mutually exclusive"):
+        cutover.main(["--dry-run", "--publish-staged", "--families", "treaties"])
+    with pytest.raises(SystemExit, match="mutually exclusive"):
+        cutover.main(["--publish", "--publish-staged", "--families", "treaties"])
 
 
-def test_validate_table_refuses_same_date_conflict_and_publish_checks_live_drift(
+def test_real_stage_verified_generation_publish_staged_and_drift_refusal(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """Exercises REAL publication.publish_generation / _stage_verified_generation / verify_evidence against Fake S3 Store."""
     from spicy_regs.congress_revisions import list_record_sha256
+    from spicy_regs.congress_subjects import subject_schema
+    from spicy_regs.source_evidence import verify_evidence
+    from tests.generation_fakes import Store
 
     a1_x = _amendment_list_item(112, 1, "2020-12-01T00:00:00Z", purpose="Version X")
     a1_y = _amendment_list_item(112, 1, "2020-12-01T00:00:00Z", purpose="Conflicting Version Y")
@@ -994,9 +1002,7 @@ def test_validate_table_refuses_same_date_conflict_and_publish_checks_live_drift
         "amendments", a1_y, list_digest=list_record_sha256("amendments", a1_y), detail_record=d1
     )
 
-    # Write a Parquet holding conflicting same-date revisions directly (bypassing replay conflict guard).
-    from spicy_regs.congress_subjects import subject_schema
-
+    # 1. validate_table refuses conflicting same-date rows directly.
     schema = subject_schema("amendments").with_metadata(
         {CHECKED_THROUGH_KEY.encode(): json.dumps({"112": "2026-12-02"}).encode()}
     )
@@ -1008,7 +1014,7 @@ def test_validate_table_refuses_same_date_conflict_and_publish_checks_live_drift
     with pytest.raises(ValueError, match="conflicting same-date"):
         cutover.validate_table("amendments", conflict_path)
 
-    # Exercise publish_cutover_generation with mocked R2 client: both drift refusal AND clean admission/publish!
+    # 2. Seed Fake S3 Store with live pre-revision amendments generation + publication.v2.json.
     fake_r2 = _FakeR2Objects()
     se = fake_r2.add_source_evidence(
         "amendments",
@@ -1017,43 +1023,518 @@ def test_validate_table_refuses_same_date_conflict_and_publish_checks_live_drift
             ("https://api.congress.gov/v3/amendment/112/samdt/1?format=json", {"amendment": d1}),
         ],
     )
-    live_bytes = _pre_revision_amendments_bytes([shape_amendment({**a1_x, **d1})], checked_through={"112": "2026-12-02"})
+    live_bytes = _pre_revision_amendments_bytes(
+        [shape_amendment({**a1_x, **d1})],
+        checked_through={"112": "2026-12-02"},
+    )
     gen = fake_r2.add_generation("amendments", source_evidence=se, parquet_bytes=live_bytes)
     live_index = fake_r2.set_index({"amendments": gen})
 
+    s3_store = Store()
+    for key, raw in fake_r2.objects.items():
+        s3_store.put_object(Bucket="spicy-regs", Key=key, Body=raw)
+
     monkeypatch.setattr(cutover.r2, "require_credentials", lambda _ctx: None)
-    monkeypatch.setattr(cutover.r2, "get_r2_client", lambda: object())
+    monkeypatch.setattr(cutover.r2, "get_r2_client", lambda: s3_store)
+    monkeypatch.setenv("R2_BUCKET_NAME", "spicy-regs")
     purged: list[list[str]] = []
     monkeypatch.setattr("spicy_regs.sources.cloudflare.purge_urls", lambda urls: purged.append(list(urls)))
 
-    # A. Concurrent live R2 generation drift fails closed BEFORE uploading.
-    drifted_index = {
-        **live_index,
-        "families": {"amendments": {**gen, "artifactDigest": "sha256:" + "f" * 64}},
-    }
-    monkeypatch.setattr(cutover.publication, "_stored_index", lambda _c, _b: (drifted_index, "etag-1"))
-    out_drift = tmp_path / "pub_drift"
-    store_drift = cutover.R2ArtifactStore(base_url="https://r2.test", cache_dir=out_drift / "_cache", fetch=fake_r2.fetch)
-    with pytest.raises(cutover.CutoverError, match="live R2 generation moved"):
-        cutover.rebuild_family("amendments", output_dir=out_drift, store=store_drift, publish=True)
+    # 3. Build locally first (publish=False) -> stages admitted generation + sealed CaptureEvidence inheriting prior root.
+    out_dir = tmp_path / "staged_cutover"
+    r2_reader = cutover.R2ArtifactStore(
+        base_url="https://r2.test",
+        cache_dir=out_dir / "_cache",
+        fetch=fake_r2.fetch,
+    )
+    built = cutover.rebuild_family("amendments", output_dir=out_dir, store=r2_reader, publish=False)
+    assert Path(built["staged_manifest"]).exists()
+    staged_meta = json.loads(Path(built["staged_manifest"]).read_text())
+    ev_dir = Path(staged_meta["evidence_dir"])
+    ev_artifact = verify_evidence(ev_dir)
+    assert ev_artifact.root["inputs"] == [
+        {
+            "role": "prior-generation",
+            "logicalId": gen["logicalId"],
+            "artifactDigest": gen["artifactDigest"],
+        }
+    ], "Sealed CaptureEvidence MUST inherit the prior-generation input pin so _stage_verified_generation accepts it"
 
-    # B. Unchanged live R2 generation admits generation + source-evidence artifact and publishes with exact_prior=True.
-    published_calls: list[dict[str, Any]] = []
-
-    def _fake_publish(**kwargs: Any) -> Any:
-        published_calls.append(kwargs)
-        return SimpleNamespace()
-
-    monkeypatch.setattr(cutover.publication, "_stored_index", lambda _c, _b: (live_index, "etag-2"))
-    monkeypatch.setattr(cutover.publication, "publish_generation", _fake_publish)
-    out_pub = tmp_path / "pub_ok"
-    store_pub = cutover.R2ArtifactStore(base_url="https://r2.test", cache_dir=out_pub / "_cache", fetch=fake_r2.fetch)
-    res = cutover.rebuild_family("amendments", output_dir=out_pub, store=store_pub, publish=True)
-    assert res["published_generation_digest"].startswith("sha256:")
-    assert len(published_calls) == 1
-    call = published_calls[0]
-    assert call["exact_prior"] is True
-    assert len(call["evidence_directories"]) == 1
-    assert (call["evidence_directories"][0] / "artifact.json").exists()
-    assert (call["directory"] / "artifact.json").exists()
+    # 4. Publish THAT staged bundle via REAL publication.publish_generation / _stage_verified_generation!
+    pub_res = cutover.publish_staged_family("amendments", output_dir=out_dir)
+    assert pub_res["published_generation_digest"] == built["staged_generation_digest"]
     assert purged == [[f"https://r2.test/{publication.INDEX_V2_KEY}"]]
+
+    # Verify live S3 publication.v2.json moved to the new revision-schema generation AND evidence was uploaded!
+    updated_index = publication.parse_index(s3_store.objects[publication.INDEX_V2_KEY])
+    new_entry = updated_index["families"]["amendments"]
+    assert new_entry["artifactDigest"] == built["staged_generation_digest"]
+    ev_hex = built["evidence_digest"].removeprefix("sha256:")
+    assert f"source-evidence/{ev_hex}/artifact.json" in s3_store.objects
+    assert f"{new_entry['prefix']}/amendments.parquet" in s3_store.objects
+
+    # 5. Attempting to publish the same staged bundle again fails closed because live R2 already moved!
+    with pytest.raises(cutover.CutoverError, match="live R2 generation moved"):
+        cutover.publish_staged_family("amendments", output_dir=out_dir)
+    assert live_index["families"]["amendments"]["artifactDigest"] != new_entry["artifactDigest"]
+
+
+def test_blocker2_bounded_prefetch_and_blocker3_refused_filter_pairing_and_vanished_key(tmp_path: Path) -> None:
+    """Covers BLOCKER 2 (ensure_cached_blob), BLOCKER 3(a) refused 200 filter, 3(b) cross-hop pairing + T2 list absorption, 3(c) vanished key fail-closed, and NIT cache path guard."""
+    # A. NIT: _cache_path rejects invalid / path-traversal digests.
+    bad_store = cutover.R2ArtifactStore(base_url="https://r2.test", cache_dir=tmp_path / "c_bad", fetch=lambda _k: b"")
+    with pytest.raises(SourceEvidenceError, match="invalid cache digest"):
+        bad_store._cache_path("blobs", "../etc/passwd")
+
+    # B. BLOCKER 3(a): HTTP 200 captures marked source_validation='refused' or stage='...:refused' are ignored.
+    fake_r2 = _FakeR2Objects()
+    good_item = _amendment_list_item(112, 10, "2020-12-01T00:00:00Z", purpose="Good")
+    good_detail = _amendment_detail_item(
+        112, 10, sponsor="S010", bill=(112, "S", "10"), update_date="2020-12-02T00:00:00Z"
+    )
+    bad_item = _amendment_list_item(112, 10, "2020-12-01T00:00:00Z", purpose="Corrupt Refused 200")
+    bad_blob = json.dumps({"amendments": [bad_item]}).encode("utf-8")
+    bad_sha, bad_size = fake_r2.put(
+        "source-evidence/blobs/sha256/" + hashlib.sha256(bad_blob).hexdigest(), bad_blob
+    )
+    se1 = fake_r2.add_source_evidence(
+        "amendments",
+        [
+            ("https://api.congress.gov/v3/amendment/112?format=json&limit=250", {"amendments": [good_item]}),
+            ("https://api.congress.gov/v3/amendment/112/samdt/10?format=json", {"amendment": good_detail}),
+        ],
+        extra_events=[
+            {
+                "event": "capture",
+                "method": "GET",
+                "requested_url": "https://api.congress.gov/v3/amendment/112?format=json&limit=250",
+                "status_code": 200,
+                "sha256": bad_sha,
+                "byte_size": bad_size,
+                "body_retained": True,
+                "response_complete": True,
+                "source_validation": "refused",
+                "stage": "amendment-response",
+            },
+            {
+                "event": "capture",
+                "method": "GET",
+                "requested_url": "https://api.congress.gov/v3/amendment/112?format=json&limit=250",
+                "status_code": 200,
+                "sha256": bad_sha,
+                "byte_size": bad_size,
+                "body_retained": True,
+                "response_complete": True,
+                "stage": "amendment-response:refused",
+            },
+        ],
+    )
+    h1 = fake_r2.add_generation("amendments", source_evidence=se1, hop_tag="h1")
+
+    # C. BLOCKER 3(b): Hop 2 observes compatible list-only row at T2 (matching detail_update_date=T2 from Hop 1!)
+    #    AND also observes a stale detail (updateDate=T0 < T2) which MUST NOT overwrite T2.
+    t2_list_compat = _amendment_list_item(112, 10, "2020-12-02T00:00:00Z", purpose="Good")
+    stale_detail_t0 = _amendment_detail_item(
+        112, 10, sponsor="STALE", bill=(112, "S", "99"), update_date="2020-11-01T00:00:00Z"
+    )
+    se2 = fake_r2.add_source_evidence(
+        "amendments",
+        [
+            ("https://api.congress.gov/v3/amendment/112?format=json&limit=250", {"amendments": [t2_list_compat]}),
+            ("https://api.congress.gov/v3/amendment/112/samdt/10?format=json", {"amendment": stale_detail_t0}),
+        ],
+    )
+    live_bytes = _pre_revision_amendments_bytes(
+        [shape_amendment({**good_item, **good_detail})],
+        checked_through={"112": "2026-12-02"},
+    )
+    h2 = fake_r2.add_generation("amendments", prior=h1, source_evidence=se2, parquet_bytes=live_bytes, hop_tag="h2")
+    fake_r2.set_index({"amendments": h2})
+
+    store = cutover.R2ArtifactStore(base_url="https://r2.test", cache_dir=tmp_path / "c_ok", fetch=fake_r2.fetch)
+    lin = cutover.walk_retained_lineage(store, store.get_index(), "amendments")
+    # BLOCKER 2: prefetch caches blobs via ensure_cached_blob (returns None), and second call hits disk cache (0 new fetches).
+    replay = cutover.replay_retained_captures(store, lin, workers=2)
+    fetches_after_first = dict(fake_r2.fetch_counts)
+    cutover._prefetch_blobs_bounded(store, lin.unique_blobs, workers=2)
+    assert fake_r2.fetch_counts == fetches_after_first, "Cached blobs must verify via streaming disk read with 0 R2 fetches"
+
+    cur = select_current_rows(replay.all_rows(), "amendments")
+    assert cur[("112-samdt-10",)]["update_date"] == "2020-12-02T00:00:00Z"
+    assert cur[("112-samdt-10",)]["sponsor_bioguide_id"] == "S010", "Stale detail T0 must not overwrite T2"
+    assert cur[("112-samdt-10",)]["detail_read"] == "true", "Compatible T2 list observation must be absorbed cleanly"
+
+    # D. BLOCKER 3(c): Vanished key absent from both retained source-evidence AND live Congress list fails closed!
+    vanished_live = _pre_revision_amendments_bytes(
+        [
+            shape_amendment({**good_item, **good_detail}),
+            shape_amendment(_amendment_list_item(119, 9999, "2026-09-01T00:00:00Z")),
+        ],
+        checked_through={"112": "2026-12-02", "119": "2026-12-02"},
+    )
+    h3 = fake_r2.add_generation("amendments", prior=h1, source_evidence=se2, parquet_bytes=vanished_live, hop_tag="h3")
+    fake_r2.set_index({"amendments": h3})
+    empty_live_reader = _StubLiveReader(list_by_path={"amendment/119": []})
+    with pytest.raises(cutover.CutoverParityError, match="refusing to fabricate"):
+        cutover.rebuild_family(
+            "amendments",
+            output_dir=tmp_path / "vanished",
+            store=cutover.R2ArtifactStore(base_url="https://r2.test", cache_dir=tmp_path / "c_v", fetch=fake_r2.fetch),
+            reader=empty_live_reader,
+        )
+
+
+def test_checkpoint_resume_durability_5xx_cap_and_no_refusal_checkpoint_bypass(tmp_path: Path) -> None:
+    """Covers BLOCKER 4(b), WARNING 3 (fsync + truncated final line), and WARNING 4(b)(c) (resume, cap=25, credential scrub)."""
+    # A. WARNING 3: _load_detail_checkpoint drops a crash-truncated final line, fails closed on corrupt middle line,
+    #    and ignores legacy/non-ok entries.
+    cp = tmp_path / "details.jsonl"
+    cutover._append_detail_checkpoint(cp, {"key": ["119-hamdt-1"], "status": "ok", "detail": {"number": "1"}})
+    cutover._append_detail_checkpoint(cp, {"key": ["119-hamdt-2"], "status": "refused_5xx", "refusal_key": "119:hamdt:2"})
+    with cp.open("a", encoding="utf-8") as fh:
+        fh.write('{"key": ["119-hamdt-3"], "status": "ok", "det')  # simulated power-loss truncated final line
+    loaded = cutover._load_detail_checkpoint(cp)
+    assert set(loaded) == {("119-hamdt-1",)}, "Truncated final line dropped & refused_5xx entry ignored"
+
+    corrupt_mid = tmp_path / "corrupt_mid.jsonl"
+    corrupt_mid.write_text('{"bad json\n{"key": ["119-hamdt-1"], "status": "ok", "detail": {}}\n', encoding="utf-8")
+    with pytest.raises(ValueError, match="Malformed non-final line"):
+        cutover._load_detail_checkpoint(corrupt_mid)
+
+    # B. Multi-batch details.jsonl resume (live_details_resumed_from_checkpoint == 1) + 500 outage does NOT poison checkpoint.
+    fake_r2 = _FakeR2Objects()
+    a1 = _amendment_list_item(119, 1, "2026-09-01T00:00:00Z", amdt_type="HAMDT")
+    d1 = _amendment_detail_item(119, 1, sponsor="H1", bill=(119, "HR", "1"), amdt_type="HAMDT")
+    a2 = _amendment_list_item(119, 2, "2026-09-02T00:00:00Z", amdt_type="HAMDT")
+    d2 = _amendment_detail_item(119, 2, sponsor="H2", bill=(119, "HR", "2"), amdt_type="HAMDT")
+    live_bytes = _pre_revision_amendments_bytes(
+        [shape_amendment({**a1, **d1}), shape_amendment({**a2, **d2})],
+        checked_through={"119": "2026-12-02"},
+    )
+    gen = fake_r2.add_generation("amendments", parquet_bytes=live_bytes, hop_tag="seed")
+    fake_r2.set_index({"amendments": gen})
+
+    out_dir = tmp_path / "resume_batch"
+    store = cutover.R2ArtifactStore(base_url="https://r2.test", cache_dir=out_dir / "_cache", fetch=fake_r2.fetch)
+    reader_b1 = _StubLiveReader(
+        list_by_path={"amendment/119": [a1, a2]},
+        details_by_path={"amendment/119/hamdt/2": d2, "amendment/119/hamdt/1": d1},
+    )
+    with pytest.raises(cutover.CutoverIncompleteError):
+        cutover.rebuild_family("amendments", output_dir=out_dir, store=store, reader=reader_b1, max_live_details=1)
+    assert reader_b1.detail_calls == ["amendment/119/hamdt/2"]
+
+    # Second attempt fails on remaining item with 500 -> must fail closed AND NOT write refused_5xx into details.jsonl!
+    reader_outage = _StubLiveReader(
+        list_by_path={"amendment/119": [a1, a2]},
+        fail_status_by_suffix={"119/hamdt/1": 500},
+    )
+    with pytest.raises(RetryableHTTPStatusError):
+        cutover.rebuild_family("amendments", output_dir=out_dir, store=store, reader=reader_outage)
+    assert reader_outage.detail_calls == ["amendment/119/hamdt/1"]
+    # Retrying with same outage STILL fails closed (no bypass via cached refused_5xx!).
+    with pytest.raises(RetryableHTTPStatusError):
+        cutover.rebuild_family("amendments", output_dir=out_dir, store=store, reader=reader_outage)
+
+    # Now Congress.gov heals -> resumes item 2 from details.jsonl and fetches ONLY item 1!
+    reader_b2 = _StubLiveReader(
+        list_by_path={"amendment/119": [a1, a2]},
+        details_by_path={"amendment/119/hamdt/1": d1},
+    )
+    res = cutover.rebuild_family("amendments", output_dir=out_dir, store=store, reader=reader_b2)
+    assert reader_b2.detail_calls == ["amendment/119/hamdt/1"]
+    assert res["gap_fill"]["live_details_resumed_from_checkpoint"] == 1
+    assert res["gap_fill"]["live_details_fetched"] == 1
+
+    # C. WARNING 4(c): MAX_DETAIL_REFUSALS_PER_RUN (25) circuit breaker + credential scrubbing in fill_live_gaps.
+    cap = cutover.MAX_DETAIL_REFUSALS_PER_RUN
+    items_cap = [_amendment_list_item(112, 999, "2020-12-02T00:00:00Z")] + [
+        _amendment_list_item(112, 100 + i, "2020-12-01T00:00:00Z") for i in range(cap)
+    ]
+    d999 = _amendment_detail_item(112, 999, sponsor="S999", bill=(112, "S", "9"))
+    live_cap_path = tmp_path / "live_cap.parquet"
+    live_cap_path.write_bytes(
+        _pre_revision_amendments_bytes(
+            [shape_amendment({**items_cap[0], **d999}), *[shape_amendment(it) for it in items_cap[1:]]],
+            checked_through={"112": "2026-12-02"},
+        )
+    )
+    replay_ok = cutover.ReplayState(family="amendments")
+    from spicy_regs.congress_revisions import list_record_sha256, validate_revision_instant
+
+    for it in items_cap:
+        k = (cutover._amendment_id(it),)
+        dt = validate_revision_instant(it["updateDate"], field="list_update_date", table="amendments")
+        dig = list_record_sha256("amendments", it)
+        cutover._register_list_observation(replay_ok, k, dt, dig, it)
+        cutover._record_revision(replay_ok, k, cutover._shape_family_row("amendments", it, list_digest=dig))
+    plan_ok = cutover.plan_live_gaps("amendments", replay_ok, live_cap_path, today=date(2026, 12, 2))
+    reader_cap_ok = _StubLiveReader(
+        details_by_path={"amendment/112/samdt/999": d999},
+        fail_status_by_suffix={f"112/samdt/{100 + i}": 500 for i in range(cap)},
+    )
+    from spicy_regs.source_evidence import CaptureEvidence
+
+    ev_cap = CaptureEvidence(tmp_path / "ev_cap", "amendments", archive_root=tmp_path / "raw_cap")
+    ev_cap.credential = "SECRET_KEY_123"
+    fill_ok = cutover.fill_live_gaps(
+        "amendments",
+        replay_ok,
+        plan_ok,
+        store,
+        live_cap_path,
+        checkpoint_dir=tmp_path / "cp_cap_ok",
+        reader=reader_cap_ok,
+        evidence=ev_cap,
+        today=date(2026, 12, 2),
+    )
+    assert len(fill_ok.live_details_refused_5xx) == cap
+    ev_cap.finish()
+    journal_text = (ev_cap.artifact_dir / "journal.jsonl").read_text(encoding="utf-8")
+    assert "SECRET_KEY_123" not in journal_text, "API credential must be scrubbed from refusal journal events"
+
+    # Cap + 1 (26) fails closed immediately!
+    items_over = items_cap + [_amendment_list_item(112, 100 + cap, "2020-12-01T00:00:00Z")]
+    live_over_path = tmp_path / "live_over.parquet"
+    live_over_path.write_bytes(
+        _pre_revision_amendments_bytes(
+            [shape_amendment({**items_over[0], **d999}), *[shape_amendment(it) for it in items_over[1:]]],
+            checked_through={"112": "2026-12-02"},
+        )
+    )
+    replay_over = cutover.ReplayState(family="amendments")
+    for it in items_over:
+        k = (cutover._amendment_id(it),)
+        dt = validate_revision_instant(it["updateDate"], field="list_update_date", table="amendments")
+        dig = list_record_sha256("amendments", it)
+        cutover._register_list_observation(replay_over, k, dt, dig, it)
+        cutover._record_revision(replay_over, k, cutover._shape_family_row("amendments", it, list_digest=dig))
+    plan_over = cutover.plan_live_gaps("amendments", replay_over, live_over_path, today=date(2026, 12, 2))
+    reader_cap_fail = _StubLiveReader(
+        details_by_path={"amendment/112/samdt/999": d999},
+        fail_status_by_suffix={f"112/samdt/{100 + i}": 500 for i in range(cap + 1)},
+    )
+    with pytest.raises(RetryableHTTPStatusError):
+        cutover.fill_live_gaps(
+            "amendments",
+            replay_over,
+            plan_over,
+            store,
+            live_over_path,
+            checkpoint_dir=tmp_path / "cp_cap_fail",
+            reader=reader_cap_fail,
+            today=date(2026, 12, 2),
+        )
+
+
+def test_nominations_treaties_cutover_evidence_inheritance_and_field_parity_regressions(tmp_path: Path) -> None:
+    """Covers WARNING 2 (congress-index-selection -> 0 follow-up re-reads) and WARNING 4(d) + NIT 6 (field regressions)."""
+    from spicy_regs.congress_revisions import list_record_sha256
+    from spicy_regs.congress_subjects import map_record, subject_schema
+    from spicy_regs.congress_tables import as_builder_input
+    from spicy_regs.transforms.build_congress_index import (
+        INDEX_SPECS,
+        _held_revision_rows,
+        _unevidenced,
+        build_nominations,
+        build_treaties,
+    )
+
+    # 1. Cutover CaptureEvidence for treaties emits congress-index-selection with unevidenced=[] & current shape_version;
+    #    follow-up build_treaties inheriting that journal makes ZERO detail API calls!
+    fixtures = Path(__file__).parent / "fixtures" / "congress_index"
+    t_list_doc = json.loads((fixtures / "treaty-119.json").read_text())
+    t1_list = next(t for t in t_list_doc["treaties"] if str(t["number"]) == "1")
+    t1_detail_doc = json.loads((fixtures / "treaty-119-1.json").read_text())
+
+    fake_r2 = _FakeR2Objects()
+    se = fake_r2.add_source_evidence(
+        "treaties",
+        [
+            ("https://api.congress.gov/v3/treaty/119?format=json&limit=250", {"treaties": [t1_list]}),
+            ("https://api.congress.gov/v3/treaty/119/1?format=json&limit=1", t1_detail_doc),
+        ],
+    )
+    pre_fields = [
+        (f.name, f.type)
+        for f in subject_schema("treaties")
+        if f.name not in ("source_revision_sha256", "list_update_date", "detail_update_date")
+    ]
+    shaped_t1 = shape_treaty(t1_list, t1_detail_doc["treaty"][0])
+    mapped_t1 = map_record(
+        "treaties",
+        {
+            **shaped_t1,
+            "source_revision_sha256": "sha256:" + "0" * 64,
+            "list_update_date": t1_list["updateDate"],
+            "detail_update_date": None,
+        },
+    ).subject
+    assert mapped_t1 is not None
+    live_t1_row = {k: v for k, v in mapped_t1.items() if k not in ("source_revision_sha256", "list_update_date", "detail_update_date")}
+    live_t_bytes = _write_pre_revision_parquet([live_t1_row], pre_fields)
+    gen_t = fake_r2.add_generation("treaties", source_evidence=se, parquet_bytes=live_t_bytes)
+    fake_r2.set_index({"treaties": gen_t})
+
+    t_out_dir = tmp_path / "treaty_followup"
+    t_res = cutover.rebuild_family(
+        "treaties",
+        output_dir=t_out_dir,
+        store=cutover.R2ArtifactStore(base_url="https://r2.test", cache_dir=t_out_dir / "_cache", fetch=fake_r2.fetch),
+    )
+    t_staged = json.loads(Path(t_res["staged_manifest"]).read_text())
+    t_journal = [
+        json.loads(ln)
+        for ln in (Path(t_staged["evidence_dir"]) / "journal.jsonl").read_text(encoding="utf-8").splitlines()
+        if ln.strip()
+    ]
+    sel_events = [e for e in t_journal if e.get("event") == "congress-index-selection" and e.get("table") == "treaties"]
+    assert len(sel_events) == 1
+    assert sel_events[0]["unevidenced"] == []
+    assert sel_events[0]["shape_version"] == INDEX_SPECS["treaties"].shape_version
+
+    # Follow-up build_treaties inheriting the cutover selection makes ZERO detail API calls!
+    class _InheritingEvidence:
+        def __init__(self, selection: dict[str, Any]) -> None:
+            self._selection = selection
+            self.events: list[tuple[str, dict[str, Any]]] = []
+
+        def inherited_event(self, event: str, **match: Any) -> dict[str, Any] | None:
+            if event == "congress-index-selection" and all(self._selection.get(k) == v for k, v in match.items()):
+                return self._selection
+            return None
+
+        def event(self, name: str, **fields: Any) -> None:
+            self.events.append((name, fields))
+
+        def refusal(self, *_args: Any, **_kwargs: Any) -> None:
+            pass
+
+    t_next_dir = tmp_path / "treaty_next_run"
+    t_next_dir.mkdir()
+    as_builder_input("treaties", [Path(t_res["output_parquet"])], prior_scratch_path(t_next_dir, "treaties"))
+    held_t, _ = _held_revision_rows(prior_scratch_path(t_next_dir, "treaties"), INDEX_SPECS["treaties"])
+    inh_t: Any = _InheritingEvidence(sel_events[0])
+    assert _unevidenced(held_t, INDEX_SPECS["treaties"], inh_t) == set()
+    t_reader = _StubLiveReader(list_by_path={"treaty/119": [t1_list]})
+    build_treaties(
+        t_next_dir,
+        reader=t_reader,  # type: ignore[arg-type]
+        congresses=[119],
+        max_details=10,
+        download_prior=no_download,
+        evidence=inh_t,
+    )
+    assert t_reader.detail_calls == [], "Inherited cutover selection must avoid re-fetching all held treaty details"
+
+    # 2. Same follow-up inheritance proof for nominations + parity failure on committees_json/hearings_json regression!
+    pn10 = {
+        "citation": "PN10",
+        "congress": 119,
+        "number": 10,
+        "partNumber": "00",
+        "description": "Nominee",
+        "organization": "State",
+        "receivedDate": "2025-01-20",
+        "nominationType": {"isCivilian": True, "isMilitary": False},
+        "latestAction": {"actionDate": "2025-02-01", "text": "Referred"},
+        "updateDate": "2025-02-01T10:00:00Z",
+        "url": "https://api.congress.gov/v3/nomination/119/10?format=json",
+    }
+    fake_nom = _FakeR2Objects()
+    se_n = fake_nom.add_source_evidence(
+        "nominations",
+        [
+            ("https://api.congress.gov/v3/nomination/119?format=json&limit=250", {"nominations": [pn10]}),
+            ("https://api.congress.gov/v3/nomination/119/10?format=json&limit=1", {"nomination": pn10}),
+            ("https://api.congress.gov/v3/nomination/119/10/committees?format=json&limit=250", {"committees": [{"systemCode": "ssfr00"}]}),
+            ("https://api.congress.gov/v3/nomination/119/10/hearings?format=json&limit=250", {"hearings": []}),
+        ],
+    )
+    shaped_n = shape_nomination(pn10, {**pn10, "committee_records": [{"systemCode": "ssfr00"}], "hearing_records": []})
+    nom_pre_cols = [
+        ("nomination_id", pa.string()),
+        ("citation", pa.string()),
+        ("congress", pa.string()),
+        ("number", pa.string()),
+        ("part_number", pa.string()),
+        ("description", pa.string()),
+        ("organization", pa.string()),
+        ("received_date", pa.string()),
+        ("is_civilian", pa.bool_()),
+        ("is_military", pa.bool_()),
+        ("latest_action_date", pa.string()),
+        ("latest_action_text", pa.string()),
+        ("update_date", pa.string()),
+        ("committees_json", pa.string()),
+        ("hearings_json", pa.string()),
+    ]
+    live_n_bytes = _write_pre_revision_parquet([{**shaped_n, "is_civilian": True, "is_military": False}], nom_pre_cols)
+    gen_n = fake_nom.add_generation("nominations", source_evidence=se_n, parquet_bytes=live_n_bytes)
+    fake_nom.set_index({"nominations": gen_n})
+
+    n_out_dir = tmp_path / "nom_followup"
+    n_res = cutover.rebuild_family(
+        "nominations",
+        output_dir=n_out_dir,
+        store=cutover.R2ArtifactStore(base_url="https://r2.test", cache_dir=n_out_dir / "_cache", fetch=fake_nom.fetch),
+    )
+    n_staged = json.loads(Path(n_res["staged_manifest"]).read_text())
+    n_journal = [
+        json.loads(ln)
+        for ln in (Path(n_staged["evidence_dir"]) / "journal.jsonl").read_text(encoding="utf-8").splitlines()
+        if ln.strip()
+    ]
+    n_sel = [e for e in n_journal if e.get("event") == "congress-index-selection" and e.get("table") == "nominations"]
+    assert len(n_sel) == 1 and n_sel[0]["unevidenced"] == [] and n_sel[0]["shape_version"] == INDEX_SPECS["nominations"].shape_version
+
+    n_next_dir = tmp_path / "nom_next_run"
+    n_next_dir.mkdir()
+    as_builder_input("nominations", [Path(n_res["output_parquet"])], prior_scratch_path(n_next_dir, "nominations"))
+    n_reader = _StubLiveReader(list_by_path={"nomination/119": [pn10]})
+    build_nominations(
+        n_next_dir,
+        reader=n_reader,  # type: ignore[arg-type]
+        congresses=[119],
+        max_details=10,
+        download_prior=no_download,
+        evidence=_InheritingEvidence(n_sel[0]),  # type: ignore[arg-type]
+    )
+    assert n_reader.detail_calls == [], "Inherited cutover selection must avoid re-fetching all held nomination details"
+
+    # 3. Per-key field parity regression checks for nominations (committees_json), treaties (package_id), amendments (sponsor).
+    live_n_path = Path(n_staged["live_parquet"])
+    bad_nom_row = cutover._shape_family_row(
+        "nominations", pn10, list_digest=list_record_sha256("nominations", pn10), detail_record=pn10
+    )
+    bad_nom_path = cutover._write_rebuilt_public_parquet("nominations", [bad_nom_row], tmp_path / "bad_nom")
+    with pytest.raises(cutover.CutoverParityError, match="regressed in detail/relationship fields"):
+        cutover.verify_cutover_parity("nominations", bad_nom_path, live_n_path)
+
+    live_t_path = Path(t_staged["live_parquet"])
+    t1_no_pkg = cutover._shape_family_row(
+        "treaties",
+        t1_list,
+        list_digest=list_record_sha256("treaties", t1_list),
+        detail_record={**t1_detail_doc["treaty"][0], "titles": []},
+    )
+    t1_no_pkg["package_id"] = None
+    bad_t_path = cutover._write_rebuilt_public_parquet("treaties", [t1_no_pkg], tmp_path / "bad_treaty")
+    with pytest.raises(cutover.CutoverParityError, match="regressed in detail/package_id"):
+        cutover.verify_cutover_parity("treaties", bad_t_path, live_t_path)
+
+    a_sp = _amendment_list_item(112, 50, "2020-12-01T00:00:00Z")
+    d_sp = _amendment_detail_item(112, 50, sponsor="S050", bill=(112, "S", "5"))
+    live_sp_path = tmp_path / "live_sp.parquet"
+    live_sp_path.write_bytes(
+        _pre_revision_amendments_bytes([shape_amendment({**a_sp, **d_sp})], checked_through={"112": "2026-12-02"})
+    )
+    d_no_sp = {k: v for k, v in d_sp.items() if k != "sponsors"}
+    bad_sp_row = cutover._shape_family_row(
+        "amendments", a_sp, list_digest=list_record_sha256("amendments", a_sp), detail_record=d_no_sp
+    )
+    bad_sp_path = cutover._write_rebuilt_public_parquet(
+        "amendments", [bad_sp_row], tmp_path / "bad_sp", checked_through={"112": date(2026, 12, 2)}
+    )
+    with pytest.raises(cutover.CutoverParityError, match="regressed non-null sponsor_bioguide_id"):
+        cutover.verify_cutover_parity("amendments", bad_sp_path, live_sp_path)
