@@ -553,6 +553,7 @@ def merge_table(
         DATED_CONGRESS_TABLES,
         LOGICAL_IDENTITIES,
         REDERIVED_REVISION_COLUMNS,
+        compatible_list_observation,
         compatible_list_to_detail_completion,
         logical_key_for_row,
         require_revision_schema,
@@ -658,6 +659,26 @@ def merge_table(
                     raise ValueError(
                         f"{name}: conflicting same-date revision evidence for {logical_key_for_row(name, p_dict)} at {n_dict['update_date']}"
                     )
+
+            # Cross-instant list-only stub completion: when Congress.gov /detail carries a newer
+            # updateDate than /list (commonly +1s), coalesce a prior detail_read='false' stub that
+            # shares the exact same logical key and list_update_date so it does not linger as a
+            # spurious earlier revision. Never drop detail_read='true' rows or distinct list dates.
+            cross_instant_stub_sql = (
+                f"SELECT {', '.join(f'p.{c}' for c in columns)}, {', '.join(f'n.{c}' for c in columns)} "
+                f"FROM read_parquet(?) p JOIN read_parquet(?) n "
+                f"ON {same_logical} "
+                f"AND p.detail_read = 'false' AND n.detail_read = 'true' "
+                f"AND p.list_update_date IS NOT NULL AND n.list_update_date IS NOT NULL "
+                f"AND TRY_CAST(p.list_update_date AS TIMESTAMPTZ) = TRY_CAST(n.list_update_date AS TIMESTAMPTZ) "
+                f"AND TRY_CAST(n.update_date AS TIMESTAMPTZ) > TRY_CAST(p.update_date AS TIMESTAMPTZ)"
+            )
+            stub_pairs = con.execute(cross_instant_stub_sql, [str(prior_file), str(new_file)]).fetchall()
+            for pair in stub_pairs:
+                p_dict = dict(zip(columns, pair[: len(columns)], strict=True))
+                n_dict = dict(zip(columns, pair[len(columns) :], strict=True))
+                if compatible_list_observation(name, n_dict, p_dict):
+                    coalesced_keys.append(tuple(p_dict[k] for k in identity))
 
     if name in DATED_TABLES and "last_modified" in identity:
         if have_prior and con.execute(

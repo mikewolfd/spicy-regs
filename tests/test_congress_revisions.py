@@ -932,3 +932,266 @@ def test_public_roundtrip_as_builder_input_preserves_compatibility_and_catches_m
         assert compatible_list_to_detail_completion("treaties", rt_t_list, t_row_det)
         t_mut = {**t_row_list, **shape_treaty({**t_list, "parts": mutated_parts}, None)}
         assert not compatible_list_observation("treaties", rt_t_det, t_mut)
+
+
+def test_amendments_frozen_list_update_date_latest_action_probe_idempotency_and_fail_closed(tmp_path: Path, monkeypatch):
+    """Discovery A: frozen list.updateDate + advancing latestAction probes /detail, stays idempotent, and fails closed on non-latestAction or unchanged detail."""
+    import httpx
+    from spicy_docs.transport.http import RetryableHTTPStatusError
+
+    monkeypatch.setenv("CONGRESS_CONGRESSES", "119")
+    monkeypatch.setenv("AMENDMENTS_SINCE", "2026-11-10")
+    monkeypatch.setenv("AMENDMENTS_UNTIL", "2026-11-20")
+
+    frozen_ts = "2026-11-12T16:45:47Z"
+    rev1_list = {
+        "congress": 119,
+        "type": "SAMDT",
+        "number": "6890",
+        "purpose": "Original purpose",
+        "description": "Original description",
+        "latestAction": {"actionDate": "2026-11-11", "text": "Considered by Senate."},
+        "updateDate": frozen_ts,
+        "url": "https://api.congress.gov/v3/amendment/119/samdt/6890?format=json",
+    }
+    rev1_detail = {
+        "congress": 119,
+        "type": "SAMDT",
+        "number": "6890",
+        "purpose": "Original purpose",
+        "updateDate": "2026-11-12T16:45:48Z",
+        "sponsors": [{"bioguideId": "S000001", "fullName": "Sen. Alpha", "party": "D"}],
+        "amendedBill": {"congress": 119, "type": "S", "number": "100"},
+    }
+    rev2_list = {
+        **rev1_list,
+        "latestAction": {"actionDate": "2026-11-16", "text": "SA 6890 fell when SA 6889 fell."},
+    }
+    rev2_detail = {
+        **rev1_detail,
+        "updateDate": "2026-11-17T12:08:48Z",
+        "latestAction": {"actionDate": "2026-11-16", "text": "SA 6890 fell when SA 6889 fell."},
+    }
+
+    def _roundtrip_prior(src_parquet: Path, target_dir: Path) -> None:
+        pub = target_dir / "pub_amendments.parquet"
+        to_public("amendments", src_parquet, pub)
+        as_builder_input("amendments", [pub], prior_scratch_path(target_dir, "amendments"))
+
+    # Day 1: capture Rev 1 (list at 16:45:47Z, detail at 16:45:48Z).
+    day1_dir = tmp_path / "day1"
+    day1_dir.mkdir()
+    r1 = _AmendmentsStubReader([([rev1_list], 1)], {"119-samdt-6890": rev1_detail})
+    out1 = build_amendments(day1_dir, reader=r1, download_prior=no_download)
+    rows1 = pq.read_table(out1).to_pylist()
+    assert len(rows1) == 1
+    assert rows1[0]["update_date"] == "2026-11-12T16:45:48Z"
+    assert rows1[0]["list_update_date"] == frozen_ts
+    assert rows1[0]["detail_read"] == "true"
+
+    # Day 5a: max_details=0 deferral keeps Rev 1 untouched and never emits a conflicting list-only stub.
+    day5_defer = tmp_path / "day5_defer"
+    day5_defer.mkdir()
+    _roundtrip_prior(out1, day5_defer)
+    r5_defer = _AmendmentsStubReader([([rev2_list], 1)], {"119-samdt-6890": rev2_detail})
+    out5_defer = build_amendments(day5_defer, reader=r5_defer, max_details=0, download_prior=no_download)
+    assert r5_defer.detail_urls == []
+    rows5_defer = pq.read_table(out5_defer).to_pylist()
+    assert len(rows5_defer) == 1
+    assert rows5_defer[0]["update_date"] == "2026-11-12T16:45:48Z"
+    assert rows5_defer[0]["detail_read"] == "true"
+
+    # Day 5b: 5xx refusal on frozen-list probe preserves Rev 1 while healthy sibling succeeds.
+    sibling_list = {
+        "congress": 119,
+        "type": "SAMDT",
+        "number": "6891",
+        "purpose": "Sibling",
+        "description": "Sibling desc",
+        "latestAction": {"actionDate": "2026-11-16", "text": "Agreed"},
+        "updateDate": "2026-11-16T01:00:00Z",
+        "url": "https://api.congress.gov/v3/amendment/119/samdt/6891?format=json",
+    }
+    sibling_detail = {
+        "congress": 119,
+        "type": "SAMDT",
+        "number": "6891",
+        "updateDate": "2026-11-16T01:00:01Z",
+        "sponsors": [{"bioguideId": "S000002"}],
+    }
+
+    class _5xxFrozenReader(_AmendmentsStubReader):
+        def records(self, route, url, *, max_pages=100):
+            if route.name == "amendment-detail" and "/6890" in url:
+                self.detail_urls.append(url)
+                req = httpx.Request("GET", url)
+                resp = httpx.Response(500, request=req)
+                raise RetryableHTTPStatusError("500 Server Error", request=req, response=resp)
+            return super().records(route, url, max_pages=max_pages)
+
+    day5_5xx = tmp_path / "day5_5xx"
+    day5_5xx.mkdir()
+    _roundtrip_prior(out1, day5_5xx)
+    r5_5xx = _5xxFrozenReader([([rev2_list, sibling_list], 2)], {"119-samdt-6891": sibling_detail})
+    out5_5xx = build_amendments(day5_5xx, reader=r5_5xx, download_prior=no_download)
+    rows5_5xx = pq.read_table(out5_5xx).to_pylist()
+    r6890_5xx = [r for r in rows5_5xx if r["amendment_id"] == "119-samdt-6890"]
+    assert len(r6890_5xx) == 1 and r6890_5xx[0]["detail_read"] == "true"
+
+    # Day 5c: frozen-list probe succeeds when /detail advances updateDate -> retains BOTH Rev 1 and Rev 2!
+    day5_ok = tmp_path / "day5_ok"
+    day5_ok.mkdir()
+    _roundtrip_prior(out1, day5_ok)
+    r5_ok = _AmendmentsStubReader([([rev2_list], 1)], {"119-samdt-6890": rev2_detail})
+    out5_ok = build_amendments(day5_ok, reader=r5_ok, download_prior=no_download)
+    assert len(r5_ok.detail_urls) == 1
+    rows5_ok = sorted(pq.read_table(out5_ok).to_pylist(), key=lambda r: r["update_date"])
+    assert [r["update_date"] for r in rows5_ok] == ["2026-11-12T16:45:48Z", "2026-11-17T12:08:48Z"]
+    assert all(r["detail_read"] == "true" and r["list_update_date"] == frozen_ts for r in rows5_ok)
+    assert rows5_ok[1]["latest_action_text"] == "SA 6890 fell when SA 6889 fell."
+
+    # Day 6: idempotent re-list after public round-trip makes ZERO detail API calls!
+    day6_dir = tmp_path / "day6"
+    day6_dir.mkdir()
+    _roundtrip_prior(out5_ok, day6_dir)
+    r6 = _AmendmentsStubReader([([rev2_list], 1)], {"119-samdt-6890": rev2_detail})
+    out6 = build_amendments(day6_dir, reader=r6, download_prior=no_download)
+    assert r6.detail_urls == [], "Day 6 must match Rev 2 at frozen list_update_date with ZERO API calls"
+    assert len(pq.read_table(out6).to_pylist()) == 2
+
+    # Fail-closed 1: non-latestAction mutation (purpose changed) at frozen list.updateDate refuses before calling /detail.
+    bad_purpose_dir = tmp_path / "bad_purpose"
+    bad_purpose_dir.mkdir()
+    _roundtrip_prior(out1, bad_purpose_dir)
+    r_bad_purpose = _AmendmentsStubReader([([{**rev2_list, "purpose": "Mutated purpose"}], 1)], {"119-samdt-6890": rev2_detail})
+    with pytest.raises(ValueError, match="conflicting same-date list revision"):
+        build_amendments(bad_purpose_dir, reader=r_bad_purpose, download_prior=no_download)
+    assert r_bad_purpose.detail_urls == []
+
+    # Fail-closed 2: latestAction date regression at frozen list.updateDate refuses before calling /detail.
+    bad_regress_dir = tmp_path / "bad_regress"
+    bad_regress_dir.mkdir()
+    _roundtrip_prior(out5_ok, bad_regress_dir)
+    regressed_list = {
+        **rev2_list,
+        "latestAction": {"actionDate": "2026-11-10", "text": "Backdated action"},
+    }
+    r_bad_regress = _AmendmentsStubReader([([regressed_list], 1)], {"119-samdt-6890": rev2_detail})
+    with pytest.raises(ValueError, match="conflicting same-date list revision"):
+        build_amendments(bad_regress_dir, reader=r_bad_regress, download_prior=no_download)
+    assert r_bad_regress.detail_urls == []
+
+    # Fail-closed 3: frozen-list probe where /detail updateDate did NOT advance fails closed!
+    bad_detail_dir = tmp_path / "bad_detail"
+    bad_detail_dir.mkdir()
+    _roundtrip_prior(out1, bad_detail_dir)
+    r_bad_detail = _AmendmentsStubReader([([rev2_list], 1)], {"119-samdt-6890": rev1_detail})
+    with pytest.raises(ValueError, match="conflicting same-date list revision"):
+        build_amendments(bad_detail_dir, reader=r_bad_detail, download_prior=no_download)
+
+
+def test_merge_table_coalesces_cross_instant_list_stub_while_preserving_true_multi_revisions(tmp_path: Path):
+    """Discovery B: merge_table coalesces prior detail_read='false' stubs at L when detail_read='true' lands at L+1s, without dropping enriched priors or distinct list_update_dates."""
+    from spicy_regs.transforms.build_amendments import _shape_revision_row as _shape_amendment_revision_row
+
+    cols = INPUT_COLUMNS["amendments"]
+    ident = REVISION_IDENTITIES["amendments"]
+
+    def _mk_list(num: str, ts: str, action: str = "Introduced") -> dict[str, Any]:
+        return {
+            "congress": 118,
+            "type": "SAMDT",
+            "number": num,
+            "purpose": f"Purpose {num}",
+            "description": f"Desc {num}",
+            "latestAction": {"actionDate": "2025-05-12", "text": action},
+            "updateDate": ts,
+            "url": f"https://api.congress.gov/v3/amendment/118/samdt/{num}?format=json",
+        }
+
+    def _mk_detail(num: str, ts: str, sponsor: str, action: str | None = None) -> dict[str, Any]:
+        det: dict[str, Any] = {
+            "congress": 118,
+            "type": "SAMDT",
+            "number": num,
+            "purpose": f"Purpose {num}",
+            "updateDate": ts,
+            "sponsors": [{"bioguideId": sponsor}],
+        }
+        if action is not None:
+            det["latestAction"] = {"actionDate": "2025-05-12", "text": action}
+        return det
+
+    t_list = "2025-05-13T11:06:21Z"
+    t_detail_1s = "2025-05-13T11:06:22Z"
+
+    # A: list-only stub at L -> detail at L+1s with same list_update_date=L -> stub MUST coalesce!
+    a_list = _mk_list("1", t_list)
+    a_ld = list_record_sha256("amendments", a_list)
+    a_stub = _shape_amendment_revision_row(a_list, list_digest=a_ld, detail_record=None)
+    a_full = _shape_amendment_revision_row(a_list, list_digest=a_ld, detail_record=_mk_detail("1", t_detail_1s, "S001"))
+
+    # B: already detail_read='true' at L+1s -> new detail at L+5d (same list_update_date=L) -> MUST preserve BOTH!
+    b_list = _mk_list("2", t_list, action="Considered")
+    b_ld = list_record_sha256("amendments", b_list)
+    b_rev1 = _shape_amendment_revision_row(b_list, list_digest=b_ld, detail_record=_mk_detail("2", t_detail_1s, "S002"))
+    b_list2 = _mk_list("2", t_list, action="Fell")
+    b_ld2 = list_record_sha256("amendments", b_list2)
+    b_rev2 = _shape_amendment_revision_row(
+        b_list2, list_digest=b_ld2, detail_record=_mk_detail("2", "2025-05-18T11:06:22Z", "S002", action="Fell")
+    )
+
+    # C: historical list-only stub at EARLIER L0 -> detail at L+1s with list_update_date=L (L != L0) -> MUST preserve BOTH!
+    c_list0 = _mk_list("3", "2025-05-01T00:00:00Z", action="Old")
+    c_stub0 = _shape_amendment_revision_row(c_list0, list_digest=list_record_sha256("amendments", c_list0), detail_record=None)
+    c_list1 = _mk_list("3", t_list, action="New")
+    c_ld1 = list_record_sha256("amendments", c_list1)
+    c_full1 = _shape_amendment_revision_row(c_list1, list_digest=c_ld1, detail_record=_mk_detail("3", t_detail_1s, "S003"))
+
+    # D: list-only stub at L with incompatible latestAction -> detail at L+5d with newer latestAction -> MUST preserve BOTH!
+    d_list0 = _mk_list("4", t_list, action="Step 1")
+    d_stub0 = _shape_amendment_revision_row(d_list0, list_digest=list_record_sha256("amendments", d_list0), detail_record=None)
+    d_list1 = _mk_list("4", t_list, action="Step 2")
+    d_ld1 = list_record_sha256("amendments", d_list1)
+    d_full1 = _shape_amendment_revision_row(
+        d_list1, list_digest=d_ld1, detail_record=_mk_detail("4", "2025-05-18T00:00:00Z", "S004", action="Step 2")
+    )
+
+    # Round-trip prior through to_public -> as_builder_input just like production!
+    run1_dir = tmp_path / "run1"
+    run1_dir.mkdir()
+    out1 = merge_table(
+        run1_dir,
+        name="amendments",
+        columns=cols,
+        identity=ident,
+        version_column="update_date",
+        rows=[a_stub, b_rev1, c_stub0, d_stub0],
+        remote_key="amendments.parquet",
+        download_prior=no_download,
+    )
+    run2_dir = tmp_path / "run2"
+    run2_dir.mkdir()
+    pub1 = run2_dir / "pub1.parquet"
+    to_public("amendments", out1, pub1)
+    as_builder_input("amendments", [pub1], prior_scratch_path(run2_dir, "amendments"))
+
+    out2 = merge_table(
+        run2_dir,
+        name="amendments",
+        columns=cols,
+        identity=ident,
+        version_column="update_date",
+        rows=[a_full, b_rev2, c_full1, d_full1],
+        remote_key="amendments.parquet",
+        download_prior=no_download,
+    )
+    by_id: dict[str, list[dict[str, Any]]] = {}
+    for r in pq.read_table(out2).to_pylist():
+        by_id.setdefault(r["amendment_id"], []).append(r)
+
+    assert [r["update_date"] for r in by_id["118-samdt-1"]] == [t_detail_1s]
+    assert by_id["118-samdt-1"][0]["detail_read"] == "true"
+    assert sorted(r["update_date"] for r in by_id["118-samdt-2"]) == [t_detail_1s, "2025-05-18T11:06:22Z"]
+    assert sorted(r["update_date"] for r in by_id["118-samdt-3"]) == ["2025-05-01T00:00:00Z", t_detail_1s]
+    assert sorted(r["update_date"] for r in by_id["118-samdt-4"]) == [t_list, "2025-05-18T00:00:00Z"]

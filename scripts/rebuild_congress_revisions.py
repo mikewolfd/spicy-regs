@@ -64,6 +64,7 @@ from spicy_regs.congress_revisions import (
     compatible_list_observation,
     compatible_list_to_detail_completion,
     current_source_relation_sql,
+    is_frozen_amendment_latest_action_advance,
     list_record_sha256,
     logical_key_for_row,
     require_revision_schema,
@@ -221,6 +222,7 @@ class ReplayState:
     latest_list: dict[tuple[str, ...], tuple[datetime, str, dict[str, Any]]] = field(default_factory=dict)
     seen_list_digests: dict[tuple[tuple[str, ...], datetime], str] = field(default_factory=dict)
     orphan_details: dict[tuple[str, ...], _OrphanDetailRef] = field(default_factory=dict)
+    frozen_list_refresh: dict[tuple[str, ...], tuple[datetime, str, dict[str, Any]]] = field(default_factory=dict)
     list_captures_replayed: int = 0
     detail_captures_replayed: int = 0
     multi_revision_keys: int = 0
@@ -248,6 +250,7 @@ class GapPlan:
     live_detail_refused: dict[str, dict[str, Any]]
     live_by_congress: dict[str, int]
     replayed_by_congress: dict[str, int]
+    frozen_list_refresh_keys: tuple[tuple[str, ...], ...] = ()
 
     def summary(self) -> dict[str, Any]:
         return {
@@ -258,6 +261,10 @@ class GapPlan:
             "multi_revision_key_count": self.multi_revision_key_count,
             "missing_list_key_count": len(self.missing_list_keys),
             "stale_list_key_count": len(self.stale_list_keys),
+            "frozen_list_refresh_key_count": len(self.frozen_list_refresh_keys),
+            "frozen_list_refresh_keys": [
+                ":".join(k) if len(k) > 1 else k[0] for k in self.frozen_list_refresh_keys
+            ],
             "list_gap_congresses": list(self.list_gap_congresses),
             "detail_gap_key_count": len(self.detail_gap_keys),
             "known_refused_in_cooldown": list(self.known_refused_in_cooldown),
@@ -903,46 +910,117 @@ def _merge_revision_row(
     )
 
 
+def _row_list_dt(family: str, row: Mapping[str, Any]) -> datetime | None:
+    list_ts = row.get("list_update_date")
+    if list_ts is None:
+        return None
+    return validate_revision_instant(list_ts, field="list_update_date", table=family)
+
+
+def _latest_action_already_superseded(
+    state: ReplayState,
+    key: tuple[str, ...],
+    after_dt: datetime,
+    list_row: Mapping[str, Any],
+) -> bool:
+    """Whether a strictly newer recorded revision already matches or supersedes ``list_row``'s latestAction."""
+    new_date = list_row.get("latest_action_date")
+    new_text = list_row.get("latest_action_text")
+    for eff_dt, rev in state.revisions.get(key, {}).items():
+        if eff_dt <= after_dt:
+            continue
+        rev_date = rev.get("latest_action_date")
+        rev_text = rev.get("latest_action_text")
+        if (rev_date, rev_text) == (new_date, new_text):
+            return True
+        if rev_date is not None and new_date is not None and str(rev_date) > str(new_date):
+            return True
+    return False
+
+
 def _has_detail_read_at_list_dt(
     state: ReplayState,
     key: tuple[str, ...],
     list_dt: datetime,
     list_row: Mapping[str, Any],
+    *,
+    list_record: dict[str, Any] | None = None,
+    list_digest: str | None = None,
 ) -> bool:
-    """Whether ``state`` already holds a detail-read revision covering ``list_dt``."""
+    """Whether ``state`` already holds a detail-read revision covering ``list_dt`` (or queues frozen-list refresh)."""
     ignore_cols = REDERIVED_REVISION_COLUMNS.get(state.family, frozenset())
-    for existing in state.revisions.get(key, {}).values():
-        if existing.get("detail_read") != "true":
-            continue
-        existing_list_ts = existing.get("list_update_date")
-        if existing_list_ts is not None:
-            existing_list_dt = validate_revision_instant(
-                existing_list_ts, field="list_update_date", table=state.family
-            )
-            if existing_list_dt == list_dt:
-                if not compatible_list_observation(state.family, existing, list_row):
-                    raise CutoverConflictError(
-                        f"{state.family}: conflicting same-date list observation for {key} "
-                        f"at {list_row.get('list_update_date')}"
-                    )
-                return True
-        existing_eff_dt = validate_revision_instant(existing["update_date"], field="update_date", table=state.family)
-        if existing_eff_dt == list_dt:
-            if not _non_null_subset_compatible(list_row, existing, ignore_columns=ignore_cols):
-                raise CutoverConflictError(
-                    f"{state.family}: conflicting same-date list observation for {key} "
-                    f"at {list_row.get('list_update_date')}"
-                )
+    ordered_details = [
+        (eff_dt, rev)
+        for eff_dt, rev in sorted(state.revisions.get(key, {}).items(), reverse=True)
+        if rev.get("detail_read") == "true"
+    ]
+    same_list_dt = [
+        (eff_dt, rev)
+        for eff_dt, rev in ordered_details
+        if _row_list_dt(state.family, rev) == list_dt
+    ]
+    if same_list_dt:
+        if any(compatible_list_observation(state.family, rev, list_row) for _, rev in same_list_dt):
             return True
+        newest_eff_dt, newest_rev = same_list_dt[0]
+        if state.family == "amendments" and is_frozen_amendment_latest_action_advance(newest_rev, list_row):
+            if not _latest_action_already_superseded(state, key, newest_eff_dt, list_row):
+                if list_record is not None and list_digest is not None:
+                    state.frozen_list_refresh[key] = (list_dt, list_digest, list_record)
+            return True
+        raise CutoverConflictError(
+            f"{state.family}: conflicting same-date list observation for {key} "
+            f"at {list_row.get('list_update_date')}"
+        )
+
+    same_eff_dt = [(eff_dt, rev) for eff_dt, rev in ordered_details if eff_dt == list_dt]
+    if same_eff_dt:
+        if any(_non_null_subset_compatible(list_row, rev, ignore_columns=ignore_cols) for _, rev in same_eff_dt):
+            return True
+        newest_eff_dt, newest_rev = same_eff_dt[0]
+        if state.family == "amendments" and is_frozen_amendment_latest_action_advance(newest_rev, list_row):
+            if not _latest_action_already_superseded(state, key, newest_eff_dt, list_row):
+                if list_record is not None and list_digest is not None:
+                    state.frozen_list_refresh[key] = (list_dt, list_digest, list_record)
+            return True
+        raise CutoverConflictError(
+            f"{state.family}: conflicting same-date list observation for {key} "
+            f"at {list_row.get('list_update_date')}"
+        )
     return False
 
 
-def _record_revision(state: ReplayState, key: tuple[str, ...], row: dict[str, Any]) -> None:
+def _record_revision(
+    state: ReplayState,
+    key: tuple[str, ...],
+    row: dict[str, Any],
+    *,
+    list_record: dict[str, Any] | None = None,
+    list_digest: str | None = None,
+) -> None:
     eff_dt = validate_revision_instant(row["update_date"], field="update_date", table=state.family)
     if row.get("detail_read") == "false":
         list_ts = row.get("list_update_date") or row["update_date"]
         list_dt = validate_revision_instant(list_ts, field="list_update_date", table=state.family)
-        if _has_detail_read_at_list_dt(state, key, list_dt, row):
+        if _has_detail_read_at_list_dt(
+            state,
+            key,
+            list_dt,
+            row,
+            list_record=list_record,
+            list_digest=list_digest,
+        ):
+            return
+        existing_stub = state.revisions.get(key, {}).get(eff_dt)
+        if (
+            existing_stub is not None
+            and existing_stub.get("detail_read") == "false"
+            and state.family == "amendments"
+            and is_frozen_amendment_latest_action_advance(existing_stub, row)
+        ):
+            if not _latest_action_already_superseded(state, key, eff_dt, row):
+                if list_record is not None and list_digest is not None:
+                    state.frozen_list_refresh[key] = (list_dt, list_digest, list_record)
             return
     by_dt = state.revisions.setdefault(key, {})
     existing = by_dt.get(eff_dt)
@@ -950,6 +1028,20 @@ def _record_revision(state: ReplayState, key: tuple[str, ...], row: dict[str, An
         by_dt[eff_dt] = row
     else:
         by_dt[eff_dt] = _merge_revision_row(state.family, existing, row)
+
+    # Cross-instant list-only stub coalescing: when Congress.gov /detail carries a newer updateDate
+    # than /list (e.g. +1s), coalesce a prior detail_read='false' stub at exact list_update_date=L.
+    if row.get("detail_read") == "true" and row.get("list_update_date") is not None:
+        list_dt = validate_revision_instant(row["list_update_date"], field="list_update_date", table=state.family)
+        if eff_dt > list_dt:
+            stub = by_dt.get(list_dt)
+            if stub is not None and stub.get("detail_read") == "false":
+                stub_list_ts = stub.get("list_update_date") or stub.get("update_date")
+                stub_list_dt = validate_revision_instant(
+                    stub_list_ts, field="list_update_date", table=state.family
+                )
+                if stub_list_dt == list_dt and compatible_list_observation(state.family, row, stub):
+                    by_dt.pop(list_dt, None)
 
 
 def _register_list_observation(
@@ -967,7 +1059,9 @@ def _register_list_observation(
         list_row = _shape_family_row(state.family, list_record, list_digest=list_digest, detail_record=None)
         existing = state.revisions.get(key, {}).get(list_dt)
         if existing is not None:
-            if not compatible_list_observation(state.family, existing, list_row):
+            if compatible_list_observation(state.family, existing, list_row):
+                pass
+            else:
                 ignore_cols = REDERIVED_REVISION_COLUMNS.get(state.family, frozenset())
                 if existing.get("detail_read") == "true" and _non_null_subset_compatible(
                     list_row, existing, ignore_columns=ignore_cols
@@ -975,6 +1069,9 @@ def _register_list_observation(
                     state.seen_list_digests[(key, list_dt)] = list_digest
                 elif existing.get("detail_read") == "false" and _non_meta_facts_equal(existing, list_row):
                     state.seen_list_digests[(key, list_dt)] = list_digest
+                elif state.family == "amendments" and is_frozen_amendment_latest_action_advance(existing, list_row):
+                    # Deferred to _record_revision / _has_detail_read_at_list_dt so frozen_list_refresh is tracked.
+                    pass
                 else:
                     raise CutoverConflictError(
                         f"{state.family}: conflicting same-date list observation for {key} at {list_record['updateDate']}"
@@ -1086,6 +1183,11 @@ def replay_retained_captures(
                         r1 = _shape_family_row(family, prev_in_hop[1], list_digest=prev_in_hop[0])
                         r2 = _shape_family_row(family, rec, list_digest=digest)
                         if not _non_meta_facts_equal(r1, r2):
+                            if family == "amendments" and is_frozen_amendment_latest_action_advance(r1, r2):
+                                hop_lists[key][list_dt] = (digest, rec)
+                                continue
+                            if family == "amendments" and is_frozen_amendment_latest_action_advance(r2, r1):
+                                continue
                             raise CutoverConflictError(
                                 f"{family}: conflicting same-date list records in hop {hop.hop_index} for {key} "
                                 f"at {rec['updateDate']}"
@@ -1099,29 +1201,30 @@ def replay_retained_captures(
                 hop_hear_by_url[cap.url_key][cap.requested_url] = (cap.sha256, cap.byte_size, cap.content_encoding)
 
         # 2. Register list observations; emit historical list-only rows (and current list-only rows
-        #    when no detail was captured for that key in this same hop).
-        deferred_same_hop_list: dict[tuple[str, ...], tuple[str, dict[str, Any]]] = {}
+        #    when no detail was captured for that key in this same hop). Whenever a hop has BOTH
+        #    list and detail for a key, always defer hop_lists[key][max_dt_in_hop] to step 3 so
+        #    frozen list.updateDate + advancing detail.updateDate pairs cleanly as a distinct revision.
+        same_hop_list: dict[tuple[str, ...], tuple[datetime, str, dict[str, Any]]] = {}
         for key, by_dt in hop_lists.items():
             max_dt_in_hop = max(by_dt)
-            prior_max_dt = max(state.revisions[key]) if key in state.revisions else None
             for list_dt in sorted(by_dt):
                 list_digest, list_rec = by_dt[list_dt]
-                _register_list_observation(state, key, list_dt, list_digest, list_rec)
-                is_current_in_hop = list_dt == max_dt_in_hop and (prior_max_dt is None or list_dt >= prior_max_dt)
-                if is_current_in_hop and key in hop_detail_refs:
-                    # Deferred until step 3 confirms detail_dt >= list_dt (avoids spurious list-only stub).
-                    deferred_same_hop_list[key] = (list_digest, list_rec)
+                if list_dt == max_dt_in_hop and key in hop_detail_refs:
+                    same_hop_list[key] = (list_dt, list_digest, list_rec)
                     continue
+                _register_list_observation(state, key, list_dt, list_digest, list_rec)
                 row = _shape_family_row(family, list_rec, list_digest=list_digest, detail_record=None)
-                _record_revision(state, key, row)
+                _record_revision(state, key, row, list_record=list_rec, list_digest=list_digest)
 
-        # 3. Pair each detail capture in this hop with latest_list[key] (enforcing detail_dt >= list_dt).
+        # 3. Pair each detail capture in this hop with same_hop_list[key] first (falling back to
+        #    state.latest_list[key]), enforcing detail_dt >= list_dt.
         for key, detail_ref in hop_detail_refs.items():
             state.detail_captures_replayed += 1
             comm_refs = tuple(hop_comm_by_url.get(key, {}).values())
             hear_refs = tuple(hop_hear_by_url.get(key, {}).values())
-            latest = state.latest_list.get(key)
-            if latest is None:
+            paired_from_same_hop = key in same_hop_list
+            paired = same_hop_list.get(key) or state.latest_list.get(key)
+            if paired is None:
                 state.orphan_details[key] = _OrphanDetailRef(
                     hop_index=hop.hop_index,
                     detail_sha256=detail_ref[0],
@@ -1131,22 +1234,54 @@ def replay_retained_captures(
                     hearings_refs=hear_refs,
                 )
                 continue
-            list_dt, list_digest, list_rec = latest
+            list_dt, list_digest, list_rec = paired
             detail = _assemble_detail_from_refs(store, family, key, detail_ref, comm_refs, hear_refs)
             detail_raw_ts = detail.get("updateDate")
             if detail_raw_ts is not None:
                 detail_dt = validate_revision_instant(detail_raw_ts, field="detail_update_date", table=family)
                 if detail_dt < list_dt:
                     # Never attach a stale detail predating our latest list observation;
-                    # persist the list-only row if we deferred it above so gap-fill fetches fresh detail.
-                    if key in deferred_same_hop_list:
-                        d_digest, d_rec = deferred_same_hop_list.pop(key)
-                        _record_revision(state, key, _shape_family_row(family, d_rec, list_digest=d_digest))
+                    # register & persist the deferred same-hop list observation so gap-fill fetches fresh detail.
+                    if paired_from_same_hop:
+                        d_dt, d_digest, d_rec = same_hop_list.pop(key)
+                        _register_list_observation(state, key, d_dt, d_digest, d_rec)
+                        _record_revision(
+                            state,
+                            key,
+                            _shape_family_row(family, d_rec, list_digest=d_digest),
+                            list_record=d_rec,
+                            list_digest=d_digest,
+                        )
                     continue
             row = _shape_family_row(family, list_rec, list_digest=list_digest, detail_record=detail)
             _record_revision(state, key, row)
-            deferred_same_hop_list.pop(key, None)
+            state.seen_list_digests.setdefault((key, list_dt), list_digest)
+            cur_latest = state.latest_list.get(key)
+            if cur_latest is None or list_dt >= cur_latest[0]:
+                state.latest_list[key] = (list_dt, list_digest, list_rec)
+            same_hop_list.pop(key, None)
             state.orphan_details.pop(key, None)
+            pending_frozen = state.frozen_list_refresh.get(key)
+            if pending_frozen is not None:
+                f_dt, f_dig, f_rec = pending_frozen
+                f_row = _shape_family_row(family, f_rec, list_digest=f_dig)
+                row_eff_dt = validate_revision_instant(row["update_date"], field="update_date", table=family)
+                if (
+                    paired_from_same_hop
+                    or list_dt > f_dt
+                    or compatible_list_observation(family, row, f_row)
+                    or (
+                        row.get("latest_action_date") is not None
+                        and f_row.get("latest_action_date") is not None
+                        and str(row["latest_action_date"]) > str(f_row["latest_action_date"])
+                    )
+                    or (
+                        row_eff_dt > f_dt
+                        and row.get("latest_action_date") == f_row.get("latest_action_date")
+                        and row.get("latest_action_text") == f_row.get("latest_action_text")
+                    )
+                ):
+                    state.frozen_list_refresh.pop(key, None)
 
     state.multi_revision_keys = sum(1 for by_dt in state.revisions.values() if len(by_dt) > 1)
     logger.info(
@@ -1221,6 +1356,7 @@ def plan_live_gaps(
 
     missing_list_keys: list[tuple[str, ...]] = []
     stale_list_keys: list[tuple[str, ...]] = []
+    frozen_list_refresh_keys: list[tuple[str, ...]] = []
     detail_gap_keys: list[tuple[str, ...]] = []
     known_refused_in_cooldown: list[str] = []
     gap_congresses: set[int] = set()
@@ -1229,6 +1365,9 @@ def plan_live_gaps(
         congress_str = _congress_of_row(family, live_row)
         live_enriched = _live_row_is_enriched(family, live_row)
         replayed_row = replayed_current.get(key)
+        has_frozen_refresh = key in replay.frozen_list_refresh
+        if has_frozen_refresh:
+            frozen_list_refresh_keys.append(key)
 
         needs_list = False
         needs_detail = False
@@ -1250,12 +1389,15 @@ def plan_live_gaps(
 
         if family == "amendments":
             rkey = _refusal_key_for_amendment_row(live_row)
-            stamp = str(replayed_row["list_update_date"]) if replayed_row is not None else live_row.get("update_date")
+            if has_frozen_refresh:
+                stamp = str(replay.frozen_list_refresh[key][2]["updateDate"])
+            else:
+                stamp = str(replayed_row["list_update_date"]) if replayed_row is not None else live_row.get("update_date")
             if _is_refusal_in_cooldown(live_detail_refused.get(rkey), stamp, run_today):
                 if replayed_row is None or replayed_row.get("detail_read") != "true":
                     known_refused_in_cooldown.append(rkey)
                 needs_detail = False
-            elif needs_list or replayed_row is None or replayed_row.get("detail_read") != "true":
+            elif has_frozen_refresh or needs_list or replayed_row is None or replayed_row.get("detail_read") != "true":
                 needs_detail = True
         elif family == "nominations":
             if live_enriched and (
@@ -1291,6 +1433,7 @@ def plan_live_gaps(
         live_detail_refused=live_detail_refused,
         live_by_congress=dict(sorted(live_by_congress.items())),
         replayed_by_congress=dict(sorted(replayed_by_congress.items())),
+        frozen_list_refresh_keys=tuple(frozen_list_refresh_keys),
     )
 
 
@@ -1442,7 +1585,7 @@ def fill_live_gaps(
             list_digest = list_record_sha256(family, rec)
             _register_list_observation(replay, key, list_dt, list_digest, rec)
             row = _shape_family_row(family, rec, list_digest=list_digest, detail_record=None)
-            _record_revision(replay, key, row)
+            _record_revision(replay, key, row, list_record=rec, list_digest=list_digest)
         if family == "amendments":
             ckey = str(congress)
             prev = checked_through.get(ckey)
@@ -1491,6 +1634,9 @@ def fill_live_gaps(
 
     pending_detail_keys: list[tuple[str, ...]] = []
     for key in gap_plan.detail_gap_keys:
+        if key in replay.frozen_list_refresh:
+            pending_detail_keys.append(key)
+            continue
         cur = current_after_lists.get(key)
         live_row = live_by_key[key]
         if cur is not None and cur.get("detail_read") == "true":
@@ -1523,12 +1669,14 @@ def fill_live_gaps(
     remaining = 0
 
     for idx, key in enumerate(pending_detail_keys):
-        latest = replay.latest_list.get(key)
-        if latest is None:
+        is_frozen_refresh = key in replay.frozen_list_refresh
+        frozen_prior_max_dt = max(replay.revisions[key]) if is_frozen_refresh and key in replay.revisions else None
+        source_list = replay.frozen_list_refresh.get(key) if is_frozen_refresh else replay.latest_list.get(key)
+        if source_list is None:
             raise CutoverParityError(
                 f"{family}: cannot fetch detail for {key} without an authentic retained or live list observation"
             )
-        _, list_digest, list_rec = latest
+        _, list_digest, list_rec = source_list
         live_row = live_by_key[key]
 
         # Apply previously checkpointed HTTP 200 detail without repeating API call.
@@ -1536,7 +1684,16 @@ def fill_live_gaps(
             cp_entry = cached_details[key]
             detail = dict(cp_entry["detail"])
             row = _shape_family_row(family, list_rec, list_digest=list_digest, detail_record=detail)
+            if is_frozen_refresh and frozen_prior_max_dt is not None:
+                new_eff_dt = validate_revision_instant(row["update_date"], field="update_date", table=family)
+                if new_eff_dt <= frozen_prior_max_dt:
+                    raise CutoverConflictError(
+                        f"{family}: frozen-list refresh detail for {key} did not advance update_date "
+                        f"({row['update_date']} <= {frozen_prior_max_dt.isoformat()})"
+                    )
             _record_revision(replay, key, row)
+            if is_frozen_refresh:
+                replay.frozen_list_refresh.pop(key, None)
             if family == "amendments":
                 detail_refused.pop(_refusal_key_for_amendment_row(live_row), None)
             resumed_count += 1
@@ -1606,7 +1763,16 @@ def fill_live_gaps(
             detail_succeeded += 1
 
         row = _shape_family_row(family, list_rec, list_digest=list_digest, detail_record=detail)
+        if is_frozen_refresh and frozen_prior_max_dt is not None:
+            new_eff_dt = validate_revision_instant(row["update_date"], field="update_date", table=family)
+            if new_eff_dt <= frozen_prior_max_dt:
+                raise CutoverConflictError(
+                    f"{family}: frozen-list refresh detail for {key} did not advance update_date "
+                    f"({row['update_date']} <= {frozen_prior_max_dt.isoformat()})"
+                )
         _record_revision(replay, key, row)
+        if is_frozen_refresh:
+            replay.frozen_list_refresh.pop(key, None)
         _append_detail_checkpoint(detail_cp_path, {"key": list(key), "status": "ok", "detail": detail})
         fetched_count += 1
 

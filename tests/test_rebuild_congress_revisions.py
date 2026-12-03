@@ -274,8 +274,10 @@ def _amendment_list_item(
     *,
     purpose: str = "Purpose text",
     amdt_type: str = "SAMDT",
+    action_date: str | None = None,
+    action_text: str | None = None,
 ) -> dict[str, Any]:
-    return {
+    item: dict[str, Any] = {
         "congress": congress,
         "type": amdt_type,
         "number": str(number),
@@ -283,6 +285,9 @@ def _amendment_list_item(
         "updateDate": stamp,
         "url": f"https://api.congress.gov/v3/amendment/{congress}/{amdt_type.lower()}/{number}?format=json",
     }
+    if action_date is not None or action_text is not None:
+        item["latestAction"] = {"actionDate": action_date, "text": action_text}
+    return item
 
 
 def _amendment_detail_item(
@@ -1538,3 +1543,134 @@ def test_nominations_treaties_cutover_evidence_inheritance_and_field_parity_regr
     )
     with pytest.raises(cutover.CutoverParityError, match="regressed non-null sponsor_bioguide_id"):
         cutover.verify_cutover_parity("amendments", bad_sp_path, live_sp_path)
+
+
+def test_discovery_a_frozen_list_replay_and_gap_fill_and_discovery_b_stub_coalescing(tmp_path: Path) -> None:
+    """Covers Discovery A (6890 same-hop frozen list+detail, 6888 list-only frozen refresh + fail-closed unchanged detail, non-latestAction fail-closed) and Discovery B (+1s stub coalescing)."""
+    frozen_ts = "2026-11-12T16:45:47Z"
+    # 6890: Hop 1 list+detail (Nov 12), Hop 2 frozen list (new latestAction) + newer detail (Nov 17), Hop 3 list-only repeat (Nov 17).
+    a6890_l1 = _amendment_list_item(119, 6890, frozen_ts, purpose="P6890", action_date="2026-11-11", action_text="Considered by Senate.")
+    a6890_d1 = _amendment_detail_item(119, 6890, sponsor="S6890", bill=(119, "S", "10"), update_date="2026-11-12T16:45:48Z")
+    a6890_l2 = _amendment_list_item(119, 6890, frozen_ts, purpose="P6890", action_date="2026-11-16", action_text="SA 6890 fell when SA 6889 fell.")
+    a6890_d2 = {
+        **_amendment_detail_item(119, 6890, sponsor="S6890", bill=(119, "S", "10"), update_date="2026-11-17T12:08:48Z"),
+        "latestAction": {"actionDate": "2026-11-16", "text": "SA 6890 fell when SA 6889 fell."},
+    }
+
+    # 6888: Hop 1 list+detail (Nov 12), Hop 2 frozen list ONLY (new latestAction, no detail in R2!) -> queued in frozen_list_refresh.
+    a6888_l1 = _amendment_list_item(119, 6888, frozen_ts, purpose="P6888", action_date="2026-11-11", action_text="Considered by Senate.")
+    a6888_d1 = _amendment_detail_item(119, 6888, sponsor="S6888", bill=(119, "S", "10"), update_date="2026-11-12T16:45:48Z")
+    a6888_l2 = _amendment_list_item(119, 6888, frozen_ts, purpose="P6888", action_date="2026-11-16", action_text="SA 6888 fell.")
+    a6888_d2 = {
+        **_amendment_detail_item(119, 6888, sponsor="S6888", bill=(119, "S", "10"), update_date="2026-11-17T00:24:57Z"),
+        "latestAction": {"actionDate": "2026-11-16", "text": "SA 6888 fell."},
+    }
+
+    # 100 (Discovery B): Hop 1 list-only stub at T, Hop 2 detail-only at T+1s -> MUST coalesce to 1 revision (NOT multi-revision!).
+    a100_l = _amendment_list_item(112, 100, "2025-05-13T11:06:21Z", purpose="Stub test")
+    a100_d = _amendment_detail_item(112, 100, sponsor="S100", bill=(112, "S", "1"), update_date="2025-05-13T11:06:22Z")
+
+    fake_r2 = _FakeR2Objects()
+    se1 = fake_r2.add_source_evidence(
+        "amendments",
+        [
+            ("https://api.congress.gov/v3/amendment/119?format=json&limit=250", {"amendments": [a6890_l1, a6888_l1]}),
+            ("https://api.congress.gov/v3/amendment/119/samdt/6890?format=json", {"amendment": a6890_d1}),
+            ("https://api.congress.gov/v3/amendment/119/samdt/6888?format=json", {"amendment": a6888_d1}),
+            ("https://api.congress.gov/v3/amendment/112?format=json&limit=250", {"amendments": [a100_l]}),
+        ],
+    )
+    g1 = fake_r2.add_generation("amendments", source_evidence=se1)
+
+    se2 = fake_r2.add_source_evidence(
+        "amendments",
+        [
+            ("https://api.congress.gov/v3/amendment/119?format=json&limit=250", {"amendments": [a6890_l2, a6888_l2]}),
+            ("https://api.congress.gov/v3/amendment/119/samdt/6890?format=json", {"amendment": a6890_d2}),
+            ("https://api.congress.gov/v3/amendment/112/samdt/100?format=json", {"amendment": a100_d}),
+        ],
+    )
+    g2 = fake_r2.add_generation("amendments", source_evidence=se2, prior=g1)
+
+    se3 = fake_r2.add_source_evidence(
+        "amendments",
+        [
+            ("https://api.congress.gov/v3/amendment/119?format=json&limit=250", {"amendments": [a6890_l2]}),
+        ],
+    )
+    live_bytes = _pre_revision_amendments_bytes(
+        [
+            shape_amendment({**a6890_l2, **a6890_d2}),
+            shape_amendment({**a6888_l1, **a6888_d1}),
+            shape_amendment({**a100_l, **a100_d}),
+        ],
+        checked_through={"112": "2026-12-02", "119": "2026-12-02"},
+    )
+    g3 = fake_r2.add_generation("amendments", source_evidence=se3, prior=g2, parquet_bytes=live_bytes)
+    fake_r2.set_index({"amendments": g3})
+
+    # 1. Dry-run verifies 0 conflicts, 1 multi-revision key (6890 only, NOT 100!), and 6888 queued in frozen_list_refresh.
+    out_dry = tmp_path / "dry"
+    store = cutover.R2ArtifactStore(base_url="https://r2.test", cache_dir=out_dry / "_cache", fetch=fake_r2.fetch)
+    dry_report = cutover.rebuild_family("amendments", output_dir=out_dry, store=store, dry_run=True)
+    gp = dry_report["gap_plan"]
+    assert gp["multi_revision_key_count"] == 1, "Only 6890 should be multi-revision; 100's +1s stub must coalesce"
+    assert gp["replayed_current_count"] == 3
+    assert gp["replayed_revision_count"] == 4  # 2 for 6890, 1 for 6888, 1 for 100 (stub coalesced!)
+    assert gp["frozen_list_refresh_key_count"] == 1
+    assert gp["frozen_list_refresh_keys"] == ["119-samdt-6888"]
+    assert gp["detail_gap_key_count"] == 1
+
+    # 2. Live gap-fill where 6888 detail advances to Nov 17 succeeds and writes both revisions for 6888 & 6890 + 1 for 100!
+    out_full = tmp_path / "full"
+    live_reader = _StubLiveReader(details_by_path={"amendment/119/samdt/6888": a6888_d2})
+    full_report = cutover.rebuild_family(
+        "amendments",
+        output_dir=out_full,
+        store=cutover.R2ArtifactStore(base_url="https://r2.test", cache_dir=out_full / "_cache", fetch=fake_r2.fetch),
+        reader=live_reader,
+    )
+    assert live_reader.detail_calls == ["amendment/119/samdt/6888"]
+    assert full_report["parity"]["total_rows"] == 5  # 2 for 6890, 2 for 6888, 1 for 100
+    assert full_report["parity"]["multi_revision_keys"] == 2
+    out_rows = pq.read_table(out_full / "amendments.parquet").to_pylist()
+    assert sorted(r["update_date"] for r in out_rows if r["amendment_id"] == "119-samdt-6888") == [
+        "2026-11-12T16:45:48Z",
+        "2026-11-17T00:24:57Z",
+    ]
+    assert [r["update_date"] for r in out_rows if r["amendment_id"] == "112-samdt-100"] == ["2025-05-13T11:06:22Z"]
+
+    # 3. Fail-closed when frozen-list refresh /detail does NOT advance updateDate!
+    out_unchanged = tmp_path / "unchanged"
+    bad_reader = _StubLiveReader(details_by_path={"amendment/119/samdt/6888": a6888_d1})
+    with pytest.raises(cutover.CutoverConflictError, match="did not advance update_date"):
+        cutover.rebuild_family(
+            "amendments",
+            output_dir=out_unchanged,
+            store=cutover.R2ArtifactStore(
+                base_url="https://r2.test", cache_dir=out_unchanged / "_cache", fetch=fake_r2.fetch
+            ),
+            reader=bad_reader,
+        )
+
+    # 4. Fail-closed when non-latestAction field (purpose) mutates silently at frozen list.updateDate!
+    bad_r2 = _FakeR2Objects()
+    se_ok = bad_r2.add_source_evidence(
+        "amendments",
+        [
+            ("https://api.congress.gov/v3/amendment/119?format=json&limit=250", {"amendments": [a6888_l1]}),
+            ("https://api.congress.gov/v3/amendment/119/samdt/6888?format=json", {"amendment": a6888_d1}),
+        ],
+    )
+    bg1 = bad_r2.add_generation("amendments", source_evidence=se_ok)
+    a6888_mut = _amendment_list_item(119, 6888, frozen_ts, purpose="SILENTLY MUTATED", action_date="2026-11-16", action_text="SA 6888 fell.")
+    se_bad = bad_r2.add_source_evidence(
+        "amendments",
+        [("https://api.congress.gov/v3/amendment/119?format=json&limit=250", {"amendments": [a6888_mut]})],
+    )
+    bg2 = bad_r2.add_generation("amendments", source_evidence=se_bad, prior=bg1, parquet_bytes=live_bytes)
+    bad_r2.set_index({"amendments": bg2})
+    bad_store = cutover.R2ArtifactStore(base_url="https://r2.test", cache_dir=tmp_path / "bad_mut_cache", fetch=bad_r2.fetch)
+    bad_lineage = cutover.walk_retained_lineage(bad_store, bad_store.get_index(), "amendments")
+    with pytest.raises(cutover.CutoverConflictError, match="conflicting same-date"):
+        cutover.replay_retained_captures(bad_store, bad_lineage)

@@ -375,6 +375,38 @@ def compatible_list_observation(
     return True
 
 
+def is_frozen_amendment_latest_action_advance(
+    held_row: Mapping[str, Any],
+    list_row: Mapping[str, Any],
+) -> bool:
+    """Whether ``list_row`` differs from ``held_row`` ONLY via a non-regressing ``latestAction`` update.
+
+    Congress.gov occasionally updates an amendment's ``latestAction`` on ``/v3/amendment/{congress}``
+    without advancing the list record's ``updateDate`` while ``/v3/amendment/{congress}/{type}/{number}``
+    detail does advance its ``updateDate``. Only allow probing ``/detail`` when every other non-meta
+    list column matches and ``latest_action_date`` does not move backwards.
+    """
+    if logical_key_for_row("amendments", held_row) != logical_key_for_row("amendments", list_row):
+        return False
+    if not _compatible_non_null_fields(
+        list_row,
+        held_row,
+        table="amendments",
+        ignore_columns=frozenset({"latest_action_date", "latest_action_text"}),
+        allow_missing_in_candidate=UNPERSISTED_REVISION_COLUMNS["amendments"],
+    ):
+        return False
+    old_date = held_row.get("latest_action_date")
+    old_text = held_row.get("latest_action_text")
+    new_date = list_row.get("latest_action_date")
+    new_text = list_row.get("latest_action_text")
+    if (old_date, old_text) == (new_date, new_text):
+        return False
+    if old_date is not None and new_date is not None and str(new_date) < str(old_date):
+        return False
+    return True
+
+
 def select_current_rows(
     rows: Iterable[Mapping[str, Any]],
     table: str,

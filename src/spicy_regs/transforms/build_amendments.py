@@ -48,6 +48,7 @@ from spicy_docs.transport.http import RetryableHTTPStatusError
 from spicy_regs.congress_revisions import (
     compatible_list_observation,
     effective_update_date,
+    is_frozen_amendment_latest_action_advance,
     list_record_sha256,
     require_revision_schema,
     revision_sha256,
@@ -113,7 +114,7 @@ MAX_DETAIL_REFUSALS_PER_RUN = 25
 @dataclass(frozen=True)
 class _PriorState:
     current_by_id: dict[str, dict[str, Any]]
-    by_id_list_dt: dict[tuple[str, datetime], dict[str, Any]]
+    by_id_list_dt: dict[tuple[str, datetime], list[dict[str, Any]]]
     watermarks: dict[str, date]
 
 
@@ -127,15 +128,22 @@ def _load_prior_state(prior_file: Path) -> _PriorState:
     current_pairs = select_current_rows(prior_rows, NAME, require_full_schema=True)
     current_by_id = {key[0]: row for key, row in current_pairs.items()}
 
-    by_id_list_dt: dict[tuple[str, datetime], dict[str, Any]] = {}
+    by_id_list_dt: dict[tuple[str, datetime], list[dict[str, Any]]] = {}
     watermarks: dict[str, date] = {}
     for row in prior_rows:
         amendment_id = str(row["amendment_id"])
         list_ts = row.get("list_update_date") or row.get("update_date")
         list_dt = validate_revision_instant(list_ts, field="list_update_date", table=NAME)
-        held = by_id_list_dt.get((amendment_id, list_dt))
-        if held is None or (held.get("detail_read") != "true" and row.get("detail_read") == "true"):
-            by_id_list_dt[(amendment_id, list_dt)] = row
+        by_id_list_dt.setdefault((amendment_id, list_dt), []).append(row)
+
+    for revs in by_id_list_dt.values():
+        revs.sort(
+            key=lambda r: (
+                validate_revision_instant(r["update_date"], table=NAME),
+                1 if r.get("detail_read") == "true" else 0,
+            ),
+            reverse=True,
+        )
 
     for row in current_by_id.values():
         congress = row.get("congress")
@@ -368,6 +376,8 @@ class _DetailCandidate:
     from_list: bool
     has_enriched_prior: bool
     deferred_historical_rows: tuple[dict[str, Any], ...] = ()
+    frozen_list_probe: bool = False
+    min_detail_dt: datetime | None = None
 
 
 def build_amendments(
@@ -505,21 +515,57 @@ def build_amendments(
 
         for list_dt, by_digest in sorted(by_dt.items()):
             list_digest, list_record = next(iter(by_digest.items()))
-            held_rev = (
-                prior_state.by_id_list_dt.get((amendment_id, list_dt))
+            held_revs = (
+                prior_state.by_id_list_dt.get((amendment_id, list_dt), [])
                 if prior_state is not None
-                else None
+                else []
             )
-            if held_rev is not None:
+            held_rev: dict[str, Any] | None = None
+            frozen_list_probe = False
+            min_detail_dt: datetime | None = None
+
+            if held_revs:
                 list_only_row = _shape_revision_row(list_record, list_digest=list_digest)
-                if not compatible_list_observation(NAME, held_rev, list_only_row):
-                    raise ValueError(
-                        f"Amendments: conflicting same-date list revision for {amendment_id} "
-                        f"at {list_record['updateDate']}"
+                matched_rev = next(
+                    (rev for rev in held_revs if compatible_list_observation(NAME, rev, list_only_row)),
+                    None,
+                )
+                if matched_rev is not None:
+                    held_rev = matched_rev
+                else:
+                    newest_held = held_revs[0]
+                    if not is_frozen_amendment_latest_action_advance(newest_held, list_only_row):
+                        raise ValueError(
+                            f"Amendments: conflicting same-date list revision for {amendment_id} "
+                            f"at {list_record['updateDate']}"
+                        )
+                    newest_held_dt = validate_revision_instant(newest_held["update_date"], table=NAME)
+                    # If a strictly newer current revision already covers or supersedes this latestAction,
+                    # or a strictly newer list_dt was observed in this run, skip cleanly without re-probing.
+                    if prior_current is not None and prior_current_dt is not None and prior_current_dt > newest_held_dt:
+                        cur_la_date = prior_current.get("latest_action_date")
+                        cur_la_text = prior_current.get("latest_action_text")
+                        new_la_date = list_only_row.get("latest_action_date")
+                        new_la_text = list_only_row.get("latest_action_text")
+                        if (cur_la_date, cur_la_text) == (new_la_date, new_la_text) or (
+                            cur_la_date is not None
+                            and new_la_date is not None
+                            and str(cur_la_date) > str(new_la_date)
+                        ):
+                            continue
+                    if list_dt < max_listed_dt:
+                        continue
+                    held_rev = newest_held
+                    frozen_list_probe = True
+                    min_detail_dt = (
+                        max(newest_held_dt, prior_current_dt)
+                        if prior_current_dt is not None
+                        else newest_held_dt
                     )
 
-            is_historical = list_dt < max_listed_dt or (
-                prior_current_dt is not None and list_dt < prior_current_dt
+            is_historical = (
+                list_dt < max_listed_dt
+                or (not frozen_list_probe and prior_current_dt is not None and list_dt < prior_current_dt)
             )
             if is_historical:
                 # Older list revisions stay list-only and never apply current /detail.
@@ -535,7 +581,7 @@ def build_amendments(
                 continue
 
             # Current list revision: already detail-read at this list instant -> reuse held state.
-            if held_rev is not None and held_rev.get("detail_read") == "true":
+            if not frozen_list_probe and held_rev is not None and held_rev.get("detail_read") == "true":
                 rows.extend(pending_intermediate_rows)
                 continue
 
@@ -549,6 +595,8 @@ def build_amendments(
                     from_list=True,
                     has_enriched_prior=has_enriched_prior,
                     deferred_historical_rows=tuple(pending_intermediate_rows),
+                    frozen_list_probe=frozen_list_probe,
+                    min_detail_dt=min_detail_dt,
                 )
             )
 
@@ -584,7 +632,10 @@ def build_amendments(
         rkey = _refusal_key(candidate.list_record)
         stamp = candidate.list_record.get("updateDate")
         keep_list_row_on_refusal = (
-            candidate.from_list and candidate.held_rev is None and not candidate.has_enriched_prior
+            candidate.from_list
+            and candidate.held_rev is None
+            and not candidate.has_enriched_prior
+            and not candidate.frozen_list_probe
         )
         if max_details is not None and detail_budget_used >= max_details:
             if keep_list_row_on_refusal:
@@ -636,16 +687,25 @@ def build_amendments(
                 rows.append(_shape_revision_row(candidate.list_record, list_digest=candidate.list_digest))
             detail_budget_used += 1
             continue
+        detail_row = _shape_revision_row(
+            candidate.list_record,
+            list_digest=candidate.list_digest,
+            detail_record=detail_record,
+        )
+        if candidate.frozen_list_probe:
+            assert candidate.min_detail_dt is not None
+            new_eff_dt = validate_revision_instant(detail_row["update_date"], table=NAME)
+            if new_eff_dt <= candidate.min_detail_dt:
+                raise ValueError(
+                    f"Amendments: conflicting same-date list revision for {candidate.amendment_id} "
+                    f"at {candidate.list_record['updateDate']} "
+                    f"(detail updateDate {detail_row['update_date']} did not advance past "
+                    f"{candidate.min_detail_dt.isoformat()})"
+                )
         detail_succeeded += 1
         detail_refused.pop(rkey, None)
         rows.extend(candidate.deferred_historical_rows)
-        rows.append(
-            _shape_revision_row(
-                candidate.list_record,
-                list_digest=candidate.list_digest,
-                detail_record=detail_record,
-            )
-        )
+        rows.append(detail_row)
         detail_budget_used += 1
 
     if (
