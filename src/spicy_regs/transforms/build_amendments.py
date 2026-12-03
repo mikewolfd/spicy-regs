@@ -16,8 +16,11 @@ every distinct ``(amendment_id, list_update_date, list_sha256)`` list revision
 observed across walks and passes so older revisions are retained rather than
 dropped by the pool's current-only collapse. Older list revisions stay list-only
 (``detail_read="false"``) and never apply current ``/detail`` state; current
-revisions read ``/detail`` up to ``max_details`` per run. Pre-revision priors
-are refused explicitly before fetching or modifying data.
+revisions read ``/detail`` up to ``max_details`` per run. Isolated persistent
+HTTP 5xx detail bugs are recorded in :data:`DETAIL_REFUSED_KEY` with a 7-day
+cooldown so healthy siblings still update while HTTP 429 and broad 5xx outages
+fail closed. Pre-revision priors are refused explicitly before fetching or
+modifying data.
 """
 
 from __future__ import annotations
@@ -232,8 +235,8 @@ def _checked_through_metadata(
     return result
 
 
-def _refusal_key(key: tuple[str, str, str]) -> str:
-    return f"{key[0]}:{key[1]}:{key[2]}"
+def _refusal_key(record: Mapping[str, Any]) -> str:
+    return f"{record.get('congress')}:{str(record.get('type') or '').lower()}:{record.get('number')}"
 
 
 def _is_refusal_in_cooldown(entry: Mapping[str, Any] | None, stamp: str | None, today: date) -> bool:
@@ -278,14 +281,6 @@ def _amendment_id(record: Mapping[str, Any]) -> str:
     if not shaped_id:
         raise ValueError(f"Amendments: record missing congress/type/number identity: {record!r}")
     return str(shaped_id)
-
-
-def _amendment_key(record: Mapping[str, Any]) -> tuple[str, str, str]:
-    return (
-        str(record["congress"]),
-        str(record["type"]).lower(),
-        str(record["number"]),
-    )
 
 
 def _stub_from_prior(row: Mapping[str, Any]) -> dict[str, Any]:
@@ -370,6 +365,8 @@ class _DetailCandidate:
     list_record: dict[str, Any]
     list_digest: str
     held_rev: dict[str, Any] | None
+    from_list: bool
+    has_enriched_prior: bool
 
 
 def build_amendments(
@@ -501,6 +498,7 @@ def build_amendments(
             if prior_current is not None
             else None
         )
+        has_enriched_prior = prior_current is not None and prior_current.get("detail_read") == "true"
         max_listed_dt = max(by_dt)
 
         for list_dt, by_digest in sorted(by_dt.items()):
@@ -538,6 +536,8 @@ def build_amendments(
                     list_record=list_record,
                     list_digest=list_digest,
                     held_rev=held_rev,
+                    from_list=True,
+                    has_enriched_prior=has_enriched_prior,
                 )
             )
 
@@ -562,13 +562,29 @@ def build_amendments(
                     list_record=_stub_from_prior(prior_row),
                     list_digest=str(prior_row["source_revision_sha256"]),
                     held_rev=prior_row,
+                    from_list=False,
+                    has_enriched_prior=False,
                 )
             )
 
-    def _enrich_or_record_5xx(candidate: _DetailCandidate) -> None:
-        nonlocal detail_attempted, detail_succeeded, last_5xx_error
-        key = _amendment_key(candidate.list_record)
-        rkey = _refusal_key(key)
+    candidates.sort(key=lambda item: (item.list_dt, item.amendment_id), reverse=True)
+    detail_budget_used = 0
+    for candidate in candidates:
+        rkey = _refusal_key(candidate.list_record)
+        stamp = candidate.list_record.get("updateDate")
+        keep_list_row_on_refusal = (
+            candidate.from_list and candidate.held_rev is None and not candidate.has_enriched_prior
+        )
+        if max_details is not None and detail_budget_used >= max_details:
+            if candidate.held_rev is None:
+                # Deferred by max_details: store list-only revision so subsequent runs drain its detail.
+                rows.append(_shape_revision_row(candidate.list_record, list_digest=candidate.list_digest))
+            continue
+        if _is_refusal_in_cooldown(detail_refused.get(rkey), stamp, today):
+            skipped_cooldown.append(rkey)
+            if keep_list_row_on_refusal:
+                rows.append(_shape_revision_row(candidate.list_record, list_digest=candidate.list_digest))
+            continue
         detail_attempted += 1
         try:
             detail_record = _read_detail(reader, candidate.list_record)
@@ -580,7 +596,7 @@ def build_amendments(
             last_5xx_error = exc
             run_refusals.append((rkey, status_code, scrubbed))
             detail_refused[rkey] = {
-                "update_date": candidate.list_record.get("updateDate"),
+                "update_date": stamp,
                 "status_code": status_code,
                 "observed_at": today.isoformat(),
             }
@@ -595,18 +611,19 @@ def build_amendments(
                 evidence.event(
                     "amendment-detail-refusal",
                     amendment_key=rkey,
-                    congress=key[0],
-                    amendment_type=key[1],
-                    amendment_number=key[2],
+                    congress=str(candidate.list_record.get("congress") or ""),
+                    amendment_type=str(candidate.list_record.get("type") or "").lower(),
+                    amendment_number=str(candidate.list_record.get("number") or ""),
                     status_code=status_code,
-                    update_date=candidate.list_record.get("updateDate"),
+                    update_date=stamp,
                     message=scrubbed[:300],
                 )
             if len(run_refusals) > MAX_DETAIL_REFUSALS_PER_RUN:
                 raise
-            if candidate.held_rev is None:
+            if keep_list_row_on_refusal:
                 rows.append(_shape_revision_row(candidate.list_record, list_digest=candidate.list_digest))
-            return
+            detail_budget_used += 1
+            continue
         detail_succeeded += 1
         detail_refused.pop(rkey, None)
         rows.append(
@@ -616,23 +633,6 @@ def build_amendments(
                 detail_record=detail_record,
             )
         )
-
-    candidates.sort(key=lambda item: (item.list_dt, item.amendment_id), reverse=True)
-    detail_budget_used = 0
-    for candidate in candidates:
-        if max_details is not None and detail_budget_used >= max_details:
-            if candidate.held_rev is None:
-                # Deferred by max_details: store list-only revision so subsequent runs drain its detail.
-                rows.append(_shape_revision_row(candidate.list_record, list_digest=candidate.list_digest))
-            continue
-        rkey = _refusal_key(_amendment_key(candidate.list_record))
-        stamp = candidate.list_record.get("updateDate")
-        if _is_refusal_in_cooldown(detail_refused.get(rkey), stamp, today):
-            skipped_cooldown.append(rkey)
-            if candidate.held_rev is None:
-                rows.append(_shape_revision_row(candidate.list_record, list_digest=candidate.list_digest))
-            continue
-        _enrich_or_record_5xx(candidate)
         detail_budget_used += 1
 
     if (

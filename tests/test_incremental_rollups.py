@@ -325,16 +325,23 @@ def test_amendments_degrade_gracefully_on_isolated_detail_500_and_fail_closed_on
         assert refused is not None
         return refused
 
+    def _current_by_number(path: Path) -> dict[str, dict[str, Any]]:
+        current = select_current_rows(pq.read_table(path).to_pylist(), "amendments")
+        return {row["amendment_number"]: row for row in current.values()}
+
     # 1. Isolated HTTP 500 on 3339 preserves healthy siblings 3340 & 3338, archives evidence.refusal, scrubs key.
     ev1 = StubEvidence()
     reader1 = DetailFaultReader([_item(3340), _item(3339), _item(3338)], {"/3339": 500})
     out1 = mod.build_amendments(
         tmp_path, reader=reader1, max_details=10, download_prior=no_download, evidence=cast(Any, ev1)
     )
-    rows1 = {r["amendment_number"]: r for r in pq.read_table(out1).to_pylist()}
+    rows1 = _current_by_number(out1)
     assert rows1["3340"]["sponsor_bioguide_id"] == "S000001"
+    assert rows1["3340"]["detail_read"] == "true"
     assert rows1["3338"]["sponsor_bioguide_id"] == "S000001"
+    assert rows1["3338"]["detail_read"] == "true"
     assert rows1["3339"]["sponsor_bioguide_id"] is None
+    assert rows1["3339"]["detail_read"] == "false"
     refused1 = _read_refused(out1)
     assert refused1 == {
         "112:samdt:3339": {"observed_at": "2026-03-01", "status_code": 500, "update_date": "2026-01-01T00:00:00Z"}
@@ -362,17 +369,18 @@ def test_amendments_degrade_gracefully_on_isolated_detail_500_and_fail_closed_on
     assert _read_refused(out2_empty) == refused1
     assert mod.CHECKED_THROUGH_KEY.encode() in (pq.read_metadata(out2_empty).metadata or {})
 
-    # 3. Unenriched prior row updated to newer updateDate (still 500) retains prior revision and adds new list revision + cooldown stamp.
+    # 3. Unenriched prior row updated to newer updateDate (still 500) retains prior revision & refreshes current + cooldown.
     prior.write_bytes(out2_empty.read_bytes())
     reader_upd_500 = DetailFaultReader([_item(3339, "2026-01-15T00:00:00Z")], {"/3339": 500})
     out_upd_500 = mod.build_amendments(tmp_path, reader=reader_upd_500, max_details=10, download_prior=no_download)
-    all_upd = pq.read_table(out_upd_500).to_pylist()
-    current_upd = select_current_rows(all_upd, "amendments")
-    assert current_upd[("112-samdt-3339",)]["update_date"] == "2026-01-15T00:00:00Z"
-    assert [r["update_date"] for r in all_upd if r["amendment_number"] == "3339"] == [
-        "2026-01-15T00:00:00Z",
+    all_upd_rows = pq.read_table(out_upd_500).to_pylist()
+    assert sorted(r["update_date"] for r in all_upd_rows if r["amendment_number"] == "3339") == [
         "2026-01-01T00:00:00Z",
+        "2026-01-15T00:00:00Z",
     ]
+    rows_upd = _current_by_number(out_upd_500)
+    assert rows_upd["3339"]["update_date"] == "2026-01-15T00:00:00Z"
+    assert rows_upd["3339"]["detail_read"] == "false"
     assert _require_refused(out_upd_500)["112:samdt:3339"]["update_date"] == "2026-01-15T00:00:00Z"
     upd_500_bytes = out_upd_500.read_bytes()
     # Subsequent empty-list run sees matching update_date in prior Parquet and honors cooldown!
@@ -389,19 +397,17 @@ def test_amendments_degrade_gracefully_on_isolated_detail_500_and_fail_closed_on
         p.write_bytes(payload)
         return sub
 
-    # 4. Already-enriched prior row re-listed with newer updateDate hitting 500 preserves held enriched revision and records pending list revision.
+    # 4. Already-enriched prior row re-listed with newer updateDate hitting 500 preserves sponsor & amended_bill_id.
     enr_dir = _subdir_with_prior("case_enriched_500", upd_500_bytes)
     reader_enr_500 = DetailFaultReader(
         [_item(3340, "2026-01-20T00:00:00Z"), _item(3342, "2026-01-20T00:00:00Z")], {"/3340": 500}
     )
     out_enr_500 = mod.build_amendments(enr_dir, reader=reader_enr_500, max_details=10, download_prior=no_download)
-    all_enr = pq.read_table(out_enr_500).to_pylist()
-    revs_3340_enr = {r["update_date"]: r for r in all_enr if r["amendment_number"] == "3340"}
-    assert revs_3340_enr["2026-01-01T00:00:00Z"]["sponsor_bioguide_id"] == "S000001"
-    assert revs_3340_enr["2026-01-01T00:00:00Z"]["amended_bill_id"] == "112-s-1"
-    assert revs_3340_enr["2026-01-01T00:00:00Z"]["detail_read"] == "true"
-    assert revs_3340_enr["2026-01-20T00:00:00Z"]["detail_read"] == "false"
-    assert select_current_rows(all_enr, "amendments")[("112-samdt-3342",)]["sponsor_bioguide_id"] == "S000001"
+    rows_enr = _current_by_number(out_enr_500)
+    assert rows_enr["3340"]["sponsor_bioguide_id"] == "S000001"
+    assert rows_enr["3340"]["amended_bill_id"] == "112-s-1"
+    assert rows_enr["3340"]["detail_read"] == "true"
+    assert rows_enr["3342"]["sponsor_bioguide_id"] == "S000001"
     assert "112:samdt:3340" in _require_refused(out_enr_500)
 
     # 5. max_details=0 persists new list row, preserves prior refusals, and does NOT emit bogus cooldown warning.
@@ -411,7 +417,8 @@ def test_amendments_degrade_gracefully_on_isolated_detail_500_and_fail_closed_on
     out_zero = mod.build_amendments(zero_dir, reader=reader_zero, max_details=0, download_prior=no_download)
     assert reader_zero.detail_calls == []
     assert annotations == []
-    assert "3345" in {r["amendment_number"] for r in pq.read_table(out_zero).to_pylist()}
+    assert "3345" in _current_by_number(out_zero)
+    assert _current_by_number(out_zero)["3345"]["detail_read"] == "false"
     assert _read_refused(out_zero) == {
         "112:samdt:3339": {"observed_at": "2026-03-01", "status_code": 500, "update_date": "2026-01-15T00:00:00Z"}
     }
@@ -436,39 +443,43 @@ def test_amendments_degrade_gracefully_on_isolated_detail_500_and_fail_closed_on
         )
     assert not (case_mixed_dir / "amendments.parquet").exists()
 
-    # 6c. Cooldown expiration when Congress.gov heals (200) enriches 3339 and removes DETAIL_REFUSED_KEY.
+    # 6c. Cooldown expiration when Congress.gov heals (200) enriches 3339, retains historical rev, removes DETAIL_REFUSED_KEY.
     fake_today[0] = fake_today[0] + timedelta(days=mod.DETAIL_REFUSAL_COOLDOWN_DAYS)
     heal_dir = _subdir_with_prior("case_cooldown_heal", exp_500_bytes)
     reader_heal = DetailFaultReader([], {})
     out_heal = mod.build_amendments(heal_dir, reader=reader_heal, max_details=10, download_prior=no_download)
-    current_heal = select_current_rows(pq.read_table(out_heal).to_pylist(), "amendments")
-    assert current_heal[("112-samdt-3339",)]["sponsor_bioguide_id"] == "S000001"
-    assert current_heal[("112-samdt-3339",)]["detail_read"] == "true"
+    heal_3339_revs = sorted(
+        (r["update_date"], r["detail_read"])
+        for r in pq.read_table(out_heal).to_pylist()
+        if r["amendment_number"] == "3339"
+    )
+    assert heal_3339_revs == [("2026-01-01T00:00:00Z", "false"), ("2026-01-15T00:00:00Z", "true")]
+    rows_heal = _current_by_number(out_heal)
+    assert rows_heal["3339"]["sponsor_bioguide_id"] == "S000001"
+    assert rows_heal["3339"]["detail_read"] == "true"
     assert _read_refused(out_heal) is None
 
-    # 7. max_details=None preserves prior enriched revision on transient 500 AND honors cooldown on next run!
+    # 7. max_details=None preserves prior enriched rows on transient 500 AND honors cooldown on next run!
     none_dir = _subdir_with_prior("case_max_details_none", out_heal.read_bytes())
     none_prior = prior_scratch_path(none_dir, "amendments")
     reader_none_1 = DetailFaultReader(
         [_item(3340, "2026-03-10T00:00:00Z"), _item(3343, "2026-03-10T00:00:00Z")], {"/3340": 500}
     )
     out_none_1 = mod.build_amendments(none_dir, reader=reader_none_1, max_details=None, download_prior=no_download)
-    all_none_1 = pq.read_table(out_none_1).to_pylist()
-    revs_3340_1 = {r["update_date"]: r for r in all_none_1 if r["amendment_number"] == "3340"}
-    assert revs_3340_1["2026-01-01T00:00:00Z"]["sponsor_bioguide_id"] == "S000001"
-    assert revs_3340_1["2026-01-01T00:00:00Z"]["amended_bill_id"] == "112-s-1"
-    assert revs_3340_1["2026-01-01T00:00:00Z"]["detail_read"] == "true"
-    assert revs_3340_1["2026-03-10T00:00:00Z"]["detail_read"] == "false"
-    assert select_current_rows(all_none_1, "amendments")[("112-samdt-3343",)]["sponsor_bioguide_id"] == "S000001"
+    rows_none_1 = _current_by_number(out_none_1)
+    assert rows_none_1["3340"]["sponsor_bioguide_id"] == "S000001"
+    assert rows_none_1["3340"]["amended_bill_id"] == "112-s-1"
+    assert rows_none_1["3340"]["detail_read"] == "true"
+    assert rows_none_1["3343"]["sponsor_bioguide_id"] == "S000001"
     assert "112:samdt:3340" in _require_refused(out_none_1)
     # Next max_details=None run skips 3340 in cooldown even when it is the ONLY listed item (no crash, no overwrite).
     none_prior.write_bytes(out_none_1.read_bytes())
     reader_none_2 = DetailFaultReader([_item(3340, "2026-03-10T00:00:00Z")], {"/3340": 500})
     out_none_2 = mod.build_amendments(none_dir, reader=reader_none_2, max_details=None, download_prior=no_download)
     assert reader_none_2.detail_calls == []
-    revs_3340_2 = {r["update_date"]: r for r in pq.read_table(out_none_2).to_pylist() if r["amendment_number"] == "3340"}
-    assert revs_3340_2["2026-01-01T00:00:00Z"]["sponsor_bioguide_id"] == "S000001"
-    assert revs_3340_2["2026-03-10T00:00:00Z"]["detail_read"] == "false"
+    rows_none_2 = _current_by_number(out_none_2)
+    assert rows_none_2["3340"]["sponsor_bioguide_id"] == "S000001"
+    assert rows_none_2["3340"]["detail_read"] == "true"
 
     # 8. Clock skew (future observed_at) & malformed DETAIL_REFUSED_KEY metadata recover cleanly.
     assert not mod._is_refusal_in_cooldown(
