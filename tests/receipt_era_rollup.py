@@ -53,7 +53,7 @@ from spicy_regs.navigation_read_outcomes import (
 from spicy_regs.phase_log import phase_log
 from spicy_regs.pipelines.rollups.subject_receipts import NativeReceiptLifecycle, dataset_policy
 from spicy_regs.transforms.parquet_rows import write_rows
-from spicy_regs.transforms.regulations_receipts import write_held_dataset
+from tests.regulations_receipt_fixtures import write_held_dataset
 from tests.legislative_receipt_fixtures import write_legislative_outputs
 
 
