@@ -1503,15 +1503,16 @@ def _create_live_reader(family: str, *, evidence: CaptureEvidence | None = None)
         raise RuntimeError(f"{family}: live gap-fill needs an api.data.gov key ({', '.join(API_KEY_ENV_VARS)})")
     if family == "amendments":
         if evidence is not None:
-            evidence.credential = api_key
+            from spicy_regs.sources.retained import RetainedCongressListingReader
+
+            return RetainedCongressListingReader(
+                budget=AMENDMENTS_BUDGET,
+                api_key=api_key,
+                evidence=evidence,
+            )
         return CongressListingReader(
             budget=AMENDMENTS_BUDGET,
             api_key=api_key,
-            transport=(
-                None
-                if evidence is None
-                else evidence.transport(stage="amendment-response", max_bytes=AMENDMENTS_BUDGET.max_page_bytes)
-            ),
         )
     return listing_reader(api_key, evidence=evidence)
 
