@@ -111,9 +111,13 @@ def _sha(path: Path) -> str:
 
 
 def _custom_metadata(path: Path) -> dict[bytes, bytes]:
-    from spicy_regs.processing_checkpoints import custom_metadata
+    from spicy_regs.processing_checkpoints import SOURCE_COLUMNS_KEY, custom_metadata
 
-    return {k: v for k, v in custom_metadata(path).items() if not k.startswith(_PRINT_CONTEXT)}
+    return {
+        k: v
+        for k, v in custom_metadata(path).items()
+        if not k.startswith(_PRINT_CONTEXT) and k != SOURCE_COLUMNS_KEY
+    }
 
 
 def has_checkpoint_metadata(path: Path) -> bool:
@@ -210,10 +214,11 @@ def _write_mapped_member(
     identity_fields: tuple[str, ...],
     seen: set[tuple[Any, ...]],
     ordinal_start: int = 0,
+    checkpoint_path: Path | None = None,
 ) -> int:
     import pyarrow as pa
     import pyarrow.parquet as pq
-    from spicy_regs.processing_checkpoints import column_schema, column_writer
+    from spicy_regs.processing_checkpoints import column_schema, sidecar_path
 
     metadata = _custom_metadata(source)
     out_schema = schema.with_metadata(metadata) if metadata else schema
@@ -224,6 +229,10 @@ def _write_mapped_member(
     checkpoint_rows: list[dict[str, Any]] = []
     columns = _bill_checkpoint_columns(dataset)
     checkpoint_schema = column_schema(columns, [schema.field(name) for name in identity_fields])
+    cp_target = (sidecar_path(destination) if checkpoint_path is None else checkpoint_path) if columns else None
+    cp_staged = cp_target.with_name(f".{cp_target.name}.partial") if cp_target is not None else None
+    if cp_target is not None:
+        cp_target.parent.mkdir(parents=True, exist_ok=True)
     fields = _print_context_fields(dataset)
     context: list[Mapping[str, Any]] = []
     court_keys: dict[str, str] = {}
@@ -243,7 +252,11 @@ def _write_mapped_member(
     try:
         with (
             pq.ParquetWriter(staged, out_schema, compression="zstd") as writer,
-            column_writer(writer, checkpoint_schema) if columns else nullcontext() as checkpoint,
+            (
+                pq.ParquetWriter(cp_staged, checkpoint_schema, compression="zstd")
+                if cp_staged is not None
+                else nullcontext()
+            ) as checkpoint,
         ):
             for raw in _source_rows(source):
                 try:
@@ -283,10 +296,14 @@ def _write_mapped_member(
                     flush(writer, checkpoint)
             if batch_rows:
                 flush(writer, checkpoint)
+        if cp_target is not None and cp_staged is not None:
+            cp_staged.replace(cp_target)
+        staged.replace(destination)
     except BaseException:
         staged.unlink(missing_ok=True)
+        if cp_staged is not None:
+            cp_staged.unlink(missing_ok=True)
         raise
-    staged.replace(destination)
     return ordinal
 
 
@@ -311,8 +328,16 @@ def to_public(dataset: str, source: Path, destination: Path) -> list[str]:
         written: list[str] = []
         ordinal = 0
         try:
+            from spicy_regs.processing_checkpoints import sidecar_key
+
             for member in members:
                 relative = member.relative_to(source)
+                member_key = f"{dataset}/{relative.as_posix()}"
+                cp_target = (
+                    destination.parent / sidecar_key(member_key)
+                    if _bill_checkpoint_columns(dataset)
+                    else None
+                )
                 ordinal = _write_mapped_member(
                     dataset,
                     member,
@@ -321,8 +346,9 @@ def to_public(dataset: str, source: Path, destination: Path) -> list[str]:
                     identity_fields=identity_fields,
                     seen=seen,
                     ordinal_start=ordinal,
+                    checkpoint_path=cp_target,
                 )
-                written.append(f"{dataset}/{relative.as_posix()}")
+                written.append(member_key)
             if destination.exists():
                 shutil.rmtree(destination)
             staged_dir.replace(destination)
@@ -400,7 +426,7 @@ def write_file_outcomes(
     import pyarrow.parquet as pq
     from spicy_regs.etl_receipts import exact_json
     from spicy_regs.navigation_read_outcomes import FILE_POLICIES, READ_TABLES
-    from spicy_regs.processing_checkpoints import PREFIX
+    from spicy_regs.processing_checkpoints import file_checkpoint_path
 
     outcome_policy = FILE_POLICIES[table_name]
     schema = outcome_policy.subject_schema
@@ -492,16 +518,25 @@ def write_file_outcomes(
         rows.extend(_carry_file_outcomes(dataset, entry, stage, generation_id, rows))
     destination.parent.mkdir(parents=True, exist_ok=True)
     staged = destination.with_name(f".{destination.name}.partial")
+    staged_checkpoints: list[tuple[Path, Path]] = []
     try:
         table = pa.Table.from_pylist(rows, schema=schema) if rows else schema.empty_table()
         with pq.ParquetWriter(staged, schema, compression="zstd") as writer:
             writer.write_table(table)
-            for name, path in (checkpoints or {}).items():
-                writer.add_key_value_metadata({PREFIX + name.encode(): path.read_bytes()})
+        for name, path in (checkpoints or {}).items():
+            cp_target = file_checkpoint_path(destination.parent, name)
+            cp_target.parent.mkdir(parents=True, exist_ok=True)
+            cp_staged = cp_target.with_name(f".{cp_target.name}.partial")
+            shutil.copyfile(path, cp_staged)
+            staged_checkpoints.append((cp_staged, cp_target))
+        for cp_staged, cp_target in staged_checkpoints:
+            cp_staged.replace(cp_target)
+        staged.replace(destination)
     except BaseException:
         staged.unlink(missing_ok=True)
+        for cp_staged, _ in staged_checkpoints:
+            cp_staged.unlink(missing_ok=True)
         raise
-    staged.replace(destination)
     return destination
 
 
@@ -841,6 +876,7 @@ def as_builder_input(
     destination: Path,
     *,
     file_outcomes: Sequence[Path] = (),
+    checkpoints: Sequence[Path] = (),
 ) -> Path:
     """Write ``dataset``'s published ``tables`` back into the builder's all-VARCHAR input shape.
 
@@ -854,6 +890,8 @@ def as_builder_input(
 
     if dataset not in READABLE:
         raise ValueError(f"{dataset}: no reader of its published table as builder input (legislative_tables.READABLE)")
+    if checkpoints and len(checkpoints) != len(tables):
+        raise ValueError(f"{dataset}: checkpoint member count differs from table member count")
     spec = field_registry()[dataset]
     columns = tuple(field["name"] for field in spec["fields"])
     if dataset in BILL_TABLES:
@@ -875,12 +913,19 @@ def as_builder_input(
     try:
         with pq.ParquetWriter(staged, schema, compression="zstd") as writer:
             if bill_columns := _bill_checkpoint_columns(dataset):
-                for table_path in tables:
+                for index, table_path in enumerate(tables):
+                    cp_path = checkpoints[index] if checkpoints else None
                     with pq.ParquetFile(table_path) as reader:
                         rows = (row for batch in reader.iter_batches(batch_size=_BATCH) for row in batch.to_pylist())
                         keys = tuple(reader.schema_arrow.field(name) for name in spec["identity_fields"])
                         restored = restore_columns(
-                            reader, bill_columns, keys, rows, lambda row: _source_row(dataset, row)
+                            reader,
+                            bill_columns,
+                            keys,
+                            rows,
+                            lambda row: _source_row(dataset, row),
+                            source_path=table_path,
+                            checkpoint_path=cp_path,
                         )
                         while piece := list(islice(restored, _BATCH)):
                             writer.write_table(pa.Table.from_pylist(piece, schema=schema))

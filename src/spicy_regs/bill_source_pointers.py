@@ -7,7 +7,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 
 from spicy_regs.etl_bulk import bulk_connection
-from spicy_regs.processing_checkpoints import SOURCE_COLUMNS_KEY
+from spicy_regs.processing_checkpoints import open_checkpoint_file
 
 POINTER = pa.field("source_sha256", pa.string())
 
@@ -45,11 +45,16 @@ def published_schema_matches(dataset: str, selected: pa.Schema, base: pa.Schema)
     return selected.equals(base) or (dataset in DESCRIPTIONS and selected.equals(base.append(POINTER)))
 
 
-def _checkpoint_sources(file: pq.ParquetFile, fields: tuple[str, ...]) -> pa.Table:
-    saved = (file.metadata.metadata or {}).get(SOURCE_COLUMNS_KEY)
-    if saved is None:
-        raise ValueError("Selected bill source pointer is missing its processing checkpoint")
-    with pq.ParquetFile(pa.BufferReader(saved)) as checkpoint:
+def _checkpoint_sources(
+    path: Path, file: pq.ParquetFile, fields: tuple[str, ...], *, checkpoint_path: Path | None = None
+) -> pa.Table:
+    try:
+        checkpoint = open_checkpoint_file(file, source_path=path, checkpoint_path=checkpoint_path)
+    except ValueError as error:
+        if "missing its processing checkpoint" in str(error):
+            raise ValueError("Selected bill source pointer is missing its processing checkpoint") from None
+        raise
+    with checkpoint:
         if checkpoint.metadata.num_rows != file.metadata.num_rows or any(
             name not in checkpoint.schema_arrow.names for name in fields
         ):
@@ -58,7 +63,16 @@ def _checkpoint_sources(file: pq.ParquetFile, fields: tuple[str, ...]) -> pa.Tab
     return data.append_column("member_row", pa.array(range(data.num_rows), type=pa.int64()))
 
 
-def _source_matches(dataset, source, prior, current_file, selected_file):
+def _source_matches(
+    dataset,
+    source,
+    prior,
+    current_file,
+    selected_file,
+    *,
+    checkpoint: Path | None = None,
+    prior_checkpoint: Path | None = None,
+):
     """Yield source links ordered by row ordinal, with no assignment by identity alone."""
     columns = current_file.schema_arrow.names
     on_row = " AND ".join(f'c."{name}" IS NOT DISTINCT FROM p."{name}"' for name in columns)
@@ -74,8 +88,10 @@ def _source_matches(dataset, source, prior, current_file, selected_file):
         materialize = ""
         if fields := _SOURCE_CHECKPOINTS.get(dataset):
             materialize = "MATERIALIZED"
-            con.register("current_source", _checkpoint_sources(current_file, fields))
-            con.register("prior_source", _checkpoint_sources(selected_file, fields))
+            con.register("current_source", _checkpoint_sources(source, current_file, fields, checkpoint_path=checkpoint))
+            con.register(
+                "prior_source", _checkpoint_sources(prior, selected_file, fields, checkpoint_path=prior_checkpoint)
+            )
             # Attach each checkpoint by ordinal before comparing the two populations.
             # A four-way join can pair millions of unrelated rows that share a source URL.
             source_columns = ", ".join(f's."{name}" AS checkpoint_{i}' for i, name in enumerate(fields))
@@ -98,7 +114,15 @@ def _source_matches(dataset, source, prior, current_file, selected_file):
             yield from rows
 
 
-def write_pointers(dataset: str, source: Path, target: Path, *, prior: Path | None = None) -> None:
+def write_pointers(
+    dataset: str,
+    source: Path,
+    target: Path,
+    *,
+    prior: Path | None = None,
+    checkpoint: Path | None = None,
+    prior_checkpoint: Path | None = None,
+) -> None:
     """Add nullable pointers and carry only links whose full native row and source details still agree."""
     staged = target.with_name(f".{target.name}.pointers.partial")
     try:
@@ -111,7 +135,15 @@ def write_pointers(dataset: str, source: Path, target: Path, *, prior: Path | No
                 if not published_schema_matches(dataset, selected.schema_arrow, current.schema_arrow):
                     raise ValueError(f"{dataset}: selected source pointer member has unexpected columns")
                 if POINTER.name in selected.schema_arrow.names:
-                    matches = _source_matches(dataset, source, prior, current, selected)
+                    matches = _source_matches(
+                        dataset,
+                        source,
+                        prior,
+                        current,
+                        selected,
+                        checkpoint=checkpoint,
+                        prior_checkpoint=prior_checkpoint,
+                    )
                     stack.callback(matches.close)
             writer = stack.enter_context(pq.ParquetWriter(staged, schema, compression="zstd"))
             metadata = {
@@ -139,15 +171,44 @@ def write_pointers(dataset: str, source: Path, target: Path, *, prior: Path | No
         staged.unlink(missing_ok=True)
 
 
-def retain_pointers(dataset: str, target: Path, subjects: tuple[Path, ...]) -> None:
+def retain_pointers(
+    dataset: str,
+    target: Path,
+    subjects: tuple[Path, ...],
+    *,
+    prior_checkpoints: tuple[Path, ...] = (),
+) -> None:
     """Apply admitted selected links to a freshly mapped table before file outcomes pin its members."""
+    if prior_checkpoints and len(prior_checkpoints) != len(subjects):
+        raise ValueError(f"{dataset}: selected checkpoint member count differs from subject member count")
     if target.is_file():
         if len(subjects) > 1:
             raise ValueError(f"{dataset}: expected one selected native member")
-        write_pointers(dataset, target, target, prior=subjects[0] if subjects else None)
+        write_pointers(
+            dataset,
+            target,
+            target,
+            prior=subjects[0] if subjects else None,
+            prior_checkpoint=prior_checkpoints[0] if prior_checkpoints else None,
+        )
         return
     prior_members = {path.relative_to(path.parent.parent): path for path in subjects}
     if len(prior_members) != len(subjects):
         raise ValueError(f"{dataset}: duplicate selected native member path")
+    prior_cp_map = (
+        {
+            subj.relative_to(subj.parent.parent): cp
+            for subj, cp in zip(subjects, prior_checkpoints, strict=True)
+        }
+        if prior_checkpoints
+        else {}
+    )
     for member in sorted(target.rglob("*.parquet")):
-        write_pointers(dataset, member, member, prior=prior_members.get(member.relative_to(target)))
+        rel = member.relative_to(target)
+        write_pointers(
+            dataset,
+            member,
+            member,
+            prior=prior_members.get(rel),
+            prior_checkpoint=prior_cp_map.get(rel),
+        )
