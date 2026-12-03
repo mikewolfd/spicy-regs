@@ -138,7 +138,6 @@ def write_congress_dataset(
     generation_id: str,
     witnesses: Sequence[Mapping[str, Any]] = (),
     prior: CongressInput | None = None,
-    bulk: bool = False,
     validate: bool = True,
     on_fresh_failure: Callable[[], None] | None = None,
 ) -> tuple[Path | None, Path]:

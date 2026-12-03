@@ -1,9 +1,15 @@
-"""Court policy declarations, file witnesses, and native cluster export watermarks."""
+"""Court policy declarations, file witnesses, bulk typing, and native cluster export watermarks."""
+
+import importlib
+import random
+import re
+import struct
 
 import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
+from spicy_regs import court_bulk
 from spicy_regs.court_receipts import POLICIES, file_witness
 from spicy_regs.court_subjects import SUBJECT_SCHEMAS
 from spicy_regs.etl_policy_registry import installed_policies
@@ -45,3 +51,25 @@ def test_installed_court_policies_keep_historical_descriptors_and_file_witness(t
     assert witness["source_uri"] is None
     assert witness["sha256"].startswith("sha256:")
     build_generation(tmp_path / "plain", family="courtlistener", files=[path], expected_keys=[path.name])
+
+
+def test_decimal_text_parses_to_the_same_double_as_python():
+    import duckdb
+
+    rng = random.Random(11)
+    texts = [repr(rng.random()) for _ in range(20000)] + [str(rng.randrange(0, 10**17)) + "e-17" for _ in range(5000)]
+    texts += [format(rng.random() * 10 ** rng.randrange(-30, 0), ".17g") for _ in range(5000)]
+    got = duckdb.connect().execute("SELECT TRY_CAST(t AS DOUBLE) FROM (SELECT unnest(?) AS t)", [texts]).fetchall()
+    assert [struct.pack("<d", g[0]) for g in got] == [struct.pack("<d", float(t)) for t in texts]
+    assert all(re.fullmatch(court_bulk._DECIMAL.strip("'"), t) for t in texts)
+
+
+def test_the_pipelines_own_source_schemas_are_mapped():
+    tables = importlib.import_module("spicy_regs.transforms.build_court_bulk_tables")
+    _SCHEMA = importlib.import_module("spicy_regs.transforms.build_court_opinion_clusters")._SCHEMA
+
+    for table in (tables.CITATIONS, tables.CITATION_MAP, tables.PARENTHETICALS, tables.OPINIONS):
+        assert court_bulk.eligible(table.output.removesuffix(".parquet"), table.input_schema)
+    assert court_bulk.eligible("court_opinion_clusters", _SCHEMA)
+    # An all-text clusters input has the prose column as one string.
+    assert court_bulk.eligible("court_opinion_clusters", pa.schema([(name, pa.string()) for name in _SCHEMA.names]))

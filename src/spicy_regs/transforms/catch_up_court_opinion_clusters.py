@@ -320,7 +320,7 @@ def held_selection(evidence: CaptureEvidence | None) -> tuple[date, int] | None:
     """
     if evidence is None:
         return None
-    # Named literally: a conversion hands on the events it finds read back this way (native_conversion.INHERITED_EVENTS).
+    # Named literally so daily catch-up and bulk rebuild journals inherit the same selection events.
     stated = evidence.inherited_event("catchup-selection") or evidence.inherited_event("export-selection")
     try:
         if stated is None or type(stated["through"]) is not int:

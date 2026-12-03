@@ -360,7 +360,7 @@ class ReceiptEraRollup(NativeReceiptLifecycle):
                 with phase_log("write-dataset", dataset=dataset, writer="congress"):
                     subject, receipt = write_congress_dataset(
                         path, destination, dataset=dataset, generation_id=self.receipt_generation_id, prior=held,
-                        bulk=True, on_fresh_failure=lambda: fresh_failure_datasets.append(dataset),
+                        on_fresh_failure=lambda: fresh_failure_datasets.append(dataset),
                         validate=False,  # the prior was admitted when selected; the new pair is admitted with its generation
                     )
             else:
