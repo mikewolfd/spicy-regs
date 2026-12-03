@@ -1275,3 +1275,70 @@ def test_plaw_bulk_archive_403_aborts_and_refused_zip_journals_and_falls_back(tm
     assert [s.number for s in uslm.selections] == [110, 109, 104, 1]
     assert _by_law(laws)["119-public-1"]["uslm_outcome"] == "captured"
     assert any(e["event"] == "uslm-archive-refused" for e in _journal(evidence))
+
+
+def test_plaw_bulk_multi_congress_closes_prior_archives_on_transition_and_skips_pre_113(tmp_path, monkeypatch):
+    """Multi-Congress run (112, 118, 119): closes each Congress's ZipFile on transition and skips <113."""
+    from spicy_regs.transforms import build_laws as build_laws_mod
+
+    monkeypatch.setenv("BILL_FAMILY_CONGRESSES", "112,118,119")
+    uslm_118 = USLM_BYTES.replace(b"119", b"118")
+    law_118 = {
+        **LAW_119_1,
+        "congress": 118,
+        "url": "https://api.congress.gov/v3/bill/118/s/5?format=json",
+        "laws": [{"type": "Public Law", "number": "118-1"}],
+    }
+    law_112 = {
+        **LAW_119_1,
+        "congress": 112,
+        "url": "https://api.congress.gov/v3/bill/112/s/5?format=json",
+        "laws": [{"type": "Public Law", "number": "112-1"}],
+    }
+    reader = StubListingReader({112: [law_112], 118: [law_118], 119: [LAW_119_1]})
+    uslm = StubBulkUslm({
+        (119, "public"): _plaw_zip({"PLAW-119publ1.xml": USLM_BYTES}),
+        (118, "public"): _plaw_zip({"PLAW-118publ1.xml": uslm_118}),
+    })
+
+    real_open_archive = build_laws_mod._open_plaw_archive
+    opened_archives: list[tuple[int, str, zipfile.ZipFile]] = []
+    prior_closed_on_transition: list[bool] = []
+
+    def tracking_open_archive(acquire_archive, congress, kind, evidence):
+        if opened_archives:
+            # Prior Congress archive must already be closed by _close_archives() before opening the next Congress's ZIP.
+            prior_closed_on_transition.append(all(zf.fp is None for _, _, zf in opened_archives))
+        result = real_open_archive(acquire_archive, congress, kind, evidence)
+        if result is not None:
+            opened_archives.append((congress, kind, result[1]))
+        return result
+
+    monkeypatch.setattr(build_laws_mod, "_open_plaw_archive", tracking_open_archive)
+    laws, _, _, sections = _build(tmp_path, reader=reader, uslm=uslm)
+
+    assert uslm.archive_calls == [(119, "public"), (118, "public")]
+    assert uslm.selections == []
+    assert [(c, k) for c, k, _ in opened_archives] == [(119, "public"), (118, "public")]
+    assert prior_closed_on_transition == [True]
+    assert all(zf.fp is None for _, _, zf in opened_archives)
+
+    by_law = _by_law(laws)
+    assert by_law["119-public-1"]["uslm_outcome"] == "captured"
+    assert by_law["118-public-1"]["uslm_outcome"] == "captured"
+    assert by_law["112-public-1"]["uslm_outcome"] == "not_requested"
+    assert by_law["112-public-1"]["law_text_outcome"] == "not_requested"
+    assert {r["law_id"] for r in _rows(sections)} == {"119-public-1", "118-public-1"}
+
+
+def test_plaw_max_uslm_zero_disables_bulk_archive_and_per_law_acquisition(tmp_path, scoped):
+    pub_zip = _plaw_zip({"PLAW-119publ1.xml": USLM_BYTES})
+    uslm = StubBulkUslm({(119, "public"): pub_zip})
+    laws, _, _, sections = _build(tmp_path, reader=StubListingReader({119: [LAW_119_1]}), uslm=uslm, max_uslm=0)
+
+    assert uslm.archive_calls == []
+    assert uslm.selections == []
+    row = _by_law(laws)["119-public-1"]
+    assert row["uslm_outcome"] == "not_requested"
+    assert row["law_text_outcome"] == "not_requested"
+    assert _rows(sections) == []
