@@ -1193,7 +1193,7 @@ class RollupPipeline(Pipeline):
                         if key in written:
                             continue
                         descriptor = prior["tables"][key]
-                        if "members" in descriptor:
+                        if publication.is_split_table(descriptor):
                             # A split sibling is carried member for member, each checked against its pin, and is
                             # not declared carried whole: publication copies every unchanged member server-side.
                             r2.download_members(key, build_dir)

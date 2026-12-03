@@ -838,6 +838,24 @@ def _admit_remote_source_views(con, sources: list[_RemoteSourceView]) -> list[bo
     return admitted
 
 
+#: Bounded in-process cache of verified immutable per-family member manifests, keyed by base URL then
+#: ``(remote_key, sha256)``. Every entry is SHA-256-verified against ``memberManifest.sha256`` before caching.
+_MEMBER_MANIFEST_CACHE: dict[str, dict[tuple[str, str], bytes]] = {}
+
+
+def _member_manifest_cache(base_url: str) -> dict[tuple[str, str], bytes]:
+    base = base_url.rstrip("/")
+    cache = _MEMBER_MANIFEST_CACHE.get(base)
+    if cache is None:
+        if len(_MEMBER_MANIFEST_CACHE) >= 16:
+            _MEMBER_MANIFEST_CACHE.clear()
+        cache = {}
+        _MEMBER_MANIFEST_CACHE[base] = cache
+    elif len(cache) >= 256:
+        cache.clear()
+    return cache
+
+
 def _immutable_metadata_inputs(index, rulemaking, allowed_paths, archive=None) -> dict[str, str] | None:
     """Classify every admitted SQL URL from validated records, or retain cache defaults.
 
@@ -855,10 +873,17 @@ def _immutable_metadata_inputs(index, rulemaking, allowed_paths, archive=None) -
     try:
         captured = parse_index(json.dumps(index).encode())
         owned = {}
+        manifest_cache = _member_manifest_cache(base)
+        allowed_set = set(allowed_paths)
         for entry in captured["families"].values():
+            entry_prefix = f"{base}/{entry['prefix']}/"
+            if not any(path.startswith(entry_prefix) for path in allowed_set):
+                continue
             for key in entry["tables"]:
-                owned.update({f"{base}/{member.path}": "managed_generation"
-                              for member in table_members(captured, key)})
+                owned.update({
+                    f"{base}/{member.path}": "managed_generation"
+                    for member in table_members(captured, key, base_url=base, manifest_cache=manifest_cache)
+                })
         owned.update({f"{base}/{member.path}": "managed_generation"
                       for member in receipt_members(captured)})
         if rulemaking is not None:
@@ -1269,6 +1294,7 @@ def _build_connection_inputs(con, publication):
             con.close()
             raise RuntimeError(f"Archive release file unavailable: {view}") from exc
         allowed_paths.append(archive.url(stem))
+    manifest_cache = _member_manifest_cache(R2_BASE_URL) if local is None else None
     for name in source_names:
         if query_scope is not None and name not in query_scope:
             continue
@@ -1276,21 +1302,30 @@ def _build_connection_inputs(con, publication):
         published = table_descriptor(publication_index, f"{name}.parquet")
         if catalog_only and published is not None:
             continue
-        paths = [member.path for member in table_members(publication_index, f"{name}.parquet")]
         pinned = rulemaking["tables"].get(f"{name}.parquet") if rulemaking is not None and published is None else None
         if local is None and name in managed_only and published is None and pinned is None:
             continue
-        if pinned is not None:
-            paths = [pinned["remote_key"]]
-        elif local is None and published is None and name in ATTACHMENT_TABLES:
-            if R2_BASE_URL != ATTACHMENT_HOST:
-                continue
-            paths = [f"{ATTACHMENT_PREFIX}/{name}.parquet"]
         if local is not None:
             if name not in local.files:
                 continue
             urls = [str(path) for path in local.paths(name)]
         else:
+            if pinned is not None:
+                paths = [pinned["remote_key"]]
+            elif published is None and name in ATTACHMENT_TABLES:
+                if R2_BASE_URL != ATTACHMENT_HOST:
+                    continue
+                paths = [f"{ATTACHMENT_PREFIX}/{name}.parquet"]
+            else:
+                paths = [
+                    member.path
+                    for member in table_members(
+                        publication_index,
+                        f"{name}.parquet",
+                        base_url=R2_BASE_URL,
+                        manifest_cache=manifest_cache,
+                    )
+                ]
             urls = [f"{R2_BASE_URL}/{path}" for path in paths]
         partition_types = _partition_types(published)
         if local is None:

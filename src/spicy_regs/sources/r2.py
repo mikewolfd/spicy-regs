@@ -136,7 +136,7 @@ def download_members(remote_key: str, directory: Path) -> list[Path]:
     public_url = getenv("R2_PUBLIC_URL")
     if not public_url:
         raise RuntimeError(f"R2_PUBLIC_URL not set; cannot download {remote_key}")
-    members = table_members(current_index(public_url), remote_key)
+    members = table_members(current_index(public_url), remote_key, base_url=public_url)
     if members[0].sha256 is None:
         raise RuntimeError(f"{remote_key} is not published by any family")
     paths = []

@@ -2504,6 +2504,9 @@ def audit_parquet_parity(
             pub_resp = active_client.get(f"{base}/publication.v2.json")
             pub_resp.raise_for_status()
             published_index = pub_resp.json()
+            manifest_cache: dict[str, bytes] = {}
+            from spicy_regs.sources import publication as _pub
+
             for fam, entry in (published_index.get("families") or {}).items():
                 prefix = entry["prefix"]
                 for tkey, tdesc in (entry.get("tables") or {}).items():
@@ -2512,6 +2515,16 @@ def audit_parquet_parity(
                         rels = [tdesc["members"][0]["key"]]
                         if len(tdesc["members"]) > 1:
                             rels.append(tdesc["members"][-1]["key"])
+                    elif _pub.is_externalized_split_table(tdesc):
+                        mkey = f"{prefix}/{tdesc['memberManifest']['key']}"
+                        if mkey not in manifest_cache:
+                            m_resp = active_client.get(f"{base}/{mkey}")
+                            m_resp.raise_for_status()
+                            manifest_cache[mkey] = m_resp.content
+                        resolved_members = _pub.parse_external_table_members(tkey, tdesc, manifest_cache[mkey])
+                        rels = [resolved_members[0]["key"]]
+                        if len(resolved_members) > 1:
+                            rels.append(resolved_members[-1]["key"])
                     else:
                         rels = [tkey]
                     remote_urls[tname] = [(rel, f"{base}/{prefix}/{rel}") for rel in rels]

@@ -42,7 +42,7 @@ class ScorecardAnalysisRollup(RollupPipeline):
             if owner is None:
                 raise publication.PublicationError(f"Scorecard analysis requires managed input {key}")
             parents[key] = publication.table_pin(snapshot, key)
-            members = publication.table_members(snapshot, key)
+            members = publication.table_members(snapshot, key, base_url=public_url)
             paths[key.removesuffix(".parquet")] = []
             for member in members:
                 target = output_dir / member.key
