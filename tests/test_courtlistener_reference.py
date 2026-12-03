@@ -3,20 +3,24 @@
 from __future__ import annotations
 
 import bz2
+from datetime import date
 import hashlib
 import json
 from pathlib import Path
 
+import httpx
 import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
 import scripts.check_rollup_freshness as freshness
+from spicy_docs.sources.courtlistener.listing import BulkObject
 from spicy_regs import data_dictionary as dd
 from spicy_regs import local_publication, mcp_server, odcs_contracts, table_joins
 from spicy_regs.contract_types import described_schema
 from spicy_regs.explorer_metadata import build_bundle
 from spicy_regs.pipelines import courtlistener_reference as pipeline
+from spicy_regs.pipelines.raw_releases import open_raw, raw_original
 from spicy_regs.source_evidence import JOURNAL
 from spicy_regs.sources import publication
 from spicy_regs.transforms import build_courtlistener_reference as module
@@ -432,3 +436,162 @@ def test_registration_parity_joins_and_receipts_free_invariants():
             assert "court_financial_disclosures" not in avail
         finally:
             con.close()
+
+
+def test_acquire_then_build_round_trip_via_raw_archive(tmp_path, monkeypatch):
+    """Mock-transport acquire() -> CentralRawArchiveStore -> build(bulk_dir=None) round-trip."""
+    staging_dir = tmp_path / "served"
+    paths, expected_selection = _build_fixture_pack(staging_dir)
+
+    raw_root = tmp_path / "raw"
+    monkeypatch.setenv("SPICYGOV_RAW_ROOT", str(raw_root))
+    monkeypatch.delenv("COURTLISTENER_BULK_DIR", raising=False)
+
+    payloads_by_url: dict[str, tuple[bytes, str]] = {}
+    bulk_objects: list[BulkObject] = []
+    for spec in module.TABLE_SPECS:
+        meta = expected_selection["datasets"][spec.dataset]
+        payload = paths[spec.dataset].read_bytes()
+        etag = f'"{hashlib.md5(payload).hexdigest()}"'
+        obj = BulkObject(
+            key=f"bulk-data/{meta['filename']}",
+            size=len(payload),
+            last_modified="2026-09-30T12:00:00.000Z",
+            etag=etag,
+        )
+        payloads_by_url[obj.url] = (payload, etag)
+        bulk_objects.append(obj)
+
+    def _handler(request: httpx.Request) -> httpx.Response:
+        entry = payloads_by_url.get(str(request.url))
+        if entry is None:
+            return httpx.Response(404, content=b"not found")
+        body, etag = entry
+        return httpx.Response(
+            200,
+            content=body,
+            headers={"ETag": etag, "Content-Type": "application/x-bzip2"},
+        )
+
+    acq_dir = tmp_path / "acq"
+    selection = pipeline.acquire(
+        acq_dir,
+        dump_date=date(2026, 9, 30),
+        objects=bulk_objects,
+        transport=httpx.MockTransport(_handler),
+    )
+
+    assert selection["family"] == module.FAMILY
+    assert selection["dump_date"] == "2026-09-30"
+    assert len(selection["datasets"]) == 19
+    assert set(selection["skipped_stub_datasets"]) == module.SKIPPED_STUB_DATASETS
+
+    # Every acquired archive lives as an extensionless CAS object in CentralRawArchiveStore.
+    store = open_raw(raw_root)
+    for spec in module.TABLE_SPECS:
+        entry = selection["datasets"][spec.dataset]
+        assert entry["sha256"] == expected_selection["datasets"][spec.dataset]["sha256"]
+        stored = raw_original(store, entry["sha256"], entry["byte_size"])
+        assert stored.is_file()
+        assert stored.suffix == ""
+
+    build_dir = tmp_path / "build-from-raw"
+    artifact, evidence_dir, summary = pipeline.build(
+        build_dir,
+        dump_date="2026-09-30",
+        bulk_dir=None,
+        selection=selection,
+        archive_root=raw_root,
+        piece_bytes=1 << 20,
+        parse_workers=2,
+        decompression_threads=2,
+    )
+
+    assert artifact.pin.artifact_digest.startswith("sha256:")
+    assert summary["evidence_policy"] == "hash_only"
+    assert summary["total_rows"] == 19 * 2
+    assert len(summary["tables"]) == 19
+
+    blobs_dir = evidence_dir / "blobs"
+    assert not blobs_dir.exists() or [p for p in blobs_dir.rglob("*") if p.is_file()] == []
+    courts_rows = {
+        r["court_id"]: r for r in pq.read_table(build_dir / "generation" / "court_courts.parquet").to_pylist()
+    }
+    assert set(courts_rows) == {"scotus", "ca9"}
+
+
+def test_compressed_decompressed_ceilings_and_courts_single_piece_bound(tmp_path, monkeypatch):
+    """Enforce compressed/decompressed size bounds (bz2 bomb guard) and courts single-piece bound."""
+    bulk_dir = tmp_path / "bulk"
+    paths, _ = _build_fixture_pack(bulk_dir)
+
+    # 1. Oversize compressed export refused BEFORE hashing.
+    courts_path = paths["courts"]
+    compressed_size = courts_path.stat().st_size
+    with monkeypatch.context() as mp:
+        mp.setattr(module, "_file_sha256", lambda p: pytest.fail(f"must not hash oversize export {p}"))
+        with pytest.raises(ValueError, match="exceeds max_compressed_bytes"):
+            module.build_reference_table(
+                "courts",
+                courts_path,
+                tmp_path / "out-comp",
+                max_compressed_bytes=compressed_size - 1,
+            )
+
+    # 2. Symlink refused BEFORE hashing.
+    symlink_path = tmp_path / "courts-link.csv.bz2"
+    symlink_path.symlink_to(courts_path)
+    with monkeypatch.context() as mp:
+        mp.setattr(module, "_file_sha256", lambda p: pytest.fail(f"must not hash symlink {p}"))
+        with pytest.raises(ValueError, match="regular file"):
+            module.build_reference_table("courts", symlink_path, tmp_path / "out-sym")
+
+    # 3. High-ratio bzip2 payload exceeding max_decompressed_bytes fails closed without committing Parquet.
+    spec = module.SPECS_BY_DATASET["courthouses"]
+    many_rows = []
+    for idx in range(1, 200):
+        row = _default_row(spec, idx)
+        row["building_name"] = "A" * 512
+        many_rows.append(row)
+    bomb_path = tmp_path / "courthouses-bomb.csv.bz2"
+    _write_pg_bz2(bomb_path, spec.source_columns, many_rows)
+    bomb_out = tmp_path / "out-bomb"
+    with pytest.raises(ValueError, match="exceeds max_decompressed_bytes"):
+        module.build_reference_table(
+            "courthouses",
+            bomb_path,
+            bomb_out,
+            max_decompressed_bytes=4096,
+            piece_bytes=1 << 20,
+            parse_workers=2,
+            decompression_threads=2,
+        )
+    assert not (bomb_out / spec.output).exists()
+
+    # 4. Alphabetic primary-key `courts` table refuses piece_bytes <= decompressed size (single-piece bound).
+    courts_out = tmp_path / "out-courts-split"
+    with pytest.raises(ValueError, match="alphabetic primary key requires single-piece non-split decoding"):
+        module.build_reference_table(
+            "courts",
+            courts_path,
+            courts_out,
+            piece_bytes=128,
+            parse_workers=2,
+            decompression_threads=2,
+        )
+    assert not (courts_out / "court_courts.parquet").exists()
+
+    # 5. Header-only (zero-row) `courts` export reports "export contains zero data rows" before single-piece check.
+    empty_courts_path = tmp_path / "courts-empty.csv.bz2"
+    _write_pg_bz2(empty_courts_path, module.SPECS_BY_DATASET["courts"].source_columns, [])
+    empty_courts_out = tmp_path / "out-courts-empty"
+    with pytest.raises(ValueError, match="export contains zero data rows"):
+        module.build_reference_table(
+            "courts",
+            empty_courts_path,
+            empty_courts_out,
+            piece_bytes=1 << 20,
+            parse_workers=2,
+            decompression_threads=2,
+        )
+    assert not (empty_courts_out / "court_courts.parquet").exists()

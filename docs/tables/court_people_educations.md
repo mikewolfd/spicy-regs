@@ -24,6 +24,6 @@ Educational degrees, degree years, and alma mater references linking `court_peop
 | `degree_detail` | `VARCHAR` | Additional degree detail text (`VARCHAR`). |
 | `degree_year` | `BIGINT` | Graduation or degree conferral year (`BIGINT`, nullable). |
 | `person_id` | `VARCHAR` | CourtListener person ID referencing `court_people.person_id` (`VARCHAR`). |
-| `school_id` | `VARCHAR` | CourtListener school ID referencing `court_people_schools.school_id` (`VARCHAR`, nullable). |
+| `school_id` | `VARCHAR` | CourtListener school ID referencing `court_people_schools.school_id` (`VARCHAR`). |
 | `dump_date` | `VARCHAR` | CourtListener bulk export cut date (`VARCHAR`, e.g. `2026-09-30`). |
 | `source_sha256` | `VARCHAR` | SHA-256 digest (`sha256:` and 64 hex digits) of the retained raw CourtListener `.csv.bz2` archive. |

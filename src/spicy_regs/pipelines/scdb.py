@@ -36,6 +36,7 @@ from spicy_regs.transforms.build_scdb import (
 STAGE_ARCHIVE = "scdb-csv-zip"
 BUILD_EVENT = "scdb-build"
 POLICY_DECISION_ID = "ss-balb-scdb-hash-only/1"
+ZIP_MAGIC = b"PK\x03\x04"
 
 
 def _source_context(evidence: CaptureEvidence, *, policy: str = "hash_only"):
@@ -52,8 +53,18 @@ def _source_context(evidence: CaptureEvidence, *, policy: str = "hash_only"):
     )
 
 
-def acquire(output_dir: Path, *, transport=None) -> dict[str, Any]:
-    """Acquire all four pinned Modern + Legacy SCDB CSV ZIP archives into ``CentralRawArchiveStore``."""
+def acquire(
+    output_dir: Path,
+    *,
+    transport=None,
+    allow_unpinned_release: bool = False,
+) -> dict[str, Any]:
+    """Acquire all four pinned Modern + Legacy SCDB CSV ZIP archives into ``CentralRawArchiveStore``.
+
+    Because WashU ``WUSTL_BRICK_BASE_URL`` serves over plaintext HTTP, every downloaded archive is
+    verified to start with the ZIP local-file-header magic prefix (``PK\\x03\\x04``) and to match
+    ``edition.expected_zip_sha256`` unless ``allow_unpinned_release=True`` is explicitly passed.
+    """
     from spicy_docs.sources import scdb
 
     editions_out: dict[str, dict[str, Any]] = {}
@@ -69,6 +80,20 @@ def acquire(output_dir: Path, *, transport=None) -> dict[str, Any]:
                 transport=transport,
                 validate_url=scdb.validate_download_url,
             )
+            observed_sha = str(descriptor["response_sha256"])
+            observed_bytes = int(descriptor["byte_size"])
+            stored_path = raw_original(evidence.store, observed_sha, observed_bytes)
+            with stored_path.open("rb") as handle:
+                magic = handle.read(len(ZIP_MAGIC))
+            if magic != ZIP_MAGIC:
+                raise ValueError(
+                    f"{FAMILY}: acquired {key} does not start with ZIP magic prefix {ZIP_MAGIC!r} (got {magic!r})"
+                )
+            if not allow_unpinned_release and observed_sha != edition.expected_zip_sha256:
+                raise ValueError(
+                    f"{FAMILY}: acquired {key} SHA-256 {observed_sha} differs from pinned "
+                    f"{edition.expected_zip_sha256} (pass --allow-unpinned-release to override)"
+                )
             editions_out[key] = {
                 "key": key,
                 "era": edition.era,
@@ -77,8 +102,8 @@ def acquire(output_dir: Path, *, transport=None) -> dict[str, Any]:
                 "member_name": edition.member_name,
                 "filename": f"{edition.member_name}.zip",
                 "url": descriptor["request_url"],
-                "sha256": descriptor["response_sha256"],
-                "byte_size": descriptor["byte_size"],
+                "sha256": observed_sha,
+                "byte_size": observed_bytes,
                 "observed_at": descriptor["observed_at"],
             }
     return {"family": FAMILY, "editions": editions_out}
@@ -220,6 +245,11 @@ def main(argv: list[str] | None = None) -> None:
     acq = commands.add_parser("acquire", help="Acquire official Modern + Legacy SCDB CSV ZIP archives into raw")
     acq.add_argument("--output-dir", required=True, type=Path)
     acq.add_argument("--selection-out", required=True, type=Path)
+    acq.add_argument(
+        "--allow-unpinned-release",
+        action="store_true",
+        help="Allow acquiring an SCDB ZIP archive whose SHA-256 differs from the pinned release digest",
+    )
 
     bld = commands.add_parser("build", help="Build and seal a receipts-free scdb-supreme-court generation")
     bld.add_argument("--output-dir", required=True, type=Path)
@@ -230,7 +260,7 @@ def main(argv: list[str] | None = None) -> None:
 
     args = parser.parse_args(argv)
     if args.command == "acquire":
-        selection_doc = acquire(args.output_dir)
+        selection_doc = acquire(args.output_dir, allow_unpinned_release=args.allow_unpinned_release)
         args.selection_out.parent.mkdir(parents=True, exist_ok=True)
         args.selection_out.write_text(json.dumps(selection_doc, indent=2, sort_keys=True) + "\n", encoding="utf-8")
         print(json.dumps({"selection": str(args.selection_out), **selection_doc}, sort_keys=True))

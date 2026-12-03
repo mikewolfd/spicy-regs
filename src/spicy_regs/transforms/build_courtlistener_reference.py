@@ -31,6 +31,10 @@ ROW_GROUP_SIZE = 100_000
 DEFAULT_PIECE_BYTES = 32 << 20
 DEFAULT_PARSE_WORKERS = 4
 DEFAULT_DECOMPRESSION_THREADS = 4
+#: Defensive compressed archive cap (largest 2026-09-30 small-reference export is 34.9 MiB).
+DEFAULT_MAX_COMPRESSED_BYTES = 128 << 20
+#: Defensive decompressed CSV cap (largest 2026-09-30 small-reference export is 322.9 MB).
+DEFAULT_MAX_DECOMPRESSED_BYTES = 1 << 30
 DUCKDB_MEMORY_LIMIT = "2GB"
 
 _ISO_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
@@ -65,6 +69,10 @@ class ReferenceTableSpec:
     table: str
     primary_key: str
     columns: tuple[ColumnMapping, ...]
+    #: True when the CSV's first column (``id``) is non-numeric (e.g. ``courts.id`` alphabetic slugs).
+    #: ``CourtListenerLocalDump`` splits multi-piece ``escape='\\'`` exports on ``\n"<digit>``, which
+    #: assumes numeric first-column IDs; non-numeric tables must decode inside a single unsplit piece.
+    requires_single_piece: bool = False
 
     @property
     def output(self) -> str:
@@ -107,6 +115,7 @@ TABLE_SPECS: tuple[ReferenceTableSpec, ...] = (
         dataset="courts",
         table="court_courts",
         primary_key="court_id",
+        requires_single_piece=True,
         columns=(
             _s("court_id", "id", nullable=False),
             _i("pacer_court_id"),
@@ -583,6 +592,8 @@ def build_reference_table(
     piece_bytes: int = DEFAULT_PIECE_BYTES,
     parse_workers: int = DEFAULT_PARSE_WORKERS,
     decompression_threads: int = DEFAULT_DECOMPRESSION_THREADS,
+    max_compressed_bytes: int = DEFAULT_MAX_COMPRESSED_BYTES,
+    max_decompressed_bytes: int = DEFAULT_MAX_DECOMPRESSED_BYTES,
 ) -> tuple[Path, dict[str, Any]]:
     """Build one typed, receipts-free CourtListener reference Parquet table from its retained ``.csv.bz2``."""
     if dataset in SKIPPED_STUB_DATASETS:
@@ -590,10 +601,22 @@ def build_reference_table(
     spec = SPECS_BY_DATASET.get(dataset)
     if spec is None:
         raise ValueError(f"Unknown CourtListener small-reference dataset {dataset!r}")
+    if type(max_compressed_bytes) is not int or max_compressed_bytes <= 0:
+        raise ValueError(f"max_compressed_bytes must be a positive integer, got {max_compressed_bytes!r}")
+    if type(max_decompressed_bytes) is not int or max_decompressed_bytes <= 0:
+        raise ValueError(f"max_decompressed_bytes must be a positive integer, got {max_decompressed_bytes!r}")
 
     source_path = Path(local_file)
     if source_path.is_symlink() or not source_path.is_file():
         raise ValueError(f"{spec.table}: retained export must be a regular file: {source_path}")
+    compressed_bytes = source_path.stat().st_size
+    if compressed_bytes == 0:
+        raise ValueError(f"{spec.table}: retained export is empty: {source_path}")
+    if compressed_bytes > max_compressed_bytes:
+        raise ValueError(
+            f"{spec.table}: compressed export ({compressed_bytes:,} B) exceeds "
+            f"max_compressed_bytes ({max_compressed_bytes:,} B)"
+        )
     if not isinstance(dump_date, str) or not _ISO_DATE_RE.fullmatch(dump_date):
         raise ValueError(f"dump_date must be ISO YYYY-MM-DD, got {dump_date!r}")
     date.fromisoformat(dump_date)
@@ -614,6 +637,7 @@ def build_reference_table(
     validation_sql, guard_messages, transform_sql = _validation_and_transform_sql(spec)
     schema = spec.schema
     written_rows = 0
+    effective_piece_bytes = piece_bytes if spec.requires_single_piece else min(piece_bytes, max_decompressed_bytes)
 
     try:
         with TemporaryDirectory(dir=dest_dir, prefix=f".cl-ref-{spec.table}-") as work_dir:
@@ -625,7 +649,7 @@ def build_reference_table(
 
             dump = CourtListenerLocalDump(
                 source_path,
-                piece_bytes=piece_bytes,
+                piece_bytes=effective_piece_bytes,
                 parse_workers=parse_workers,
                 decompression_threads=decompression_threads,
                 work_dir=pieces_dir,
@@ -635,12 +659,27 @@ def build_reference_table(
             with duckdb.connect() as con:
                 con.execute(f"SET memory_limit = '{DUCKDB_MEMORY_LIMIT}'")
                 con.execute(f"SET threads = {max(1, min(4, int(parse_workers)))}")
+                escaped_spill = str(spill_dir).replace("'", "''")
+                con.execute(f"SET temp_directory = '{escaped_spill}'")
 
                 header_checked = False
                 buffered: list[pa.Table] = []
                 buffered_rows = 0
                 with pq.ParquetWriter(tmp_path, schema, compression="zstd") as writer:
                     for batch_index, batch in enumerate(dump.iter_batches()):
+                        if dump.decompressed_bytes > max_decompressed_bytes:
+                            raise ValueError(
+                                f"{spec.table}: decompressed export ({dump.decompressed_bytes:,} B) exceeds "
+                                f"max_decompressed_bytes ({max_decompressed_bytes:,} B)"
+                            )
+                        if spec.requires_single_piece and (
+                            dump.pieces > 1 or dump.decompressed_bytes >= effective_piece_bytes
+                        ):
+                            raise ValueError(
+                                f"{spec.table}: alphabetic primary key requires single-piece non-split decoding "
+                                f"(decompressed {dump.decompressed_bytes:,} B across {dump.pieces} piece(s) with "
+                                f"piece_bytes={effective_piece_bytes:,})"
+                            )
                         if not header_checked:
                             if tuple(dump.header) != spec.source_columns or tuple(batch.schema.names) != spec.source_columns:
                                 raise ValueError(
@@ -685,10 +724,23 @@ def build_reference_table(
 
             if not dump.completed:
                 raise ValueError(f"{spec.table}: CourtListenerLocalDump did not reach completed=True")
+            if dump.decompressed_bytes > max_decompressed_bytes:
+                raise ValueError(
+                    f"{spec.table}: decompressed export ({dump.decompressed_bytes:,} B) exceeds "
+                    f"max_decompressed_bytes ({max_decompressed_bytes:,} B)"
+                )
             if written_rows != dump.rows:
                 raise ValueError(f"{spec.table}: written row count ({written_rows}) differs from dump.rows ({dump.rows})")
             if written_rows == 0:
                 raise ValueError(f"{spec.table}: export contains zero data rows")
+            if spec.requires_single_piece and (
+                dump.pieces != 1 or dump.decompressed_bytes >= effective_piece_bytes
+            ):
+                raise ValueError(
+                    f"{spec.table}: alphabetic primary key requires single-piece non-split decoding "
+                    f"(decompressed {dump.decompressed_bytes:,} B across {dump.pieces} piece(s) with "
+                    f"piece_bytes={effective_piece_bytes:,})"
+                )
 
             actual_schema = pq.read_schema(tmp_path)
             if not actual_schema.equals(schema):
@@ -723,6 +775,8 @@ def build_courtlistener_reference_tables(
     piece_bytes: int = DEFAULT_PIECE_BYTES,
     parse_workers: int = DEFAULT_PARSE_WORKERS,
     decompression_threads: int = DEFAULT_DECOMPRESSION_THREADS,
+    max_compressed_bytes: int = DEFAULT_MAX_COMPRESSED_BYTES,
+    max_decompressed_bytes: int = DEFAULT_MAX_DECOMPRESSED_BYTES,
 ) -> tuple[list[Path], dict[str, dict[str, Any]]]:
     """Build all 19 CourtListener small-reference tables atomically into ``output_dir``."""
     selected = tuple(spec.dataset for spec in TABLE_SPECS) if datasets is None else tuple(datasets)
@@ -750,6 +804,8 @@ def build_courtlistener_reference_tables(
             piece_bytes=piece_bytes,
             parse_workers=parse_workers,
             decompression_threads=decompression_threads,
+            max_compressed_bytes=max_compressed_bytes,
+            max_decompressed_bytes=max_decompressed_bytes,
         )
         paths.append(out_path)
         stats_by_table[table_stats["table"]] = table_stats

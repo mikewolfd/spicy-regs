@@ -23905,7 +23905,7 @@
       {
         "column_name": "school_id",
         "column_type": "VARCHAR",
-        "description": "CourtListener school ID referencing `court_people_schools.school_id` (`VARCHAR`, nullable)."
+        "description": "CourtListener school ID referencing `court_people_schools.school_id` (`VARCHAR`)."
       },
       {
         "column_name": "dump_date",
@@ -24271,7 +24271,7 @@
       {
         "column_name": "year",
         "column_type": "BIGINT",
-        "description": "Disclosure calendar year (`BIGINT`, nullable)."
+        "description": "Disclosure calendar year (`BIGINT`)."
       },
       {
         "column_name": "download_filepath",
@@ -24291,12 +24291,12 @@
       {
         "column_name": "thumbnail_status",
         "column_type": "BIGINT",
-        "description": "CourtListener thumbnail generation status code (`BIGINT`, nullable)."
+        "description": "CourtListener thumbnail generation status code (`BIGINT`)."
       },
       {
         "column_name": "page_count",
         "column_type": "BIGINT",
-        "description": "Page count of the AO-10 PDF (`BIGINT`, nullable)."
+        "description": "Page count of the AO-10 PDF (`BIGINT`)."
       },
       {
         "column_name": "sha1",
@@ -24306,7 +24306,7 @@
       {
         "column_name": "report_type",
         "column_type": "BIGINT",
-        "description": "CourtListener AO-10 report type code (`BIGINT`, nullable; includes `-1` publisher sentinel)."
+        "description": "CourtListener AO-10 report type code (`BIGINT`; includes `-1` publisher sentinel)."
       },
       {
         "column_name": "is_amended",
@@ -24377,7 +24377,7 @@
       {
         "column_name": "page_number",
         "column_type": "BIGINT",
-        "description": "1-based PDF page number on which the investment line appears (`BIGINT`, nullable)."
+        "description": "1-based PDF page number on which the investment line appears (`BIGINT`)."
       },
       {
         "column_name": "description",
@@ -24930,7 +24930,7 @@
     "coverage": "True range. Complete U.S. Supreme Court Database case-centered (organized by Supreme Court citation) merits decisions from October Term 1791 through October Term 2025, combining Legacy (`SCDB_Legacy_07`, OT1791-OT1945) and Modern (`SCDB_2026_01`, OT1946-OT2025, decisions through June 2026). Refreshed annually after each Term's SCDB release.",
     "kind": "true_range",
     "measured_on": "2026-12-03",
-    "data_quality": "Measured 2026-12-03 across all 29,270 rows (19,861 Legacy `SCDB_Legacy_07` decoded strictly as `cp1252` + 9,409 Modern `SCDB_2026_01` decoded strictly as `utf-8`, including 439 post-2019 OT2019-OT2025 merits decisions through 2026-06-22): zero duplicate or NULL `case_id` keys, zero date or integer parse errors, and 100% match against all 28,109 distinct non-empty `court_opinion_clusters.scdb_id` values in live R2 (8,856 Modern + 19,253 Legacy). Publisher sentinel strings in `law_minor` (`'NA'` in 1,136 Modern rows; `'NULL'` in 16,106 Legacy rows) are preserved verbatim alongside typed codebook integer columns.",
+    "data_quality": "Measured 2026-12-03 across all 29,270 rows (19,861 Legacy `SCDB_Legacy_07` decoded strictly as `cp1252` + 9,409 Modern `SCDB_2026_01` decoded strictly as `utf-8`, including 439 post-2019 OT2019-OT2025 merits decisions through 2026-06-30): zero duplicate or NULL `case_id` keys, zero date or integer parse errors, and 100% match against all 28,109 distinct non-empty `court_opinion_clusters.scdb_id` values in live R2 (8,856 Modern + 19,253 Legacy). Publisher sentinel strings in `law_minor` (`'NA'` in 1,136 Modern rows; `'NULL'` in 16,106 Legacy rows) are preserved verbatim alongside typed codebook integer columns.",
     "columns": [
       {
         "column_name": "case_id",

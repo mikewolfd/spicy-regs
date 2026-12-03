@@ -20,14 +20,14 @@ Header metadata for federal judicial AO-10 financial disclosure reports collecte
 | `financial_disclosure_id` | `VARCHAR` | CourtListener financial disclosure ID (source column `id`, canonical integer text). Primary key. |
 | `date_created` | `VARCHAR` | Timestamp string when CourtListener created the disclosure record (`VARCHAR`). |
 | `date_modified` | `VARCHAR` | Timestamp string when CourtListener last modified the disclosure record (`VARCHAR`). |
-| `year` | `BIGINT` | Disclosure calendar year (`BIGINT`, nullable). |
+| `year` | `BIGINT` | Disclosure calendar year (`BIGINT`). |
 | `download_filepath` | `VARCHAR` | CourtListener download path of the original AO-10 PDF (`VARCHAR`, nullable). |
 | `filepath` | `VARCHAR` | CourtListener local storage path of the AO-10 PDF (`VARCHAR`, nullable). |
 | `thumbnail` | `VARCHAR` | CourtListener thumbnail path for the AO-10 PDF (`VARCHAR`, nullable). |
-| `thumbnail_status` | `BIGINT` | CourtListener thumbnail generation status code (`BIGINT`, nullable). |
-| `page_count` | `BIGINT` | Page count of the AO-10 PDF (`BIGINT`, nullable). |
+| `thumbnail_status` | `BIGINT` | CourtListener thumbnail generation status code (`BIGINT`). |
+| `page_count` | `BIGINT` | Page count of the AO-10 PDF (`BIGINT`). |
 | `sha1` | `VARCHAR` | SHA-1 digest of the AO-10 PDF as recorded by CourtListener (`VARCHAR`, nullable). |
-| `report_type` | `BIGINT` | CourtListener AO-10 report type code (`BIGINT`, nullable; includes `-1` publisher sentinel). |
+| `report_type` | `BIGINT` | CourtListener AO-10 report type code (`BIGINT`; includes `-1` publisher sentinel). |
 | `is_amended` | `BOOLEAN` | Boolean flag indicating whether the disclosure is an amended filing. |
 | `addendum_content_raw` | `VARCHAR` | Raw multiline text of the filing's Part VIII addendum (`VARCHAR`). |
 | `addendum_redacted` | `BOOLEAN` | Boolean flag indicating whether the addendum contains redacted content. |

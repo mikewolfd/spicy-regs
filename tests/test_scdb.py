@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import csv
+from dataclasses import replace
 from datetime import date
 import hashlib
 import io
@@ -10,6 +11,7 @@ import json
 from pathlib import Path
 import zipfile
 
+import httpx
 import pyarrow.parquet as pq
 import pytest
 
@@ -20,6 +22,7 @@ from spicy_regs import local_publication, mcp_server, odcs_contracts, table_join
 from spicy_regs.contract_types import described_schema
 from spicy_regs.explorer_metadata import build_bundle
 from spicy_regs.pipelines import scdb as pipeline
+from spicy_regs.pipelines.raw_releases import open_raw, raw_original
 from spicy_regs.source_evidence import JOURNAL
 from spicy_regs.sources import publication
 from spicy_regs.transforms import build_scdb as module
@@ -411,3 +414,158 @@ def test_registration_parity_joins_and_receipts_free_invariants():
             assert "scdb_justice_votes" not in avail
         finally:
             con.close()
+
+
+def test_acquire_pin_enforcement_and_raw_archive_build_round_trip(tmp_path, monkeypatch):
+    """Verify plaintext HTTP SHA-256/ZIP-magic enforcement in acquire() and build(scdb_dir=None) round-trip."""
+    staging_dir = tmp_path / "served"
+    paths, fixture_selection = _build_scdb_fixture_dir(staging_dir)
+
+    raw_root = tmp_path / "raw"
+    monkeypatch.setenv("SPICYGOV_RAW_ROOT", str(raw_root))
+
+    zip_bytes_by_url = {
+        scdb_source.EDITIONS[key].url: paths[key].read_bytes() for key in scdb_source.EDITIONS
+    }
+
+    def _serve_map(mapping: dict[str, bytes]) -> httpx.MockTransport:
+        def _handler(request: httpx.Request) -> httpx.Response:
+            body = mapping.get(str(request.url))
+            if body is None:
+                return httpx.Response(404, content=b"not found")
+            return httpx.Response(200, content=body, headers={"Content-Type": "application/zip"})
+
+        return httpx.MockTransport(_handler)
+
+    # 1. Tampered/unpinned valid ZIP over plaintext HTTP is refused by default against pinned SHA-256.
+    with pytest.raises(ValueError, match="differs from pinned"):
+        pipeline.acquire(tmp_path / "acq-unpinned-refused", transport=_serve_map(zip_bytes_by_url))
+
+    # 2. Non-ZIP response (e.g. plaintext HTTP error body or corrupt payload) is refused even with override.
+    non_zip_map = {url: b"CORRUPT-PLAIN-TEXT-ERROR-PAYLOAD" for url in zip_bytes_by_url}
+    with pytest.raises(ValueError, match="ZIP magic prefix"):
+        pipeline.acquire(
+            tmp_path / "acq-non-zip-refused",
+            transport=_serve_map(non_zip_map),
+            allow_unpinned_release=True,
+        )
+
+    # 3. Explicit allow_unpinned_release=True accepts valid unpinned ZIPs.
+    unpinned_selection = pipeline.acquire(
+        tmp_path / "acq-unpinned-allowed",
+        transport=_serve_map(zip_bytes_by_url),
+        allow_unpinned_release=True,
+    )
+    assert set(unpinned_selection["editions"]) == set(scdb_source.EDITIONS)
+
+    # 4. Matching pinned SHA-256 passes acquire() with default allow_unpinned_release=False and
+    #    round-trips cleanly into build(scdb_dir=None) via extensionless CentralRawArchiveStore blobs.
+    pinned_editions = {
+        key: replace(
+            edition,
+            expected_zip_sha256=fixture_selection["editions"][key]["sha256"],
+            expected_zip_bytes=fixture_selection["editions"][key]["byte_size"],
+        )
+        for key, edition in scdb_source.EDITIONS.items()
+    }
+    monkeypatch.setattr(scdb_source, "EDITIONS", pinned_editions)
+
+    selection = pipeline.acquire(tmp_path / "acq-pinned-ok", transport=_serve_map(zip_bytes_by_url))
+    store = open_raw(raw_root)
+    for key, edition in pinned_editions.items():
+        entry = selection["editions"][key]
+        assert entry["sha256"] == edition.expected_zip_sha256
+        stored = raw_original(store, entry["sha256"], entry["byte_size"])
+        assert stored.is_file()
+        assert stored.suffix == ""
+
+    # Tampering one edition's ZIP bytes after pinning still fails closed in acquire().
+    tampered_zip = tmp_path / "tampered-modern.zip"
+    ed = pinned_editions["modern_case_centered"]
+    _write_scdb_zip(
+        tampered_zip,
+        ed.member_name,
+        scdb_source.CASE_CENTERED_HEADERS,
+        [_base_case_row("2025-999", 2025, "6/30/2026")],
+        encoding="utf-8",
+    )
+    tampered_map = {**zip_bytes_by_url, ed.url: tampered_zip.read_bytes()}
+    with pytest.raises(ValueError, match="differs from pinned"):
+        pipeline.acquire(tmp_path / "acq-tampered-pinned", transport=_serve_map(tampered_map))
+
+    # Build from CentralRawArchiveStore with scdb_dir=None (both with explicit selection and default pins).
+    build_dir = tmp_path / "build-from-raw"
+    artifact, evidence_dir, stats = pipeline.build(
+        build_dir,
+        scdb_dir=None,
+        selection=selection,
+        archive_root=raw_root,
+    )
+    assert artifact.pin.artifact_digest.startswith("sha256:")
+    assert stats["evidence_policy"] == "hash_only"
+    assert stats["tables"][module.CASES_TABLE]["rows"] == 4
+    assert stats["tables"][module.JUSTICE_VOTES_TABLE]["rows"] == 5
+    blobs_dir = evidence_dir / "blobs"
+    assert not blobs_dir.exists() or [p for p in blobs_dir.rglob("*") if p.is_file()] == []
+
+    default_build_dir = tmp_path / "build-default-pins-from-raw"
+    _, _, default_stats = pipeline.build(
+        default_build_dir,
+        scdb_dir=None,
+        selection=None,
+        archive_root=raw_root,
+    )
+    assert default_stats["tables"][module.CASES_TABLE]["rows"] == 4
+    assert default_stats["tables"][module.JUSTICE_VOTES_TABLE]["rows"] == 5
+
+
+def test_build_scdb_tables_refuses_symlinks_and_oversize_files_before_hashing(tmp_path, monkeypatch):
+    """Guard symlinks and oversize .zip/.csv files BEFORE invoking _file_sha256()."""
+    scdb_dir = tmp_path / "scdb"
+    paths, _ = _build_scdb_fixture_dir(scdb_dir)
+
+    # 1. Symlink refused BEFORE hashing.
+    symlink_zip = tmp_path / "legacy-link.zip"
+    symlink_zip.symlink_to(paths["legacy_case_centered"])
+    with monkeypatch.context() as mp:
+        mp.setattr(module, "_file_sha256", lambda p: pytest.fail(f"must not hash symlink {p}"))
+        with pytest.raises(ValueError, match="regular file"):
+            module.build_scdb_tables(
+                {**paths, "legacy_case_centered": symlink_zip},
+                tmp_path / "out-symlink",
+            )
+
+    # 2. Oversize .zip refused BEFORE hashing.
+    big_zip = tmp_path / "oversize.zip"
+    with big_zip.open("wb") as handle:
+        handle.truncate(scdb_source.MAX_ZIP_BYTES + 1)
+    with monkeypatch.context() as mp:
+        mp.setattr(module, "_file_sha256", lambda p: pytest.fail(f"must not hash oversize zip {p}"))
+        with pytest.raises(ValueError, match="exceeds .* limit"):
+            module.build_scdb_tables(
+                {**paths, "legacy_case_centered": big_zip},
+                tmp_path / "out-big-zip",
+            )
+
+    # 3. Oversize .csv refused BEFORE hashing.
+    big_csv = tmp_path / "oversize.csv"
+    with big_csv.open("wb") as handle:
+        handle.truncate(scdb_source.MAX_CSV_BYTES + 1)
+    with monkeypatch.context() as mp:
+        mp.setattr(module, "_file_sha256", lambda p: pytest.fail(f"must not hash oversize csv {p}"))
+        with pytest.raises(ValueError, match="exceeds .* limit"):
+            module.build_scdb_tables(
+                {**paths, "legacy_case_centered": big_csv},
+                tmp_path / "out-big-csv",
+            )
+
+    # 4. Non-ZIP extensionless file refused BEFORE hashing.
+    bad_cas = tmp_path / ("a" * 64)
+    bad_cas.write_bytes(b"not-a-zip-archive")
+    with monkeypatch.context() as mp:
+        mp.setattr(module, "_file_sha256", lambda p: pytest.fail(f"must not hash non-ZIP CAS file {p}"))
+        with pytest.raises(ValueError, match="ZIP magic prefix"):
+            module.build_scdb_tables(
+                {**paths, "legacy_case_centered": bad_cas},
+                tmp_path / "out-bad-cas",
+            )

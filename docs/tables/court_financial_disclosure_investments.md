@@ -20,7 +20,7 @@ Federal judge asset holdings, income codes, gross value codes, and purchase/sale
 | `investment_id` | `VARCHAR` | CourtListener investment row ID (source column `id`, canonical integer text). Primary key. |
 | `date_created` | `VARCHAR` | Timestamp string when CourtListener created the investment row (`VARCHAR`). |
 | `date_modified` | `VARCHAR` | Timestamp string when CourtListener last modified the investment row (`VARCHAR`). |
-| `page_number` | `BIGINT` | 1-based PDF page number on which the investment line appears (`BIGINT`, nullable). |
+| `page_number` | `BIGINT` | 1-based PDF page number on which the investment line appears (`BIGINT`). |
 | `description` | `VARCHAR` | Asset or security description as printed on the AO-10 form (`VARCHAR`). |
 | `redacted` | `BOOLEAN` | Boolean flag indicating whether the investment entry was redacted. |
 | `income_during_reporting_period_code` | `VARCHAR` | AO-10 Part VII income range letter code (e.g. `A` through `H2`; `VARCHAR`). |

@@ -14,11 +14,13 @@ St. Louis into two typed zstd Parquet tables:
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from datetime import date, datetime
 import hashlib
 from pathlib import Path
 import re
+import shutil
+from tempfile import TemporaryDirectory
 from typing import Any
 from uuid import uuid4
 
@@ -31,6 +33,7 @@ JUSTICE_VOTES_TABLE = "scdb_justice_votes"
 TABLES: tuple[str, ...] = (CASES_TABLE, JUSTICE_VOTES_TABLE)
 
 ROW_GROUP_SIZE = 50_000
+ZIP_MAGIC = b"PK\x03\x04"
 _INT_RE = re.compile(r"^-?[0-9]+$")
 _SHA256_RE = re.compile(r"^sha256:[0-9a-f]{64}$")
 
@@ -142,6 +145,86 @@ SCHEMAS: dict[str, pa.Schema] = {
 def _file_sha256(path: Path) -> str:
     with path.open("rb") as stream:
         return "sha256:" + hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def _validate_archive_file(path: Path, *, max_zip_bytes: int, max_csv_bytes: int) -> str:
+    """Guard regular-file identity, suffix/magic, and byte limit before hashing or reading."""
+    if path.is_symlink() or not path.is_file():
+        raise ValueError(f"SCDB archive path must be a regular file: {path}")
+    size = path.stat().st_size
+    if size == 0:
+        raise ValueError(f"SCDB archive {path.name} is empty")
+    suffix = path.suffix.lower()
+    if suffix == ".zip":
+        if size > max_zip_bytes:
+            raise ValueError(f"SCDB ZIP archive {path.name} ({size:,} B) exceeds {max_zip_bytes:,} B limit")
+        return "zip"
+    if suffix == ".csv":
+        if size > max_csv_bytes:
+            raise ValueError(f"SCDB CSV file {path.name} ({size:,} B) exceeds {max_csv_bytes:,} B limit")
+        return "csv"
+    if suffix == "":
+        # Content-addressed CentralRawArchiveStore blobs (objects/sha256/<ab>/<64-hex>) carry no filename suffix.
+        if size > max_zip_bytes:
+            raise ValueError(f"SCDB ZIP archive {path.name} ({size:,} B) exceeds {max_zip_bytes:,} B limit")
+        with path.open("rb") as handle:
+            magic = handle.read(len(ZIP_MAGIC))
+        if magic != ZIP_MAGIC:
+            raise ValueError(
+                f"Unsupported SCDB archive {path.name}: expected .zip/.csv suffix or ZIP magic prefix {ZIP_MAGIC!r}"
+            )
+        return "cas_zip"
+    raise ValueError(f"Unsupported SCDB archive suffix for {path.name}; expected .zip or .csv")
+
+
+def _prepare_edition_archive(
+    path: Path,
+    *,
+    key: str,
+    expected_sha: str | None,
+    max_zip_bytes: int,
+    max_csv_bytes: int,
+) -> tuple[str, str]:
+    """Validate file identity/size bounds before computing SHA-256 and checking any pinned digest."""
+    if expected_sha is not None and not _SHA256_RE.fullmatch(expected_sha):
+        raise ValueError(f"Invalid expected SHA-256 for {key}: {expected_sha!r}")
+    archive_kind = _validate_archive_file(path, max_zip_bytes=max_zip_bytes, max_csv_bytes=max_csv_bytes)
+    observed_sha = _file_sha256(path)
+    if expected_sha is not None and observed_sha != expected_sha:
+        raise ValueError(f"SCDB {key} SHA-256 {observed_sha} differs from expected {expected_sha}")
+    return archive_kind, observed_sha
+
+
+def _iter_edition_rows(
+    path: Path,
+    *,
+    archive_kind: str,
+    edition_key: str,
+    member_name: str,
+    observed_sha: str,
+    check_member_name: bool,
+    staging_root: Path,
+) -> Iterator[dict[str, str]]:
+    """Stream validated SCDB CSV rows, staging extensionless CAS ZIP blobs with a ``.zip`` suffix."""
+    from spicy_docs.sources.scdb import iter_scdb_rows
+
+    if archive_kind != "cas_zip":
+        yield from iter_scdb_rows(
+            path,
+            edition_key=edition_key,
+            expected_sha256=observed_sha,
+            check_member_name=check_member_name,
+        )
+        return
+    with TemporaryDirectory(dir=staging_root, prefix=f".scdb-{edition_key}-") as tmp_dir:
+        staged_zip = Path(tmp_dir) / f"{member_name}.zip"
+        shutil.copyfile(path, staged_zip)
+        yield from iter_scdb_rows(
+            staged_zip,
+            edition_key=edition_key,
+            expected_sha256=observed_sha,
+            check_member_name=check_member_name,
+        )
 
 
 def _str_or_none(raw: str) -> str | None:
@@ -305,7 +388,7 @@ def build_scdb_tables(
     check_member_name: bool = True,
 ) -> tuple[list[Path], dict[str, Any]]:
     """Build ``scdb_cases.parquet`` and ``scdb_justice_votes.parquet`` from Modern + Legacy SCDB archives."""
-    from spicy_docs.sources.scdb import EDITIONS, iter_scdb_rows
+    from spicy_docs.sources.scdb import EDITIONS, MAX_CSV_BYTES, MAX_ZIP_BYTES
 
     required_keys = (
         "legacy_case_centered",
@@ -327,17 +410,22 @@ def build_scdb_tables(
         edition = EDITIONS[key]
         path = Path(edition_paths[key])
         expected_sha = None if expected_sha256s is None else expected_sha256s.get(key)
-        if expected_sha is not None and not _SHA256_RE.fullmatch(expected_sha):
-            raise ValueError(f"Invalid expected SHA-256 for {key}: {expected_sha!r}")
-        observed_sha = _file_sha256(path)
-        if expected_sha is not None and observed_sha != expected_sha:
-            raise ValueError(f"SCDB {key} SHA-256 {observed_sha} differs from expected {expected_sha}")
-        count = 0
-        for raw in iter_scdb_rows(
+        archive_kind, observed_sha = _prepare_edition_archive(
             path,
+            key=key,
+            expected_sha=expected_sha,
+            max_zip_bytes=MAX_ZIP_BYTES,
+            max_csv_bytes=MAX_CSV_BYTES,
+        )
+        count = 0
+        for raw in _iter_edition_rows(
+            path,
+            archive_kind=archive_kind,
             edition_key=key,
-            expected_sha256=observed_sha,
+            member_name=edition.member_name,
+            observed_sha=observed_sha,
             check_member_name=check_member_name,
+            staging_root=dest_dir,
         ):
             mapped = _map_case_row(
                 raw,
@@ -365,17 +453,22 @@ def build_scdb_tables(
         edition = EDITIONS[key]
         path = Path(edition_paths[key])
         expected_sha = None if expected_sha256s is None else expected_sha256s.get(key)
-        if expected_sha is not None and not _SHA256_RE.fullmatch(expected_sha):
-            raise ValueError(f"Invalid expected SHA-256 for {key}: {expected_sha!r}")
-        observed_sha = _file_sha256(path)
-        if expected_sha is not None and observed_sha != expected_sha:
-            raise ValueError(f"SCDB {key} SHA-256 {observed_sha} differs from expected {expected_sha}")
-        count = 0
-        for raw in iter_scdb_rows(
+        archive_kind, observed_sha = _prepare_edition_archive(
             path,
+            key=key,
+            expected_sha=expected_sha,
+            max_zip_bytes=MAX_ZIP_BYTES,
+            max_csv_bytes=MAX_CSV_BYTES,
+        )
+        count = 0
+        for raw in _iter_edition_rows(
+            path,
+            archive_kind=archive_kind,
             edition_key=key,
-            expected_sha256=observed_sha,
+            member_name=edition.member_name,
+            observed_sha=observed_sha,
             check_member_name=check_member_name,
+            staging_root=dest_dir,
         ):
             mapped = _map_justice_row(
                 raw,

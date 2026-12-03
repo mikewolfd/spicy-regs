@@ -2858,7 +2858,7 @@ tables:
       degree_detail: "Additional degree detail text (`VARCHAR`)."
       degree_year: "Graduation or degree conferral year (`BIGINT`, nullable)."
       person_id: "CourtListener person ID referencing `court_people.person_id` (`VARCHAR`)."
-      school_id: "CourtListener school ID referencing `court_people_schools.school_id` (`VARCHAR`, nullable)."
+      school_id: "CourtListener school ID referencing `court_people_schools.school_id` (`VARCHAR`)."
       dump_date: "CourtListener bulk export cut date (`VARCHAR`, e.g. `2026-09-30`)."
       source_sha256: "SHA-256 digest (`sha256:` and 64 hex digits) of the retained raw CourtListener `.csv.bz2` archive."
   court_people_schools:
@@ -3043,14 +3043,14 @@ tables:
       financial_disclosure_id: "CourtListener financial disclosure ID (source column `id`, canonical integer text). Primary key."
       date_created: "Timestamp string when CourtListener created the disclosure record (`VARCHAR`)."
       date_modified: "Timestamp string when CourtListener last modified the disclosure record (`VARCHAR`)."
-      year: "Disclosure calendar year (`BIGINT`, nullable)."
+      year: "Disclosure calendar year (`BIGINT`)."
       download_filepath: "CourtListener download path of the original AO-10 PDF (`VARCHAR`, nullable)."
       filepath: "CourtListener local storage path of the AO-10 PDF (`VARCHAR`, nullable)."
       thumbnail: "CourtListener thumbnail path for the AO-10 PDF (`VARCHAR`, nullable)."
-      thumbnail_status: "CourtListener thumbnail generation status code (`BIGINT`, nullable)."
-      page_count: "Page count of the AO-10 PDF (`BIGINT`, nullable)."
+      thumbnail_status: "CourtListener thumbnail generation status code (`BIGINT`)."
+      page_count: "Page count of the AO-10 PDF (`BIGINT`)."
       sha1: "SHA-1 digest of the AO-10 PDF as recorded by CourtListener (`VARCHAR`, nullable)."
-      report_type: "CourtListener AO-10 report type code (`BIGINT`, nullable; includes `-1` publisher sentinel)."
+      report_type: "CourtListener AO-10 report type code (`BIGINT`; includes `-1` publisher sentinel)."
       is_amended: "Boolean flag indicating whether the disclosure is an amended filing."
       addendum_content_raw: "Raw multiline text of the filing's Part VIII addendum (`VARCHAR`)."
       addendum_redacted: "Boolean flag indicating whether the addendum contains redacted content."
@@ -3084,7 +3084,7 @@ tables:
       investment_id: "CourtListener investment row ID (source column `id`, canonical integer text). Primary key."
       date_created: "Timestamp string when CourtListener created the investment row (`VARCHAR`)."
       date_modified: "Timestamp string when CourtListener last modified the investment row (`VARCHAR`)."
-      page_number: "1-based PDF page number on which the investment line appears (`BIGINT`, nullable)."
+      page_number: "1-based PDF page number on which the investment line appears (`BIGINT`)."
       description: "Asset or security description as printed on the AO-10 form (`VARCHAR`)."
       redacted: "Boolean flag indicating whether the investment entry was redacted."
       income_during_reporting_period_code: "AO-10 Part VII income range letter code (e.g. `A` through `H2`; `VARCHAR`)."
@@ -3334,7 +3334,7 @@ tables:
       Measured 2026-12-03 across all 29,270 rows (19,861 Legacy `SCDB_Legacy_07`
       decoded strictly as `cp1252` + 9,409 Modern `SCDB_2026_01` decoded
       strictly as `utf-8`, including 439 post-2019 OT2019-OT2025 merits
-      decisions through 2026-06-22): zero duplicate or NULL `case_id` keys,
+      decisions through 2026-06-30): zero duplicate or NULL `case_id` keys,
       zero date or integer parse errors, and 100% match against all 28,109
       distinct non-empty `court_opinion_clusters.scdb_id` values in live R2
       (8,856 Modern + 19,253 Legacy). Publisher sentinel strings in `law_minor`
