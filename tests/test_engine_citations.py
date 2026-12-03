@@ -1154,6 +1154,11 @@ def test_resolve_workers_validation_env_and_cap(monkeypatch: pytest.MonkeyPatch,
     assert mod.resolve_workers(4) == 4
     assert mod.resolve_workers(mod.MAX_WORKERS + 50) == mod.MAX_WORKERS
 
+    monkeypatch.setenv(mod.WORKERS_ENV_VAR, "")
+    assert mod.resolve_workers(None) == expected_default
+    monkeypatch.setenv(mod.WORKERS_ENV_VAR, "   ")
+    assert mod.resolve_workers(None) == expected_default
+
     monkeypatch.setenv(mod.WORKERS_ENV_VAR, "3")
     assert mod.resolve_workers(None) == 3
     assert mod.resolve_workers(2) == 2
@@ -1170,17 +1175,24 @@ def test_resolve_workers_validation_env_and_cap(monkeypatch: pytest.MonkeyPatch,
         with pytest.raises(ValueError, match=mod.WORKERS_ENV_VAR):
             mod.resolve_workers(None)
 
+    # Invalid SPICY_REGS_CITATION_WORKERS via CLI main() exits cleanly with SystemExit
+    monkeypatch.setenv(mod.WORKERS_ENV_VAR, "not-a-number")
+    with pytest.raises(SystemExit, match=mod.WORKERS_ENV_VAR):
+        mod.main(["--output-dir", str(tmp_path / "bad_env_cli")])
+
     monkeypatch.delenv(mod.WORKERS_ENV_VAR, raising=False)
     with pytest.raises(SystemExit):
         mod.main(["--output-dir", str(tmp_path / "bad_cli"), "--workers", "0"])
 
 
-def test_load_refspec_act_names_matches_act_index_exactly() -> None:
-    from spicy_regs.ontology.act_resolution import load_act_index
+def test_load_refspec_act_names_matches_act_index_and_fails_closed_on_drift(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from spicy_regs.ontology import act_resolution
 
-    mod.load_refspec_act_names.cache_clear()
+    mod._load_refspec_act_names_cached.cache_clear()
     names, digest = mod.load_refspec_act_names()
-    index = load_act_index()
+    index = act_resolution.load_act_index()
     assert names is not None
     assert digest is not None and digest.startswith("sha256:")
     assert names == index.act_names
@@ -1188,6 +1200,44 @@ def test_load_refspec_act_names_matches_act_index_exactly() -> None:
     names2, digest2 = mod.load_refspec_act_names()
     assert names2 is names
     assert digest2 == digest
+
+    # Monkeypatching REVIEWED_ACT_ALIASES invalidates the cache key automatically.
+    custom_aliases = {
+        **dict(act_resolution.REVIEWED_ACT_ALIASES),
+        "test-synthetic-alias": "clean air act",
+    }
+    monkeypatch.setattr(act_resolution, "REVIEWED_ACT_ALIASES", custom_aliases)
+    aliased_names, aliased_digest = mod.load_refspec_act_names()
+    assert aliased_names is not None and "test-synthetic-alias" in aliased_names
+    assert aliased_digest != digest
+    monkeypatch.undo()
+
+    # Missing vendored file returns (None, None) without permanently poisoning the cache.
+    empty_dir = tmp_path / "missing_refspec"
+    empty_dir.mkdir()
+    monkeypatch.setattr(act_resolution, "VENDORED_ACT_INDEX_DIR", empty_dir)
+    assert mod.load_refspec_act_names() == (None, None)
+    monkeypatch.undo()
+    restored_names, restored_digest = mod.load_refspec_act_names()
+    assert restored_names == names and restored_digest == digest
+
+    # Missing SHA-256 pin fails closed (never skips verification).
+    monkeypatch.setattr(act_resolution, "act_resolution_pins", lambda: {})
+    with pytest.raises(ValueError, match="Missing SHA-256 pin"):
+        mod.load_refspec_act_names()
+    monkeypatch.undo()
+
+    # Drifted SHA-256 fails closed (never silently downgrades to prose or caches failure).
+    tampered_dir = tmp_path / "tampered_refspec"
+    tampered_dir.mkdir()
+    (tampered_dir / "usc-popular-names.parquet").write_bytes(b"corrupted-parquet-bytes")
+    monkeypatch.setattr(act_resolution, "VENDORED_ACT_INDEX_DIR", tampered_dir)
+    with pytest.raises(ValueError, match="drifted"):
+        mod.load_refspec_act_names()
+    monkeypatch.undo()
+    # Recover cleanly after drift error (failure was not cached).
+    recovered_names, recovered_digest = mod.load_refspec_act_names()
+    assert recovered_names == names and recovered_digest == digest
 
 
 def test_small_empty_reused_and_non_picklable_batches_stay_in_process(
@@ -1594,3 +1644,340 @@ def test_cli_workers_flag_matches_single_worker(tmp_path: Path, monkeypatch: pyt
     assert (out_1 / "build_metadata.json").read_text(encoding="utf-8") == (
         out_2 / "build_metadata.json"
     ).read_text(encoding="utf-8")
+
+
+def test_mapping_act_names_preserves_alias_targets_across_workers(tmp_path: Path) -> None:
+    from types import MappingProxyType
+
+    alias_map = MappingProxyType(
+        {
+            "clean air act": "caa-canonical",
+            "cercla": "superfund-canonical",
+        }
+    )
+    assert mod._coerce_picklable_act_names(alias_map) == (
+        {"clean air act": "caa-canonical", "cercla": "superfund-canonical"},
+        True,
+    )
+    assert mod._coerce_picklable_act_names(cast(Any, {"clean air act": 42})) == (None, False)
+
+    # 1. Multi-doc batch exceeding MIN_PARALLEL_BYTES with Mapping act_names
+    filler = "Standard technical regulatory discussion without citations. " * 200
+    docs = [
+        mod.SourceDocument(
+            source_id="federal_register_bodies",
+            member_key=f"map-doc-{i:02d}",
+            title=f"Mapped Act Rule {i}",
+            body=f"Under section 111(d) of the Clean Air Act and section 107(a) of CERCLA.\n\n{filler}",
+        )
+        for i in range(16)
+    ]
+    d1 = tmp_path / "map_multi_w1"
+    d2 = tmp_path / "map_multi_w2"
+    mod.build_engine_citations(
+        docs,
+        d1,
+        release_id="map-parity",
+        act_names=alias_map,
+        act_names_digest="sha256:" + "a" * 64,
+        use_refspec_act_names=False,
+        workers=1,
+    )
+    mod.build_engine_citations(
+        docs,
+        d2,
+        release_id="map-parity",
+        act_names=alias_map,
+        act_names_digest="sha256:" + "a" * 64,
+        use_refspec_act_names=False,
+        workers=2,
+    )
+    assert (d1 / "documents.parquet").read_bytes() == (d2 / "documents.parquet").read_bytes()
+    assert (d1 / "passages.parquet").read_bytes() == (d2 / "passages.parquet").read_bytes()
+    refs = set(pq.read_table(d2 / "documents.parquet").to_pylist()[0]["cited_reference"])
+    assert {"act_relative:caa-canonical:111", "act_relative:superfund-canonical:107"} <= refs
+
+    # 2. Chunked >256 KB document with Mapping act_names
+    big_body = "\n\n".join(
+        f"Section {i}: pursuant to section {100 + i} of the Clean Air Act and section {10 + i} of CERCLA. "
+        + ("Prose padding without legal references. " * 26)
+        for i in range(260)
+    )
+    big_doc = mod.SourceDocument(
+        source_id="federal_register_bodies",
+        member_key="map-big",
+        title="Large Mapped Act Doc",
+        body=big_body,
+    )
+    b1 = tmp_path / "map_big_w1"
+    b2 = tmp_path / "map_big_w2"
+    mod.build_engine_citations(
+        [big_doc],
+        b1,
+        release_id="map-big-parity",
+        act_names=alias_map,
+        act_names_digest="sha256:" + "a" * 64,
+        use_refspec_act_names=False,
+        workers=1,
+    )
+    mod.build_engine_citations(
+        [big_doc],
+        b2,
+        release_id="map-big-parity",
+        act_names=alias_map,
+        act_names_digest="sha256:" + "a" * 64,
+        use_refspec_act_names=False,
+        workers=2,
+    )
+    assert (b1 / "documents.parquet").read_bytes() == (b2 / "documents.parquet").read_bytes()
+    big_refs = set(pq.read_table(b2 / "documents.parquet").to_pylist()[0]["cited_reference"])
+    assert "act_relative:caa-canonical:100" in big_refs
+    assert "act_relative:superfund-canonical:10" in big_refs
+
+
+def test_chunked_large_doc_global_caps_and_truncated_chunk_fallback(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from spicy_regs.transforms import _citation_workers as cw
+
+    # Dense >260 KB document with many distinct USC sections + fiscal-year ranges (FY20-26)
+    dense_paragraphs = [
+        f"Paragraph {i}: Applies to FY20-26, FY21-25, 42 U.S.C. {7400 + i}, and 40 CFR 60.{i + 1}. "
+        + ("Regulatory implementation commentary without numbers. " * 20)
+        for i in range(260)
+    ]
+    dense_body = "\n\n".join(dense_paragraphs)
+    assert len(dense_body) >= cw.LARGE_FIELD_CHUNK_THRESHOLD
+
+    doc = mod.SourceDocument(
+        source_id="federal_register_bodies",
+        member_key="dense-caps",
+        title="Dense Cap Stress Rule",
+        body=dense_body,
+    )
+    kinds = (*BULK_CITATION_KINDS, "fiscal_year")
+
+    # (A) Hit both max_references=50 and tight max_row_bytes (ensuring global cap parity with triage)
+    c1 = tmp_path / "caps_w1"
+    c4 = tmp_path / "caps_w4"
+    t1 = tmp_path / "caps_t1.json"
+    t4 = tmp_path / "caps_t4.json"
+    r1 = mod.build_engine_citations(
+        [doc],
+        c1,
+        release_id="caps-parity",
+        kinds=kinds,
+        citation_triage_report=t1,
+        max_references=50,
+        max_row_bytes=320_000,
+        use_refspec_act_names=False,
+        workers=1,
+    )
+    r4 = mod.build_engine_citations(
+        [doc],
+        c4,
+        release_id="caps-parity",
+        kinds=kinds,
+        citation_triage_report=t4,
+        max_references=50,
+        max_row_bytes=320_000,
+        use_refspec_act_names=False,
+        workers=4,
+    )
+    assert r1.truncated_document_count == 1
+    assert r4.truncated_document_count == 1
+    assert (c1 / "documents.parquet").read_bytes() == (c4 / "documents.parquet").read_bytes()
+    assert (c1 / "passages.parquet").read_bytes() == (c4 / "passages.parquet").read_bytes()
+    assert t1.read_text(encoding="utf-8") == t4.read_text(encoding="utf-8")
+
+    # (B) Verify chunk-local truncated=True triggers fail-closed inline fallback preserving exact parity
+    class _TruncatingChunkFuture:
+        def result(self) -> tuple[list[dict[str, Any]], list[Any], bool]:
+            return [], [], True
+
+    class _TruncatingChunkPool:
+        def __init__(self, *args: Any, **kwargs: Any) -> None:
+            pass
+
+        def submit(self, fn: Any, *args: Any, **kwargs: Any) -> _TruncatingChunkFuture:
+            return _TruncatingChunkFuture()
+
+        def shutdown(self, wait: bool = True, *, cancel_futures: bool = False) -> None:
+            pass
+
+    monkeypatch.setattr(mod, "ProcessPoolExecutor", _TruncatingChunkPool)
+    cf = tmp_path / "caps_fallback"
+    tf = tmp_path / "caps_tf.json"
+    rf = mod.build_engine_citations(
+        [doc],
+        cf,
+        release_id="caps-parity",
+        kinds=kinds,
+        citation_triage_report=tf,
+        max_references=50,
+        max_row_bytes=320_000,
+        use_refspec_act_names=False,
+        workers=4,
+    )
+    assert rf.truncated_document_count == 1
+    assert (c1 / "documents.parquet").read_bytes() == (cf / "documents.parquet").read_bytes()
+    assert (c1 / "passages.parquet").read_bytes() == (cf / "passages.parquet").read_bytes()
+    assert t1.read_text(encoding="utf-8") == tf.read_text(encoding="utf-8")
+
+
+def test_boundary_spanning_chains_across_chunk_cuts_exact_parity(tmp_path: Path) -> None:
+    from spicy_regs.transforms import _citation_workers as cw
+
+    # Build >270 KB documents where a >10 KB (> 2 * DEFAULT_HALO_CHARS) double-spaced chain spans the midpoint.
+    pad_para = "Background preamble section discussing agency rulemaking procedures cleanly. " * 25
+    prefix = "\n\n".join(pad_para for _ in range(70))
+    suffix = "\n\n".join(pad_para for _ in range(70))
+
+    eo_chain = "Executive Orders " + ",\n\n".join(str(12000 + i) for i in range(1_600)) + "."
+    usc_chain = "See 42 U.S.C. " + ",\n\n".join(str(7000 + i) for i in range(1_600)) + "."
+    bill_chain = " /\n\n".join(f"H.R. {100 + i}" for i in range(1_200)) + " (117th Cong.)."
+
+    assert len(eo_chain) > 2 * cw.DEFAULT_HALO_CHARS
+    assert len(usc_chain) > 2 * cw.DEFAULT_HALO_CHARS
+    assert len(bill_chain) > 2 * cw.DEFAULT_HALO_CHARS
+
+    cases = [
+        ("eo_chain", f"{prefix}\n\n{eo_chain}\n\n{suffix}", "executive_order:13599"),
+        ("usc_chain", f"{prefix}\n\n{usc_chain}\n\n{suffix}", "usc_section:42-8599"),
+        ("bill_chain", f"{prefix}\n\n{bill_chain}\n\n{suffix}", "bill_number:117-hr-100"),
+    ]
+    for label, body, expected_selector in cases:
+        assert len(body) >= cw.LARGE_FIELD_CHUNK_THRESHOLD
+        doc = mod.SourceDocument(
+            source_id="federal_register_bodies",
+            member_key=label,
+            title=f"Boundary Chain {label}",
+            body=body,
+        )
+        out_1 = tmp_path / f"{label}_w1"
+        out_4 = tmp_path / f"{label}_w4"
+        mod.build_engine_citations(
+            [doc], out_1, release_id=label, use_refspec_act_names=False, workers=1
+        )
+        mod.build_engine_citations(
+            [doc], out_4, release_id=label, use_refspec_act_names=False, workers=4
+        )
+        assert (out_1 / "documents.parquet").read_bytes() == (out_4 / "documents.parquet").read_bytes()
+        assert (out_1 / "passages.parquet").read_bytes() == (out_4 / "passages.parquet").read_bytes()
+        refs = set(pq.read_table(out_4 / "documents.parquet").to_pylist()[0]["cited_reference"])
+        assert expected_selector in refs, f"Missing {expected_selector} in {label}"
+
+
+def test_chunked_unicode_boundaries_large_summary_and_no_paragraph_break_fallback(tmp_path: Path) -> None:
+    from spicy_regs.transforms import _citation_workers as cw
+
+    # (A) Multi-byte UTF-8 (§, —, smart quotes “”, 4-byte emoji 🏛️) flanking paragraph boundaries + page_offsets
+    paras: list[str] = []
+    offsets: list[int] = [0]
+    byte_pos = 0
+    for i in range(260):
+        para = (
+            f"🏛️ “Section § {i}” — Pursuant to 42 U.S.C. § {7401 + (i % 25)}(a) and 40 CFR 60.{i + 1}, "
+            f"EPA cites Public Law 117-328 and {80 + (i % 10)} FR {12000 + i}. "
+            + ("Regulatory text with em-dash — and symbol § and emoji 🏛️. " * 18)
+            + "🏛️"
+        )
+        if i > 0:
+            byte_pos += 2
+            if i % 25 == 0:
+                offsets.append(byte_pos)
+        paras.append(para)
+        byte_pos += len(para.encode("utf-8"))
+    unicode_body = "\n\n".join(paras)
+    assert len(unicode_body) >= cw.LARGE_FIELD_CHUNK_THRESHOLD
+
+    unicode_doc = mod.SourceDocument(
+        source_id="federal_register_bodies",
+        member_key="unicode-chunked",
+        title="Unicode Boundary Rule",
+        body=unicode_body,
+        page_offsets=tuple(offsets),
+    )
+    u1, u4 = tmp_path / "uni_w1", tmp_path / "uni_w4"
+    mod.build_engine_citations([unicode_doc], u1, release_id="uni", use_refspec_act_names=False, workers=1)
+    mod.build_engine_citations([unicode_doc], u4, release_id="uni", use_refspec_act_names=False, workers=4)
+    assert (u1 / "documents.parquet").read_bytes() == (u4 / "documents.parquet").read_bytes()
+    assert (u1 / "passages.parquet").read_bytes() == (u4 / "passages.parquet").read_bytes()
+
+    # (B) Large >260 KB summary (with tiny body) chunks cleanly across workers
+    summary_doc = mod.SourceDocument(
+        source_id="federal_register",
+        member_key="large-summary",
+        title="Large Summary Rule",
+        summary=unicode_body,
+        body="Short body citing 5 U.S.C. 553.",
+    )
+    s1, s4 = tmp_path / "sum_w1", tmp_path / "sum_w4"
+    mod.build_engine_citations([summary_doc], s1, release_id="sum", use_refspec_act_names=False, workers=1)
+    mod.build_engine_citations([summary_doc], s4, release_id="sum", use_refspec_act_names=False, workers=4)
+    assert (s1 / "documents.parquet").read_bytes() == (s4 / "documents.parquet").read_bytes()
+    assert (s1 / "passages.parquet").read_bytes() == (s4 / "passages.parquet").read_bytes()
+
+    # (C) >260 KB body with NO \n\n paragraph breaks falls back cleanly to whole-field scanning
+    single_nl_body = "\n".join(
+        f"Line {i}: cites 42 U.S.C. {7401 + (i % 15)} and 40 CFR 60.{i + 1} in continuous table prose. " * 4
+        for i in range(900)
+    )
+    assert len(single_nl_body) >= cw.LARGE_FIELD_CHUNK_THRESHOLD
+    assert cw.plan_field_chunks(single_nl_body, num_chunks=8, check_congress_subheading=True) is None
+    no_pb_doc = mod.SourceDocument(
+        source_id="federal_register_bodies",
+        member_key="no-paragraph-breaks",
+        title="Continuous Table Rule",
+        body=single_nl_body,
+    )
+    n1, n4 = tmp_path / "nopb_w1", tmp_path / "nopb_w4"
+    mod.build_engine_citations([no_pb_doc], n1, release_id="nopb", use_refspec_act_names=False, workers=1)
+    mod.build_engine_citations([no_pb_doc], n4, release_id="nopb", use_refspec_act_names=False, workers=4)
+    assert (n1 / "documents.parquet").read_bytes() == (n4 / "documents.parquet").read_bytes()
+    assert (n1 / "passages.parquet").read_bytes() == (n4 / "passages.parquet").read_bytes()
+
+
+def test_real_spawned_worker_initializer_crash_fails_closed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from concurrent.futures.process import BrokenProcessPool
+
+    real_policy_digest = mod.policy_digest
+    call_count = 0
+
+    def _tampered_diagnostic_digest(*args: Any, **kwargs: Any) -> str:
+        nonlocal call_count
+        call_count += 1
+        if call_count == 2:
+            # Tamper diagnostic_digest sent to spawned worker initializer to force a real worker crash.
+            return "sha256:" + "f" * 64
+        return real_policy_digest(*args, **kwargs)
+
+    monkeypatch.setattr(mod, "policy_digest", _tampered_diagnostic_digest)
+
+    filler = "Regulatory narrative text with 42 U.S.C. 7411 and 40 CFR 60.1. " * 450
+    docs = [
+        mod.SourceDocument(
+            source_id="federal_register_bodies",
+            member_key=f"init-crash-{i}",
+            title=f"Doc {i}",
+            body=filler,
+        )
+        for i in range(6)
+    ]
+    out_dir = tmp_path / "real_crash_out"
+    with pytest.raises((BrokenProcessPool, ValueError)):
+        mod.build_engine_citations(
+            docs,
+            out_dir,
+            citation_triage_report=tmp_path / "real_crash_triage.json",
+            workers=2,
+            use_refspec_act_names=False,
+        )
+    assert not (out_dir / "documents.parquet").exists()
+    assert not (out_dir / "passages.parquet").exists()
+    assert not (out_dir / ".documents.parquet.tmp").exists()
+    assert not (out_dir / ".passages.parquet.tmp").exists()
+    assert not (out_dir / "dataset.json").exists()
+    assert not (out_dir / "build_metadata.json").exists()

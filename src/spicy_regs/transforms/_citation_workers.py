@@ -2,7 +2,7 @@
 
 Kept strictly free of heavy data dependencies (``pyarrow``, ``duckdb``, ``polars``, ``numpy``)
 so ``ProcessPoolExecutor(..., mp_context=get_context("spawn"))`` workers start rapidly with
-bounded RSS (~30-45 MB per worker) and initialize shared RefSpec ``act_names`` once per pool.
+bounded RSS (~38-56 MB per worker) and initialize shared RefSpec ``act_names`` once per pool.
 """
 
 from __future__ import annotations
@@ -12,7 +12,6 @@ import re
 from typing import Any
 
 from spicy_docs_citations.engine_evidence import (
-    MAX_ROW_BYTES,
     CitationMiss,
     ExtractionPolicy,
     extract_document_citation_evidence,
@@ -23,17 +22,32 @@ from spicy_docs_citations.engine_evidence import (
 LARGE_FIELD_CHUNK_THRESHOLD = 256_000
 #: Symmetric context halo (characters) retained on both sides of each paragraph-aligned core cut.
 DEFAULT_HALO_CHARS = 4_096
+#: Non-truncating byte ceiling for per-chunk scans so global caps run exclusively on merged output.
+_CHUNK_UNBOUNDED_ROW_BYTES_FLOOR = 1 << 30
+_CHUNK_ROW_BYTES_PER_CHAR = 1_024
 
 _PARAGRAPH_BREAK_RE = re.compile(r"\r?\n[ \t]*\r?\n")
 #: Matches ``spicy_docs_citations.bills.CONGRESS_SUBHEADING`` standalone lines whose scope spans paragraphs.
 _CONGRESS_SUBHEADING_LINE_RE = re.compile(r"(?m)^\d{1,3}(?:st|nd|rd|th|d) Congress[ \t]*$")
+
+# Guards against cutting inside multi-item chains that grammars may continue across ``\n\n``:
+# - executive_orders._LIST_ITEM (``,`` / ``and`` + number)
+# - authority._USC_LIST_TAIL (``,`` / ``and`` / ``or`` + section)
+# - bills._BILL_LIST_JOIN (``and`` / ``/``) & bills.INLINE_CONGRESS (``,`` / ``of the`` / ``in the``)
+# - legislation._PAGE_CONTINUATION (``,`` / ``/`` / dashes / ``and`` / ``or`` / ``to`` / ``through`` / ``thru``)
+_UNSAFE_LEFT_CHARS = frozenset(",;/&-\u2010\u2011\u2012\u2013\u2014\u2015\u2212\x96\x97")
+_UNSAFE_RIGHT_CHARS = frozenset(",/&-\u2010\u2011\u2012\u2013\u2014\u2015\u2212\x96\x97")
+_UNSAFE_LEFT_WORD_RE = re.compile(r"(?:^|\W)(?:and|or|to|through|thru|of|in|the)$", re.IGNORECASE)
+_UNSAFE_RIGHT_WORD_RE = re.compile(r"^(?:and|or|to|through|thru|of|in)\b", re.IGNORECASE)
+
+WorkerActNames = frozenset[str] | dict[str, str] | None
 
 
 @dataclass(frozen=True, slots=True)
 class _WorkerConfig:
     kinds: tuple[str, ...]
     policy: ExtractionPolicy
-    act_names: frozenset[str] | None
+    act_names: WorkerActNames
     act_names_digest: str | None
     max_row_bytes: int
     max_references: int | None
@@ -69,7 +83,7 @@ def policy_from_dict(policy_dict: dict[str, Any]) -> ExtractionPolicy:
 def init_citation_worker(
     kinds: tuple[str, ...],
     policy_dict: dict[str, Any],
-    act_names: frozenset[str] | None,
+    act_names: WorkerActNames,
     act_names_digest: str | None,
     max_row_bytes: int,
     max_references: int | None,
@@ -114,6 +128,23 @@ def _require_worker_config() -> _WorkerConfig:
     return _WORKER_CONFIG
 
 
+def _is_safe_paragraph_cut(text: str, break_start: int, break_end: int) -> bool:
+    """Return True iff the paragraph break at ``[break_start, break_end)`` cannot split a list chain."""
+    left_ctx = text[max(0, break_start - 32) : break_start].rstrip()
+    if not left_ctx:
+        return False
+    if left_ctx[-1] in _UNSAFE_LEFT_CHARS or _UNSAFE_LEFT_WORD_RE.search(left_ctx) is not None:
+        return False
+
+    right_ctx = text[break_end : min(len(text), break_end + 32)].lstrip()
+    if not right_ctx:
+        return False
+    first_right = right_ctx[0]
+    if first_right.isdigit() or first_right in _UNSAFE_RIGHT_CHARS:
+        return False
+    return _UNSAFE_RIGHT_WORD_RE.match(right_ctx) is None
+
+
 def plan_field_chunks(
     text: str,
     *,
@@ -124,13 +155,14 @@ def plan_field_chunks(
 ) -> list[tuple[int, int, int, int]] | None:
     """Plan paragraph-aligned ``(halo_start, halo_end, core_start, core_end)`` chunks for a large field.
 
-    Splits core intervals strictly on paragraph breaks (``\\r?\\n[ \\t]*\\r?\\n``) so no multi-item
-    USC/CFR/act-relative/report list can cross a cut from outside the halo, and attaches a
+    Splits core intervals strictly on safe paragraph breaks (``\\r?\\n[ \\t]*\\r?\\n`` that are
+    neither preceded nor followed by list-continuation connectors or bare numbers) so no multi-item
+    USC/CFR/EO/bill/act-relative/report list can cross a cut from outside the halo, and attaches a
     symmetric context halo (at least ``halo_chars`` characters, snapped cleanly to paragraph/line/
     whitespace boundaries) so local lookback/lookahead rules and overlap suppression agree exactly
     with full-field scanning. Returns ``None`` when whole-field extraction should be used instead
     (including whenever a standalone Congress subheading line is present and ``bill_number`` is
-    enabled).
+    enabled, or fewer than 2 safe chunks can be formed).
     """
     n = len(text)
     if num_chunks < 2 or n < min_field_chars:
@@ -147,16 +179,17 @@ def plan_field_chunks(
         ideal = idx * target
         lo = max(cuts[-1] + 1, ideal - target // 3)
         hi = min(n - 1, ideal + target // 3)
-        m_right = _PARAGRAPH_BREAK_RE.search(text, ideal, hi)
-        if m_right is not None:
-            cut = m_right.end()
-        else:
-            best = -1
+        cut = -1
+        for m_right in _PARAGRAPH_BREAK_RE.finditer(text, ideal, hi):
+            if _is_safe_paragraph_cut(text, m_right.start(), m_right.end()):
+                cut = m_right.end()
+                break
+        if cut == -1:
             for m_left in _PARAGRAPH_BREAK_RE.finditer(text, lo, ideal):
-                best = m_left.end()
-            if best == -1:
-                continue
-            cut = best
+                if _is_safe_paragraph_cut(text, m_left.start(), m_left.end()):
+                    cut = m_left.end()
+        if cut == -1:
+            continue
         if cuts[-1] < cut < n:
             cuts.append(cut)
     cuts.append(n)
@@ -243,8 +276,8 @@ def extract_doc_batch_worker(
 
 def extract_field_chunk_worker(
     task: tuple[str, str, int, int, int, int | None],
-) -> tuple[list[dict[str, Any]], list[CitationMiss]]:
-    """Extract one halo-padded field chunk and return core-interval shifted occurrences and misses."""
+) -> tuple[list[dict[str, Any]], list[CitationMiss], bool]:
+    """Extract one halo-padded field chunk and return core-interval shifted occurrences, misses, and truncation flag."""
     cfg = _require_worker_config()
     field_name, slice_text, halo_start, core_start, core_end, document_congress = task
     evidence = extract_document_citation_evidence(
@@ -252,7 +285,7 @@ def extract_field_chunk_worker(
         kinds=cfg.kinds,
         page_offsets=None,
         extra_occurrences=(),
-        max_row_bytes=max(MAX_ROW_BYTES, len(slice_text) * 32),
+        max_row_bytes=max(_CHUNK_UNBOUNDED_ROW_BYTES_FLOOR, len(slice_text) * _CHUNK_ROW_BYTES_PER_CHAR),
         max_references=None,
         policy=cfg.policy,
         document_congress=document_congress,
@@ -261,6 +294,9 @@ def extract_field_chunk_worker(
         act_names_digest=cfg.act_names_digest,
         include_pinpoints=True,
     )
+    if evidence.truncated:
+        return [], [], True
+
     kept_occurrences: list[dict[str, Any]] = []
     for occ in evidence.occurrences:
         abs_start = occ["span_start"] + halo_start
@@ -295,4 +331,4 @@ def extract_field_chunk_worker(
                         knob=miss.knob,
                     )
                 )
-    return kept_occurrences, kept_misses
+    return kept_occurrences, kept_misses, False

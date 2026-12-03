@@ -67,6 +67,7 @@ from spicy_regs.gao_citation_keys import citation_product_id
 from spicy_regs.transforms._citation_workers import (
     DEFAULT_HALO_CHARS,
     LARGE_FIELD_CHUNK_THRESHOLD,
+    WorkerActNames,
     extract_doc_batch_worker,
     extract_field_chunk_worker,
     init_citation_worker,
@@ -345,57 +346,84 @@ def _sha256_text(text: str | None) -> str | None:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
-@lru_cache(maxsize=1)
-def load_refspec_act_names() -> tuple[frozenset[str] | None, str | None]:
-    """Load RefSpec popular act names and a deterministic content digest when available."""
-    try:
-        from spicy_regs.ontology.act_resolution import (
-            REVIEWED_ACT_ALIASES,
-            VENDORED_ACT_INDEX_DIR,
-            act_resolution_pins,
-            normalize_popular_name,
-        )
+@lru_cache(maxsize=4)
+def _load_refspec_act_names_cached(
+    parquet_path_str: str,
+    mtime_ns: int,
+    size: int,
+    expected_pin: str,
+    reviewed_aliases: tuple[tuple[str, str], ...],
+) -> tuple[frozenset[str], str]:
+    del mtime_ns, size  # Cache invalidation keys from os.stat.
+    from spicy_regs.ontology.act_resolution import normalize_popular_name
 
-        pins = act_resolution_pins()
-        expected_pin = pins.get("usc-popular-names.parquet")
-        parquet_path = VENDORED_ACT_INDEX_DIR / "usc-popular-names.parquet"
-        raw_bytes = parquet_path.read_bytes()
-        actual_pin = "sha256:" + hashlib.sha256(raw_bytes).hexdigest()
-        if expected_pin is not None and actual_pin != expected_pin:
-            raise ValueError(
-                f"Pinned usc-popular-names.parquet drifted: expected={expected_pin}, observed={actual_pin}"
-            )
-        table = pq.read_table(
-            pa.BufferReader(raw_bytes),
-            columns=["name_key", "see_also_key", "content_type", "table3_key"],
+    raw_bytes = Path(parquet_path_str).read_bytes()
+    actual_pin = "sha256:" + hashlib.sha256(raw_bytes).hexdigest()
+    if actual_pin != expected_pin:
+        raise ValueError(
+            f"Pinned usc-popular-names.parquet drifted: expected={expected_pin}, observed={actual_pin}"
         )
-        table3_names: set[str] = set()
-        alias_names: set[str] = set()
-        for name_key, see_also_key, content_type, table3_key in zip(
-            table["name_key"].to_pylist(),
-            table["see_also_key"].to_pylist(),
-            table["content_type"].to_pylist(),
-            table["table3_key"].to_pylist(),
-            strict=True,
-        ):
-            name = normalize_popular_name(name_key)
-            if see_also_key:
-                alias_names.add(name)
-            if content_type == "cite" and table3_key:
-                table3_names.add(name)
-        reviewed = {alias for alias, target in REVIEWED_ACT_ALIASES.items() if target in table3_names}
-        names = frozenset(table3_names | alias_names | reviewed)
-        if not names:
-            return None, None
-        digest_payload = {
-            "popular_names_pin": expected_pin,
-            "reviewed_aliases": sorted(REVIEWED_ACT_ALIASES.items()),
-            "count": len(names),
-        }
-        digest = "sha256:" + hashlib.sha256(_compact_json(digest_payload).encode("utf-8")).hexdigest()
-        return names, digest
-    except (ImportError, OSError, ValueError):
+    table = pq.read_table(
+        pa.BufferReader(raw_bytes),
+        columns=["name_key", "see_also_key", "content_type", "table3_key"],
+    )
+    table3_names: set[str] = set()
+    alias_names: set[str] = set()
+    for name_key, see_also_key, content_type, table3_key in zip(
+        table["name_key"].to_pylist(),
+        table["see_also_key"].to_pylist(),
+        table["content_type"].to_pylist(),
+        table["table3_key"].to_pylist(),
+        strict=True,
+    ):
+        name = normalize_popular_name(name_key)
+        if see_also_key:
+            alias_names.add(name)
+        if content_type == "cite" and table3_key:
+            table3_names.add(name)
+    reviewed = {alias for alias, target in reviewed_aliases if target in table3_names}
+    names = frozenset(table3_names | alias_names | reviewed)
+    if not names:
+        raise ValueError(f"Pinned usc-popular-names.parquet contained no usable act names: {parquet_path_str}")
+    digest_payload = {
+        "popular_names_pin": expected_pin,
+        "reviewed_aliases": [[alias, target] for alias, target in reviewed_aliases],
+        "count": len(names),
+    }
+    digest = "sha256:" + hashlib.sha256(_compact_json(digest_payload).encode("utf-8")).hexdigest()
+    return names, digest
+
+
+def load_refspec_act_names() -> tuple[frozenset[str] | None, str | None]:
+    """Load RefSpec popular act names and a deterministic content digest when available.
+
+    Returns ``(None, None)`` only when the RefSpec ontology module or vendored Parquet file
+    is absent. Raises fail-closed if the SHA-256 pin is missing, drifted, or the Parquet is
+    corrupt/empty so silent ``vocab -> prose`` downgrades never occur.
+    """
+    try:
+        from spicy_regs.ontology import act_resolution
+    except ImportError:
         return None, None
+
+    parquet_path = Path(act_resolution.VENDORED_ACT_INDEX_DIR) / "usc-popular-names.parquet"
+    try:
+        stat = parquet_path.stat()
+    except FileNotFoundError:
+        return None, None
+
+    pins = act_resolution.act_resolution_pins()
+    expected_pin = pins.get("usc-popular-names.parquet")
+    if not isinstance(expected_pin, str) or not expected_pin:
+        raise ValueError("Missing SHA-256 pin for usc-popular-names.parquet in act_resolution_pins()")
+    reviewed_aliases = tuple(sorted(act_resolution.REVIEWED_ACT_ALIASES.items()))
+    return _load_refspec_act_names_cached(
+        str(parquet_path),
+        stat.st_mtime_ns,
+        stat.st_size,
+        expected_pin,
+        reviewed_aliases,
+    )
 
 
 def cited_reference_coverage_for_kinds(kinds: Sequence[str] = BULK_CITATION_KINDS) -> tuple[str, ...]:
@@ -1414,18 +1442,27 @@ class _PendingSlot:
     batch_holder: list[list[tuple[list[str], str, int, bool, tuple[CitationMiss, ...]]] | None] | None = None
     batch_index: int = 0
     batch_size: int = 0
-    chunk_futures: list[Future[tuple[list[dict[str, Any]], list[CitationMiss]]]] | None = None
+    chunk_futures: list[Future[tuple[list[dict[str, Any]], list[CitationMiss], bool]]] | None = None
 
 
-def _coerce_picklable_act_names(act_names: Container[str] | None) -> tuple[frozenset[str] | None, bool]:
+def _coerce_picklable_act_names(act_names: Container[str] | None) -> tuple[WorkerActNames, bool]:
     if act_names is None:
         return None, True
+    if isinstance(act_names, Mapping):
+        coerced: dict[str, str] = {}
+        for key, value in act_names.items():
+            if not isinstance(key, str) or not isinstance(value, str):
+                return None, False
+            coerced[key] = value
+        return coerced, True
     if isinstance(act_names, frozenset):
+        if not all(isinstance(item, str) for item in act_names):
+            return None, False
         return cast(frozenset[str], act_names), True
     if isinstance(act_names, (set, list, tuple)):
+        if not all(isinstance(item, str) for item in act_names):
+            return None, False
         return frozenset(cast(Iterable[str], act_names)), True
-    if isinstance(act_names, Mapping):
-        return frozenset(cast(Iterable[str], act_names.keys())), True
     return None, False
 
 
@@ -1931,11 +1968,29 @@ def build_engine_citations(
                     continue
                 need_extract_docs += 1
                 need_extract_chars += prep.doc_chars
-                if not has_chunkable_doc and (
-                    (prep.summary is not None and len(prep.summary) >= LARGE_FIELD_CHUNK_THRESHOLD)
-                    or (prep.body is not None and len(prep.body) >= LARGE_FIELD_CHUNK_THRESHOLD)
-                ):
-                    if _plan_doc_chunks(prep, num_chunks=requested_workers * 2) is not None:
+                if not has_chunkable_doc:
+                    chunk_target = requested_workers * 2
+                    if (
+                        prep.summary is not None
+                        and plan_field_chunks(
+                            prep.summary,
+                            num_chunks=chunk_target,
+                            min_field_chars=LARGE_FIELD_CHUNK_THRESHOLD,
+                            halo_chars=DEFAULT_HALO_CHARS,
+                            check_congress_subheading=check_congress_subheading,
+                        )
+                        is not None
+                    ) or (
+                        prep.body is not None
+                        and plan_field_chunks(
+                            prep.body,
+                            num_chunks=chunk_target,
+                            min_field_chars=LARGE_FIELD_CHUNK_THRESHOLD,
+                            halo_chars=DEFAULT_HALO_CHARS,
+                            check_congress_subheading=check_congress_subheading,
+                        )
+                        is not None
+                    ):
                         has_chunkable_doc = True
 
             should_parallelize = (
@@ -2024,11 +2079,20 @@ def build_engine_citations(
                     in_flight_tasks = max(0, in_flight_tasks - len(slot.chunk_futures))
                     combined_occs: list[Mapping[str, Any]] = []
                     combined_misses: list[CitationMiss] = []
+                    any_chunk_truncated = False
                     for fut in slot.chunk_futures:
-                        chunk_occs, chunk_misses = fut.result()
-                        combined_occs.extend(chunk_occs)
-                        if want_triage and chunk_misses:
-                            combined_misses.extend(chunk_misses)
+                        chunk_occs, chunk_misses, chunk_truncated = fut.result()
+                        if chunk_truncated:
+                            any_chunk_truncated = True
+                        elif not any_chunk_truncated:
+                            combined_occs.extend(chunk_occs)
+                            if want_triage and chunk_misses:
+                                combined_misses.extend(chunk_misses)
+                    if any_chunk_truncated:
+                        # Fail-closed fallback: rescan whole document single-pass so global
+                        # max_references / max_row_bytes caps match workers=1 identically.
+                        _process_inline(prep)
+                        return
                     if prep.doc.extra_occurrences:
                         combined_occs.extend(prep.doc.extra_occurrences)
                     final_ev = extract_document_citation_evidence(
@@ -2101,7 +2165,12 @@ def build_engine_citations(
                     nonlocal in_flight_bytes, in_flight_tasks, small_batch_chars
                     if prep.can_reuse_prior and prep.prior is not None:
                         _flush_small_batch()
-                        pending_slots.append(_PendingSlot(prep=prep, mode="reused", est_bytes=0))
+                        if not pending_slots:
+                            _emit_reused(prep)
+                        else:
+                            est = max(1, prep.doc_chars)
+                            pending_slots.append(_PendingSlot(prep=prep, mode="reused", est_bytes=est))
+                            in_flight_bytes += est
                     else:
                         chunk_tasks = _plan_doc_chunks(prep, num_chunks=effective_workers * 2)
                         if chunk_tasks is not None:
@@ -2498,8 +2567,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     if args.max_rows_per_corpus is not None and args.max_rows_per_corpus < 1:
         raise SystemExit("--max-rows-per-corpus must be a positive integer")
-    if args.workers is not None and args.workers < 1:
-        raise SystemExit("--workers must be a positive integer")
+    try:
+        resolved_workers = resolve_workers(args.workers)
+    except ValueError as exc:
+        raise SystemExit(str(exc)) from exc
     selected_corpora = (
         CORPORA
         if (not args.corpus or "all" in args.corpus)
@@ -2536,7 +2607,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         passage_overlap=args.passage_overlap,
         prior_documents_path=args.prior_documents,
         prior_config_versions=args.prior_config_version,
-        workers=args.workers,
+        workers=resolved_workers,
     )
     summary = {
         "documents": result.document_count,
