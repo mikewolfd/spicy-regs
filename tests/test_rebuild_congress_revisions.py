@@ -1674,3 +1674,301 @@ def test_discovery_a_frozen_list_replay_and_gap_fill_and_discovery_b_stub_coales
     bad_lineage = cutover.walk_retained_lineage(bad_store, bad_store.get_index(), "amendments")
     with pytest.raises(cutover.CutoverConflictError, match="conflicting same-date"):
         cutover.replay_retained_captures(bad_store, bad_lineage)
+
+
+def test_findings_1_2_4_7_cutover_frozen_clearing_exact_digest_orphan_detail_only_and_followup(
+    tmp_path: Path,
+) -> None:
+    """Covers Finding 1 (frozen_list_refresh cleared on newer list_dt in replay & live walk), Finding 2 (mismatched list_digest stub preserved), Finding 4 (Hop 3 idempotent Rev 1 preserves frozen_list_refresh & Hop 4 detail-only pairs cleanly), and Finding 7 (unlisted split-parent nomination resolved honestly from orphan_details + follow-up build_nominations)."""
+    from spicy_regs.congress_revisions import list_record_sha256, revision_sha256
+    from spicy_regs.congress_tables import as_builder_input
+    from spicy_regs.transforms.build_congress_index import build_nominations
+
+    frozen_ts = "2026-11-12T16:45:47Z"
+    a_l1 = _amendment_list_item(119, 6888, frozen_ts, purpose="P6888", action_date="2026-11-11", action_text="Considered")
+    a_d1 = _amendment_detail_item(119, 6888, sponsor="S6888", bill=(119, "S", "10"), update_date="2026-11-12T16:45:48Z")
+    a_l2 = _amendment_list_item(119, 6888, frozen_ts, purpose="P6888", action_date="2026-11-16", action_text="SA 6888 fell.")
+    a_d2 = {
+        **_amendment_detail_item(119, 6888, sponsor="S6888", bill=(119, "S", "10"), update_date="2026-11-17T00:24:57Z"),
+        "latestAction": {"actionDate": "2026-11-16", "text": "SA 6888 fell."},
+    }
+
+    # --- Finding 4: Hop 2 frozen_list_refresh survives Hop 3 idempotent (list1, detail1) AND pairs cleanly with Hop 4 detail-only detail2 ---
+    r2_f4 = _FakeR2Objects()
+    se1 = r2_f4.add_source_evidence(
+        "amendments",
+        [
+            ("https://api.congress.gov/v3/amendment/119?format=json&limit=250", {"amendments": [a_l1]}),
+            ("https://api.congress.gov/v3/amendment/119/samdt/6888?format=json", {"amendment": a_d1}),
+        ],
+    )
+    g1 = r2_f4.add_generation("amendments", source_evidence=se1)
+    se2 = r2_f4.add_source_evidence(
+        "amendments",
+        [("https://api.congress.gov/v3/amendment/119?format=json&limit=250", {"amendments": [a_l2]})],
+    )
+    g2 = r2_f4.add_generation("amendments", source_evidence=se2, prior=g1)
+    se3 = r2_f4.add_source_evidence(
+        "amendments",
+        [
+            ("https://api.congress.gov/v3/amendment/119?format=json&limit=250", {"amendments": [a_l1]}),
+            ("https://api.congress.gov/v3/amendment/119/samdt/6888?format=json", {"amendment": a_d1}),
+        ],
+    )
+    live_f4_bytes = _pre_revision_amendments_bytes(
+        [shape_amendment({**a_l1, **a_d1})],
+        checked_through={"119": "2026-12-02"},
+    )
+    g3 = r2_f4.add_generation("amendments", source_evidence=se3, prior=g2, parquet_bytes=live_f4_bytes)
+    r2_f4.set_index({"amendments": g3})
+    st_f4 = cutover.R2ArtifactStore(base_url="https://r2.test", cache_dir=tmp_path / "f4_c1", fetch=r2_f4.fetch)
+    rep_g3 = cutover.replay_retained_captures(st_f4, cutover.walk_retained_lineage(st_f4, st_f4.get_index(), "amendments"))
+    assert ("119-samdt-6888",) in rep_g3.frozen_list_refresh, "Idempotent Hop 3 Rev 1 must NOT discard Hop 2 frozen_list_refresh"
+
+    se4 = r2_f4.add_source_evidence(
+        "amendments",
+        [("https://api.congress.gov/v3/amendment/119/samdt/6888?format=json", {"amendment": a_d2})],
+    )
+    g4 = r2_f4.add_generation("amendments", source_evidence=se4, prior=g3, parquet_bytes=live_f4_bytes)
+    r2_f4.set_index({"amendments": g4})
+    st_f4b = cutover.R2ArtifactStore(base_url="https://r2.test", cache_dir=tmp_path / "f4_c2", fetch=r2_f4.fetch)
+    rep_g4 = cutover.replay_retained_captures(st_f4b, cutover.walk_retained_lineage(st_f4b, st_f4b.get_index(), "amendments"))
+    assert ("119-samdt-6888",) not in rep_g4.frozen_list_refresh
+    assert sorted(r["update_date"] for r in rep_g4.all_rows()) == ["2026-11-12T16:45:48Z", "2026-11-17T00:24:57Z"]
+    rev2_row = next(r for r in rep_g4.all_rows() if r["update_date"] == "2026-11-17T00:24:57Z")
+    assert rev2_row["source_revision_sha256"] == revision_sha256(
+        "amendments", list_sha256=list_record_sha256("amendments", a_l2), detail_record=a_d2
+    ), "Hop 4 detail-only must pair with Hop 2 frozen_list_refresh list2, not stale list1"
+
+    # --- Finding 1: stale live_dt > replayed_dt triggers Congress 119 live list walk (both still-frozen AND unfrozen T_new > frozen_ts!) ---
+    live_stale_bytes = _pre_revision_amendments_bytes(
+        [shape_amendment({**a_l2, **a_d2})],
+        checked_through={"119": "2026-12-02"},
+    )
+    # Use Hop 1 -> Hop 2 where live R2 has 2026-11-17T00:24:57Z (> replayed 2026-11-12T16:45:48Z) so live_dt > replayed_dt!
+    r2_f1 = _FakeR2Objects()
+    f1_se1 = r2_f1.add_source_evidence(
+        "amendments",
+        [
+            ("https://api.congress.gov/v3/amendment/119?format=json&limit=250", {"amendments": [a_l1]}),
+            ("https://api.congress.gov/v3/amendment/119/samdt/6888?format=json", {"amendment": a_d1}),
+        ],
+    )
+    f1_g1 = r2_f1.add_generation("amendments", source_evidence=f1_se1)
+    f1_se2 = r2_f1.add_source_evidence(
+        "amendments",
+        [("https://api.congress.gov/v3/amendment/119?format=json&limit=250", {"amendments": [a_l2]})],
+    )
+    f1_g2 = r2_f1.add_generation("amendments", source_evidence=f1_se2, prior=f1_g1, parquet_bytes=live_stale_bytes)
+    r2_f1.set_index({"amendments": f1_g2})
+
+    # 1a. Live Congress 119 list is STILL frozen -> keeps frozen_list_refresh armed & resolves via a_d2.
+    out_f1a = tmp_path / "f1_still_frozen"
+    rdr_f1a = _StubLiveReader(
+        list_by_path={"amendment/119": [a_l2]},
+        details_by_path={"amendment/119/samdt/6888": a_d2},
+    )
+    rep_f1a = cutover.rebuild_family(
+        "amendments",
+        output_dir=out_f1a,
+        store=cutover.R2ArtifactStore(base_url="https://r2.test", cache_dir=out_f1a / "_cache", fetch=r2_f1.fetch),
+        reader=rdr_f1a,
+    )
+    assert rep_f1a["gap_fill"]["live_list_congresses_walked"] == [119]
+    assert rep_f1a["parity"]["total_rows"] == 2
+
+    # 1b. Live Congress 119 list UNFROZE to T_new > frozen_ts -> clears frozen_list_refresh & pairs detail with T_new!
+    a_l3_unfrozen = _amendment_list_item(
+        119, 6888, "2026-11-18T10:00:00Z", purpose="P6888", action_date="2026-11-18", action_text="Unfrozen action"
+    )
+    a_d3_unfrozen = {
+        **_amendment_detail_item(119, 6888, sponsor="S6888", bill=(119, "S", "10"), update_date="2026-11-18T10:00:01Z"),
+        "latestAction": {"actionDate": "2026-11-18", "text": "Unfrozen action"},
+    }
+    out_f1b = tmp_path / "f1_unfrozen"
+    rdr_f1b = _StubLiveReader(
+        list_by_path={"amendment/119": [a_l3_unfrozen]},
+        details_by_path={"amendment/119/samdt/6888": a_d3_unfrozen},
+    )
+    rep_f1b = cutover.rebuild_family(
+        "amendments",
+        output_dir=out_f1b,
+        store=cutover.R2ArtifactStore(base_url="https://r2.test", cache_dir=out_f1b / "_cache", fetch=r2_f1.fetch),
+        reader=rdr_f1b,
+    )
+    assert rep_f1b["gap_fill"]["live_list_congresses_walked"] == [119]
+    rows_f1b = sorted(pq.read_table(out_f1b / "amendments.parquet").to_pylist(), key=lambda r: r["update_date"])
+    assert [r["update_date"] for r in rows_f1b] == ["2026-11-12T16:45:48Z", "2026-11-18T10:00:01Z"]
+    assert rows_f1b[1]["list_update_date"] == "2026-11-18T10:00:00Z"
+    assert rows_f1b[1]["source_revision_sha256"] == revision_sha256(
+        "amendments", list_sha256=list_record_sha256("amendments", a_l3_unfrozen), detail_record=a_d3_unfrozen
+    )
+
+    # --- Finding 2 (rebuild_congress_revisions.py): stub with mismatched list_digest is NOT coalesced ---
+    st_f2 = cutover.ReplayState(family="amendments")
+    stub_a = cutover._shape_family_row("amendments", a_l1, list_digest=list_record_sha256("amendments", a_l1))
+    det_b = cutover._shape_family_row("amendments", a_l2, list_digest=list_record_sha256("amendments", a_l2), detail_record=a_d2)
+    cutover._record_revision(st_f2, ("119-samdt-6888",), stub_a, list_record=a_l1, list_digest=list_record_sha256("amendments", a_l1))
+    cutover._record_revision(st_f2, ("119-samdt-6888",), det_b, list_digest=list_record_sha256("amendments", a_l2))
+    assert sorted(r["update_date"] for r in st_f2.all_rows()) == [frozen_ts, "2026-11-17T00:24:57Z"], (
+        "Stub with mismatched list_digest must NOT be coalesced"
+    )
+
+    # --- Finding 7: Unlisted split-parent nomination PN1189 resolved honestly from retained orphan_detail + follow-up build_nominations ---
+    pn_listed = {
+        "citation": "PN1189-1",
+        "congress": 119,
+        "number": 1189,
+        "partNumber": "01",
+        "description": "Split child 1",
+        "organization": "Army",
+        "receivedDate": "2026-09-20",
+        "nominationType": {"isMilitary": True},
+        "latestAction": {"actionDate": "2026-09-24", "text": "Referred"},
+        "updateDate": "2026-09-24T11:03:10Z",
+        "url": "https://api.congress.gov/v3/nomination/119/1189-1?format=json",
+    }
+    pn_parent_detail = {
+        "citation": "PN1189",
+        "congress": 119,
+        "number": 1189,
+        "partNumber": "00",
+        "description": "Split parent military nomination",
+        "organization": "Army",
+        "receivedDate": "2026-09-20",
+        "nominationType": {"isMilitary": True},
+        "latestAction": {"actionDate": "2026-09-24", "text": "Split into parts"},
+        "updateDate": "2026-09-24T11:03:06Z",
+    }
+    r2_f7 = _FakeR2Objects()
+    # Hop 1 retains detail + committees + hearings for unlisted PN1189 (no list record for PN1189!), plus normal PN1189-1.
+    f7_se = r2_f7.add_source_evidence(
+        "nominations",
+        [
+            ("https://api.congress.gov/v3/nomination/119?format=json&limit=250", {"nominations": [pn_listed]}),
+            ("https://api.congress.gov/v3/nomination/119/1189-1?format=json&limit=1", {"nomination": pn_listed}),
+            ("https://api.congress.gov/v3/nomination/119/1189-1/committees?format=json&limit=250", {"committees": []}),
+            ("https://api.congress.gov/v3/nomination/119/1189-1/hearings?format=json&limit=250", {"hearings": []}),
+            ("https://api.congress.gov/v3/nomination/119/1189?format=json&limit=1", {"nomination": pn_parent_detail}),
+            ("https://api.congress.gov/v3/nomination/119/1189/committees?format=json&limit=250", {"committees": [{"systemCode": "ssas00"}]}),
+            ("https://api.congress.gov/v3/nomination/119/1189/hearings?format=json&limit=250", {"hearings": []}),
+        ],
+    )
+    nom_pre_cols = [
+        ("nomination_id", pa.string()),
+        ("citation", pa.string()),
+        ("congress", pa.string()),
+        ("number", pa.string()),
+        ("part_number", pa.string()),
+        ("description", pa.string()),
+        ("organization", pa.string()),
+        ("received_date", pa.string()),
+        ("is_civilian", pa.bool_()),
+        ("is_military", pa.bool_()),
+        ("latest_action_date", pa.string()),
+        ("latest_action_text", pa.string()),
+        ("update_date", pa.string()),
+        ("committees_json", pa.string()),
+        ("hearings_json", pa.string()),
+    ]
+    sh_child = shape_nomination(pn_listed, {**pn_listed, "committee_records": [], "hearing_records": []})
+    sh_parent = shape_nomination(
+        pn_parent_detail,
+        {**pn_parent_detail, "committee_records": [{"systemCode": "ssas00"}], "hearing_records": []},
+    )
+    live_f7_bytes = _write_pre_revision_parquet(
+        [
+            {**sh_child, "is_civilian": False, "is_military": True},
+            {**sh_parent, "is_civilian": False, "is_military": True},
+        ],
+        nom_pre_cols,
+    )
+    f7_g = r2_f7.add_generation("nominations", source_evidence=f7_se, parquet_bytes=live_f7_bytes)
+    r2_f7.set_index({"nominations": f7_g})
+
+    out_f7 = tmp_path / "f7_split_parent"
+    # Live Congress 119 list walk STILL omits PN1189 (unlisted after split!).
+    rdr_f7 = _StubLiveReader(list_by_path={"nomination/119": [pn_listed]})
+    rep_f7 = cutover.rebuild_family(
+        "nominations",
+        output_dir=out_f7,
+        store=cutover.R2ArtifactStore(base_url="https://r2.test", cache_dir=out_f7 / "_cache", fetch=r2_f7.fetch),
+        reader=rdr_f7,
+    )
+    assert rep_f7["gap_fill"]["detail_only_retained_resolved"] == 1
+    assert rep_f7["gap_fill"]["live_details_fetched"] == 0
+    assert rdr_f7.detail_calls == []
+
+    out_f7_rows = pq.read_table(out_f7 / "nominations.parquet").to_pylist()
+    parent_out = next(r for r in out_f7_rows if r["citation"] == "PN1189")
+    assert parent_out["list_update_date"] is None
+    assert parent_out["detail_update_date"] == "2026-09-24T11:03:06Z"
+    assert parent_out["update_date"] == "2026-09-24T11:03:06Z"
+    assert parent_out["detail_read"] == "true"
+    assert parent_out["source_revision_sha256"] == revision_sha256(
+        "nominations",
+        detail_record={**pn_parent_detail, "committee_records": [{"systemCode": "ssas00"}], "hearing_records": []},
+    )
+
+    # Verify cutover-detail-only-retained evidence event was journaled.
+    f7_staged = json.loads(Path(rep_f7["staged_manifest"]).read_text())
+    f7_journal = [
+        json.loads(ln)
+        for ln in (Path(f7_staged["evidence_dir"]) / "journal.jsonl").read_text(encoding="utf-8").splitlines()
+        if ln.strip()
+    ]
+    det_only_events = [e for e in f7_journal if e.get("event") == "cutover-detail-only-retained"]
+    assert len(det_only_events) == 1 and det_only_events[0]["logical_key"] == ["119", "PN1189"]
+
+    # Verify the rebuilt nominations table survives a follow-up build_nominations run cleanly with ZERO detail calls!
+    f7_next = tmp_path / "f7_next"
+    f7_next.mkdir()
+    as_builder_input("nominations", [out_f7 / "nominations.parquet"], prior_scratch_path(f7_next, "nominations"))
+    f7_sel = next(e for e in f7_journal if e.get("event") == "congress-index-selection" and e.get("table") == "nominations")
+
+    class _FollowupEv:
+        def inherited_event(self, event: str, **match: Any) -> dict[str, Any] | None:
+            return f7_sel if event == "congress-index-selection" and all(f7_sel.get(k) == v for k, v in match.items()) else None
+
+        def event(self, *_args: Any, **_kwargs: Any) -> None:
+            pass
+
+        def refusal(self, *_args: Any, **_kwargs: Any) -> None:
+            pass
+
+    rdr_next: Any = _StubLiveReader(list_by_path={"nomination/119": [pn_listed]})
+    followup_ev: Any = _FollowupEv()
+    f7_next_out = build_nominations(
+        f7_next,
+        reader=rdr_next,
+        congresses=[119],
+        max_details=10,
+        download_prior=no_download,
+        evidence=followup_ev,
+    )
+    assert rdr_next.detail_calls == []
+    assert {r["citation"] for r in pq.read_table(f7_next_out).to_pylist()} == {"PN1189", "PN1189-1"}
+
+    # Truly vanished nomination without ANY retained orphan_detail STILL raises CutoverParityError!
+    r2_vanished = _FakeR2Objects()
+    v_se = r2_vanished.add_source_evidence(
+        "nominations",
+        [
+            ("https://api.congress.gov/v3/nomination/119?format=json&limit=250", {"nominations": [pn_listed]}),
+            ("https://api.congress.gov/v3/nomination/119/1189-1?format=json&limit=1", {"nomination": pn_listed}),
+            ("https://api.congress.gov/v3/nomination/119/1189-1/committees?format=json&limit=250", {"committees": []}),
+            ("https://api.congress.gov/v3/nomination/119/1189-1/hearings?format=json&limit=250", {"hearings": []}),
+        ],
+    )
+    v_g = r2_vanished.add_generation("nominations", source_evidence=v_se, parquet_bytes=live_f7_bytes)
+    r2_vanished.set_index({"nominations": v_g})
+    out_vanished = tmp_path / "f7_vanished"
+    with pytest.raises(cutover.CutoverParityError, match="absent from retained source-evidence"):
+        cutover.rebuild_family(
+            "nominations",
+            output_dir=out_vanished,
+            store=cutover.R2ArtifactStore(
+                base_url="https://r2.test", cache_dir=out_vanished / "_cache", fetch=r2_vanished.fetch
+            ),
+            reader=_StubLiveReader(list_by_path={"nomination/119": [pn_listed]}),
+        )

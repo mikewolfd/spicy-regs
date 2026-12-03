@@ -553,7 +553,7 @@ def merge_table(
         DATED_CONGRESS_TABLES,
         LOGICAL_IDENTITIES,
         REDERIVED_REVISION_COLUMNS,
-        compatible_list_observation,
+        compatible_cross_instant_stub_completion,
         compatible_list_to_detail_completion,
         logical_key_for_row,
         require_revision_schema,
@@ -677,7 +677,7 @@ def merge_table(
             for pair in stub_pairs:
                 p_dict = dict(zip(columns, pair[: len(columns)], strict=True))
                 n_dict = dict(zip(columns, pair[len(columns) :], strict=True))
-                if compatible_list_observation(name, n_dict, p_dict):
+                if compatible_cross_instant_stub_completion(name, p_dict, n_dict, ignore_columns=ignore_cols):
                     coalesced_keys.append(tuple(p_dict[k] for k in identity))
 
     if name in DATED_TABLES and "last_modified" in identity:

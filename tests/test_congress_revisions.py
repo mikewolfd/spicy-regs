@@ -1195,3 +1195,228 @@ def test_merge_table_coalesces_cross_instant_list_stub_while_preserving_true_mul
     assert sorted(r["update_date"] for r in by_id["118-samdt-2"]) == [t_detail_1s, "2025-05-18T11:06:22Z"]
     assert sorted(r["update_date"] for r in by_id["118-samdt-3"]) == ["2025-05-01T00:00:00Z", t_detail_1s]
     assert sorted(r["update_date"] for r in by_id["118-samdt-4"]) == [t_list, "2025-05-18T00:00:00Z"]
+
+
+def test_findings_2_3_5_6_7_strict_stub_coalescing_frozen_clears_midwalk_and_detail_only_digest(
+    tmp_path: Path, monkeypatch
+):
+    """Covers Findings 2, 3, 5, 6, and 7 in core revision modules (nominations/treaties/amendments)."""
+    from spicy_docs.schemas.congress_index_tables import shape_nomination, shape_treaty
+    from spicy_regs.congress_revisions import (
+        compatible_cross_instant_stub_completion,
+        is_frozen_amendment_latest_action_advance,
+    )
+    from spicy_regs.transforms.build_amendments import _shape_revision_row as _shape_amendment_revision_row
+
+    # --- Finding 7: revision_sha256 allows detail-only ("list": None) and still rejects missing list when detail is None ---
+    det_only_sha = revision_sha256("nominations", detail_record={"citation": "PN1189", "congress": 119})
+    assert det_only_sha.startswith("sha256:") and len(det_only_sha) == 71
+    with pytest.raises(ValueError, match="requires either list_record or list_sha256"):
+        revision_sha256("nominations")
+
+    # --- Finding 3: is_frozen_amendment_latest_action_advance rejects clearing latest_action_date, clearing both, clearing description, or clearing list-only fields ---
+    base_list = {
+        "congress": 119,
+        "type": "SAMDT",
+        "number": "7001",
+        "purpose": "Base purpose",
+        "description": "Base description",
+        "latestAction": {"actionDate": "2026-11-11", "text": "Considered"},
+        "updateDate": "2026-11-12T16:45:47Z",
+        "url": "https://api.congress.gov/v3/amendment/119/samdt/7001?format=json",
+    }
+    base_det = {**base_list, "updateDate": "2026-11-12T16:45:48Z", "sponsors": [{"bioguideId": "S001"}]}
+    ld = list_record_sha256("amendments", base_list)
+    held_det = _shape_amendment_revision_row(base_list, list_digest=ld, detail_record=base_det)
+    held_stub = _shape_amendment_revision_row(base_list, list_digest=ld, detail_record=None)
+
+    cleared_date = _shape_amendment_revision_row(
+        {**base_list, "latestAction": {"actionDate": None, "text": "Text without date"}}, list_digest=ld
+    )
+    assert not is_frozen_amendment_latest_action_advance(held_det, cleared_date)
+
+    cleared_both = _shape_amendment_revision_row({**base_list, "latestAction": None}, list_digest=ld)
+    assert not is_frozen_amendment_latest_action_advance(held_det, cleared_both)
+
+    cleared_desc = _shape_amendment_revision_row(
+        {**base_list, "description": None, "latestAction": {"actionDate": "2026-11-16", "text": "Fell"}},
+        list_digest=ld,
+    )
+    assert not is_frozen_amendment_latest_action_advance(held_det, cleared_desc)
+    assert not is_frozen_amendment_latest_action_advance(held_stub, cleared_desc)
+
+    cleared_purpose_stub = _shape_amendment_revision_row(
+        {**base_list, "purpose": None, "latestAction": {"actionDate": "2026-11-16", "text": "Fell"}},
+        list_digest=ld,
+    )
+    assert not is_frozen_amendment_latest_action_advance(held_stub, cleared_purpose_stub)
+
+    # --- Finding 2: compatible_cross_instant_stub_completion & merge_table across amendments (None->non-None), nominations, and treaties ---
+    # 2a. Amendments: None -> non-None latestAction transition at frozen list_update_date MUST NOT coalesce stub!
+    a_no_la = {**base_list, "latestAction": None}
+    a_no_la_ld = list_record_sha256("amendments", a_no_la)
+    a_no_la_stub = _shape_amendment_revision_row(a_no_la, list_digest=a_no_la_ld, detail_record=None)
+    a_with_la_det = _shape_amendment_revision_row(base_list, list_digest=ld, detail_record=base_det)
+    assert not compatible_cross_instant_stub_completion("amendments", a_no_la_stub, a_with_la_det)
+
+    # 2b. Nominations: compatible +1s stub coalesces; incompatible organization/latestAction stub preserved!
+    n_base = json.loads((FIXTURES / "nomination-119.json").read_text())["nominations"][0]
+    n_t = "2026-09-19T11:00:27Z"
+    n_t1 = "2026-09-19T11:00:28Z"
+    n1 = {**n_base, "citation": "PN101", "number": 101, "updateDate": n_t, "organization": "State"}
+    n1_det = {**n1, "updateDate": n_t1, "committee_records": [{"systemCode": "ssfr00"}], "hearing_records": []}
+    n2 = {**n_base, "citation": "PN102", "number": 102, "updateDate": n_t, "organization": "Old Org"}
+    n2_det = {**n2, "updateDate": n_t1, "organization": "Mutated Org", "committee_records": [], "hearing_records": []}
+    n3 = {**n_base, "citation": "PN103", "number": 103, "updateDate": n_t, "latestAction": None}
+    n3_det = {**n3, "updateDate": n_t1, "latestAction": {"actionDate": "2026-09-19", "text": "Confirmed"}, "committee_records": [], "hearing_records": []}
+
+    def _nom_row(lrec, drec=None):
+        ld_n = list_record_sha256("nominations", lrec)
+        return {
+            **shape_nomination(lrec, drec),
+            "update_date": drec["updateDate"] if drec is not None else lrec["updateDate"],
+            "list_update_date": lrec["updateDate"],
+            "detail_update_date": drec["updateDate"] if drec is not None else None,
+            "detail_read": "true" if drec is not None else "false",
+            "source_revision_sha256": revision_sha256("nominations", list_sha256=ld_n, detail_record=drec),
+        }
+
+    nom_r1 = tmp_path / "nom_stub_r1"
+    nom_r1.mkdir()
+    nom_out1 = merge_table(
+        nom_r1,
+        name="nominations",
+        columns=INPUT_COLUMNS["nominations"],
+        identity=REVISION_IDENTITIES["nominations"],
+        version_column="update_date",
+        rows=[_nom_row(n1), _nom_row(n2), _nom_row(n3)],
+        remote_key="nominations.parquet",
+        download_prior=no_download,
+    )
+    nom_r2 = tmp_path / "nom_stub_r2"
+    nom_r2.mkdir()
+    to_public("nominations", nom_out1, nom_r2 / "pub.parquet")
+    as_builder_input("nominations", [nom_r2 / "pub.parquet"], prior_scratch_path(nom_r2, "nominations"))
+    nom_out2 = merge_table(
+        nom_r2,
+        name="nominations",
+        columns=INPUT_COLUMNS["nominations"],
+        identity=REVISION_IDENTITIES["nominations"],
+        version_column="update_date",
+        rows=[_nom_row(n1, n1_det), _nom_row(n2, n2_det), _nom_row(n3, n3_det)],
+        remote_key="nominations.parquet",
+        download_prior=no_download,
+    )
+    nom_by_cit: dict[str, list[dict[str, Any]]] = {}
+    for r in pq.read_table(nom_out2).to_pylist():
+        nom_by_cit.setdefault(r["citation"], []).append(r)
+    assert [r["update_date"] for r in nom_by_cit["PN101"]] == [n_t1], "Compatible nomination +1s stub must coalesce"
+    assert sorted(r["update_date"] for r in nom_by_cit["PN102"]) == [n_t, n_t1], "Incompatible org stub must stay"
+    assert sorted(r["update_date"] for r in nom_by_cit["PN103"]) == [n_t, n_t1], "None->non-None latestAction stub must stay"
+
+    # 2c. Treaties: compatible +1s stub coalesces; incompatible topic stub preserved!
+    t_base = next(t for t in json.loads((FIXTURES / "treaty-119.json").read_text())["treaties"] if str(t["number"]) == "1")
+    t_det_base = json.loads((FIXTURES / "treaty-119-1.json").read_text())["treaty"][0]
+    t_t = "2025-01-15T00:18:16Z"
+    t_t1 = "2025-01-15T00:18:17Z"
+    t1 = {**t_base, "number": 1, "topic": "Extradition", "updateDate": t_t}
+    t1_d = {**t_det_base, "number": 1, "topic": "Extradition", "updateDate": t_t1}
+    t2 = {**t_base, "number": 2, "topic": "Old Topic", "updateDate": t_t}
+    t2_d = {**t_det_base, "number": 2, "topic": "Different Topic", "updateDate": t_t1}
+
+    def _treaty_row(lrec, drec=None):
+        ld_t = list_record_sha256("treaties", lrec)
+        return {
+            **shape_treaty(lrec, drec),
+            "update_date": drec["updateDate"] if drec is not None else lrec["updateDate"],
+            "list_update_date": lrec["updateDate"],
+            "detail_update_date": drec["updateDate"] if drec is not None else None,
+            "detail_read": "true" if drec is not None else "false",
+            "source_revision_sha256": revision_sha256("treaties", list_sha256=ld_t, detail_record=drec),
+        }
+
+    tr_r1 = tmp_path / "tr_stub_r1"
+    tr_r1.mkdir()
+    tr_out1 = merge_table(
+        tr_r1,
+        name="treaties",
+        columns=INPUT_COLUMNS["treaties"],
+        identity=REVISION_IDENTITIES["treaties"],
+        version_column="update_date",
+        rows=[_treaty_row(t1), _treaty_row(t2)],
+        remote_key="treaties.parquet",
+        download_prior=no_download,
+    )
+    tr_r2 = tmp_path / "tr_stub_r2"
+    tr_r2.mkdir()
+    to_public("treaties", tr_out1, tr_r2 / "pub.parquet")
+    as_builder_input("treaties", [tr_r2 / "pub.parquet"], prior_scratch_path(tr_r2, "treaties"))
+    tr_out2 = merge_table(
+        tr_r2,
+        name="treaties",
+        columns=INPUT_COLUMNS["treaties"],
+        identity=REVISION_IDENTITIES["treaties"],
+        version_column="update_date",
+        rows=[_treaty_row(t1, t1_d), _treaty_row(t2, t2_d)],
+        remote_key="treaties.parquet",
+        download_prior=no_download,
+    )
+    tr_by_num: dict[str, list[dict[str, Any]]] = {}
+    for r in pq.read_table(tr_out2).to_pylist():
+        tr_by_num.setdefault(r["number"], []).append(r)
+    assert [r["update_date"] for r in tr_by_num["1"]] == [t_t1], "Compatible treaty +1s stub must coalesce"
+    assert sorted(r["update_date"] for r in tr_by_num["2"]) == [t_t, t_t1], "Incompatible topic treaty stub must stay"
+
+    # --- Finding 5 + Finding 6 extra build_amendments cases ---
+    monkeypatch.setenv("CONGRESS_CONGRESSES", "119")
+    monkeypatch.setenv("AMENDMENTS_SINCE", "2026-11-10")
+    monkeypatch.setenv("AMENDMENTS_UNTIL", "2026-11-25")
+
+    # 5a. Mid-walk pooled frozen-list latestAction advance resolves cleanly without crashing.
+    p1 = {**base_list, "latestAction": {"actionDate": "2026-11-11", "text": "Step 1"}}
+    p2 = {**base_list, "latestAction": {"actionDate": "2026-11-16", "text": "Step 2"}}
+    d_p2 = {**base_det, "updateDate": "2026-11-17T12:00:00Z", "latestAction": {"actionDate": "2026-11-16", "text": "Step 2"}}
+    mw_ok = tmp_path / "midwalk_ok"
+    mw_ok.mkdir()
+    # Two-pass pooled walk: pass 1 has p1 + duplicate (count 2, declared 2 -> 1 distinct < 2 -> forces pass 2 with p2 + sibling!)
+    sib = {**base_list, "number": "7002", "updateDate": "2026-11-12T10:00:00Z"}
+    d_sib = {**base_det, "number": "7002", "updateDate": "2026-11-12T10:00:01Z"}
+    r_mw_ok = _AmendmentsStubReader([([p1, p1], 2), ([p2, sib], 2)], {"119-samdt-7001": d_p2, "119-samdt-7002": d_sib})
+    out_mw = build_amendments(mw_ok, reader=r_mw_ok, download_prior=no_download)
+    mw_7001 = [r for r in pq.read_table(out_mw).to_pylist() if r["amendment_id"] == "119-samdt-7001"]
+    assert len(mw_7001) == 1 and mw_7001[0]["latest_action_text"] == "Step 2"
+
+    # 5b. Mid-walk non-latestAction conflict (purpose changed) still fails closed!
+    p2_bad = {**base_list, "purpose": "Silently mutated mid-walk"}
+    mw_bad = tmp_path / "midwalk_bad"
+    mw_bad.mkdir()
+    r_mw_bad = _AmendmentsStubReader([([p1, p1], 2), ([p2_bad, sib], 2)], {"119-samdt-7001": d_p2, "119-samdt-7002": d_sib})
+    with pytest.raises(ValueError, match="conflicting same-date list revisions"):
+        build_amendments(mw_bad, reader=r_mw_bad, download_prior=no_download)
+
+    # 6a. Frozen-list advance skipped cleanly when strictly newer prior_current already supersedes latestAction.
+    sup_dir = tmp_path / "superseded"
+    sup_dir.mkdir()
+    rev_newer_list = {**base_list, "updateDate": "2026-11-20T00:00:00Z", "latestAction": {"actionDate": "2026-11-19", "text": "Agreed"}}
+    rev_newer_det = {**base_det, "updateDate": "2026-11-20T00:00:01Z", "latestAction": {"actionDate": "2026-11-19", "text": "Agreed"}}
+    rev_newer_row = _shape_amendment_revision_row(
+        rev_newer_list, list_digest=list_record_sha256("amendments", rev_newer_list), detail_record=rev_newer_det
+    )
+    pq.write_table(
+        pa.Table.from_pylist([held_det, rev_newer_row], schema=pa.schema([(c, pa.string()) for c in INPUT_COLUMNS["amendments"]])),
+        prior_scratch_path(sup_dir, "amendments"),
+    )
+    r_sup = _AmendmentsStubReader([([p2], 1)], {"119-samdt-7001": d_p2})
+    build_amendments(sup_dir, reader=r_sup, download_prior=no_download)
+    assert r_sup.detail_urls == [], "Already-superseded frozen-list advance must make ZERO detail API calls"
+
+    # 6b. Prior holding BOTH a list-only stub AND a detail-read row at the same list_update_date sorts detail first and stays idempotent.
+    both_dir = tmp_path / "stub_plus_detail"
+    both_dir.mkdir()
+    pq.write_table(
+        pa.Table.from_pylist([held_stub, held_det], schema=pa.schema([(c, pa.string()) for c in INPUT_COLUMNS["amendments"]])),
+        prior_scratch_path(both_dir, "amendments"),
+    )
+    r_both = _AmendmentsStubReader([([base_list], 1)], {"119-samdt-7001": base_det})
+    build_amendments(both_dir, reader=r_both, download_prior=no_download)
+    assert r_both.detail_urls == [], "Prior with stub + detail at same list_update_date must match detail with ZERO detail API calls"

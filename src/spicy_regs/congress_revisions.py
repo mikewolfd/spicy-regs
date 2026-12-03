@@ -168,11 +168,16 @@ def revision_sha256(
 
     List-only rows hash directly to ``list_record_sha256`` so resuming detail
     capture from a stored list-only prior yields the exact same combined digest
-    as reading list and detail together in a single run.
+    as reading list and detail together in a single run. When a retained
+    detail-only record has no list observation (e.g., an unlisted split-parent
+    nomination), ``list_record`` and ``list_sha256`` may both be ``None`` ONLY
+    when ``detail_record`` is supplied (hashing ``"list": None`` honestly).
     """
-    list_digest = _resolve_list_digest(table, list_record=list_record, list_sha256=list_sha256)
     if detail_record is None:
-        return list_digest
+        return _resolve_list_digest(table, list_record=list_record, list_sha256=list_sha256)
+    list_digest: str | None = None
+    if list_record is not None or list_sha256 is not None:
+        list_digest = _resolve_list_digest(table, list_record=list_record, list_sha256=list_sha256)
     if table == "amendments":
         return _sha256_role("amendment_revision", {"list": list_digest, "detail": dict(detail_record)})
     if table == "treaties":
@@ -375,6 +380,55 @@ def compatible_list_observation(
     return True
 
 
+def compatible_cross_instant_stub_completion(
+    table: str,
+    stub_row: Mapping[str, Any],
+    detail_row: Mapping[str, Any],
+    *,
+    ignore_columns: set[str] | frozenset[str] = frozenset(),
+) -> bool:
+    """Whether ``detail_row`` cleanly completes list-only ``stub_row`` at a strictly newer detail timestamp.
+
+    Congress.gov commonly stamps ``/detail`` one second or more after ``/list``
+    (e.g., ``list_update_date=T``, ``detail_update_date=T+1s``). Unlike same-instant
+    completion, this checks every non-null shaped column of ``stub_row`` against
+    ``detail_row`` AND requires bidirectional equality on ``latest_action_date`` /
+    ``latest_action_text`` for ``amendments`` and ``nominations`` so a genuine
+    ``None -> non-None`` or advancing ``latestAction`` revision at a frozen list
+    timestamp never erases an earlier stub.
+    """
+    if logical_key_for_row(table, stub_row) != logical_key_for_row(table, detail_row):
+        return False
+    if stub_row.get("detail_read") != "false" or detail_row.get("detail_read") != "true":
+        return False
+    stub_list_ts = stub_row.get("list_update_date")
+    detail_list_ts = detail_row.get("list_update_date")
+    if stub_list_ts is None or detail_list_ts is None:
+        return False
+    if validate_revision_instant(stub_list_ts, field="list_update_date", table=table) != validate_revision_instant(
+        detail_list_ts, field="list_update_date", table=table
+    ):
+        return False
+    stub_eff_dt = validate_revision_instant(stub_row.get("update_date"), table=table)
+    detail_eff_dt = validate_revision_instant(detail_row.get("update_date"), table=table)
+    if detail_eff_dt <= stub_eff_dt:
+        return False
+    skip = (
+        REDERIVED_REVISION_COLUMNS.get(table, frozenset())
+        | UNPERSISTED_REVISION_COLUMNS.get(table, frozenset())
+        | set(ignore_columns)
+    )
+    if not _compatible_non_null_fields(stub_row, detail_row, table=table, ignore_columns=skip):
+        return False
+    if table in ("amendments", "nominations"):
+        if (stub_row.get("latest_action_date"), stub_row.get("latest_action_text")) != (
+            detail_row.get("latest_action_date"),
+            detail_row.get("latest_action_text"),
+        ):
+            return False
+    return True
+
+
 def is_frozen_amendment_latest_action_advance(
     held_row: Mapping[str, Any],
     list_row: Mapping[str, Any],
@@ -384,23 +438,43 @@ def is_frozen_amendment_latest_action_advance(
     Congress.gov occasionally updates an amendment's ``latestAction`` on ``/v3/amendment/{congress}``
     without advancing the list record's ``updateDate`` while ``/v3/amendment/{congress}/{type}/{number}``
     detail does advance its ``updateDate``. Only allow probing ``/detail`` when every other non-meta
-    list column matches and ``latest_action_date`` does not move backwards.
+    list column matches (with bidirectional equality on list-only ``description``, and on all
+    persisted non-``latestAction`` columns when ``held_row`` is list-only), ``latestAction`` is
+    not silently cleared, and ``latest_action_date`` does not move backwards.
     """
     if logical_key_for_row("amendments", held_row) != logical_key_for_row("amendments", list_row):
         return False
+    unpersisted = UNPERSISTED_REVISION_COLUMNS["amendments"]
+    ignore_latest = frozenset({"latest_action_date", "latest_action_text"})
     if not _compatible_non_null_fields(
         list_row,
         held_row,
         table="amendments",
-        ignore_columns=frozenset({"latest_action_date", "latest_action_text"}),
-        allow_missing_in_candidate=UNPERSISTED_REVISION_COLUMNS["amendments"],
+        ignore_columns=ignore_latest,
+        allow_missing_in_candidate=unpersisted,
     ):
         return False
+    # Never allow silently clearing list-only ``description`` (or any persisted column on a list-only held row).
+    if held_row.get("description") != list_row.get("description"):
+        return False
+    if held_row.get("detail_read") == "false":
+        skip = _REVISION_META_COLUMNS | ignore_latest | unpersisted
+        for col in set(held_row) | set(list_row):
+            if col in skip:
+                continue
+            if _normalize_revision_value("amendments", col, held_row.get(col)) != _normalize_revision_value(
+                "amendments", col, list_row.get(col)
+            ):
+                return False
     old_date = held_row.get("latest_action_date")
     old_text = held_row.get("latest_action_text")
     new_date = list_row.get("latest_action_date")
     new_text = list_row.get("latest_action_text")
     if (old_date, old_text) == (new_date, new_text):
+        return False
+    if old_date is not None and new_date is None:
+        return False
+    if new_date is None and new_text is None:
         return False
     if old_date is not None and new_date is not None and str(new_date) < str(old_date):
         return False

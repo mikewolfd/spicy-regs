@@ -47,6 +47,7 @@ import pyarrow.parquet as pq
 from rulespec_artifacts import ArtifactPin
 from spicy_docs.reading.json_input import load_decimal_json
 from spicy_docs.reading.paged_json import PagedJsonSourceError
+from spicy_docs.schemas.congress_activity_tables import shape_amendment
 from spicy_docs.sources.congress.listing import (
     LIST_ROUTES,
     MAX_LIMIT,
@@ -68,6 +69,7 @@ from spicy_regs.congress_revisions import (
     list_record_sha256,
     logical_key_for_row,
     require_revision_schema,
+    revision_sha256,
     select_current_rows,
     validate_revision_instant,
     validate_revision_row,
@@ -283,6 +285,7 @@ class GapFillResult:
     checked_through: dict[str, date]
     detail_refused: dict[str, dict[str, Any]]
     remaining_detail_gaps: int
+    detail_only_retained_resolved: int = 0
 
 
 @dataclass(frozen=True)
@@ -813,6 +816,36 @@ def _shape_family_row(
     )
 
 
+def _shape_detail_only_revision_row(
+    family: str,
+    detail_record: Mapping[str, Any],
+) -> dict[str, Any]:
+    """Shape an authentic detail-only revision when a record vanished from list endpoints but retains verified /detail.
+
+    Sets ``list_update_date = None`` and hashes ``"list": None`` in ``source_revision_sha256`` so
+    zero list fields or digests are ever fabricated.
+    """
+    raw_detail_ts = detail_record.get("updateDate")
+    validate_revision_instant(raw_detail_ts, field="detail_update_date", table=family)
+    detail_ts = str(raw_detail_ts)
+    if family == "amendments":
+        row = dict(shape_amendment(detail_record))
+    else:
+        spec = INDEX_SPECS[family]
+        row = dict(spec.shape(detail_record, detail_record))
+        if family == "nominations" and row.get("detail_read") != "true":
+            raise CutoverParityError(
+                f"{family}: retained orphan detail for {logical_key_for_row(family, row)} lacks complete "
+                "committees/hearings captures"
+            )
+    row["update_date"] = detail_ts
+    row["list_update_date"] = None
+    row["detail_update_date"] = detail_ts
+    row["detail_read"] = "true"
+    row["source_revision_sha256"] = revision_sha256(family, detail_record=detail_record)
+    return row
+
+
 def _logical_key_from_list(family: str, record: Mapping[str, Any]) -> tuple[str, ...]:
     if family == "amendments":
         return (_amendment_id(record),)
@@ -999,6 +1032,7 @@ def _record_revision(
     list_digest: str | None = None,
 ) -> None:
     eff_dt = validate_revision_instant(row["update_date"], field="update_date", table=state.family)
+    row_list_dt = _row_list_dt(state.family, row)
     if row.get("detail_read") == "false":
         list_ts = row.get("list_update_date") or row["update_date"]
         list_dt = validate_revision_instant(list_ts, field="list_update_date", table=state.family)
@@ -1010,6 +1044,9 @@ def _record_revision(
             list_record=list_record,
             list_digest=list_digest,
         ):
+            pending_frozen = state.frozen_list_refresh.get(key)
+            if pending_frozen is not None and row_list_dt is not None and row_list_dt > pending_frozen[0]:
+                state.frozen_list_refresh.pop(key, None)
             return
         existing_stub = state.revisions.get(key, {}).get(eff_dt)
         if (
@@ -1029,19 +1066,24 @@ def _record_revision(
     else:
         by_dt[eff_dt] = _merge_revision_row(state.family, existing, row)
 
+    # Clear any pending frozen-list refresh once a strictly newer list_update_date lands.
+    pending_frozen = state.frozen_list_refresh.get(key)
+    if pending_frozen is not None and row_list_dt is not None and row_list_dt > pending_frozen[0]:
+        state.frozen_list_refresh.pop(key, None)
+
     # Cross-instant list-only stub coalescing: when Congress.gov /detail carries a newer updateDate
-    # than /list (e.g. +1s), coalesce a prior detail_read='false' stub at exact list_update_date=L.
-    if row.get("detail_read") == "true" and row.get("list_update_date") is not None:
-        list_dt = validate_revision_instant(row["list_update_date"], field="list_update_date", table=state.family)
-        if eff_dt > list_dt:
-            stub = by_dt.get(list_dt)
+    # than /list (e.g. +1s), coalesce a prior detail_read='false' stub at exact list_update_date=L
+    # ONLY when its stored source_revision_sha256 cryptographically equals ``list_digest``.
+    if row.get("detail_read") == "true" and row_list_dt is not None and list_digest is not None:
+        if eff_dt > row_list_dt:
+            stub = by_dt.get(row_list_dt)
             if stub is not None and stub.get("detail_read") == "false":
                 stub_list_ts = stub.get("list_update_date") or stub.get("update_date")
                 stub_list_dt = validate_revision_instant(
                     stub_list_ts, field="list_update_date", table=state.family
                 )
-                if stub_list_dt == list_dt and compatible_list_observation(state.family, row, stub):
-                    by_dt.pop(list_dt, None)
+                if stub_list_dt == row_list_dt and stub.get("source_revision_sha256") == list_digest:
+                    by_dt.pop(row_list_dt, None)
 
 
 def _register_list_observation(
@@ -1216,14 +1258,30 @@ def replay_retained_captures(
                 row = _shape_family_row(family, list_rec, list_digest=list_digest, detail_record=None)
                 _record_revision(state, key, row, list_record=list_rec, list_digest=list_digest)
 
-        # 3. Pair each detail capture in this hop with same_hop_list[key] first (falling back to
-        #    state.latest_list[key]), enforcing detail_dt >= list_dt.
+        # 3. Pair each detail capture in this hop with same_hop_list[key] first (or pending
+        #    frozen_list_refresh when detail advances past prior_max_dt, else state.latest_list[key]),
+        #    enforcing detail_dt >= list_dt.
         for key, detail_ref in hop_detail_refs.items():
             state.detail_captures_replayed += 1
             comm_refs = tuple(hop_comm_by_url.get(key, {}).values())
             hear_refs = tuple(hop_hear_by_url.get(key, {}).values())
+            prior_max_dt = max(state.revisions[key]) if key in state.revisions else None
             paired_from_same_hop = key in same_hop_list
-            paired = same_hop_list.get(key) or state.latest_list.get(key)
+            detail: dict[str, Any] | None = None
+            detail_dt: datetime | None = None
+            if paired_from_same_hop:
+                paired: tuple[datetime, str, dict[str, Any]] | None = same_hop_list[key]
+            elif key in state.frozen_list_refresh:
+                detail = _assemble_detail_from_refs(store, family, key, detail_ref, comm_refs, hear_refs)
+                detail_raw_ts = detail.get("updateDate")
+                if detail_raw_ts is not None:
+                    detail_dt = validate_revision_instant(detail_raw_ts, field="detail_update_date", table=family)
+                if detail_dt is not None and prior_max_dt is not None and detail_dt > prior_max_dt:
+                    paired = state.frozen_list_refresh[key]
+                else:
+                    paired = state.latest_list.get(key) or state.frozen_list_refresh[key]
+            else:
+                paired = state.latest_list.get(key)
             if paired is None:
                 state.orphan_details[key] = _OrphanDetailRef(
                     hop_index=hop.hop_index,
@@ -1235,26 +1293,27 @@ def replay_retained_captures(
                 )
                 continue
             list_dt, list_digest, list_rec = paired
-            detail = _assemble_detail_from_refs(store, family, key, detail_ref, comm_refs, hear_refs)
-            detail_raw_ts = detail.get("updateDate")
-            if detail_raw_ts is not None:
-                detail_dt = validate_revision_instant(detail_raw_ts, field="detail_update_date", table=family)
-                if detail_dt < list_dt:
-                    # Never attach a stale detail predating our latest list observation;
-                    # register & persist the deferred same-hop list observation so gap-fill fetches fresh detail.
-                    if paired_from_same_hop:
-                        d_dt, d_digest, d_rec = same_hop_list.pop(key)
-                        _register_list_observation(state, key, d_dt, d_digest, d_rec)
-                        _record_revision(
-                            state,
-                            key,
-                            _shape_family_row(family, d_rec, list_digest=d_digest),
-                            list_record=d_rec,
-                            list_digest=d_digest,
-                        )
-                    continue
+            if detail is None:
+                detail = _assemble_detail_from_refs(store, family, key, detail_ref, comm_refs, hear_refs)
+                detail_raw_ts = detail.get("updateDate")
+                if detail_raw_ts is not None:
+                    detail_dt = validate_revision_instant(detail_raw_ts, field="detail_update_date", table=family)
+            if detail_dt is not None and detail_dt < list_dt:
+                # Never attach a stale detail predating our latest list observation;
+                # register & persist the deferred same-hop list observation so gap-fill fetches fresh detail.
+                if paired_from_same_hop:
+                    d_dt, d_digest, d_rec = same_hop_list.pop(key)
+                    _register_list_observation(state, key, d_dt, d_digest, d_rec)
+                    _record_revision(
+                        state,
+                        key,
+                        _shape_family_row(family, d_rec, list_digest=d_digest),
+                        list_record=d_rec,
+                        list_digest=d_digest,
+                    )
+                continue
             row = _shape_family_row(family, list_rec, list_digest=list_digest, detail_record=detail)
-            _record_revision(state, key, row)
+            _record_revision(state, key, row, list_digest=list_digest)
             state.seen_list_digests.setdefault((key, list_dt), list_digest)
             cur_latest = state.latest_list.get(key)
             if cur_latest is None or list_dt >= cur_latest[0]:
@@ -1266,19 +1325,20 @@ def replay_retained_captures(
                 f_dt, f_dig, f_rec = pending_frozen
                 f_row = _shape_family_row(family, f_rec, list_digest=f_dig)
                 row_eff_dt = validate_revision_instant(row["update_date"], field="update_date", table=family)
-                if (
-                    paired_from_same_hop
-                    or list_dt > f_dt
-                    or compatible_list_observation(family, row, f_row)
-                    or (
-                        row.get("latest_action_date") is not None
-                        and f_row.get("latest_action_date") is not None
-                        and str(row["latest_action_date"]) > str(f_row["latest_action_date"])
-                    )
-                    or (
-                        row_eff_dt > f_dt
-                        and row.get("latest_action_date") == f_row.get("latest_action_date")
-                        and row.get("latest_action_text") == f_row.get("latest_action_text")
+                advanced_past_prior = prior_max_dt is None or row_eff_dt > prior_max_dt
+                if list_dt > f_dt or (
+                    advanced_past_prior
+                    and (
+                        compatible_list_observation(family, row, f_row)
+                        or (
+                            row.get("latest_action_date") is not None
+                            and f_row.get("latest_action_date") is not None
+                            and str(row["latest_action_date"]) > str(f_row["latest_action_date"])
+                        )
+                        or (
+                            row.get("latest_action_date") == f_row.get("latest_action_date")
+                            and row.get("latest_action_text") == f_row.get("latest_action_text")
+                        )
                     )
                 ):
                     state.frozen_list_refresh.pop(key, None)
@@ -1568,9 +1628,14 @@ def fill_live_gaps(
     scrub_secret = str(getattr(active_reader, "api_key", None) or getattr(evidence, "credential", None) or "")
 
     # Step 3a: Live list walks for uncovered Congresses (checkpointed per Congress).
-    # Ingest ONLY gap/stale/orphan keys so already-evidenced keys stay anchored to retained R2 history
-    # and never gain a spurious unenriched post-snapshot revision that overshadows an enriched row.
-    target_list_keys = set(gap_plan.missing_list_keys) | set(gap_plan.stale_list_keys) | set(replay.orphan_details)
+    # Ingest ONLY gap/stale/orphan/frozen-refresh keys so already-evidenced keys stay anchored to retained
+    # R2 history and never gain a spurious unenriched post-snapshot revision that overshadows an enriched row.
+    target_list_keys = (
+        set(gap_plan.missing_list_keys)
+        | set(gap_plan.stale_list_keys)
+        | set(replay.orphan_details)
+        | set(replay.frozen_list_refresh)
+    )
     walked_congresses: list[int] = []
     for congress in gap_plan.list_gap_congresses:
         assert active_reader is not None
@@ -1590,16 +1655,6 @@ def fill_live_gaps(
             ckey = str(congress)
             prev = checked_through.get(ckey)
             checked_through[ckey] = run_today if prev is None else max(prev, run_today)
-
-    # Fail closed if any missing live R2 key vanished from both retained source-evidence AND live Congress lists.
-    # Never fabricate list_update_date or a *_list digest from a /detail payload.
-    vanished_keys = sorted(key for key in gap_plan.missing_list_keys if key not in replay.latest_list)
-    if vanished_keys:
-        raise CutoverParityError(
-            f"{family}: {len(vanished_keys):,} live R2 logical key(s) absent from both retained source-evidence "
-            f"and live Congress.gov list walks (refusing to fabricate list_update_date/list digest; "
-            f"first 20: {vanished_keys[:20]})"
-        )
 
     # Step 3b: Resolve any orphan retained details whose list record just arrived via live list walk.
     orphan_resolved = 0
@@ -1622,9 +1677,57 @@ def fill_live_gaps(
             detail_dt = validate_revision_instant(detail_raw_ts, field="detail_update_date", table=family)
             if detail_dt >= list_dt:
                 row = _shape_family_row(family, list_rec, list_digest=list_digest, detail_record=detail)
-                _record_revision(replay, key, row)
+                _record_revision(replay, key, row, list_digest=list_digest)
                 replay.orphan_details.pop(key, None)
                 orphan_resolved += 1
+
+    # Step 3c: Honest detail-only fallback ONLY for unlisted live keys (e.g., split-parent nominations
+    # PN1189/PN1266 removed from /v3/nomination/{congress}) that ALREADY hold verified retained /detail
+    # captures in replay.orphan_details. Sets list_update_date=None and hashes "list": None (zero fabrication).
+    # Any missing live R2 key absent from retained lists, live lists, AND retained orphan details fails closed.
+    detail_only_retained_resolved = 0
+    vanished_keys: list[tuple[str, ...]] = []
+    for key in sorted(gap_plan.missing_list_keys):
+        if key in replay.latest_list:
+            continue
+        if key in replay.orphan_details:
+            ref = replay.orphan_details[key]
+            detail = _assemble_detail_from_refs(
+                store,
+                family,
+                key,
+                (ref.detail_sha256, ref.detail_byte_size, ref.detail_encoding),
+                ref.committees_refs,
+                ref.hearings_refs,
+            )
+            row = _shape_detail_only_revision_row(family, detail)
+            _record_revision(replay, key, row)
+            replay.orphan_details.pop(key, None)
+            detail_only_retained_resolved += 1
+            logger.info(
+                "{}: resolved unlisted live key {} honestly from retained hop-{} /detail (list_update_date=None)",
+                family,
+                key,
+                ref.hop_index,
+            )
+            if evidence is not None:
+                evidence.event(
+                    "cutover-detail-only-retained",
+                    family=family,
+                    logical_key=list(key),
+                    hop_index=ref.hop_index,
+                    detail_sha256=ref.detail_sha256,
+                    detail_update_date=row["detail_update_date"],
+                    source_revision_sha256=row["source_revision_sha256"],
+                )
+            continue
+        vanished_keys.append(key)
+    if vanished_keys:
+        raise CutoverParityError(
+            f"{family}: {len(vanished_keys):,} live R2 logical key(s) absent from retained source-evidence, "
+            f"live Congress.gov list walks, and retained orphan details (refusing to fabricate "
+            f"list_update_date/list digest; first 20: {vanished_keys[:20]})"
+        )
 
     # Recompute exact detail keys still needing a live detail fetch after list walk & orphan resolution.
     live_by_key, _ = _read_live_rows(live_parquet_path, family)
@@ -1691,7 +1794,7 @@ def fill_live_gaps(
                         f"{family}: frozen-list refresh detail for {key} did not advance update_date "
                         f"({row['update_date']} <= {frozen_prior_max_dt.isoformat()})"
                     )
-            _record_revision(replay, key, row)
+            _record_revision(replay, key, row, list_digest=list_digest)
             if is_frozen_refresh:
                 replay.frozen_list_refresh.pop(key, None)
             if family == "amendments":
@@ -1770,7 +1873,7 @@ def fill_live_gaps(
                     f"{family}: frozen-list refresh detail for {key} did not advance update_date "
                     f"({row['update_date']} <= {frozen_prior_max_dt.isoformat()})"
                 )
-        _record_revision(replay, key, row)
+        _record_revision(replay, key, row, list_digest=list_digest)
         if is_frozen_refresh:
             replay.frozen_list_refresh.pop(key, None)
         _append_detail_checkpoint(detail_cp_path, {"key": list(key), "status": "ok", "detail": detail})
@@ -1809,6 +1912,7 @@ def fill_live_gaps(
         checked_through=checked_through,
         detail_refused=detail_refused,
         remaining_detail_gaps=remaining,
+        detail_only_retained_resolved=detail_only_retained_resolved,
     )
 
 
@@ -2310,6 +2414,7 @@ def rebuild_family(
     report["gap_fill"] = {
         "live_list_congresses_walked": list(gap_fill.live_list_congresses_walked),
         "orphan_details_resolved": gap_fill.orphan_details_resolved,
+        "detail_only_retained_resolved": gap_fill.detail_only_retained_resolved,
         "live_details_fetched": gap_fill.live_details_fetched,
         "live_details_resumed_from_checkpoint": gap_fill.live_details_resumed_from_checkpoint,
         "live_details_refused_5xx": list(gap_fill.live_details_refused_5xx),

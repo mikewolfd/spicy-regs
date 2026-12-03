@@ -46,6 +46,7 @@ from spicy_docs.transport.credentials import scrub_credential
 from spicy_docs.transport.http import RetryableHTTPStatusError
 
 from spicy_regs.congress_revisions import (
+    REQUIRED_REVISION_COLUMNS,
     compatible_list_observation,
     effective_update_date,
     is_frozen_amendment_latest_action_advance,
@@ -495,14 +496,30 @@ def build_amendments(
     candidates: list[_DetailCandidate] = []
     seen_ids: set[str] = set()
 
+    revision_meta_cols = frozenset(REQUIRED_REVISION_COLUMNS)
     for amendment_id, by_dt in captured_by_id.items():
         seen_ids.add(amendment_id)
+        collapsed_by_dt: dict[datetime, tuple[str, dict[str, Any]]] = {}
         for list_dt, by_digest in by_dt.items():
-            if len(by_digest) > 1:
-                first = next(iter(by_digest.values()))
-                raise ValueError(
-                    f"Amendments: conflicting same-date list revisions for {amendment_id} at {first['updateDate']}"
-                )
+            items = list(by_digest.items())
+            winner_digest, winner_rec = items[0]
+            if len(items) > 1:
+                winner_row = _shape_revision_row(winner_rec, list_digest=winner_digest)
+                for cand_digest, cand_rec in items[1:]:
+                    cand_row = _shape_revision_row(cand_rec, list_digest=cand_digest)
+                    fact_cols = (set(winner_row) | set(cand_row)) - revision_meta_cols
+                    if all(winner_row.get(col) == cand_row.get(col) for col in fact_cols):
+                        continue
+                    if is_frozen_amendment_latest_action_advance(winner_row, cand_row):
+                        winner_digest, winner_rec, winner_row = cand_digest, cand_rec, cand_row
+                        continue
+                    if is_frozen_amendment_latest_action_advance(cand_row, winner_row):
+                        continue
+                    raise ValueError(
+                        f"Amendments: conflicting same-date list revisions for {amendment_id} "
+                        f"at {cand_rec['updateDate']}"
+                    )
+            collapsed_by_dt[list_dt] = (winner_digest, winner_rec)
         prior_current = prior_state.current_by_id.get(amendment_id) if prior_state is not None else None
         prior_current_dt = (
             validate_revision_instant(prior_current["update_date"], table=NAME)
@@ -510,11 +527,10 @@ def build_amendments(
             else None
         )
         has_enriched_prior = prior_current is not None and prior_current.get("detail_read") == "true"
-        max_listed_dt = max(by_dt)
+        max_listed_dt = max(collapsed_by_dt)
         pending_intermediate_rows: list[dict[str, Any]] = []
 
-        for list_dt, by_digest in sorted(by_dt.items()):
-            list_digest, list_record = next(iter(by_digest.items()))
+        for list_dt, (list_digest, list_record) in sorted(collapsed_by_dt.items()):
             held_revs = (
                 prior_state.by_id_list_dt.get((amendment_id, list_dt), [])
                 if prior_state is not None
