@@ -421,8 +421,32 @@ def test_conflicting_embedded_and_sidecar_checkpoints_and_symlinks_refused(tmp_p
     with pq.ParquetFile(clean_pub) as pf:
         with pytest.raises(ValueError, match="symlink"):
             open_checkpoint_file(pf, source_path=clean_pub)
-        with pytest.raises(ValueError, match="missing its processing checkpoint"):
+        with pytest.raises(ValueError, match="symlink"):
             open_checkpoint_file(pf, checkpoint_path=link)
+
+    # Symlinked processing_checkpoints parent directory -> refused in open_checkpoint_file and SelectedInputs.
+    from spicy_regs.selected_generations import SelectedInputs
+
+    sym_parent_root = tmp_path / "sym-parent"
+    sym_parent_root.mkdir()
+    real_cp_dir = tmp_path / "real-cp-dir"
+    real_cp_dir.mkdir()
+    pq.write_table(cp_table, real_cp_dir / "bill_versions.parquet", compression="zstd")
+    (sym_parent_root / CHECKPOINT_DIR).symlink_to(real_cp_dir)
+    sym_pub = sym_parent_root / "bill_versions.parquet"
+    pq.write_table(pa.table({"id": ["1"]}), sym_pub, compression="zstd")
+    with pq.ParquetFile(sym_pub) as pf:
+        with pytest.raises(ValueError, match="symlink"):
+            open_checkpoint_file(pf, source_path=sym_pub)
+        with pytest.raises(ValueError, match="symlink"):
+            open_checkpoint_file(pf, checkpoint_path=sym_parent_root / CHECKPOINT_DIR / "bill_versions.parquet")
+    with pytest.raises(ValueError, match="symlink"):
+        SelectedInputs(sym_parent_root, tmp_path / "sel-work", index=None, public_url="").select("bill_versions")
+    pq.write_table(cp_table, real_cp_dir / "bill_family_backfills.parquet", compression="zstd")
+    with pytest.raises(ValueError, match="symlink"):
+        SelectedInputs(sym_parent_root, tmp_path / "sel-work2", index=None, public_url="").select(
+            "bill_family_backfills"
+        )
 
 
 def test_public_activity_events_model_only_rows_round_trip_via_sidecar(tmp_path: Path) -> None:
@@ -559,13 +583,20 @@ def test_mirror_and_retention_preserve_and_prune_internal_checkpoint_sidecars(
         index = pub.publish_generation(gen, client=store, bucket="spicy-regs", prior_index=index)
         digests.append(index["families"]["bill-family"]["artifactDigest"].removeprefix("sha256:"))
 
-    # 1. mirror_generation clones/downloads internal checkpoint sidecars alongside public tables.
+    # 1. mirror_generation clones/downloads internal checkpoint sidecars alongside public tables,
+    # and mirror_absent_bytes accounts for internal sidecars too.
     latest_entry = index["families"]["bill-family"]
     mirror_root = tmp_path / "mirror"
     counts = pub.mirror_generation(mirror_root, latest_entry, base_url="https://example.test")
     mirrored_cp = mirror_root / latest_entry["prefix"] / sidecar_key("bill_versions.parquet")
     assert mirrored_cp.is_file()
     assert counts["missing"] == 0
+    assert pub.mirror_absent_bytes(mirror_root, latest_entry) == 0
+    cp_size = mirrored_cp.stat().st_size
+    mirrored_cp.unlink()
+    assert pub.mirror_absent_bytes(mirror_root, latest_entry) == cp_size
+    pub.mirror_generation(mirror_root, latest_entry, base_url="https://example.test")
+    assert pub.mirror_absent_bytes(mirror_root, latest_entry) == 0
     assert verify_generation(mirror_root / latest_entry["prefix"]).pin.artifact_digest == latest_entry["artifactDigest"]
 
     # 2. Retention keeps sidecars on kept generations (last 3) and deletes sidecars on pruned generation 0.
@@ -1028,3 +1059,554 @@ def test_ddk_bridge_and_catalog_exclude_internal_sidecars_and_pass_range_footer_
     assert not any(CHECKPOINT_DIR in name for name in catalog_tables)
     # DDK's internal footer cap remains strictly untouched (no weakened cap introduced in ddk_bridge).
     assert not hasattr(ddk_bridge, "MAX_FOOTER_BYTES")
+
+
+# ---------------------------------------------------------------------------
+# 5. Review-hardening tests: Night-1 supersession/row-collapse, traversal,
+#    negative admission, partitioned sidecars, carry-forward/partial/copy, pointers
+# ---------------------------------------------------------------------------
+
+
+def test_night1_shrink_guard_allows_small_supersession_and_refuses_row_collapse(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Night-1 externalization admits minor downward supersession (e.g. 1 row) while refusing >50% row collapse."""
+    store = Store()
+    _wire_remote_store(monkeypatch, store)
+    pub_schema = pa.schema([("bill_id", pa.string()), ("cosponsor_index", pa.string())])
+    cp_schema = pa.schema([("bill_id", pa.string()), ("cosponsor_index", pa.string()), ("source_xml", pa.string())])
+
+    def _make_pair(name: str, count: int, *, payload_repeat: int = 1) -> tuple[Path, Path]:
+        d = tmp_path / name
+        d.mkdir(parents=True)
+        pub_path = d / "bill_cosponsors.parquet"
+        cp_path = d / CHECKPOINT_DIR / "bill_cosponsors.parquet"
+        cp_path.parent.mkdir(parents=True)
+        pq.write_table(
+            pa.Table.from_pylist(
+                [{"bill_id": f"119-hr-{i}", "cosponsor_index": str(i)} for i in range(count)],
+                schema=pub_schema,
+            ),
+            pub_path,
+            compression="zstd",
+            store_schema=False,
+        )
+        pq.write_table(
+            pa.Table.from_pylist(
+                [
+                    {
+                        "bill_id": f"119-hr-{i}",
+                        "cosponsor_index": str(i),
+                        "source_xml": "".join(
+                            sha256(f"xml-{i}-{k}".encode()).hexdigest() for k in range(payload_repeat)
+                        ),
+                    }
+                    for i in range(count)
+                ],
+                schema=cp_schema,
+            ),
+            cp_path,
+            compression="zstd",
+        )
+        return pub_path, cp_path
+
+    # Seed legacy footer-embedded prior with 100 rows where embedded checkpoint dominates byte size (>10x public).
+    leg_pub_clean, leg_cp = _make_pair("leg-src", 100, payload_repeat=4)
+    leg_pub = tmp_path / "leg-embedded" / "bill_cosponsors.parquet"
+    leg_pub.parent.mkdir(parents=True)
+    tbl = pq.read_table(leg_pub_clean)
+    with pq.ParquetWriter(leg_pub, tbl.schema, compression="zstd") as writer:
+        writer.add_key_value_metadata({SOURCE_COLUMNS_KEY: leg_cp.read_bytes()})
+        writer.write_table(tbl)
+    leg_gen = tmp_path / "leg-gen"
+    build_generation(leg_gen, family="bill-family", files=[leg_pub], expected_keys=["bill_cosponsors.parquet"])
+    prior_index = pub.publish_generation(leg_gen, client=store, bucket="spicy-regs", prior_index=pub.empty_index())
+
+    # (a) 1-row Night-1 supersession (99 rows): public file shrinks to < 0.20x of legacy embedded size,
+    # combined bytes stay ~99% and row ratio is 0.99 >= 0.50 -> MUST SUCCEED!
+    n1_ok_pub, n1_ok_cp = _make_pair("n1-99-rows", 99, payload_repeat=4)
+    assert n1_ok_pub.stat().st_size < leg_pub.stat().st_size * 0.20
+    n1_ok_gen = tmp_path / "n1-ok-gen"
+    build_generation(
+        n1_ok_gen,
+        family="bill-family",
+        files=[n1_ok_pub],
+        expected_keys=["bill_cosponsors.parquet"],
+        checkpoint_members=[
+            CheckpointMember(
+                object_key=sidecar_key("bill_cosponsors.parquet"),
+                path=n1_ok_cp,
+                dataset="bill_cosponsors",
+                kind=KIND_SOURCE_COLUMNS,
+                target="bill_cosponsors.parquet",
+            )
+        ],
+    )
+    ok_index = pub.publish_generation(n1_ok_gen, client=store, bucket="spicy-regs", prior_index=prior_index)
+    assert ok_index["families"]["bill-family"]["tables"]["bill_cosponsors.parquet"]["rows"] == 99
+
+    # (b) >50% public-row collapse (40/100 rows = 0.40 < 0.50) masked by a huge sidecar -> MUST FAIL CLOSED!
+    collapse_store = Store()
+    _wire_remote_store(monkeypatch, collapse_store)
+    collapse_prior = pub.publish_generation(
+        leg_gen, client=collapse_store, bucket="spicy-regs", prior_index=pub.empty_index()
+    )
+    bad_pub, bad_cp = _make_pair("n1-40-rows", 40, payload_repeat=12)
+    assert (bad_pub.stat().st_size + bad_cp.stat().st_size) > leg_pub.stat().st_size
+    bad_gen = tmp_path / "n1-bad-gen"
+    build_generation(
+        bad_gen,
+        family="bill-family",
+        files=[bad_pub],
+        expected_keys=["bill_cosponsors.parquet"],
+        checkpoint_members=[
+            CheckpointMember(
+                object_key=sidecar_key("bill_cosponsors.parquet"),
+                path=bad_cp,
+                dataset="bill_cosponsors",
+                kind=KIND_SOURCE_COLUMNS,
+                target="bill_cosponsors.parquet",
+            )
+        ],
+    )
+    with pytest.raises(RuntimeError, match=r"row count would drop from 100 to 40"):
+        pub.publish_generation(bad_gen, client=collapse_store, bucket="spicy-regs", prior_index=collapse_prior)
+
+
+@pytest.mark.parametrize(
+    "bad_key",
+    [
+        "../escape.parquet",
+        "processing_checkpoints/../escape.parquet",
+        "bill_versions.parquet",
+        "processing_checkpoints/notes.json",
+        "/processing_checkpoints/bill_versions.parquet",
+    ],
+)
+def test_family_checkpoint_members_refuses_traversal_and_invalid_keys(bad_key: str) -> None:
+    digest = "sha256:" + "a" * 64
+    root = {
+        "spec": {
+            "processingCheckpoints": {
+                bad_key: {
+                    "visibility": CHECKPOINT_VISIBILITY,
+                    "kind": KIND_SOURCE_COLUMNS,
+                    "dataset": "bill_versions",
+                    "target": "bill_versions.parquet",
+                    "columns": [["id", "VARCHAR"]],
+                    "rows": 1,
+                }
+            }
+        }
+    }
+    manifest_members = [
+        {"role": CHECKPOINT_ROLE, "objectKey": bad_key, "sha256": digest, "byteSize": 100, "recordCount": 1}
+    ]
+    entry = {"prefix": f"generations/bill-family/{'b' * 64}"}
+    with pytest.raises(pub.PublicationError):
+        pub.family_checkpoint_members(root, manifest_members, entry)
+
+
+def test_verify_generation_refuses_empty_checkpoints_and_role_mismatches(tmp_path: Path) -> None:
+    src = tmp_path / "src"
+    src.mkdir()
+    pub_file = src / "bill_versions.parquet"
+    pq.write_table(pa.table({"printing_id": ["p1"], "version_code": ["ih"]}), pub_file, compression="zstd")
+    cp_file = src / CHECKPOINT_DIR / "bill_versions.parquet"
+    cp_file.parent.mkdir(parents=True)
+    pq.write_table(pa.table({"printing_id": ["p1"], "source": ["billstatus"]}), cp_file, compression="zstd")
+
+    gen = tmp_path / "gen"
+    build_generation(
+        gen,
+        family="bill-family",
+        files=[pub_file],
+        expected_keys=["bill_versions.parquet"],
+        checkpoint_members=[
+            CheckpointMember(
+                object_key=sidecar_key("bill_versions.parquet"),
+                path=cp_file,
+                dataset="bill_versions",
+                kind=KIND_SOURCE_COLUMNS,
+                target="bill_versions.parquet",
+            )
+        ],
+    )
+
+    def _clone_with_mutations(name: str, mutate_manifest=None, mutate_root=None) -> Path:
+        dst_root = tmp_path / name
+        dst_root.mkdir()
+        for item in gen.rglob("*"):
+            if item.is_file():
+                target = dst_root / item.relative_to(gen)
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_bytes(item.read_bytes())
+        root = json.loads((dst_root / "artifact.json").read_text())
+        if mutate_manifest is not None:
+            man = json.loads((dst_root / "members.json").read_text())
+            mutate_manifest(man)
+            man_bytes = canonical_json_bytes(man)
+            (dst_root / "members.json").write_bytes(man_bytes)
+            root["memberManifests"][0]["sha256"] = "sha256:" + sha256(man_bytes).hexdigest()
+            root["memberManifests"][0]["byteSize"] = len(man_bytes)
+        if mutate_root is not None:
+            mutate_root(root)
+        (dst_root / "artifact.json").write_bytes(canonical_json_bytes(stamp_root(root)))
+        return dst_root
+
+    # 1. Empty processingCheckpoints: {} in artifact.json (with no checkpoint members) -> refused!
+    empty_cp = tmp_path / "empty-cp"
+    build_generation(empty_cp, family="bill-family", files=[pub_file], expected_keys=["bill_versions.parquet"])
+    empty_root = json.loads((empty_cp / "artifact.json").read_text())
+    empty_root["spec"]["processingCheckpoints"] = {}
+    (empty_cp / "artifact.json").write_bytes(canonical_json_bytes(stamp_root(empty_root)))
+    with pytest.raises(ValueError, match="processingCheckpoints"):
+        verify_generation(empty_cp)
+
+    # 2. processing_checkpoints/* member given role="table" instead of role="checkpoint" -> refused!
+    wrong_role = _clone_with_mutations(
+        "wrong-role",
+        mutate_manifest=lambda m: [
+            x.__setitem__("role", "table") for x in m["members"] if x["objectKey"].startswith(f"{CHECKPOINT_DIR}/")
+        ],
+    )
+    with pytest.raises(ValueError, match="checkpoint"):
+        verify_generation(wrong_role)
+
+    # 3. etl_receipts.parquet disguised with role="checkpoint" -> refused!
+    fake_receipt_cp = _clone_with_mutations(
+        "fake-receipt-cp",
+        mutate_manifest=lambda m: [
+            x.__setitem__("objectKey", "etl_receipts.parquet")
+            for x in m["members"]
+            if x["role"] == CHECKPOINT_ROLE
+        ],
+        mutate_root=lambda r: r["spec"].__setitem__(
+            "processingCheckpoints",
+            {
+                "etl_receipts.parquet": {
+                    "visibility": CHECKPOINT_VISIBILITY,
+                    "kind": KIND_FILE_CHECKPOINT,
+                    "dataset": "bill_family_archives",
+                    "columns": [["printing_id", "VARCHAR"], ["source", "VARCHAR"]],
+                    "rows": 1,
+                }
+            },
+        ),
+    )
+    (fake_receipt_cp / "etl_receipts.parquet").write_bytes(
+        (fake_receipt_cp / sidecar_key("bill_versions.parquet")).read_bytes()
+    )
+    (fake_receipt_cp / sidecar_key("bill_versions.parquet")).unlink()
+    with pytest.raises(ValueError, match="receipt|checkpoint"):
+        verify_generation(fake_receipt_cp)
+
+
+def test_partitioned_congress_bills_sidecars_and_atomic_legislative_cleanup(tmp_path: Path) -> None:
+    """Partitioned congress_bills writes sidecars at generation root (outside split dir), works with
+    SelectedInputs local discovery & bill_source_pointers.retain_pointers, and legislative_tables cleans up atomically.
+    """
+    from spicy_regs import bill_source_pointers, legislative_tables
+    from spicy_regs.selected_generations import SelectedInputs
+
+    ws = tmp_path / "workspace"
+    ws.mkdir()
+    raw_dir = tmp_path / "raw"
+    raw_dir.mkdir()
+    bill_cols = congress_subjects.INPUT_COLUMNS["congress_bills"]
+    bill_schema = pa.schema([(c, pa.string()) for c in bill_cols])
+
+    def _bill_row(congress: str, num: int, url: str) -> dict[str, str | None]:
+        row: dict[str, str | None] = dict.fromkeys(bill_cols, None)
+        row.update(
+            {
+                "bill_id": f"{congress}-hr-{num}",
+                "congress": congress,
+                "bill_type": "hr",
+                "bill_number": str(num),
+                "url": url,
+                "url_source": "billstatus",
+            }
+        )
+        return row
+
+    cp_members: list[CheckpointMember] = []
+    for congress in ("118", "119"):
+        raw = raw_dir / f"bills-{congress}.parquet"
+        pq.write_table(
+            pa.Table.from_pylist([_bill_row(congress, 1, f"https://govinfo.gov/{congress}-hr-1")], schema=bill_schema),
+            raw,
+        )
+        dest = ws / "congress_bills" / f"congress={congress}" / "part-000000.parquet"
+        congress_tables.to_public("congress_bills", raw, dest)
+        # Sidecar MUST NOT land inside congress_bills/ split directory!
+        assert not (dest.parent / CHECKPOINT_DIR).exists()
+        expected_cp = ws / CHECKPOINT_DIR / "congress_bills" / f"congress={congress}" / "part-000000.parquet"
+        assert expected_cp.is_file()
+        assert sidecar_path(dest) == expected_cp
+        cp_members.append(
+            CheckpointMember(
+                object_key=sidecar_key(f"congress_bills/congress={congress}/part-000000.parquet"),
+                path=expected_cp,
+                dataset="congress_bills",
+                kind=KIND_SOURCE_COLUMNS,
+                target=f"congress_bills/congress={congress}/part-000000.parquet",
+            )
+        )
+
+    # build_generation admits partitioned congress_bills cleanly without stumbling over sidecars!
+    gen = tmp_path / "gen"
+    build_generation(
+        gen,
+        family="bill-family",
+        files=[ws / "congress_bills"],
+        expected_keys=["congress_bills.parquet"],
+        partitioned={"congress_bills.parquet": ("congress",)},
+        checkpoint_members=cp_members,
+    )
+    assert verify_generation(gen)
+
+    # Local-workspace SelectedInputs discovers partitioned sidecars cleanly.
+    selected = SelectedInputs(ws, tmp_path / "sel", index=None, public_url="").select("congress_bills")
+    assert selected is not None
+    assert len(selected.subjects) == 2
+    assert len(selected.checkpoints) == 2
+    assert all(CHECKPOINT_DIR in p.parts for p in selected.checkpoints)
+
+    # Round-trip via as_builder_input restores checkpoint columns from partitioned sidecars.
+    restored = tmp_path / "restored-bills.parquet"
+    congress_tables.as_builder_input("congress_bills", selected.subjects, restored, checkpoints=selected.checkpoints)
+    restored_rows = pq.read_table(restored).to_pylist()
+    assert {r["bill_id"]: r["url"] for r in restored_rows} == {
+        "118-hr-1": "https://govinfo.gov/118-hr-1",
+        "119-hr-1": "https://govinfo.gov/119-hr-1",
+    }
+
+    # retain_pointers on partitioned directory preserves non-null source_sha256 using on-disk sidecars (DuckDB scan).
+    prior_root = tmp_path / "prior-ws"
+    prior_subjects: list[Path] = []
+    prior_cps: list[Path] = []
+    ptr_118 = "sha256:" + "1" * 64
+    ptr_119 = "sha256:" + "2" * 64
+    for congress, digest in (("118", ptr_118), ("119", ptr_119)):
+        src_part = ws / "congress_bills" / f"congress={congress}" / "part-000000.parquet"
+        prior_part = prior_root / "congress_bills" / f"congress={congress}" / "part-000000.parquet"
+        prior_part.parent.mkdir(parents=True)
+        t = pq.ParquetFile(src_part).read()
+        pq.write_table(
+            t.append_column("source_sha256", pa.array([digest] * t.num_rows, type=pa.string())),
+            prior_part,
+        )
+        prior_cp = prior_root / CHECKPOINT_DIR / "congress_bills" / f"congress={congress}" / "part-000000.parquet"
+        prior_cp.parent.mkdir(parents=True)
+        prior_cp.write_bytes((ws / CHECKPOINT_DIR / "congress_bills" / f"congress={congress}" / "part-000000.parquet").read_bytes())
+        prior_subjects.append(prior_part)
+        prior_cps.append(prior_cp)
+
+    bill_source_pointers.retain_pointers(
+        "congress_bills", ws / "congress_bills", tuple(prior_subjects), prior_checkpoints=tuple(prior_cps)
+    )
+    assert pq.ParquetFile(ws / "congress_bills" / "congress=118" / "part-000000.parquet").read()["source_sha256"].to_pylist() == [ptr_118]
+    assert pq.ParquetFile(ws / "congress_bills" / "congress=119" / "part-000000.parquet").read()["source_sha256"].to_pylist() == [ptr_119]
+
+    # legislative_tables.to_public atomic cleanup on partitioned failure leaves zero partial sidecar dirs.
+    bad_leg_src = tmp_path / "bad-leg-src" / "congress=119"
+    bad_leg_src.mkdir(parents=True)
+    pq.write_table(pa.table({"printing_id": [None], "bill_id": ["119-hr-1"]}), bad_leg_src / "part-000000.parquet")
+    bad_leg_dst = tmp_path / "bad-leg-out" / "bill_versions"
+    with pytest.raises(ValueError):
+        legislative_tables.to_public("bill_versions", bad_leg_src.parent, bad_leg_dst)
+    assert not bad_leg_dst.exists()
+    assert not (bad_leg_dst.parent / CHECKPOINT_DIR / "bill_versions").exists()
+    assert not list((bad_leg_dst.parent / CHECKPOINT_DIR).glob(".bill_versions.partial"))
+
+
+def test_unchanged_carry_forward_partial_writer_and_night2_server_side_copy(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Verify:
+    (a) RollupPipeline Unchanged carry-forward preserves all internal checkpoint sidecars;
+    (b) publication_family partial writer carries untouched sidecars and fails closed if replacing a checkpointed
+        table without rebuilding its sidecar;
+    (c) Night-2 staging uses server-side copy_object (not put_object) for unchanged sidecars.
+    """
+    from spicy_regs.pipelines.rollups.base import RollupPipeline, Unchanged
+
+    store = Store()
+    _wire_remote_store(monkeypatch, store)
+
+    # Seed Night-1 family with 2 tables (bill_versions + extra_table), where bill_versions has a sidecar.
+    loaded_bf = odcs_contracts.load_enrolled_family_contract("bill-family")
+    assert loaded_bf is not None
+    bv_schema_obj = next(s for s in loaded_bf[0]["schema"] if s["name"] == "bill_versions")
+    bv_arrow_schema = odcs_contracts.odcs_schema_to_pyarrow(bv_schema_obj)
+
+    src = tmp_path / "n1-src"
+    src.mkdir()
+    bv = src / "bill_versions.parquet"
+    extra = src / "extra_table.parquet"
+    cp = src / CHECKPOINT_DIR / "bill_versions.parquet"
+    cp.parent.mkdir(parents=True)
+    bv.write_bytes(_parquet_bytes_for_schema(bv_arrow_schema, rows=1))
+    pq.write_table(pa.table({"id": ["e1"]}), extra, compression="zstd")
+    pq.write_table(pa.table({"printing_id": ["val-0"], "source": ["billstatus"]}), cp, compression="zstd")
+    n1_gen = tmp_path / "n1-gen"
+    build_generation(
+        n1_gen,
+        family="test-cp-family",
+        files=[bv, extra],
+        expected_keys=["bill_versions.parquet", "extra_table.parquet"],
+        checkpoint_members=[
+            CheckpointMember(
+                object_key=sidecar_key("bill_versions.parquet"),
+                path=cp,
+                dataset="bill_versions",
+                kind=KIND_SOURCE_COLUMNS,
+                target="bill_versions.parquet",
+            )
+        ],
+    )
+    index = pub.publish_generation(n1_gen, client=store, bucket="spicy-regs", prior_index=pub.empty_index())
+
+    # (c) Night-2 staging of identical bill_versions sidecar (while extra_table changes) uses copy_object, not put_object!
+    n2_src = tmp_path / "n2-src"
+    n2_src.mkdir()
+    extra2 = n2_src / "extra_table.parquet"
+    pq.write_table(pa.table({"id": ["e1", "e2"]}), extra2, compression="zstd")
+    n2_gen = tmp_path / "n2-gen"
+    build_generation(
+        n2_gen,
+        family="test-cp-family",
+        files=[bv, extra2],
+        expected_keys=["bill_versions.parquet", "extra_table.parquet"],
+        checkpoint_members=[
+            CheckpointMember(
+                object_key=sidecar_key("bill_versions.parquet"),
+                path=cp,
+                dataset="bill_versions",
+                kind=KIND_SOURCE_COLUMNS,
+                target="bill_versions.parquet",
+            )
+        ],
+    )
+    copies_before = len(store.copies)
+    index2 = pub.publish_generation(n2_gen, client=store, bucket="spicy-regs", prior_index=index)
+    new_prefix = index2["families"]["test-cp-family"]["prefix"]
+    cp_remote_key = f"{new_prefix}/{sidecar_key('bill_versions.parquet')}"
+    assert cp_remote_key in store.copies[copies_before:]
+    assert store.sent[cp_remote_key] == 0
+
+    # (a) Unchanged carry-forward preserves all internal checkpoint sidecars!
+    class _UnchangedRollup(RollupPipeline):
+        name = "test-cp-family"
+        outputs = ("bill_versions.parquet", "extra_table.parquet")
+        retain_source_evidence = True
+
+        def build(self, output_dir: Path):
+            if self.source_evidence is not None:
+                self.source_evidence.event("probe", status="unchanged")
+            raise Unchanged("no new rows")
+
+    unchanged_root = tmp_path / "unchanged-run"
+    _UnchangedRollup(output_dir=unchanged_root, skip_upload=False).run()
+    idx_after_unchanged = pub.parse_index(store.objects[pub.INDEX_V2_KEY])
+    unchanged_entry = idx_after_unchanged["families"]["test-cp-family"]
+    unchanged_cps = pub.checkpoint_members_for_family("https://example.test", unchanged_entry)
+    assert sidecar_key("bill_versions.parquet") in unchanged_cps
+
+    # (b1) Partial writer updating ONLY extra_table carries untouched bill_versions sidecar cleanly!
+    class _PartialExtraRollup(RollupPipeline):
+        name = "partial-extra"
+        publication_family = "test-cp-family"
+        output = "extra_table.parquet"
+
+        def build(self, output_dir: Path) -> Path:
+            out = output_dir / "extra_table.parquet"
+            pq.write_table(pa.table({"id": ["e1", "e2", "e3"]}), out, compression="zstd")
+            return out
+
+    partial_root = tmp_path / "partial-ok"
+    _PartialExtraRollup(output_dir=partial_root, skip_upload=False).run()
+    idx_after_partial = pub.parse_index(store.objects[pub.INDEX_V2_KEY])
+    partial_entry = idx_after_partial["families"]["test-cp-family"]
+    assert partial_entry["tables"]["extra_table.parquet"]["rows"] == 3
+    partial_cps = pub.checkpoint_members_for_family("https://example.test", partial_entry)
+    assert sidecar_key("bill_versions.parquet") in partial_cps
+
+    # (b2) Partial writer replacing bill_versions WITHOUT rebuilding its source-columns sidecar FAILS CLOSED!
+    class _PartialBadBvRollup(RollupPipeline):
+        name = "partial-bad-bv"
+        publication_family = "test-cp-family"
+        output = "bill_versions.parquet"
+
+        def build(self, output_dir: Path) -> Path:
+            out = output_dir / "bill_versions.parquet"
+            out.write_bytes(_parquet_bytes_for_schema(bv_arrow_schema, rows=2))
+            return out
+
+    with pytest.raises(pub.PublicationError, match="without rebuilding its internal checkpoint"):
+        _PartialBadBvRollup(output_dir=tmp_path / "partial-bad", skip_upload=False).run()
+
+
+def test_non_null_source_sha256_preserved_across_legacy_to_sidecar_and_steady_state(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Prove non-null source_sha256 pointers survive Night-0 legacy KV -> Night-1 sidecar -> Night-2 sidecar
+    and clear to None if a checkpoint source column changes.
+    """
+    from spicy_regs import bill_source_pointers
+
+    ptr_keep = "sha256:" + "a" * 64
+    ptr_change = "sha256:" + "b" * 64
+    pub_schema = pa.schema([("printing_id", pa.string()), ("version_code", pa.string())])
+    cp_schema = pa.schema(
+        [
+            ("printing_id", pa.string()),
+            ("source", pa.string()),
+            ("sha256", pa.string()),
+            ("requested_url", pa.string()),
+            ("resolved_url", pa.string()),
+        ]
+    )
+    base_rows = [
+        {"printing_id": "p1", "version_code": "ih"},
+        {"printing_id": "p2", "version_code": "eh"},
+    ]
+    cp_rows = [
+        {"printing_id": "p1", "source": "bulk", "sha256": "h1", "requested_url": "u1", "resolved_url": "r1"},
+        {"printing_id": "p2", "source": "bulk", "sha256": "h2", "requested_url": "u2", "resolved_url": "r2"},
+    ]
+
+    # Night 0 (legacy): embedded SOURCE_COLUMNS_KEY in public footer + non-null source_sha256.
+    n0_cp_tmp = tmp_path / "n0-cp.parquet"
+    pq.write_table(pa.Table.from_pylist(cp_rows, schema=cp_schema), n0_cp_tmp, compression="zstd")
+    n0_pub = tmp_path / "n0" / "bill_versions.parquet"
+    n0_pub.parent.mkdir(parents=True)
+    n0_table = pa.Table.from_pylist(base_rows, schema=pub_schema).append_column(
+        "source_sha256", pa.array([ptr_keep, ptr_change], type=pa.string())
+    )
+    with pq.ParquetWriter(n0_pub, n0_table.schema, compression="zstd") as writer:
+        writer.add_key_value_metadata({SOURCE_COLUMNS_KEY: n0_cp_tmp.read_bytes()})
+        writer.write_table(n0_table)
+
+    # Night 1 (migration): clean public file + sibling sidecar -> retains BOTH non-null source_sha256 pointers!
+    n1_pub = tmp_path / "n1" / "bill_versions.parquet"
+    n1_pub.parent.mkdir(parents=True)
+    pq.write_table(pa.Table.from_pylist(base_rows, schema=pub_schema), n1_pub, compression="zstd")
+    n1_cp = sidecar_path(n1_pub)
+    n1_cp.parent.mkdir(parents=True)
+    pq.write_table(pa.Table.from_pylist(cp_rows, schema=cp_schema), n1_cp, compression="zstd")
+    bill_source_pointers.retain_pointers("bill_versions", n1_pub, (n0_pub,), prior_checkpoints=())
+    assert pq.read_table(n1_pub)["source_sha256"].to_pylist() == [ptr_keep, ptr_change]
+    assert not any(k.startswith(PREFIX) for k in custom_metadata(n1_pub))
+
+    # Night 2 (steady state): sidecar -> sidecar; row 1 unchanged (keeps ptr_keep), row 2 resolved_url changed (clears to None)!
+    n2_pub = tmp_path / "n2" / "bill_versions.parquet"
+    n2_pub.parent.mkdir(parents=True)
+    pq.write_table(pa.Table.from_pylist(base_rows, schema=pub_schema), n2_pub, compression="zstd")
+    n2_cp = sidecar_path(n2_pub)
+    n2_cp.parent.mkdir(parents=True)
+    cp_rows_n2 = [cp_rows[0], {**cp_rows[1], "resolved_url": "r2-changed"}]
+    pq.write_table(pa.Table.from_pylist(cp_rows_n2, schema=cp_schema), n2_cp, compression="zstd")
+    bill_source_pointers.retain_pointers("bill_versions", n2_pub, (n1_pub,), prior_checkpoints=(n1_cp,))
+    assert pq.read_table(n2_pub)["source_sha256"].to_pylist() == [ptr_keep, None]

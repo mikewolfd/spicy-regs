@@ -1228,7 +1228,8 @@ def family_checkpoint_members(
     root: Mapping, manifest_members: Iterable[Mapping], entry: Mapping
 ) -> dict[str, tuple[dict, Member]]:
     """Resolve pinned internal checkpoint sidecar members from an admitted root and its manifest members."""
-    from spicy_regs.processing_checkpoints import CHECKPOINT_ROLE, CHECKPOINT_VISIBILITY
+    from rulespec_artifacts import ArtifactVerificationError, validate_object_key
+    from spicy_regs.processing_checkpoints import CHECKPOINT_DIR, CHECKPOINT_ROLE, CHECKPOINT_VISIBILITY
 
     cp_spec = root.get("spec", {}).get("processingCheckpoints")
     if not cp_spec:
@@ -1242,9 +1243,19 @@ def family_checkpoint_members(
         if item.get("role") != CHECKPOINT_ROLE:
             continue
         key = item.get("objectKey")
-        if not isinstance(key, str) or key in by_key:
-            raise PublicationError("Pinned generation manifest has duplicate or invalid checkpoint member")
-        by_key[key] = item
+        if not isinstance(key, str):
+            raise PublicationError("Pinned generation manifest has invalid checkpoint member key")
+        try:
+            validated = validate_object_key(key, path="processingCheckpoints.objectKey")
+        except ArtifactVerificationError as exc:
+            raise PublicationError(f"Pinned generation checkpoint key is unsafe: {key!r}") from exc
+        if (
+            not validated.startswith(f"{CHECKPOINT_DIR}/")
+            or not validated.endswith(".parquet")
+            or validated in by_key
+        ):
+            raise PublicationError(f"Pinned generation manifest has duplicate or invalid checkpoint member: {key!r}")
+        by_key[validated] = item
     if set(by_key) != set(cp_spec):
         raise PublicationError("Pinned generation checkpoint manifest differs from artifact root declaration")
     prefix = entry["prefix"]
@@ -2580,26 +2591,34 @@ def mirror_generation(root: Path, entry: Mapping, *, local: Path | None = None,
 
     for key, member in sorted(generation_files(entry).items()):
         _mirror_one(key, member)
-    if (held := root / entry["prefix"] / "artifact.json").is_file():
-        parsed_root = family_root(held.read_bytes(), entry)
-        if parsed_root.get("spec", {}).get("processingCheckpoints"):
-            from rulespec_artifacts import parse_admitted_json, sha256_digest, validate_object_key
-
-            manifest_members: list[dict] = []
-            for ref in parsed_root.get("memberManifests", ()):
-                m_key = validate_object_key(ref["objectKey"], path="memberManifests.objectKey")
-                m_path = root / entry["prefix"] / m_key
-                if m_path.is_file():
-                    raw = m_path.read_bytes()
-                    if sha256_digest(raw) != ref["sha256"]:
-                        raise PublicationError(f"Mirrored manifest {m_key} differs from its pin")
-                    manifest_members.extend(parse_admitted_json(raw).get("members", ()))
-            if manifest_members:
-                for key, (_, cp_member) in sorted(
-                    family_checkpoint_members(parsed_root, manifest_members, entry).items()
-                ):
-                    _mirror_one(key, cp_member)
+    for key, (_, cp_member) in sorted(_local_checkpoint_members(root, entry).items()):
+        _mirror_one(key, cp_member)
     return counts
+
+
+def _local_checkpoint_members(root: Path, entry: Mapping) -> dict[str, tuple[dict, Member]]:
+    """Return pinned internal checkpoint members when ``root`` holds ``entry``'s verified root and manifests."""
+    held = root / entry["prefix"] / "artifact.json"
+    if not held.is_file():
+        return {}
+    parsed_root = family_root(held.read_bytes(), entry)
+    if not parsed_root.get("spec", {}).get("processingCheckpoints"):
+        return {}
+    from rulespec_artifacts import parse_admitted_json, sha256_digest, validate_object_key
+
+    manifest_members: list[dict] = []
+    for ref in parsed_root.get("memberManifests", ()):
+        m_key = validate_object_key(ref["objectKey"], path="memberManifests.objectKey")
+        m_path = root / entry["prefix"] / m_key
+        if not m_path.is_file():
+            return {}
+        raw = m_path.read_bytes()
+        if sha256_digest(raw) != ref["sha256"]:
+            raise PublicationError(f"Mirrored manifest {m_key} differs from its pin")
+        manifest_members.extend(parse_admitted_json(raw).get("members", ()))
+    if not manifest_members:
+        return {}
+    return family_checkpoint_members(parsed_root, manifest_members, entry)
 
 
 def _mirrored(target: Path, member: Member) -> bool:
@@ -2609,8 +2628,12 @@ def _mirrored(target: Path, member: Member) -> bool:
 
 def mirror_absent_bytes(root: Path, entry: Mapping) -> int:
     """The pinned bytes ``mirror_generation`` would still have to write under ``root`` for ``entry``."""
-    return sum(member.byte_size or 0 for member in generation_files(entry).values()
-               if not _mirrored(root / member.path, member))
+    all_members = list(generation_files(entry).values())
+    try:
+        all_members.extend(cp_member for _, cp_member in _local_checkpoint_members(root, entry).values())
+    except PublicationError:
+        pass
+    return sum(member.byte_size or 0 for member in all_members if not _mirrored(root / member.path, member))
 
 
 def prune_superseded(root: Path, entry: Mapping) -> list[Path]:
@@ -2890,7 +2913,7 @@ def _validate_generation_staging_gates(
             if (
                 externalizing_sidecars
                 and prior is not None
-                and _keeps_rows_and_columns(table, prior)
+                and table["columns"] == prior["columns"]
                 and table["byteSize"] > 0
             ):
                 from spicy_regs.processing_checkpoints import CHECKPOINT_ROLE, KIND_SOURCE_COLUMNS
@@ -2904,13 +2927,29 @@ def _validate_generation_staging_gates(
                     and (cp_spec.get(member.object_key) or {}).get("dataset") == dataset
                 )
                 if sidecar_bytes > 0:
+                    kept = _keeps_rows_and_columns(table, prior)
+                    min_row_ratio = float(os.getenv("R2_MIN_SIZE_RATIO", "0.5"))
+                    if (
+                        not kept
+                        and key not in allow_shrink_tables
+                        and prior.get("rows", 0) > 0
+                        and table["rows"] / prior["rows"] < min_row_ratio
+                    ):
+                        raise RuntimeError(
+                            f"Refusing to upload {key}: row count would drop from {prior['rows']} to "
+                            f"{table['rows']} (ratio {table['rows'] / prior['rows']:.3f} < threshold "
+                            f"{min_row_ratio}) during checkpoint sidecar externalization. "
+                            "Pass allow_shrink=True to override."
+                        )
                     # One-time cutover from footer-embedded checkpoints to sibling sidecars: verify the
-                    # combined public + sidecar bytes did not shrink while every row and column stayed intact.
+                    # combined public + sidecar bytes did not shrink while columns stayed intact (and when
+                    # rows are superseded downward, enforce both the ordinary byte ratio on combined bytes
+                    # and a >= R2_MIN_SIZE_RATIO public row-count floor).
                     _assert_upload_safe(
                         table["byteSize"] + sidecar_bytes,
                         old_size,
                         key,
-                        floor=_KEPT_ROWS_MIN_RATIO,
+                        floor=_KEPT_ROWS_MIN_RATIO if kept else None,
                         allow_shrink=(key in allow_shrink_tables),
                     )
                     continue

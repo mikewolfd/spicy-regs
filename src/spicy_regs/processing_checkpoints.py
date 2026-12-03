@@ -17,6 +17,7 @@ from collections.abc import Callable, Iterable, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
+import re
 from typing import Any
 
 import pyarrow as pa
@@ -31,6 +32,7 @@ CHECKPOINT_VISIBILITY = "internal"
 KIND_SOURCE_COLUMNS = "source-columns"
 KIND_FILE_CHECKPOINT = "file-checkpoint"
 CHECKPOINT_KINDS = frozenset({KIND_SOURCE_COLUMNS, KIND_FILE_CHECKPOINT})
+_PARTITION_DIR = re.compile(r"[a-z][a-z0-9_]*=[A-Za-z0-9_.-]+\Z")
 
 
 @dataclass(frozen=True, slots=True)
@@ -59,9 +61,36 @@ def sidecar_key(member_key: str) -> str:
     return f"{CHECKPOINT_DIR}/{member_key}"
 
 
+def _sidecar_stop_root(table_path: Path) -> tuple[Path, bool]:
+    """Return ``(root, partitioned)`` for a single-file or Hive-partitioned Parquet member."""
+    cur = table_path.parent
+    partitioned = False
+    while _PARTITION_DIR.fullmatch(cur.name) and cur.parent != cur:
+        partitioned = True
+        cur = cur.parent
+    if partitioned and cur.parent != cur:
+        return cur.parent, True
+    return table_path.parent, False
+
+
 def sidecar_path(table_path: Path) -> Path:
-    """Sibling sidecar path for a single-file public Parquet table."""
-    return table_path.parent / CHECKPOINT_DIR / table_path.name
+    """Sibling sidecar path for a single-file or Hive-partitioned public Parquet member."""
+    root, partitioned = _sidecar_stop_root(table_path)
+    if partitioned:
+        return root / sidecar_key(table_path.relative_to(root).as_posix())
+    return root / CHECKPOINT_DIR / table_path.name
+
+
+def has_symlink_component(path: Path, *, stop_at: Path) -> bool:
+    """Whether ``path`` or any directory strictly beneath ``stop_at`` leading to it is a symlink."""
+    cur = path
+    while cur != stop_at:
+        if cur.is_symlink():
+            return True
+        if cur.parent == cur:
+            return False
+        cur = cur.parent
+    return False
 
 
 def file_checkpoint_key(dataset: str) -> str:
@@ -71,7 +100,7 @@ def file_checkpoint_key(dataset: str) -> str:
 
 def file_checkpoint_path(root: Path, dataset: str) -> Path:
     """Path for a processing-only file checkpoint Parquet inside ``root``."""
-    return root / CHECKPOINT_DIR / f"{dataset}.parquet"
+    return root / file_checkpoint_key(dataset)
 
 
 def uses_source_columns_checkpoint(dataset: str) -> bool:
@@ -148,6 +177,42 @@ def write_columns(
     return target
 
 
+def resolve_checkpoint_path(
+    source: pq.ParquetFile,
+    *,
+    source_path: Path | None = None,
+    checkpoint_path: Path | None = None,
+) -> Path | None:
+    """Return the validated on-disk sidecar path, or ``None`` when legacy embedded KV metadata should be read."""
+    embedded = (source.metadata.metadata or {}).get(SOURCE_COLUMNS_KEY)
+    if checkpoint_path is not None:
+        if CHECKPOINT_DIR in checkpoint_path.parts:
+            idx = len(checkpoint_path.parts) - 1 - checkpoint_path.parts[::-1].index(CHECKPOINT_DIR)
+            stop_at = Path(*checkpoint_path.parts[:idx]) if idx > 0 else checkpoint_path.parent
+            symlinked = has_symlink_component(checkpoint_path, stop_at=stop_at)
+        else:
+            symlinked = checkpoint_path.is_symlink() or checkpoint_path.parent.is_symlink()
+        if symlinked:
+            raise ValueError("Selected processing checkpoint sidecar must not be a symlink")
+        if embedded is not None:
+            raise ValueError("Selected table carries conflicting embedded and sidecar processing checkpoints")
+        if not checkpoint_path.is_file():
+            raise ValueError("Selected table is missing its processing checkpoint")
+        return checkpoint_path
+    if source_path is not None:
+        candidate = sidecar_path(source_path)
+        stop_root, _ = _sidecar_stop_root(source_path)
+        if has_symlink_component(candidate, stop_at=stop_root):
+            raise ValueError("Selected processing checkpoint sidecar must not be a symlink")
+        if candidate.is_file():
+            if embedded is not None:
+                raise ValueError("Selected table carries conflicting embedded and sidecar processing checkpoints")
+            return candidate
+    if embedded is not None:
+        return None
+    raise ValueError("Selected table is missing its processing checkpoint")
+
+
 def open_checkpoint_file(
     source: pq.ParquetFile,
     *,
@@ -155,24 +220,12 @@ def open_checkpoint_file(
     checkpoint_path: Path | None = None,
 ) -> pq.ParquetFile:
     """Open the checkpoint Parquet from an explicit/sibling sidecar, or fall back to legacy KV metadata."""
+    resolved = resolve_checkpoint_path(source, source_path=source_path, checkpoint_path=checkpoint_path)
+    if resolved is not None:
+        return pq.ParquetFile(resolved)
     embedded = (source.metadata.metadata or {}).get(SOURCE_COLUMNS_KEY)
-    if checkpoint_path is not None:
-        if embedded is not None:
-            raise ValueError("Selected table carries conflicting embedded and sidecar processing checkpoints")
-        if checkpoint_path.is_symlink() or not checkpoint_path.is_file():
-            raise ValueError("Selected table is missing its processing checkpoint")
-        return pq.ParquetFile(checkpoint_path)
-    if source_path is not None:
-        candidate = sidecar_path(source_path)
-        if candidate.is_symlink():
-            raise ValueError("Selected processing checkpoint sidecar must not be a symlink")
-        if candidate.is_file():
-            if embedded is not None:
-                raise ValueError("Selected table carries conflicting embedded and sidecar processing checkpoints")
-            return pq.ParquetFile(candidate)
-    if embedded is not None:
-        return pq.ParquetFile(pa.BufferReader(embedded))
-    raise ValueError("Selected table is missing its processing checkpoint")
+    assert embedded is not None
+    return pq.ParquetFile(pa.BufferReader(embedded))
 
 
 def restore_columns(

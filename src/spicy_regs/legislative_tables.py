@@ -7,8 +7,8 @@ marked ``receipts_retired`` maps its outputs here and writes no ``etl_receipts.p
 document-file-outcome tables cleanly.
 
 - :func:`to_public` refuses the whole table on any row ``map_subject`` refuses or on any duplicate or null
-  identity, and preserves custom Parquet KV metadata (such as ``spicy_regs.read_checkpoints.*``) on the
-  published Parquet file.
+  identity, preserves non-checkpoint custom Parquet KV metadata on the published Parquet file, and writes
+  builder-only checkpoint columns to internal sibling Parquet sidecars under ``processing_checkpoints/``.
 - :func:`as_builder_input` reads published tables of :data:`READABLE` back into the builder's all-VARCHAR
   shape, preserving custom Parquet KV metadata (falling back on the first receipts-free night to
   ``source_metadata`` retained in the family's public ``*_document_file_outcomes`` table when the prior
@@ -321,23 +321,24 @@ def to_public(dataset: str, source: Path, destination: Path) -> list[str]:
     identity_fields = tuple(spec["identity_fields"])
     seen: set[tuple[Any, ...]] = set()
     if source.is_dir():
+        from spicy_regs.processing_checkpoints import CHECKPOINT_DIR
+
         members = sorted(source.rglob("*.parquet"))
         staged_dir = destination.with_name(f".{destination.name}.partial")
+        has_cp = bool(_bill_checkpoint_columns(dataset))
+        staged_cp_dir = destination.parent / CHECKPOINT_DIR / f".{dataset}.partial" if has_cp else None
         shutil.rmtree(staged_dir, ignore_errors=True)
         staged_dir.mkdir(parents=True)
+        if staged_cp_dir is not None:
+            shutil.rmtree(staged_cp_dir, ignore_errors=True)
+            staged_cp_dir.mkdir(parents=True)
         written: list[str] = []
         ordinal = 0
         try:
-            from spicy_regs.processing_checkpoints import sidecar_key
-
             for member in members:
                 relative = member.relative_to(source)
                 member_key = f"{dataset}/{relative.as_posix()}"
-                cp_target = (
-                    destination.parent / sidecar_key(member_key)
-                    if _bill_checkpoint_columns(dataset)
-                    else None
-                )
+                cp_target = (staged_cp_dir / relative) if staged_cp_dir is not None else None
                 ordinal = _write_mapped_member(
                     dataset,
                     member,
@@ -349,11 +350,18 @@ def to_public(dataset: str, source: Path, destination: Path) -> list[str]:
                     checkpoint_path=cp_target,
                 )
                 written.append(member_key)
+            if staged_cp_dir is not None:
+                cp_final_dir = destination.parent / CHECKPOINT_DIR / dataset
+                if cp_final_dir.exists():
+                    shutil.rmtree(cp_final_dir)
+                staged_cp_dir.replace(cp_final_dir)
             if destination.exists():
                 shutil.rmtree(destination)
             staged_dir.replace(destination)
         except BaseException:
             shutil.rmtree(staged_dir, ignore_errors=True)
+            if staged_cp_dir is not None:
+                shutil.rmtree(staged_cp_dir, ignore_errors=True)
             raise
         return written
     _write_mapped_member(

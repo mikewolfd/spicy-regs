@@ -268,7 +268,10 @@ class SelectedInputs:
         return target
 
     def _family_checkpoints(self, family: str, entry):
-        key = (family, entry["artifactDigest"])
+        digest = entry.get("artifactDigest")
+        if not digest or not entry.get("prefix"):
+            return {}
+        key = (family, digest)
         if key not in self._checkpoints_cache:
             if not self.public_url:
                 raise ValueError("Selected remote inputs require their public base URL")
@@ -330,6 +333,8 @@ class SelectedInputs:
             KIND_FILE_CHECKPOINT,
             KIND_SOURCE_COLUMNS,
             file_checkpoint_path,
+            has_symlink_component,
+            sidecar_key,
             sidecar_path,
             uses_source_columns_checkpoint,
         )
@@ -351,21 +356,37 @@ class SelectedInputs:
             if retired and (value is None or (value["receipts"] is not None and not last_receipts)):
                 # Local workspaces can start from a public table before a rollup records an immutable selection.
                 checkpoints: tuple[Path, ...] = ()
-                if published.is_file():
+                if published.is_file() and dataset not in FILE_CHECKPOINTS:
                     subjects: tuple[Path, ...] | None = (published,)
                     candidate_cp = sidecar_path(published)
-                    if candidate_cp.is_file() and not candidate_cp.is_symlink():
+                    if has_symlink_component(candidate_cp, stop_at=self.root):
+                        raise ValueError("Selected processing checkpoint sidecar must not be a symlink")
+                    if candidate_cp.is_file():
                         checkpoints = (candidate_cp,)
                 elif partitioned.is_dir() and not partitioned.is_symlink():
                     subjects = tuple(sorted(partitioned.rglob("*.parquet")))
-                elif (
-                    dataset in FILE_CHECKPOINTS
-                    and FILE_CHECKPOINTS[dataset] not in self.local
-                    and (candidate_cp := file_checkpoint_path(self.root, dataset)).is_file()
-                    and not candidate_cp.is_symlink()
-                ):
-                    subjects = ()
-                    checkpoints = (candidate_cp,)
+                    if subjects and uses_source_columns_checkpoint(dataset):
+                        found_cps: list[Path] = []
+                        for subj in subjects:
+                            rel = subj.relative_to(partitioned).as_posix()
+                            candidate_cp = self.root / sidecar_key(f"{dataset}/{rel}")
+                            if has_symlink_component(candidate_cp, stop_at=self.root):
+                                raise ValueError("Selected processing checkpoint sidecar must not be a symlink")
+                            if candidate_cp.is_file():
+                                found_cps.append(candidate_cp)
+                        if found_cps:
+                            if len(found_cps) != len(subjects):
+                                raise ValueError(f"{dataset}: incomplete internal checkpoint sidecars in local workspace")
+                            checkpoints = tuple(found_cps)
+                elif dataset in FILE_CHECKPOINTS and FILE_CHECKPOINTS[dataset] not in self.local:
+                    candidate_cp = file_checkpoint_path(self.root, dataset)
+                    if has_symlink_component(candidate_cp, stop_at=self.root):
+                        raise ValueError("Selected processing checkpoint sidecar must not be a symlink")
+                    if candidate_cp.is_file():
+                        subjects = ()
+                        checkpoints = (candidate_cp,)
+                    else:
+                        subjects = None
                 else:
                     subjects = None
                 if subjects is not None:

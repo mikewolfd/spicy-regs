@@ -7,7 +7,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 
 from spicy_regs.etl_bulk import bulk_connection
-from spicy_regs.processing_checkpoints import open_checkpoint_file
+from spicy_regs.processing_checkpoints import open_checkpoint_file, resolve_checkpoint_path, sidecar_key
 
 POINTER = pa.field("source_sha256", pa.string())
 
@@ -47,14 +47,22 @@ def published_schema_matches(dataset: str, selected: pa.Schema, base: pa.Schema)
 
 def _checkpoint_sources(
     path: Path, file: pq.ParquetFile, fields: tuple[str, ...], *, checkpoint_path: Path | None = None
-) -> pa.Table:
+) -> Path | pa.Table:
+    """Validate checkpoint parity and return its on-disk path (preferred for DuckDB scan) or legacy Arrow table."""
     try:
-        checkpoint = open_checkpoint_file(file, source_path=path, checkpoint_path=checkpoint_path)
+        resolved = resolve_checkpoint_path(file, source_path=path, checkpoint_path=checkpoint_path)
     except ValueError as error:
         if "missing its processing checkpoint" in str(error):
             raise ValueError("Selected bill source pointer is missing its processing checkpoint") from None
         raise
-    with checkpoint:
+    if resolved is not None:
+        with pq.ParquetFile(resolved) as checkpoint:
+            if checkpoint.metadata.num_rows != file.metadata.num_rows or any(
+                name not in checkpoint.schema_arrow.names for name in fields
+            ):
+                raise ValueError("Selected bill source pointer does not match its processing checkpoint")
+        return resolved
+    with open_checkpoint_file(file, source_path=path, checkpoint_path=checkpoint_path) as checkpoint:
         if checkpoint.metadata.num_rows != file.metadata.num_rows or any(
             name not in checkpoint.schema_arrow.names for name in fields
         ):
@@ -85,22 +93,44 @@ def _source_matches(
             raise ValueError(f"{dataset}: invalid selected source_sha256")
         current_rows = "SELECT * FROM read_parquet(?, file_row_number=true)"
         prior_rows = current_rows + " WHERE source_sha256 IS NOT NULL"
+        params: list[str] = [str(source), str(prior)]
         materialize = ""
         if fields := _SOURCE_CHECKPOINTS.get(dataset):
             materialize = "MATERIALIZED"
-            con.register("current_source", _checkpoint_sources(source, current_file, fields, checkpoint_path=checkpoint))
-            con.register(
-                "prior_source", _checkpoint_sources(prior, selected_file, fields, checkpoint_path=prior_checkpoint)
-            )
+            cur_cp = _checkpoint_sources(source, current_file, fields, checkpoint_path=checkpoint)
+            pri_cp = _checkpoint_sources(prior, selected_file, fields, checkpoint_path=prior_checkpoint)
             # Attach each checkpoint by ordinal before comparing the two populations.
             # A four-way join can pair millions of unrelated rows that share a source URL.
             source_columns = ", ".join(f's."{name}" AS checkpoint_{i}' for i, name in enumerate(fields))
-            enriched = (
-                f"SELECT r.*, {source_columns} FROM read_parquet(?, file_row_number=true) r "
-                "JOIN {} s ON s.member_row = r.file_row_number"
-            )
-            current_rows = enriched.format("current_source")
-            prior_rows = enriched.format("prior_source") + " WHERE r.source_sha256 IS NOT NULL"
+            params = []
+            if isinstance(cur_cp, Path):
+                current_rows = (
+                    f"SELECT r.*, {source_columns} FROM read_parquet(?, file_row_number=true) r "
+                    "JOIN read_parquet(?, file_row_number=true) s ON s.file_row_number = r.file_row_number"
+                )
+                params.extend([str(source), str(cur_cp)])
+            else:
+                con.register("current_source", cur_cp)
+                current_rows = (
+                    f"SELECT r.*, {source_columns} FROM read_parquet(?, file_row_number=true) r "
+                    "JOIN current_source s ON s.member_row = r.file_row_number"
+                )
+                params.append(str(source))
+            if isinstance(pri_cp, Path):
+                prior_rows = (
+                    f"SELECT r.*, {source_columns} FROM read_parquet(?, file_row_number=true) r "
+                    "JOIN read_parquet(?, file_row_number=true) s ON s.file_row_number = r.file_row_number "
+                    "WHERE r.source_sha256 IS NOT NULL"
+                )
+                params.extend([str(prior), str(pri_cp)])
+            else:
+                con.register("prior_source", pri_cp)
+                prior_rows = (
+                    f"SELECT r.*, {source_columns} FROM read_parquet(?, file_row_number=true) r "
+                    "JOIN prior_source s ON s.member_row = r.file_row_number "
+                    "WHERE r.source_sha256 IS NOT NULL"
+                )
+                params.append(str(prior))
             on_row += "".join(
                 f" AND c.checkpoint_{i} IS NOT DISTINCT FROM p.checkpoint_{i}" for i in range(len(fields))
             )
@@ -108,7 +138,7 @@ def _source_matches(
             f"WITH current_rows AS {materialize} ({current_rows}), prior_rows AS {materialize} ({prior_rows}) "
             f"SELECT c.file_row_number, p.source_sha256 FROM current_rows c JOIN prior_rows p ON {on_row} "
             "ORDER BY c.file_row_number",
-            [str(source), str(prior)],
+            params,
         )
         while rows := con.fetchmany(_BATCH):
             yield from rows
@@ -205,10 +235,12 @@ def retain_pointers(
     )
     for member in sorted(target.rglob("*.parquet")):
         rel = member.relative_to(target)
+        candidate_cp = target.parent / sidecar_key(f"{dataset}/{rel.as_posix()}")
         write_pointers(
             dataset,
             member,
             member,
             prior=prior_members.get(rel),
+            checkpoint=candidate_cp if (candidate_cp.exists() or candidate_cp.is_symlink()) else None,
             prior_checkpoint=prior_cp_map.get(rel),
         )
