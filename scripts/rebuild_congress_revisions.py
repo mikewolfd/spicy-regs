@@ -78,6 +78,10 @@ from spicy_regs.congress_subjects import IDENTITIES, INPUT_COLUMNS, subject_sche
 from spicy_regs.congress_tables import as_builder_input, to_public
 from spicy_regs.generations import admit_generation_for_publication, build_generation
 from spicy_regs.native_types import described_schema
+from spicy_regs.navigation_read_outcomes import (
+    POLICIES as NAVIGATION_OUTCOME_POLICIES,
+    family_tables,
+)
 from spicy_regs.public_url import resolve_r2_base_url
 from spicy_regs.source_evidence import CaptureEvidence, SourceEvidenceError, verify_evidence
 from spicy_regs.sources import publication, r2
@@ -619,10 +623,10 @@ class R2ArtifactStore:
             max_bytes=MAX_BLOB_BYTES,
         )
 
-    def download_live_table(self, index: Mapping[str, Any], family: str, destination: Path) -> Path:
-        member = publication.single_member(index, f"{family}.parquet")
+    def download_live_member(self, index: Mapping[str, Any], table_key: str, destination: Path) -> Path:
+        member = publication.single_member(index, table_key)
         if member.sha256 is None:
-            raise SourceEvidenceError(f"{family}: live R2 member {member.path} lacks declared sha256")
+            raise SourceEvidenceError(f"{table_key}: live R2 member {member.path} lacks declared sha256")
         raw = self.get_verified_bytes(
             member.path,
             expected_sha256=member.sha256,
@@ -632,6 +636,9 @@ class R2ArtifactStore:
         )
         _atomic_write_bytes(destination, raw)
         return destination
+
+    def download_live_table(self, index: Mapping[str, Any], family: str, destination: Path) -> Path:
+        return self.download_live_member(index, f"{family}.parquet", destination)
 
 
 def walk_retained_lineage(
@@ -2386,13 +2393,27 @@ def rebuild_family(
 
     # Build & cryptographically admit the immutable staged generation so the operator can inspect locally
     # and later run --publish-staged without rebuilding or losing CaptureEvidence wire provenance.
+    gen_files = [public_path]
+    gen_expected_keys = [f"{family}.parquet"]
+    gen_schemas = {family: described_schema(subject_schema(family))}
+    live_tables = lineage.live_entry.get("tables") or {}
+    for companion_name in family_tables((family,)):
+        companion_key = f"{companion_name}.parquet"
+        if companion_key in live_tables:
+            companion_path = store.download_live_member(index, companion_key, output_dir / companion_key)
+            gen_files.append(companion_path)
+            gen_expected_keys.append(companion_key)
+            gen_schemas[companion_name] = described_schema(
+                NAVIGATION_OUTCOME_POLICIES[companion_name].subject_schema
+            )
+
     gen_dir = output_dir / "_generations" / family / f"cutover-{int(time.time())}-{uuid4().hex[:8]}"
     artifact = build_generation(
         gen_dir,
         family=family,
-        files=[public_path],
-        expected_keys=[f"{family}.parquet"],
-        schemas={family: described_schema(subject_schema(family))},
+        files=gen_files,
+        expected_keys=gen_expected_keys,
+        schemas=gen_schemas,
         read_snapshot=index,
         inputs=generation_inputs,
     )

@@ -161,6 +161,7 @@ class _FakeR2Objects:
         prior: dict[str, str] | None = None,
         source_evidence: dict[str, str] | None = None,
         parquet_bytes: bytes | None = None,
+        extra_tables: dict[str, bytes] | None = None,
         hop_tag: str = "h0",
     ) -> dict[str, Any]:
         """Store a generation artifact.json (and optional parquet member) and return its index family entry."""
@@ -195,6 +196,20 @@ class _FakeR2Objects:
                     media_type="application/vnd.apache.parquet",
                     byte_size=p_size,
                     sha256=p_sha,
+                )
+            )
+        extra_meta: dict[str, tuple[str, int, bytes]] = {}
+        for extra_name, extra_bytes in (extra_tables or {}).items():
+            e_sha = "sha256:" + hashlib.sha256(extra_bytes).hexdigest()
+            e_size = len(extra_bytes)
+            extra_meta[extra_name] = (e_sha, e_size, extra_bytes)
+            members.append(
+                MemberDescriptor(
+                    object_key=extra_name,
+                    role="table",
+                    media_type="application/vnd.apache.parquet",
+                    byte_size=e_size,
+                    sha256=e_sha,
                 )
             )
         manifest_buf = io.BytesIO()
@@ -233,6 +248,14 @@ class _FakeR2Objects:
                 "byteSize": p_size,
                 "rows": pq.ParquetFile(pa.BufferReader(parquet_bytes)).metadata.num_rows,
                 "columns": [[f.name, "VARCHAR"] for f in pq.read_schema(pa.BufferReader(parquet_bytes))],
+            }
+        for extra_name, (e_sha, e_size, extra_bytes) in extra_meta.items():
+            self.put(f"{prefix}/{extra_name}", extra_bytes)
+            tables_entry[extra_name] = {
+                "sha256": e_sha,
+                "byteSize": e_size,
+                "rows": pq.ParquetFile(pa.BufferReader(extra_bytes)).metadata.num_rows,
+                "columns": [[f.name, "VARCHAR"] for f in pq.read_schema(pa.BufferReader(extra_bytes))],
             }
         return {
             "logicalId": str(root["logicalId"]),
@@ -1972,3 +1995,115 @@ def test_findings_1_2_4_7_cutover_frozen_clearing_exact_digest_orphan_detail_onl
             ),
             reader=_StubLiveReader(list_by_path={"nomination/119": [pn_listed]}),
         )
+
+
+def test_nominations_companion_detail_reads_carried_forward_and_published(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Live nominations family membership includes nominations_detail_reads.parquet; cutover preserves it."""
+    from spicy_regs.navigation_read_outcomes import POLICIES as NAV_POLICIES
+    from tests.generation_fakes import Store
+
+    pn = {
+        "congress": 119,
+        "citation": "PN77",
+        "number": "77",
+        "partNumber": "00",
+        "organization": "Treasury",
+        "receivedDate": "2026-09-01",
+        "updateDate": "2026-09-20T12:00:00Z",
+        "latestAction": {"actionDate": "2026-09-19", "text": "Confirmed."},
+        "nominationType": {"isCivilian": True},
+        "url": "https://api.congress.gov/v3/nomination/119/77?format=json",
+    }
+    pn_row = {
+        "nomination_id": "119-pn-77",
+        "congress": "119",
+        "citation": "PN77",
+        "number": "77",
+        "part_number": "00",
+        "organization": "Treasury",
+        "received_date": "2026-09-01",
+        "update_date": "2026-09-20T12:00:00Z",
+        "latest_action_date": "2026-09-19",
+        "latest_action_text": "Confirmed.",
+        "is_civilian": True,
+        "is_military": False,
+        "committees_json": "[]",
+        "hearings_json": "[]",
+    }
+    nom_pre_cols = [
+        ("nomination_id", pa.string()),
+        ("citation", pa.string()),
+        ("congress", pa.string()),
+        ("number", pa.string()),
+        ("part_number", pa.string()),
+        ("description", pa.string()),
+        ("organization", pa.string()),
+        ("received_date", pa.string()),
+        ("is_civilian", pa.bool_()),
+        ("is_military", pa.bool_()),
+        ("latest_action_date", pa.string()),
+        ("latest_action_text", pa.string()),
+        ("update_date", pa.string()),
+        ("committees_json", pa.string()),
+        ("hearings_json", pa.string()),
+    ]
+    live_nom_bytes = _write_pre_revision_parquet([pn_row], nom_pre_cols)
+    dr_schema = NAV_POLICIES["nominations_detail_reads"].subject_schema
+    dr_sink = pa.BufferOutputStream()
+    pq.write_table(
+        pa.Table.from_pylist([], schema=dr_schema),
+        dr_sink,
+        compression="zstd",
+    )
+    dr_bytes = dr_sink.getvalue().to_pybytes()
+
+    fake_r2 = _FakeR2Objects()
+    se = fake_r2.add_source_evidence(
+        "nominations",
+        [
+            ("https://api.congress.gov/v3/nomination/119?format=json&limit=250", {"nominations": [pn]}),
+            ("https://api.congress.gov/v3/nomination/119/77?format=json&limit=1", {"nomination": pn}),
+            ("https://api.congress.gov/v3/nomination/119/77/committees?format=json&limit=250", {"committees": []}),
+            ("https://api.congress.gov/v3/nomination/119/77/hearings?format=json&limit=250", {"hearings": []}),
+        ],
+    )
+    gen = fake_r2.add_generation(
+        "nominations",
+        source_evidence=se,
+        parquet_bytes=live_nom_bytes,
+        extra_tables={"nominations_detail_reads.parquet": dr_bytes},
+    )
+    idx = fake_r2.set_index({"nominations": gen})
+
+    out_dir = tmp_path / "nom_companion"
+    report = cutover.rebuild_family(
+        "nominations",
+        output_dir=out_dir,
+        store=cutover.R2ArtifactStore(base_url="https://r2.test", cache_dir=out_dir / "_cache", fetch=fake_r2.fetch),
+        reader=_StubLiveReader(),
+    )
+    assert report["parity"]["rebuilt_logical_keys"] == 1
+    assert (out_dir / "nominations_detail_reads.parquet").read_bytes() == dr_bytes
+
+    r2_store = Store()
+    r2_store.put_object(Bucket="test-bucket", Key=publication.INDEX_V2_KEY, Body=json.dumps(idx).encode("utf-8"))
+    r2_store.put_object(
+        Bucket="test-bucket",
+        Key=f"{gen['prefix']}/nominations_detail_reads.parquet",
+        Body=dr_bytes,
+    )
+    monkeypatch.setattr(cutover.r2, "require_credentials", lambda _op: None)
+    monkeypatch.setattr(cutover.r2, "get_r2_client", lambda: r2_store)
+    monkeypatch.setenv("R2_BUCKET_NAME", "test-bucket")
+    monkeypatch.setattr("spicy_regs.sources.cloudflare.purge_urls", lambda _urls: None)
+
+    pub_res = cutover.publish_staged_family("nominations", output_dir=out_dir)
+    published_idx = json.loads(r2_store.objects[publication.INDEX_V2_KEY])
+    assert set(published_idx["families"]["nominations"]["tables"]) == {
+        "nominations.parquet",
+        "nominations_detail_reads.parquet",
+    }
+    assert published_idx["families"]["nominations"]["artifactDigest"] == pub_res["published_generation_digest"]
+
