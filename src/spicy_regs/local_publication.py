@@ -66,7 +66,6 @@ LOCAL_FAMILIES = frozenset({
     "fec-election-results",
     "fec-research-profiles",
     "lobbying-quarterly-profiles",
-    "fara",
     "historical-vetoes",
     "hospital-cost-reports",
     "house-disbursement-pages",

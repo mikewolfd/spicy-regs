@@ -386,6 +386,26 @@ def test_house_quarters_are_held_by_the_quarter_end_in_their_rows():
     assert evaluate_date_rows(rows, date(2026, 12, 15)), "July-September not published by mid-December is stale"
 
 
+def test_fara_weekly_freshness_excludes_future_stamped_dates(tmp_path):
+    """Future-dated DOJ stamps (`date_after_capture=True`) must not mask a stale FARA refresh."""
+    member = tmp_path / "fara_filings.parquet"
+    pq.write_table(
+        pa.table({
+            "stamped_date": [date(2026, 11, 20), date(2026, 12, 25)],
+            "date_after_capture": [False, True],
+        }),
+        member,
+    )
+    check = next(c for c in freshness.DATE_CHECKS if c.table == "fara_filings")
+    assert check.budget_days == 14
+    rows = duckdb.sql(freshness._query({"fara_filings": [str(member)]})).fetchall()
+    assert [(table, metric, latest[:10], count) for table, metric, latest, count in rows] == [
+        ("fara_filings", "stamped date", "2026-11-20", 2)
+    ]
+    assert evaluate_date_rows(rows, date(2026, 12, 4)) == []
+    assert evaluate_date_rows(rows, date(2026, 12, 5)) == ["fara_filings (stamped date) is 15d old (budget 14d)"]
+
+
 def test_rulemaking_snapshot_pointer_freshness_and_lag_checks(tmp_path, monkeypatch, capsys):
     assert freshness.evaluate_rulemaking_freshness(None, date(2026, 11, 10)) == [
         f"rulemaking snapshot ({publication.SNAPSHOT_POINTER}): no published snapshot"

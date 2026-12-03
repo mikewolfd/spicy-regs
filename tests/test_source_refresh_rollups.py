@@ -37,6 +37,7 @@ ROLLUPS = {
     "fec_financial_profiles_app": rollups.FecFinancialProfilesRollup,
     "congress_sessions_app": rollups.CongressSessionsRollup,
     "sector_comparisons_app": rollups.SectorComparisonsRollup,
+    "fara_app": rollups.FaraRollup,
 }
 #: The refreshes whose hosted build path has passed a rehearsal, and the schedule each has run on since.
 SCHEDULED = {
@@ -45,6 +46,7 @@ SCHEDULED = {
     "grants-opportunities": "47 11 * * *",
     "ofac-sanctions": "17 22 * * *",
     "administration-policy": "13 23 * * *",
+    "fara": "23 11 * * 0",
 }
 
 
@@ -751,3 +753,85 @@ def test_sector_comparisons_rollup_builds_and_skips_unchanged_inputs(tmp_path, m
     write_inputs(changed_act_dir, extra_activity=True)
     rollups.SectorComparisonsRollup(output_dir=changed_act_dir).run()
     assert len(generations(changed_act_dir)) == 1
+
+
+def test_fara_rollup_publishes_hash_only_receipts_free_and_skips_unchanged_reruns(tmp_path, monkeypatch):
+    from spicy_docs.sources.fara import export_url
+    from spicy_regs.pipelines import fara
+    from spicy_regs.sources import r2
+    from tests.test_fara import originals as fara_originals
+
+    bodies = {export_url(kind): body for kind, body in fara_originals(include_public_office=True).items()}
+    digests = {kind: "sha256:" + hashlib.sha256(body).hexdigest() for kind, body in fara_originals(include_public_office=True).items()}
+
+    def serve_fara(request):
+        return httpx.Response(200, content=bodies[str(request.url)], headers={"content-type": "application/zip"})
+
+    monkeypatch.setattr(rollups.FaraRollup, "transport", httpx.MockTransport(serve_fara))
+
+    # 1. Initial run publishes all 5 FARA tables receipts-free with hash_only evidence (zero raw ZIP blobs in R2).
+    first_dir = tmp_path / "first"
+    rollups.FaraRollup(output_dir=first_dir).run()
+    (generation,) = generations(first_dir)
+    (evidence,) = first_dir.glob("source-evidence/*/artifact")
+    assert local_paths(generation, evidence, also=(str(first_dir.parent),)) == []
+
+    store = Store()
+    index = publication.publish_generation(
+        generation,
+        client=store,
+        bucket="fixture",
+        prior_index=publication.empty_index(),
+        evidence_directories=(evidence,),
+        added_tables=frozenset(rollups.FaraRollup.added_tables),
+    )
+    assert "etlReceipts" not in index["families"]["fara"]
+    assert set(index["families"]["fara"]["tables"]) == {
+        "fara_registrants.parquet",
+        "fara_foreign_principals.parquet",
+        "fara_filings.parquet",
+        "fara_short_forms.parquet",
+        "fara_snapshots.parquet",
+    }
+    assert pq.read_table(generation / "fara_short_forms.parquet").num_rows == 1
+    assert not any(key.startswith("source-evidence/blobs/sha256/") for key in store.objects)
+    events = [json.loads(line) for line in (evidence / "journal.jsonl").read_text().splitlines()]
+    captures = [e for e in events if e["event"] == "capture" and e["stage"] == fara.STAGE]
+    assert len(captures) == 4
+    assert all(c["evidence_policy"] == "hash_only" and c["body_retained"] is False and "blob_member" not in c for c in captures)
+
+    # 2. Full end-to-end unchanged rerun against the live published Store (verifies _compare_evidence + zero R2 writes).
+    live_url = "https://published.example"
+    monkeypatch.setenv("R2_PUBLIC_URL", live_url)
+    monkeypatch.setenv("R2_BUCKET_NAME", "fixture")
+
+    def fake_bounded_get(url, *, allow_missing=False, **_):
+        raw = store.objects.get(url.removeprefix(live_url + "/"))
+        if raw is None and not allow_missing:
+            raise AssertionError(f"Missing fixture object: {url}")
+        return raw
+
+    monkeypatch.setattr(publication, "_bounded_get", fake_bounded_get)
+    monkeypatch.setattr(r2, "get_r2_client", lambda: store)
+    monkeypatch.setattr(r2, "require_credentials", lambda _: None)
+    store.writes.clear()
+    before_keys = dict(store.objects)
+
+    unchanged_dir = tmp_path / "unchanged"
+    rollups.FaraRollup(output_dir=unchanged_dir, skip_upload=False).run()
+    assert generations(unchanged_dir) == []
+    assert store.writes == []
+    assert store.objects == before_keys
+    (outcome,) = unchanged_dir.glob("source-evidence/*/run-outcome.json")
+    assert json.loads(outcome.read_bytes())["outcome"] == "complete"
+
+    # 3. Changing any single export (e.g. ShortForms) rebuilds and publishes.
+    monkeypatch.delenv("R2_PUBLIC_URL")
+    changed_digests = {digests[k] for k in ("Registrants", "ForeignPrincipals", "RegistrantDocs")}
+    publish_as_prior(
+        monkeypatch,
+        lambda event, fields: fields.get("stage") == fara.STAGE and fields.get("sha256") in changed_digests,
+    )
+    partial_dir = tmp_path / "partial-change"
+    rollups.FaraRollup(output_dir=partial_dir).run()
+    assert len(generations(partial_dir)) == 1

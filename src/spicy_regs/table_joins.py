@@ -1578,16 +1578,24 @@ JOINS += (
           expected_cardinality="one", child_filter=(("source_namespace", "fec_committee"),)),
     _join("fara_filings", "registration_number", "fara_registrants", "registration_number",
           2, 0, "complete",
-          f"Every FARA filing belongs to its FARA registrant record (2 of 2 registrations, 1:1). {_SS1Z3L}",
-          expected_cardinality="one"),
+          "Every FARA filing belongs to its FARA registrant record (parent allows multiplicity > 1 because DOJ "
+          f"FARA_All_Registrants retains repeated registration observations such as reg 5769). {_SS1Z3L}",
+          expected_cardinality="many"),
     _join("fara_filings", "foreign_principal_observation_id", "fara_foreign_principals", "source_record_id",
           4, 0, "complete",
           f"Every FARA filing principal attribution links to its exact foreign principal observation (4 of 4, 1:1). {_SS1Z3L}",
           expected_cardinality="one"),
     _join("fara_foreign_principals", "registration_number", "fara_registrants", "registration_number",
           2, 0, "complete",
-          f"Every FARA foreign principal belongs to its FARA registrant record (2 of 2, 1:1). {_SS1Z3L}",
-          expected_cardinality="one"),
+          "Every FARA foreign principal belongs to its FARA registrant record (parent allows multiplicity > 1 because DOJ "
+          f"FARA_All_Registrants retains repeated registration observations such as reg 5769). {_SS1Z3L}",
+          expected_cardinality="many"),
+    _join("fara_short_forms", "registration_number", "fara_registrants", "registration_number",
+          0, 0, "unmeasured",
+          "Every FARA short-form individual agent belongs to its FARA registrant record (new ss-3u95 table; "
+          "0 orphans across 5,287 distinct registrations in the 2026-12-03 DOJ bulk export; parent allows multiplicity > 1 "
+          "for repeated DOJ registrant observations). Record baseline via scripts/check_table_joins.py --record once live.",
+          expected_cardinality="many"),
     _join("fara_foreign_principals", "country", "lobbying_foreign_entities", "country_display",
           3, 1, "scope",
           "FARA foreign principal countries linked to LDA foreign-entity disclosures by case-insensitive country name "
