@@ -944,6 +944,65 @@ def _require_dry_run_headroom(
     }
 
 
+def _default_prior_local_root(live_index: Path, prior_root: Path | None) -> Path:
+    """Resolve the default local root for prior externalized manifests beside ``--live-index``.
+
+    When ``--live-index`` points to a mirrored snapshot inside ``<mirror>/publication.v2/<sha>.json``
+    and ``--prior-root`` is omitted, fall back to ``<mirror>`` so ``generations/<family>/<digest>/``
+    manifests resolve automatically.
+    """
+    if prior_root is not None:
+        return prior_root
+    parent = live_index.parent
+    if parent.name == publication.SNAPSHOT_DIRECTORY and not (parent / "generations").is_dir():
+        return parent.parent
+    return parent
+
+
+def _seed_referenced_parent_manifests(
+    store,
+    root: Mapping,
+    *,
+    prior_base_url: str | None = None,
+    prior_local_root: Path | None = None,
+    prior_manifest_cache: dict[tuple[str, str], bytes] | None = None,
+    seeded_manifests: set[str] | None = None,
+) -> None:
+    """Seed externalized parent manifests referenced by ``root['spec']['readSnapshot']`` into ``DiskStore``."""
+    spec = root.get("spec")
+    if not isinstance(spec, Mapping):
+        return
+    parents = spec.get("parents")
+    read_snapshot = spec.get("readSnapshot")
+    if not isinstance(parents, Mapping) or not isinstance(read_snapshot, Mapping):
+        return
+    cache = {} if prior_manifest_cache is None else prior_manifest_cache
+    seeded = set() if seeded_manifests is None else seeded_manifests
+    for key, parent in parents.items():
+        if not isinstance(parent, Mapping) or "family" not in parent or "etag" in parent:
+            continue
+        owner = publication.table_owner(read_snapshot, key)
+        if owner is None:
+            continue
+        _, parent_entry = owner
+        table = parent_entry["tables"][key]
+        if not publication.is_externalized_split_table(table):
+            continue
+        manifest_ref = table["memberManifest"]
+        remote_key = f"{parent_entry['prefix']}/{manifest_ref['key']}"
+        if remote_key in seeded:
+            continue
+        raw = publication._load_manifest_bytes(
+            parent_entry,
+            manifest_ref,
+            local_root=prior_local_root,
+            base_url=prior_base_url,
+            manifest_cache=cache,
+        )
+        store.put_object(Bucket=store.bucket, Key=remote_key, Body=raw)
+        seeded.add(remote_key)
+
+
 def _seed_unchanged_members(
     store,
     live: dict | None,
@@ -952,6 +1011,7 @@ def _seed_unchanged_members(
     prior_base_url: str | None = None,
     prior_local_root: Path | None = None,
     prior_manifest_cache: dict[tuple[str, str], bytes] | None = None,
+    seeded_manifests: set[str] | None = None,
 ) -> None:
     """Give the dry-run store each live member the candidate holds unchanged, from the candidate's own file.
 
@@ -963,12 +1023,12 @@ def _seed_unchanged_members(
     if live is None:
         return
     cache = {} if prior_manifest_cache is None else prior_manifest_cache
-    seeded_manifests: set[str] = set()
+    seeded = set() if seeded_manifests is None else seeded_manifests
     for table in live.get("tables", {}).values():
         if publication.is_externalized_split_table(table):
             manifest_ref = table["memberManifest"]
             remote_key = f"{live['prefix']}/{manifest_ref['key']}"
-            if remote_key not in seeded_manifests:
+            if remote_key not in seeded:
                 raw = publication._load_manifest_bytes(
                     live,
                     manifest_ref,
@@ -977,7 +1037,7 @@ def _seed_unchanged_members(
                     manifest_cache=cache,
                 )
                 store.put_object(Bucket=store.bucket, Key=remote_key, Body=raw)
-                seeded_manifests.add(remote_key)
+                seeded.add(remote_key)
     for key, member in publication.generation_files(
         live,
         local_root=prior_local_root,
@@ -1049,6 +1109,9 @@ def _dry_run_metadata_only(
         generation_source,
         tuple((EvidenceMemberSource(path), item) for path, item in zip(evidence_dirs, evidence, strict=True)),
         members=members,
+        base_url=prior_base_url,
+        local_root=prior_local_root,
+        manifest_cache=cache,
     )
 
     already_current = live is not None and publication._generation_entry(live) == entry
@@ -1137,7 +1200,7 @@ def dry_run(args, root: dict, *, disk_usage: Callable[[Path], Any] | None = None
     _require_prior(live, args.expect_prior, args.family)
     prior_base_url = None if args.live_index else r2.VERIFIED_PUBLIC_URL
     prior_root_arg = getattr(args, "prior_root", None)
-    prior_local_root = (prior_root_arg or args.live_index.parent) if args.live_index else None
+    prior_local_root = _default_prior_local_root(args.live_index, prior_root_arg) if args.live_index else None
     prior_manifest_cache: dict[tuple[str, str], bytes] = {}
     local_sources = _dry_run_local_sources(
         args.generation,
@@ -1172,6 +1235,7 @@ def dry_run(args, root: dict, *, disk_usage: Callable[[Path], Any] | None = None
     with TemporaryDirectory(dir=args.output.parent, prefix=".dry-run-store-") as scratch, _no_local_side_effects():
         store = DiskStore(Path(scratch) / "store", bucket="dry-run", local_sources=local_sources)
         store.put_object(Bucket=store.bucket, Key=publication.INDEX_V2_KEY, Body=raw)
+        seeded_manifests: set[str] = set()
         _seed_unchanged_members(
             store,
             live,
@@ -1179,6 +1243,15 @@ def dry_run(args, root: dict, *, disk_usage: Callable[[Path], Any] | None = None
             prior_base_url=prior_base_url,
             prior_local_root=prior_local_root,
             prior_manifest_cache=prior_manifest_cache,
+            seeded_manifests=seeded_manifests,
+        )
+        _seed_referenced_parent_manifests(
+            store,
+            root,
+            prior_base_url=prior_base_url,
+            prior_local_root=prior_local_root,
+            prior_manifest_cache=prior_manifest_cache,
+            seeded_manifests=seeded_manifests,
         )
         seeded = len(store.calls)
         after = publication.publish_generation(

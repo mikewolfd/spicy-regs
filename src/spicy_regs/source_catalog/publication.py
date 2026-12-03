@@ -228,10 +228,25 @@ def import_publications(db, inputs: Inputs, selection_path: Path) -> dict:
         if is_externalized_split_table(descriptor):
             output = [row for row in (generation or {}).get("outputs", [])
                       if member_table(output_key(row)) == table]
+            manifest = descriptor["memberManifest"]
+            expected_manifest_key = f"generations/{family}/{version.removeprefix('sha256:')}/{manifest['key']}"
+            evidence_inputs = (generation or {}).get("evidence_inputs", [])
+            manifest_pins = [
+                row for row in evidence_inputs
+                if isinstance(row, dict) and row.get("object_key") == expected_manifest_key
+            ]
+            manifest_matches = (
+                len(manifest_pins) == 1
+                and sha(manifest_pins[0]["sha256"]) == sha(manifest["sha256"])
+                and count(manifest_pins[0]["bytes"]) == count(manifest["byteSize"])
+            )
             if not output:
                 reasons.add("published-output-receipt-unavailable")
-            elif (len(output) != descriptor["memberCount"]
-                  or sum(row["bytes"] for row in output) != count(descriptor["byteSize"])):
+            elif (
+                len(output) != count(descriptor["memberCount"])
+                or sum(row["bytes"] for row in output) != count(descriptor["byteSize"])
+                or not manifest_matches
+            ):
                 conflict = True
                 reasons.add("published-output-identity-disagrees")
         else:

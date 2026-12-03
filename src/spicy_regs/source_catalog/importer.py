@@ -443,6 +443,14 @@ class Importer:
                     "family_published_at": published_at,
                     "descriptor_locator": ["families", family, "tables", table],
                 }
+                if row is not None and (
+                    "memberManifest" in descriptor
+                    or "memberCount" in descriptor
+                    or "member_manifest" in row
+                    or "member_count" in row
+                ):
+                    expected["member_manifest"] = descriptor.get("memberManifest")
+                    expected["member_count"] = descriptor.get("memberCount")
                 if row is None or any(row.get(field) != value for field, value in expected.items()):
                     raise ValueError("Publication row binding does not match retained descriptor")
                 current = [

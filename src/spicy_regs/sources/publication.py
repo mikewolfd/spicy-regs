@@ -37,7 +37,7 @@ import os
 import re
 import threading
 import time
-from collections.abc import Generator, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Generator, Iterable, Iterator, Mapping, MutableMapping, Sequence
 from contextlib import closing, contextmanager
 from contextvars import ContextVar
 from copy import deepcopy
@@ -119,6 +119,7 @@ _INSTANT = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,6})?Z\Z")
 _PARTITION_VALUE = re.compile(r"[A-Za-z0-9_.-]+\Z")
 _PART = re.compile(r"part-\d{6}\.parquet\Z")
 _MANIFEST_KEY = re.compile(r"[a-z][a-z0-9_.-]*\.json\Z")
+_GENERATION_PREFIX = re.compile(r"generations/[a-z][a-z0-9_-]*/[0-9a-f]{64}\Z")
 _MEMBER_PATH = re.compile(r"generations/[a-z][a-z0-9_-]*/[0-9a-f]{64}/(.+)\Z")
 _snapshot: ContextVar[tuple[str, dict] | None] = ContextVar("publication_snapshot", default=None)
 
@@ -190,7 +191,7 @@ def _counts(value: Mapping) -> bool:
 
 def is_split_table(table: Mapping) -> bool:
     """Whether a table descriptor represents a partitioned multi-member table (inline or externalized)."""
-    return "partitionColumns" in table
+    return "members" in table or "memberManifest" in table or "partitionColumns" in table
 
 
 def is_externalized_split_table(table: Mapping) -> bool:
@@ -246,7 +247,8 @@ def _split_table(key: str, table: Mapping) -> None:
             raise ValueError("invalid member descriptor")
         partition = member["partition"]
         if (not isinstance(partition, dict) or set(partition) != set(by)
-                or not all(isinstance(v, str) and _PARTITION_VALUE.fullmatch(v) for v in partition.values())):
+                or not all(isinstance(v, str) and v not in (".", "..") and _PARTITION_VALUE.fullmatch(v)
+                           for v in partition.values())):
             raise ValueError("invalid member partition")
         # JSON object order is not directory order: canonical serialization sorts
         # keys. The explicit partitionColumns list alone declares their order.
@@ -1556,11 +1558,33 @@ class Member(NamedTuple):
         return match[1]
 
 
+def _validate_generation_prefix(entry: Mapping) -> str:
+    """Validate that a family entry declares a canonical ``generations/<family>/<digest>`` prefix."""
+    prefix = entry.get("prefix")
+    if not isinstance(prefix, str) or not _GENERATION_PREFIX.fullmatch(prefix):
+        raise PublicationError(f"Invalid generation prefix: {prefix!r}")
+    digest = entry.get("artifactDigest")
+    if digest is not None:
+        if not isinstance(digest, str) or not _DIGEST.fullmatch(digest):
+            raise PublicationError(f"Invalid generation artifactDigest: {digest!r}")
+        if not prefix.endswith("/" + digest.removeprefix("sha256:")):
+            raise PublicationError(f"Generation prefix {prefix!r} differs from artifactDigest {digest!r}")
+    return prefix
+
+
 def parse_external_table_members(key: str, table: Mapping, manifest_raw: bytes) -> list[dict[str, Any]]:
     """Verify and extract a split table's canonical member descriptors from its pinned ``members.json`` bytes."""
     if not is_externalized_split_table(table):
         raise PublicationError(f"{key} does not declare an externalized memberManifest")
-    manifest_ref = table["memberManifest"]
+    try:
+        manifest_ref = _validate_member_manifest_ref(table["memberManifest"])
+    except ValueError as exc:
+        raise PublicationError(f"Invalid memberManifest reference for {key}: {exc}") from exc
+    member_count = table.get("memberCount")
+    if type(member_count) is not int or member_count < 1:
+        raise PublicationError(f"Invalid memberCount for {key}: {member_count!r}")
+    if not isinstance(manifest_raw, (bytes, bytearray)):
+        raise PublicationError(f"Member manifest {manifest_ref['key']} for {key} must be bytes")
     expected_size = manifest_ref["byteSize"]
     expected_sha = manifest_ref["sha256"]
     if len(manifest_raw) > EVIDENCE_CONTROL_LIMIT or len(manifest_raw) != expected_size:
@@ -1609,9 +1633,9 @@ def parse_external_table_members(key: str, table: Mapping, manifest_raw: bytes) 
                 "partition": member_partition(obj_key),
             })
         resolved.sort(key=lambda m: m["key"])
-        if len(resolved) != table["memberCount"]:
+        if len(resolved) != member_count:
             raise ValueError(
-                f"resolved {len(resolved)} member(s), expected memberCount {table['memberCount']}"
+                f"resolved {len(resolved)} member(s), expected memberCount {member_count}"
             )
         _split_table(
             key,
@@ -1629,6 +1653,8 @@ def parse_external_table_members(key: str, table: Mapping, manifest_raw: bytes) 
 
 
 def _read_local_manifest_file(path: Path, expected_size: int) -> bytes:
+    if type(expected_size) is not int or expected_size < 1 or expected_size > EVIDENCE_CONTROL_LIMIT:
+        raise PublicationError(f"Invalid expected byteSize for local member manifest {path}: {expected_size!r}")
     if path.is_symlink() or not path.is_file():
         raise PublicationError(f"Local member manifest is missing or a symlink: {path}")
     size = path.stat().st_size
@@ -1647,18 +1673,25 @@ def _load_manifest_bytes(
     local_root: Path | None = None,
     generation_dir: Path | None = None,
     fetch_manifest: Callable[[str, Mapping], bytes] | None = None,
-    manifest_cache: dict[tuple[str, str], bytes] | None = None,
+    manifest_cache: MutableMapping[tuple[str, str], bytes] | None = None,
 ) -> bytes:
-    manifest_key = manifest_ref["key"]
-    remote_key = f"{entry['prefix']}/{manifest_key}"
-    expected_sha = manifest_ref["sha256"]
-    expected_size = manifest_ref["byteSize"]
+    prefix = _validate_generation_prefix(entry)
+    try:
+        validated_ref = _validate_member_manifest_ref(manifest_ref)
+    except ValueError as exc:
+        raise PublicationError(f"Invalid memberManifest reference under {prefix}: {exc}") from exc
+    manifest_key = validated_ref["key"]
+    remote_key = f"{prefix}/{manifest_key}"
+    expected_sha = validated_ref["sha256"]
+    expected_size = validated_ref["byteSize"]
     cache_key = (remote_key, expected_sha)
-    if manifest_cache is not None and cache_key in manifest_cache:
-        return manifest_cache[cache_key]
+    if manifest_cache is not None:
+        cached = manifest_cache.get(cache_key)
+        if cached is not None:
+            return cached
     raw: bytes | None = None
     if fetch_manifest is not None:
-        raw = fetch_manifest(remote_key, manifest_ref)
+        raw = fetch_manifest(remote_key, validated_ref)
     elif generation_dir is not None and (generation_dir / manifest_key).exists():
         raw = _read_local_manifest_file(generation_dir / manifest_key, expected_size)
     elif local_root is not None and (local_root / remote_key).exists():
@@ -1684,11 +1717,17 @@ def _load_manifest_bytes(
             f"Table references externalized memberManifest {remote_key!r}; "
             "pass base_url, client/bucket, local_root, or fetch_manifest to resolve its members"
         )
-    if raw is None or len(raw) != expected_size or "sha256:" + hashlib.sha256(raw).hexdigest() != expected_sha:
+    if (
+        not isinstance(raw, (bytes, bytearray))
+        or len(raw) > EVIDENCE_CONTROL_LIMIT
+        or len(raw) != expected_size
+        or "sha256:" + hashlib.sha256(raw).hexdigest() != expected_sha
+    ):
         raise PublicationError(f"Member manifest {remote_key} differs from its pinned digest or byteSize")
+    raw_bytes = bytes(raw)
     if manifest_cache is not None:
-        manifest_cache[cache_key] = raw
-    return raw
+        manifest_cache[cache_key] = raw_bytes
+    return raw_bytes
 
 
 def _infer_base_url(index: Mapping | None, family: str, entry: Mapping) -> str | None:
@@ -1715,7 +1754,7 @@ def resolve_table_member_descriptors(
     local_root: Path | None = None,
     generation_dir: Path | None = None,
     fetch_manifest: Callable[[str, Mapping], bytes] | None = None,
-    manifest_cache: dict[tuple[str, str], bytes] | None = None,
+    manifest_cache: MutableMapping[tuple[str, str], bytes] | None = None,
 ) -> list[dict[str, Any]]:
     """Resolve canonical member dicts for ``key`` in family ``entry`` (single-file, inline split, or externalized)."""
     table = entry["tables"][key]
@@ -1746,7 +1785,7 @@ def hydrate_index(
     bucket: str | None = None,
     local_root: Path | None = None,
     fetch_manifest: Callable[[str, Mapping], bytes] | None = None,
-    manifest_cache: dict[tuple[str, str], bytes] | None = None,
+    manifest_cache: MutableMapping[tuple[str, str], bytes] | None = None,
 ) -> dict:
     """Return a deep copy of ``index`` with externalized split tables hydrated into inline ``members`` lists.
 
@@ -1848,7 +1887,7 @@ def table_members(
     local_root: Path | None = None,
     generation_dir: Path | None = None,
     fetch_manifest: Callable[[str, Mapping], bytes] | None = None,
-    manifest_cache: dict[tuple[str, str], bytes] | None = None,
+    manifest_cache: MutableMapping[tuple[str, str], bytes] | None = None,
 ) -> tuple[Member, ...]:
     """Every file of table ``key``, in index order; one unpinned member at the bare key when no family publishes it.
 
@@ -1916,7 +1955,7 @@ def single_member(
     local_root: Path | None = None,
     generation_dir: Path | None = None,
     fetch_manifest: Callable[[str, Mapping], bytes] | None = None,
-    manifest_cache: dict[tuple[str, str], bytes] | None = None,
+    manifest_cache: MutableMapping[tuple[str, str], bytes] | None = None,
 ) -> Member:
     """The one file of table ``key``; a split table with multiple members refuses, naming the resolver its reader needs."""
     descriptor = table_descriptor(index, key)
@@ -2263,7 +2302,8 @@ def _get_bounded(client, bucket: str, key: str, *, limit: int = INDEX_LIMIT) -> 
         body.close()
     if len(raw) > limit:
         raise PublicationError(f"{key} exceeds its byte limit")
-    return raw, response["ETag"]
+    etag = response.get("ETag")
+    return raw, etag if isinstance(etag, str) else ""
 
 
 def _stored_index_with_raw(client, bucket: str) -> tuple[dict, str | None, bytes | None]:
@@ -3064,7 +3104,7 @@ def generation_files(
     local_root: Path | None = None,
     generation_dir: Path | None = None,
     fetch_manifest: Callable[[str, Mapping], bytes] | None = None,
-    manifest_cache: dict[tuple[str, str], bytes] | None = None,
+    manifest_cache: MutableMapping[tuple[str, str], bytes] | None = None,
 ) -> dict[str, Member]:
     """Every file under a published family entry's generation prefix, by key.
 
@@ -3460,7 +3500,7 @@ def _validate_generation_staging_gates(
     _verified_replacement_tables: frozenset[str] = frozenset(),
     prior_base_url: str | None = None,
     prior_local_root: Path | None = None,
-    prior_manifest_cache: dict[tuple[str, str], bytes] | None = None,
+    prior_manifest_cache: MutableMapping[tuple[str, str], bytes] | None = None,
 ) -> tuple[dict, str, dict | None]:
     """Run every publication gate (status, policies, parents, partitions, shrink, membership, receipts, index merge).
 
@@ -3963,9 +4003,15 @@ def _stage_verified_generation(
     from spicy_regs.source_evidence import EvidenceMemberSource
 
     proof_prefix = f"generation-inputs/{family}/{artifact.pin.artifact_digest.removeprefix('sha256:')}"
-    receipt, controls = input_proof(artifact, source, tuple(
-        (EvidenceMemberSource(path), item) for path, item in zip(evidence_directories, evidence, strict=True)
-    ), members=members)
+    receipt, controls = input_proof(
+        artifact,
+        source,
+        tuple((EvidenceMemberSource(path), item) for path, item in zip(evidence_directories, evidence, strict=True)),
+        members=members,
+        client=client,
+        bucket=bucket,
+        manifest_cache=prior_manifest_cache,
+    )
     for name, raw in sorted({**controls, "inputs.json": canonical_json_bytes(receipt)}.items()):
         if isinstance(raw, tuple):
             owner, member, expected_sha, size = raw

@@ -22,7 +22,7 @@ import os
 import tempfile
 import threading
 from collections import Counter
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, MutableMapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack, contextmanager, nullcontext
 from contextvars import ContextVar
@@ -838,22 +838,65 @@ def _admit_remote_source_views(con, sources: list[_RemoteSourceView]) -> list[bo
     return admitted
 
 
+class _LockedManifestCache(MutableMapping[tuple[str, str], bytes]):
+    """Thread-safe bounded cache of SHA-256-verified per-family member manifests."""
+
+    def __init__(self, lock: threading.Lock, max_entries: int = 256) -> None:
+        self._lock = lock
+        self._max_entries = max_entries
+        self._data: dict[tuple[str, str], bytes] = {}
+
+    def __getitem__(self, key: tuple[str, str]) -> bytes:
+        with self._lock:
+            return self._data[key]
+
+    def __setitem__(self, key: tuple[str, str], value: bytes) -> None:
+        with self._lock:
+            if len(self._data) >= self._max_entries and key not in self._data:
+                self._data.clear()
+            self._data[key] = value
+
+    def __delitem__(self, key: tuple[str, str]) -> None:
+        with self._lock:
+            del self._data[key]
+
+    def __iter__(self) -> Iterator[tuple[str, str]]:
+        with self._lock:
+            return iter(list(self._data))
+
+    def __len__(self) -> int:
+        with self._lock:
+            return len(self._data)
+
+    def __contains__(self, key: object) -> bool:
+        with self._lock:
+            return key in self._data
+
+    def get(self, key: tuple[str, str], default: Any = None) -> Any:
+        with self._lock:
+            return self._data.get(key, default)
+
+    def clear(self) -> None:
+        with self._lock:
+            self._data.clear()
+
+
 #: Bounded in-process cache of verified immutable per-family member manifests, keyed by base URL then
 #: ``(remote_key, sha256)``. Every entry is SHA-256-verified against ``memberManifest.sha256`` before caching.
-_MEMBER_MANIFEST_CACHE: dict[str, dict[tuple[str, str], bytes]] = {}
+_member_manifest_cache_lock = threading.Lock()
+_MEMBER_MANIFEST_CACHE: dict[str, _LockedManifestCache] = {}
 
 
-def _member_manifest_cache(base_url: str) -> dict[tuple[str, str], bytes]:
+def _member_manifest_cache(base_url: str) -> MutableMapping[tuple[str, str], bytes]:
     base = base_url.rstrip("/")
-    cache = _MEMBER_MANIFEST_CACHE.get(base)
-    if cache is None:
-        if len(_MEMBER_MANIFEST_CACHE) >= 16:
-            _MEMBER_MANIFEST_CACHE.clear()
-        cache = {}
-        _MEMBER_MANIFEST_CACHE[base] = cache
-    elif len(cache) >= 256:
-        cache.clear()
-    return cache
+    with _member_manifest_cache_lock:
+        cache = _MEMBER_MANIFEST_CACHE.get(base)
+        if cache is None:
+            if len(_MEMBER_MANIFEST_CACHE) >= 16:
+                _MEMBER_MANIFEST_CACHE.clear()
+            cache = _LockedManifestCache(_member_manifest_cache_lock)
+            _MEMBER_MANIFEST_CACHE[base] = cache
+        return cache
 
 
 def _immutable_metadata_inputs(index, rulemaking, allowed_paths, archive=None) -> dict[str, str] | None:
@@ -2297,6 +2340,8 @@ def _reset_connection_cache() -> None:
         _cached_connection, _cached_connection_at, _refreshing = None, 0.0, False
     with _discovery_lock:
         _cached_discovery_connection, _cached_discovery_at, _discovery_refreshing = None, 0.0, False
+    with _member_manifest_cache_lock:
+        _MEMBER_MANIFEST_CACHE.clear()
     _last_pointer_refresh_at = None
 
 
