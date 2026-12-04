@@ -203,6 +203,7 @@ def validate_candidate(
         "status": "candidate_validated",
         "family": _FAMILY,
         "artifact_digest": admitted.pin.artifact_digest,
+        # This digest records workflow invocation context. The admitted generation records its own lineage.
         "prior_artifact_digest": prior_digest,
         "source_evidence_digest": pin["artifactDigest"],
         "source_evidence_journal_sha256": journal_digest,
@@ -214,8 +215,10 @@ def validate_candidate(
         "rows": table_rows,
         "submission_years": summary["submission_years"],
         "telemetry": summary["telemetry"],
-        "discarded_member_provenance": "producer_comparison_batch_digest",
-        "retained_original_provenance": "independent_admitted_parquet_readback",
+        "discarded_member_provenance": "producer_comparison_batch_digest" if pair_count else "no_current_comparisons",
+        "retained_original_provenance": (
+            "independent_admitted_parquet_readback" if pair_count else "no_current_comparisons"
+        ),
         "reviewed_2020_repost_batches": len(batches),
         "reviewed_2020_repost_pairs": pair_count,
         "reviewed_2020_filing_parts": filing_parts,

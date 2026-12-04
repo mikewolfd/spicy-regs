@@ -117,6 +117,7 @@ class ReviewedRepostBatchSummary:
 
     @classmethod
     def from_record(cls, record: Mapping[str, Any]) -> ReviewedRepostBatchSummary:
+        """Summarize the validated record from canonical_repost_batch."""
         return cls(
             record["repost_archive"]["request_url"],
             len(record["pairs"]),
@@ -124,21 +125,57 @@ class ReviewedRepostBatchSummary:
         )
 
 
+def _required_text(record: Mapping[str, Any], key: str) -> str:
+    value = record.get(key)
+    if not isinstance(value, str) or not value:
+        raise ValueError(f"Reviewed 2020 repost batch requires a non-empty {key} string")
+    return value
+
+
 def canonical_repost_batch(event: Mapping[str, Any]) -> dict[str, Any]:
-    """Extract the version 1 export record from the event and its journal metadata."""
-    record = {
-        key: event[key] for key in (
-            "event", "submission_year", "classification", "index_sha256",
-            "first_archive", "repost_archive", "pairs",
-        )
+    """Validate and extract the version 1 fields for hashing and export."""
+    if event.get("event") != REVIEWED_REPOST_EVENT:
+        raise ValueError(f"Reviewed 2020 repost batch requires event {REVIEWED_REPOST_EVENT}")
+    year = event.get("submission_year")
+    if type(year) is not int or year != 2020:
+        raise ValueError("Reviewed 2020 repost batch requires integer submission_year 2020")
+    record: dict[str, Any] = {
+        "event": REVIEWED_REPOST_EVENT,
+        "submission_year": year,
+        "classification": _required_text(event, "classification"),
+        "index_sha256": _required_text(event, "index_sha256"),
     }
     for side in ("first_archive", "repost_archive"):
-        archive = record[side]
-        if not isinstance(archive, dict) or not isinstance(archive.get("request_url"), str):
+        archive = event.get(side)
+        if not isinstance(archive, dict):
             raise ValueError(f"Reviewed 2020 repost batch has an invalid {side} descriptor")
-    pairs = record["pairs"]
-    if not isinstance(pairs, list) or not pairs or not all(isinstance(pair, dict) for pair in pairs):
+        byte_size = archive.get("byte_size")
+        if not isinstance(byte_size, int) or isinstance(byte_size, bool) or byte_size < 0:
+            raise ValueError(f"Reviewed 2020 repost batch requires a nonnegative integer {side} byte_size")
+        clean_archive: dict[str, Any] = {
+            key: _required_text(archive, key) for key in ("request_url", "response_sha256", "observed_at")
+        }
+        clean_archive["byte_size"] = byte_size
+        if "etag" in archive:
+            etag = archive["etag"]
+            if etag is not None and not isinstance(etag, str):
+                raise ValueError(f"Reviewed 2020 repost batch requires a string or null {side} etag")
+            clean_archive["etag"] = etag
+        record[side] = clean_archive
+
+    pairs = event.get("pairs")
+    if not isinstance(pairs, list) or not pairs:
         raise ValueError("Reviewed 2020 repost batch requires a non-empty list of pairs")
+    clean_pairs = []
+    for pair in pairs:
+        if not isinstance(pair, dict):
+            raise ValueError("Reviewed 2020 repost batch requires a dict for each pair")
+        clean_pairs.append({
+            key: _required_text(pair, key) for key in (
+                "object_id", "first_member_name", "first_member_sha256", "repost_member_name", "repost_member_sha256",
+            )
+        })
+    record["pairs"] = clean_pairs
     return record
 
 

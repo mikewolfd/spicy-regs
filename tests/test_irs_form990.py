@@ -2358,6 +2358,8 @@ def test_workflow_candidate_validation_accepts_2026_only_build(tmp_path):
     assert validation["submission_years"] == [2026]
     assert validation["reviewed_2020_repost_batches"] == validation["reviewed_2020_repost_pairs"] == 0
     assert validation["reviewed_2020_filing_parts"] == []
+    assert validation["retained_original_provenance"] == "no_current_comparisons"
+    assert validation["discarded_member_provenance"] == "no_current_comparisons"
     assert not (tmp_path / "output/irs990-reviewed-2020-reposts.jsonl").exists()
 
 
@@ -2448,6 +2450,8 @@ def test_reviewed_2020_repost_through_offline_sync_build_cli(tmp_path, monkeypat
     }
     validation = json.loads((tmp_path / "output/candidate-validation.json").read_text())
     assert validation["reviewed_2020_repost_pairs"] == summary["duplicate_reviewed_repost_oids"]
+    assert validation["retained_original_provenance"] == "independent_admitted_parquet_readback"
+    assert validation["discarded_member_provenance"] == "producer_comparison_batch_digest"
     assert validation["prior_artifact_digest"] == prior_digest
 
     prior_summary = out / "irs990-population-summary.json"
@@ -2466,6 +2470,8 @@ def test_reviewed_2020_repost_through_offline_sync_build_cli(tmp_path, monkeypat
     assert not (carried / "output" / export_name).exists()
     validation = json.loads((carried / "output/candidate-validation.json").read_text())
     assert validation["reviewed_2020_repost_batches"] == validation["reviewed_2020_repost_pairs"] == 0
+    assert validation["retained_original_provenance"] == "no_current_comparisons"
+    assert validation["discarded_member_provenance"] == "no_current_comparisons"
     assert validation["prior_artifact_digest"] is None
 
     index_url, index, archives = _year_fixture(2026)
@@ -2485,6 +2491,8 @@ def test_reviewed_2020_repost_through_offline_sync_build_cli(tmp_path, monkeypat
     assert run.returncode == 0, run.stderr
     validation = json.loads((unlisted / "output/candidate-validation.json").read_text())
     assert validation["reviewed_2020_repost_batches"] == validation["reviewed_2020_repost_pairs"] == 0
+    assert validation["retained_original_provenance"] == "no_current_comparisons"
+    assert validation["discarded_member_provenance"] == "no_current_comparisons"
     assert not (unlisted / "output" / export_name).exists()
 
     original_summary = prior_summary.read_bytes()
@@ -2507,8 +2515,10 @@ def test_reviewed_2020_repost_through_offline_sync_build_cli(tmp_path, monkeypat
     _assert_validation_refused(run, run_dir, "journal differs from its pin")
 
 
-@pytest.mark.parametrize("substitute_hash", [False, True], ids=["intact", "pre-seal-discarded-hash"])
-def test_reviewed_2020_batch_handoff(tmp_path, monkeypatch, substitute_hash):
+@pytest.mark.parametrize(
+    "hash_fault", [None, "omit", "substitute"], ids=["intact", "pre-digest-omission", "post-digest-substitution"],
+)
+def test_reviewed_2020_batch_handoff(tmp_path, monkeypatch, hash_fault):
     first, full_repost = _repost_xml()
     range_repost = full_repost.replace(b"second build", b"third build")
     member = f"{REPOST_OID}_public.xml"
@@ -2525,7 +2535,7 @@ def test_reviewed_2020_batch_handoff(tmp_path, monkeypatch, substitute_hash):
     )
     reviewed_hash = _sha(full_repost)
     substituted_hash = _sha(b"well-formed substituted discarded member hash")
-    if substitute_hash:
+    if hash_fault == "substitute":
         retain = pipeline.CaptureEvidence.retain_control
 
         def retain_then_substitute(self, path, *, stage, **fields):
@@ -2542,8 +2552,23 @@ def test_reviewed_2020_batch_handoff(tmp_path, monkeypatch, substitute_hash):
         monkeypatch.setattr(pipeline.CaptureEvidence, "retain_control", retain_then_substitute)
 
     out = tmp_path / "build"
+    incomplete_batches = []
     with monkeypatch.context() as producer:
         producer.setattr(irs990_reposts, "_RANGE_PAIRS", {REPOST_OID: (_sha(first), _sha(range_repost))})
+        if hash_fault == "omit":
+            canonical_batch = irs990_reposts.canonical_repost_batch
+
+            def omit_before_digest(event):
+                record = canonical_batch(event)
+                if record["repost_archive"]["request_url"] == REPOST_NUMBERED:
+                    del record["pairs"][0]["repost_member_sha256"]
+                    with pytest.raises(ValueError, match="repost_member_sha256"):
+                        canonical_batch(record)
+                    incomplete_batches.append(record)
+                # Simulate a producer that bound and sealed the incomplete batch.
+                return record
+
+            producer.setattr(irs990_reposts, "canonical_repost_batch", omit_before_digest)
         artifact, evidence, summary = pipeline.sync_build(
             manifest, out, archive_root=tmp_path / "raw", min_interval=0, transport=transport,
         )
@@ -2561,10 +2586,16 @@ def test_reviewed_2020_batch_handoff(tmp_path, monkeypatch, substitute_hash):
     }
 
     [full_batch, range_batch] = _reviewed_events(evidence)
-    assert full_batch["pairs"][0]["repost_member_sha256"] == (substituted_hash if substitute_hash else reviewed_hash)
-    # Reconstruct the original batch and compare it against the summary retained before substitution.
-    original_batch = irs990_reposts.canonical_repost_batch(full_batch)
-    original_batch["pairs"][0]["repost_member_sha256"] = reviewed_hash
+    if hash_fault == "omit":
+        [original_batch] = incomplete_batches
+        assert full_batch["pairs"] == original_batch["pairs"]
+        assert "repost_member_sha256" not in full_batch["pairs"][0]
+    else:
+        expected_hash = substituted_hash if hash_fault == "substitute" else reviewed_hash
+        assert full_batch["pairs"][0]["repost_member_sha256"] == expected_hash
+        # Restore the value the producer bound before any journal substitution.
+        original_batch = irs990_reposts.canonical_repost_batch(full_batch)
+        original_batch["pairs"][0]["repost_member_sha256"] = reviewed_hash
     assert year["reviewed_repost_batches"] == [
         {
             "repost_url": record["repost_archive"]["request_url"],
@@ -2607,7 +2638,10 @@ def test_reviewed_2020_batch_handoff(tmp_path, monkeypatch, substitute_hash):
     result = json.dumps(_candidate_result(artifact, evidence, summary))
     run = _run_irs_workflow_candidate_validation(run_dir, out, result, pythonpath=guard)
     assert "ZIP guard active" in run.stderr and "source ZIP opened" not in run.stderr
-    if substitute_hash:
+    if hash_fault == "omit":
+        _assert_validation_refused(run, run_dir, "repost_member_sha256")
+        return
+    if hash_fault == "substitute":
         _assert_validation_refused(run, run_dir, "batch digest mismatch")
         return
 
