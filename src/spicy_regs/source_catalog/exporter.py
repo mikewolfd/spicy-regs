@@ -674,6 +674,7 @@ def resolve_source_coverage_note(
     """Resolve a reviewed source-coverage note for a published table version.
 
     Exact ``table_version`` matches always win without being flagged as carried.
+    Set ``carry_forward`` to ``false`` to limit a review to its exact version.
     Across routine data-only republishes, the latest non-superseded review at or
     before the live generation carries forward only when family, table schema,
     policy, and acquisition route bindings remain unchanged. A dated review
@@ -728,6 +729,11 @@ def resolve_source_coverage_note(
 
     eligible: list[tuple[dict, datetime | None]] = []
     for item in candidates:
+        if "carry_forward" in item:
+            if not isinstance(item["carry_forward"], bool):
+                raise ValueError("Source coverage carry_forward must be a boolean")
+            if item["carry_forward"] is False:
+                continue
         obs_version = item.get("table_version")
         if not _is_sha256(obs_version):
             continue

@@ -4,7 +4,6 @@ import json
 import pytest
 
 from spicy_regs.source_catalog.exporter import (
-    _ROUTE_SIGNATURE_KEYS,
     export,
     resolve_source_coverage_note,
     source_coverage_note,
@@ -121,24 +120,20 @@ def cfr_review():
     return config, coverage
 
 
-@pytest.mark.parametrize(("match", "published_at"), [
-    ("exact", "2026-10-27T20:00:00Z"),
-    ("carried", "2026-10-28T03:00:00Z"),
-    (None, "2026-10-27T20:00:00Z"),
-    ("exact", None),
-    (None, None),
-], ids=["exact", "later", "earlier", "undated-exact", "undated-other"])
-def test_cfr_coverage_exports_corrected_edition_at_the_reviewed_version_or_later(
-    tmp_path, cfr_review, match, published_at,
-):
+@pytest.mark.parametrize(("exact", "published_at"), [
+    pytest.param(True, "2026-10-27T20:00:00Z", id="dated-exact"),
+    pytest.param(True, None, id="undated-exact"),
+    pytest.param(False, "2026-10-28T03:00:00Z", id="later"),
+    pytest.param(False, "2026-10-27T20:00:00Z", id="earlier"),
+    pytest.param(False, None, id="undated-other"),
+])
+def test_cfr_coverage_exports_corrected_edition_only_at_the_reviewed_version(tmp_path, cfr_review, exact, published_at):
     config, coverage = cfr_review
+    assert coverage["carry_forward"] is False
+    assert "routes" not in coverage
     assert "retained_receipt_directories" not in config["collections"][0]
-    assert sorted(coverage["routes"], key=lambda route: route["id"]) == sorted(
-        [{key: route[key] for key in _ROUTE_SIGNATURE_KEYS} for route in config["routes"]],
-        key=lambda route: route["id"],
-    )
     inventory = next(
-        item for item in config["observations"] if item["id"].startswith("source-inventory-review:cfr-sections:cc459e")
+        item for item in config["observations"] if item["id"] == coverage["source_inventory_review"]
     )
     for review in (coverage, inventory):
         assert review["recorded_at"] == "2026-10-28T02:38:57.822203+00:00"
@@ -173,34 +168,36 @@ def test_cfr_coverage_exports_corrected_edition_at_the_reviewed_version_or_later
 
     version = coverage["table_version"]
     table_row = bound_table(
-        id="cfr_sections", family="cfr-sections", artifact_digest=version if match == "exact" else NEXT_VERSION,
+        id="cfr_sections", family="cfr-sections", artifact_digest=version if exact else NEXT_VERSION,
         published_at=published_at, publication_descriptor=coverage["publication_member"],
     )
     if published_at is None:
         del table_row["published_at"]
     _, _, detail = _export_single_table(tmp_path, config=config, table_row=table_row)
     table = detail["tables"][0]
-    assert table.get("coverageNote") == (coverage["note"] if match else None)
-    if match == "carried":
-        assert table["coverageNoteMatch"] == "carried"
-        assert table["coverageNoteReviewedVersion"] == version
+    evidence = [("observations", item) for item in config["observations"]]
+    resolved = resolve_source_coverage_note(table_row, evidence, routes=config["routes"])
+    if exact:
+        assert resolved == {"note": coverage["note"], "match": "exact", "carried": False, "reviewed_version": version}
+        assert table["coverageNote"] == coverage["note"]
     else:
-        assert "coverageNoteMatch" not in table
-        assert "coverageNoteReviewedVersion" not in table
-    inventory_note = next(item["note"] for item in detail["observations"] if item["id"] == inventory["id"])
-    assert inventory_note == inventory["note"]
-    for note in [inventory_note, *([table["coverageNote"]] if match else [])]:
-        assert f'{canonical["source_url"]} returned HTTP 200' in note
-        assert "cover-only issue dated January 1, 2025" in note
-        assert "carrying the January 1, 2023 text" in note
-        assert "Both retained annual XML responses, from the bulkdata and package routes, print that 2023 revision date." in note
-        assert f'{failed["source_url"]} returned HTTP 404 HTML (146 bytes' in note
-        assert "488-byte parser-probe request receipt" in note
-        assert "sha256:37c45163" in note and "private-evidence-locator:sha256:e3ba16f7" in note
-        assert "1,926 granule IDs for CFR-2025-title14-vol4" in note
-        assert "The XML body version and digest for that volume remain unknown." in note
-        assert "The exact input files for the published cfr_sections table remain unknown." in note
-        assert "unconfirmed" not in note.lower()
+        assert resolved is None
+        assert "coverageNote" not in table
+    assert "coverageNoteMatch" not in table
+    assert "coverageNoteReviewedVersion" not in table
+    note = next(item["note"] for item in detail["observations"] if item["id"] == inventory["id"])
+    assert note == inventory["note"] == coverage["note"]
+    assert f'{canonical["source_url"]} returned HTTP 200' in note
+    assert "cover-only issue dated January 1, 2025" in note
+    assert "carrying the January 1, 2023 text" in note
+    assert "Both retained annual XML responses, from the bulkdata and package routes, print that 2023 revision date." in note
+    assert f'{failed["source_url"]} returned HTTP 404 HTML (146 bytes' in note
+    assert "488-byte parser-probe request receipt" in note
+    assert "sha256:37c45163" in note and "private-evidence-locator:sha256:e3ba16f7" in note
+    assert "1,926 granule IDs for CFR-2025-title14-vol4" in note
+    assert "The XML body version and digest for that volume remain unknown." in note
+    assert "The exact input files for the published cfr_sections table remain unknown." in note
+    assert "unconfirmed" not in note.lower()
 
 
 def test_review_for_another_table_version_does_not_transfer():
@@ -274,6 +271,13 @@ def test_routine_data_only_republish_carries_note_and_flags_carried_in_export(tm
     assert exported_table["artifactDigest"] == NEXT_VERSION
     assert detail["observations"] == []
     public_members(output, manifest["generation"])
+
+
+@pytest.mark.parametrize("carry_forward", [None, "false"])
+def test_carry_forward_requires_a_boolean(carry_forward):
+    evidence = [("observations", bound_observation(carry_forward=carry_forward))]
+    with pytest.raises(ValueError, match="Source coverage carry_forward must be a boolean"):
+        resolve_source_coverage_note(bound_table(), evidence)
 
 
 def test_carry_selects_latest_non_superseded_review_at_or_before_live_generation():
@@ -511,9 +515,24 @@ def _export_imported_table(tmp_path, *, config, family, entry, generations=()):
     return imported_table, detail["tables"][0]
 
 
-def test_publication_import_persists_timestamp_for_carry_checks(tmp_path):
-    obs = bound_observation(recorded_family_parent_tables=[])
-    published_at = "2026-11-27T04:00:00Z"
+@pytest.mark.parametrize(("version", "published_at", "match"), [
+    pytest.param(NEXT_VERSION, "2026-11-27T04:00:00Z", "carried", id="dated-carry"),
+    pytest.param(NEXT_VERSION, None, None, id="undated-other"),
+    pytest.param(VERSION, None, "exact", id="undated-exact"),
+])
+def test_publication_import_checks_timestamp_for_dated_carry_forward(tmp_path, version, published_at, match):
+    obs = bound_observation(carry_forward=True, recorded_family_parent_tables=[])
+    entry = {
+        "artifactDigest": version,
+        "tables": {"example.parquet": {
+            "sha256": "sha256:" + "3" * 64,
+            "byteSize": 100,
+            "rows": 15,
+            "columns": COLUMNS,
+        }},
+    }
+    if published_at is not None:
+        entry["publishedAt"] = published_at
     imported_table, exported_table = _export_imported_table(
         tmp_path,
         config={
@@ -522,33 +541,37 @@ def test_publication_import_persists_timestamp_for_carry_checks(tmp_path):
             "observations": [obs],
         },
         family="family",
-        entry={
-            "artifactDigest": NEXT_VERSION,
-            "publishedAt": published_at,
-            "tables": {"example.parquet": {
-                "sha256": "sha256:" + "3" * 64,
-                "byteSize": 100,
-                "rows": 15,
-                "columns": COLUMNS,
-            }},
-        },
+        entry=entry,
     )
-    assert imported_table["published_at"] == published_at
-    assert exported_table["coverageNote"] == obs["note"]
-    assert exported_table["coverageNoteMatch"] == "carried"
-    assert exported_table["coverageNoteReviewedVersion"] == VERSION
+    if published_at is None:
+        assert "published_at" not in imported_table
+    else:
+        assert imported_table["published_at"] == published_at
+    if match is None:
+        assert "coverageNote" not in exported_table
+    else:
+        assert exported_table["coverageNote"] == obs["note"]
+    if match == "carried":
+        assert exported_table["coverageNoteMatch"] == "carried"
+        assert exported_table["coverageNoteReviewedVersion"] == VERSION
+    else:
+        assert "coverageNoteMatch" not in exported_table
+        assert "coverageNoteReviewedVersion" not in exported_table
 
 
-@pytest.mark.parametrize(("scenario", "match"), [
-    ("unchanged", "carried"),
-    ("annual-route-changed", None),
-    ("family-parent-changed", None),
-    ("undated-other", None),
-    ("undated-exact", "exact"),
-], ids=["unchanged", "annual-route-changed", "family-parent-changed", "undated-other", "undated-exact"])
-def test_cfr_publication_import_checks_reviewed_routes_parents_and_timestamp(tmp_path, cfr_review, scenario, match):
+@pytest.mark.parametrize(("exact", "published_at", "route_changed", "has_generation"), [
+    pytest.param(False, "2026-10-28T03:00:00Z", False, True, id="matching-route-with-receipt"),
+    pytest.param(False, "2026-10-28T03:00:00Z", True, True, id="changed-route-with-receipt"),
+    pytest.param(False, "2026-10-28T03:00:00Z", False, False, id="matching-route-without-receipt"),
+    pytest.param(False, "2026-10-28T03:00:00Z", True, False, id="changed-route-without-receipt"),
+    pytest.param(True, "2026-10-28T03:00:00Z", False, True, id="dated-exact"),
+    pytest.param(True, None, False, False, id="undated-exact"),
+])
+def test_cfr_publication_import_exports_coverage_for_exact_versions_only(
+    tmp_path, cfr_review, exact, published_at, route_changed, has_generation,
+):
     config, coverage = cfr_review
-    if scenario == "annual-route-changed":
+    if route_changed:
         config = {**config, "routes": [
             {**route, "access_url": "https://www.govinfo.gov/bulkdata/CFR-alternate"}
             if route["id"] == "family:cfr-sections:cfr" else route
@@ -558,30 +581,27 @@ def test_cfr_publication_import_checks_reviewed_routes_parents_and_timestamp(tmp
     family = coverage["family"]
     table = coverage["table"]
     reviewed_version = coverage["table_version"]
-    version = reviewed_version if match == "exact" else NEXT_VERSION
+    version = reviewed_version if exact else NEXT_VERSION
     descriptor = coverage["publication_member"]
-    if version != reviewed_version:
+    if not exact:
         descriptor = {**descriptor, "rows": descriptor["rows"] + 1, "sha256": "sha256:" + "3" * 64}
     entry = {"artifactDigest": version, "tables": {f"{table}.parquet": descriptor}}
-    if not scenario.startswith("undated-"):
-        entry["publishedAt"] = "2026-10-28T03:00:00Z"
-    parents = []
-    if scenario == "family-parent-changed":
-        parents.append({
-            "family": "upstream", "table": "upstream_table.parquet", "artifact_digest": THIRD_VERSION,
-            "sha256": "sha256:" + "4" * 64, "bytes": 100,
-        })
+    if published_at is not None:
+        entry["publishedAt"] = published_at
     generation = {
         "family": family, "artifact_digest": version, "complete": False,
         "outputs": [{"table": table, "sha256": descriptor["sha256"], "bytes": descriptor["byteSize"]}],
-        "sources": [], "parents": parents,
+        "sources": [], "parents": [],
     }
     imported_table, exported_table = _export_imported_table(
-        tmp_path, config=config, family=family, entry=entry, generations=[generation],
+        tmp_path, config=config, family=family, entry=entry, generations=[generation] if has_generation else [],
     )
 
     assert coverage["parent_tables"] == coverage["recorded_family_parent_tables"] == []
-    assert imported_table["family_parent_tables"] == [parent["table"].removesuffix(".parquet") for parent in parents]
+    if has_generation:
+        assert imported_table["family_parent_tables"] == []
+    else:
+        assert "family_parent_tables" not in imported_table
     assert {"source_identifiers", "source_routes", "parent_tables"}.isdisjoint(imported_table)
     if "publishedAt" in entry:
         assert imported_table["published_at"] == entry["publishedAt"]
@@ -589,16 +609,16 @@ def test_cfr_publication_import_checks_reviewed_routes_parents_and_timestamp(tmp
         assert "published_at" not in imported_table
 
     assert exported_table["artifactDigest"] == version
-    if match is None:
-        assert "coverageNote" not in exported_table
-    else:
+    evidence = [("observations", item) for item in config["observations"]]
+    resolved = resolve_source_coverage_note(imported_table, evidence, routes=config["routes"])
+    if exact:
+        assert resolved == {"note": coverage["note"], "match": "exact", "carried": False, "reviewed_version": version}
         assert exported_table["coverageNote"] == coverage["note"]
-    if match == "carried":
-        assert exported_table["coverageNoteMatch"] == "carried"
-        assert exported_table["coverageNoteReviewedVersion"] == reviewed_version
     else:
-        assert "coverageNoteMatch" not in exported_table
-        assert "coverageNoteReviewedVersion" not in exported_table
+        assert resolved is None
+        assert "coverageNote" not in exported_table
+    assert "coverageNoteMatch" not in exported_table
+    assert "coverageNoteReviewedVersion" not in exported_table
 
 
 @pytest.mark.parametrize("tamper", [
