@@ -18,6 +18,7 @@ from rulespec_artifacts import canonical_json_bytes, sha256_digest
 
 from spicy_docs.reading.xml import parse_xml
 from spicy_docs.sources import irs_form990 as source
+from spicy_regs.source_evidence import _is_valid_sha256
 
 if TYPE_CHECKING:
     from rulespec_artifacts import LocalMemberSource, VerifiedArtifact
@@ -132,6 +133,13 @@ def _required_text(record: Mapping[str, Any], key: str) -> str:
     return value
 
 
+def _required_sha256(record: Mapping[str, Any], key: str) -> str:
+    value = _required_text(record, key)
+    if not _is_valid_sha256(value):
+        raise ValueError(f"Reviewed 2020 repost batch requires a valid SHA-256 digest for {key}")
+    return value
+
+
 def canonical_repost_batch(event: Mapping[str, Any]) -> dict[str, Any]:
     """Validate and extract the version 1 fields for hashing and export."""
     if event.get("event") != REVIEWED_REPOST_EVENT:
@@ -143,7 +151,7 @@ def canonical_repost_batch(event: Mapping[str, Any]) -> dict[str, Any]:
         "event": REVIEWED_REPOST_EVENT,
         "submission_year": year,
         "classification": _required_text(event, "classification"),
-        "index_sha256": _required_text(event, "index_sha256"),
+        "index_sha256": _required_sha256(event, "index_sha256"),
     }
     for side in ("first_archive", "repost_archive"):
         archive = event.get(side)
@@ -153,9 +161,11 @@ def canonical_repost_batch(event: Mapping[str, Any]) -> dict[str, Any]:
         if not isinstance(byte_size, int) or isinstance(byte_size, bool) or byte_size < 0:
             raise ValueError(f"Reviewed 2020 repost batch requires a nonnegative integer {side} byte_size")
         clean_archive: dict[str, Any] = {
-            key: _required_text(archive, key) for key in ("request_url", "response_sha256", "observed_at")
+            "request_url": _required_text(archive, "request_url"),
+            "response_sha256": _required_sha256(archive, "response_sha256"),
+            "observed_at": _required_text(archive, "observed_at"),
+            "byte_size": byte_size,
         }
-        clean_archive["byte_size"] = byte_size
         if "etag" in archive:
             etag = archive["etag"]
             if etag is not None and not isinstance(etag, str):
@@ -171,9 +181,11 @@ def canonical_repost_batch(event: Mapping[str, Any]) -> dict[str, Any]:
         if not isinstance(pair, dict):
             raise ValueError("Reviewed 2020 repost batch requires a dict for each pair")
         clean_pairs.append({
-            key: _required_text(pair, key) for key in (
-                "object_id", "first_member_name", "first_member_sha256", "repost_member_name", "repost_member_sha256",
-            )
+            "object_id": _required_text(pair, "object_id"),
+            "first_member_name": _required_text(pair, "first_member_name"),
+            "first_member_sha256": _required_sha256(pair, "first_member_sha256"),
+            "repost_member_name": _required_text(pair, "repost_member_name"),
+            "repost_member_sha256": _required_sha256(pair, "repost_member_sha256"),
         })
     record["pairs"] = clean_pairs
     return record

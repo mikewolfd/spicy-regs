@@ -395,7 +395,7 @@ jobs:
             DRY_ARGS=(
               --generation "$WORK_DIR/build/generation"
               --family irs-form990
-              --evidence "$(python3 -c 'import json; print(json.loads(open("'"$WORK_DIR/build-result.json"'").read().splitlines()[-1])["sourceEvidence"])')"
+              --evidence "$(sed -n 's/^evidence_dir=//p' "$GITHUB_OUTPUT" | tail -n 1)"
               --output "$WORK_DIR/dry-run-receipt"
               --dry-run
               --scratch-raw

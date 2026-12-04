@@ -7,12 +7,21 @@ from hashlib import sha256
 import json
 import os
 from pathlib import Path
+import re
 from typing import Any
 
-from rulespec_artifacts import LocalMemberSource, admit_artifact, canonical_json_bytes, parse_admitted_json, sha256_digest
+from rulespec_artifacts import (
+    LocalMemberSource,
+    VerifiedArtifact,
+    admit_artifact,
+    canonical_json_bytes,
+    iter_member_descriptors,
+    parse_admitted_json,
+    sha256_digest,
+)
 
 from spicy_regs import local_publication
-from spicy_regs.source_evidence import INPUT_ROLE, JOURNAL, require_current_evidence_root
+from spicy_regs.source_evidence import INPUT_ROLE, JOURNAL, _is_valid_sha256, require_current_evidence_root
 from spicy_regs.sources import publication
 from spicy_regs.sources.irs990_reposts import (
     REVIEWED_REPOST_EVENT,
@@ -75,9 +84,7 @@ def _read_evidence(
     return summary_pins, batches, journal_digest
 
 
-def _reconcile_batches(
-    year: dict[str, Any], decoded: list[ReviewedRepostBatchSummary],
-) -> int:
+def _reconcile_batches(year: dict[str, Any], batches: list[DecodedBatch]) -> int:
     carried = year.get("mode") in {"carried_forward", "carried_forward_unlisted"}
     entries = year.get("reviewed_repost_batches", [])
     expected_pairs = 0 if carried else year.get("duplicate_reviewed_repost_oids", 0)
@@ -99,11 +106,43 @@ def _reconcile_batches(
         urls.add(url)
         expected.append(ReviewedRepostBatchSummary(url, count, digest))
 
+    decoded = [batch for _, batch in batches]
     pair_count = sum(batch.pair_count for batch in decoded)
     if type(expected_pairs) is not int or pair_count != expected_pairs:
         raise ValueError("Reviewed 2020 repost pair count differs from the current build summary")
     if decoded != expected:
         raise ValueError("Reviewed 2020 repost batch digest mismatch against the current build summary")
+    if not batches:
+        return pair_count
+
+    source_index = year.get("source_index")
+    if not isinstance(source_index, dict) or not _is_valid_sha256(source_index.get("sha256")):
+        raise ValueError("Population summary requires a valid 2020 source index digest for reviewed reposts")
+    archive_entries = year.get("source_archives", ())
+    if not isinstance(archive_entries, (list, tuple)):
+        raise ValueError("Population summary 2020 source_archives must be a list")
+    source_archives = {}
+    for entry in archive_entries:
+        url = entry.get("url") if isinstance(entry, dict) else None
+        if not isinstance(url, str) or not url or url in source_archives:
+            raise ValueError("Invalid or duplicate 2020 source archive URL in population summary")
+        source_archives[url] = entry
+
+    for record, _ in batches:
+        if record["index_sha256"] != source_index["sha256"]:
+            raise ValueError("Reviewed 2020 repost batch index_sha256 differs from the captured source index")
+        for side in ("first_archive", "repost_archive"):
+            archive = record[side]
+            url = archive["request_url"]
+            fingerprint = source_archives.get(url)
+            if (
+                fingerprint is None
+                or archive["response_sha256"] != fingerprint.get("sha256")
+                or type(fingerprint.get("byte_size")) is not int
+                or archive["byte_size"] != fingerprint["byte_size"]
+                or archive.get("etag") != fingerprint.get("etag")
+            ):
+                raise ValueError(f"Reviewed 2020 repost batch {side} differs from the captured source archive for {url}")
     return pair_count
 
 
@@ -127,6 +166,7 @@ def _selected_filings(batches: list[DecodedBatch]) -> dict[str, SelectedFiling]:
 
 def _reconcile_totals(
     table_rows: dict[str, Any], summary: dict[str, Any], result: dict[str, Any],
+    admitted: VerifiedArtifact, generation: LocalMemberSource,
 ) -> None:
     for label, rows in (
         ("Admitted generation", table_rows), ("Population summary", summary.get("rows")),
@@ -152,6 +192,18 @@ def _reconcile_totals(
         or result_years != summary_years
     ):
         raise ValueError("Build result submissionYears differ from the population summary")
+    years = set()
+    for member in iter_member_descriptors(admitted, generation):
+        key = member.object_key
+        if not key or publication.member_table(key) != "irs990_filings.parquet":
+            continue
+        raw_year = publication.member_partition(key).get("submission_year", "")
+        if not re.fullmatch(r"\d{4}", raw_year):
+            raise ValueError(f"Invalid submission_year partition on admitted filing member {key}")
+        years.add(int(raw_year))
+    admitted_years = sorted(years)
+    if admitted_years != summary_years:
+        raise ValueError("Population summary submission_years differ from admitted filing partitions")
     if not isinstance(summary.get("telemetry"), dict) or result.get("telemetry") != summary["telemetry"]:
         raise ValueError("Build result telemetry differs from the population summary")
 
@@ -192,12 +244,12 @@ def validate_candidate(
     if not isinstance(year, dict):
         raise ValueError("Population summary 2020 year must be an object")
 
-    pair_count = _reconcile_batches(year, [batch for _, batch in batches])
+    pair_count = _reconcile_batches(year, batches)
     selections = _selected_filings(batches)
     local_publication._candidate(generation_dir, _FAMILY, (evidence_dir,))
     filing_parts = verify_selected_filings(admitted, generation, selections)
     table_rows = {key.removesuffix(".parquet"): table["rows"] for key, table in tables.items()}
-    _reconcile_totals(table_rows, summary, result)
+    _reconcile_totals(table_rows, summary, result, admitted, generation)
 
     validation = {
         "status": "candidate_validated",
