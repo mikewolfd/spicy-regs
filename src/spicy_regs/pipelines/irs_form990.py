@@ -6,6 +6,7 @@ import argparse
 from collections import Counter
 from collections.abc import Callable, Generator, Mapping, Sequence
 from contextlib import closing, nullcontext
+from dataclasses import asdict
 from datetime import UTC, datetime
 import gc
 import hashlib
@@ -1136,6 +1137,7 @@ def sync_build(
                     "submission_year": prior_year,
                     "mode": "carried_forward_unlisted",
                     "rows": copied_rows,
+                    "reviewed_repost_batches": [],
                 }
                 evidence.event(
                     "irs990-year-carried-forward",
@@ -1175,6 +1177,7 @@ def sync_build(
                     "submission_year": year,
                     "mode": "carried_forward",
                     "rows": copied_rows,
+                    "reviewed_repost_batches": [],
                 }
                 evidence.event(
                     "irs990-year-carried-forward",
@@ -1442,6 +1445,10 @@ def sync_build(
                 source_archives=source_archives_meta,
                 **legacy_source,
             )
+            if year == 2020:
+                year_summary["reviewed_repost_batches"] = (
+                    [asdict(batch) for batch in reviewed_reposts.batches()] if reviewed_reposts is not None else []
+                )
             years_summary[year_key] = year_summary
 
             if year_quarantined_path.is_file():
