@@ -675,6 +675,7 @@ def resolve_source_coverage_note(
 
     Exact ``table_version`` matches always win without being flagged as carried.
     Set ``carry_forward`` to ``false`` to limit a review to its exact version.
+    An exact-only review can still supersede an earlier review.
     Across routine data-only republishes, the latest non-superseded review at or
     before the live generation carries forward only when family, table schema,
     policy, and acquisition route bindings remain unchanged. A dated review
@@ -694,6 +695,9 @@ def resolve_source_coverage_note(
     ]
     if not candidates:
         return None
+    for item in candidates:
+        if not isinstance(item.get("carry_forward", True), bool):
+            raise ValueError("Source coverage carry_forward must be a boolean")
 
     exact = [item for item in candidates if item.get("table_version") == version]
     if exact:
@@ -729,11 +733,6 @@ def resolve_source_coverage_note(
 
     eligible: list[tuple[dict, datetime | None]] = []
     for item in candidates:
-        if "carry_forward" in item:
-            if not isinstance(item["carry_forward"], bool):
-                raise ValueError("Source coverage carry_forward must be a boolean")
-            if item["carry_forward"] is False:
-                continue
         obs_version = item.get("table_version")
         if not _is_sha256(obs_version):
             continue
@@ -755,7 +754,7 @@ def resolve_source_coverage_note(
         if obs_recorded_at is not None and (table_published_at is None or obs_recorded_at > table_published_at):
             continue
         note = item.get("note")
-        if not isinstance(note, str) or not note.strip():
+        if item.get("carry_forward") is not False and (not isinstance(note, str) or not note.strip()):
             raise ValueError("Source coverage observation requires a note")
         eligible.append((item, obs_recorded_at))
 
@@ -770,6 +769,10 @@ def resolve_source_coverage_note(
     current = [(item, recorded) for item, recorded in eligible if item.get("id") not in superseded]
     if not current:
         raise ValueError("Conflicting source coverage notes for the same table")
+
+    current = [(item, recorded) for item, recorded in current if item.get("carry_forward") is not False]
+    if not current:
+        return None
 
     if len(current) > 1:
         if all(recorded is not None for _, recorded in current):

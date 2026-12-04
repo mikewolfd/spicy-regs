@@ -186,7 +186,7 @@ def test_cfr_coverage_exports_corrected_edition_only_at_the_reviewed_version(tmp
     assert "coverageNoteMatch" not in table
     assert "coverageNoteReviewedVersion" not in table
     note = next(item["note"] for item in detail["observations"] if item["id"] == inventory["id"])
-    assert note == inventory["note"] == coverage["note"]
+    assert note == inventory["note"]
     assert f'{canonical["source_url"]} returned HTTP 200' in note
     assert "cover-only issue dated January 1, 2025" in note
     assert "carrying the January 1, 2023 text" in note
@@ -196,7 +196,9 @@ def test_cfr_coverage_exports_corrected_edition_only_at_the_reviewed_version(tmp
     assert "sha256:37c45163" in note and "private-evidence-locator:sha256:e3ba16f7" in note
     assert "1,926 granule IDs for CFR-2025-title14-vol4" in note
     assert "The XML body version and digest for that volume remain unknown." in note
-    assert "The exact input files for the published cfr_sections table remain unknown." in note
+    table_input_sentence = "The exact input files for the published cfr_sections table remain unknown."
+    assert table_input_sentence not in note
+    assert table_input_sentence in coverage["note"]
     assert "unconfirmed" not in note.lower()
 
 
@@ -273,11 +275,46 @@ def test_routine_data_only_republish_carries_note_and_flags_carried_in_export(tm
     public_members(output, manifest["generation"])
 
 
+@pytest.mark.parametrize(("version", "published_at", "match"), [
+    pytest.param(THIRD_VERSION, "2026-10-20T00:00:00Z", None, id="before-first-review"),
+    pytest.param(THIRD_VERSION, "2026-11-01T00:00:00Z", "carried", id="before-exact-only-review"),
+    pytest.param(NEXT_VERSION, "2026-11-12T00:00:00Z", "exact", id="exact-only-version"),
+    pytest.param(THIRD_VERSION, "2026-11-27T00:00:00Z", None, id="after-exact-only-review"),
+])
+def test_exact_only_review_supersedes_carried_review(tmp_path, version, published_at, match):
+    first = bound_observation(carry_forward=True)
+    second = bound_observation(
+        id="source-coverage:example:exact-only",
+        table_version=NEXT_VERSION,
+        recorded_at="2026-11-11T12:00:00Z",
+        prior_review=first["id"],
+        carry_forward=False,
+        note="Exact version reviewed coverage note.",
+    )
+    _, _, detail = _export_single_table(
+        tmp_path,
+        config={"collections": [{"id": "source"}], "routes": [ROUTE], "observations": [first, second]},
+        table_row=bound_table(artifact_digest=version, published_at=published_at),
+    )
+    table = detail["tables"][0]
+    if match == "carried":
+        assert table["coverageNote"] == first["note"]
+        assert table["coverageNoteMatch"] == "carried"
+        assert table["coverageNoteReviewedVersion"] == VERSION
+    elif match == "exact":
+        assert table["coverageNote"] == second["note"]
+        assert "coverageNoteMatch" not in table
+        assert "coverageNoteReviewedVersion" not in table
+    else:
+        assert "coverageNote" not in table
+
+
+@pytest.mark.parametrize("version", [VERSION, NEXT_VERSION], ids=["exact-digest", "different-digest"])
 @pytest.mark.parametrize("carry_forward", [None, "false"])
-def test_carry_forward_requires_a_boolean(carry_forward):
+def test_carry_forward_requires_a_boolean(carry_forward, version):
     evidence = [("observations", bound_observation(carry_forward=carry_forward))]
     with pytest.raises(ValueError, match="Source coverage carry_forward must be a boolean"):
-        resolve_source_coverage_note(bound_table(), evidence)
+        resolve_source_coverage_note(bound_table(artifact_digest=version), evidence)
 
 
 def test_carry_selects_latest_non_superseded_review_at_or_before_live_generation():
