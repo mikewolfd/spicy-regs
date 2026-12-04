@@ -6,6 +6,7 @@ import pytest
 from spicy_regs.source_catalog.exporter import export, resolve_source_coverage_note, source_coverage_note
 from spicy_regs.source_catalog.importer import Importer
 from spicy_regs.source_catalog.publication import import_publications
+from spicy_regs.source_catalog.raw_mapping import REGISTRY
 from spicy_regs.source_catalog.selection import public_members
 from spicy_regs.source_catalog.storage import Inputs, connect, digest, schema
 
@@ -71,7 +72,7 @@ def _export_single_table(tmp_path, *, config: dict, table_row: dict, name: str =
         ])
         db.execute(
             "INSERT INTO tables VALUES(?,?,?,?)",
-            (table_row["id"], "source", table_row["family"], json.dumps(table_row)),
+            (table_row["id"], config["collections"][0]["id"], table_row["family"], json.dumps(table_row)),
         )
         db.commit()
     output = tmp_path / f"public-{name}"
@@ -98,6 +99,83 @@ def test_registry_review_replays_and_exports_without_processing_qualification(tm
         assert detail["observations"] == []
         assert "publication" not in detail["tables"][0]
         assert detail["coverage"]["completenessDenominator"] is None
+
+
+@pytest.mark.parametrize(("match", "published_at"), [
+    ("exact", "2026-10-27T20:00:00Z"),
+    ("carried", "2026-10-28T03:00:00Z"),
+    (None, "2026-10-27T20:00:00Z"),
+], ids=["exact", "later", "earlier"])
+def test_cfr_coverage_exports_corrected_edition_at_the_reviewed_version_or_later(tmp_path, match, published_at):
+    registry = json.loads(REGISTRY.read_text())
+    collection = next(item for item in registry["collections"] if item["id"] == "family:cfr-sections")
+    assert "retained_receipt_directories" not in collection
+    observations = [item for item in registry["observations"] if item["collection_id"] == collection["id"]]
+    coverage = next(item for item in observations if item["id"].startswith("source-coverage:cfr_sections:8a8f122"))
+    inventory = next(item for item in observations if item["id"].startswith("source-inventory-review:cfr-sections:cc459e"))
+    for review in (coverage, inventory):
+        assert review["recorded_at"] == "2026-10-28T02:38:57.822203+00:00"
+        assert review["prior_review_recorded_at"] == "2026-10-27T18:15:03.021893+00:00"
+    assert coverage["source_set"]["status"] == "unknown"
+    canonical = inventory["canonical_edition_metadata"]
+    assert canonical == {
+        "source_url": "https://www.govinfo.gov/metadata/pkg/CFR-2025-title1-vol1/mods.xml",
+        "http_status": 200,
+        "sha256": "sha256:6ae66a2ba6939c1c0c307199dcab3ba69aa1e607f3a4640dc58ba17b2aa4ceed",
+        "bytes": 1342199,
+        "accessId": "CFR-2025-title1-vol1",
+        "dateIssued": "2025-01-01",
+        "isCoverOnly": True,
+        "originalDateIssued": "2023-01-01",
+    }
+    failed = inventory["failed_request"]
+    receipt = {
+        "path": "private-evidence-locator:sha256:e3ba16f74de74577af0e750c965d53a786a6a6eed5ed167a07b7c692b0f9c4dd",
+        "sha256": "sha256:37c451637629dddec4976602d3a64c2b9758ffc85061afdb68b25e92c3fb3163",
+        "bytes": 488,
+    }
+    assert failed == {
+        "source_url": "https://www.govinfo.gov/content/pkg/CFR-2025-title1-vol1/mods.xml",
+        "http_status": 404,
+        "content_type": "text/html",
+        "sha256": "sha256:55f7d9e99b8e2d4e0e193b2f0275501e6d9c1ebd29cadbea6a0da48a8587e3e0",
+        "bytes": 146,
+        "receipt": receipt,
+    }
+    assert receipt in inventory["inventories"][0]["evidence_refs"]
+
+    version = coverage["table_version"]
+    _, _, detail = _export_single_table(
+        tmp_path,
+        config={"collections": [collection], "observations": observations},
+        table_row=bound_table(
+            id="cfr_sections", family="cfr-sections", artifact_digest=version if match == "exact" else NEXT_VERSION,
+            published_at=published_at, publication_descriptor=coverage["publication_member"],
+            source_identifiers=coverage["source_identifiers"],
+        ),
+    )
+    table = detail["tables"][0]
+    assert table.get("coverageNote") == (coverage["note"] if match else None)
+    if match == "carried":
+        assert table["coverageNoteMatch"] == "carried"
+        assert table["coverageNoteReviewedVersion"] == version
+    else:
+        assert "coverageNoteMatch" not in table
+        assert "coverageNoteReviewedVersion" not in table
+    inventory_note = next(item["note"] for item in detail["observations"] if item["id"] == inventory["id"])
+    assert inventory_note == inventory["note"]
+    for note in [inventory_note, *([table["coverageNote"]] if match else [])]:
+        assert f'{canonical["source_url"]} returned HTTP 200' in note
+        assert "cover-only issue dated January 1, 2025" in note
+        assert "carrying the January 1, 2023 text" in note
+        assert "Both retained annual XML responses, from the bulkdata and package routes, print that 2023 revision date." in note
+        assert f'{failed["source_url"]} returned HTTP 404 HTML (146 bytes' in note
+        assert "488-byte parser-probe request receipt" in note
+        assert "sha256:37c45163" in note and "private-evidence-locator:sha256:e3ba16f7" in note
+        assert "1,926 granule IDs for CFR-2025-title14-vol4" in note
+        assert "The XML body version and digest for that volume remain unknown." in note
+        assert "The exact input files for the published cfr_sections table remain unknown." in note
+        assert "unconfirmed" not in note.lower()
 
 
 def test_review_for_another_table_version_does_not_transfer():
