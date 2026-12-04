@@ -109,6 +109,13 @@ class RepostPair:
     repost_member_name: str
     repost_member_sha256: str
 
+    def matches_range_pin(self) -> bool:
+        return (
+            _RANGE_PAIRS.get(self.object_id) == (self.first_member_sha256, self.repost_member_sha256)
+            and self.repost_member_name == f"{self.object_id}_public.xml"
+            and self.first_member_name == self.repost_member_name
+        )
+
 
 @dataclass(frozen=True)
 class ReviewedRepostBatchSummary:
@@ -372,12 +379,11 @@ class Reviewed2020Reposts:
         name, raw_sha = locator["member_name"], locator["member_sha256"]
         # Full-hash archives were pinned on entry. The range-reviewed ZIP also
         # requires the exact pair of member paths and digests.
-        if repost_url == _RANGE_ZIP and (
-            _RANGE_PAIRS.get(oid) != (first_sha, raw_sha) or name != f"{oid}_public.xml" or first_name != name
-        ):
+        pair = RepostPair(oid, first_name, first_sha, name, raw_sha)
+        if repost_url == _RANGE_ZIP and not pair.matches_range_pin():
             return False
         if self._member_digest(name, raw_sha, ct1=False) != first_digest:
             return False
 
-        self._pairs[oid] = RepostPair(oid, first_name, first_sha, name, raw_sha)
+        self._pairs[oid] = pair
         return True

@@ -6,8 +6,7 @@ import argparse
 from hashlib import sha256
 import json
 import os
-from pathlib import Path
-import re
+from pathlib import Path, PurePosixPath
 from typing import Any
 
 from rulespec_artifacts import (
@@ -21,16 +20,20 @@ from rulespec_artifacts import (
 )
 
 from spicy_regs import local_publication
+from spicy_regs.pipelines.irs_form990 import _parse_partition_year
 from spicy_regs.source_evidence import INPUT_ROLE, JOURNAL, _is_valid_sha256, require_current_evidence_root
 from spicy_regs.sources import publication
 from spicy_regs.sources.irs990_reposts import (
     REVIEWED_REPOST_EVENT,
     _CT1,
+    _RANGE_ZIP,
+    RepostPair,
     ReviewedRepostBatchSummary,
     SelectedFiling,
     canonical_repost_batch,
     verify_selected_filings,
 )
+from spicy_regs.transforms.build_irs_form990 import PARTITIONED_TABLES
 
 _FAMILY = "irs-form990"
 _SUMMARY_STAGE = "irs990-population-summary"
@@ -158,6 +161,8 @@ def _selected_filings(batches: list[DecodedBatch]) -> dict[str, SelectedFiling]:
             if oid in seen:
                 raise ValueError(f"Duplicate reviewed filing {oid} in repost batch {batch.repost_url}")
             seen.add(oid)
+            if batch.repost_url == _RANGE_ZIP and not RepostPair(**pair).matches_range_pin():
+                raise ValueError(f"Reviewed 2020 repost filing {oid} differs from the pinned range member pair")
             selected = SelectedFiling(first_archive, pair["first_member_name"], pair["first_member_sha256"])
             if selections.setdefault(oid, selected) != selected:
                 raise ValueError(f"Conflicting original descriptors in source journal for reviewed filing {oid}")
@@ -192,18 +197,22 @@ def _reconcile_totals(
         or result_years != summary_years
     ):
         raise ValueError("Build result submissionYears differ from the population summary")
-    years = set()
+    years_by_table: dict[str, set[int]] = {table: set() for table in PARTITIONED_TABLES}
     for member in iter_member_descriptors(admitted, generation):
         key = member.object_key
-        if not key or publication.member_table(key) != "irs990_filings.parquet":
+        if not key:
             continue
-        raw_year = publication.member_partition(key).get("submission_year", "")
-        if not re.fullmatch(r"\d{4}", raw_year):
-            raise ValueError(f"Invalid submission_year partition on admitted filing member {key}")
-        years.add(int(raw_year))
-    admitted_years = sorted(years)
-    if admitted_years != summary_years:
-        raise ValueError("Population summary submission_years differ from admitted filing partitions")
+        table = publication.member_table(key)
+        if table not in years_by_table:
+            continue
+        year = _parse_partition_year(PurePosixPath(key).parent.name)
+        if year is None:
+            raise ValueError(f"Invalid submission_year partition on admitted table member {key}")
+        years_by_table[table].add(year)
+    expected_years = set(summary_years)
+    for table, years in years_by_table.items():
+        if years != expected_years:
+            raise ValueError(f"Population summary submission_years differ from admitted {table} partitions: {sorted(years)}")
     if not isinstance(summary.get("telemetry"), dict) or result.get("telemetry") != summary["telemetry"]:
         raise ValueError("Build result telemetry differs from the population summary")
 

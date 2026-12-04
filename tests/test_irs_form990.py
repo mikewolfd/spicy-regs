@@ -918,7 +918,10 @@ uv() {
         }
 
 
-def _year_fixture(year: int, *, oid_suffix: str = "0001", return_version: str = "2023v6.0", extra_zips: int = 1):
+def _year_fixture(
+    year: int, *, oid_suffix: str = "0001", return_version: str = "2023v6.0", extra_zips: int = 1,
+    with_grants: bool = True,
+):
     tax_yr = str(year - 1)
     idx_rows = []
     archives: dict[str, bytes] = {}
@@ -936,6 +939,7 @@ def _year_fixture(year: int, *, oid_suffix: str = "0001", return_version: str = 
             tax_yr=tax_yr,
             period_begin=f"{tax_yr}-01-01",
             period_end=f"{tax_yr}-12-31",
+            **({} if with_grants else {"schedule_i": None}),
         )
         zip_name = f"{year}_TEOS_XML_{z_idx:02d}A.zip"
         archives[source.BASE_URL + f"{year}/{zip_name}"] = _zip_bytes({
@@ -2391,7 +2395,40 @@ def test_workflow_candidate_validation_rejects_sealed_wrong_year(tmp_path, monke
     ] == [_sha(summary_raw)]
     result = {**_candidate_result(artifact, evidence, summary), "submissionYears": [2025]}
     run = _run_irs_workflow_candidate_validation(tmp_path, out, json.dumps(result))
-    _assert_validation_refused(run, tmp_path, "submission_years differ from admitted filing partitions")
+    _assert_validation_refused(run, tmp_path, "submission_years differ from admitted irs990_filings.parquet partitions")
+
+
+@pytest.mark.parametrize("omit_empty_grants", [False, True], ids=["intact", "missing-empty-grants"])
+def test_workflow_candidate_validation_requires_each_table_year(tmp_path, monkeypatch, omit_empty_grants):
+    payloads = {}
+    for year in (2025, 2026):
+        url, index, archives = _year_fixture(year, with_grants=year == 2025)
+        payloads.update({url: index, **archives})
+    transport = _teos_transport(payloads)
+    manifest = pipeline.discover([2025, 2026], min_interval=0, transport=transport)
+    build = generations.build_generation
+
+    def stage(directory, **kwargs):
+        [grants] = [path for path in kwargs["files"] if path.name == transform.GRANTS]
+        [empty_part] = (grants / "submission_year=2026").glob("part-*.parquet")
+        assert pq.read_metadata(empty_part).num_rows == 0
+        if omit_empty_grants:
+            empty_part.unlink()
+        return build(directory, **kwargs)
+
+    monkeypatch.setattr(generations, "build_generation", stage)
+    out = tmp_path / "build"
+    artifact, evidence, summary = pipeline.sync_build(
+        manifest, out, archive_root=tmp_path / "raw", min_interval=0, transport=transport,
+    )
+    assert _partition_paths(out, 2026)[transform.GRANTS].is_file() is not omit_empty_grants
+    run = _run_irs_workflow_candidate_validation(tmp_path, out, json.dumps(_candidate_result(artifact, evidence, summary)))
+    if omit_empty_grants:
+        _assert_validation_refused(run, tmp_path, "submission_years differ from admitted irs990_grants.parquet partitions")
+        return
+    assert run.returncode == 0, run.stderr
+    validation = json.loads((tmp_path / "output/candidate-validation.json").read_text())
+    assert validation["submission_years"] == [2025, 2026]
 
 
 def test_reviewed_2020_repost_through_offline_sync_build_cli(tmp_path, monkeypatch, capsys):
@@ -2555,6 +2592,7 @@ def test_reviewed_2020_repost_through_offline_sync_build_cli(tmp_path, monkeypat
         pytest.param("index", "differs from the captured source index", id="pre-digest-wrong-index-hash"),
         pytest.param("first_archive", "first_archive differs", id="pre-digest-wrong-original-archive-hash"),
         pytest.param("repost_archive", "repost_archive differs", id="pre-digest-wrong-repost-archive-hash"),
+        pytest.param("range_substitute", "differs from the pinned range member pair", id="pre-digest-range-substitution"),
         pytest.param("substitute", "batch digest mismatch", id="post-digest-substitution"),
     ],
 )
@@ -2575,6 +2613,7 @@ def test_reviewed_2020_batch_handoff(tmp_path, monkeypatch, hash_fault, refusal)
     )
     reviewed_hash = _sha(full_repost)
     substituted_hash = _sha(b"well-formed substituted discarded member hash")
+    range_pins = {REPOST_OID: (_sha(first), _sha(range_repost))}
     if hash_fault == "substitute":
         retain = pipeline.CaptureEvidence.retain_control
 
@@ -2592,21 +2631,24 @@ def test_reviewed_2020_batch_handoff(tmp_path, monkeypatch, hash_fault, refusal)
         monkeypatch.setattr(pipeline.CaptureEvidence, "retain_control", retain_then_substitute)
 
     out = tmp_path / "build"
-    pre_digest_batches = []
+    pre_digest_batches = {}
     with monkeypatch.context() as producer:
-        producer.setattr(irs990_reposts, "_RANGE_PAIRS", {REPOST_OID: (_sha(first), _sha(range_repost))})
+        producer.setattr(irs990_reposts, "_RANGE_PAIRS", range_pins)
         if hash_fault not in (None, "substitute"):
             canonical_batch = irs990_reposts.canonical_repost_batch
+            altered_url = REPOST_RANGE if hash_fault == "range_substitute" else REPOST_NUMBERED
 
             def change_before_digest(event):
                 record = canonical_batch(event)
-                if record["repost_archive"]["request_url"] == REPOST_NUMBERED:
+                if record["repost_archive"]["request_url"] == altered_url:
                     if hash_fault == "omit":
                         del record["pairs"][0]["repost_member_sha256"]
                     elif hash_fault == "unknown":
                         record["pairs"][0]["repost_member_sha256"] = "unknown"
                     elif hash_fault == "index":
                         record["index_sha256"] = _sha(b"other index")
+                    elif hash_fault == "range_substitute":
+                        record["pairs"][0]["repost_member_sha256"] = substituted_hash
                     else:
                         record[hash_fault]["response_sha256"] = _sha(b"other archive")
                     if hash_fault in ("omit", "unknown"):
@@ -2614,7 +2656,7 @@ def test_reviewed_2020_batch_handoff(tmp_path, monkeypatch, hash_fault, refusal)
                             canonical_batch(record)
                     else:
                         assert canonical_batch(record) == record
-                    pre_digest_batches.append(record)
+                    pre_digest_batches[altered_url] = record
                 # Simulate a producer that binds and seals the altered batch.
                 return record
 
@@ -2635,23 +2677,27 @@ def test_reviewed_2020_batch_handoff(tmp_path, monkeypatch, hash_fault, refusal)
         pin["artifactDigest"] for pin in artifact.root["inputs"]
     }
 
-    [full_batch, range_batch] = _reviewed_events(evidence)
-    if pre_digest_batches:
-        [original_batch] = pre_digest_batches
-        assert all(full_batch[key] == value for key, value in original_batch.items())
-    else:
-        expected_hash = substituted_hash if hash_fault == "substitute" else reviewed_hash
-        assert full_batch["pairs"][0]["repost_member_sha256"] == expected_hash
-        # Restore the value the producer bound before any journal substitution.
-        original_batch = irs990_reposts.canonical_repost_batch(full_batch)
-        original_batch["pairs"][0]["repost_member_sha256"] = reviewed_hash
+    bound_batches = []
+    for event in _reviewed_events(evidence):
+        url = event["repost_archive"]["request_url"]
+        if url in pre_digest_batches:
+            record = pre_digest_batches[url]
+            assert all(event[key] == value for key, value in record.items())
+        else:
+            record = irs990_reposts.canonical_repost_batch(event)
+            if url == REPOST_NUMBERED:
+                expected_hash = substituted_hash if hash_fault == "substitute" else reviewed_hash
+                assert record["pairs"][0]["repost_member_sha256"] == expected_hash
+                # Restore the value the producer bound before any journal substitution.
+                record["pairs"][0]["repost_member_sha256"] = reviewed_hash
+        bound_batches.append(record)
     assert year["reviewed_repost_batches"] == [
         {
             "repost_url": record["repost_archive"]["request_url"],
             "pair_count": 1,
             "batch_sha256": _sha(canonical_json_bytes({"version": 1, **record})),
         }
-        for record in (original_batch, irs990_reposts.canonical_repost_batch(range_batch))
+        for record in bound_batches
     ]
     assert year["source_index"]["sha256"] == _sha(payloads[LEGACY_INDEX_2020])
     assert {archive["url"]: archive["sha256"] for archive in year["source_archives"]} == {
@@ -2681,6 +2727,8 @@ def test_reviewed_2020_batch_handoff(tmp_path, monkeypatch, hash_fault, refusal)
         "        print('source ZIP opened', file=sys.stderr)\n"
         "        raise AssertionError('candidate validator opened a ZIP')\n"
         "sys.addaudithook(observe_source_open)\n"
+        "from spicy_regs.sources import irs990_reposts\n"
+        f"irs990_reposts._RANGE_PAIRS = {range_pins!r}\n"
         "print('ZIP guard active', file=sys.stderr)\n"
     )
     run_dir = tmp_path / "validation"
@@ -2703,7 +2751,7 @@ def test_reviewed_2020_batch_handoff(tmp_path, monkeypatch, hash_fault, refusal)
     assert match == {"object_id": row["filing_id"], "row_index": 0, "member_name": member, "member_sha256": _sha(first)}
     exported = (run_dir / "output/irs990-reviewed-2020-reposts.jsonl").read_text().splitlines()
     records = list(map(json.loads, exported))
-    assert records == [original_batch, irs990_reposts.canonical_repost_batch(range_batch)]
+    assert records == bound_batches
     for record, repost_url, body in zip(records, (REPOST_NUMBERED, REPOST_RANGE), (full_repost, range_repost), strict=True):
         assert record["repost_archive"]["request_url"] == repost_url
         assert record["repost_archive"]["response_sha256"] == _sha(payloads[repost_url])
