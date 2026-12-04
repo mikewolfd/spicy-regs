@@ -676,8 +676,8 @@ def resolve_source_coverage_note(
     Exact ``table_version`` matches always win without being flagged as carried.
     Across routine data-only republishes, the latest non-superseded review at or
     before the live generation carries forward only when family, table schema,
-    policy, and acquisition route bindings remain unchanged; route, schema, or
-    policy changes invalidate carry-forward and require a fresh review.
+    policy, and acquisition route bindings remain unchanged. A dated review
+    requires a publication timestamp at or after the review.
     """
     version = table.get("artifact_digest")
     if not _is_sha256(version):
@@ -746,7 +746,7 @@ def resolve_source_coverage_note(
             obs_recorded_at = _parse_timestamp(item["recorded_at"])
             if obs_recorded_at is None:
                 continue
-        if table_published_at is not None and obs_recorded_at is not None and obs_recorded_at > table_published_at:
+        if obs_recorded_at is not None and (table_published_at is None or obs_recorded_at > table_published_at):
             continue
         note = item.get("note")
         if not isinstance(note, str) or not note.strip():

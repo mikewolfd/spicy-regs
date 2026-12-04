@@ -24188,6 +24188,32 @@
       },
       "source_inventory_status": "partial",
       "source_inventory_review": "source-inventory-review:cfr-sections:cc459efeff2fd0b05caea7a8ce1f4685fd423c1899198014799456dafdc35e3a",
+      "routes": [
+        {
+          "id": "family:cfr-sections:cfr",
+          "delivery_method": "bulk",
+          "lifecycle": "maintained",
+          "custodian": "original-publisher",
+          "content_behavior": "annual-edition",
+          "access_url": "https://www.govinfo.gov/bulkdata/CFR"
+        },
+        {
+          "id": "family:cfr-sections:ecfr",
+          "delivery_method": "query-api",
+          "lifecycle": "maintained",
+          "custodian": "original-publisher",
+          "content_behavior": "versioned-snapshot",
+          "access_url": "https://www.ecfr.gov/api/versioner/v1"
+        },
+        {
+          "id": "family:cfr-sections:ecfr-bulk",
+          "delivery_method": "bulk",
+          "lifecycle": "maintained",
+          "custodian": "original-publisher",
+          "content_behavior": "latest-snapshot",
+          "access_url": "https://www.govinfo.gov/bulkdata/ECFR"
+        }
+      ],
       "source_routes": [
         {
           "source_id": "cfr-sections:govinfo-lists",
