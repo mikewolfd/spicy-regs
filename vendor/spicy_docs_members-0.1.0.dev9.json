@@ -1,0 +1,21 @@
+{
+  "filename": "spicy_docs_members-0.1.0.dev9-py3-none-any.whl",
+  "generated_nicknames": {
+    "generator": "members/scripts/sync_nicknames.py",
+    "generator_sha256": "155d62b95cf3851bc8e49201b2ea8bd9f85de2bcacd7b16d2791ee3f5f4cc147",
+    "source_file": "model/sql/person-nicknames.sql",
+    "source_project": "congressional-tech",
+    "source_sha256": "96e5d66b64b611fa1a5fdf759934857999fec2a352e18146aa2252468309cdb8"
+  },
+  "scope": "Split ss-e91x member-mentions wheel built cleanly atop spicy-docs main (0.85.0+word.20261205.2).",
+  "sha256": "ede3390916881e0554f3392d3185816974827886e8259f7aaaeb7c97bdc57a1c",
+  "source_branch": "feat/ss-e91x-member-mentions",
+  "source_commit": "8df6c340dec3d6f9ea78268874b0bf902dec9f97",
+  "source_files": {
+    "members/pyproject.toml": "2d2b83e062467a89c6de87c613eef89410fa897d3e7b48a82919ca225f59a180",
+    "members/src/spicy_docs_members/__init__.py": "ca2223cf32a6e013e1478d6bfa5dd6a4269689304159f9e7d838e800588f94b5",
+    "members/src/spicy_docs_members/person_nicknames.csv": "0f392ca2fdc71079e78c0a689b00c63c3bd239e855b8e98804c96adc9d43e139"
+  },
+  "source_project": "spicy-docs/members",
+  "version": "0.1.0.dev9"
+}
