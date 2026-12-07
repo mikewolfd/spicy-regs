@@ -8,7 +8,7 @@ resolution-markers = [
 ]
 
 [manifest]
-overrides = [{ name = "spicy-docs-citations", path = "vendor/spicy_docs_citations-1.2.3+ss.kew8.20261207.36-py3-none-any.whl" }]
+overrides = [{ name = "spicy-docs-citations", path = "vendor/spicy_docs_citations-1.2.3+ss.kew8.20261207.37-py3-none-any.whl" }]
 
 [[package]]
 name = "annotated-types"
@@ -1935,10 +1935,10 @@ provides-extras = ["acquisition", "bill-diff", "courtlistener-local", "html", "p
 
 [[package]]
 name = "spicy-docs-citations"
-version = "1.2.3+ss.kew8.20261207.36"
-source = { path = "vendor/spicy_docs_citations-1.2.3+ss.kew8.20261207.36-py3-none-any.whl" }
+version = "1.2.3+ss.kew8.20261207.37"
+source = { path = "vendor/spicy_docs_citations-1.2.3+ss.kew8.20261207.37-py3-none-any.whl" }
 wheels = [
-    { filename = "spicy_docs_citations-1.2.3+ss.kew8.20261207.36-py3-none-any.whl", hash = "sha256:ccb5c2d006919a506a7e7b1fe2dc30ac26f41b1b035d3b5125cddfe30398439d" },
+    { filename = "spicy_docs_citations-1.2.3+ss.kew8.20261207.37-py3-none-any.whl", hash = "sha256:b735fba060c927c4ca466214104222faefdf37be434d4be413199de91487c2bf" },
 ]
 
 [[package]]
@@ -2034,7 +2034,7 @@ requires-dist = [
     { name = "sentence-transformers", marker = "extra == 'embed'" },
     { name = "smart-open", extras = ["s3"], marker = "extra == 'source-readers'", specifier = "==8.0.1" },
     { name = "spicy-docs", extras = ["acquisition", "html", "pdf", "pdf-pypdf", "bill-diff", "courtlistener-local", "word", "yaml"], marker = "extra == 'source-readers'", path = "vendor/spicy_docs-0.85.0+readers.20261207.1-py3-none-any.whl" },
-    { name = "spicy-docs-citations", path = "vendor/spicy_docs_citations-1.2.3+ss.kew8.20261207.36-py3-none-any.whl" },
+    { name = "spicy-docs-citations", path = "vendor/spicy_docs_citations-1.2.3+ss.kew8.20261207.37-py3-none-any.whl" },
     { name = "torch", marker = "extra == 'embed'" },
     { name = "tqdm" },
 ]
