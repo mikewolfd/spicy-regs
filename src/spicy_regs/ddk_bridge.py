@@ -1451,7 +1451,7 @@ def load_extra_search_source_mappings(
 # dates, identifiers, cited_reference/citation_roles, and synthesized source_url values (W1 contract).
 # Compound keys use "@" (keyEncoding="at") because timestamps, URLs, sha256:... digests,
 # printing:... IDs, and OIRA organization strings contain ":" (whereas audited rows contain 0 "@").
-SEARCH_SOURCE_MAPPINGS: tuple[SearchSourceMapping, ...] = (
+CORE_SEARCH_SOURCE_MAPPINGS: tuple[SearchSourceMapping, ...] = (
     # --- federal_register ---
     SearchSourceMapping(
         source_id="federal_register_bodies",
@@ -2132,6 +2132,35 @@ SEARCH_SOURCE_MAPPINGS: tuple[SearchSourceMapping, ...] = (
 )
 
 
+WAVE_SEARCH_SOURCEMAP_PATH: Path = Path(__file__).resolve().with_name("ddk_search_wave_sourcemap.json")
+WAVE_SEARCH_SOURCE_MAPPINGS: tuple[SearchSourceMapping, ...] = load_extra_search_source_mappings(
+    WAVE_SEARCH_SOURCEMAP_PATH
+)
+SEARCH_SOURCE_MAPPINGS: tuple[SearchSourceMapping, ...] = (
+    *CORE_SEARCH_SOURCE_MAPPINGS,
+    *WAVE_SEARCH_SOURCE_MAPPINGS,
+)
+
+
+def _merge_search_source_mappings(
+    base: Sequence[SearchSourceMapping],
+    extra: Sequence[SearchSourceMapping] | None,
+) -> tuple[SearchSourceMapping, ...]:
+    """Layer optional ``extra`` mappings onto ``base``, allowing explicit ``source_id`` overrides."""
+    if not extra:
+        return tuple(base)
+    # Validate extra itself has no internal duplicate source_ids or table_names.
+    _index_search_source_mappings(extra)
+    overrides_by_id = {entry.source_id: entry for entry in extra}
+    merged: list[SearchSourceMapping] = [overrides_by_id.get(entry.source_id, entry) for entry in base]
+    seen_ids = {entry.source_id for entry in merged}
+    for entry in extra:
+        if entry.source_id not in seen_ids:
+            merged.append(entry)
+            seen_ids.add(entry.source_id)
+    return tuple(merged)
+
+
 def _index_search_source_mappings(
     mappings: Sequence[SearchSourceMapping],
 ) -> tuple[
@@ -2612,7 +2641,9 @@ def _validate_indexed_collections(
             f"(got {indexed_collections!r})"
         )
     if extra_mappings:
-        all_cols, by_col, _ = _index_search_source_mappings((*SEARCH_SOURCE_MAPPINGS, *extra_mappings))
+        all_cols, by_col, _ = _index_search_source_mappings(
+            _merge_search_source_mappings(SEARCH_SOURCE_MAPPINGS, extra_mappings)
+        )
     else:
         all_cols, by_col = SEARCH_COLLECTIONS, SEARCH_SOURCES_BY_COLLECTION
     selected: list[str] = []
@@ -2653,7 +2684,9 @@ def build_search_source_map(
     if not enabled:
         return {}
     if extra_mappings:
-        _, by_col, _ = _index_search_source_mappings((*SEARCH_SOURCE_MAPPINGS, *extra_mappings))
+        _, by_col, _ = _index_search_source_mappings(
+            _merge_search_source_mappings(SEARCH_SOURCE_MAPPINGS, extra_mappings)
+        )
     else:
         by_col = SEARCH_SOURCES_BY_COLLECTION
     available_set = set(available_tables) if available_tables is not None else None
@@ -2674,7 +2707,9 @@ def _parse_indexed_collections_arg(
     if not raw:
         return None
     if extra_mappings:
-        all_cols, _, _ = _index_search_source_mappings((*SEARCH_SOURCE_MAPPINGS, *extra_mappings))
+        all_cols, _, _ = _index_search_source_mappings(
+            _merge_search_source_mappings(SEARCH_SOURCE_MAPPINGS, extra_mappings)
+        )
     else:
         all_cols = SEARCH_COLLECTIONS
     tokens: list[str] = []

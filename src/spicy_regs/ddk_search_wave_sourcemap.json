@@ -1,0 +1,3965 @@
+{
+  "schema_version": "spicy-regs.ddk-search-wave-sourcemap.v1",
+  "ddk_sourcemap": {
+    "court_parentheticals": {
+      "dataset": "court-parentheticals",
+      "searchCollection": "court_parentheticals",
+      "keyFields": [
+        "parenthetical_id"
+      ],
+      "keyEncoding": "raw",
+      "snippetSourceFields": {
+        "title": [
+          "described_opinion_id",
+          "text"
+        ],
+        "summary": [
+          "described_opinion_id",
+          "describing_opinion_id",
+          "score"
+        ],
+        "body": [
+          "text"
+        ]
+      },
+      "derivedFieldSources": {
+        "document_date": [
+          "described_opinion_id"
+        ],
+        "source_url": [
+          "described_opinion_id"
+        ],
+        "identifiers": [
+          "parenthetical_id",
+          "described_opinion_id",
+          "describing_opinion_id"
+        ],
+        "courts": [
+          "described_opinion_id"
+        ],
+        "report_years": [
+          "described_opinion_id"
+        ],
+        "cited_reference": [
+          "described_opinion_id"
+        ]
+      }
+    },
+    "docket_attributes": {
+      "dataset": "docket-attributes",
+      "searchCollection": "documents_and_attributes",
+      "keyFields": [
+        "docket_id"
+      ],
+      "keyEncoding": "raw",
+      "snippetSourceFields": {
+        "title": [
+          "short_title",
+          "docket_id"
+        ],
+        "summary": [
+          "category",
+          "program",
+          "sub_type",
+          "sub_type2",
+          "organization"
+        ],
+        "body": [
+          "field2",
+          "short_title",
+          "keywords",
+          "category",
+          "sub_type2",
+          "generic",
+          "field1",
+          "petition_nbr"
+        ]
+      },
+      "derivedFieldSources": {
+        "document_date": [
+          "effective_date"
+        ],
+        "source_url": [
+          "docket_id"
+        ],
+        "identifiers": [
+          "docket_id",
+          "petition_nbr",
+          "object_id",
+          "legacy_id"
+        ],
+        "agency_codes": [
+          "docket_id"
+        ],
+        "document_types": [
+          "docket_id"
+        ],
+        "report_years": [
+          "effective_date"
+        ]
+      }
+    },
+    "documents": {
+      "dataset": "documents",
+      "searchCollection": "documents_and_attributes",
+      "keyFields": [
+        "document_id"
+      ],
+      "keyEncoding": "raw",
+      "sourceUrlField": "file_url",
+      "snippetSourceFields": {
+        "title": [
+          "title",
+          "document_id"
+        ],
+        "summary": [
+          "document_type",
+          "agency_code",
+          "docket_id"
+        ],
+        "body": [
+          "title",
+          "document_id",
+          "reason_withdrawn"
+        ]
+      },
+      "derivedFieldSources": {
+        "document_date": [
+          "posted_date",
+          "modify_date"
+        ],
+        "source_url": [
+          "file_url",
+          "document_id"
+        ],
+        "identifiers": [
+          "document_id",
+          "docket_id",
+          "fr_doc_num",
+          "additional_rins"
+        ],
+        "agency_codes": [
+          "agency_code"
+        ],
+        "document_types": [
+          "document_type"
+        ],
+        "report_years": [
+          "posted_date",
+          "modify_date"
+        ]
+      }
+    },
+    "administration_policy_statements": {
+      "dataset": "administration-policy-statements",
+      "searchCollection": "legislative_regulatory_spine",
+      "keyFields": [
+        "statement_id"
+      ],
+      "keyEncoding": "raw",
+      "sourceUrlField": "source_uri",
+      "snippetSourceFields": {
+        "title": [
+          "document_title"
+        ],
+        "summary": [
+          "administration",
+          "congress",
+          "rescinded"
+        ],
+        "body": [
+          "document_title",
+          "administration",
+          "date_issued"
+        ]
+      },
+      "derivedFieldSources": {
+        "document_date": [
+          "date_issued"
+        ],
+        "identifiers": [
+          "statement_id"
+        ],
+        "congresses": [
+          "congress"
+        ],
+        "report_years": [
+          "date_issued"
+        ],
+        "source_url": [
+          "archived_pdf_url",
+          "source_uri"
+        ],
+        "domains": [
+          "statement_id"
+        ],
+        "agency_codes": [
+          "statement_id"
+        ]
+      }
+    },
+    "bill_actions": {
+      "dataset": "bill-actions",
+      "searchCollection": "legislative_regulatory_spine",
+      "keyFields": [
+        "bill_id",
+        "action_index"
+      ],
+      "keyEncoding": "at",
+      "snippetSourceFields": {
+        "title": [
+          "bill_id",
+          "action_text"
+        ],
+        "summary": [
+          "action_type",
+          "stage",
+          "source_system_name"
+        ],
+        "body": [
+          "action_text",
+          "action_type",
+          "stage",
+          "source_system_name"
+        ]
+      },
+      "derivedFieldSources": {
+        "document_date": [
+          "action_date"
+        ],
+        "identifiers": [
+          "bill_id",
+          "action_code"
+        ],
+        "congresses": [
+          "bill_id"
+        ],
+        "report_years": [
+          "action_date"
+        ],
+        "source_url": [
+          "bill_id"
+        ],
+        "domains": [
+          "bill_id",
+          "action_index"
+        ],
+        "agency_codes": [
+          "bill_id",
+          "action_index"
+        ]
+      }
+    },
+    "bill_subjects": {
+      "dataset": "bill-subjects",
+      "searchCollection": "legislative_regulatory_spine",
+      "keyFields": [
+        "bill_id"
+      ],
+      "keyEncoding": "raw",
+      "snippetSourceFields": {
+        "title": [
+          "bill_id",
+          "policy_area",
+          "subjects"
+        ],
+        "summary": [
+          "policy_area",
+          "subjects"
+        ],
+        "body": [
+          "bill_id",
+          "policy_area",
+          "subjects"
+        ]
+      },
+      "derivedFieldSources": {
+        "identifiers": [
+          "bill_id"
+        ],
+        "congresses": [
+          "bill_id"
+        ],
+        "source_url": [
+          "bill_id"
+        ],
+        "domains": [
+          "bill_id"
+        ],
+        "agency_codes": [
+          "bill_id"
+        ],
+        "report_years": [
+          "bill_id"
+        ],
+        "document_date": [
+          "bill_id"
+        ]
+      }
+    },
+    "cbo_estimate_cards": {
+      "dataset": "cbo-estimate-cards",
+      "searchCollection": "legislative_regulatory_spine",
+      "keyFields": [
+        "publication_id"
+      ],
+      "keyEncoding": "raw",
+      "sourceUrlField": "original_publisher_url",
+      "snippetSourceFields": {
+        "title": [
+          "title",
+          "publication_title"
+        ],
+        "summary": [
+          "subtitle",
+          "publication_context",
+          "publication_title",
+          "notes"
+        ],
+        "body": [
+          "title",
+          "subtitle",
+          "publication_context",
+          "notes",
+          "footnotes"
+        ]
+      },
+      "derivedFieldSources": {
+        "document_date": [
+          "publication_date"
+        ],
+        "identifiers": [
+          "publication_id"
+        ],
+        "congresses": [
+          "congress"
+        ],
+        "report_years": [
+          "publication_date"
+        ],
+        "domains": [
+          "publication_id"
+        ],
+        "agency_codes": [
+          "publication_id"
+        ]
+      }
+    },
+    "cbo_feed_items": {
+      "dataset": "cbo-feed-items",
+      "searchCollection": "legislative_regulatory_spine",
+      "keyFields": [
+        "publication_id"
+      ],
+      "keyEncoding": "raw",
+      "sourceUrlField": "link",
+      "snippetSourceFields": {
+        "title": [
+          "title"
+        ],
+        "summary": [
+          "description"
+        ],
+        "body": [
+          "title",
+          "description",
+          "bill_number"
+        ]
+      },
+      "derivedFieldSources": {
+        "document_date": [
+          "pub_date"
+        ],
+        "identifiers": [
+          "publication_id",
+          "bill_number"
+        ],
+        "congresses": [
+          "congress"
+        ],
+        "report_years": [
+          "pub_date"
+        ],
+        "domains": [
+          "publication_id"
+        ],
+        "agency_codes": [
+          "publication_id"
+        ]
+      }
+    },
+    "cfr_sections": {
+      "dataset": "cfr-sections",
+      "searchCollection": "legislative_regulatory_spine",
+      "keyFields": [
+        "granule_id"
+      ],
+      "keyEncoding": "raw",
+      "snippetSourceFields": {
+        "title": [
+          "title",
+          "part",
+          "section",
+          "heading"
+        ],
+        "summary": [
+          "title",
+          "part",
+          "section",
+          "edition_year",
+          "structure_level"
+        ],
+        "body": [
+          "heading",
+          "package_id",
+          "edition_year"
+        ]
+      },
+      "derivedFieldSources": {
+        "document_date": [
+          "last_modified",
+          "edition_year"
+        ],
+        "identifiers": [
+          "title",
+          "part",
+          "section",
+          "cfr_ref",
+          "granule_id",
+          "package_id"
+        ],
+        "report_years": [
+          "edition_year",
+          "last_modified"
+        ],
+        "source_url": [
+          "package_id",
+          "granule_id"
+        ],
+        "domains": [
+          "granule_id"
+        ],
+        "congresses": [
+          "granule_id"
+        ],
+        "agency_codes": [
+          "granule_id"
+        ]
+      }
+    },
+    "cms_medicaid_drug_spending": {
+      "dataset": "cms-medicaid-drug-spending",
+      "searchCollection": "accountability_disclosures",
+      "keyFields": [
+        "observation_id"
+      ],
+      "keyEncoding": "raw",
+      "snippetSourceFields": {
+        "title": [
+          "brand_name",
+          "generic_name",
+          "benefit_year"
+        ],
+        "summary": [
+          "manufacturer_name",
+          "total_spending_usd",
+          "spending_per_claim_usd"
+        ],
+        "body": [
+          "program",
+          "brand_name",
+          "generic_name",
+          "manufacturer_name",
+          "total_spending_usd",
+          "aggregation_level"
+        ]
+      },
+      "derivedFieldSources": {
+        "document_date": [
+          "benefit_year"
+        ],
+        "identifiers": [
+          "observation_id"
+        ],
+        "report_years": [
+          "benefit_year"
+        ],
+        "domains": [
+          "observation_id"
+        ],
+        "states": [
+          "observation_id"
+        ],
+        "agency_codes": [
+          "observation_id"
+        ]
+      }
+    },
+    "cms_part_b_drug_spending": {
+      "dataset": "cms-part-b-drug-spending",
+      "searchCollection": "accountability_disclosures",
+      "keyFields": [
+        "observation_id"
+      ],
+      "keyEncoding": "raw",
+      "sourceUrlField": "source_resources_url",
+      "snippetSourceFields": {
+        "title": [
+          "brand_name",
+          "generic_name",
+          "hcpcs_code",
+          "benefit_year"
+        ],
+        "summary": [
+          "hcpcs_description",
+          "total_spending_usd",
+          "average_sales_price_payment_usd"
+        ],
+        "body": [
+          "hcpcs_code",
+          "hcpcs_description",
+          "brand_name",
+          "generic_name",
+          "total_spending_usd"
+        ]
+      },
+      "derivedFieldSources": {
+        "document_date": [
+          "benefit_year"
+        ],
+        "identifiers": [
+          "hcpcs_code",
+          "observation_id"
+        ],
+        "report_years": [
+          "benefit_year"
+        ],
+        "domains": [
+          "observation_id"
+        ],
+        "states": [
+          "observation_id"
+        ],
+        "agency_codes": [
+          "observation_id"
+        ]
+      }
+    },
+    "cms_part_b_drug_use_information": {
+      "dataset": "cms-part-b-drug-use-information",
+      "searchCollection": "accountability_disclosures",
+      "keyFields": [
+        "drug_use_id"
+      ],
+      "keyEncoding": "raw",
+      "sourceUrlField": "source_workbook_url",
+      "snippetSourceFields": {
+        "title": [
+          "brand_name",
+          "generic_name",
+          "hcpcs_code"
+        ],
+        "summary": [
+          "drug_description"
+        ],
+        "body": [
+          "brand_name",
+          "generic_name",
+          "drug_description",
+          "drug_uses"
+        ]
+      },
+      "derivedFieldSources": {
+        "document_date": [
+          "benefit_year"
+        ],
+        "identifiers": [
+          "hcpcs_code",
+          "drug_use_id"
+        ],
+        "report_years": [
+          "benefit_year"
+        ],
+        "domains": [
+          "drug_use_id"
+        ],
+        "states": [
+          "drug_use_id"
+        ],
+        "agency_codes": [
+          "drug_use_id"
+        ]
+      }
+    },
+    "cms_part_b_manufacturer_associations": {
+      "dataset": "cms-part-b-manufacturer-associations",
+      "searchCollection": "accountability_disclosures",
+      "keyFields": [
+        "association_id"
+      ],
+      "keyEncoding": "raw",
+      "sourceUrlField": "source_workbook_url",
+      "snippetSourceFields": {
+        "title": [
+          "brand_name",
+          "generic_name",
+          "manufacturer_name"
+        ],
+        "summary": [
+          "hcpcs_code",
+          "drug_description"
+        ],
+        "body": [
+          "brand_name",
+          "generic_name",
+          "manufacturer_name",
+          "hcpcs_code",
+          "drug_description"
+        ]
+      },
+      "derivedFieldSources": {
+        "document_date": [
+          "benefit_year"
+        ],
+        "identifiers": [
+          "hcpcs_code",
+          "association_id"
+        ],
+        "report_years": [
+          "benefit_year"
+        ],
+        "domains": [
+          "association_id"
+        ],
+        "states": [
+          "association_id"
+        ],
+        "agency_codes": [
+          "association_id"
+        ]
+      }
+    },
+    "cms_part_d_drug_spending": {
+      "dataset": "cms-part-d-drug-spending",
+      "searchCollection": "accountability_disclosures",
+      "keyFields": [
+        "observation_id"
+      ],
+      "keyEncoding": "raw",
+      "snippetSourceFields": {
+        "title": [
+          "brand_name",
+          "generic_name",
+          "benefit_year"
+        ],
+        "summary": [
+          "manufacturer_name",
+          "total_spending_usd",
+          "spending_per_beneficiary_usd"
+        ],
+        "body": [
+          "brand_name",
+          "generic_name",
+          "manufacturer_name",
+          "total_spending_usd",
+          "spending_per_claim_usd",
+          "aggregation_level"
+        ]
+      },
+      "derivedFieldSources": {
+        "document_date": [
+          "benefit_year"
+        ],
+        "identifiers": [
+          "observation_id"
+        ],
+        "report_years": [
+          "benefit_year"
+        ],
+        "domains": [
+          "observation_id"
+        ],
+        "states": [
+          "observation_id"
+        ],
+        "agency_codes": [
+          "observation_id"
+        ]
+      }
+    },
+    "committee_meetings": {
+      "dataset": "committee-meetings",
+      "searchCollection": "legislative_regulatory_spine",
+      "keyFields": [
+        "congress",
+        "chamber",
+        "event_id"
+      ],
+      "keyEncoding": "at",
+      "snippetSourceFields": {
+        "title": [
+          "title"
+        ],
+        "summary": [
+          "chamber",
+          "meeting_type",
+          "meeting_status",
+          "committee_system_code"
+        ],
+        "body": [
+          "title",
+          "chamber",
+          "meeting_type",
+          "meeting_status",
+          "committee_system_code",
+          "location_building",
+          "location_room",
+          "bill_ids",
+          "hearing_jackets",
+          "witness_count",
+          "meeting_document_count"
+        ]
+      },
+      "derivedFieldSources": {
+        "document_date": [
+          "meeting_date",
+          "update_date"
+        ],
+        "identifiers": [
+          "event_id",
+          "committee_system_code",
+          "hearing_jacket",
+          "hearing_jackets",
+          "bill_ids"
+        ],
+        "congresses": [
+          "congress"
+        ],
+        "report_years": [
+          "meeting_date",
+          "update_date"
+        ],
+        "domains": [
+          "congress",
+          "chamber",
+          "event_id"
+        ],
+        "agency_codes": [
+          "congress",
+          "chamber",
+          "event_id"
+        ]
+      }
+    },
+    "committee_report_cbo_letters": {
+      "dataset": "committee-report-cbo-letters",
+      "searchCollection": "legislative_regulatory_spine",
+      "keyFields": [
+        "package_id",
+        "part_id",
+        "last_modified",
+        "letter_seq"
+      ],
+      "keyEncoding": "at",
+      "snippetSourceFields": {
+        "title": [
+          "package_id",
+          "estimate_heading"
+        ],
+        "summary": [
+          "letter_signatory"
+        ],
+        "body": [
+          "package_id",
+          "estimate_heading",
+          "letter_signatory",
+          "letter_date"
+        ]
+      },
+      "derivedFieldSources": {
+        "document_date": [
+          "letter_date",
+          "last_modified"
+        ],
+        "identifiers": [
+          "package_id",
+          "part_id"
+        ],
+        "congresses": [
+          "package_id"
+        ],
+        "report_years": [
+          "letter_date",
+          "last_modified"
+        ],
+        "source_url": [
+          "package_id"
+        ],
+        "domains": [
+          "package_id",
+          "part_id",
+          "last_modified",
+          "letter_seq"
+        ],
+        "agency_codes": [
+          "package_id",
+          "part_id",
+          "last_modified",
+          "letter_seq"
+        ]
+      }
+    },
+    "court_dockets": {
+      "dataset": "court-dockets",
+      "searchCollection": "accountability_disclosures",
+      "keyFields": [
+        "cl_docket_id"
+      ],
+      "keyEncoding": "raw",
+      "snippetSourceFields": {
+        "title": [
+          "case_name",
+          "case_name_full"
+        ],
+        "summary": [
+          "court",
+          "docket_number",
+          "nature_of_suit",
+          "cause"
+        ],
+        "body": [
+          "case_name_full",
+          "court",
+          "docket_number",
+          "nature_of_suit",
+          "cause",
+          "jurisdiction_type",
+          "assigned_to",
+          "parties",
+          "attorneys",
+          "firms"
+        ]
+      },
+      "derivedFieldSources": {
+        "document_date": [
+          "date_filed",
+          "date_terminated"
+        ],
+        "identifiers": [
+          "cl_docket_id",
+          "docket_number",
+          "pacer_case_id",
+          "court_id"
+        ],
+        "report_years": [
+          "date_filed",
+          "date_terminated"
+        ],
+        "source_url": [
+          "cl_docket_id"
+        ],
+        "domains": [
+          "cl_docket_id"
+        ],
+        "states": [
+          "cl_docket_id"
+        ],
+        "agency_codes": [
+          "cl_docket_id"
+        ]
+      }
+    },
+    "court_financial_disclosure_agreements": {
+      "dataset": "court-financial-disclosure-agreements",
+      "searchCollection": "accountability_disclosures",
+      "keyFields": [
+        "agreement_id"
+      ],
+      "keyEncoding": "raw",
+      "snippetSourceFields": {
+        "title": [
+          "parties_and_terms"
+        ],
+        "summary": [
+          "date_raw"
+        ],
+        "body": [
+          "parties_and_terms",
+          "date_raw"
+        ]
+      },
+      "derivedFieldSources": {
+        "document_date": [
+          "date_raw"
+        ],
+        "identifiers": [
+          "agreement_id",
+          "financial_disclosure_id"
+        ],
+        "report_years": [
+          "date_raw"
+        ],
+        "domains": [
+          "agreement_id"
+        ],
+        "states": [
+          "agreement_id"
+        ],
+        "agency_codes": [
+          "agreement_id"
+        ]
+      }
+    },
+    "court_financial_disclosure_debts": {
+      "dataset": "court-financial-disclosure-debts",
+      "searchCollection": "accountability_disclosures",
+      "keyFields": [
+        "debt_id"
+      ],
+      "keyEncoding": "raw",
+      "snippetSourceFields": {
+        "title": [
+          "creditor_name",
+          "description"
+        ],
+        "summary": [
+          "value_code"
+        ],
+        "body": [
+          "creditor_name",
+          "description",
+          "value_code"
+        ]
+      },
+      "derivedFieldSources": {
+        "identifiers": [
+          "debt_id",
+          "financial_disclosure_id"
+        ],
+        "domains": [
+          "debt_id"
+        ],
+        "report_years": [
+          "debt_id"
+        ],
+        "states": [
+          "debt_id"
+        ],
+        "agency_codes": [
+          "debt_id"
+        ],
+        "document_date": [
+          "debt_id"
+        ]
+      }
+    },
+    "court_financial_disclosure_gifts": {
+      "dataset": "court-financial-disclosure-gifts",
+      "searchCollection": "accountability_disclosures",
+      "keyFields": [
+        "gift_id"
+      ],
+      "keyEncoding": "raw",
+      "snippetSourceFields": {
+        "title": [
+          "source",
+          "description"
+        ],
+        "summary": [
+          "value"
+        ],
+        "body": [
+          "source",
+          "description",
+          "value"
+        ]
+      },
+      "derivedFieldSources": {
+        "identifiers": [
+          "gift_id",
+          "financial_disclosure_id"
+        ],
+        "domains": [
+          "gift_id"
+        ],
+        "report_years": [
+          "gift_id"
+        ],
+        "states": [
+          "gift_id"
+        ],
+        "agency_codes": [
+          "gift_id"
+        ],
+        "document_date": [
+          "gift_id"
+        ]
+      }
+    },
+    "court_financial_disclosure_investments": {
+      "dataset": "court-financial-disclosure-investments",
+      "searchCollection": "accountability_disclosures",
+      "keyFields": [
+        "investment_id"
+      ],
+      "keyEncoding": "raw",
+      "snippetSourceFields": {
+        "title": [
+          "description"
+        ],
+        "summary": [
+          "gross_value_code",
+          "income_during_reporting_period_type",
+          "income_during_reporting_period_code",
+          "transaction_during_reporting_period",
+          "transaction_partner"
+        ],
+        "body": [
+          "description",
+          "gross_value_code",
+          "income_during_reporting_period_type",
+          "transaction_during_reporting_period",
+          "transaction_partner",
+          "transaction_value_code",
+          "transaction_gain_code"
+        ]
+      },
+      "derivedFieldSources": {
+        "document_date": [
+          "transaction_date",
+          "transaction_date_raw"
+        ],
+        "identifiers": [
+          "investment_id",
+          "financial_disclosure_id"
+        ],
+        "report_years": [
+          "transaction_date",
+          "transaction_date_raw"
+        ],
+        "domains": [
+          "investment_id"
+        ],
+        "states": [
+          "investment_id"
+        ],
+        "agency_codes": [
+          "investment_id"
+        ]
+      }
+    },
+    "court_financial_disclosure_non_investment_income": {
+      "dataset": "court-financial-disclosure-non-investment-income",
+      "searchCollection": "accountability_disclosures",
+      "keyFields": [
+        "non_investment_income_id"
+      ],
+      "keyEncoding": "raw",
+      "snippetSourceFields": {
+        "title": [
+          "source_type"
+        ],
+        "summary": [
+          "income_amount",
+          "date_raw"
+        ],
+        "body": [
+          "source_type",
+          "income_amount",
+          "date_raw"
+        ]
+      },
+      "derivedFieldSources": {
+        "document_date": [
+          "date_raw"
+        ],
+        "identifiers": [
+          "non_investment_income_id",
+          "financial_disclosure_id"
+        ],
+        "report_years": [
+          "date_raw"
+        ],
+        "domains": [
+          "non_investment_income_id"
+        ],
+        "states": [
+          "non_investment_income_id"
+        ],
+        "agency_codes": [
+          "non_investment_income_id"
+        ]
+      }
+    },
+    "court_financial_disclosure_positions": {
+      "dataset": "court-financial-disclosure-positions",
+      "searchCollection": "accountability_disclosures",
+      "keyFields": [
+        "disclosure_position_id"
+      ],
+      "keyEncoding": "raw",
+      "snippetSourceFields": {
+        "title": [
+          "position",
+          "organization_name"
+        ],
+        "summary": [
+          "organization_name"
+        ],
+        "body": [
+          "position",
+          "organization_name"
+        ]
+      },
+      "derivedFieldSources": {
+        "identifiers": [
+          "disclosure_position_id",
+          "financial_disclosure_id"
+        ],
+        "domains": [
+          "disclosure_position_id"
+        ],
+        "report_years": [
+          "disclosure_position_id"
+        ],
+        "states": [
+          "disclosure_position_id"
+        ],
+        "agency_codes": [
+          "disclosure_position_id"
+        ],
+        "document_date": [
+          "disclosure_position_id"
+        ]
+      }
+    },
+    "court_financial_disclosure_reimbursements": {
+      "dataset": "court-financial-disclosure-reimbursements",
+      "searchCollection": "accountability_disclosures",
+      "keyFields": [
+        "reimbursement_id"
+      ],
+      "keyEncoding": "raw",
+      "snippetSourceFields": {
+        "title": [
+          "source",
+          "purpose"
+        ],
+        "summary": [
+          "location",
+          "items_paid_or_provided",
+          "date_raw"
+        ],
+        "body": [
+          "source",
+          "purpose",
+          "location",
+          "items_paid_or_provided",
+          "date_raw"
+        ]
+      },
+      "derivedFieldSources": {
+        "document_date": [
+          "date_raw"
+        ],
+        "identifiers": [
+          "reimbursement_id",
+          "financial_disclosure_id"
+        ],
+        "report_years": [
+          "date_raw"
+        ],
+        "domains": [
+          "reimbursement_id"
+        ],
+        "states": [
+          "reimbursement_id"
+        ],
+        "agency_codes": [
+          "reimbursement_id"
+        ]
+      }
+    },
+    "court_financial_disclosure_spousal_income": {
+      "dataset": "court-financial-disclosure-spousal-income",
+      "searchCollection": "accountability_disclosures",
+      "keyFields": [
+        "spousal_income_id"
+      ],
+      "keyEncoding": "raw",
+      "snippetSourceFields": {
+        "title": [
+          "source_type"
+        ],
+        "summary": [
+          "date_raw"
+        ],
+        "body": [
+          "source_type",
+          "date_raw"
+        ]
+      },
+      "derivedFieldSources": {
+        "document_date": [
+          "date_raw"
+        ],
+        "identifiers": [
+          "spousal_income_id",
+          "financial_disclosure_id"
+        ],
+        "report_years": [
+          "date_raw"
+        ],
+        "domains": [
+          "spousal_income_id"
+        ],
+        "states": [
+          "spousal_income_id"
+        ],
+        "agency_codes": [
+          "spousal_income_id"
+        ]
+      }
+    },
+    "court_financial_disclosures": {
+      "dataset": "court-financial-disclosures",
+      "searchCollection": "accountability_disclosures",
+      "keyFields": [
+        "financial_disclosure_id"
+      ],
+      "keyEncoding": "raw",
+      "sourceUrlField": "download_filepath",
+      "snippetSourceFields": {
+        "title": [
+          "year",
+          "filepath"
+        ],
+        "summary": [
+          "year",
+          "person_id",
+          "page_count",
+          "is_amended"
+        ],
+        "body": [
+          "filepath",
+          "addendum_content_raw"
+        ]
+      },
+      "derivedFieldSources": {
+        "document_date": [
+          "year"
+        ],
+        "identifiers": [
+          "financial_disclosure_id",
+          "person_id"
+        ],
+        "report_years": [
+          "year"
+        ],
+        "domains": [
+          "financial_disclosure_id"
+        ],
+        "states": [
+          "financial_disclosure_id"
+        ],
+        "agency_codes": [
+          "financial_disclosure_id"
+        ]
+      }
+    },
+    "court_people": {
+      "dataset": "court-people",
+      "searchCollection": "accountability_disclosures",
+      "keyFields": [
+        "person_id"
+      ],
+      "keyEncoding": "raw",
+      "snippetSourceFields": {
+        "title": [
+          "name_first",
+          "name_middle",
+          "name_last",
+          "name_suffix"
+        ],
+        "summary": [
+          "fjc_id",
+          "dob_city",
+          "dob_state"
+        ],
+        "body": [
+          "name_first",
+          "name_middle",
+          "name_last",
+          "fjc_id",
+          "dob_city",
+          "dob_state",
+          "gender",
+          "slug"
+        ]
+      },
+      "derivedFieldSources": {
+        "document_date": [
+          "date_dob"
+        ],
+        "identifiers": [
+          "person_id",
+          "fjc_id",
+          "slug"
+        ],
+        "report_years": [
+          "date_dob"
+        ],
+        "states": [
+          "dob_state",
+          "dod_state"
+        ],
+        "domains": [
+          "person_id"
+        ],
+        "agency_codes": [
+          "person_id"
+        ]
+      }
+    },
+    "court_people_positions": {
+      "dataset": "court-people-positions",
+      "searchCollection": "accountability_disclosures",
+      "keyFields": [
+        "position_id"
+      ],
+      "keyEncoding": "raw",
+      "snippetSourceFields": {
+        "title": [
+          "job_title",
+          "position_type",
+          "organization_name"
+        ],
+        "summary": [
+          "position_type",
+          "court_id",
+          "location_city",
+          "location_state"
+        ],
+        "body": [
+          "job_title",
+          "organization_name",
+          "position_type",
+          "court_id",
+          "location_city",
+          "location_state",
+          "how_selected",
+          "nomination_process",
+          "termination_reason"
+        ]
+      },
+      "derivedFieldSources": {
+        "document_date": [
+          "date_start",
+          "date_confirmation",
+          "date_nominated"
+        ],
+        "identifiers": [
+          "position_id",
+          "person_id",
+          "court_id"
+        ],
+        "report_years": [
+          "date_start",
+          "date_confirmation",
+          "date_nominated"
+        ],
+        "states": [
+          "location_state"
+        ],
+        "domains": [
+          "position_id"
+        ],
+        "agency_codes": [
+          "position_id"
+        ]
+      }
+    },
+    "fara_filings": {
+      "dataset": "fara-filings",
+      "searchCollection": "accountability_disclosures",
+      "keyFields": [
+        "source_record_id"
+      ],
+      "keyEncoding": "raw",
+      "sourceUrlField": "document_url",
+      "snippetSourceFields": {
+        "title": [
+          "document_type",
+          "principal_name",
+          "principal_country"
+        ],
+        "summary": [
+          "registration_number",
+          "principal_name",
+          "principal_country",
+          "document_id"
+        ],
+        "body": [
+          "registration_number",
+          "principal_name",
+          "principal_country",
+          "document_type",
+          "association_status",
+          "document_status"
+        ]
+      },
+      "derivedFieldSources": {
+        "document_date": [
+          "stamped_date"
+        ],
+        "identifiers": [
+          "registration_number",
+          "document_id"
+        ],
+        "report_years": [
+          "stamped_date"
+        ],
+        "domains": [
+          "source_record_id"
+        ],
+        "states": [
+          "source_record_id"
+        ],
+        "agency_codes": [
+          "source_record_id"
+        ]
+      }
+    },
+    "fara_foreign_principals": {
+      "dataset": "fara-foreign-principals",
+      "searchCollection": "accountability_disclosures",
+      "keyFields": [
+        "source_record_id"
+      ],
+      "keyEncoding": "raw",
+      "snippetSourceFields": {
+        "title": [
+          "principal_name",
+          "country"
+        ],
+        "summary": [
+          "country",
+          "registration_number",
+          "relationship_status"
+        ],
+        "body": [
+          "principal_name",
+          "country",
+          "registration_number",
+          "relationship_status",
+          "termination_date"
+        ]
+      },
+      "derivedFieldSources": {
+        "document_date": [
+          "registration_date"
+        ],
+        "identifiers": [
+          "registration_number",
+          "native_principal_id"
+        ],
+        "report_years": [
+          "registration_date"
+        ],
+        "domains": [
+          "source_record_id"
+        ],
+        "states": [
+          "source_record_id"
+        ],
+        "agency_codes": [
+          "source_record_id"
+        ]
+      }
+    },
+    "fara_registrants": {
+      "dataset": "fara-registrants",
+      "searchCollection": "accountability_disclosures",
+      "keyFields": [
+        "source_record_id"
+      ],
+      "keyEncoding": "raw",
+      "snippetSourceFields": {
+        "title": [
+          "registrant_name",
+          "registration_number"
+        ],
+        "summary": [
+          "registration_number",
+          "registration_status"
+        ],
+        "body": [
+          "registrant_name",
+          "registration_number",
+          "registration_status",
+          "registration_date",
+          "termination_date"
+        ]
+      },
+      "derivedFieldSources": {
+        "document_date": [
+          "registration_date"
+        ],
+        "identifiers": [
+          "registration_number"
+        ],
+        "report_years": [
+          "registration_date"
+        ],
+        "domains": [
+          "source_record_id"
+        ],
+        "states": [
+          "source_record_id"
+        ],
+        "agency_codes": [
+          "source_record_id"
+        ]
+      }
+    },
+    "fara_short_forms": {
+      "dataset": "fara-short-forms",
+      "searchCollection": "accountability_disclosures",
+      "keyFields": [
+        "source_record_id"
+      ],
+      "keyEncoding": "raw",
+      "snippetSourceFields": {
+        "title": [
+          "short_form_first_name",
+          "short_form_last_name",
+          "registrant_name"
+        ],
+        "summary": [
+          "registrant_name",
+          "registration_number",
+          "short_form_status"
+        ],
+        "body": [
+          "short_form_first_name",
+          "short_form_last_name",
+          "registrant_name",
+          "address_1",
+          "address_2",
+          "city",
+          "state",
+          "zip"
+        ]
+      },
+      "derivedFieldSources": {
+        "document_date": [
+          "short_form_date",
+          "registration_date"
+        ],
+        "identifiers": [
+          "registration_number"
+        ],
+        "report_years": [
+          "short_form_date",
+          "registration_date"
+        ],
+        "states": [
+          "state"
+        ],
+        "domains": [
+          "source_record_id"
+        ],
+        "agency_codes": [
+          "source_record_id"
+        ]
+      }
+    },
+    "fcc_proceedings": {
+      "dataset": "fcc-proceedings",
+      "searchCollection": "legislative_regulatory_spine",
+      "keyFields": [
+        "name"
+      ],
+      "keyEncoding": "raw",
+      "snippetSourceFields": {
+        "title": [
+          "name",
+          "description"
+        ],
+        "summary": [
+          "bureau_name",
+          "filing_status",
+          "rule_section"
+        ],
+        "body": [
+          "description",
+          "bureau_name",
+          "filing_status",
+          "rule_section",
+          "filed_by"
+        ]
+      },
+      "derivedFieldSources": {
+        "document_date": [
+          "date_created",
+          "date_nprm",
+          "date_closed"
+        ],
+        "identifiers": [
+          "name",
+          "id_proceeding",
+          "bureau_code"
+        ],
+        "report_years": [
+          "date_created",
+          "date_nprm",
+          "date_closed"
+        ],
+        "source_url": [
+          "name"
+        ],
+        "domains": [
+          "name"
+        ],
+        "congresses": [
+          "name"
+        ],
+        "agency_codes": [
+          "name"
+        ]
+      }
+    },
+    "fec_agency_report_text": {
+      "dataset": "fec-agency-report-text",
+      "searchCollection": "accountability_disclosures",
+      "keyFields": [
+        "record_id"
+      ],
+      "keyEncoding": "raw",
+      "sourceUrlField": "source_url",
+      "snippetSourceFields": {
+        "title": [
+          "text_kind",
+          "text"
+        ],
+        "summary": [
+          "text"
+        ],
+        "body": [
+          "text"
+        ]
+      },
+      "derivedFieldSources": {
+        "document_date": [
+          "observed_at"
+        ],
+        "identifiers": [
+          "report_id",
+          "collection_id"
+        ],
+        "report_years": [
+          "observed_at"
+        ],
+        "domains": [
+          "record_id"
+        ],
+        "states": [
+          "record_id"
+        ],
+        "agency_codes": [
+          "record_id"
+        ]
+      }
+    },
+    "fec_agency_reports": {
+      "dataset": "fec-agency-reports",
+      "searchCollection": "accountability_disclosures",
+      "keyFields": [
+        "record_id"
+      ],
+      "keyEncoding": "raw",
+      "sourceUrlField": "source_url",
+      "snippetSourceFields": {
+        "title": [
+          "title",
+          "native_report_number"
+        ],
+        "summary": [
+          "report_type",
+          "fiscal_year_raw",
+          "source_authority"
+        ],
+        "body": [
+          "title",
+          "report_type",
+          "fiscal_year_raw",
+          "native_report_number"
+        ]
+      },
+      "derivedFieldSources": {
+        "document_date": [
+          "publication_date",
+          "period_end",
+          "period_start"
+        ],
+        "identifiers": [
+          "report_id",
+          "native_report_number"
+        ],
+        "report_years": [
+          "fiscal_year",
+          "fiscal_year_raw",
+          "publication_date"
+        ],
+        "domains": [
+          "record_id"
+        ],
+        "states": [
+          "record_id"
+        ],
+        "agency_codes": [
+          "record_id"
+        ]
+      }
+    },
+    "fec_candidate_history": {
+      "dataset": "fec-candidate-history",
+      "searchCollection": "accountability_disclosures",
+      "keyFields": [
+        "candidate_id",
+        "cycle"
+      ],
+      "keyEncoding": "at",
+      "snippetSourceFields": {
+        "title": [
+          "name",
+          "cycle"
+        ],
+        "summary": [
+          "candidate_id",
+          "party",
+          "office",
+          "office_state",
+          "office_district"
+        ],
+        "body": [
+          "name",
+          "party",
+          "office",
+          "office_state",
+          "election_year",
+          "incumbent_challenger_status",
+          "principal_committee_id",
+          "city"
+        ]
+      },
+      "derivedFieldSources": {
+        "document_date": [
+          "cycle"
+        ],
+        "identifiers": [
+          "candidate_id",
+          "principal_committee_id"
+        ],
+        "report_years": [
+          "cycle"
+        ],
+        "states": [
+          "office_state",
+          "state"
+        ],
+        "domains": [
+          "candidate_id",
+          "cycle"
+        ],
+        "agency_codes": [
+          "candidate_id",
+          "cycle"
+        ]
+      }
+    },
+    "fec_committee_history": {
+      "dataset": "fec-committee-history",
+      "searchCollection": "accountability_disclosures",
+      "keyFields": [
+        "committee_id",
+        "cycle"
+      ],
+      "keyEncoding": "at",
+      "snippetSourceFields": {
+        "title": [
+          "name",
+          "cycle"
+        ],
+        "summary": [
+          "committee_id",
+          "party",
+          "state",
+          "treasurer_name"
+        ],
+        "body": [
+          "name",
+          "treasurer_name",
+          "connected_organization_name",
+          "city",
+          "state",
+          "candidate_id"
+        ]
+      },
+      "derivedFieldSources": {
+        "document_date": [
+          "cycle"
+        ],
+        "identifiers": [
+          "committee_id",
+          "candidate_id"
+        ],
+        "report_years": [
+          "cycle"
+        ],
+        "states": [
+          "state"
+        ],
+        "domains": [
+          "committee_id",
+          "cycle"
+        ],
+        "agency_codes": [
+          "committee_id",
+          "cycle"
+        ]
+      }
+    },
+    "fec_committees": {
+      "dataset": "fec-committees",
+      "searchCollection": "accountability_disclosures",
+      "keyFields": [
+        "committee_id"
+      ],
+      "keyEncoding": "raw",
+      "snippetSourceFields": {
+        "title": [
+          "name"
+        ],
+        "summary": [
+          "committee_id",
+          "committee_type_full",
+          "party_full",
+          "state"
+        ],
+        "body": [
+          "name",
+          "committee_type_full",
+          "designation_full",
+          "treasurer_name",
+          "organization_type_full"
+        ]
+      },
+      "derivedFieldSources": {
+        "document_date": [
+          "last_file_date",
+          "first_file_date"
+        ],
+        "identifiers": [
+          "committee_id",
+          "candidate_ids"
+        ],
+        "report_years": [
+          "cycles",
+          "last_file_date"
+        ],
+        "states": [
+          "state"
+        ],
+        "domains": [
+          "committee_id"
+        ],
+        "agency_codes": [
+          "committee_id"
+        ]
+      }
+    },
+    "fec_filing_text_observations": {
+      "dataset": "fec-filing-text-observations",
+      "searchCollection": "accountability_disclosures",
+      "keyFields": [
+        "record_id"
+      ],
+      "keyEncoding": "raw",
+      "snippetSourceFields": {
+        "title": [
+          "form_type",
+          "reporting_committee_id",
+          "back_reference_form_name"
+        ],
+        "summary": [
+          "reporting_committee_id",
+          "form_type",
+          "back_reference_form_name",
+          "text_record_kind",
+          "source_authority"
+        ],
+        "body": [
+          "reporting_committee_id",
+          "form_type",
+          "back_reference_form_name",
+          "back_reference_transaction_id",
+          "text_record_kind",
+          "collection_id",
+          "source_authority",
+          "source_namespace",
+          "filing_key",
+          "transaction_id",
+          "mapping_status"
+        ]
+      },
+      "derivedFieldSources": {
+        "document_date": [
+          "source_cycle"
+        ],
+        "identifiers": [
+          "reporting_committee_id",
+          "filing_key",
+          "transaction_id",
+          "back_reference_transaction_id",
+          "collection_id"
+        ],
+        "report_years": [
+          "source_cycle"
+        ],
+        "domains": [
+          "record_id"
+        ],
+        "states": [
+          "record_id"
+        ],
+        "agency_codes": [
+          "record_id"
+        ]
+      }
+    },
+    "fec_legal_documents": {
+      "dataset": "fec-legal-documents",
+      "searchCollection": "accountability_disclosures",
+      "keyFields": [
+        "record_id"
+      ],
+      "keyEncoding": "raw",
+      "sourceUrlField": "url",
+      "snippetSourceFields": {
+        "title": [
+          "title",
+          "filename"
+        ],
+        "summary": [
+          "category",
+          "document_type",
+          "filename"
+        ],
+        "body": [
+          "title",
+          "category",
+          "document_type",
+          "filename",
+          "matter_id"
+        ]
+      },
+      "derivedFieldSources": {
+        "document_date": [
+          "document_date",
+          "document_date_raw"
+        ],
+        "identifiers": [
+          "document_id",
+          "native_document_id",
+          "matter_id"
+        ],
+        "report_years": [
+          "document_date",
+          "document_date_raw"
+        ],
+        "domains": [
+          "record_id"
+        ],
+        "states": [
+          "record_id"
+        ],
+        "agency_codes": [
+          "record_id"
+        ]
+      }
+    },
+    "fec_legal_events": {
+      "dataset": "fec-legal-events",
+      "searchCollection": "accountability_disclosures",
+      "keyFields": [
+        "record_id"
+      ],
+      "keyEncoding": "raw",
+      "snippetSourceFields": {
+        "title": [
+          "event_type",
+          "actor_name",
+          "respondent_name"
+        ],
+        "summary": [
+          "event_type",
+          "actor_name",
+          "respondent_name",
+          "amount_raw"
+        ],
+        "body": [
+          "description",
+          "event_type",
+          "actor_name",
+          "respondent_name",
+          "vote_type",
+          "amount_raw"
+        ]
+      },
+      "derivedFieldSources": {
+        "document_date": [
+          "event_date",
+          "event_date_raw"
+        ],
+        "identifiers": [
+          "matter_id",
+          "source_record_id"
+        ],
+        "report_years": [
+          "event_date",
+          "event_date_raw"
+        ],
+        "domains": [
+          "record_id"
+        ],
+        "states": [
+          "record_id"
+        ],
+        "agency_codes": [
+          "record_id"
+        ]
+      }
+    },
+    "fec_legal_matters": {
+      "dataset": "fec-legal-matters",
+      "searchCollection": "accountability_disclosures",
+      "keyFields": [
+        "record_id"
+      ],
+      "keyEncoding": "raw",
+      "sourceUrlField": "source_url",
+      "snippetSourceFields": {
+        "title": [
+          "matter_type",
+          "native_matter_id",
+          "title"
+        ],
+        "summary": [
+          "matter_type",
+          "status",
+          "final_determination_amount_raw",
+          "payment_amount_raw"
+        ],
+        "body": [
+          "description",
+          "status",
+          "committee_description",
+          "challenge_outcome"
+        ]
+      },
+      "derivedFieldSources": {
+        "document_date": [
+          "report_year",
+          "reported_cycle"
+        ],
+        "identifiers": [
+          "native_matter_id",
+          "matter_id",
+          "committee_id",
+          "candidate_id",
+          "audit_id",
+          "rm_number"
+        ],
+        "report_years": [
+          "report_year",
+          "reported_cycle"
+        ],
+        "domains": [
+          "record_id"
+        ],
+        "states": [
+          "record_id"
+        ],
+        "agency_codes": [
+          "record_id"
+        ]
+      }
+    },
+    "fec_oversight_recommendations": {
+      "dataset": "fec-oversight-recommendations",
+      "searchCollection": "accountability_disclosures",
+      "keyFields": [
+        "record_id"
+      ],
+      "keyEncoding": "raw",
+      "sourceUrlField": "source_url",
+      "snippetSourceFields": {
+        "title": [
+          "recommendation_native_id",
+          "recommendation_text"
+        ],
+        "summary": [
+          "reported_status",
+          "responsible_party",
+          "questioned_costs_raw"
+        ],
+        "body": [
+          "recommendation_text",
+          "reported_status",
+          "responsible_party",
+          "questioned_costs_raw"
+        ]
+      },
+      "derivedFieldSources": {
+        "document_date": [
+          "status_date_raw",
+          "observed_at"
+        ],
+        "identifiers": [
+          "report_id",
+          "recommendation_native_id"
+        ],
+        "report_years": [
+          "status_date_raw",
+          "observed_at"
+        ],
+        "domains": [
+          "record_id"
+        ],
+        "states": [
+          "record_id"
+        ],
+        "agency_codes": [
+          "record_id"
+        ]
+      }
+    },
+    "fec_reference_source_pages": {
+      "dataset": "fec-reference-source-pages",
+      "searchCollection": "accountability_disclosures",
+      "keyFields": [
+        "record_id"
+      ],
+      "keyEncoding": "raw",
+      "sourceUrlField": "source_url",
+      "snippetSourceFields": {
+        "title": [
+          "title",
+          "page_type"
+        ],
+        "summary": [
+          "page_type"
+        ],
+        "body": [
+          "text"
+        ]
+      },
+      "derivedFieldSources": {
+        "identifiers": [
+          "record_id",
+          "page_type"
+        ],
+        "domains": [
+          "record_id"
+        ],
+        "report_years": [
+          "record_id"
+        ],
+        "states": [
+          "record_id"
+        ],
+        "agency_codes": [
+          "record_id"
+        ],
+        "document_date": [
+          "record_id"
+        ]
+      }
+    },
+    "fjc_appointments": {
+      "dataset": "fjc-appointments",
+      "searchCollection": "accountability_disclosures",
+      "keyFields": [
+        "snapshot_id",
+        "nid",
+        "service_ordinal"
+      ],
+      "keyEncoding": "at",
+      "snippetSourceFields": {
+        "title": [
+          "appointment_title_raw",
+          "appointing_president_raw",
+          "nid"
+        ],
+        "summary": [
+          "appointing_president_raw",
+          "appointing_president_party_raw",
+          "aba_rating_raw",
+          "ayes_nays_raw"
+        ],
+        "body": [
+          "appointment_title_raw",
+          "appointment_kind",
+          "seat_id_raw",
+          "appointing_president_raw",
+          "aba_rating_raw",
+          "committee_action_raw",
+          "senate_vote_type_raw",
+          "new_seat_statute_raw"
+        ]
+      },
+      "derivedFieldSources": {
+        "document_date": [
+          "confirmation_date",
+          "commission_date",
+          "nomination_date"
+        ],
+        "identifiers": [
+          "appointment_id",
+          "nid",
+          "seat_id_raw"
+        ],
+        "report_years": [
+          "confirmation_date",
+          "commission_date",
+          "nomination_date"
+        ],
+        "domains": [
+          "snapshot_id",
+          "nid",
+          "service_ordinal"
+        ],
+        "states": [
+          "snapshot_id",
+          "nid",
+          "service_ordinal"
+        ],
+        "agency_codes": [
+          "snapshot_id",
+          "nid",
+          "service_ordinal"
+        ]
+      }
+    },
+    "fjc_courts": {
+      "dataset": "fjc-courts",
+      "searchCollection": "accountability_disclosures",
+      "keyFields": [
+        "snapshot_id",
+        "court_label_id"
+      ],
+      "keyEncoding": "at",
+      "snippetSourceFields": {
+        "title": [
+          "court_name_raw"
+        ],
+        "summary": [
+          "court_type_raw"
+        ],
+        "body": [
+          "court_name_raw",
+          "court_type_raw",
+          "external_court_id"
+        ]
+      },
+      "derivedFieldSources": {
+        "identifiers": [
+          "court_label_id",
+          "external_court_id"
+        ],
+        "domains": [
+          "snapshot_id",
+          "court_label_id"
+        ],
+        "report_years": [
+          "snapshot_id",
+          "court_label_id"
+        ],
+        "states": [
+          "snapshot_id",
+          "court_label_id"
+        ],
+        "agency_codes": [
+          "snapshot_id",
+          "court_label_id"
+        ],
+        "document_date": [
+          "snapshot_id",
+          "court_label_id"
+        ]
+      }
+    },
+    "fjc_judges": {
+      "dataset": "fjc-judges",
+      "searchCollection": "accountability_disclosures",
+      "keyFields": [
+        "snapshot_id",
+        "nid"
+      ],
+      "keyEncoding": "at",
+      "sourceUrlField": "biography_url",
+      "snippetSourceFields": {
+        "title": [
+          "first_name",
+          "middle_name_raw",
+          "last_name",
+          "suffix_raw"
+        ],
+        "summary": [
+          "nid",
+          "birth_year_raw",
+          "death_year_raw",
+          "gender_raw"
+        ],
+        "body": [
+          "first_name",
+          "middle_name_raw",
+          "last_name",
+          "gender_raw",
+          "race_or_ethnicity_raw",
+          "birth_year_raw",
+          "death_year_raw"
+        ]
+      },
+      "derivedFieldSources": {
+        "identifiers": [
+          "nid",
+          "jid_raw",
+          "external_judge_id"
+        ],
+        "report_years": [
+          "birth_year_raw"
+        ],
+        "domains": [
+          "snapshot_id",
+          "nid"
+        ],
+        "states": [
+          "snapshot_id",
+          "nid"
+        ],
+        "agency_codes": [
+          "snapshot_id",
+          "nid"
+        ],
+        "document_date": [
+          "snapshot_id",
+          "nid"
+        ]
+      }
+    },
+    "foreign_assistance_observations": {
+      "dataset": "foreign-assistance-observations",
+      "searchCollection": "accountability_disclosures",
+      "keyFields": [
+        "snapshot_id",
+        "source_record_id",
+        "dollar_basis"
+      ],
+      "keyEncoding": "at",
+      "snippetSourceFields": {
+        "title": [
+          "recipient_name",
+          "measure",
+          "fiscal_period"
+        ],
+        "summary": [
+          "amount",
+          "dollar_basis",
+          "region_name",
+          "income_group_name"
+        ],
+        "body": [
+          "recipient_name",
+          "recipient_scope",
+          "region_name",
+          "income_group_name",
+          "measure",
+          "amount"
+        ]
+      },
+      "derivedFieldSources": {
+        "document_date": [
+          "period_end",
+          "period_start"
+        ],
+        "identifiers": [
+          "recipient_code",
+          "source_record_id"
+        ],
+        "report_years": [
+          "fiscal_period",
+          "period_end"
+        ],
+        "domains": [
+          "snapshot_id",
+          "source_record_id",
+          "dollar_basis"
+        ],
+        "states": [
+          "snapshot_id",
+          "source_record_id",
+          "dollar_basis"
+        ],
+        "agency_codes": [
+          "snapshot_id",
+          "source_record_id",
+          "dollar_basis"
+        ]
+      }
+    },
+    "gsa_iolp_leases": {
+      "dataset": "gsa-iolp-leases",
+      "searchCollection": "accountability_disclosures",
+      "keyFields": [
+        "snapshot_id",
+        "lease_number"
+      ],
+      "keyEncoding": "at",
+      "sourceUrlField": "source_url",
+      "snippetSourceFields": {
+        "title": [
+          "asset_name",
+          "installation_name",
+          "lease_number"
+        ],
+        "summary": [
+          "lease_number",
+          "street_address",
+          "city",
+          "state",
+          "rentable_square_feet_raw",
+          "lease_expiration_date"
+        ],
+        "body": [
+          "asset_name",
+          "lease_number",
+          "street_address",
+          "city",
+          "state",
+          "representative",
+          "gsa_region"
+        ]
+      },
+      "derivedFieldSources": {
+        "document_date": [
+          "lease_effective_date",
+          "snapshot_date"
+        ],
+        "identifiers": [
+          "lease_number",
+          "location_code",
+          "source_record_id"
+        ],
+        "report_years": [
+          "lease_effective_date",
+          "snapshot_date"
+        ],
+        "states": [
+          "state"
+        ],
+        "domains": [
+          "snapshot_id",
+          "lease_number"
+        ],
+        "agency_codes": [
+          "snapshot_id",
+          "lease_number"
+        ]
+      }
+    },
+    "gsa_iolp_properties": {
+      "dataset": "gsa-iolp-properties",
+      "searchCollection": "accountability_disclosures",
+      "keyFields": [
+        "snapshot_id",
+        "location_code"
+      ],
+      "keyEncoding": "at",
+      "sourceUrlField": "source_url",
+      "snippetSourceFields": {
+        "title": [
+          "asset_name",
+          "installation_name"
+        ],
+        "summary": [
+          "street_address",
+          "city",
+          "state",
+          "ownership",
+          "asset_type",
+          "rentable_square_feet_raw"
+        ],
+        "body": [
+          "asset_name",
+          "installation_name",
+          "street_address",
+          "city",
+          "state",
+          "representative",
+          "building_status",
+          "gsa_region"
+        ]
+      },
+      "derivedFieldSources": {
+        "document_date": [
+          "snapshot_date"
+        ],
+        "identifiers": [
+          "location_code",
+          "source_record_id"
+        ],
+        "report_years": [
+          "snapshot_date"
+        ],
+        "states": [
+          "state"
+        ],
+        "domains": [
+          "snapshot_id",
+          "location_code"
+        ],
+        "agency_codes": [
+          "snapshot_id",
+          "location_code"
+        ]
+      }
+    },
+    "house_communications": {
+      "dataset": "house-communications",
+      "searchCollection": "legislative_regulatory_spine",
+      "keyFields": [
+        "communication_id"
+      ],
+      "keyEncoding": "raw",
+      "snippetSourceFields": {
+        "title": [
+          "communication_id",
+          "communication_type_name",
+          "submitting_agency"
+        ],
+        "summary": [
+          "submitting_agency",
+          "referral_committee_name",
+          "rin"
+        ],
+        "body": [
+          "abstract",
+          "report_nature",
+          "legal_authority",
+          "record_entry_text",
+          "submitting_agency"
+        ]
+      },
+      "derivedFieldSources": {
+        "document_date": [
+          "congressional_record_date",
+          "referral_date"
+        ],
+        "identifiers": [
+          "communication_id",
+          "referral_system_code",
+          "rin",
+          "rins"
+        ],
+        "congresses": [
+          "congress"
+        ],
+        "report_years": [
+          "congressional_record_date",
+          "referral_date"
+        ],
+        "domains": [
+          "communication_id"
+        ],
+        "agency_codes": [
+          "communication_id"
+        ]
+      }
+    },
+    "house_disclosure_filings": {
+      "dataset": "house-disclosure-filings",
+      "searchCollection": "accountability_disclosures",
+      "keyFields": [
+        "filing_id"
+      ],
+      "keyEncoding": "raw",
+      "sourceUrlField": "report_url",
+      "snippetSourceFields": {
+        "title": [
+          "prefix",
+          "first",
+          "last",
+          "suffix",
+          "state_district",
+          "index_year"
+        ],
+        "summary": [
+          "filing_type",
+          "state_district",
+          "filing_date_raw"
+        ],
+        "body": [
+          "prefix",
+          "first",
+          "last",
+          "suffix",
+          "state_district",
+          "filing_type",
+          "year_raw",
+          "doc_id"
+        ]
+      },
+      "derivedFieldSources": {
+        "document_date": [
+          "filing_date",
+          "filing_date_raw"
+        ],
+        "identifiers": [
+          "doc_id",
+          "filing_id",
+          "state_district"
+        ],
+        "report_years": [
+          "index_year",
+          "year_raw",
+          "filing_date"
+        ],
+        "states": [
+          "state_district"
+        ],
+        "domains": [
+          "filing_id"
+        ],
+        "agency_codes": [
+          "filing_id"
+        ]
+      }
+    },
+    "house_disclosure_pages": {
+      "dataset": "house-disclosure-pages",
+      "searchCollection": "accountability_disclosures",
+      "keyFields": [
+        "page_id"
+      ],
+      "keyEncoding": "raw",
+      "sourceUrlField": "source_uri",
+      "snippetSourceFields": {
+        "title": [
+          "doc_id",
+          "page_number"
+        ],
+        "summary": [
+          "doc_id",
+          "page_number",
+          "page_status"
+        ],
+        "body": [
+          "native_text",
+          "page_status"
+        ]
+      },
+      "derivedFieldSources": {
+        "identifiers": [
+          "doc_id",
+          "report_id",
+          "page_id"
+        ],
+        "report_years": [
+          "source_uri"
+        ],
+        "domains": [
+          "page_id"
+        ],
+        "states": [
+          "page_id"
+        ],
+        "agency_codes": [
+          "page_id"
+        ],
+        "document_date": [
+          "page_id"
+        ]
+      }
+    },
+    "house_disclosure_reports": {
+      "dataset": "house-disclosure-reports",
+      "searchCollection": "accountability_disclosures",
+      "keyFields": [
+        "report_id"
+      ],
+      "keyEncoding": "raw",
+      "sourceUrlField": "source_uri",
+      "snippetSourceFields": {
+        "title": [
+          "filer_name_raw",
+          "state_district_raw",
+          "doc_id"
+        ],
+        "summary": [
+          "extraction_status",
+          "page_count",
+          "transaction_count"
+        ],
+        "body": [
+          "filer_name_raw",
+          "state_district_raw",
+          "signed_date_raw",
+          "extraction_status",
+          "doc_id"
+        ]
+      },
+      "derivedFieldSources": {
+        "document_date": [
+          "signed_date_raw"
+        ],
+        "identifiers": [
+          "doc_id",
+          "report_id",
+          "filing_id",
+          "state_district_raw"
+        ],
+        "report_years": [
+          "index_year",
+          "signed_date_raw"
+        ],
+        "states": [
+          "state_district_raw"
+        ],
+        "domains": [
+          "report_id"
+        ],
+        "agency_codes": [
+          "report_id"
+        ]
+      }
+    },
+    "house_disclosure_transactions": {
+      "dataset": "house-disclosure-transactions",
+      "searchCollection": "accountability_disclosures",
+      "keyFields": [
+        "transaction_id"
+      ],
+      "keyEncoding": "raw",
+      "sourceUrlField": "source_uri",
+      "snippetSourceFields": {
+        "title": [
+          "asset_raw",
+          "doc_id"
+        ],
+        "summary": [
+          "action_raw",
+          "owner_raw",
+          "amount_raw",
+          "transaction_date_raw"
+        ],
+        "body": [
+          "asset_raw",
+          "action_raw",
+          "owner_raw",
+          "amount_raw",
+          "transaction_date_raw",
+          "details_raw"
+        ]
+      },
+      "derivedFieldSources": {
+        "document_date": [
+          "transaction_date",
+          "notification_date",
+          "transaction_date_raw"
+        ],
+        "identifiers": [
+          "asset_raw",
+          "doc_id",
+          "filing_id",
+          "report_id",
+          "native_transaction_id"
+        ],
+        "report_years": [
+          "transaction_date",
+          "notification_date",
+          "source_uri"
+        ],
+        "domains": [
+          "transaction_id"
+        ],
+        "states": [
+          "transaction_id"
+        ],
+        "agency_codes": [
+          "transaction_id"
+        ]
+      }
+    },
+    "laws": {
+      "dataset": "laws",
+      "searchCollection": "legislative_regulatory_spine",
+      "keyFields": [
+        "congress",
+        "law_type",
+        "number"
+      ],
+      "keyEncoding": "at",
+      "sourceUrlField": "law_text_url",
+      "snippetSourceFields": {
+        "title": [
+          "publisher_law_type",
+          "law_number",
+          "title",
+          "uslm_title"
+        ],
+        "summary": [
+          "statutes_at_large_cite",
+          "bill_id",
+          "latest_action_text"
+        ],
+        "body": [
+          "uslm_title",
+          "law_body_remainder",
+          "latest_action_text"
+        ]
+      },
+      "derivedFieldSources": {
+        "document_date": [
+          "approved_date",
+          "latest_action_date"
+        ],
+        "identifiers": [
+          "law_id",
+          "law_number",
+          "package_id",
+          "bill_id",
+          "statutes_at_large_cite",
+          "uslm_citable_as"
+        ],
+        "congresses": [
+          "congress"
+        ],
+        "report_years": [
+          "approved_date",
+          "latest_action_date"
+        ],
+        "domains": [
+          "congress",
+          "law_type",
+          "number"
+        ],
+        "agency_codes": [
+          "congress",
+          "law_type",
+          "number"
+        ]
+      }
+    },
+    "lobbying_affiliated_organizations": {
+      "dataset": "lobbying-affiliated-organizations",
+      "searchCollection": "accountability_disclosures",
+      "keyFields": [
+        "filing_uuid",
+        "affiliated_organization_index"
+      ],
+      "keyEncoding": "at",
+      "sourceUrlField": "url",
+      "snippetSourceFields": {
+        "title": [
+          "name"
+        ],
+        "summary": [
+          "city",
+          "state",
+          "country_display"
+        ],
+        "body": [
+          "name",
+          "city",
+          "state",
+          "country_display",
+          "url"
+        ]
+      },
+      "derivedFieldSources": {
+        "identifiers": [
+          "filing_uuid"
+        ],
+        "states": [
+          "state",
+          "ppb_state"
+        ],
+        "domains": [
+          "filing_uuid",
+          "affiliated_organization_index"
+        ],
+        "report_years": [
+          "filing_uuid",
+          "affiliated_organization_index"
+        ],
+        "agency_codes": [
+          "filing_uuid",
+          "affiliated_organization_index"
+        ],
+        "document_date": [
+          "filing_uuid",
+          "affiliated_organization_index"
+        ]
+      }
+    },
+    "lobbying_clients": {
+      "dataset": "lobbying-clients",
+      "searchCollection": "accountability_disclosures",
+      "keyFields": [
+        "client_id"
+      ],
+      "keyEncoding": "raw",
+      "sourceUrlField": "url",
+      "snippetSourceFields": {
+        "title": [
+          "name"
+        ],
+        "summary": [
+          "general_description",
+          "state_display",
+          "country_display"
+        ],
+        "body": [
+          "name",
+          "general_description",
+          "state_display",
+          "country_display",
+          "ppb_state_display",
+          "ppb_country_display"
+        ]
+      },
+      "derivedFieldSources": {
+        "document_date": [
+          "effective_date"
+        ],
+        "identifiers": [
+          "client_id",
+          "registrant_id"
+        ],
+        "report_years": [
+          "effective_date"
+        ],
+        "states": [
+          "state",
+          "ppb_state"
+        ],
+        "domains": [
+          "client_id"
+        ],
+        "agency_codes": [
+          "client_id"
+        ]
+      }
+    },
+    "lobbying_conviction_disclosures": {
+      "dataset": "lobbying-conviction-disclosures",
+      "searchCollection": "accountability_disclosures",
+      "keyFields": [
+        "filing_uuid",
+        "conviction_disclosure_index"
+      ],
+      "keyEncoding": "at",
+      "snippetSourceFields": {
+        "title": [
+          "prefix",
+          "first_name",
+          "middle_name",
+          "last_name",
+          "suffix"
+        ],
+        "summary": [
+          "description"
+        ],
+        "body": [
+          "first_name",
+          "last_name",
+          "date",
+          "description"
+        ]
+      },
+      "derivedFieldSources": {
+        "document_date": [
+          "date"
+        ],
+        "identifiers": [
+          "lobbyist_id",
+          "filing_uuid"
+        ],
+        "report_years": [
+          "date"
+        ],
+        "domains": [
+          "filing_uuid",
+          "conviction_disclosure_index"
+        ],
+        "states": [
+          "filing_uuid",
+          "conviction_disclosure_index"
+        ],
+        "agency_codes": [
+          "filing_uuid",
+          "conviction_disclosure_index"
+        ]
+      }
+    },
+    "lobbying_foreign_entities": {
+      "dataset": "lobbying-foreign-entities",
+      "searchCollection": "accountability_disclosures",
+      "keyFields": [
+        "filing_uuid",
+        "foreign_entity_index"
+      ],
+      "keyEncoding": "at",
+      "snippetSourceFields": {
+        "title": [
+          "name"
+        ],
+        "summary": [
+          "country_display",
+          "ownership_percentage",
+          "contribution"
+        ],
+        "body": [
+          "name",
+          "address",
+          "city",
+          "state_display",
+          "country_display",
+          "ownership_percentage",
+          "contribution"
+        ]
+      },
+      "derivedFieldSources": {
+        "identifiers": [
+          "filing_uuid"
+        ],
+        "states": [
+          "state",
+          "ppb_state"
+        ],
+        "domains": [
+          "filing_uuid",
+          "foreign_entity_index"
+        ],
+        "report_years": [
+          "filing_uuid",
+          "foreign_entity_index"
+        ],
+        "agency_codes": [
+          "filing_uuid",
+          "foreign_entity_index"
+        ],
+        "document_date": [
+          "filing_uuid",
+          "foreign_entity_index"
+        ]
+      }
+    },
+    "lobbying_registrants": {
+      "dataset": "lobbying-registrants",
+      "searchCollection": "accountability_disclosures",
+      "keyFields": [
+        "registrant_id"
+      ],
+      "keyEncoding": "raw",
+      "sourceUrlField": "url",
+      "snippetSourceFields": {
+        "title": [
+          "name"
+        ],
+        "summary": [
+          "description",
+          "city",
+          "state",
+          "country_display"
+        ],
+        "body": [
+          "name",
+          "description",
+          "address_1",
+          "address_2",
+          "city",
+          "state",
+          "country_display"
+        ]
+      },
+      "derivedFieldSources": {
+        "document_date": [
+          "dt_updated"
+        ],
+        "identifiers": [
+          "registrant_id",
+          "house_registrant_id"
+        ],
+        "report_years": [
+          "dt_updated"
+        ],
+        "states": [
+          "state"
+        ],
+        "domains": [
+          "registrant_id"
+        ],
+        "agency_codes": [
+          "registrant_id"
+        ]
+      }
+    },
+    "nominations": {
+      "dataset": "nominations",
+      "searchCollection": "legislative_regulatory_spine",
+      "keyFields": [
+        "congress",
+        "citation",
+        "update_date",
+        "source_revision_sha256"
+      ],
+      "keyEncoding": "at",
+      "snippetSourceFields": {
+        "title": [
+          "citation",
+          "description",
+          "organization"
+        ],
+        "summary": [
+          "organization",
+          "latest_action_text",
+          "received_date"
+        ],
+        "body": [
+          "description",
+          "organization",
+          "latest_action_text"
+        ]
+      },
+      "derivedFieldSources": {
+        "document_date": [
+          "latest_action_date",
+          "received_date"
+        ],
+        "identifiers": [
+          "nomination_id",
+          "citation"
+        ],
+        "congresses": [
+          "congress"
+        ],
+        "report_years": [
+          "latest_action_date",
+          "received_date"
+        ],
+        "domains": [
+          "congress",
+          "citation",
+          "update_date",
+          "source_revision_sha256"
+        ],
+        "agency_codes": [
+          "congress",
+          "citation",
+          "update_date",
+          "source_revision_sha256"
+        ]
+      }
+    },
+    "ofac_entity_observations": {
+      "dataset": "ofac-entity-observations",
+      "searchCollection": "sam_ofac_usaspending_dirs",
+      "keyFields": [
+        "snapshot_id",
+        "entity_id"
+      ],
+      "keyEncoding": "at",
+      "snippetSourceFields": {
+        "title": [
+          "primary_names_json",
+          "names_json"
+        ],
+        "summary": [
+          "list_memberships_json",
+          "selected_list",
+          "entity_type_raw",
+          "programs_json",
+          "sanction_types_json"
+        ],
+        "body": [
+          "primary_names_json",
+          "names_json",
+          "programs_json",
+          "legal_authorities_json",
+          "sanction_types_json",
+          "identifiers_json",
+          "addresses_json",
+          "features_json"
+        ]
+      },
+      "derivedFieldSources": {
+        "document_date": [
+          "list_memberships_json"
+        ],
+        "identifiers": [
+          "entity_id",
+          "identity_id",
+          "identifiers_json",
+          "features_json"
+        ],
+        "states": [
+          "addresses_json"
+        ],
+        "countries": [
+          "addresses_json"
+        ],
+        "entity_types": [
+          "entity_type_raw"
+        ],
+        "directories": [
+          "snapshot_id",
+          "entity_id"
+        ]
+      }
+    },
+    "roll_call_votes": {
+      "dataset": "roll-call-votes",
+      "searchCollection": "legislative_regulatory_spine",
+      "keyFields": [
+        "vote_id"
+      ],
+      "keyEncoding": "raw",
+      "sourceUrlField": "source_url",
+      "snippetSourceFields": {
+        "title": [
+          "vote_title",
+          "vote_desc",
+          "vote_question_text",
+          "question"
+        ],
+        "summary": [
+          "chamber",
+          "result",
+          "yea",
+          "nay",
+          "bill_id"
+        ],
+        "body": [
+          "vote_question_text",
+          "question",
+          "vote_desc",
+          "result",
+          "session",
+          "roll_number",
+          "tie_breaker_by_whom"
+        ]
+      },
+      "derivedFieldSources": {
+        "document_date": [
+          "vote_day",
+          "vote_date"
+        ],
+        "identifiers": [
+          "vote_id",
+          "bill_id",
+          "legis_num"
+        ],
+        "congresses": [
+          "congress"
+        ],
+        "report_years": [
+          "vote_day",
+          "vote_date"
+        ],
+        "domains": [
+          "vote_id"
+        ],
+        "agency_codes": [
+          "vote_id"
+        ]
+      }
+    },
+    "sam_entities": {
+      "dataset": "sam-entities",
+      "searchCollection": "sam_ofac_usaspending_dirs",
+      "keyFields": [
+        "uei",
+        "entity_eft_indicator"
+      ],
+      "keyEncoding": "at",
+      "sourceUrlField": "entity_url",
+      "snippetSourceFields": {
+        "title": [
+          "legal_business_name",
+          "dba_name"
+        ],
+        "summary": [
+          "dba_name",
+          "entity_type_desc",
+          "entity_structure_desc",
+          "city",
+          "state",
+          "registration_status"
+        ],
+        "body": [
+          "legal_business_name",
+          "dba_name",
+          "uei",
+          "cage_code",
+          "entity_type_desc",
+          "entity_structure_desc",
+          "profit_structure_desc",
+          "purpose_of_registration_desc",
+          "primary_naics",
+          "city",
+          "state",
+          "zip_code",
+          "congressional_district",
+          "exclusion_status_flag"
+        ]
+      },
+      "derivedFieldSources": {
+        "document_date": [
+          "registration_date"
+        ],
+        "identifiers": [
+          "uei",
+          "cage_code",
+          "primary_naics",
+          "entity_eft_indicator"
+        ],
+        "states": [
+          "state"
+        ],
+        "countries": [
+          "state"
+        ],
+        "entity_types": [
+          "entity_type_desc"
+        ],
+        "directories": [
+          "uei",
+          "entity_eft_indicator"
+        ]
+      }
+    },
+    "scdb_cases": {
+      "dataset": "scdb-cases",
+      "searchCollection": "accountability_disclosures",
+      "keyFields": [
+        "case_id"
+      ],
+      "keyEncoding": "raw",
+      "snippetSourceFields": {
+        "title": [
+          "case_name",
+          "us_cite",
+          "sct_cite"
+        ],
+        "summary": [
+          "term",
+          "chief",
+          "us_cite",
+          "maj_votes",
+          "min_votes"
+        ],
+        "body": [
+          "case_name",
+          "us_cite",
+          "sct_cite",
+          "led_cite",
+          "docket",
+          "chief",
+          "law_minor",
+          "dataset_era"
+        ]
+      },
+      "derivedFieldSources": {
+        "document_date": [
+          "date_decision",
+          "date_argument"
+        ],
+        "identifiers": [
+          "case_id",
+          "docket_id",
+          "docket",
+          "us_cite",
+          "sct_cite",
+          "led_cite"
+        ],
+        "report_years": [
+          "term",
+          "date_decision"
+        ],
+        "domains": [
+          "case_id"
+        ],
+        "states": [
+          "case_id"
+        ],
+        "agency_codes": [
+          "case_id"
+        ]
+      }
+    },
+    "scorecard_items": {
+      "dataset": "scorecard-items",
+      "searchCollection": "accountability_disclosures",
+      "keyFields": [
+        "scorecard_id",
+        "item_id"
+      ],
+      "keyEncoding": "at",
+      "sourceUrlField": "source_url",
+      "snippetSourceFields": {
+        "title": [
+          "title"
+        ],
+        "summary": [
+          "item_kind_text",
+          "bill_citation_text",
+          "publisher_position_text",
+          "chamber_text"
+        ],
+        "body": [
+          "title",
+          "item_kind_text",
+          "bill_citation_text",
+          "amendment_citation_text",
+          "roll_number_text",
+          "publisher_position_text"
+        ]
+      },
+      "derivedFieldSources": {
+        "document_date": [
+          "item_date_text"
+        ],
+        "identifiers": [
+          "scorecard_id",
+          "item_id",
+          "bill_citation_text",
+          "amendment_citation_text"
+        ],
+        "report_years": [
+          "item_date_text"
+        ],
+        "domains": [
+          "scorecard_id",
+          "item_id"
+        ],
+        "states": [
+          "scorecard_id",
+          "item_id"
+        ],
+        "agency_codes": [
+          "scorecard_id",
+          "item_id"
+        ]
+      }
+    },
+    "scorecard_methodologies": {
+      "dataset": "scorecard-methodologies",
+      "searchCollection": "accountability_disclosures",
+      "keyFields": [
+        "scorecard_id",
+        "methodology_id"
+      ],
+      "keyEncoding": "at",
+      "sourceUrlField": "source_url",
+      "snippetSourceFields": {
+        "title": [
+          "scorecard_id",
+          "methodology_id"
+        ],
+        "summary": [
+          "chamber_text",
+          "cohort_text",
+          "methodology_text"
+        ],
+        "body": [
+          "methodology_text",
+          "disclosure_status"
+        ]
+      },
+      "derivedFieldSources": {
+        "document_date": [
+          "effective_at_text"
+        ],
+        "identifiers": [
+          "scorecard_id",
+          "methodology_id"
+        ],
+        "report_years": [
+          "effective_at_text"
+        ],
+        "source_url": [
+          "methodology_url",
+          "source_url"
+        ],
+        "domains": [
+          "scorecard_id",
+          "methodology_id"
+        ],
+        "states": [
+          "scorecard_id",
+          "methodology_id"
+        ],
+        "agency_codes": [
+          "scorecard_id",
+          "methodology_id"
+        ]
+      }
+    },
+    "scorecard_metrics": {
+      "dataset": "scorecard-metrics",
+      "searchCollection": "accountability_disclosures",
+      "keyFields": [
+        "scorecard_id",
+        "metric_id"
+      ],
+      "keyEncoding": "at",
+      "sourceUrlField": "source_url",
+      "snippetSourceFields": {
+        "title": [
+          "name",
+          "scorecard_id"
+        ],
+        "summary": [
+          "value_unit_text",
+          "scale_text",
+          "chamber_text",
+          "period_text"
+        ],
+        "body": [
+          "name",
+          "value_unit_text",
+          "scale_text",
+          "cohort_text",
+          "rank_population_text"
+        ]
+      },
+      "derivedFieldSources": {
+        "identifiers": [
+          "scorecard_id",
+          "metric_id",
+          "methodology_id"
+        ],
+        "report_years": [
+          "period_text"
+        ],
+        "domains": [
+          "scorecard_id",
+          "metric_id"
+        ],
+        "states": [
+          "scorecard_id",
+          "metric_id"
+        ],
+        "agency_codes": [
+          "scorecard_id",
+          "metric_id"
+        ],
+        "document_date": [
+          "scorecard_id",
+          "metric_id"
+        ]
+      }
+    },
+    "scorecard_publishers": {
+      "dataset": "scorecard-publishers",
+      "searchCollection": "accountability_disclosures",
+      "keyFields": [
+        "publisher_id"
+      ],
+      "keyEncoding": "raw",
+      "sourceUrlField": "source_url",
+      "snippetSourceFields": {
+        "title": [
+          "name",
+          "abbreviation"
+        ],
+        "summary": [
+          "aliases"
+        ],
+        "body": [
+          "name",
+          "abbreviation",
+          "aliases",
+          "homepage_url"
+        ]
+      },
+      "derivedFieldSources": {
+        "identifiers": [
+          "publisher_id",
+          "abbreviation"
+        ],
+        "source_url": [
+          "homepage_url",
+          "source_url"
+        ],
+        "domains": [
+          "publisher_id"
+        ],
+        "report_years": [
+          "publisher_id"
+        ],
+        "states": [
+          "publisher_id"
+        ],
+        "agency_codes": [
+          "publisher_id"
+        ],
+        "document_date": [
+          "publisher_id"
+        ]
+      }
+    },
+    "scorecards": {
+      "dataset": "scorecards",
+      "searchCollection": "accountability_disclosures",
+      "keyFields": [
+        "scorecard_id"
+      ],
+      "keyEncoding": "raw",
+      "sourceUrlField": "source_url",
+      "snippetSourceFields": {
+        "title": [
+          "publisher_name_text",
+          "title"
+        ],
+        "summary": [
+          "publisher_name_text",
+          "congress_text",
+          "chamber_scope_text",
+          "timespan_text"
+        ],
+        "body": [
+          "title",
+          "publisher_name_text",
+          "edition_label_text",
+          "timespan_text"
+        ]
+      },
+      "derivedFieldSources": {
+        "document_date": [
+          "published_at_text",
+          "updated_at_text"
+        ],
+        "identifiers": [
+          "scorecard_id",
+          "publisher_id",
+          "series_id"
+        ],
+        "report_years": [
+          "year_text",
+          "published_at_text"
+        ],
+        "domains": [
+          "scorecard_id"
+        ],
+        "states": [
+          "scorecard_id"
+        ],
+        "agency_codes": [
+          "scorecard_id"
+        ]
+      }
+    },
+    "senate_disclosure_reports": {
+      "dataset": "senate-disclosure-reports",
+      "searchCollection": "accountability_disclosures",
+      "keyFields": [
+        "filing_year",
+        "report_id"
+      ],
+      "keyEncoding": "at",
+      "sourceUrlField": "source_url",
+      "snippetSourceFields": {
+        "title": [
+          "filer_label",
+          "first_name",
+          "last_name",
+          "report_title"
+        ],
+        "summary": [
+          "filer_label",
+          "report_kind",
+          "transaction_count"
+        ],
+        "body": [
+          "filer_heading",
+          "report_title",
+          "filed_at_raw",
+          "amendment_status"
+        ]
+      },
+      "derivedFieldSources": {
+        "document_date": [
+          "report_date",
+          "submitted_date"
+        ],
+        "identifiers": [
+          "report_id"
+        ],
+        "report_years": [
+          "filing_year",
+          "report_date"
+        ],
+        "domains": [
+          "filing_year",
+          "report_id"
+        ],
+        "states": [
+          "filing_year",
+          "report_id"
+        ],
+        "agency_codes": [
+          "filing_year",
+          "report_id"
+        ]
+      }
+    },
+    "senate_disclosure_transactions": {
+      "dataset": "senate-disclosure-transactions",
+      "searchCollection": "accountability_disclosures",
+      "keyFields": [
+        "filing_year",
+        "report_id",
+        "row_number"
+      ],
+      "keyEncoding": "at",
+      "sourceUrlField": "source_url",
+      "snippetSourceFields": {
+        "title": [
+          "asset_name",
+          "ticker"
+        ],
+        "summary": [
+          "transaction_type",
+          "asset_type",
+          "owner",
+          "amount_raw"
+        ],
+        "body": [
+          "asset_name",
+          "transaction_type",
+          "asset_type",
+          "owner",
+          "amount_raw",
+          "comment"
+        ]
+      },
+      "derivedFieldSources": {
+        "document_date": [
+          "transaction_date",
+          "transaction_date_raw"
+        ],
+        "identifiers": [
+          "ticker",
+          "asset_name",
+          "report_id"
+        ],
+        "report_years": [
+          "filing_year",
+          "transaction_date"
+        ],
+        "domains": [
+          "filing_year",
+          "report_id",
+          "row_number"
+        ],
+        "states": [
+          "filing_year",
+          "report_id",
+          "row_number"
+        ],
+        "agency_codes": [
+          "filing_year",
+          "report_id",
+          "row_number"
+        ]
+      }
+    },
+    "senate_expenditures": {
+      "dataset": "senate-expenditures",
+      "searchCollection": "accountability_disclosures",
+      "keyFields": [
+        "package_id",
+        "file_name",
+        "page",
+        "table_ordinal",
+        "row_ordinal",
+        "body_version_id"
+      ],
+      "keyEncoding": "at",
+      "snippetSourceFields": {
+        "title": [
+          "appropriation_title",
+          "account_title",
+          "office",
+          "section_heading"
+        ],
+        "summary": [
+          "office",
+          "section_heading",
+          "account_number",
+          "printed_page"
+        ],
+        "body": [
+          "office",
+          "section_heading",
+          "cells",
+          "account_title",
+          "appropriation_title"
+        ]
+      },
+      "derivedFieldSources": {
+        "document_date": [
+          "period_start",
+          "period_end"
+        ],
+        "identifiers": [
+          "package_id",
+          "account_number"
+        ],
+        "report_years": [
+          "funding_year",
+          "period_start"
+        ],
+        "domains": [
+          "package_id",
+          "file_name",
+          "page",
+          "table_ordinal",
+          "row_ordinal",
+          "body_version_id"
+        ],
+        "states": [
+          "package_id",
+          "file_name",
+          "page",
+          "table_ordinal",
+          "row_ordinal",
+          "body_version_id"
+        ],
+        "agency_codes": [
+          "package_id",
+          "file_name",
+          "page",
+          "table_ordinal",
+          "row_ordinal",
+          "body_version_id"
+        ]
+      }
+    },
+    "statute_compilations": {
+      "dataset": "statute-compilations",
+      "searchCollection": "legislative_regulatory_spine",
+      "keyFields": [
+        "compilation_id"
+      ],
+      "keyEncoding": "raw",
+      "sourceUrlField": "source_url",
+      "snippetSourceFields": {
+        "title": [
+          "title",
+          "short_title"
+        ],
+        "summary": [
+          "compilation_id",
+          "statutes_at_large_cite",
+          "edition_note"
+        ],
+        "body": [
+          "preface_text",
+          "body_remainder",
+          "contains_short_titles",
+          "edition_note"
+        ]
+      },
+      "derivedFieldSources": {
+        "document_date": [
+          "current_through_date",
+          "approved_date"
+        ],
+        "identifiers": [
+          "compilation_id",
+          "enacted_law_number",
+          "enacted_law_id",
+          "statutes_at_large_cite",
+          "current_through_law_number",
+          "citable_as"
+        ],
+        "congresses": [
+          "congress"
+        ],
+        "report_years": [
+          "current_through_date",
+          "approved_date"
+        ],
+        "domains": [
+          "compilation_id"
+        ],
+        "agency_codes": [
+          "compilation_id"
+        ]
+      }
+    },
+    "usaspending_recipients": {
+      "dataset": "usaspending-recipients",
+      "searchCollection": "sam_ofac_usaspending_dirs",
+      "keyFields": [
+        "recipient_id"
+      ],
+      "keyEncoding": "raw",
+      "snippetSourceFields": {
+        "title": [
+          "name"
+        ],
+        "summary": [
+          "recipient_level",
+          "total_award_amount",
+          "uei",
+          "duns"
+        ],
+        "body": [
+          "name",
+          "recipient_level",
+          "total_award_amount",
+          "uei",
+          "duns"
+        ]
+      },
+      "derivedFieldSources": {
+        "identifiers": [
+          "recipient_id",
+          "uei",
+          "duns"
+        ],
+        "entity_types": [
+          "recipient_level"
+        ],
+        "directories": [
+          "recipient_id"
+        ],
+        "states": [
+          "recipient_id"
+        ],
+        "countries": [
+          "recipient_id"
+        ],
+        "document_date": [
+          "recipient_id"
+        ]
+      }
+    }
+  }
+}

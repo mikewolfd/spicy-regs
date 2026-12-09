@@ -1380,6 +1380,87 @@ _EXPECTED_SEARCH_COLLECTIONS: dict[str, tuple[str, ...]] = {
         "senate_disbursement_pages",
     ),
     "bill_sections": ("bill_sections",),
+    "legislative_regulatory_spine": (
+        "administration_policy_statements",
+        "bill_actions",
+        "bill_subjects",
+        "cbo_estimate_cards",
+        "cbo_feed_items",
+        "cfr_sections",
+        "committee_meetings",
+        "committee_report_cbo_letters",
+        "fcc_proceedings",
+        "house_communications",
+        "laws",
+        "nominations",
+        "roll_call_votes",
+        "statute_compilations",
+    ),
+    "accountability_disclosures": (
+        "cms_medicaid_drug_spending",
+        "cms_part_b_drug_spending",
+        "cms_part_b_drug_use_information",
+        "cms_part_b_manufacturer_associations",
+        "cms_part_d_drug_spending",
+        "court_dockets",
+        "court_financial_disclosure_agreements",
+        "court_financial_disclosure_debts",
+        "court_financial_disclosure_gifts",
+        "court_financial_disclosure_investments",
+        "court_financial_disclosure_non_investment_income",
+        "court_financial_disclosure_positions",
+        "court_financial_disclosure_reimbursements",
+        "court_financial_disclosure_spousal_income",
+        "court_financial_disclosures",
+        "court_people",
+        "court_people_positions",
+        "fara_filings",
+        "fara_foreign_principals",
+        "fara_registrants",
+        "fara_short_forms",
+        "fec_agency_report_text",
+        "fec_agency_reports",
+        "fec_candidate_history",
+        "fec_committee_history",
+        "fec_committees",
+        "fec_filing_text_observations",
+        "fec_legal_documents",
+        "fec_legal_events",
+        "fec_legal_matters",
+        "fec_oversight_recommendations",
+        "fec_reference_source_pages",
+        "fjc_appointments",
+        "fjc_courts",
+        "fjc_judges",
+        "foreign_assistance_observations",
+        "gsa_iolp_leases",
+        "gsa_iolp_properties",
+        "house_disclosure_filings",
+        "house_disclosure_pages",
+        "house_disclosure_reports",
+        "house_disclosure_transactions",
+        "lobbying_affiliated_organizations",
+        "lobbying_clients",
+        "lobbying_conviction_disclosures",
+        "lobbying_foreign_entities",
+        "lobbying_registrants",
+        "scdb_cases",
+        "scorecard_items",
+        "scorecard_methodologies",
+        "scorecard_metrics",
+        "scorecard_publishers",
+        "scorecards",
+        "senate_disclosure_reports",
+        "senate_disclosure_transactions",
+        "senate_expenditures",
+    ),
+    "court_parentheticals": ("court_parentheticals",),
+    "documents_and_attributes": ("docket_attributes", "documents"),
+    "sam_ofac_usaspending_dirs": (
+        "ofac_entity_observations",
+        "sam_entities",
+        "usaspending_recipients",
+    ),
 }
 
 
@@ -1402,7 +1483,9 @@ def _require_ddk_multi_collection() -> Any:
 
 def test_search_source_map_registry_covers_expected_non_comment_collections_and_tables() -> None:
     assert ddk_bridge.SEARCH_COLLECTIONS == tuple(_EXPECTED_SEARCH_COLLECTIONS)
-    assert len(ddk_bridge.SEARCH_SOURCE_MAPPINGS) == 31
+    assert len(ddk_bridge.CORE_SEARCH_SOURCE_MAPPINGS) == 31
+    assert len(ddk_bridge.WAVE_SEARCH_SOURCE_MAPPINGS) == 76
+    assert len(ddk_bridge.SEARCH_SOURCE_MAPPINGS) == 107
     assert set(ddk_bridge.SEARCH_SOURCES_BY_COLLECTION) == set(_EXPECTED_SEARCH_COLLECTIONS)
 
     for col, expected_sids in _EXPECTED_SEARCH_COLLECTIONS.items():
@@ -1482,7 +1565,14 @@ def test_search_source_map_matches_odcs_contracts_and_primary_keys() -> None:
                 assert col in props, (
                     f"{mapping.source_id}: snippetSourceFields[{field_name!r}] column {col!r} missing from ODCS"
                 )
-                assert props[col].get("logicalType") not in {"array", "object"}
+                prop_def = props[col]
+                ltype = prop_def.get("logicalType")
+                assert ltype != "object", f"{mapping.source_id}: snippet column {col!r} is nested object"
+                if ltype == "array":
+                    items = prop_def.get("items") or {}
+                    assert items.get("logicalType") not in {"object", "array"}, (
+                        f"{mapping.source_id}: snippet column {col!r} is nested array-of-objects"
+                    )
 
         # Verify W1 derivedFieldSources contract on every dataset: every constituent column exists in ODCS
         # and is scalar or scalar-list (never nested object or array-of-objects).
@@ -1736,7 +1826,7 @@ def test_search_source_map_ddk_schema_validation() -> None:
     sp = _require_ddk_multi_collection()
     full_map = ddk_bridge.build_search_source_map(indexed_collections=ddk_bridge.SEARCH_COLLECTIONS)
     validated = sp.validate_search_source_map(full_map)
-    assert len(validated) == 31
+    assert len(validated) == 107
     for sid, target in validated.items():
         parsed = sp.parse_search_source_target(target)
         assert parsed is not None, f"parse_search_source_target rejected {sid!r}"
@@ -1815,7 +1905,7 @@ def test_e2e_search_source_map_single_and_multi_collection_ddk_disclosure() -> N
         cat_partial = _read_catalog_doc(srv, pub_partial["release_id"])
         assert list(cat_partial["extensions"][ddk_bridge.SEARCH_SOURCE_MAP_EXT]) == ["amendments"]
 
-        # 4. Full multi-collection emission across all 8 non-comment collections (31 datasets),
+        # 4. Full multi-collection emission across all 13 non-comment collections (107 datasets),
         #    even while the comments and comment-attributes families are also bridged in the catalog.
         pub_all = ddk_bridge.publish_bridge(
             families=all_search_families,
@@ -1828,12 +1918,12 @@ def test_e2e_search_source_map_single_and_multi_collection_ddk_disclosure() -> N
             purge_pointer_cache=False,
             allow_insecure_http=True,
         )
-        assert pub_all["search_source_map_count"] == 31
+        assert pub_all["search_source_map_count"] == 107
         assert pub_all["search_collections"] == list(ddk_bridge.SEARCH_COLLECTIONS)
 
         cat_all = _read_catalog_doc(srv, pub_all["release_id"])
         emitted_map = cat_all["extensions"][ddk_bridge.SEARCH_SOURCE_MAP_EXT]
-        assert len(emitted_map) == 31
+        assert len(emitted_map) == 107
         # Verify regulatory comment tables exist in the catalog but were NOT mapped for search.
         catalog_aliases = {ds["alias"] for ds in cat_all["datasets"]}
         assert {"comments", "comments-index", "comment-attributes"} <= catalog_aliases
@@ -1890,7 +1980,7 @@ def test_e2e_search_source_map_single_and_multi_collection_ddk_disclosure() -> N
             assert scope["include_title"] is True, f"{sid}: title was not disclosed"
             assert scope["text"] == text_fields, f"{sid}: text scope {scope['text']} != {text_fields}"
 
-            # Verify PK disclosure + lossless member_key decode round-trip across ALL 31 datasets (100%!).
+            # Verify PK disclosure + lossless member_key decode round-trip across ALL 107 datasets (100%!).
             pk_disclosed, pk_fields, withheld_kf = sp.resolve_key_disclosure(
                 maps["key_evidence"][alias], target, allowed, "member_key"
             )
@@ -1904,6 +1994,8 @@ def test_e2e_search_source_map_single_and_multi_collection_ddk_disclosure() -> N
                     expected_decoded[field_name] = 42
                 else:
                     val = sample_values_by_field.get(field_name, f"val-{field_name}")
+                    if mapping.key_encoding == "at" and len(pk_fields) > 1:
+                        val = val.replace("@", "-")
                     raw_parts.append(val)
                     expected_decoded[field_name] = val
             sep = "@" if mapping.key_encoding == "at" else ":"
@@ -2200,7 +2292,13 @@ def test_extra_search_source_mappings_and_derived_field_guards(tmp_path: Path) -
         indexed_collections=parsed_cols,
         extra_mappings=loaded,
     )
-    assert set(combined) == {"federal_register_bodies", "court_parentheticals", "sam_entities"}
+    assert set(combined) == {
+        "federal_register_bodies",
+        "court_parentheticals",
+        "ofac_entity_observations",
+        "sam_entities",
+        "usaspending_recipients",
+    }
     assert combined["court_parentheticals"]["derivedFieldSources"] == {
         "cited_reference": ["described_opinion_id", "citing_opinion_id"]
     }

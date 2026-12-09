@@ -26,6 +26,11 @@ on:
         type: string
         default: ''
         required: false
+      import_peers:
+        description: Cross-catalog DDK peer imports ('all', 'none', or comma-separated peer aliases)
+        type: string
+        default: 'all'
+        required: false
 
 permissions:
   contents: read
@@ -62,6 +67,7 @@ jobs:
           MODE: ${{ github.event_name == 'workflow_dispatch' && inputs.mode || 'publish' }}
           FAMILIES: ${{ github.event_name == 'workflow_dispatch' && inputs.families || 'all' }}
           INDEXED_COLLECTIONS: ${{ github.event_name == 'workflow_dispatch' && inputs.indexed_collections || vars.DDK_INDEXED_COLLECTIONS || '' }}
+          IMPORT_PEERS: ${{ github.event_name == 'workflow_dispatch' && inputs.import_peers || 'all' }}
           R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
           R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
           R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
@@ -77,11 +83,16 @@ jobs:
           if [ -n "${INDEXED_COLLECTIONS:-}" ]; then
             SEARCH_ARGS+=(--indexed-collections "$INDEXED_COLLECTIONS")
           fi
+          PEER_ARGS=()
+          if [ -n "${IMPORT_PEERS:-}" ] && [ "${IMPORT_PEERS}" != "none" ]; then
+            PEER_ARGS+=(--import-peers "$IMPORT_PEERS")
+          fi
           case "$MODE" in
             dry-run)
               uv run --no-sync publish-ddk-bridge \
                 --families "$FAMILIES" \
                 "${SEARCH_ARGS[@]}" \
+                "${PEER_ARGS[@]}" \
                 --dry-run \
                 --public-base-url "$BASE_URL" \
                 --output "$OUT"
@@ -97,6 +108,7 @@ jobs:
               uv run --no-sync publish-ddk-bridge \
                 --families "$FAMILIES" \
                 "${SEARCH_ARGS[@]}" \
+                "${PEER_ARGS[@]}" \
                 --publish \
                 --expect-prior-release-id auto \
                 --public-base-url "$BASE_URL" \
