@@ -8,8 +8,10 @@ from functools import partial
 import hashlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
+import os
 from pathlib import Path
 import re
+import stat
 import threading
 from typing import Any
 
@@ -20,6 +22,7 @@ from mcp.types import CallToolResult
 import pytest
 
 from scripts import render_cloudflare_config
+from spicy_regs import fec_insights_client as client_mod
 from spicy_regs import mcp_server as server
 from spicy_regs.fec_insights_client import (
     DEFAULT_FEC_INSIGHTS_URL,
@@ -409,15 +412,16 @@ def _write_synthetic_release(
 
 
 @contextmanager
-def _serve_directory(root: Path, *, status_override: int | None = None):
+def _serve_directory(root: Path, *, status_override: int | list[int | None] | None = None):
     """Serve ``root`` over loopback HTTP while recording request paths and User-Agent headers."""
     requests_seen: list[tuple[str, str]] = []
+    status_box: list[int | None] = status_override if isinstance(status_override, list) else [status_override]
 
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self) -> None:  # noqa: N802
             requests_seen.append((self.path, self.headers.get("User-Agent", "")))
-            if status_override is not None:
-                self.send_response(status_override)
+            if status_box[0] is not None:
+                self.send_response(status_box[0])
                 self.end_headers()
                 self.wfile.write(b"forced failure")
                 return
@@ -457,19 +461,73 @@ def test_pointer_url_resolution_precedence_and_validation(monkeypatch):
     monkeypatch.setenv("SPICYGOV_FEC_INSIGHTS_URL", "https://mirror.example.org/fec/current.json")
     assert resolve_fec_insights_url() == "https://mirror.example.org/fec/current.json"
 
+    # Loopback HTTP is refused by default (fail-closed) unless explicitly opted in.
+    with pytest.raises(FecInsightsIntegrityError, match="https://"):
+        resolve_fec_insights_url("http://127.0.0.1:9999/spicygov/fec-insights/current.json")
+
+    assert resolve_fec_insights_url(
+        "http://127.0.0.1:9999/spicygov/fec-insights/current.json",
+        allow_loopback_http=True,
+    ).startswith("http://127.0.0.1:9999/")
+
+    monkeypatch.setenv("SPICYGOV_FEC_INSIGHTS_ALLOW_LOOPBACK_HTTP", "1")
     assert resolve_fec_insights_url("http://127.0.0.1:9999/spicygov/fec-insights/current.json").startswith(
         "http://127.0.0.1:9999/"
     )
+    monkeypatch.delenv("SPICYGOV_FEC_INSIGHTS_ALLOW_LOOPBACK_HTTP")
 
     with pytest.raises(FecInsightsIntegrityError, match="https://"):
         resolve_fec_insights_url("http://data.spicygov.ai/spicygov/fec-insights/current.json")
-    with pytest.raises(FecInsightsIntegrityError, match="credentials"):
-        resolve_fec_insights_url("https://user:pass@data.spicygov.ai/spicygov/fec-insights/current.json")
+    for bad_cred in (
+        "https://user:pass@data.spicygov.ai/spicygov/fec-insights/current.json",
+        "https://@data.spicygov.ai/spicygov/fec-insights/current.json",
+        "https://:@data.spicygov.ai/spicygov/fec-insights/current.json",
+    ):
+        with pytest.raises(FecInsightsIntegrityError, match="credentials"):
+            resolve_fec_insights_url(bad_cred)
+    for bad_path in (
+        "https://data.spicygov.ai/spicygov/../fec-insights/current.json",
+        "https://data.spicygov.ai/spicygov/./fec-insights/current.json",
+        "https://data.spicygov.ai/spicygov/%2e%2e/current.json",
+    ):
+        with pytest.raises(FecInsightsIntegrityError, match="traversal"):
+            resolve_fec_insights_url(bad_path)
     with pytest.raises(FecInsightsIntegrityError, match="illegal characters"):
         resolve_fec_insights_url("https://data.spicygov.ai/spicygov/'bad'/current.json")
 
 
-def test_pointer_resolution_user_agent_and_sha256_caching(tmp_path):
+def test_remote_key_positive_charset_and_same_origin_enforcement():
+    rid = "a" * 64
+    good = f"releases/{rid}/catalog/release.manifest.json"
+    assert client_mod._validate_remote_key(good, release_id=rid, label="test") == good
+    assert (
+        client_mod._join_same_origin("https://data.spicygov.ai/spicygov/fec-insights", good, label="test")
+        == f"https://data.spicygov.ai/spicygov/fec-insights/{good}"
+    )
+
+    for bad_key in (
+        f"releases/{rid}/catalog/file%20name.json",
+        f"releases/{rid}/catalog/file name.json",
+        f"releases/{rid}/catalog/user@host.json",
+        f"releases/{rid}/catalog/a;b.json",
+        f"releases/{rid}/../other/release.manifest.json",
+        f"/releases/{rid}/catalog/release.manifest.json",
+        "releases/" + "b" * 64 + "/catalog/release.manifest.json",
+    ):
+        with pytest.raises(FecInsightsIntegrityError):
+            client_mod._validate_remote_key(bad_key, release_id=rid, label="test")
+
+    for cross_origin in (
+        "//evil.example/x.parquet",
+        "https://evil.example/x.parquet",
+        "../other-prefix/x.parquet",
+    ):
+        with pytest.raises(FecInsightsIntegrityError, match="same-origin"):
+            client_mod._join_same_origin("https://data.spicygov.ai/spicygov/fec-insights", cross_origin, label="test")
+
+
+def test_pointer_resolution_user_agent_and_sha256_caching(tmp_path, monkeypatch):
+    monkeypatch.setenv("SPICYGOV_FEC_INSIGHTS_ALLOW_LOOPBACK_HTTP", "1")
     rid, root = _write_synthetic_release(tmp_path / "srv")
     cache_dir = tmp_path / "cache"
 
@@ -509,6 +567,12 @@ def test_pointer_resolution_user_agent_and_sha256_caching(tmp_path):
         assert first["privacy"]["contains_donor_names"] is False
         assert first["provenance"]["release_id"] == rid
 
+        # Every cached Parquet file is owner read-only (0o400).
+        cached_files = list(cache_dir.rglob("*.parquet"))
+        assert len(cached_files) == 3
+        for cached_file in cached_files:
+            assert stat.S_IMODE(cached_file.stat().st_mode) == 0o400
+
         # Every HTTP request sent our explicit User-Agent header.
         assert seen
         assert all(ua == USER_AGENT for _, ua in seen)
@@ -527,7 +591,8 @@ def test_pointer_resolution_user_agent_and_sha256_caching(tmp_path):
         assert missing["found"] is False
 
 
-def test_sha256_integrity_checks_fail_closed(tmp_path):
+def test_sha256_integrity_checks_fail_closed(tmp_path, monkeypatch):
+    monkeypatch.setenv("SPICYGOV_FEC_INSIGHTS_ALLOW_LOOPBACK_HTTP", "1")
     _, manifest_root = _write_synthetic_release(tmp_path / "m", tamper_manifest=True)
     with _serve_directory(manifest_root) as (url, _):
         with pytest.raises(FecInsightsIntegrityError, match="release.manifest.json"):
@@ -548,7 +613,8 @@ def test_sha256_integrity_checks_fail_closed(tmp_path):
             get_committee_fec_insights("C00923706", pointer_url=url, cache_dir=tmp_path / "cache-p")
 
 
-def test_non_public_audience_rejected_fail_closed_in_catalog_and_parquet(tmp_path):
+def test_non_public_audience_rejected_fail_closed_in_catalog_and_parquet(tmp_path, monkeypatch):
+    monkeypatch.setenv("SPICYGOV_FEC_INSIGHTS_ALLOW_LOOPBACK_HTTP", "1")
     # 1. Catalog declares audience="internal" -> refused before touching any Parquet.
     _, cat_root = _write_synthetic_release(tmp_path / "internal-cat", catalog_audience="internal")
     with _serve_directory(cat_root) as (url, seen):
@@ -556,18 +622,107 @@ def test_non_public_audience_rejected_fail_closed_in_catalog_and_parquet(tmp_pat
             load_fec_insights_release(pointer_url=url)
         assert not any(path.endswith(".parquet") for path, _ in seen)
 
-    # 2. Catalog says "public", but a Parquet row carries audience="internal" -> refused & unlinked!
+    # 2. Catalog says "public", but a Parquet row carries audience="internal" -> refused BEFORE os.replace!
     clear_fec_insights_cache()
     _, row_root = _write_synthetic_release(tmp_path / "internal-row", catalog_audience="public", row_audience="internal")
     cache_dir = tmp_path / "cache-internal-row"
+    replace_calls: list[tuple[Any, Any]] = []
+    real_replace = os.replace
+
+    def spy_replace(src: Any, dst: Any) -> None:
+        replace_calls.append((src, dst))
+        real_replace(src, dst)
+
+    monkeypatch.setattr(os, "replace", spy_replace)
     with _serve_directory(row_root) as (url, _):
         with pytest.raises(FecInsightsAudienceError, match="audience != 'public'"):
             get_committee_fec_insights("C00923706", pointer_url=url, cache_dir=cache_dir)
-        # Ensure untrusted Parquet was removed from cache.
+        # Pre-commit check guarantees os.replace was never invoked and no temp/dest parquet exists.
+        assert replace_calls == []
         assert list(cache_dir.rglob("*.parquet")) == []
 
+    # 3. Parquet with non-VARCHAR audience column -> refused before os.replace!
+    bad_type_pq = tmp_path / "non_varchar_audience.parquet"
+    with duckdb.connect() as con:
+        con.execute(f"COPY (SELECT 1::INTEGER AS audience) TO '{bad_type_pq}' (FORMAT PARQUET)")
+    with pytest.raises(FecInsightsAudienceError, match="VARCHAR"):
+        client_mod._verify_single_parquet_public_audience(bad_type_pq, "fec_committee_cycle_clean_summary")
 
-def test_top_fec_committee_insights_rankings_and_filters(tmp_path):
+
+def test_symlink_cache_dir_and_hardened_duckdb_wrap_errors_and_degrade(tmp_path, monkeypatch):
+    monkeypatch.setenv("SPICYGOV_FEC_INSIGHTS_ALLOW_LOOPBACK_HTTP", "1")
+    _, root = _write_synthetic_release(tmp_path / "srv")
+    real_dir = tmp_path / "real_cache"
+    real_dir.mkdir()
+    symlink_cache = tmp_path / "symlink_cache"
+    symlink_cache.symlink_to(real_dir)
+
+    # 1. Symlinked cache_dir raises FecInsightsIntegrityError (wrapping OSError) and MCP tool degrades cleanly.
+    with _serve_directory(root) as (url, _):
+        with pytest.raises(FecInsightsIntegrityError, match="private directory"):
+            get_committee_fec_insights("C00923706", pointer_url=url, cache_dir=symlink_cache)
+
+        monkeypatch.setenv("SPICYGOV_FEC_INSIGHTS_URL", url)
+        monkeypatch.setenv("SPICYGOV_FEC_INSIGHTS_CACHE_DIR", str(symlink_cache))
+        mcp = server.build_server()
+        degraded = _call_mcp_dict(mcp, "fec_committee_insights", {"committee_id": "C00923706"})
+        assert degraded["status"] == "unavailable"
+        assert degraded["error_kind"] == "FecInsightsIntegrityError"
+
+    # 2. _open_hardened_duckdb locks configuration, blocks external access, and wraps duckdb.Error.
+    allowed_pq = tmp_path / "allowed.parquet"
+    forbidden_pq = tmp_path / "forbidden.parquet"
+    with duckdb.connect() as con:
+        con.execute(f"COPY (SELECT 'public'::VARCHAR AS audience) TO '{allowed_pq}' (FORMAT PARQUET)")
+        con.execute(f"COPY (SELECT 'secret'::VARCHAR AS audience) TO '{forbidden_pq}' (FORMAT PARQUET)")
+
+    with client_mod._open_hardened_duckdb((allowed_pq,)) as con:
+        assert con.execute("SELECT current_setting('enable_external_access')").fetchone() == (False,)
+        assert con.execute("SELECT current_setting('autoinstall_known_extensions')").fetchone() == (False,)
+        assert con.execute("SELECT current_setting('autoload_known_extensions')").fetchone() == (False,)
+        assert con.execute("SELECT current_setting('allow_persistent_secrets')").fetchone() == (False,)
+        assert con.execute("SELECT current_setting('lock_configuration')").fetchone() == (True,)
+        assert con.execute(f"SELECT audience FROM read_parquet('{allowed_pq}')").fetchone() == ("public",)
+
+    with pytest.raises(FecInsightsIntegrityError, match="DuckDB read over public FEC insights Parquet failed"):
+        with client_mod._open_hardened_duckdb((allowed_pq,)) as con:
+            con.execute(f"SELECT * FROM read_parquet('{forbidden_pq}')").fetchall()
+
+    # 3. Corrupt/incompatible Parquet bytes matching a manifest hash trigger FecInsightsIntegrityError -> MCP unavailable.
+    clear_fec_insights_cache()
+    corrupt_root = tmp_path / "corrupt_srv"
+    rid, _ = _write_synthetic_release(corrupt_root)
+    pq_file = corrupt_root / "spicygov" / "fec-insights" / "releases" / rid / "tables" / "fec_committee_cycle_clean_summary" / "part.parquet"
+    bad_bytes = b"not a real parquet file at all"
+    pq_file.write_bytes(bad_bytes)
+    bad_sha = hashlib.sha256(bad_bytes).hexdigest()
+    manifest_file = corrupt_root / "spicygov" / "fec-insights" / "releases" / rid / "catalog" / "release.manifest.json"
+    manifest_doc = json.loads(manifest_file.read_text(encoding="utf-8"))
+    for entry in manifest_doc["logical_tables"]:
+        if entry["table_name"] == "fec_committee_cycle_clean_summary":
+            entry["members"][0]["sha256"] = bad_sha
+            entry["members"][0]["size"] = len(bad_bytes)
+    manifest_bytes = json.dumps(manifest_doc, indent=2).encode("utf-8")
+    manifest_file.write_bytes(manifest_bytes)
+    pointer_file = corrupt_root / "spicygov" / "fec-insights" / "current.json"
+    pointer_doc = json.loads(pointer_file.read_text(encoding="utf-8"))
+    pointer_doc["release_manifest"]["sha256"] = hashlib.sha256(manifest_bytes).hexdigest()
+    pointer_doc["release_manifest"]["size"] = len(manifest_bytes)
+    pointer_file.write_bytes(json.dumps(pointer_doc, indent=2).encode("utf-8"))
+
+    corrupt_cache = tmp_path / "corrupt_cache"
+    with _serve_directory(corrupt_root) as (corrupt_url, _):
+        monkeypatch.setenv("SPICYGOV_FEC_INSIGHTS_URL", corrupt_url)
+        monkeypatch.setenv("SPICYGOV_FEC_INSIGHTS_CACHE_DIR", str(corrupt_cache))
+        mcp = server.build_server()
+        res = _call_mcp_dict(mcp, "fec_committee_insights", {"committee_id": "C00923706"})
+        assert res["status"] == "unavailable"
+        assert res["error_kind"] == "FecInsightsIntegrityError"
+        assert list(corrupt_cache.rglob("*.parquet")) == []
+
+
+def test_top_fec_committee_insights_rankings_and_filters(tmp_path, monkeypatch):
+    monkeypatch.setenv("SPICYGOV_FEC_INSIGHTS_ALLOW_LOOPBACK_HTTP", "1")
     _, root = _write_synthetic_release(tmp_path / "srv")
     cache_dir = tmp_path / "cache"
 
@@ -616,6 +771,7 @@ def test_top_fec_committee_insights_rankings_and_filters(tmp_path):
 
 
 def test_mcp_tool_invocation_hints_and_graceful_fallback(tmp_path, monkeypatch):
+    monkeypatch.setenv("SPICYGOV_FEC_INSIGHTS_ALLOW_LOOPBACK_HTTP", "1")
     _, root = _write_synthetic_release(tmp_path / "srv")
     monkeypatch.setenv("SPICYGOV_FEC_INSIGHTS_CACHE_DIR", str(tmp_path / "cache"))
 
@@ -695,6 +851,7 @@ def _call_mcp_dict(mcp: Any, name: str, arguments: dict[str, Any]) -> dict[str, 
 
 
 def test_mcp_duckdb_views_discovery_describe_query_and_degradation(tmp_path, monkeypatch):
+    monkeypatch.setenv("SPICYGOV_FEC_INSIGHTS_ALLOW_LOOPBACK_HTTP", "1")
     rid, root = _write_synthetic_release(tmp_path / "srv")
     monkeypatch.setenv("SPICYGOV_FEC_INSIGHTS_CACHE_DIR", str(tmp_path / "cache"))
     monkeypatch.setattr(server, "DATA_DIR", None)
@@ -784,6 +941,59 @@ def test_mcp_duckdb_views_discovery_describe_query_and_degradation(tmp_path, mon
     server._reset_connection_cache()
 
 
+def test_mcp_warm_connection_recovers_from_503_and_tracks_rollover_generation(tmp_path, monkeypatch):
+    monkeypatch.setenv("SPICYGOV_FEC_INSIGHTS_ALLOW_LOOPBACK_HTTP", "1")
+    monkeypatch.setenv("SPICYGOV_FEC_INSIGHTS_CACHE_DIR", str(tmp_path / "cache"))
+    monkeypatch.setenv("SPICYGOV_FEC_INSIGHTS_TTL", "0")
+    srv_root = tmp_path / "srv"
+    rid1 = "1" * 64
+    rid2 = "2" * 64
+    _write_synthetic_release(srv_root, release_id=rid1)
+
+    now = [100.0]
+    monkeypatch.setattr(server, "_monotonic", lambda: now[0])
+    monkeypatch.setattr(server, "DATA_DIR", None)
+    monkeypatch.setattr(server, "TABLES", ())
+    monkeypatch.setattr(server, "R2_BASE_URL", str(tmp_path / "r2"))
+    monkeypatch.setattr(server, "_resolve_catalog_config", lambda: None)
+    monkeypatch.setattr(server, "load_public_http", lambda *_a, **_k: None)
+    monkeypatch.setattr(server, "_read_publication", lambda: server._Publication(publication.empty_index(), None, None))
+    server._reset_connection_cache()
+
+    status_box: list[int | None] = [503]
+    with _serve_directory(srv_root, status_override=status_box) as (url, _):
+        monkeypatch.setenv("SPICYGOV_FEC_INSIGHTS_URL", url)
+        mcp = server.build_server()
+
+        # 1. Cold start during 503 degrades cleanly to status='unavailable'.
+        cold = _call_mcp_dict(mcp, "list_sources", {})
+        assert cold["fec_insights"]["status"] == "unavailable"
+        gen_unavailable = cold["generation"]
+
+        # 2. Upstream recovers; advance past early-refresh cooldown and request a FEC insights table -> recovers!
+        status_box[0] = None
+        now[0] += server._EARLY_REFRESH_COOLDOWN_SECONDS + 1.0
+        recovered_desc = _call_mcp_dict(mcp, "describe_table", {"table": "fec_committee_cycle_clean_summary"})
+        assert recovered_desc["available"] is True
+        assert recovered_desc["publication"]["release_id"] == rid1
+
+        warm_list = _call_mcp_dict(mcp, "list_sources", {})
+        assert warm_list["fec_insights"]["status"] == "bound"
+        assert warm_list["fec_insights"]["release_id"] == rid1
+        gen_rid1 = warm_list["generation"]
+        assert gen_rid1 != gen_unavailable
+
+        # 3. New release published (rid1 -> rid2); advance past connection TTL -> warm connection rolls over!
+        _write_synthetic_release(srv_root, release_id=rid2)
+        now[0] += server._CONNECTION_TTL_SECONDS + 1.0
+        rolled = _call_mcp_dict(mcp, "list_sources", {})
+        assert rolled["fec_insights"]["status"] == "bound"
+        assert rolled["fec_insights"]["release_id"] == rid2
+        assert rolled["generation"] != gen_rid1
+
+    server._reset_connection_cache()
+
+
 def test_cloudflare_config_renders_and_validates_fec_insights_url(monkeypatch):
     monkeypatch.setenv("SPICYREGS_DOMAIN", "spicygov.ai")
     rendered = render_cloudflare_config.render_config()
@@ -796,6 +1006,16 @@ def test_cloudflare_config_renders_and_validates_fec_insights_url(monkeypatch):
     parsed_custom = json.loads(re.sub(r"^\s*//.*$", "", rendered_custom, flags=re.MULTILINE))
     assert parsed_custom["vars"]["SPICYGOV_FEC_INSIGHTS_URL"] == custom
 
-    monkeypatch.setenv("SPICYGOV_FEC_INSIGHTS_URL", "http://insecure.example/current.json")
-    with pytest.raises(ValueError, match="HTTPS"):
-        render_cloudflare_config.render_config()
+    for bad_url in (
+        "http://insecure.example/current.json",
+        "https://user:pass@data.spicygov.ai/spicygov/fec-insights/current.json",
+        "https://@data.spicygov.ai/spicygov/fec-insights/current.json",
+        "https://data.spicygov.ai/spicygov/../fec-insights/current.json",
+        "https://data.spicygov.ai/spicygov/%2e%2e/current.json",
+        "https://data.spicygov.ai/spicygov/fec-insights/current.json?x=1",
+        "https://data.spicygov.ai/spicygov/fec-insights/current.json#frag",
+        "https://data.spicygov.ai/spicygov/fec-insights/not-json",
+    ):
+        monkeypatch.setenv("SPICYGOV_FEC_INSIGHTS_URL", bad_url)
+        with pytest.raises(ValueError, match="SPICYGOV_FEC_INSIGHTS_URL"):
+            render_cloudflare_config.render_config()

@@ -25,7 +25,8 @@ Privacy & runtime boundary:
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import date, datetime
 from decimal import Decimal
@@ -41,13 +42,13 @@ import tempfile
 import threading
 from time import monotonic
 from typing import Any, Literal
-from urllib.parse import urlsplit
+from urllib.parse import urljoin, urlsplit
 
 import duckdb
 import httpx
 
 from spicy_regs.public_url import resolve_domain
-from spicy_regs.runtime_bounds import checkpoint, remaining_timeout
+from spicy_regs.runtime_bounds import bounded_connection, checkpoint, remaining_timeout
 
 logger = logging.getLogger(__name__)
 
@@ -87,6 +88,7 @@ MAX_PARQUET_BYTES = 128 * 1024 * 1024
 DEFAULT_CONTROL_TIMEOUT_SECONDS = 10.0
 DEFAULT_PARQUET_TIMEOUT_SECONDS = 30.0
 DEFAULT_POINTER_TTL_SECONDS = 300.0
+DEFAULT_DUCKDB_MEMORY_LIMIT = "512MB"
 _READ_CHUNK_BYTES = 64 * 1024
 
 PRIVACY_NOTICE = (
@@ -98,6 +100,7 @@ PRIVACY_NOTICE = (
 
 _HEX64_RE = re.compile(r"^[0-9a-f]{64}$")
 _COMMITTEE_ID_RE = re.compile(r"^C[0-9]{8}$")
+_REMOTE_KEY_RE = re.compile(r"^[A-Za-z0-9._/-]+$")
 _LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
 
 
@@ -262,7 +265,13 @@ def _pointer_ttl_seconds() -> float:
     return max(0.0, ttl)
 
 
-def _validate_pointer_url(url: str) -> str:
+def _loopback_http_allowed(allow_loopback_http: bool | None) -> bool:
+    if allow_loopback_http is not None:
+        return allow_loopback_http
+    return os.environ.get("SPICYGOV_FEC_INSIGHTS_ALLOW_LOOPBACK_HTTP", "").strip() == "1"
+
+
+def _validate_pointer_url(url: str, *, allow_loopback_http: bool | None = None) -> str:
     cleaned = url.strip()
     if not cleaned:
         raise FecInsightsIntegrityError("FEC insights pointer URL must not be empty.")
@@ -270,24 +279,44 @@ def _validate_pointer_url(url: str) -> str:
         raise FecInsightsIntegrityError("FEC insights pointer URL contains illegal characters.")
     parsed = urlsplit(cleaned)
     host = (parsed.hostname or "").lower()
-    if not host or parsed.username or parsed.password or parsed.fragment or parsed.query:
+    if (
+        not host
+        or parsed.username is not None
+        or parsed.password is not None
+        or "@" in parsed.netloc
+        or parsed.fragment
+        or parsed.query
+    ):
         raise FecInsightsIntegrityError(
             "FEC insights pointer URL must be a clean URL without credentials, query string, or fragment."
         )
     if parsed.scheme == "https":
         pass
-    elif parsed.scheme == "http" and host in _LOOPBACK_HOSTS:
+    elif parsed.scheme == "http" and host in _LOOPBACK_HOSTS and _loopback_http_allowed(allow_loopback_http):
         pass
     else:
         raise FecInsightsIntegrityError(
-            "FEC insights pointer URL must use https:// (http:// is permitted only for loopback testing)."
+            "FEC insights pointer URL must use https:// (loopback http:// requires explicit opt-in)."
         )
-    if not parsed.path or not parsed.path.endswith(".json") or "/" not in parsed.path.lstrip("/"):
-        raise FecInsightsIntegrityError("FEC insights pointer URL must point to a JSON pointer document.")
+    path_parts = parsed.path.split("/")
+    if (
+        not parsed.path
+        or not parsed.path.endswith(".json")
+        or "/" not in parsed.path.lstrip("/")
+        or "%" in parsed.path
+        or any(part in (".", "..") for part in path_parts)
+    ):
+        raise FecInsightsIntegrityError(
+            "FEC insights pointer URL must point to a clean JSON pointer path without traversal segments."
+        )
     return cleaned
 
 
-def resolve_fec_insights_url(pointer_url: str | None = None) -> str:
+def resolve_fec_insights_url(
+    pointer_url: str | None = None,
+    *,
+    allow_loopback_http: bool | None = None,
+) -> str:
     """Resolve the public FEC insights pointer URL.
 
     Precedence:
@@ -298,14 +327,17 @@ def resolve_fec_insights_url(pointer_url: str | None = None) -> str:
     4. Default ``https://data.spicygov.ai/spicygov/fec-insights/current.json``.
     """
     if pointer_url is not None and pointer_url.strip():
-        return _validate_pointer_url(pointer_url)
+        return _validate_pointer_url(pointer_url, allow_loopback_http=allow_loopback_http)
     env_url = os.environ.get("SPICYGOV_FEC_INSIGHTS_URL", "").strip()
     if env_url:
-        return _validate_pointer_url(env_url)
+        return _validate_pointer_url(env_url, allow_loopback_http=allow_loopback_http)
     env_domain = os.environ.get("SPICYREGS_DOMAIN", "").strip()
     if env_domain:
         domain = resolve_domain()
-        return _validate_pointer_url(f"https://data.{domain}/{FEC_INSIGHTS_POINTER_PATH}")
+        return _validate_pointer_url(
+            f"https://data.{domain}/{FEC_INSIGHTS_POINTER_PATH}",
+            allow_loopback_http=False,
+        )
     return DEFAULT_FEC_INSIGHTS_URL
 
 
@@ -355,10 +387,10 @@ def _validate_non_negative_int(value: Any, label: str) -> int:
 def _validate_remote_key(value: Any, *, release_id: str, label: str) -> str:
     if not isinstance(value, str) or not value:
         raise FecInsightsIntegrityError(f"Invalid {label}: expected non-empty relative remote_key.")
-    if value.startswith("/") or "://" in value or "\\" in value:
-        raise FecInsightsIntegrityError(f"Invalid {label}: remote_key must be a relative path.")
-    if any(ch in value for ch in ("'", '"', "?", "#", "\x00", "\n", "\r")):
-        raise FecInsightsIntegrityError(f"Invalid {label}: remote_key contains illegal characters.")
+    if value.startswith("/") or not _REMOTE_KEY_RE.fullmatch(value):
+        raise FecInsightsIntegrityError(
+            f"Invalid {label}: remote_key must be a relative path matching ^[A-Za-z0-9._/-]+$."
+        )
     parts = value.split("/")
     if any(part in ("", ".", "..") for part in parts):
         raise FecInsightsIntegrityError(f"Invalid {label}: remote_key contains invalid path segments.")
@@ -370,15 +402,40 @@ def _validate_remote_key(value: Any, *, release_id: str, label: str) -> str:
     return value
 
 
+def _join_same_origin(base_url: str, remote_key: str, *, label: str) -> str:
+    """Join ``base_url`` and validated ``remote_key`` and re-verify exact same-origin invariants."""
+    normalized_base = base_url.rstrip("/")
+    candidate = urljoin(f"{normalized_base}/", remote_key)
+    base_parsed = urlsplit(normalized_base)
+    cand_parsed = urlsplit(candidate)
+    expected_path_prefix = f"{base_parsed.path.rstrip('/')}/"
+    if (
+        (cand_parsed.scheme, cand_parsed.netloc) != (base_parsed.scheme, base_parsed.netloc)
+        or cand_parsed.username is not None
+        or cand_parsed.password is not None
+        or "@" in cand_parsed.netloc
+        or cand_parsed.query
+        or cand_parsed.fragment
+        or not cand_parsed.path.startswith(expected_path_prefix)
+    ):
+        raise FecInsightsIntegrityError(f"Derived URL for {label} violated same-origin invariants.")
+    return candidate
+
+
 def _ensure_private_dir(path: Path) -> None:
-    path.mkdir(parents=True, mode=0o700, exist_ok=True)
-    fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        path.mkdir(parents=True, mode=0o700, exist_ok=True)
+        fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    except OSError as exc:
+        raise FecInsightsIntegrityError(f"Cache directory {path} is not a safe private directory: {exc}") from exc
     try:
         info = os.fstat(fd)
         if info.st_uid != os.geteuid():
             raise FecInsightsIntegrityError(f"Cache directory {path} is not owned by the current user.")
         if stat.S_IMODE(info.st_mode) & 0o077:
             os.fchmod(fd, 0o700)
+    except OSError as exc:
+        raise FecInsightsIntegrityError(f"Cannot verify permissions on cache directory {path}: {exc}") from exc
     finally:
         os.close(fd)
 
@@ -536,7 +593,7 @@ def _parse_and_verify_release(pointer_url: str) -> FecInsightsRelease:
         else None
     )
 
-    manifest_url = f"{base_url}/{manifest_key}"
+    manifest_url = _join_same_origin(base_url, manifest_key, label="release.manifest.json")
     manifest_raw = _fetch_bytes(manifest_url, max_bytes=MAX_CONTROL_BYTES)
     _verify_bytes_digest(
         manifest_raw,
@@ -573,7 +630,7 @@ def _parse_and_verify_release(pointer_url: str) -> FecInsightsRelease:
         else None
     )
 
-    catalog_url = f"{base_url}/{catalog_key}"
+    catalog_url = _join_same_origin(base_url, catalog_key, label="catalog.ddk.json")
     catalog_raw = _fetch_bytes(catalog_url, max_bytes=MAX_CONTROL_BYTES)
     _verify_bytes_digest(
         catalog_raw,
@@ -640,7 +697,7 @@ def _parse_and_verify_release(pointer_url: str) -> FecInsightsRelease:
             members.append(
                 TableMember(
                     remote_key=rkey,
-                    url=f"{base_url}/{rkey}",
+                    url=_join_same_origin(base_url, rkey, label=f"{table_name}.members[{idx}]"),
                     sha256=m_sha,
                     size=m_size,
                     rows=m_rows,
@@ -698,9 +755,10 @@ def load_fec_insights_release(
     *,
     pointer_url: str | None = None,
     force_refresh: bool = False,
+    allow_loopback_http: bool | None = None,
 ) -> FecInsightsRelease:
     """Resolve and cryptographically verify the current public FEC insights release."""
-    resolved_url = resolve_fec_insights_url(pointer_url)
+    resolved_url = resolve_fec_insights_url(pointer_url, allow_loopback_http=allow_loopback_http)
     ttl = _pointer_ttl_seconds()
     now = monotonic()
     with _cache_lock:
@@ -727,8 +785,35 @@ def load_fec_insights_release(
     return fresh
 
 
+@contextmanager
+def _open_hardened_duckdb(allowed_paths: Sequence[Path]) -> Iterator[duckdb.DuckDBPyConnection]:
+    """Open a locked-down read-only DuckDB connection restricted strictly to ``allowed_paths``."""
+    temp_root = os.environ.get("SPICY_REGS_TEMP_DIR") or tempfile.gettempdir()
+    with tempfile.TemporaryDirectory(prefix="spicy-fec-duckdb-", dir=temp_root) as spill_dir:
+        con = duckdb.connect(":memory:")
+        try:
+            with bounded_connection(con):
+                con.execute("SET preserve_insertion_order=false")
+                con.execute("SET autoinstall_known_extensions=false")
+                con.execute("SET autoload_known_extensions=false")
+                con.execute("SET allow_unsigned_extensions=false")
+                if con.execute("SELECT current_setting('allow_persistent_secrets')").fetchone() != (False,):
+                    con.execute("SET allow_persistent_secrets=false")
+                escaped_spill = spill_dir.replace("'", "''")
+                con.execute(f"SET temp_directory='{escaped_spill}'")
+                con.execute(f"SET memory_limit='{DEFAULT_DUCKDB_MEMORY_LIMIT}'")
+                con.execute("SET allowed_paths=?", [[str(path) for path in allowed_paths]])
+                con.execute("SET enable_external_access=false")
+                con.execute("SET lock_configuration=true")
+                yield con
+        except duckdb.Error as exc:
+            raise FecInsightsIntegrityError(f"DuckDB read over public FEC insights Parquet failed: {exc}") from exc
+        finally:
+            con.close()
+
+
 def _verify_cached_file(path: Path, *, expected_sha256: str, expected_size: int) -> bool:
-    """Verify an existing cached Parquet file safely (no symlinks, exact size & SHA-256)."""
+    """Verify an existing cached Parquet file safely (no symlinks, owner-only, exact size & SHA-256)."""
     try:
         fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
     except FileNotFoundError:
@@ -737,8 +822,8 @@ def _verify_cached_file(path: Path, *, expected_sha256: str, expected_size: int)
         raise FecInsightsIntegrityError(f"Cannot safely inspect cached FEC insights file {path}: {exc}") from exc
     try:
         info = os.fstat(fd)
-        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
-            raise FecInsightsIntegrityError(f"Cached FEC insights entry is not a regular file: {path}")
+        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_uid != os.geteuid():
+            raise FecInsightsIntegrityError(f"Cached FEC insights entry is not an owned regular file: {path}")
         if info.st_size != expected_size:
             return False
         digest = hashlib.sha256()
@@ -750,9 +835,59 @@ def _verify_cached_file(path: Path, *, expected_sha256: str, expected_size: int)
         os.close(fd)
 
 
-def _download_verified_parquet(member: TableMember, dest: Path, *, timeout: float = DEFAULT_PARQUET_TIMEOUT_SECONDS) -> Path:
+def _sql_parquet_list(paths: Sequence[Path]) -> str:
+    escaped = ", ".join("'" + str(path).replace("'", "''") + "'" for path in paths)
+    return f"read_parquet([{escaped}], hive_partitioning=false)"
+
+
+def _verify_single_parquet_public_audience(path: Path, table_name: str) -> None:
+    """Fail-closed check that ``path`` has a ``VARCHAR`` ``audience`` column with every row equal to ``'public'``."""
+    scan = _sql_parquet_list((path,))
+    with _open_hardened_duckdb((path,)) as con:
+        described = con.execute(f"DESCRIBE SELECT * FROM {scan}").fetchall()
+        column_types = {row[0]: str(row[1]).upper() for row in described}
+        if "audience" not in column_types:
+            raise FecInsightsAudienceError(
+                f"Refusing FEC insights table {table_name!r}: missing required 'audience' column."
+            )
+        if column_types["audience"] != "VARCHAR":
+            raise FecInsightsAudienceError(
+                f"Refusing FEC insights table {table_name!r}: expected VARCHAR 'audience' column, "
+                f"got {column_types['audience']!r}."
+            )
+        row = con.execute(f"SELECT COUNT(*) FROM {scan} WHERE audience IS DISTINCT FROM 'public'").fetchone()
+        non_public = int(row[0]) if row is not None else 0
+        if non_public > 0:
+            raise FecInsightsAudienceError(
+                f"Refusing FEC insights table {table_name!r}: found {non_public} row(s) with audience != 'public'."
+            )
+
+
+def _download_verified_parquet(
+    member: TableMember,
+    dest: Path,
+    *,
+    table_name: str,
+    timeout: float = DEFAULT_PARQUET_TIMEOUT_SECONDS,
+) -> Path:
     _ensure_private_dir(dest.parent)
+    cache_key = (str(dest), member.sha256)
     if _verify_cached_file(dest, expected_sha256=member.sha256, expected_size=member.size):
+        with _cache_lock:
+            already_verified = cache_key in _verified_parquet_audience
+        if not already_verified:
+            try:
+                _verify_single_parquet_public_audience(dest, table_name)
+            except (FecInsightsAudienceError, FecInsightsIntegrityError):
+                try:
+                    dest.unlink(missing_ok=True)
+                except OSError:
+                    pass
+                raise
+            with _cache_lock:
+                if len(_verified_parquet_audience) >= 256:
+                    _verified_parquet_audience.clear()
+                _verified_parquet_audience.add(cache_key)
         return dest
 
     headers = {"User-Agent": USER_AGENT, "Accept-Encoding": "identity"}
@@ -787,7 +922,7 @@ def _download_verified_parquet(member: TableMember, dest: Path, *, timeout: floa
                     digest.update(chunk)
                     tmp.write(chunk)
             tmp.flush()
-            os.fchmod(tmp.fileno(), 0o444)
+            os.fchmod(tmp.fileno(), 0o400)
         if written != member.size:
             raise FecInsightsIntegrityError(
                 f"Parquet size mismatch for {member.remote_key}: expected {member.size}, got {written}."
@@ -797,8 +932,14 @@ def _download_verified_parquet(member: TableMember, dest: Path, *, timeout: floa
             raise FecInsightsIntegrityError(
                 f"Parquet SHA-256 mismatch for {member.remote_key}: expected {member.sha256}, got {actual_sha256}."
             )
+        # Validate schema and audience=='public' on the staged temp file BEFORE publishing to dest.
+        _verify_single_parquet_public_audience(tmp_path, table_name)
         os.replace(tmp_path, dest)
         tmp_path = None
+        with _cache_lock:
+            if len(_verified_parquet_audience) >= 256:
+                _verified_parquet_audience.clear()
+            _verified_parquet_audience.add(cache_key)
     except (FecInsightsError, TimeoutError):
         raise
     except (httpx.HTTPError, httpx.InvalidURL, OSError) as exc:
@@ -812,55 +953,13 @@ def _download_verified_parquet(member: TableMember, dest: Path, *, timeout: floa
     return dest
 
 
-def _sql_parquet_list(paths: Sequence[Path]) -> str:
-    escaped = ", ".join("'" + str(path).replace("'", "''") + "'" for path in paths)
-    return f"read_parquet([{escaped}], hive_partitioning=false)"
-
-
-def _verify_parquet_public_audience(paths: Sequence[Path], table_name: str, members: Sequence[TableMember]) -> None:
-    keys = [(str(path), member.sha256) for path, member in zip(paths, members, strict=True)]
-    with _cache_lock:
-        if all(key in _verified_parquet_audience for key in keys):
-            return
-
-    scan = _sql_parquet_list(paths)
-    try:
-        with duckdb.connect() as con:
-            described = con.execute(f"DESCRIBE SELECT * FROM {scan}").fetchall()
-            columns = {row[0] for row in described}
-            if "audience" not in columns:
-                raise FecInsightsAudienceError(
-                    f"Refusing FEC insights table {table_name!r}: missing required 'audience' column."
-                )
-            row = con.execute(f"SELECT COUNT(*) FROM {scan} WHERE audience IS DISTINCT FROM 'public'").fetchone()
-            non_public = int(row[0]) if row is not None else 0
-            if non_public > 0:
-                raise FecInsightsAudienceError(
-                    f"Refusing FEC insights table {table_name!r}: found {non_public} row(s) with audience != 'public'."
-                )
-    except FecInsightsAudienceError:
-        for path in paths:
-            try:
-                path.unlink(missing_ok=True)
-            except OSError:
-                pass
-        raise
-    except duckdb.Error as exc:
-        raise FecInsightsIntegrityError(f"Could not validate Parquet table {table_name!r}: {exc}") from exc
-
-    with _cache_lock:
-        if len(_verified_parquet_audience) >= 256:
-            _verified_parquet_audience.clear()
-        _verified_parquet_audience.update(keys)
-
-
 def ensure_table_cached(
     release: FecInsightsRelease,
     table_name: str,
     *,
     cache_dir: Path | str | None = None,
 ) -> tuple[Path, ...]:
-    """Download (if needed), SHA-256-verify, and audience-verify a public FEC insights table."""
+    """Download (if needed), SHA-256-verify, and pre-commit audience-verify a public FEC insights table."""
     if release.audience != REQUIRED_AUDIENCE:
         raise FecInsightsAudienceError(
             f"Refusing non-public release audience={release.audience!r} for {table_name!r}."
@@ -879,9 +978,8 @@ def ensure_table_cached(
     paths: list[Path] = []
     for idx, member in enumerate(meta.members):
         dest = table_dir / f"{idx:04d}-{member.sha256[:16]}.parquet"
-        paths.append(_download_verified_parquet(member, dest))
+        paths.append(_download_verified_parquet(member, dest, table_name=table_name))
 
-    _verify_parquet_public_audience(paths, table_name, meta.members)
     return tuple(paths)
 
 
@@ -933,7 +1031,7 @@ def get_committee_fec_insights(
     zip_scan = _sql_parquet_list(zip_paths)
     bundling_scan = _sql_parquet_list(bundling_paths)
 
-    with duckdb.connect() as con:
+    with _open_hardened_duckdb((*summary_paths, *zip_paths, *bundling_paths)) as con:
         cur = con.execute(
             f"SELECT * FROM {summary_scan} WHERE reporting_committee_id = ? AND audience = 'public' ORDER BY cycle DESC",
             [normalized_id],
@@ -1227,7 +1325,7 @@ def top_fec_committee_insights(
         "LIMIT ?"
     )
 
-    with duckdb.connect() as con:
+    with _open_hardened_duckdb((*summary_paths, *bundling_paths)) as con:
         cur = con.execute(sql, params)
         cols = [desc[0] for desc in cur.description or ()]
         committees = [_row_to_dict(cols, row) for row in cur.fetchall()]

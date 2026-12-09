@@ -23,8 +23,23 @@ def render_config() -> str:
     fec_insights_url = os.environ.get("SPICYGOV_FEC_INSIGHTS_URL", "").strip()
     if fec_insights_url:
         parsed = urlsplit(fec_insights_url)
-        if parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password:
-            raise ValueError("SPICYGOV_FEC_INSIGHTS_URL must be an absolute HTTPS URL without credentials")
+        path_parts = parsed.path.split("/")
+        if (
+            parsed.scheme != "https"
+            or not parsed.hostname
+            or parsed.username is not None
+            or parsed.password is not None
+            or "@" in parsed.netloc
+            or parsed.query
+            or parsed.fragment
+            or "%" in parsed.path
+            or any(part in (".", "..") for part in path_parts)
+            or not parsed.path.endswith(".json")
+            or any(ch in fec_insights_url for ch in ("'", "\\", "\x00", "\n", "\r", " ", "\t"))
+        ):
+            raise ValueError(
+                "SPICYGOV_FEC_INSIGHTS_URL must be a clean absolute HTTPS URL to a JSON pointer without credentials or path traversal"
+            )
     for token, value in {
         "SPICYREGS_DOMAIN": resolve_domain(),
         "R2_PUBLIC_URL": resolve_r2_base_url(),

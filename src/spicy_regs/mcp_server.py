@@ -1714,7 +1714,13 @@ def _pinned_record(cursor: duckdb.DuckDBPyConnection, table: str) -> dict | None
 def _connection_generation(cursor: duckdb.DuckDBPyConnection) -> str:
     """A short digest of every pin this connection holds, so a client paging list_sources can tell its pages match."""
     digest = hashlib.sha256()
-    for table in ("_spicy_publication", "_spicy_rulemaking", "_spicy_local_selection", "_spicy_archive"):
+    for table in (
+        "_spicy_publication",
+        "_spicy_rulemaking",
+        "_spicy_local_selection",
+        "_spicy_archive",
+        "_spicy_fec_insights",
+    ):
         try:
             row = cursor.execute(f"SELECT snapshot FROM {table}").fetchone()
         except duckdb.CatalogException:
@@ -2335,6 +2341,8 @@ def _claim_pointer_refresh(current, cached_at: float) -> bool:
                 known = {*TABLES, "etl_receipts"} | {
                     name for name, entry in relationships.items() if entry["status"] == "unavailable"
                 }
+                if _should_bind_fec_insights():
+                    known.update(FEC_INSIGHTS_PUBLIC_TABLES)
                 present = set(_available_tables(cursor)) if _discovery_only.get() else _registered_tables(cursor)
                 if not (requested & known) - present:
                     return False
@@ -2496,6 +2504,44 @@ def _get_connection() -> duckdb.DuckDBPyConnection:
     return replacement
 
 
+def _fec_insights_changed(current: duckdb.DuckDBPyConnection) -> bool:
+    """Return True when the live public FEC insights release moved or recovered from unavailable."""
+    with current.cursor() as cursor:
+        pinned = _pinned_record(cursor, "_spicy_fec_insights")
+        scope = _pinned_record(cursor, "_spicy_query_scope")
+    requested = _requested_relations.get()
+    wants_insights = (
+        pinned is not None
+        or scope is None
+        or _discovery_only.get()
+        or requested is None
+        or bool(requested & set(FEC_INSIGHTS_PUBLIC_TABLES))
+    )
+    if not wants_insights:
+        return False
+
+    from spicy_regs.fec_insights_client import (
+        FecInsightsError,
+        load_fec_insights_release,
+        resolve_fec_insights_url,
+    )
+
+    try:
+        live = load_fec_insights_release(pointer_url=resolve_fec_insights_url(), force_refresh=True)
+    except TimeoutError:
+        raise
+    except (FecInsightsError, OSError, ValueError):
+        # Upstream still unavailable: retain the existing warm connection (bound or degraded).
+        return False
+    if pinned is None or pinned.get("status") != "bound":
+        return True
+    return (
+        pinned.get("release_id") != live.release_id
+        or pinned.get("selection_revision") != live.selection_revision
+        or pinned.get("pointer_url") != live.pointer_url
+    )
+
+
 def _refreshed(current: duckdb.DuckDBPyConnection) -> duckdb.DuckDBPyConnection:
     """``current`` while its remote pointers have not moved; otherwise a new connection."""
     if DATA_DIR is not None:
@@ -2514,6 +2560,8 @@ def _refreshed(current: duckdb.DuckDBPyConnection) -> duckdb.DuckDBPyConnection:
         return _build_connection(publication)
     selected = _fec_release_configuration(current, _publication_status(current)["publication"])
     if selected != _pinned_record(current, "_spicy_fec_release"):
+        return _build_connection(publication)
+    if _should_bind_fec_insights() and _fec_insights_changed(current):
         return _build_connection(publication)
     return current
 

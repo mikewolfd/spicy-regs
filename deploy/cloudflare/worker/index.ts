@@ -13,6 +13,43 @@
 import { Container, getContainer } from "@cloudflare/containers";
 import startReader from "../start_reader.py";
 
+function sanitizeFecInsightsUrl(raw: unknown): string {
+  if (typeof raw !== "string") return "";
+  const trimmed = raw.trim();
+  if (!trimmed || /['\\\x00\r\n\t ]/.test(trimmed)) return "";
+  if (!trimmed.toLowerCase().startsWith("https://")) return "";
+  const withoutScheme = trimmed.slice("https://".length);
+  const slashIdx = withoutScheme.indexOf("/");
+  if (slashIdx <= 0) return "";
+  const rawAuthority = withoutScheme.slice(0, slashIdx);
+  const rawPath = withoutScheme.slice(slashIdx);
+  if (
+    rawAuthority.includes("@") ||
+    rawPath.includes("%") ||
+    rawPath.split("/").some((segment) => segment === "." || segment === "..")
+  ) {
+    return "";
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return "";
+  }
+  if (
+    parsed.protocol !== "https:" ||
+    !parsed.hostname ||
+    parsed.username !== "" ||
+    parsed.password !== "" ||
+    parsed.search !== "" ||
+    parsed.hash !== "" ||
+    !parsed.pathname.endsWith(".json")
+  ) {
+    return "";
+  }
+  return trimmed;
+}
+
 export class McpContainer extends Container<Env> {
   defaultPort = 8080;
   // Applies even if the platform starts the previous image during rollout.
@@ -79,10 +116,9 @@ export class McpContainer extends Container<Env> {
     SPICY_REGS_R2_URL: this.env.SPICY_REGS_R2_URL,
     SPICY_REGS_FEC_RELEASE_SHA256: this.env.SPICY_REGS_FEC_RELEASE_SHA256,
     SPICY_REGS_CONSUMER_IMAGE_DIGEST: this.env.SPICY_REGS_CONSUMER_IMAGE_DIGEST,
-    SPICYGOV_FEC_INSIGHTS_URL:
-      "SPICYGOV_FEC_INSIGHTS_URL" in this.env && typeof this.env.SPICYGOV_FEC_INSIGHTS_URL === "string"
-        ? this.env.SPICYGOV_FEC_INSIGHTS_URL
-        : "",
+    SPICYGOV_FEC_INSIGHTS_URL: sanitizeFecInsightsUrl(
+      "SPICYGOV_FEC_INSIGHTS_URL" in this.env ? this.env.SPICYGOV_FEC_INSIGHTS_URL : "",
+    ),
     R2_CATALOG_URI: this.env.R2_CATALOG_URI,
     R2_CATALOG_WAREHOUSE: this.env.R2_CATALOG_WAREHOUSE,
     R2_CATALOG_NAMESPACE: this.env.R2_CATALOG_NAMESPACE,

@@ -29,13 +29,31 @@ test("SDK entrypoint embeds the same launch owner used by the image", () => {
   assert.deepEqual(new McpContainer({}, {}).entrypoint, ["python", "-c", startup]);
 });
 
-test("container forwards optional SPICYGOV_FEC_INSIGHTS_URL cleanly", () => {
+test("container forwards optional SPICYGOV_FEC_INSIGHTS_URL cleanly and fails closed on invalid URLs", () => {
   assert.equal(new McpContainer({}, {}).envVars.SPICYGOV_FEC_INSIGHTS_URL, "");
   const custom = "https://data.spicygov.ai/spicygov/fec-insights/current.json";
   assert.equal(
     new McpContainer({}, { SPICYGOV_FEC_INSIGHTS_URL: custom }).envVars.SPICYGOV_FEC_INSIGHTS_URL,
     custom,
   );
+  for (const invalid of [
+    "http://data.spicygov.ai/spicygov/fec-insights/current.json",
+    "http://127.0.0.1:8080/spicygov/fec-insights/current.json",
+    "https://user:pass@data.spicygov.ai/spicygov/fec-insights/current.json",
+    "https://@data.spicygov.ai/spicygov/fec-insights/current.json",
+    "https://data.spicygov.ai/spicygov/fec-insights/current.json?token=1",
+    "https://data.spicygov.ai/spicygov/fec-insights/current.json#frag",
+    "https://data.spicygov.ai/spicygov/../fec-insights/current.json",
+    "https://data.spicygov.ai/spicygov/%2e%2e/current.json",
+    "https://data.spicygov.ai/spicygov/fec-insights/not-json",
+    "not a url",
+  ]) {
+    assert.equal(
+      new McpContainer({}, { SPICYGOV_FEC_INSIGHTS_URL: invalid }).envVars.SPICYGOV_FEC_INSIGHTS_URL,
+      "",
+      `expected invalid URL to fail closed: ${invalid}`,
+    );
+  }
 });
 
 function scenario({ status = 500, running = true, probeError, startError } = {}) {
