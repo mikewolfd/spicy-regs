@@ -45,11 +45,13 @@ name, so their digests are recorded here, hashed from the bytes at `000770ea`:
 - **Prior reader provider** `spicy_docs-0.85.0+readers.20261203.5` (paired with `spicy_docs_citations-1.2.3-py3-none-any.whl`, `sha256:c43bff00...`, unchanged from `.4`) is built offline (`sha256:f8521e9b...`) from `spicy-docs` `fork/main` commit `223f0999`. It adds spicy-docs#103 (GPO `BGsddV01` bold minus mapped to hyphen-minus; body-text derivation `007`, with htm/xml/uslm/txt reading as `006`) atop `.4` (`28d74f90`: `spicy-docs-citations==1.2.3` `ss-h2fh`, `ss-paxv`, `ss-balb`, `ss-3u95`). CRPT/CHRG rule versions carry `text=007`, so PDF bodies re-read on their next rollup. Paired RefSpec wheel `refspec-0.1.0.dev31` (`sha256:56d1cf48...`) is built from RefSpec `60983de0`.
 
 - **Optional DDK catalog bridge wheel** `data_design_kit-0.2.0-py3-none-any.whl` is built
-  deterministically (`SOURCE_DATE_EPOCH=1700000000`) from `data-design-kit` commit
-  `7ac376b7177cf9ea39ba0afbd2c8ba9d3f21e95c` (tree `02cdca06ef6fb16e55b1afea85b191c9e4133b17`,
-  `sha256:90e58165fb4a9e36544cec09ce0b3d2739b24e339f54cc9979433f722ba9f120`,
-  631,571 bytes). Pinned only under the optional `ddk-bridge` extra and dependency group so base
-  CLI/MCP installs and `source-readers` remain untouched.
+  deterministically (`SOURCE_DATE_EPOCH=1700000000`) from `data-design-kit` `main` commit
+  `e6b0691249d8ecbbc6d66252fd730ec3fd7cfaf1` (tree `dd0744343b76fda7dcbad68ea6a9b0eb682ab743`,
+  `sha256:880ce3f7f05d725c559153fdeab075f87e96f67e783f4d121a8b8861d5fa7783`,
+  644,912 bytes), adding `ddk-x17g` per-source `searchCollection`, `keyEncoding="at"`, and
+  `sourceUrlField` support for native `urn:ddk:search:source-map` publication. Pinned only under
+  the optional `ddk-bridge` extra and dependency group so base CLI/MCP installs and
+  `source-readers` remain untouched.
 
 - **Selected OGE Integrity 278e & expanded public executive-disclosures reader provider** `spicy_docs-0.85.0+readers.20261128.8` is built from
   `28efde34b85e2366a8423c73f3245ddea098721d` (tree `b3661e1167f3401afa93b43159d58a7c83d000bc`,

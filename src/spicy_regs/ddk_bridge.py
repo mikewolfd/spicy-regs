@@ -17,7 +17,7 @@ installs require zero ``ddk`` runtime dependency.
 from __future__ import annotations
 
 import argparse
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -30,6 +30,7 @@ from pathlib import Path, PurePosixPath
 import re
 import sys
 import tempfile
+from types import MappingProxyType
 from typing import Any, NotRequired, TypedDict
 import urllib.error
 from urllib.parse import urlsplit
@@ -557,6 +558,12 @@ class _TableScopeGuidance(TypedDict, total=False):
 
 
 _LOOKUP_KEYS_EXT = "urn:ddk:catalog:lookup-keys"
+SEARCH_SOURCE_MAP_EXT = "urn:ddk:search:source-map"
+_SEARCH_SOURCE_ID_RE = re.compile(r"^[a-z][a-z0-9_-]{0,63}\Z")
+_SEARCH_COLLECTION_RE = re.compile(r"^[a-z][a-z0-9_-]{0,43}\Z")
+_RESERVED_SEARCH_COLLECTIONS = frozenset({"all", "default"})
+_SEARCH_KEY_ENCODINGS = frozenset({"colon", "at", "hex", "raw"})
+_COMPOUND_KEY_ENCODINGS = frozenset({"colon", "at"})
 
 _TABLE_SCOPE_GUIDANCE: dict[str, _TableScopeGuidance] = {
     "nominations": {
@@ -1210,6 +1217,668 @@ def _normalize_dataset_alias(table_name: str) -> str:
     if not cleaned:
         raise BridgeError(f"Cannot normalize table name {table_name!r} to a valid DDK dataset alias")
     return cleaned
+
+
+@dataclass(frozen=True)
+class SearchSourceMapping:
+    """Declarative DDK ``urn:ddk:search:source-map`` entry for one public SpicyGov table."""
+
+    source_id: str
+    table_name: str
+    search_collection: str
+    key_fields: tuple[str, ...]
+    key_encoding: str | None
+    source_url_field: str | None
+    snippet_source_fields: Mapping[str, tuple[str, ...]]
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.source_id, str) or not _SEARCH_SOURCE_ID_RE.fullmatch(self.source_id):
+            raise ValueError(f"Invalid DDK search source_id: {self.source_id!r}")
+        if not isinstance(self.table_name, str) or not self.table_name or self.table_name != self.table_name.strip():
+            raise ValueError(f"Search source {self.source_id!r} requires a trimmed non-empty table_name")
+        if (
+            not isinstance(self.search_collection, str)
+            or not _SEARCH_COLLECTION_RE.fullmatch(self.search_collection)
+            or self.search_collection in _RESERVED_SEARCH_COLLECTIONS
+        ):
+            raise ValueError(
+                f"Search source {self.source_id!r} has invalid searchCollection: {self.search_collection!r}"
+            )
+        if isinstance(self.key_fields, (str, bytes)) or not isinstance(self.key_fields, Sequence):
+            raise ValueError(
+                f"Search source {self.source_id!r} key_fields must be a sequence of column names, "
+                f"got {type(self.key_fields).__name__}"
+            )
+        key_fields_tuple = tuple(self.key_fields)
+        if any(not isinstance(col, str) or not col or col != col.strip() for col in key_fields_tuple):
+            raise ValueError(
+                f"Search source {self.source_id!r} has blank or whitespace-padded key_fields: {key_fields_tuple!r}"
+            )
+        if len(set(key_fields_tuple)) != len(key_fields_tuple):
+            raise ValueError(f"Search source {self.source_id!r} has duplicate key_fields: {key_fields_tuple!r}")
+        object.__setattr__(self, "key_fields", key_fields_tuple)
+        if not key_fields_tuple:
+            if self.key_encoding is not None:
+                raise ValueError(
+                    f"Search source {self.source_id!r} cannot declare key_encoding without key_fields"
+                )
+        elif len(key_fields_tuple) == 1:
+            if self.key_encoding not in _SEARCH_KEY_ENCODINGS:
+                raise ValueError(
+                    f"Search source {self.source_id!r} has invalid single-field key_encoding: {self.key_encoding!r}"
+                )
+        elif self.key_encoding not in _COMPOUND_KEY_ENCODINGS:
+            raise ValueError(
+                f"Search source {self.source_id!r} compound key_fields require key_encoding in "
+                f"{sorted(_COMPOUND_KEY_ENCODINGS)!r}, got {self.key_encoding!r}"
+            )
+        if self.source_url_field is not None and (
+            not isinstance(self.source_url_field, str)
+            or not self.source_url_field
+            or self.source_url_field != self.source_url_field.strip()
+        ):
+            raise ValueError(
+                f"Search source {self.source_id!r} has blank or whitespace-padded source_url_field: "
+                f"{self.source_url_field!r}"
+            )
+        if not isinstance(self.snippet_source_fields, Mapping) or not self.snippet_source_fields:
+            raise ValueError(f"Search source {self.source_id!r} requires non-empty snippet_source_fields")
+        frozen_snippets: dict[str, tuple[str, ...]] = {}
+        for field_name, columns in self.snippet_source_fields.items():
+            if not isinstance(field_name, str) or not field_name or field_name != field_name.strip():
+                raise ValueError(
+                    f"Search source {self.source_id!r} has blank or whitespace-padded snippet field name: "
+                    f"{field_name!r}"
+                )
+            if isinstance(columns, (str, bytes)) or not isinstance(columns, Sequence) or not columns:
+                raise ValueError(
+                    f"Search source {self.source_id!r} snippet_source_fields[{field_name!r}] must be a "
+                    f"non-empty sequence of column names"
+                )
+            cols_tuple = tuple(columns)
+            if any(not isinstance(col, str) or not col or col != col.strip() for col in cols_tuple):
+                raise ValueError(
+                    f"Search source {self.source_id!r} has blank or whitespace-padded column in "
+                    f"snippet_source_fields[{field_name!r}]: {cols_tuple!r}"
+                )
+            if len(set(cols_tuple)) != len(cols_tuple):
+                raise ValueError(
+                    f"Search source {self.source_id!r} has duplicate columns in "
+                    f"snippet_source_fields[{field_name!r}]: {cols_tuple!r}"
+                )
+            frozen_snippets[field_name] = cols_tuple
+        object.__setattr__(self, "snippet_source_fields", MappingProxyType(frozen_snippets))
+
+    @property
+    def dataset_alias(self) -> str:
+        return _normalize_dataset_alias(self.table_name)
+
+    def to_ddk_target(self) -> dict[str, Any]:
+        target: dict[str, Any] = {
+            "dataset": self.dataset_alias,
+            "searchCollection": self.search_collection,
+        }
+        if self.key_fields:
+            target["keyFields"] = list(self.key_fields)
+            if self.key_encoding is not None:
+                target["keyEncoding"] = self.key_encoding
+        if self.source_url_field is not None:
+            target["sourceUrlField"] = self.source_url_field
+        target["snippetSourceFields"] = {
+            field: list(columns) for field, columns in self.snippet_source_fields.items()
+        }
+        return target
+
+
+# Declarative non-comment SpicyGov search source registry grouped by SereneDB collection.
+# Regulatory comment tables (comments, comment_attributes, comment_attachments, comments_index,
+# pending_comment_text, state_comments, fcc_filings) are intentionally excluded.
+# snippet_source_fields keys target prepared SpicyEngine search-shard field names (title/summary/body,
+# plus the four explicit ODCS text columns on federal_register_documents) rather than raw Lane A
+# search_views.py column names, mapping each prepared field to its public ODCS source columns.
+# Compound keys use "@" (keyEncoding="at") because timestamps, URLs, sha256:... digests,
+# printing:... IDs, and OIRA organization strings contain ":" (whereas audited rows contain 0 "@").
+SEARCH_SOURCE_MAPPINGS: tuple[SearchSourceMapping, ...] = (
+    # --- federal_register ---
+    SearchSourceMapping(
+        source_id="federal_register_bodies",
+        table_name="federal_register_document_bodies",
+        search_collection="federal_register",
+        key_fields=("document_number", "publication_date"),
+        key_encoding="at",
+        source_url_field="body_url",
+        snippet_source_fields={
+            "title": ("title",),
+            "body": ("body_text",),
+        },
+    ),
+    # --- federal_register_documents ---
+    SearchSourceMapping(
+        source_id="federal_register_documents",
+        table_name="federal_register_documents",
+        search_collection="federal_register_documents",
+        key_fields=("document_number", "publication_date"),
+        key_encoding="at",
+        source_url_field="html_url",
+        snippet_source_fields={
+            "title": ("title",),
+            "abstract": ("abstract",),
+            "action": ("action",),
+            "disposition_notes": ("disposition_notes",),
+            "executive_order_notes": ("executive_order_notes",),
+        },
+    ),
+    # --- legislation ---
+    SearchSourceMapping(
+        source_id="congress_bills",
+        table_name="congress_bills",
+        search_collection="legislation",
+        key_fields=("bill_id",),
+        key_encoding="raw",
+        source_url_field=None,
+        snippet_source_fields={
+            "title": ("title", "short_title"),
+            "summary": ("short_title", "policy_area", "sponsor_full_name", "latest_action_text"),
+            "body": ("constitutional_authority_statement_text", "latest_action_text"),
+        },
+    ),
+    SearchSourceMapping(
+        source_id="bill_publisher_summaries",
+        table_name="bill_publisher_summaries",
+        search_collection="legislation",
+        key_fields=("bill_id", "summary_version_code", "action_date", "update_date"),
+        key_encoding="at",
+        source_url_field=None,
+        snippet_source_fields={
+            "title": ("action_desc", "bill_id"),
+            "summary": ("action_desc", "summary_html"),
+            "body": ("summary_html",),
+        },
+    ),
+    SearchSourceMapping(
+        source_id="uscode_edition_sections",
+        table_name="uscode_edition_sections",
+        search_collection="legislation",
+        key_fields=("observation_id",),
+        key_encoding="raw",
+        source_url_field=None,
+        snippet_source_fields={
+            "title": ("native_identifier", "source_context"),
+            "summary": ("native_identifier", "source_context"),
+            "body": ("body_text",),
+        },
+    ),
+    SearchSourceMapping(
+        source_id="statute_compilation_sections",
+        table_name="statute_compilation_sections",
+        search_collection="legislation",
+        key_fields=("compilation_id", "seq"),
+        key_encoding="at",
+        source_url_field=None,
+        snippet_source_fields={
+            "title": ("heading", "section_number", "compilation_id"),
+            "summary": ("heading", "section_number"),
+            "body": ("body",),
+        },
+    ),
+    SearchSourceMapping(
+        source_id="law_sections",
+        table_name="law_sections",
+        search_collection="legislation",
+        key_fields=("law_id", "seq"),
+        key_encoding="at",
+        source_url_field=None,
+        snippet_source_fields={
+            "title": ("heading", "section_number", "law_id"),
+            "summary": ("heading", "section_number"),
+            "body": ("body",),
+        },
+    ),
+    SearchSourceMapping(
+        source_id="amendments",
+        table_name="amendments",
+        search_collection="legislation",
+        key_fields=("amendment_id", "update_date", "source_revision_sha256"),
+        key_encoding="at",
+        source_url_field=None,
+        snippet_source_fields={
+            "title": ("purpose", "amendment_id"),
+            "summary": ("purpose", "description", "latest_action_text"),
+            "body": ("description", "purpose", "latest_action_text"),
+        },
+    ),
+    SearchSourceMapping(
+        source_id="cbo_cost_estimates",
+        table_name="cbo_cost_estimates",
+        search_collection="legislation",
+        key_fields=("bill_id", "publication_id"),
+        key_encoding="at",
+        source_url_field=None,
+        snippet_source_fields={
+            "title": ("title",),
+            "summary": ("title", "description"),
+            "body": ("description",),
+        },
+    ),
+    # --- rulemaking_dockets ---
+    SearchSourceMapping(
+        source_id="executive_order_observations",
+        table_name="executive_order_observations",
+        search_collection="rulemaking_dockets",
+        key_fields=("source_record_id",),
+        key_encoding="raw",
+        source_url_field="body_url",
+        snippet_source_fields={
+            "title": ("title",),
+            "summary": ("president_name", "disposition_notes", "executive_order_notes"),
+            "body": ("body_text",),
+        },
+    ),
+    SearchSourceMapping(
+        source_id="unified_agenda",
+        table_name="unified_agenda",
+        search_collection="rulemaking_dockets",
+        key_fields=("rin", "agenda_edition"),
+        key_encoding="at",
+        source_url_field=None,
+        snippet_source_fields={
+            "title": ("title",),
+            "summary": ("agency_name", "rule_stage", "abstract"),
+            "body": ("abstract",),
+        },
+    ),
+    SearchSourceMapping(
+        source_id="dockets",
+        table_name="dockets",
+        search_collection="rulemaking_dockets",
+        key_fields=("docket_id",),
+        key_encoding="raw",
+        source_url_field=None,
+        snippet_source_fields={
+            "title": ("title",),
+            "summary": ("docket_type", "agency_code", "abstract"),
+            "body": ("abstract", "title"),
+        },
+    ),
+    SearchSourceMapping(
+        source_id="proceedings",
+        table_name="proceedings",
+        search_collection="rulemaking_dockets",
+        key_fields=("proceeding_id",),
+        key_encoding="raw",
+        source_url_field=None,
+        snippet_source_fields={
+            "title": ("title",),
+            "summary": ("agency_code", "current_stage", "title"),
+            "body": ("title",),
+        },
+    ),
+    # Upstream OIRA XML contains exact all-18-column duplicate rows, so no ODCS column subset
+    # uniquely identifies every row. Omit keyFields so DDK honestly sets pkDisclosed=False
+    # (preventing broken point-lookup locators) while still disclosing full text/snippets.
+    SearchSourceMapping(
+        source_id="oira_reviews",
+        table_name="oira_reviews",
+        search_collection="rulemaking_dockets",
+        key_fields=(),
+        key_encoding=None,
+        source_url_field=None,
+        snippet_source_fields={
+            "title": ("title",),
+            "summary": ("agency_name", "agency_code", "stage", "review_status", "review_outcome"),
+            "body": (
+                "agency_name",
+                "stage",
+                "review_status",
+                "review_outcome",
+                "received_date",
+                "concluded_date",
+            ),
+        },
+    ),
+    SearchSourceMapping(
+        source_id="oira_meetings",
+        table_name="oira_meetings",
+        search_collection="rulemaking_dockets",
+        key_fields=("rin", "meeting_date", "requestor_organization", "requestor_name"),
+        key_encoding="at",
+        source_url_field="url",
+        snippet_source_fields={
+            "title": ("title",),
+            "summary": ("requestor_organization", "requestor_name", "agency_name"),
+            "body": ("summary", "requestor_organization", "requestor_name", "agency_name", "rule_stage"),
+        },
+    ),
+    # --- oversight_and_spending ---
+    SearchSourceMapping(
+        source_id="gao_reports",
+        table_name="gao_reports",
+        search_collection="oversight_and_spending",
+        key_fields=("report_id",),
+        key_encoding="raw",
+        source_url_field="url",
+        snippet_source_fields={
+            "title": ("title",),
+            "summary": ("report_type", "product_type", "abstract"),
+            "body": ("abstract",),
+        },
+    ),
+    SearchSourceMapping(
+        source_id="gao_recommendations",
+        table_name="gao_recommendations",
+        search_collection="oversight_and_spending",
+        key_fields=("recommendation_id",),
+        key_encoding="raw",
+        source_url_field=None,
+        snippet_source_fields={
+            "title": ("publication_title",),
+            "summary": ("agency", "status", "priority", "recommendation"),
+            "body": ("recommendation", "comments"),
+        },
+    ),
+    SearchSourceMapping(
+        source_id="gao_decisions",
+        table_name="gao_decisions",
+        search_collection="oversight_and_spending",
+        key_fields=("decision_number", "url"),
+        key_encoding="at",
+        source_url_field="url",
+        snippet_source_fields={
+            "title": ("title",),
+            "summary": ("decision_type", "decision_status", "outcome"),
+            "body": ("title",),
+        },
+    ),
+    SearchSourceMapping(
+        source_id="crs_reports",
+        table_name="crs_reports",
+        search_collection="oversight_and_spending",
+        key_fields=("report_id", "update_date"),
+        key_encoding="at",
+        source_url_field=None,
+        snippet_source_fields={
+            "title": ("title",),
+            "summary": ("report_type", "status", "summary"),
+            "body": ("summary", "title"),
+        },
+    ),
+    SearchSourceMapping(
+        source_id="hearing_transcripts",
+        table_name="hearing_transcripts",
+        search_collection="oversight_and_spending",
+        key_fields=("package_id", "last_modified"),
+        key_encoding="at",
+        source_url_field="detail_source_url",
+        snippet_source_fields={
+            "title": ("title",),
+            "summary": ("hearing_type", "chamber", "title"),
+            "body": ("body_text",),
+        },
+    ),
+    SearchSourceMapping(
+        source_id="committee_reports",
+        table_name="committee_reports",
+        search_collection="oversight_and_spending",
+        key_fields=("package_id", "part_id", "last_modified"),
+        key_encoding="at",
+        source_url_field=None,
+        snippet_source_fields={
+            "title": ("title",),
+            "summary": ("report_type", "chamber", "estimate_heading"),
+            "body": ("title", "estimate_heading"),
+        },
+    ),
+    SearchSourceMapping(
+        source_id="report_sections",
+        table_name="report_sections",
+        search_collection="oversight_and_spending",
+        key_fields=("package_id", "part_id", "last_modified", "seq"),
+        key_encoding="at",
+        source_url_field=None,
+        snippet_source_fields={
+            "title": ("heading", "package_id"),
+            "summary": ("heading",),
+            "body": ("body",),
+        },
+    ),
+    SearchSourceMapping(
+        source_id="grants_opportunity_observations",
+        table_name="grants_opportunity_observations",
+        search_collection="oversight_and_spending",
+        key_fields=("source_release_digest", "source_ordinal", "opportunity_id"),
+        key_encoding="at",
+        source_url_field=None,
+        snippet_source_fields={
+            "title": ("title",),
+            "summary": ("agency_name", "notice_type", "description"),
+            "body": (
+                "description",
+                "eligibility_text",
+                "close_date_explanation",
+                "estimated_synopsis_close_date_explanation",
+            ),
+        },
+    ),
+    SearchSourceMapping(
+        source_id="sam_opportunity_observations",
+        table_name="sam_opportunity_observations",
+        search_collection="oversight_and_spending",
+        key_fields=("snapshot_id", "source_ordinal"),
+        key_encoding="at",
+        source_url_field="source_link",
+        snippet_source_fields={
+            "title": ("title_raw",),
+            "summary": ("department_raw", "notice_type_raw", "title_raw"),
+            "body": ("description_raw",),
+        },
+    ),
+    SearchSourceMapping(
+        source_id="sam_exclusion_observations",
+        table_name="sam_exclusion_observations",
+        search_collection="oversight_and_spending",
+        key_fields=("snapshot_id", "source_ordinal"),
+        key_encoding="at",
+        source_url_field="source_url",
+        snippet_source_fields={
+            "title": ("name_raw", "first_name_raw", "last_name_raw"),
+            "summary": ("classification_raw", "excluding_agency_raw", "exclusion_type_raw"),
+            "body": ("additional_comments_raw", "cross_reference_raw", "name_raw"),
+        },
+    ),
+    # --- lobbying ---
+    SearchSourceMapping(
+        source_id="lobbying_activities",
+        table_name="lobbying_activities",
+        search_collection="lobbying",
+        key_fields=("filing_uuid", "activity_index"),
+        key_encoding="at",
+        source_url_field=None,
+        snippet_source_fields={
+            "title": ("general_issue_code_display", "general_issue_code"),
+            "summary": ("general_issue_code_display", "description"),
+            "body": ("description", "foreign_entity_issues"),
+        },
+    ),
+    # --- congress_disbursements ---
+    SearchSourceMapping(
+        source_id="house_disbursements",
+        table_name="house_disbursements",
+        search_collection="congress_disbursements",
+        key_fields=("source_sha256", "source_record_number"),
+        key_encoding="at",
+        source_url_field="source_url",
+        snippet_source_fields={
+            "title": ("vendor_name", "organization"),
+            "summary": ("organization", "program", "description"),
+            "body": ("description", "organization", "program", "vendor_name"),
+        },
+    ),
+    SearchSourceMapping(
+        source_id="senate_disbursements",
+        table_name="senate_disbursements",
+        search_collection="congress_disbursements",
+        key_fields=("source_sha256", "source_page", "source_line"),
+        key_encoding="at",
+        source_url_field="source_url",
+        snippet_source_fields={
+            "title": ("payee", "office"),
+            "summary": ("office", "appropriation_title", "description"),
+            "body": ("description", "group_notes", "office", "payee"),
+        },
+    ),
+    SearchSourceMapping(
+        source_id="house_disbursement_pdf_pages",
+        table_name="house_disbursement_pdf_pages",
+        search_collection="congress_disbursements",
+        key_fields=("source_sha256", "source_page"),
+        key_encoding="at",
+        source_url_field="source_url",
+        snippet_source_fields={
+            "title": ("source_file_id", "printed_page"),
+            "summary": ("native_text",),
+            "body": ("native_text",),
+        },
+    ),
+    SearchSourceMapping(
+        source_id="senate_disbursement_pages",
+        table_name="senate_disbursement_pages",
+        search_collection="congress_disbursements",
+        key_fields=("source_sha256", "source_page"),
+        key_encoding="at",
+        source_url_field="source_url",
+        snippet_source_fields={
+            "title": ("office", "appropriation_title", "printed_page"),
+            "summary": ("native_text",),
+            "body": ("native_text",),
+        },
+    ),
+    # --- bill_sections ---
+    SearchSourceMapping(
+        source_id="bill_sections",
+        table_name="bill_sections",
+        search_collection="bill_sections",
+        key_fields=("bill_id", "version_code", "printing_id", "seq"),
+        key_encoding="at",
+        source_url_field=None,
+        snippet_source_fields={
+            "title": ("heading", "section_number", "bill_id"),
+            "summary": ("heading", "section_number"),
+            "body": ("body", "display_text"),
+        },
+    ),
+)
+
+
+def _index_search_source_mappings(
+    mappings: Sequence[SearchSourceMapping],
+) -> tuple[
+    tuple[str, ...],
+    Mapping[str, tuple[SearchSourceMapping, ...]],
+    Mapping[str, SearchSourceMapping],
+]:
+    by_id: dict[str, SearchSourceMapping] = {}
+    by_table: dict[str, str] = {}
+    grouped: dict[str, list[SearchSourceMapping]] = {}
+    for entry in mappings:
+        if entry.source_id in by_id:
+            raise ValueError(f"Duplicate search source_id in SEARCH_SOURCE_MAPPINGS: {entry.source_id!r}")
+        if entry.table_name in by_table:
+            raise ValueError(
+                f"Duplicate search table_name {entry.table_name!r} across "
+                f"{by_table[entry.table_name]!r} and {entry.source_id!r}"
+            )
+        by_id[entry.source_id] = entry
+        by_table[entry.table_name] = entry.source_id
+        grouped.setdefault(entry.search_collection, []).append(entry)
+    return (
+        tuple(grouped),
+        MappingProxyType({col: tuple(items) for col, items in grouped.items()}),
+        MappingProxyType(by_id),
+    )
+
+
+SEARCH_COLLECTIONS, SEARCH_SOURCES_BY_COLLECTION, SEARCH_SOURCES_BY_ID = _index_search_source_mappings(
+    SEARCH_SOURCE_MAPPINGS
+)
+
+
+def _validate_indexed_collections(indexed_collections: Sequence[str] | None) -> tuple[str, ...]:
+    if indexed_collections is None:
+        return ()
+    if isinstance(indexed_collections, (str, bytes)):
+        raise BridgeError(
+            "indexed_collections must be a sequence of collection names, not a bare string "
+            f"(got {indexed_collections!r})"
+        )
+    selected: list[str] = []
+    seen: set[str] = set()
+    for raw_col in indexed_collections:
+        if not isinstance(raw_col, str) or not raw_col.strip():
+            raise BridgeError(f"Invalid search collection entry: {raw_col!r}")
+        col = raw_col.strip()
+        if col in _RESERVED_SEARCH_COLLECTIONS or not _SEARCH_COLLECTION_RE.fullmatch(col):
+            raise BridgeError(
+                f"Invalid search collection {col!r}; supported collections: {', '.join(SEARCH_COLLECTIONS)}"
+            )
+        if col not in SEARCH_SOURCES_BY_COLLECTION:
+            raise BridgeError(
+                f"Unknown or unsupported search collection {col!r}; "
+                f"supported non-comment collections: {', '.join(SEARCH_COLLECTIONS)}"
+            )
+        if col not in seen:
+            seen.add(col)
+            selected.append(col)
+    return tuple(selected)
+
+
+def build_search_source_map(
+    *,
+    indexed_collections: Sequence[str] | None,
+    available_tables: Collection[str] | None = None,
+) -> dict[str, dict[str, Any]]:
+    """Build a ``urn:ddk:search:source-map`` object restricted to explicitly indexed collections.
+
+    Returns an empty dict when ``indexed_collections`` is ``None`` or empty so unindexed
+    collections are never advertised as searchable in ``catalog.ddk.json``. When
+    ``available_tables`` is provided, only entries whose underlying table is present in the
+    bridge build are emitted.
+    """
+    enabled = _validate_indexed_collections(indexed_collections)
+    if not enabled:
+        return {}
+    available_set = set(available_tables) if available_tables is not None else None
+    source_map: dict[str, dict[str, Any]] = {}
+    for col in enabled:
+        for entry in SEARCH_SOURCES_BY_COLLECTION[col]:
+            if available_set is not None and entry.table_name not in available_set:
+                continue
+            source_map[entry.source_id] = entry.to_ddk_target()
+    return source_map
+
+
+def _parse_indexed_collections_arg(raw: Sequence[str] | None) -> tuple[str, ...] | None:
+    if not raw:
+        return None
+    tokens: list[str] = []
+    for item in raw:
+        if not isinstance(item, str) or not item.strip():
+            raise BridgeError(f"Empty --indexed-collections argument: {item!r}")
+        for part in item.split(","):
+            slug = part.strip()
+            if not slug:
+                raise BridgeError(f"Empty collection token in --indexed-collections: {item!r}")
+            tokens.append(slug)
+    if set(tokens) == {"none"}:
+        return None
+    expanded: list[str] = []
+    for slug in tokens:
+        if slug == "all":
+            expanded.extend(SEARCH_COLLECTIONS)
+        elif slug == "none":
+            raise BridgeError("Cannot combine 'none' with other --indexed-collections values")
+        else:
+            expanded.append(slug)
+    return _validate_indexed_collections(expanded)
 
 
 def _parse_utc_timestamp(value: str, *, label: str) -> datetime:
@@ -2493,6 +3162,7 @@ def build_pilot_bridge_bundle(
     local_parquet_paths: Mapping[str, Path | str] | None = None,
     verify_schema_parity: bool = True,
     synthesize_iceberg: bool = True,
+    indexed_collections: Sequence[str] | None = None,
     user_agent: str = BRIDGE_USER_AGENT,
     allow_insecure_http: bool = False,
 ) -> Any:
@@ -2511,7 +3181,16 @@ def build_pilot_bridge_bundle(
         for entry in _LOOKUP_KEYS
         if entry["dataset"] in table_names
     ]
-    extensions = {_LOOKUP_KEYS_EXT: lookup_keys} if lookup_keys else None
+    search_source_map = build_search_source_map(
+        indexed_collections=indexed_collections,
+        available_tables=table_names,
+    )
+    extensions_dict: dict[str, Any] = {}
+    if lookup_keys:
+        extensions_dict[_LOOKUP_KEYS_EXT] = lookup_keys
+    if search_source_map:
+        extensions_dict[SEARCH_SOURCE_MAP_EXT] = search_source_map
+    extensions = extensions_dict or None
     eff_prior = ... if expected_prior_release_id is _SENTINEL else expected_prior_release_id
     return dp.build_external_generation_bundle(
         tables=ddk_tables,
@@ -2615,11 +3294,13 @@ def dry_run_bridge(
     bundle_dir: Path | str | None = None,
     expected_prior_release_id: Any = "auto",
     verify_artifact_roots: bool = True,
+    indexed_collections: Sequence[str] | None = None,
     observed_at: str | None = None,
     user_agent: str = BRIDGE_USER_AGENT,
     allow_insecure_http: bool = False,
 ) -> dict[str, Any]:
     """Run a read-only zero-write dry run against R2 or public HTTPS, verifying strict schema parity."""
+    validated_collections = _validate_indexed_collections(indexed_collections)
     dp = _load_ddk_publication()
     active_fetcher = fetcher or AnonymousPublicFetcher(
         public_base_url,
@@ -2658,6 +3339,7 @@ def dry_run_bridge(
             storage=active_storage,
             verify_schema_parity=True,
             synthesize_iceberg=True,
+            indexed_collections=validated_collections or None,
             user_agent=user_agent,
             allow_insecure_http=allow_insecure_http,
         )
@@ -2672,6 +3354,10 @@ def dry_run_bridge(
         )
         iceberg_check = _check_iceberg_metadata_locations(bundle, collection.public_base_url)
 
+    emitted_search_map = build_search_source_map(
+        indexed_collections=validated_collections or None,
+        available_tables={t.table_name for t in collection.tables},
+    )
     return {
         **dry_receipt,
         "families": list(collection.families),
@@ -2688,6 +3374,8 @@ def dry_run_bridge(
         "catalog_upload_count": len(dry_receipt["catalog_uploads"]),
         "catalog_reused_count": len(dry_receipt["catalog_reused"]),
         "family_generations": dict(collection.family_generations),
+        "search_source_map_count": len(emitted_search_map),
+        "search_collections": list(dict.fromkeys(v["searchCollection"] for v in emitted_search_map.values())),
         **iceberg_check,
     }
 
@@ -2756,11 +3444,13 @@ def publish_bridge(
     schema_readback_mode: str = "auto",
     verify_artifact_roots: bool = True,
     purge_pointer_cache: bool = True,
+    indexed_collections: Sequence[str] | None = None,
     observed_at: str | None = None,
     user_agent: str = BRIDGE_USER_AGENT,
     allow_insecure_http: bool = False,
 ) -> dict[str, Any]:
     """Publish the zero-copy DDK catalog bridge with CAS preconditions and anonymous HTTP readback."""
+    validated_collections = _validate_indexed_collections(indexed_collections)
     if schema_readback_mode not in {"auto", "full", "range"}:
         raise ValueError(
             f"schema_readback_mode must be 'auto', 'full', or 'range', got {schema_readback_mode!r}"
@@ -2821,6 +3511,7 @@ def publish_bridge(
             storage=PublicHttpReadOnlyStorage(active_fetcher),
             verify_schema_parity=True,
             synthesize_iceberg=True,
+            indexed_collections=validated_collections or None,
             user_agent=user_agent,
             allow_insecure_http=allow_insecure_http,
         )
@@ -2842,6 +3533,10 @@ def publish_bridge(
             user_agent=active_fetcher.user_agent,
         )
 
+    emitted_search_map = build_search_source_map(
+        indexed_collections=validated_collections or None,
+        available_tables={t.table_name for t in collection.tables},
+    )
     return {
         **pub_receipt,
         "schema_parity": [
@@ -2856,6 +3551,8 @@ def publish_bridge(
         "observed_at": collection.observed_at,
         "relationship_count": len(collection.relationships),
         "family_generations": dict(collection.family_generations),
+        "search_source_map_count": len(emitted_search_map),
+        "search_collections": list(dict.fromkeys(v["searchCollection"] for v in emitted_search_map.values())),
         **iceberg_check,
     }
 
@@ -3023,6 +3720,16 @@ def build_parser() -> argparse.ArgumentParser:
         help="Family set to bridge: 'pilot' (default), 'all', or comma-separated/repeatable slugs.",
     )
     parser.add_argument(
+        "--indexed-collections",
+        action="append",
+        default=None,
+        help=(
+            "Search collections to advertise in urn:ddk:search:source-map: omitted/'none' (default, "
+            "emit none), 'all' (all supported non-comment collections), or comma-separated/repeatable "
+            f"slugs from: {', '.join(SEARCH_COLLECTIONS)}."
+        ),
+    )
+    parser.add_argument(
         "--expect-prior-release-id",
         default="auto",
         help="CAS prior release expectation: 'auto' (re-read live pointer), 'none' (bootstrap), or 64-hex release_id.",
@@ -3095,6 +3802,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = parser.parse_args(argv)
     families = _parse_families_arg(args.families)
     try:
+        indexed_collections = _parse_indexed_collections_arg(args.indexed_collections)
         if args.dry_run:
             result = dry_run_bridge(
                 families=families,
@@ -3103,6 +3811,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 contracts_dir=args.contracts_dir,
                 bundle_dir=args.bundle_dir,
                 expected_prior_release_id=args.expect_prior_release_id,
+                indexed_collections=indexed_collections,
                 observed_at=args.observed_at,
                 user_agent=args.user_agent,
                 allow_insecure_http=args.allow_insecure_http,
@@ -3116,6 +3825,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 bundle_dir=args.bundle_dir,
                 expected_prior_release_id=args.expect_prior_release_id,
                 verify_member_bytes=args.verify_member_bytes,
+                indexed_collections=indexed_collections,
                 observed_at=args.observed_at,
                 user_agent=args.user_agent,
                 allow_insecure_http=args.allow_insecure_http,

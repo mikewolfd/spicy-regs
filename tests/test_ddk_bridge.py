@@ -1322,3 +1322,697 @@ def test_e2e_schema_drift_is_refused_before_any_upload() -> None:
             )
         assert getattr(exc_info.value, "code", None) == "CATALOG-SCHEMA-PARITY"
         assert srv.put_log == []
+
+
+# ---------------------------------------------------------------------------
+# Native urn:ddk:search:source-map tests (ss-z858)
+# ---------------------------------------------------------------------------
+
+_EXCLUDED_COMMENT_NAMES = (
+    "comments",
+    "comment_attributes",
+    "comment_attachments",
+    "comments_index",
+    "pending_comment_text",
+    "state_comments",
+    "fcc_filings",
+    "comments_search",
+    "comment_attachment_passages",
+)
+
+_EXPECTED_SEARCH_COLLECTIONS: dict[str, tuple[str, ...]] = {
+    "federal_register": ("federal_register_bodies",),
+    "federal_register_documents": ("federal_register_documents",),
+    "legislation": (
+        "congress_bills",
+        "bill_publisher_summaries",
+        "uscode_edition_sections",
+        "statute_compilation_sections",
+        "law_sections",
+        "amendments",
+        "cbo_cost_estimates",
+    ),
+    "rulemaking_dockets": (
+        "executive_order_observations",
+        "unified_agenda",
+        "dockets",
+        "proceedings",
+        "oira_reviews",
+        "oira_meetings",
+    ),
+    "oversight_and_spending": (
+        "gao_reports",
+        "gao_recommendations",
+        "gao_decisions",
+        "crs_reports",
+        "hearing_transcripts",
+        "committee_reports",
+        "report_sections",
+        "grants_opportunity_observations",
+        "sam_opportunity_observations",
+        "sam_exclusion_observations",
+    ),
+    "lobbying": ("lobbying_activities",),
+    "congress_disbursements": (
+        "house_disbursements",
+        "senate_disbursements",
+        "house_disbursement_pdf_pages",
+        "senate_disbursement_pages",
+    ),
+    "bill_sections": ("bill_sections",),
+}
+
+
+def _require_ddk_multi_collection() -> Any:
+    """Import ``ddk.serenedb_policy`` and fail loudly if ddk-x17g multi-collection support is missing."""
+    sp = pytest.importorskip("ddk.serenedb_policy")
+    probe = {
+        "dataset": "probe-dataset",
+        "searchCollection": "federal_register",
+        "keyFields": ["a", "b"],
+        "keyEncoding": "at",
+        "sourceUrlField": "url",
+    }
+    assert sp.parse_search_source_target(probe) is not None, (
+        "Installed data-design-kit lacks ddk-x17g support (searchCollection / keyEncoding='at' / sourceUrlField); "
+        "refresh vendor/data_design_kit-0.2.0-py3-none-any.whl from data-design-kit main."
+    )
+    return sp
+
+
+def test_search_source_map_registry_covers_expected_non_comment_collections_and_tables() -> None:
+    assert ddk_bridge.SEARCH_COLLECTIONS == tuple(_EXPECTED_SEARCH_COLLECTIONS)
+    assert len(ddk_bridge.SEARCH_SOURCE_MAPPINGS) == 31
+    assert set(ddk_bridge.SEARCH_SOURCES_BY_COLLECTION) == set(_EXPECTED_SEARCH_COLLECTIONS)
+
+    for col, expected_sids in _EXPECTED_SEARCH_COLLECTIONS.items():
+        actual_sids = tuple(m.source_id for m in ddk_bridge.SEARCH_SOURCES_BY_COLLECTION[col])
+        assert actual_sids == expected_sids
+
+    all_tables = {m.table_name for m in ddk_bridge.SEARCH_SOURCE_MAPPINGS}
+    all_aliases = {m.dataset_alias for m in ddk_bridge.SEARCH_SOURCE_MAPPINGS}
+    all_source_ids = set(ddk_bridge.SEARCH_SOURCES_BY_ID)
+    all_collections = set(ddk_bridge.SEARCH_COLLECTIONS)
+
+    for excluded in _EXCLUDED_COMMENT_NAMES:
+        assert excluded not in all_tables
+        assert excluded not in all_source_ids
+        assert excluded not in all_collections
+        assert ddk_bridge._normalize_dataset_alias(excluded) not in all_aliases
+        with pytest.raises(ddk_bridge.BridgeError, match="Unknown or unsupported search collection"):
+            ddk_bridge.build_search_source_map(indexed_collections=[excluded])
+        with pytest.raises(ddk_bridge.BridgeError, match="Unknown or unsupported search collection"):
+            ddk_bridge._parse_indexed_collections_arg([excluded])
+
+
+def test_search_source_map_matches_odcs_contracts_and_primary_keys() -> None:
+    odcs_schemas: dict[str, dict[str, Any]] = {}
+    for family in sorted(odcs_contracts.FAMILY_TABLES):
+        loaded = odcs_contracts.load_enrolled_family_contract(family)
+        assert loaded is not None
+        contract, _ = loaded
+        for schema_obj in contract.get("schema") or ():
+            odcs_schemas[schema_obj["name"]] = schema_obj
+
+    for mapping in ddk_bridge.SEARCH_SOURCE_MAPPINGS:
+        assert mapping.table_name in ddk_bridge.TABLE_LAYERS
+        assert mapping.table_name in odcs_schemas, f"Missing ODCS contract for {mapping.table_name}"
+        schema_obj = odcs_schemas[mapping.table_name]
+        props = {
+            prop["name"]: prop
+            for prop in schema_obj.get("properties", ())
+            if isinstance(prop, dict) and isinstance(prop.get("name"), str)
+        }
+        odcs_pk = ddk_bridge._odcs_primary_key_columns(schema_obj)
+        target = mapping.to_ddk_target()
+
+        assert target["dataset"] == ddk_bridge._normalize_dataset_alias(mapping.table_name)
+        assert target["searchCollection"] == mapping.search_collection
+
+        if odcs_pk:
+            # Whenever ODCS defines a primary key, keyFields MUST match it verbatim for DDK pkDisclosed=True.
+            assert mapping.key_fields == odcs_pk, f"{mapping.source_id}: {mapping.key_fields} != ODCS PK {odcs_pk}"
+            assert target["keyFields"] == list(odcs_pk)
+            expected_enc = "raw" if len(odcs_pk) == 1 else "at"
+            assert target["keyEncoding"] == expected_enc
+        elif mapping.source_id == "oira_reviews":
+            # oira_reviews has exact all-18-column duplicate rows in upstream XML; omitting keyFields
+            # honestly yields pkDisclosed=False without broken point-lookup locators.
+            assert mapping.key_fields == ()
+            assert mapping.key_encoding is None
+            assert "keyFields" not in target
+            assert "keyEncoding" not in target
+        else:
+            # Keyless ODCS tables with audited unique public keys declare explicit keyFields + safe encoding.
+            assert mapping.key_fields
+            assert target["keyFields"] == list(mapping.key_fields)
+            expected_enc = "raw" if len(mapping.key_fields) == 1 else "at"
+            assert target["keyEncoding"] == expected_enc
+
+        for col in mapping.key_fields:
+            assert col in props, f"{mapping.source_id}: keyField {col!r} missing from ODCS"
+            assert props[col].get("logicalType") not in {"array", "object"}
+
+        if mapping.source_url_field is not None:
+            assert mapping.source_url_field in props, (
+                f"{mapping.source_id}: sourceUrlField {mapping.source_url_field!r} missing from ODCS"
+            )
+            assert props[mapping.source_url_field].get("logicalType") not in {"array", "object"}
+            assert target["sourceUrlField"] == mapping.source_url_field
+        else:
+            assert "sourceUrlField" not in target
+
+        for field_name, cols in mapping.snippet_source_fields.items():
+            assert field_name.strip()
+            assert cols
+            for col in cols:
+                assert col in props, (
+                    f"{mapping.source_id}: snippetSourceFields[{field_name!r}] column {col!r} missing from ODCS"
+                )
+                assert props[col].get("logicalType") not in {"array", "object"}
+
+    # Spot-check audited edge-case contracts explicitly.
+    eo = ddk_bridge.SEARCH_SOURCES_BY_ID["executive_order_observations"].to_ddk_target()
+    assert eo["keyFields"] == ["source_record_id"]
+    assert eo["keyEncoding"] == "raw"
+    assert eo["sourceUrlField"] == "body_url"
+
+    oira_m = ddk_bridge.SEARCH_SOURCES_BY_ID["oira_meetings"].to_ddk_target()
+    assert oira_m["keyFields"] == ["rin", "meeting_date", "requestor_organization", "requestor_name"]
+    assert oira_m["keyEncoding"] == "at"
+    assert oira_m["sourceUrlField"] == "url"
+
+    grants = ddk_bridge.SEARCH_SOURCES_BY_ID["grants_opportunity_observations"].to_ddk_target()
+    assert grants["keyFields"] == ["source_release_digest", "source_ordinal", "opportunity_id"]
+    assert grants["keyEncoding"] == "at"
+
+    gao_dec = ddk_bridge.SEARCH_SOURCES_BY_ID["gao_decisions"].to_ddk_target()
+    assert gao_dec["keyFields"] == ["decision_number", "url"]
+    assert gao_dec["keyEncoding"] == "at"
+    assert gao_dec["sourceUrlField"] == "url"
+
+    fr_docs = ddk_bridge.SEARCH_SOURCES_BY_ID["federal_register_documents"].to_ddk_target()
+    assert set(fr_docs["snippetSourceFields"]) == {
+        "title",
+        "abstract",
+        "action",
+        "disposition_notes",
+        "executive_order_notes",
+    }
+
+
+def test_build_search_source_map_filtering_and_cli_parsing() -> None:
+    # Default/omitted/empty indexed_collections never advertises unindexed collections.
+    assert ddk_bridge.build_search_source_map(indexed_collections=None) == {}
+    assert ddk_bridge.build_search_source_map(indexed_collections=()) == {}
+
+    # Single collection.
+    fr_map = ddk_bridge.build_search_source_map(indexed_collections=("federal_register",))
+    assert list(fr_map) == ["federal_register_bodies"]
+    assert fr_map["federal_register_bodies"] == {
+        "dataset": "federal-register-document-bodies",
+        "searchCollection": "federal_register",
+        "keyFields": ["document_number", "publication_date"],
+        "keyEncoding": "at",
+        "sourceUrlField": "body_url",
+        "snippetSourceFields": {"title": ["title"], "body": ["body_text"]},
+    }
+
+    # Multi-collection with deduplication.
+    multi = ddk_bridge.build_search_source_map(
+        indexed_collections=("legislation", "bill_sections", "legislation")
+    )
+    assert list(multi) == [*_EXPECTED_SEARCH_COLLECTIONS["legislation"], "bill_sections"]
+
+    # Partial available_tables never emits dangling dataset references.
+    partial = ddk_bridge.build_search_source_map(
+        indexed_collections=("legislation", "federal_register"),
+        available_tables={"amendments", "congress_bills"},
+    )
+    assert list(partial) == ["congress_bills", "amendments"]
+
+    # Validation failures.
+    with pytest.raises(ddk_bridge.BridgeError, match="not a bare string"):
+        ddk_bridge.build_search_source_map(indexed_collections="legislation")
+    for bad in ("all", "default", "", "BAD_NAME", "nonexistent_collection"):
+        with pytest.raises(ddk_bridge.BridgeError):
+            ddk_bridge.build_search_source_map(indexed_collections=[bad])
+
+    # CLI argument parsing.
+    assert ddk_bridge._parse_indexed_collections_arg(None) is None
+    assert ddk_bridge._parse_indexed_collections_arg(["none"]) is None
+    assert ddk_bridge._parse_indexed_collections_arg(["none", "none"]) is None
+    assert ddk_bridge._parse_indexed_collections_arg(["none,none"]) is None
+    assert ddk_bridge._parse_indexed_collections_arg(["all"]) == ddk_bridge.SEARCH_COLLECTIONS
+    assert ddk_bridge._parse_indexed_collections_arg(
+        ["federal_register,legislation", "bill_sections,legislation"]
+    ) == ("federal_register", "legislation", "bill_sections")
+    with pytest.raises(ddk_bridge.BridgeError, match="Cannot combine 'none'"):
+        ddk_bridge._parse_indexed_collections_arg(["none,federal_register"])
+    for blank_arg in ([""], [" , "], ["federal_register,,"], [",federal_register"]):
+        with pytest.raises(ddk_bridge.BridgeError, match="Empty"):
+            ddk_bridge._parse_indexed_collections_arg(blank_arg)
+
+    parsed_cli = ddk_bridge.build_parser().parse_args(
+        ["--dry-run", "--indexed-collections", "federal_register,bill_sections"]
+    )
+    assert parsed_cli.indexed_collections == ["federal_register,bill_sections"]
+
+    # Registry and mapping immutability (MappingProxyType).
+    by_col_any: Any = ddk_bridge.SEARCH_SOURCES_BY_COLLECTION
+    by_id_any: Any = ddk_bridge.SEARCH_SOURCES_BY_ID
+    snips_any: Any = ddk_bridge.SEARCH_SOURCE_MAPPINGS[0].snippet_source_fields
+    with pytest.raises(TypeError):
+        by_col_any["x"] = ()
+    with pytest.raises(TypeError):
+        by_id_any["x"] = ddk_bridge.SEARCH_SOURCE_MAPPINGS[0]
+    with pytest.raises(TypeError):
+        snips_any["x"] = ("title",)
+
+    # Dataclass invariant guards.
+    with pytest.raises(ValueError, match="Invalid DDK search source_id"):
+        ddk_bridge.SearchSourceMapping(
+            source_id="BadId",
+            table_name="amendments",
+            search_collection="legislation",
+            key_fields=("amendment_id",),
+            key_encoding="raw",
+            source_url_field=None,
+            snippet_source_fields={"title": ("purpose",)},
+        )
+    with pytest.raises(ValueError, match="invalid searchCollection"):
+        ddk_bridge.SearchSourceMapping(
+            source_id="amendments",
+            table_name="amendments",
+            search_collection="all",
+            key_fields=("amendment_id",),
+            key_encoding="raw",
+            source_url_field=None,
+            snippet_source_fields={"title": ("purpose",)},
+        )
+    with pytest.raises(ValueError, match="compound key_fields require key_encoding"):
+        ddk_bridge.SearchSourceMapping(
+            source_id="amendments",
+            table_name="amendments",
+            search_collection="legislation",
+            key_fields=("amendment_id", "update_date"),
+            key_encoding="raw",
+            source_url_field=None,
+            snippet_source_fields={"title": ("purpose",)},
+        )
+    with pytest.raises(ValueError, match="cannot declare key_encoding without key_fields"):
+        ddk_bridge.SearchSourceMapping(
+            source_id="oira_reviews",
+            table_name="oira_reviews",
+            search_collection="rulemaking_dockets",
+            key_fields=(),
+            key_encoding="raw",
+            source_url_field=None,
+            snippet_source_fields={"title": ("title",)},
+        )
+    bare_key_str: Any = "amendment_id"
+    with pytest.raises(ValueError, match="key_fields must be a sequence"):
+        ddk_bridge.SearchSourceMapping(
+            source_id="amendments",
+            table_name="amendments",
+            search_collection="legislation",
+            key_fields=bare_key_str,
+            key_encoding="raw",
+            source_url_field=None,
+            snippet_source_fields={"title": ("purpose",)},
+        )
+    bare_snippet_cols: Any = {"title": "purpose"}
+    with pytest.raises(ValueError, match="non-empty sequence"):
+        ddk_bridge.SearchSourceMapping(
+            source_id="amendments",
+            table_name="amendments",
+            search_collection="legislation",
+            key_fields=("amendment_id",),
+            key_encoding="raw",
+            source_url_field=None,
+            snippet_source_fields=bare_snippet_cols,
+        )
+    with pytest.raises(ValueError, match="whitespace-padded"):
+        ddk_bridge.SearchSourceMapping(
+            source_id="amendments",
+            table_name="amendments",
+            search_collection="legislation",
+            key_fields=(" amendment_id",),
+            key_encoding="raw",
+            source_url_field=None,
+            snippet_source_fields={"title": ("purpose",)},
+        )
+    with pytest.raises(ValueError, match="whitespace-padded"):
+        ddk_bridge.SearchSourceMapping(
+            source_id="amendments",
+            table_name="amendments",
+            search_collection="legislation",
+            key_fields=("amendment_id",),
+            key_encoding="raw",
+            source_url_field="url ",
+            snippet_source_fields={"title": ("purpose",)},
+        )
+    with pytest.raises(ValueError, match="whitespace-padded"):
+        ddk_bridge.SearchSourceMapping(
+            source_id="amendments",
+            table_name="amendments",
+            search_collection="legislation",
+            key_fields=("amendment_id",),
+            key_encoding="raw",
+            source_url_field=None,
+            snippet_source_fields={"title": ("purpose ",)},
+        )
+
+
+def test_search_source_map_ddk_schema_validation() -> None:
+    sp = _require_ddk_multi_collection()
+    full_map = ddk_bridge.build_search_source_map(indexed_collections=ddk_bridge.SEARCH_COLLECTIONS)
+    validated = sp.validate_search_source_map(full_map)
+    assert len(validated) == 31
+    for sid, target in validated.items():
+        parsed = sp.parse_search_source_target(target)
+        assert parsed is not None, f"parse_search_source_target rejected {sid!r}"
+        assert sp.resolve_target_collection(parsed, None) == target["searchCollection"]
+
+
+def test_e2e_search_source_map_single_and_multi_collection_ddk_disclosure() -> None:
+    sp = _require_ddk_multi_collection()
+    table_to_family = {
+        tbl: fam for fam, tbls in odcs_contracts.FAMILY_TABLES.items() for tbl in tbls
+    }
+    all_search_families = tuple(
+        sorted(
+            {table_to_family[m.table_name] for m in ddk_bridge.SEARCH_SOURCE_MAPPINGS}
+            | {"comments", "comment-attributes"}
+        )
+    )
+
+    def _read_catalog_doc(server: _LoopbackR2Server, release_id: str) -> dict[str, Any]:
+        cat_key = f"{ddk_bridge.BRIDGE_RELEASES_PREFIX}/{release_id}/catalog/catalog.ddk.json"
+        return json.loads(server.objects[cat_key])
+
+    with _LoopbackR2Server(require_explicit_ua=True) as srv:
+        _seed_pilot_subset_bucket(srv, families=all_search_families)
+        adapter = ddk_bridge.Boto3BridgeStorageAdapter(srv, bucket="spicy-regs")
+        fetcher = ddk_bridge.AnonymousPublicFetcher(srv.base_url, allow_insecure_http=True)
+
+        # 1. Default (indexed_collections=None): never advertises unindexed collections.
+        pub_none = ddk_bridge.publish_bridge(
+            families=("federal-register-bodies",),
+            public_base_url=srv.base_url,
+            storage=adapter,
+            fetcher=fetcher,
+            expected_prior_release_id="none",
+            verify_member_bytes=False,
+            purge_pointer_cache=False,
+            allow_insecure_http=True,
+        )
+        assert pub_none["search_source_map_count"] == 0
+        assert pub_none["search_collections"] == []
+        cat_none = _read_catalog_doc(srv, pub_none["release_id"])
+        assert ddk_bridge.SEARCH_SOURCE_MAP_EXT not in (cat_none.get("extensions") or {})
+
+        # 2. Single-collection emission: only federal_register_bodies emitted.
+        pub_single = ddk_bridge.publish_bridge(
+            families=("federal-register-bodies", "amendments"),
+            public_base_url=srv.base_url,
+            storage=adapter,
+            fetcher=fetcher,
+            expected_prior_release_id=pub_none["release_id"],
+            indexed_collections=("federal_register",),
+            verify_member_bytes=False,
+            purge_pointer_cache=False,
+            allow_insecure_http=True,
+        )
+        assert pub_single["search_source_map_count"] == 1
+        assert pub_single["search_collections"] == ["federal_register"]
+        cat_single = _read_catalog_doc(srv, pub_single["release_id"])
+        single_ext = cat_single["extensions"][ddk_bridge.SEARCH_SOURCE_MAP_EXT]
+        assert list(single_ext) == ["federal_register_bodies"]
+        assert single_ext["federal_register_bodies"]["searchCollection"] == "federal_register"
+
+        # 3. Partial-family build safety: requesting 'legislation' when only 'amendments' is bridged.
+        pub_partial = ddk_bridge.publish_bridge(
+            families=("amendments",),
+            public_base_url=srv.base_url,
+            storage=adapter,
+            fetcher=fetcher,
+            expected_prior_release_id=pub_single["release_id"],
+            indexed_collections=("legislation",),
+            verify_member_bytes=False,
+            purge_pointer_cache=False,
+            allow_insecure_http=True,
+        )
+        assert pub_partial["search_source_map_count"] == 1
+        cat_partial = _read_catalog_doc(srv, pub_partial["release_id"])
+        assert list(cat_partial["extensions"][ddk_bridge.SEARCH_SOURCE_MAP_EXT]) == ["amendments"]
+
+        # 4. Full multi-collection emission across all 8 non-comment collections (31 datasets),
+        #    even while the comments and comment-attributes families are also bridged in the catalog.
+        pub_all = ddk_bridge.publish_bridge(
+            families=all_search_families,
+            public_base_url=srv.base_url,
+            storage=adapter,
+            fetcher=fetcher,
+            expected_prior_release_id=pub_partial["release_id"],
+            indexed_collections=ddk_bridge.SEARCH_COLLECTIONS,
+            verify_member_bytes=False,
+            purge_pointer_cache=False,
+            allow_insecure_http=True,
+        )
+        assert pub_all["search_source_map_count"] == 31
+        assert pub_all["search_collections"] == list(ddk_bridge.SEARCH_COLLECTIONS)
+
+        cat_all = _read_catalog_doc(srv, pub_all["release_id"])
+        emitted_map = cat_all["extensions"][ddk_bridge.SEARCH_SOURCE_MAP_EXT]
+        assert len(emitted_map) == 31
+        # Verify regulatory comment tables exist in the catalog but were NOT mapped for search.
+        catalog_aliases = {ds["alias"] for ds in cat_all["datasets"]}
+        assert {"comments", "comments-index", "comment-attributes"} <= catalog_aliases
+        for excluded in _EXCLUDED_COMMENT_NAMES:
+            assert excluded not in emitted_map
+            assert all(t["dataset"] != ddk_bridge._normalize_dataset_alias(excluded) for t in emitted_map.values())
+
+        # Verify DDK public disclosure, PK disclosure, member_key decoding, and snippet/URL sanitization
+        # across EVERY SINGLE ONE of the 31 emitted sources!
+        maps = sp._build_catalog_maps(cat_all, "public")
+        assert set(maps["source_targets"]) == set(emitted_map)
+
+        sample_values_by_field = {
+            "source_record_id": "00-10550@2000-04-26",
+            "url": "https://www.gao.gov/products/b-330776",
+            "update_date": "2026-12-07T18:57:07Z",
+            "last_modified": "2026-12-07T18:57:07Z",
+            "source_revision_sha256": "sha256:0123456789abcdef",
+            "source_release_digest": "sha256:0123456789abcdef",
+            "snapshot_id": "sha256:0123456789abcdef",
+            "source_sha256": "sha256:0123456789abcdef",
+            "printing_id": "printing:0123456789abcdef",
+            "requestor_organization": "Association: Health & Care",
+        }
+
+        for mapping in ddk_bridge.SEARCH_SOURCE_MAPPINGS:
+            sid = mapping.source_id
+            alias = mapping.dataset_alias
+            target = maps["source_targets"][sid]
+            assert target["dataset"] == alias
+            assert target["searchCollection"] == mapping.search_collection
+
+            text_fields = [k for k in mapping.snippet_source_fields if k != "title"]
+            meta = {
+                "collection": mapping.search_collection,
+                "configVersion": "0" * 64,
+                "filterFields": [],
+                "dateFields": [],
+                "facetLabels": {},
+                "preparedFields": {
+                    "key": "member_key",
+                    "title": "title",
+                    "text": text_fields,
+                    "url": "source_url",
+                    "identifiers": None,
+                    "date_default": None,
+                },
+            }
+            allowed = sp._get_allowed(maps, alias, meta)
+            assert allowed is not None
+
+            # Verify public search field scope discloses title and every declared text field.
+            scope = sp.public_search_field_scope(allowed, target, meta)
+            assert scope["include_title"] is True, f"{sid}: title was not disclosed"
+            assert scope["text"] == text_fields, f"{sid}: text scope {scope['text']} != {text_fields}"
+
+            # Verify PK disclosure + lossless member_key decode round-trip.
+            pk_disclosed, pk_fields, withheld_kf = sp.resolve_key_disclosure(
+                maps["key_evidence"][alias], target, allowed, "member_key"
+            )
+            if sid == "oira_reviews":
+                assert pk_disclosed is False
+                assert pk_fields == []
+                mk = "0123456789ab:2060-AV00:2025-01-10:0"
+                decoded = None
+            else:
+                assert pk_disclosed is True, f"{sid}: expected pkDisclosed=True, withheld={withheld_kf}"
+                assert [name for name, _ in pk_fields] == list(mapping.key_fields)
+                raw_parts: list[str] = []
+                expected_decoded: dict[str, Any] = {}
+                for field_name, logical_type in pk_fields:
+                    if logical_type == "integer":
+                        raw_parts.append("42")
+                        expected_decoded[field_name] = 42
+                    else:
+                        val = sample_values_by_field.get(field_name, f"val-{field_name}")
+                        raw_parts.append(val)
+                        expected_decoded[field_name] = val
+                sep = "@" if mapping.key_encoding == "at" else ":"
+                mk = raw_parts[0] if len(raw_parts) == 1 else sep.join(raw_parts)
+                decoded = sp.decode_member_key(mk, pk_fields, mapping.key_encoding)
+                assert decoded == expected_decoded, (
+                    f"{sid}: decode_member_key({mk!r}, encoding={mapping.key_encoding!r}) "
+                    f"returned {decoded!r} != {expected_decoded!r}"
+                )
+
+            # Verify hit sanitization keeps unredacted snippets, title, URL (when mapped), and PK.
+            first_text = text_fields[0]
+            raw_hit = {
+                "source_id": sid,
+                "collection": mapping.search_collection,
+                "id": f"{sid}:{mk}",
+                "member_key": mk,
+                "title": f"Sample title for {sid}",
+                "source_url": "https://example.gov/doc/1",
+                "snippet": {
+                    "field": first_text,
+                    "source_column": first_text,
+                    "text": "Verified public passage",
+                    "highlights": [[0, 8]],
+                },
+            }
+            safe_hit = sp.sanitize_search_hit(
+                raw_hit, allowed, target, pk_disclosed, decoded, meta, score_verified=True
+            )
+            assert safe_hit["title"] == raw_hit["title"]
+            assert safe_hit["snippet"].get("redacted") is not True
+            assert safe_hit["snippet"]["text"] == "Verified public passage"
+            if mapping.source_url_field is not None:
+                assert safe_hit.get("source_url") == "https://example.gov/doc/1"
+            else:
+                assert "source_url" not in safe_hit
+            if pk_disclosed:
+                assert safe_hit["member_key"] == mk
+                assert safe_hit["id"] == f"{sid}:{mk}"
+            else:
+                assert "member_key" not in safe_hit
+                assert "id" not in safe_hit
+
+
+def test_e2e_dry_run_cli_and_zero_overlap_search_source_map(tmp_path: Path) -> None:
+    _require_ddk_multi_collection()
+    with _LoopbackR2Server(require_explicit_ua=True) as srv:
+        _seed_pilot_subset_bucket(srv, families=("federal-register-bodies", "members"))
+        adapter = ddk_bridge.Boto3BridgeStorageAdapter(srv, bucket="spicy-regs")
+        fetcher = ddk_bridge.AnonymousPublicFetcher(srv.base_url, allow_insecure_http=True)
+
+        # 1. dry_run_bridge with indexed_collections=None vs enabled collection.
+        dry_none = ddk_bridge.dry_run_bridge(
+            families=("federal-register-bodies",),
+            public_base_url=srv.base_url,
+            fetcher=fetcher,
+            expected_prior_release_id="none",
+            allow_insecure_http=True,
+        )
+        assert dry_none["search_source_map_count"] == 0
+        assert dry_none["search_collections"] == []
+
+        dry_fr = ddk_bridge.dry_run_bridge(
+            families=("federal-register-bodies",),
+            public_base_url=srv.base_url,
+            fetcher=fetcher,
+            expected_prior_release_id="none",
+            indexed_collections=("federal_register",),
+            allow_insecure_http=True,
+        )
+        assert dry_fr["search_source_map_count"] == 1
+        assert dry_fr["search_collections"] == ["federal_register"]
+        assert srv.put_log == []
+
+        # Invalid collection fails fast before touching remote storage.
+        with pytest.raises(ddk_bridge.BridgeError, match="Unknown or unsupported search collection"):
+            ddk_bridge.dry_run_bridge(
+                families=("federal-register-bodies",),
+                public_base_url=srv.base_url,
+                fetcher=fetcher,
+                expected_prior_release_id="none",
+                indexed_collections=("comments",),
+                allow_insecure_http=True,
+            )
+
+        # 2. Zero-overlap partial-family publish omits SEARCH_SOURCE_MAP_EXT completely.
+        pub_zero = ddk_bridge.publish_bridge(
+            families=("members",),
+            public_base_url=srv.base_url,
+            storage=adapter,
+            fetcher=fetcher,
+            expected_prior_release_id="none",
+            indexed_collections=("federal_register",),
+            verify_member_bytes=False,
+            purge_pointer_cache=False,
+            allow_insecure_http=True,
+        )
+        assert pub_zero["search_source_map_count"] == 0
+        assert pub_zero["search_collections"] == []
+        cat_zero = json.loads(
+            srv.objects[f"{ddk_bridge.BRIDGE_RELEASES_PREFIX}/{pub_zero['release_id']}/catalog/catalog.ddk.json"]
+        )
+        assert ddk_bridge.SEARCH_SOURCE_MAP_EXT not in (cat_zero.get("extensions") or {})
+
+        # 3. CLI main(["--dry-run", "--indexed-collections", ...]) success and error exit code.
+        cli_out = tmp_path / "cli-dry-search.json"
+        rc_ok = ddk_bridge.main(
+            [
+                "--dry-run",
+                "--families",
+                "federal-register-bodies",
+                "--indexed-collections",
+                "federal_register",
+                "--expect-prior-release-id",
+                "auto",
+                "--public-base-url",
+                srv.base_url,
+                "--allow-insecure-http",
+                "--output",
+                str(cli_out),
+            ]
+        )
+        assert rc_ok == 0
+        cli_doc = json.loads(cli_out.read_text(encoding="utf-8"))
+        assert cli_doc["search_source_map_count"] == 1
+        assert cli_doc["search_collections"] == ["federal_register"]
+
+        rc_bad = ddk_bridge.main(
+            [
+                "--dry-run",
+                "--families",
+                "federal-register-bodies",
+                "--indexed-collections",
+                "comments",
+                "--public-base-url",
+                srv.base_url,
+                "--allow-insecure-http",
+            ]
+        )
+        assert rc_bad == 1
+
+        rc_blank = ddk_bridge.main(
+            [
+                "--dry-run",
+                "--families",
+                "federal-register-bodies",
+                "--indexed-collections",
+                "federal_register,,",
+                "--public-base-url",
+                srv.base_url,
+                "--allow-insecure-http",
+            ]
+        )
+        assert rc_blank == 1

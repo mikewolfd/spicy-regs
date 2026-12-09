@@ -21,6 +21,11 @@ on:
         type: string
         default: all
         required: true
+      indexed_collections:
+        description: Optional search collections for urn:ddk:search:source-map ('none', 'all', or comma-separated slugs; blank falls back to vars.DDK_INDEXED_COLLECTIONS)
+        type: string
+        default: ''
+        required: false
 
 permissions:
   contents: read
@@ -56,6 +61,7 @@ jobs:
         env:
           MODE: ${{ github.event_name == 'workflow_dispatch' && inputs.mode || 'publish' }}
           FAMILIES: ${{ github.event_name == 'workflow_dispatch' && inputs.families || 'all' }}
+          INDEXED_COLLECTIONS: ${{ github.event_name == 'workflow_dispatch' && inputs.indexed_collections || vars.DDK_INDEXED_COLLECTIONS || '' }}
           R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
           R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
           R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
@@ -67,10 +73,15 @@ jobs:
           set -euo pipefail
           OUT="$RUNNER_TEMP/ddk-bridge-result.json"
           BASE_URL="${R2_PUBLIC_URL%/}"
+          SEARCH_ARGS=()
+          if [ -n "${INDEXED_COLLECTIONS:-}" ]; then
+            SEARCH_ARGS+=(--indexed-collections "$INDEXED_COLLECTIONS")
+          fi
           case "$MODE" in
             dry-run)
               uv run --no-sync publish-ddk-bridge \
                 --families "$FAMILIES" \
+                "${SEARCH_ARGS[@]}" \
                 --dry-run \
                 --public-base-url "$BASE_URL" \
                 --output "$OUT"
@@ -85,6 +96,7 @@ jobs:
             publish)
               uv run --no-sync publish-ddk-bridge \
                 --families "$FAMILIES" \
+                "${SEARCH_ARGS[@]}" \
                 --publish \
                 --expect-prior-release-id auto \
                 --public-base-url "$BASE_URL" \
@@ -120,6 +132,9 @@ jobs:
               print(f"- **Tables:** `{data['tables']}`")
           if data.get("parquet_referenced_count") is not None:
               print(f"- **Zero-copy Parquet members:** `{data['parquet_referenced_count']}`")
+          if data.get("search_source_map_count") is not None:
+              cols = ", ".join(data.get("search_collections") or ()) or "none"
+              print(f"- **Search source-map entries:** `{data['search_source_map_count']}` ({cols})")
           fams = data.get("family_generations") or {}
           if fams:
               print("")
