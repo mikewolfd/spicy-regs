@@ -28,6 +28,19 @@ class ToolCapability:
 #: Exposed MCP tools in canonical registration order.
 EXPOSED_TOOLS: tuple[ToolCapability, ...] = (
     ToolCapability(
+        name="resolve_entity",
+        capability_id="entities.resolve",
+        summary="Resolve people and organizations across federal datasets using the pinned SpicyEntities catalog.",
+    ),
+    ToolCapability(
+        name="fec_committee_insights",
+        capability_id="fec.committee_insights",
+        summary=(
+            "Inspect public k>=10 FEC committee clean fundraising, recurring-donation shares, "
+            "residential bundling summaries, and 3-digit ZIP concentrations."
+        ),
+    ),
+    ToolCapability(
         name="lookup_agency",
         capability_id="agency.lookup",
         summary="Resolve agency identifiers or reviewed names via RefSpec Agency Registry View 1.5.",

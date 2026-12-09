@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from spicy_regs.subject_catalog import subject_tables
 from spicy_regs.disbursement_summary_tables import TABLES as DISBURSEMENT_SUMMARY_TABLES
+from spicy_regs.fec_query_catalog import FEC_INSIGHTS_PUBLIC_TABLES
 from spicy_regs.fec_research_tables import TABLES as FEC_RESEARCH_TABLES
 
 import base64
@@ -923,11 +924,19 @@ def _member_manifest_cache(base_url: str) -> MutableMapping[tuple[str, str], byt
         return cache
 
 
-def _immutable_metadata_inputs(index, rulemaking, allowed_paths, archive=None) -> dict[str, str] | None:
+def _immutable_metadata_inputs(
+    index,
+    rulemaking,
+    allowed_paths,
+    archive=None,
+    fec_insights_paths: Sequence[str] | None = None,
+) -> dict[str, str] | None:
     """Classify every admitted SQL URL from validated records, or retain cache defaults.
 
     ``archive`` is the connection's verified archive binding: its release prefix is create-only, so its
     files are immutable inputs too, and admitting them must not turn the cache off for every query.
+    ``fec_insights_paths`` are SHA-256-verified, audience='public' local Parquet files from the immutable
+    FEC insights release.
     """
     from spicy_regs.sources.publication import (
         PublicationError, SNAPSHOT_POINTER, load_rulemaking_snapshot, parse_index,
@@ -968,6 +977,8 @@ def _immutable_metadata_inputs(index, rulemaking, allowed_paths, archive=None) -
                           for record in validated["tables"].values()})
         if archive is not None and urlsplit(archive.origin).scheme == "https":
             owned.update({archive.url(stem): "archive_release" for stem in archive.files})
+        if fec_insights_paths:
+            owned.update({path: "fec_insights_release" for path in fec_insights_paths})
         if any(path not in owned for path in allowed_paths):
             return None
         return {path: owned[path] for path in allowed_paths}
@@ -975,13 +986,13 @@ def _immutable_metadata_inputs(index, rulemaking, allowed_paths, archive=None) -
         return None
 
 
-def _enable_immutable_metadata_cache(con, index, rulemaking, allowed_paths, archive=None):
+def _enable_immutable_metadata_cache(con, index, rulemaking, allowed_paths, archive=None, fec_insights_paths=None):
     """Reuse HTTP headers and parsed Parquet metadata after fresh immutable-input admission.
 
     Rulemaking immutability is the maintained source-owner policy, weaker than
     managed generation create-only writes. Neither premise covers legacy mirrors.
     """
-    inputs = _immutable_metadata_inputs(index, rulemaking, allowed_paths, archive)
+    inputs = _immutable_metadata_inputs(index, rulemaking, allowed_paths, archive, fec_insights_paths)
     if inputs is not None:
         con.execute("SET enable_http_metadata_cache=true")
         con.execute("SET GLOBAL parquet_metadata_cache=true")
@@ -1143,6 +1154,81 @@ def _bind_archive(query_scope):
         logger.warning("archive release %s unavailable; its views are not bound: %s", release, exc)
         return None, {"status": "unavailable", "release_id": release, "reason": str(exc)}
     return binding, archive_release.description(binding)
+
+
+def _fec_insights_tables(query_scope) -> list[str]:
+    """The public FEC insight views a build admits: all 3 for an unscoped build, else only those named."""
+    return [name for name in FEC_INSIGHTS_PUBLIC_TABLES if query_scope is None or name in query_scope]
+
+
+def _should_bind_fec_insights() -> bool:
+    """Bind public FEC insights in remote mode or whenever SPICYGOV_FEC_INSIGHTS_URL is explicitly configured."""
+    if os.environ.get("SPICYGOV_FEC_INSIGHTS_URL", "").strip():
+        return True
+    if DATA_DIR is not None:
+        return False
+    return R2_BASE_URL.startswith(("https://", "http://"))
+
+
+@_diagnostic_phase("fec_insights_release")
+def _bind_fec_insights(query_scope, *, download_tables: bool = True):
+    """Bind the strictly public FEC insights release (``audience='public'``, k>=10) with graceful degradation.
+
+    Queries naming none of the 3 public FEC insight tables incur zero network reads.
+    Unscoped or discovery builds degrade gracefully to ``status='unavailable'`` if the pointer
+    is unreachable or fails cryptographic/audience checks; a SQL query explicitly naming one
+    of the 3 tables raises a clear ``RuntimeError``.
+    """
+    if not _should_bind_fec_insights():
+        return None, None, []
+    requested = _fec_insights_tables(query_scope)
+    if query_scope is not None and not requested:
+        return None, None, []
+
+    from spicy_regs.fec_insights_client import (
+        FecInsightsError,
+        PRIVACY_NOTICE,
+        ensure_table_cached,
+        load_fec_insights_release,
+        resolve_fec_insights_url,
+        view_sql_for_table,
+    )
+
+    pointer_url: str | None = None
+    try:
+        pointer_url = resolve_fec_insights_url()
+        release = load_fec_insights_release(pointer_url=pointer_url)
+        view_specs: list[tuple[str, tuple[Path, ...], str]] = []
+        if download_tables:
+            for name in requested:
+                paths = ensure_table_cached(release, name)
+                view_specs.append((name, paths, view_sql_for_table(release.tables[name], paths)))
+        return release, release.mcp_description(), view_specs
+    except TimeoutError:
+        raise
+    except (FecInsightsError, OSError, ValueError, KeyError, TypeError) as exc:
+        if query_scope is not None:
+            raise RuntimeError(f"Public FEC insights release unavailable: {exc}") from exc
+        logger.warning("public FEC insights release unavailable; views are not bound: %s", exc)
+        return (
+            None,
+            {
+                "status": "unavailable",
+                "audience": "public",
+                "pointer_url": pointer_url,
+                "reason": str(exc),
+                "privacy": {
+                    "audience": "public",
+                    "k_anonymity_min_donors": 10,
+                    "zip_granularity": "zip3",
+                    "contains_home_addresses": False,
+                    "contains_donor_names": False,
+                    "notice": PRIVACY_NOTICE,
+                },
+                "tables": {},
+            },
+            [],
+        )
 
 
 @_diagnostic_phase('connection_build')
@@ -1371,6 +1457,33 @@ def _build_connection_inputs(con, publication):
     exports: list[str] = []
     remote_sources: list[_RemoteSourceView] = []
     archive, archive_record = _bind_archive(query_scope)
+    fec_insights, fec_insights_record, fec_insights_views = _bind_fec_insights(
+        query_scope, download_tables=not catalog_only
+    )
+    fec_insights_paths: list[str] = []
+    for table_name, paths, view_sql in fec_insights_views:
+        try:
+            with _diagnostic_phase("view_registration", table_name):
+                con.execute(f'CREATE VIEW "{table_name}" AS {view_sql}')
+        except duckdb.Error as exc:
+            if query_scope is not None:
+                con.close()
+                raise RuntimeError(f"Public FEC insights table unavailable: {table_name}") from exc
+            logger.warning("public FEC insights view %s failed to bind: %s", table_name, exc)
+            for bound_name, _, _ in fec_insights_views:
+                con.execute(f'DROP VIEW IF EXISTS "{bound_name}"')
+            fec_insights_paths.clear()
+            if fec_insights_record is not None:
+                fec_insights_record = {
+                    **fec_insights_record,
+                    "status": "unavailable",
+                    "reason": f"Failed to register view {table_name}: {exc}",
+                    "tables": {},
+                }
+            break
+        path_strs = [str(p) for p in paths]
+        allowed_paths.extend(path_strs)
+        fec_insights_paths.extend(path_strs)
     for view, stem in (_archive_views(query_scope) if archive is not None else ()):
         if local is None:
             # Unscoped (discovery) builds tolerate an unreadable release file, e.g. a release pruned under a
@@ -1497,6 +1610,9 @@ def _build_connection_inputs(con, publication):
     if archive_record is not None:
         con.execute("CREATE TABLE _spicy_archive (snapshot VARCHAR)")
         con.execute("INSERT INTO _spicy_archive VALUES (?)", [json.dumps(archive_record)])
+    if fec_insights_record is not None:
+        con.execute("CREATE TABLE _spicy_fec_insights (snapshot VARCHAR)")
+        con.execute("INSERT INTO _spicy_fec_insights VALUES (?)", [json.dumps(fec_insights_record)])
     if comments is not None:
         try:
             matched = _comments_exports(comments, exports)
@@ -1543,10 +1659,12 @@ def _build_connection_inputs(con, publication):
             con.close()
             raise RuntimeError("Published ETL receipt member unavailable") from exc
     try:
-        immutable_inputs = _enable_immutable_metadata_cache(con, publication_index, rulemaking, allowed_paths, archive)
+        immutable_inputs = _enable_immutable_metadata_cache(
+            con, publication_index, rulemaking, allowed_paths, archive, fec_insights_paths
+        )
         _install_relationship_views(con)
         if immutable_inputs is not None and immutable_inputs != _immutable_metadata_inputs(
-                publication_index, rulemaking, allowed_paths, archive):
+                publication_index, rulemaking, allowed_paths, archive, fec_insights_paths):
             raise RuntimeError("Immutable SQL inputs changed before the security lock")
         from spicy_regs.relationship_views.reference import reference_paths
 
@@ -1815,11 +1933,32 @@ def _publication_status(cursor: duckdb.DuckDBPyConnection) -> dict:
     archived = {name: {"status": "archive_release", "release_id": archive["release_id"],
                        **{key: view[key] for key in ("file", "sha256", "rows")}}
                 for name, view in archive.get("views", {}).items()}
+    fec_insights = _pinned_record(cursor, "_spicy_fec_insights") or {}
+    fec_insights_pins = {
+        name: {
+            "status": "fec_insights_release",
+            "audience": fec_insights.get("audience", "public"),
+            "release_id": fec_insights["release_id"],
+            "selection_revision": fec_insights.get("selection_revision"),
+            "pointer_url": fec_insights.get("pointer_url"),
+            "remote_key": meta["remote_key"],
+            "sha256": meta["sha256"],
+            "rows": meta["rows"],
+        }
+        for name, meta in fec_insights.get("tables", {}).items()
+        if fec_insights.get("status") == "bound"
+    }
     return {
         "tables": available,
         "declared_tables": list(TABLES),
         "publication": {
-            name: derived.get(name) or managed.get(name) or archived.get(name) or snapshot.get(name, {"status": fallback})
+            name: (
+                derived.get(name)
+                or managed.get(name)
+                or archived.get(name)
+                or fec_insights_pins.get(name)
+                or snapshot.get(name, {"status": fallback})
+            )
             for name in available
         },
         "verification": (
@@ -2391,6 +2530,9 @@ def _reset_connection_cache() -> None:
     with _member_manifest_cache_lock:
         _MEMBER_MANIFEST_CACHE.clear()
     _last_pointer_refresh_at = None
+    from spicy_regs.fec_insights_client import clear_fec_insights_cache
+
+    clear_fec_insights_cache()
 
 
 @contextmanager
@@ -2775,6 +2917,96 @@ def _describe_archive_view(cursor, archive: dict, table: str, *, available: bool
     }
 
 
+def _describe_fec_insights_table(cursor, fec_insights: dict, table: str, *, available: bool) -> dict[str, Any]:
+    """describe_table for one verified public FEC insights table (audience='public', k>=10)."""
+    meta = fec_insights["tables"][table]
+    declared_cols = {
+        col["column_name"]: col
+        for col in meta.get("columns", ())
+        if isinstance(col, Mapping) and isinstance(col.get("column_name"), str)
+    }
+    registered_here = table in _registered_tables(cursor)
+    actual = cursor.execute(f'DESCRIBE "{table}"').fetchall() if available and registered_here else []
+    columns = (
+        [
+            {
+                "column_name": name,
+                "column_type": dtype,
+                "description": declared_cols.get(name, {}).get("description"),
+            }
+            for name, dtype, *_ in actual
+        ]
+        if actual
+        else [
+            {
+                "column_name": col["column_name"],
+                "column_type": col.get("column_type"),
+                "description": col.get("description"),
+            }
+            for col in meta.get("columns", ())
+        ]
+    )
+    alias = meta.get("alias")
+    relationships = [
+        rel
+        for rel in fec_insights.get("relationships", ())
+        if isinstance(rel, Mapping)
+        and (
+            (isinstance(rel.get("source"), Mapping) and rel["source"].get("dataset") == alias)
+            or (isinstance(rel.get("target"), Mapping) and rel["target"].get("dataset") == alias)
+        )
+    ]
+    return {
+        "table": table,
+        **_source_details(cursor),
+        "available": available,
+        "publication": {
+            "status": "fec_insights_release",
+            "dataset": fec_insights.get("dataset"),
+            "audience": fec_insights.get("audience", "public"),
+            "release_id": fec_insights.get("release_id"),
+            "selection_revision": fec_insights.get("selection_revision"),
+            "pointer_url": fec_insights.get("pointer_url"),
+            "manifest_sha256": fec_insights.get("manifest_sha256"),
+            "catalog_sha256": fec_insights.get("catalog_sha256"),
+            "disclosure_policy_sha256": fec_insights.get("disclosure_policy_sha256"),
+            "remote_key": meta.get("remote_key"),
+            "sha256": meta.get("sha256"),
+            "size": meta.get("size"),
+            "rows": meta.get("rows"),
+        },
+        "privacy": fec_insights.get("privacy"),
+        "metadata": {
+            "subject": "campaign_finance",
+            "label": meta.get("description"),
+            "row_meaning": meta.get("row_meaning"),
+            "purpose": meta.get("purpose"),
+            "product_name": fec_insights.get("product_name"),
+            "coverage": "derived",
+        },
+        "relationships": relationships,
+        "columns": columns,
+    }
+
+
+def _describe_unavailable_fec_insights_table(cursor, fec_insights: dict, table: str) -> dict[str, Any]:
+    """Graceful describe_table reply when the public FEC insights release is temporarily unavailable."""
+    return {
+        "table": table,
+        **_source_details(cursor),
+        "available": False,
+        "publication": {
+            "status": "unavailable",
+            "audience": fec_insights.get("audience", "public"),
+            "pointer_url": fec_insights.get("pointer_url"),
+            "reason": fec_insights.get("reason"),
+        },
+        "privacy": fec_insights.get("privacy"),
+        "metadata": {"subject": "campaign_finance", "coverage": "derived"},
+        "columns": [],
+    }
+
+
 def _registered_tables(cursor: duckdb.DuckDBPyConnection) -> set[str]:
     """Actual main-schema tables/views, without reading data or publication metadata."""
     rows = cursor.execute(
@@ -2804,8 +3036,16 @@ def _available_tables(cursor: duckdb.DuckDBPyConnection) -> list[str]:
             registered.add("etl_receipts")
     relationships = _connection_relationships(cursor)
     archive = (_pinned_record(cursor, "_spicy_archive") or {}).get("views", {})
+    fec_insights = _pinned_record(cursor, "_spicy_fec_insights") or {}
+    fec_insights_tables = (
+        fec_insights.get("tables", {}) if fec_insights.get("status") == "bound" else {}
+    )
+    if _DISCOVERY_CATALOG in registered and fec_insights_tables:
+        registered.update(fec_insights_tables)
     return [
-        name for name in dict.fromkeys((*TABLES, *managed, *snapshot, *selected, *relationships, "etl_receipts", *archive))
+        name for name in dict.fromkeys(
+            (*TABLES, *managed, *snapshot, *selected, *relationships, "etl_receipts", *archive, *fec_insights_tables)
+        )
         if name in registered
     ]
 
@@ -3314,6 +3554,137 @@ def _tools() -> list[Tool]:
         }
 
     @tool
+    def fec_committee_insights(
+        committee_id: Annotated[str | None, Field(min_length=1, max_length=32)] = None,
+        metric: Literal[
+            "recurring_amount_share",
+            "flagged_residential_cluster_count",
+            "clean_amount_usd",
+            "commercial_hq_amount_share",
+        ] = "recurring_amount_share",
+        cycle: Annotated[int | None, Field(strict=True, ge=1976, le=2100)] = None,
+        committee_type: Annotated[str | None, Field(min_length=1, max_length=4)] = None,
+        min_clean_amount_usd: Annotated[float, Field(ge=0.0)] = 10000.0,
+        limit: Annotated[int, Field(strict=True, ge=1, le=100)] = 25,
+    ) -> dict[str, Any]:
+        """Inspect public aggregate FEC donor, recurring-donation, and bundling insights (2025-2026 release).
+
+        Pass committee_id (e.g. 'C00000422') for one committee's cleaned deduplicated fundraising totals
+        (ActBlue/WinRed passthroughs and superseded filings stripped), recurring ('dark default') share and
+        series count, 6-way commercial-HQ vs residential mix, bundling summary, and top 3-digit ZIP
+        concentrations (distinct_donors >= 10, plus 'SUP' rollup).
+
+        Omit committee_id to rank top committees by metric ('recurring_amount_share',
+        'flagged_residential_cluster_count', 'clean_amount_usd', or 'commercial_hq_amount_share'), filtered
+        by optional cycle, committee_type ('H','S','P','Q','N','O','V','W','X','Y'), min_clean_amount_usd,
+        and limit (1-100).
+
+        Privacy & provenance: read-only audience='public' aggregates (52 U.S.C. 30111(a)(4)), k>=10 distinct
+        donors per 3-digit ZIP, coarsened/top-coded bundling, zero home addresses or donor names. Underlying
+        tables (fec_committee_cycle_clean_summary, fec_committee_zip_concentration,
+        fec_bundling_committee_summary) are also queryable via query_sql. Degrades gracefully if unreachable.
+        """
+        from spicy_regs.fec_insights_client import (
+            FecInsightsError,
+            PRIVACY_NOTICE,
+            VALID_COMMITTEE_TYPES,
+            get_committee_fec_insights,
+            normalize_committee_id,
+            normalize_committee_type,
+            top_fec_committee_insights,
+        )
+
+        normalized_id: str | None = None
+        if committee_id is not None:
+            try:
+                normalized_id = normalize_committee_id(committee_id)
+            except ValueError as exc:
+                raise build_parameter_error(
+                    "fec_committee_insights",
+                    str(exc),
+                    hints=(
+                        ParameterHint(
+                            kind="invalid_committee_id",
+                            parameter="committee_id",
+                            invalid_value=committee_id,
+                            hint="Pass a 9-character FEC committee ID matching ^C[0-9]{8}$ (e.g. 'C00000422'), or omit committee_id to rank committees.",
+                        ),
+                    ),
+                    accepted_arguments=(
+                        "committee_id",
+                        "committee_type",
+                        "cycle",
+                        "limit",
+                        "metric",
+                        "min_clean_amount_usd",
+                    ),
+                    retry_hint="Retry with a valid 9-character FEC committee ID (e.g. 'C00000422') or omit committee_id.",
+                ) from exc
+
+        normalized_type: str | None = None
+        if committee_type is not None:
+            try:
+                normalized_type = normalize_committee_type(committee_type)
+            except ValueError as exc:
+                allowed = tuple(sorted(VALID_COMMITTEE_TYPES))
+                suggestions = tuple(nearest_names(committee_type, allowed, limit=3))
+                raise build_parameter_error(
+                    "fec_committee_insights",
+                    str(exc),
+                    hints=(
+                        ParameterHint(
+                            kind="invalid_enum_value",
+                            parameter="committee_type",
+                            invalid_value=committee_type,
+                            suggestions=suggestions,
+                            allowed_values=allowed,
+                            hint="Pass a single-letter FEC committee type code such as 'H', 'S', 'P', 'Q', 'N', or 'O'.",
+                        ),
+                    ),
+                    accepted_arguments=(
+                        "committee_id",
+                        "committee_type",
+                        "cycle",
+                        "limit",
+                        "metric",
+                        "min_clean_amount_usd",
+                    ),
+                    retry_hint="Retry with one of the allowed single-letter FEC committee_type codes or omit committee_type.",
+                ) from exc
+
+        try:
+            if normalized_id is not None:
+                return get_committee_fec_insights(
+                    normalized_id,
+                    cycle=cycle,
+                    top_zip_limit=min(limit, 50),
+                )
+            return top_fec_committee_insights(
+                metric=metric,
+                cycle=cycle,
+                committee_type=normalized_type,
+                min_clean_amount_usd=min_clean_amount_usd,
+                limit=limit,
+            )
+        except FecInsightsError as exc:
+            return {
+                "status": "unavailable",
+                "audience": "public",
+                "error_kind": type(exc).__name__,
+                "reason": str(exc),
+                "committee_id": normalized_id,
+                "metric": metric if normalized_id is None else None,
+                "privacy": {
+                    "audience": "public",
+                    "k_anonymity_min_donors": 10,
+                    "zip_granularity": "zip3",
+                    "contains_home_addresses": False,
+                    "contains_donor_names": False,
+                    "notice": PRIVACY_NOTICE,
+                },
+            }
+
+    @tool
     def lookup_agency(
         namespace: Namespace,
         identifier: Annotated[str, Field(min_length=1, max_length=256)],
@@ -3437,8 +3808,26 @@ def _tools() -> list[Tool]:
         # among 158 listed in one run (round 6, L10).
         subjects: dict[str | None, list[dict[str, Any]]] = {}
         archive = _pinned_record(cursor, "_spicy_archive")
+        fec_insights = _pinned_record(cursor, "_spicy_fec_insights")
+        fec_insights_tables = (
+            fec_insights.get("tables", {})
+            if isinstance(fec_insights, Mapping) and fec_insights.get("status") == "bound"
+            else {}
+        )
         for name in available:
             if name in (archive or {}).get("views", {}):
+                continue
+            if name in fec_insights_tables:
+                meta = fec_insights_tables[name]
+                subjects.setdefault("campaign_finance", []).append(
+                    {
+                        "table": name,
+                        "label": meta.get("description") or name,
+                        "coverage": "derived",
+                        "rows": meta.get("rows"),
+                        "audience": (fec_insights or {}).get("audience", "public"),
+                    }
+                )
                 continue
             relationship = relationships.get(name, {})
             view = relationship.get("metadata", {})
@@ -3497,6 +3886,18 @@ def _tools() -> list[Tool]:
                 },
                 "fec_release": {"status_counts": _fec_release_reply(cursor)["status_counts"]},
                 **({"archive": {"status": archive["status"], "views": len(archive.get("views", {}))}} if archive else {}),
+                **(
+                    {
+                        "fec_insights": {
+                            "status": fec_insights["status"],
+                            "audience": fec_insights.get("audience", "public"),
+                            **({"release_id": fec_insights["release_id"]} if fec_insights.get("release_id") else {}),
+                            "tables": len(fec_insights_tables),
+                        }
+                    }
+                    if fec_insights
+                    else {}
+                ),
                 "pages": other_pages,
                 "details": "list_sources(subject) takes a subject above or one of pages.",
             }
@@ -3584,6 +3985,12 @@ def _tools() -> list[Tool]:
         if archive is not None and table in archive.get("views", {}):
             with _statement_timeout(cursor):
                 return _describe_archive_view(cursor, archive, table, available=table in status["tables"])
+        fec_insights = _pinned_record(cursor, "_spicy_fec_insights")
+        if fec_insights is not None and fec_insights.get("status") == "bound" and table in fec_insights.get("tables", {}):
+            with _statement_timeout(cursor):
+                return _describe_fec_insights_table(cursor, fec_insights, table, available=table in status["tables"])
+        if fec_insights is not None and fec_insights.get("status") == "unavailable" and table in FEC_INSIGHTS_PUBLIC_TABLES:
+            return _describe_unavailable_fec_insights_table(cursor, fec_insights, table)
         if table not in TABLES and table != "etl_receipts" and table not in status["tables"] and table not in relationships:
             known = list(dict.fromkeys((*TABLES, *status["tables"], *relationships)))
             close = nearest_names(table, known, limit=5)

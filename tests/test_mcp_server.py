@@ -70,6 +70,7 @@ def test_build_server_registers_expected_tools():
         "query_sql",
         "resolve_document_citations",
         "resolve_entity",
+        "fec_committee_insights",
         "lookup_agency",
         "lookup_concept",
         "explain_identifier",

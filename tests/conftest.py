@@ -10,7 +10,7 @@ from pathlib import Path
 import polars as pl
 import pytest
 
-_ISOLATED_PREFIXES = ("R2_", "SPICYREGS_", "SPICY_REGS_", "CLOUDFLARE_", "AWS_", "FEC_")
+_ISOLATED_PREFIXES = ("R2_", "SPICYREGS_", "SPICY_REGS_", "SPICYGOV_FEC_INSIGHTS_", "CLOUDFLARE_", "AWS_", "FEC_")
 _ISOLATED_NAMES = frozenset({"AGENCIES", "API_GOV", "DATA_GOV_API_KEY", "SAM_API_KEY", "LDA_API_KEY", "COURTLISTENER_API_TOKEN",
                              "SPICYGOV_PUBLICATION_MIRROR",
                              # Paid proxies: a walled-fetch ladder must never spend a developer's credits in a test.
@@ -184,6 +184,32 @@ def no_archive_network(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(archive_release, "_get", _no_archive_network)
     archive_release.read_manifest.cache_clear()
     archive_release._read_schema.cache_clear()
+
+
+@pytest.fixture(autouse=True)
+def no_fec_insights_network(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep public FEC insights client off external networks in hermetic unit tests.
+
+    Loopback HTTP test servers (127.0.0.1 / localhost / ::1) remain allowed so offline
+    unit tests can exercise full pointer -> manifest -> catalog -> Parquet HTTP flows.
+    """
+    if "integration" in request.keywords:
+        return
+    from urllib.parse import urlsplit
+    from spicy_regs import fec_insights_client
+
+    fec_insights_client.clear_fec_insights_cache()
+    real_fetch = fec_insights_client._fetch_bytes
+
+    def _hermetic_fetch(url: str, *, max_bytes: int, timeout: float = fec_insights_client.DEFAULT_CONTROL_TIMEOUT_SECONDS) -> bytes:
+        host = (urlsplit(url).hostname or "").lower()
+        if host not in {"127.0.0.1", "localhost", "::1"}:
+            raise fec_insights_client.FecInsightsUnavailableError(
+                f"no external FEC insights network in a hermetic test ({url})"
+            )
+        return real_fetch(url, max_bytes=max_bytes, timeout=timeout)
+
+    monkeypatch.setattr(fec_insights_client, "_fetch_bytes", _hermetic_fetch)
 
 
 @pytest.fixture(autouse=True)

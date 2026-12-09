@@ -20,10 +20,16 @@ def render_config() -> str:
         parsed = urlsplit(guide_url)
         if parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password:
             raise ValueError("MCP_GUIDE_URL must be an absolute HTTPS URL without credentials")
+    fec_insights_url = os.environ.get("SPICYGOV_FEC_INSIGHTS_URL", "").strip()
+    if fec_insights_url:
+        parsed = urlsplit(fec_insights_url)
+        if parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password:
+            raise ValueError("SPICYGOV_FEC_INSIGHTS_URL must be an absolute HTTPS URL without credentials")
     for token, value in {
         "SPICYREGS_DOMAIN": resolve_domain(),
         "R2_PUBLIC_URL": resolve_r2_base_url(),
         "MCP_GUIDE_URL": guide_url,
+        "SPICYGOV_FEC_INSIGHTS_URL": fec_insights_url,
     }.items():
         template = template.replace("{{ " + token + " }}", json.dumps(value)[1:-1])
     return template

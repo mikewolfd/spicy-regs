@@ -15,6 +15,15 @@ FEC_SOURCE_CATEGORIES = {
     "fec_reference_source_pages": "reference_data",
 }
 
+#: Strictly read-only public aggregate FEC insight tables served from the
+#: verified ``data.spicygov.ai/spicygov/fec-insights/current.json`` release
+#: (``audience="public"``, k>=10 per 3-digit ZIP, zero home addresses or donor names).
+FEC_INSIGHTS_PUBLIC_TABLES: tuple[str, ...] = (
+    "fec_committee_cycle_clean_summary",
+    "fec_committee_zip_concentration",
+    "fec_bundling_committee_summary",
+)
+
 
 # All other typed FEC subject tables are query data; original evidence remains
 # in fec_source_records and fec_collections. These roles do not certify coverage.

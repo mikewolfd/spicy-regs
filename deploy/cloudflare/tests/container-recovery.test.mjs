@@ -29,6 +29,15 @@ test("SDK entrypoint embeds the same launch owner used by the image", () => {
   assert.deepEqual(new McpContainer({}, {}).entrypoint, ["python", "-c", startup]);
 });
 
+test("container forwards optional SPICYGOV_FEC_INSIGHTS_URL cleanly", () => {
+  assert.equal(new McpContainer({}, {}).envVars.SPICYGOV_FEC_INSIGHTS_URL, "");
+  const custom = "https://data.spicygov.ai/spicygov/fec-insights/current.json";
+  assert.equal(
+    new McpContainer({}, { SPICYGOV_FEC_INSIGHTS_URL: custom }).envVars.SPICYGOV_FEC_INSIGHTS_URL,
+    custom,
+  );
+});
+
 function scenario({ status = 500, running = true, probeError, startError } = {}) {
   const ctx = {
     forwarded: [], probes: [], resets: [], starts: [], startError,
