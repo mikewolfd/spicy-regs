@@ -1230,6 +1230,7 @@ class SearchSourceMapping:
     key_encoding: str | None
     source_url_field: str | None
     snippet_source_fields: Mapping[str, tuple[str, ...]]
+    derived_field_sources: Mapping[str, tuple[str, ...]] = MappingProxyType({})
 
     def __post_init__(self) -> None:
         if not isinstance(self.source_id, str) or not _SEARCH_SOURCE_ID_RE.fullmatch(self.source_id):
@@ -1309,6 +1310,37 @@ class SearchSourceMapping:
             frozen_snippets[field_name] = cols_tuple
         object.__setattr__(self, "snippet_source_fields", MappingProxyType(frozen_snippets))
 
+        if not isinstance(self.derived_field_sources, Mapping):
+            raise ValueError(
+                f"Search source {self.source_id!r} derived_field_sources must be a mapping, "
+                f"got {type(self.derived_field_sources).__name__}"
+            )
+        frozen_derived: dict[str, tuple[str, ...]] = {}
+        for field_name, columns in self.derived_field_sources.items():
+            if not isinstance(field_name, str) or not field_name or field_name != field_name.strip():
+                raise ValueError(
+                    f"Search source {self.source_id!r} has blank or whitespace-padded derived field name: "
+                    f"{field_name!r}"
+                )
+            if isinstance(columns, (str, bytes)) or not isinstance(columns, Sequence) or not columns:
+                raise ValueError(
+                    f"Search source {self.source_id!r} derived_field_sources[{field_name!r}] must be a "
+                    f"non-empty sequence of column names"
+                )
+            cols_tuple = tuple(columns)
+            if any(not isinstance(col, str) or not col or col != col.strip() for col in cols_tuple):
+                raise ValueError(
+                    f"Search source {self.source_id!r} has blank or whitespace-padded column in "
+                    f"derived_field_sources[{field_name!r}]: {cols_tuple!r}"
+                )
+            if len(set(cols_tuple)) != len(cols_tuple):
+                raise ValueError(
+                    f"Search source {self.source_id!r} has duplicate columns in "
+                    f"derived_field_sources[{field_name!r}]: {cols_tuple!r}"
+                )
+            frozen_derived[field_name] = cols_tuple
+        object.__setattr__(self, "derived_field_sources", MappingProxyType(frozen_derived))
+
     @property
     def dataset_alias(self) -> str:
         return _normalize_dataset_alias(self.table_name)
@@ -1327,7 +1359,51 @@ class SearchSourceMapping:
         target["snippetSourceFields"] = {
             field: list(columns) for field, columns in self.snippet_source_fields.items()
         }
+        if self.derived_field_sources:
+            target["derivedFieldSources"] = {
+                field: list(columns) for field, columns in self.derived_field_sources.items()
+            }
         return target
+
+
+def search_source_mapping_from_dict(source_id: str, raw: Mapping[str, Any]) -> SearchSourceMapping:
+    """Parse a declarative shard-builder ``ddk_sourcemap`` dict into a validated ``SearchSourceMapping``."""
+    dataset_ref = str(raw.get("table_name") or raw.get("dataset") or "").strip()
+    table_name = dataset_ref.replace("-", "_")
+    raw_kf = raw.get("keyFields") or ()
+    key_fields = tuple(raw_kf)
+    key_encoding = raw.get("keyEncoding") if key_fields else None
+    raw_snips = raw.get("snippetSourceFields") or {}
+    raw_derived = raw.get("derivedFieldSources") or {}
+    return SearchSourceMapping(
+        source_id=source_id,
+        table_name=table_name,
+        search_collection=str(raw.get("searchCollection") or ""),
+        key_fields=key_fields,
+        key_encoding=key_encoding,
+        source_url_field=raw.get("sourceUrlField"),
+        snippet_source_fields={k: tuple(v) for k, v in raw_snips.items()},
+        derived_field_sources={k: tuple(v) for k, v in raw_derived.items()},
+    )
+
+
+def load_extra_search_source_mappings(path: Path | str) -> tuple[SearchSourceMapping, ...]:
+    """Load Wave collection ``SearchSourceMapping`` entries from a builder receipt JSON file."""
+    doc = json.loads(Path(path).read_text(encoding="utf-8"))
+    entries: list[SearchSourceMapping] = []
+    if isinstance(doc, Mapping):
+        raw_all = doc.get("ddk_sourcemap_all") or doc.get("ddk_sourcemap")
+        if isinstance(raw_all, Mapping):
+            for sid, item in sorted(raw_all.items()):
+                if isinstance(item, Mapping):
+                    entries.append(search_source_mapping_from_dict(sid, item))
+        else:
+            for val in doc.values():
+                if isinstance(val, Mapping) and isinstance(val.get("ddk_sourcemap"), Mapping):
+                    for sid, item in sorted(val["ddk_sourcemap"].items()):
+                        if isinstance(item, Mapping):
+                            entries.append(search_source_mapping_from_dict(sid, item))
+    return tuple(entries)
 
 
 # Declarative non-comment SpicyGov search source registry grouped by SereneDB collection.
@@ -1336,6 +1412,8 @@ class SearchSourceMapping:
 # snippet_source_fields keys target prepared SpicyEngine search-shard field names (title/summary/body,
 # plus the four explicit ODCS text columns on federal_register_documents) rather than raw Lane A
 # search_views.py column names, mapping each prepared field to its public ODCS source columns.
+# derived_field_sources declares exact disclosed ODCS constituent columns for normalized shard facets,
+# dates, identifiers, cited_reference/citation_roles, and synthesized source_url values (W1 contract).
 # Compound keys use "@" (keyEncoding="at") because timestamps, URLs, sha256:... digests,
 # printing:... IDs, and OIRA organization strings contain ":" (whereas audited rows contain 0 "@").
 SEARCH_SOURCE_MAPPINGS: tuple[SearchSourceMapping, ...] = (
@@ -1350,6 +1428,21 @@ SEARCH_SOURCE_MAPPINGS: tuple[SearchSourceMapping, ...] = (
         snippet_source_fields={
             "title": ("title",),
             "body": ("body_text",),
+        },
+        derived_field_sources={
+            "document_date": ("publication_date",),
+            "identifiers": ("document_number", "source_record_id"),
+            "agency_code": ("document_number", "source_record_id"),
+            "document_type": ("document_type",),
+            "docket_id": ("document_number", "body_text"),
+            "rin": ("document_number", "body_text"),
+            "corpus": ("document_type",),
+            "cited_reference": ("body_text", "title"),
+            "citation_roles": ("body_text", "title"),
+            "cited_defining": ("body_text", "title"),
+            "cited_value": ("body_text", "title"),
+            "cited_amending": ("body_text", "title"),
+            "cited_guard": ("body_text", "title"),
         },
     ),
     # --- federal_register_documents ---
@@ -1367,6 +1460,14 @@ SEARCH_SOURCE_MAPPINGS: tuple[SearchSourceMapping, ...] = (
             "disposition_notes": ("disposition_notes",),
             "executive_order_notes": ("executive_order_notes",),
         },
+        derived_field_sources={
+            "document_date": ("publication_date",),
+            "identifiers": ("document_number", "docket_ids", "regulation_id_numbers"),
+            "agencies": ("agency_names",),
+            "document_types": ("type",),
+            "document_type": ("type",),
+            "cited_reference": ("document_number", "docket_ids", "regulation_id_numbers", "cfr_references", "abstract"),
+        },
     ),
     # --- legislation ---
     SearchSourceMapping(
@@ -1381,6 +1482,14 @@ SEARCH_SOURCE_MAPPINGS: tuple[SearchSourceMapping, ...] = (
             "summary": ("short_title", "policy_area", "sponsor_full_name", "latest_action_text"),
             "body": ("constitutional_authority_statement_text", "latest_action_text"),
         },
+        derived_field_sources={
+            "document_date": ("introduced_date", "latest_action_date", "update_date"),
+            "source_url": ("congress", "bill_type", "bill_number"),
+            "identifiers": ("bill_id", "public_law_number", "statutes_at_large_cite", "sponsor_bioguide_id"),
+            "agency_codes": ("origin_chamber",),
+            "document_types": ("bill_type", "origin_chamber", "stage"),
+            "cited_reference": ("bill_id", "public_law_number", "statutes_at_large_cite", "constitutional_authority_statement_text"),
+        },
     ),
     SearchSourceMapping(
         source_id="bill_publisher_summaries",
@@ -1393,6 +1502,14 @@ SEARCH_SOURCE_MAPPINGS: tuple[SearchSourceMapping, ...] = (
             "title": ("action_desc", "bill_id"),
             "summary": ("action_desc", "summary_html"),
             "body": ("summary_html",),
+        },
+        derived_field_sources={
+            "document_date": ("action_date", "update_date"),
+            "source_url": ("bill_id",),
+            "identifiers": ("bill_id", "summary_version_code"),
+            "agency_codes": ("bill_id",),
+            "document_types": ("action_desc", "summary_version_code"),
+            "cited_reference": ("bill_id", "summary_html"),
         },
     ),
     SearchSourceMapping(
@@ -1407,6 +1524,13 @@ SEARCH_SOURCE_MAPPINGS: tuple[SearchSourceMapping, ...] = (
             "summary": ("native_identifier", "source_context"),
             "body": ("body_text",),
         },
+        derived_field_sources={
+            "document_date": ("edition_id",),
+            "identifiers": ("observation_id", "native_identifier", "edition_id"),
+            "agency_codes": ("source_kind",),
+            "document_types": ("source_kind",),
+            "cited_reference": ("native_identifier", "body_text"),
+        },
     ),
     SearchSourceMapping(
         source_id="statute_compilation_sections",
@@ -1419,6 +1543,14 @@ SEARCH_SOURCE_MAPPINGS: tuple[SearchSourceMapping, ...] = (
             "title": ("heading", "section_number", "compilation_id"),
             "summary": ("heading", "section_number"),
             "body": ("body",),
+        },
+        derived_field_sources={
+            "document_date": ("observed_at",),
+            "source_url": ("compilation_id",),
+            "identifiers": ("compilation_id", "publisher_identifier", "publisher_id", "section_number"),
+            "agency_codes": ("section_namespace",),
+            "document_types": ("section_namespace",),
+            "cited_reference": ("compilation_id", "body"),
         },
     ),
     SearchSourceMapping(
@@ -1433,6 +1565,13 @@ SEARCH_SOURCE_MAPPINGS: tuple[SearchSourceMapping, ...] = (
             "summary": ("heading", "section_number"),
             "body": ("body",),
         },
+        derived_field_sources={
+            "document_date": ("law_id",),
+            "identifiers": ("law_id", "publisher_identifier", "publisher_id", "section_number"),
+            "agency_codes": ("law_id",),
+            "document_types": ("law_id",),
+            "cited_reference": ("law_id", "section_number", "body"),
+        },
     ),
     SearchSourceMapping(
         source_id="amendments",
@@ -1446,6 +1585,13 @@ SEARCH_SOURCE_MAPPINGS: tuple[SearchSourceMapping, ...] = (
             "summary": ("purpose", "description", "latest_action_text"),
             "body": ("description", "purpose", "latest_action_text"),
         },
+        derived_field_sources={
+            "document_date": ("proposed_date", "submitted_date", "latest_action_date", "update_date"),
+            "identifiers": ("amendment_id", "amended_bill_id", "amended_amendment_id", "sponsor_bioguide_id"),
+            "agency_codes": ("chamber",),
+            "document_types": ("amendment_type", "chamber"),
+            "cited_reference": ("amended_bill_id", "purpose", "description"),
+        },
     ),
     SearchSourceMapping(
         source_id="cbo_cost_estimates",
@@ -1458,6 +1604,14 @@ SEARCH_SOURCE_MAPPINGS: tuple[SearchSourceMapping, ...] = (
             "title": ("title",),
             "summary": ("title", "description"),
             "body": ("description",),
+        },
+        derived_field_sources={
+            "document_date": ("pub_date",),
+            "source_url": ("publication_id",),
+            "identifiers": ("bill_id", "publication_id", "title_bill_id"),
+            "agency_codes": ("publication_id",),
+            "document_types": ("bill_type",),
+            "cited_reference": ("bill_id", "title_bill_id", "description"),
         },
     ),
     # --- rulemaking_dockets ---
@@ -1473,6 +1627,13 @@ SEARCH_SOURCE_MAPPINGS: tuple[SearchSourceMapping, ...] = (
             "summary": ("president_name", "disposition_notes", "executive_order_notes"),
             "body": ("body_text",),
         },
+        derived_field_sources={
+            "document_date": ("signing_date", "publication_date"),
+            "identifiers": ("executive_order_number", "document_number", "source_record_id"),
+            "agency_codes": ("president_identifier",),
+            "document_types": ("president_identifier",),
+            "cited_reference": ("executive_order_number", "document_number", "disposition_notes", "body_text"),
+        },
     ),
     SearchSourceMapping(
         source_id="unified_agenda",
@@ -1485,6 +1646,14 @@ SEARCH_SOURCE_MAPPINGS: tuple[SearchSourceMapping, ...] = (
             "title": ("title",),
             "summary": ("agency_name", "rule_stage", "abstract"),
             "body": ("abstract",),
+        },
+        derived_field_sources={
+            "document_date": ("first_action_date", "next_action_date", "agenda_edition"),
+            "source_url": ("rin", "agenda_edition"),
+            "identifiers": ("rin", "agenda_edition", "parent_rin", "child_rins"),
+            "agency_codes": ("agency_code",),
+            "document_types": ("rule_stage", "rin_status", "priority_category"),
+            "cited_reference": ("rin", "cfr_references", "legal_authority", "abstract"),
         },
     ),
     SearchSourceMapping(
@@ -1499,6 +1668,14 @@ SEARCH_SOURCE_MAPPINGS: tuple[SearchSourceMapping, ...] = (
             "summary": ("docket_type", "agency_code", "abstract"),
             "body": ("abstract", "title"),
         },
+        derived_field_sources={
+            "document_date": ("modify_date",),
+            "source_url": ("docket_id",),
+            "identifiers": ("docket_id", "rin"),
+            "agency_codes": ("agency_code",),
+            "document_types": ("docket_type",),
+            "cited_reference": ("docket_id", "rin", "abstract", "title"),
+        },
     ),
     SearchSourceMapping(
         source_id="proceedings",
@@ -1512,16 +1689,31 @@ SEARCH_SOURCE_MAPPINGS: tuple[SearchSourceMapping, ...] = (
             "summary": ("agency_code", "current_stage", "title"),
             "body": ("title",),
         },
+        derived_field_sources={
+            "document_date": ("proceeding_id",),
+            "identifiers": ("proceeding_id", "rin", "rins", "docket_ids", "fr_document_numbers"),
+            "agency_codes": ("agency_code",),
+            "document_types": ("current_stage",),
+            "cited_reference": ("docket_ids", "rins", "fr_document_numbers", "cfr_refs", "authority_refs"),
+        },
     ),
-    # Upstream OIRA XML contains exact all-18-column duplicate rows, so no ODCS column subset
-    # uniquely identifies every row. Omit keyFields so DDK honestly sets pkDisclosed=False
-    # (preventing broken point-lookup locators) while still disclosing full text/snippets.
+    # Deduplicated in search shards on the 7-column disclosed ODCS compound key (resolving the 5
+    # exact all-18-column upstream XML duplicates + 2 published_date ties) so 100% of SpicyGov
+    # indexed datasets disclose typed primaryKey locators (pkDisclosed=True).
     SearchSourceMapping(
         source_id="oira_reviews",
         table_name="oira_reviews",
         search_collection="rulemaking_dockets",
-        key_fields=(),
-        key_encoding=None,
+        key_fields=(
+            "rin",
+            "agency_code",
+            "stage",
+            "received_date",
+            "concluded_date",
+            "title",
+            "source_sha256",
+        ),
+        key_encoding="at",
         source_url_field=None,
         snippet_source_fields={
             "title": ("title",),
@@ -1535,6 +1727,14 @@ SEARCH_SOURCE_MAPPINGS: tuple[SearchSourceMapping, ...] = (
                 "concluded_date",
             ),
         },
+        derived_field_sources={
+            "document_date": ("received_date", "concluded_date", "published_date"),
+            "source_url": ("rin",),
+            "identifiers": ("rin",),
+            "agency_codes": ("agency_code",),
+            "document_types": ("stage", "review_status", "review_outcome"),
+            "cited_reference": ("rin", "title"),
+        },
     ),
     SearchSourceMapping(
         source_id="oira_meetings",
@@ -1547,6 +1747,14 @@ SEARCH_SOURCE_MAPPINGS: tuple[SearchSourceMapping, ...] = (
             "title": ("title",),
             "summary": ("requestor_organization", "requestor_name", "agency_name"),
             "body": ("summary", "requestor_organization", "requestor_name", "agency_name", "rule_stage"),
+        },
+        derived_field_sources={
+            "document_date": ("meeting_date",),
+            "source_url": ("url", "rin"),
+            "identifiers": ("rin", "meeting_id"),
+            "agency_codes": ("agency_code",),
+            "document_types": ("rule_stage", "meeting_status"),
+            "cited_reference": ("rin", "summary"),
         },
     ),
     # --- oversight_and_spending ---
@@ -1562,6 +1770,13 @@ SEARCH_SOURCE_MAPPINGS: tuple[SearchSourceMapping, ...] = (
             "summary": ("report_type", "product_type", "abstract"),
             "body": ("abstract",),
         },
+        derived_field_sources={
+            "document_date": ("published_date",),
+            "identifiers": ("citation_product_id", "report_number", "report_id", "major_rule_rins"),
+            "agency_codes": ("agencies", "major_rule_agency"),
+            "document_types": ("report_type", "product_type"),
+            "cited_reference": ("citation_product_id", "report_number", "report_id", "major_rule_rins", "major_rule_fr_citations", "abstract"),
+        },
     ),
     SearchSourceMapping(
         source_id="gao_recommendations",
@@ -1574,6 +1789,14 @@ SEARCH_SOURCE_MAPPINGS: tuple[SearchSourceMapping, ...] = (
             "title": ("publication_title",),
             "summary": ("agency", "status", "priority", "recommendation"),
             "body": ("recommendation", "comments"),
+        },
+        derived_field_sources={
+            "document_date": ("publication_date", "first_seen"),
+            "source_url": ("report_id",),
+            "identifiers": ("recommendation_id", "publication_number", "report_id"),
+            "agency_codes": ("agency",),
+            "document_types": ("recommendation_kind", "status"),
+            "cited_reference": ("publication_number", "report_id", "recommendation", "comments"),
         },
     ),
     SearchSourceMapping(
@@ -1588,6 +1811,13 @@ SEARCH_SOURCE_MAPPINGS: tuple[SearchSourceMapping, ...] = (
             "summary": ("decision_type", "decision_status", "outcome"),
             "body": ("title",),
         },
+        derived_field_sources={
+            "document_date": ("decided_date", "released_date"),
+            "identifiers": ("decision_number", "b_numbers"),
+            "agency_codes": ("decision_type",),
+            "document_types": ("decision_type", "outcome"),
+            "cited_reference": ("decision_number", "b_numbers", "title"),
+        },
     ),
     SearchSourceMapping(
         source_id="crs_reports",
@@ -1600,6 +1830,14 @@ SEARCH_SOURCE_MAPPINGS: tuple[SearchSourceMapping, ...] = (
             "title": ("title",),
             "summary": ("report_type", "status", "summary"),
             "body": ("summary", "title"),
+        },
+        derived_field_sources={
+            "document_date": ("published_date", "update_date"),
+            "source_url": ("report_id",),
+            "identifiers": ("report_id",),
+            "agency_codes": ("report_id",),
+            "document_types": ("report_type", "status"),
+            "cited_reference": ("report_id", "title", "summary"),
         },
     ),
     SearchSourceMapping(
@@ -1614,6 +1852,13 @@ SEARCH_SOURCE_MAPPINGS: tuple[SearchSourceMapping, ...] = (
             "summary": ("hearing_type", "chamber", "title"),
             "body": ("body_text",),
         },
+        derived_field_sources={
+            "document_date": ("held_date", "date_issued"),
+            "identifiers": ("package_id", "event_id", "mods_event_id", "jacket_number"),
+            "agency_codes": ("committee_system_codes",),
+            "document_types": ("hearing_type", "chamber"),
+            "cited_reference": ("package_id", "body_text"),
+        },
     ),
     SearchSourceMapping(
         source_id="committee_reports",
@@ -1627,6 +1872,14 @@ SEARCH_SOURCE_MAPPINGS: tuple[SearchSourceMapping, ...] = (
             "summary": ("report_type", "chamber", "estimate_heading"),
             "body": ("title", "estimate_heading"),
         },
+        derived_field_sources={
+            "document_date": ("date_issued",),
+            "source_url": ("package_id",),
+            "identifiers": ("package_id", "part_id", "bill_id", "recital_bill_id"),
+            "agency_codes": ("chamber",),
+            "document_types": ("report_type", "chamber"),
+            "cited_reference": ("package_id", "bill_id", "recital_bill_id"),
+        },
     ),
     SearchSourceMapping(
         source_id="report_sections",
@@ -1639,6 +1892,14 @@ SEARCH_SOURCE_MAPPINGS: tuple[SearchSourceMapping, ...] = (
             "title": ("heading", "package_id"),
             "summary": ("heading",),
             "body": ("body",),
+        },
+        derived_field_sources={
+            "document_date": ("last_modified",),
+            "source_url": ("package_id",),
+            "identifiers": ("package_id", "part_id"),
+            "agency_codes": ("package_id",),
+            "document_types": ("package_id",),
+            "cited_reference": ("package_id", "body"),
         },
     ),
     SearchSourceMapping(
@@ -1658,6 +1919,14 @@ SEARCH_SOURCE_MAPPINGS: tuple[SearchSourceMapping, ...] = (
                 "estimated_synopsis_close_date_explanation",
             ),
         },
+        derived_field_sources={
+            "document_date": ("post_date", "last_updated_date", "snapshot_date"),
+            "source_url": ("opportunity_id",),
+            "identifiers": ("opportunity_number", "opportunity_id", "source_record_id"),
+            "agency_codes": ("agency_code",),
+            "document_types": ("notice_type", "opportunity_category"),
+            "cited_reference": ("description", "eligibility_text"),
+        },
     ),
     SearchSourceMapping(
         source_id="sam_opportunity_observations",
@@ -1671,6 +1940,13 @@ SEARCH_SOURCE_MAPPINGS: tuple[SearchSourceMapping, ...] = (
             "summary": ("department_raw", "notice_type_raw", "title_raw"),
             "body": ("description_raw",),
         },
+        derived_field_sources={
+            "document_date": ("posted_date_raw", "snapshot_date"),
+            "identifiers": ("solicitation_number", "native_id", "naics_code_raw", "classification_code_raw"),
+            "agency_codes": ("agency_code_raw", "department_raw"),
+            "document_types": ("notice_type_raw", "set_aside_raw"),
+            "cited_reference": ("description_raw",),
+        },
     ),
     SearchSourceMapping(
         source_id="sam_exclusion_observations",
@@ -1683,6 +1959,13 @@ SEARCH_SOURCE_MAPPINGS: tuple[SearchSourceMapping, ...] = (
             "title": ("name_raw", "first_name_raw", "last_name_raw"),
             "summary": ("classification_raw", "excluding_agency_raw", "exclusion_type_raw"),
             "body": ("additional_comments_raw", "cross_reference_raw", "name_raw"),
+        },
+        derived_field_sources={
+            "document_date": ("active_date_raw", "creation_date_raw", "snapshot_date"),
+            "identifiers": ("native_id", "uei", "cage_code", "npi", "ct_code_raw"),
+            "agency_codes": ("excluding_agency_raw",),
+            "document_types": ("classification_raw", "exclusion_type_raw", "record_status_raw"),
+            "cited_reference": ("additional_comments_raw", "cross_reference_raw"),
         },
     ),
     # --- lobbying ---
@@ -1698,6 +1981,15 @@ SEARCH_SOURCE_MAPPINGS: tuple[SearchSourceMapping, ...] = (
             "summary": ("general_issue_code_display", "description"),
             "body": ("description", "foreign_entity_issues"),
         },
+        derived_field_sources={
+            "document_date": ("filing_uuid",),
+            "source_url": ("filing_uuid",),
+            "identifiers": ("filing_uuid", "general_issue_code"),
+            "issue_code": ("general_issue_code",),
+            "issue_codes": ("general_issue_code",),
+            "filing_year": ("filing_uuid",),
+            "filing_years": ("filing_uuid",),
+        },
     ),
     # --- congress_disbursements ---
     SearchSourceMapping(
@@ -1712,6 +2004,13 @@ SEARCH_SOURCE_MAPPINGS: tuple[SearchSourceMapping, ...] = (
             "summary": ("organization", "program", "description"),
             "body": ("description", "organization", "program", "vendor_name"),
         },
+        derived_field_sources={
+            "document_date": ("transaction_date", "report_period_start"),
+            "identifiers": ("document", "vendor_id", "organization_code", "source_file_id"),
+            "chambers": ("source_file_id",),
+            "offices": ("organization",),
+            "report_years": ("report_year",),
+        },
     ),
     SearchSourceMapping(
         source_id="senate_disbursements",
@@ -1724,6 +2023,13 @@ SEARCH_SOURCE_MAPPINGS: tuple[SearchSourceMapping, ...] = (
             "title": ("payee", "office"),
             "summary": ("office", "appropriation_title", "description"),
             "body": ("description", "group_notes", "office", "payee"),
+        },
+        derived_field_sources={
+            "document_date": ("date_posted", "report_period_start"),
+            "identifiers": ("document", "package_id", "source_file_id"),
+            "chambers": ("source_file_id",),
+            "offices": ("office",),
+            "report_years": ("report_year",),
         },
     ),
     SearchSourceMapping(
@@ -1738,6 +2044,13 @@ SEARCH_SOURCE_MAPPINGS: tuple[SearchSourceMapping, ...] = (
             "summary": ("native_text",),
             "body": ("native_text",),
         },
+        derived_field_sources={
+            "document_date": ("report_period_start",),
+            "identifiers": ("package_id", "source_file_id", "printed_page"),
+            "chambers": ("source_file_id",),
+            "offices": ("source_file_id",),
+            "report_years": ("report_year",),
+        },
     ),
     SearchSourceMapping(
         source_id="senate_disbursement_pages",
@@ -1751,6 +2064,13 @@ SEARCH_SOURCE_MAPPINGS: tuple[SearchSourceMapping, ...] = (
             "summary": ("native_text",),
             "body": ("native_text",),
         },
+        derived_field_sources={
+            "document_date": ("report_period_start",),
+            "identifiers": ("package_id", "source_file_id", "printed_page"),
+            "chambers": ("source_file_id",),
+            "offices": ("office",),
+            "report_years": ("report_year",),
+        },
     ),
     # --- bill_sections ---
     SearchSourceMapping(
@@ -1761,9 +2081,17 @@ SEARCH_SOURCE_MAPPINGS: tuple[SearchSourceMapping, ...] = (
         key_encoding="at",
         source_url_field=None,
         snippet_source_fields={
-            "title": ("heading", "section_number", "bill_id"),
-            "summary": ("heading", "section_number"),
+            "title": ("heading", "section_number", "bill_id", "division_label", "display_text", "body"),
+            "summary": ("heading", "section_number", "division_label"),
             "body": ("body", "display_text"),
+        },
+        derived_field_sources={
+            "document_date": ("version_date",),
+            "source_url": ("congress", "bill_id"),
+            "identifiers": ("bill_id", "version_code"),
+            "congresses": ("congress",),
+            "version_codes": ("version_code",),
+            "cited_reference": ("bill_id", "section_number", "body", "display_text"),
         },
     ),
 )
@@ -1802,7 +2130,440 @@ SEARCH_COLLECTIONS, SEARCH_SOURCES_BY_COLLECTION, SEARCH_SOURCES_BY_ID = _index_
 )
 
 
-def _validate_indexed_collections(indexed_collections: Sequence[str] | None) -> tuple[str, ...]:
+@dataclass(frozen=True)
+class PeerCatalogImportSpec:
+    """Declarative cross-catalog DDK peer import (ss-k8lf)."""
+
+    alias: str
+    catalog_id: str
+    bridge_prefix: str
+    public_base_url: str = DEFAULT_PUBLIC_BASE_URL
+    audience: str = "public"
+    shared_concepts: tuple[str, ...] = ()
+
+
+DEFAULT_PEER_CATALOG_IMPORTS: Mapping[str, PeerCatalogImportSpec] = MappingProxyType({
+    "spicyentities": PeerCatalogImportSpec(
+        alias="spicyentities",
+        catalog_id="urn:spicyentities:catalog:public",
+        bridge_prefix="ddk-catalogs/spicyentities",
+        public_base_url=DEFAULT_PUBLIC_BASE_URL,
+        audience="public",
+        shared_concepts=(
+            "urn:ddk:corporate:concept:sec-cik",
+            "urn:ddk:entity:concept:ein",
+            "urn:ddk:entity:concept:uei",
+            "urn:ddk:fec:concept:candidate-id",
+            "urn:ddk:fec:concept:committee-id",
+            "urn:ddk:healthcare:concept:npi",
+            "urn:ddk:judicial:concept:courtlistener-court-id",
+            "urn:ddk:legislative:concept:bioguide-id",
+            "urn:ddk:legislative:concept:event-id",
+            "urn:ddk:legislative:concept:witness-key",
+            "urn:ddk:lobbying:concept:lda-client-id",
+            "urn:ddk:lobbying:concept:lda-lobbyist-id",
+            "urn:ddk:lobbying:concept:lda-registrant-id",
+            "urn:ddk:regulatory:concept:agency-code",
+            "urn:ddk:regulatory:concept:federal-register-agency",
+        ),
+    ),
+    "congressional-tech": PeerCatalogImportSpec(
+        alias="congressional-tech",
+        catalog_id="urn:congressional-tech:catalog:archive",
+        bridge_prefix="ddk-catalogs/congressional-tech",
+        public_base_url="https://congressional-data.spicygov.ai",
+        audience="public",
+        shared_concepts=(
+            "urn:ddk:fec:concept:candidate-id",
+            "urn:ddk:gpo:concept:package-id",
+            "urn:ddk:legislative:concept:bill-id",
+            "urn:ddk:legislative:concept:bioguide-id",
+            "urn:ddk:legislative:concept:committee-code",
+            "urn:ddk:legislative:concept:event-id",
+            "urn:ddk:legislative:concept:roll-call-id",
+        ),
+    ),
+})
+
+
+@dataclass(frozen=True)
+class CrossCatalogLinkSpec:
+    """Verified cross-catalog ``many_to_one`` foreign-key link (ss-k8lf)."""
+
+    source_table: str
+    source_column: str
+    peer_alias: str
+    target_dataset: str
+    target_column: str
+    meaning: str
+    target_when: Mapping[str, Any] | None = None
+
+
+CROSS_CATALOG_LINKS: tuple[CrossCatalogLinkSpec, ...] = (
+    # SpicyGov -> SpicyEntities (many_to_one when.all against entity-identifiers composite key)
+    CrossCatalogLinkSpec(
+        source_table="members",
+        source_column="bioguide_id",
+        peer_alias="spicyentities",
+        target_dataset="entity-identifiers",
+        target_column="source_identifier",
+        target_when={"all": [{"field": "entity_kind", "equals": "person"}, {"field": "source_system", "equals": "bioguide"}]},
+        meaning="Resolve a Congressional member's Bioguide ID into SpicyEntities canonical person identity.",
+    ),
+    CrossCatalogLinkSpec(
+        source_table="congress_bills",
+        source_column="sponsor_bioguide_id",
+        peer_alias="spicyentities",
+        target_dataset="entity-identifiers",
+        target_column="source_identifier",
+        target_when={"all": [{"field": "entity_kind", "equals": "person"}, {"field": "source_system", "equals": "bioguide"}]},
+        meaning="Resolve a bill sponsor's Bioguide ID into SpicyEntities canonical person identity.",
+    ),
+    CrossCatalogLinkSpec(
+        source_table="amendments",
+        source_column="sponsor_bioguide_id",
+        peer_alias="spicyentities",
+        target_dataset="entity-identifiers",
+        target_column="source_identifier",
+        target_when={"all": [{"field": "entity_kind", "equals": "person"}, {"field": "source_system", "equals": "bioguide"}]},
+        meaning="Resolve an amendment sponsor's Bioguide ID into SpicyEntities canonical person identity.",
+    ),
+    CrossCatalogLinkSpec(
+        source_table="sam_exclusion_observations",
+        source_column="uei",
+        peer_alias="spicyentities",
+        target_dataset="entity-identifiers",
+        target_column="source_identifier",
+        target_when={"all": [{"field": "entity_kind", "equals": "organization"}, {"field": "source_system", "equals": "sam"}]},
+        meaning="Resolve a SAM exclusion UEI into SpicyEntities canonical organization identity.",
+    ),
+    CrossCatalogLinkSpec(
+        source_table="sam_entities",
+        source_column="uei",
+        peer_alias="spicyentities",
+        target_dataset="entity-identifiers",
+        target_column="source_identifier",
+        target_when={"all": [{"field": "entity_kind", "equals": "organization"}, {"field": "source_system", "equals": "sam"}]},
+        meaning="Resolve a SAM registered entity UEI into SpicyEntities canonical organization identity.",
+    ),
+    CrossCatalogLinkSpec(
+        source_table="usaspending_recipients",
+        source_column="uei",
+        peer_alias="spicyentities",
+        target_dataset="entity-identifiers",
+        target_column="source_identifier",
+        target_when={"all": [{"field": "entity_kind", "equals": "organization"}, {"field": "source_system", "equals": "sam"}]},
+        meaning="Resolve a USAspending recipient UEI into SpicyEntities canonical organization identity.",
+    ),
+    CrossCatalogLinkSpec(
+        source_table="fec_committees",
+        source_column="committee_id",
+        peer_alias="spicyentities",
+        target_dataset="entity-identifiers",
+        target_column="source_identifier",
+        target_when={"all": [{"field": "entity_kind", "equals": "organization"}, {"field": "source_system", "equals": "fec_committee"}]},
+        meaning="Resolve an FEC committee ID into SpicyEntities canonical organization identity.",
+    ),
+    CrossCatalogLinkSpec(
+        source_table="dockets",
+        source_column="agency_code",
+        peer_alias="spicyentities",
+        target_dataset="entity-identifiers",
+        target_column="source_identifier",
+        target_when={"all": [{"field": "entity_kind", "equals": "organization"}, {"field": "source_system", "equals": "regulations_gov_agency"}]},
+        meaning="Resolve a Regulations.gov agency code into SpicyEntities canonical federal agency identity.",
+    ),
+    CrossCatalogLinkSpec(
+        source_table="unified_agenda",
+        source_column="agency_code",
+        peer_alias="spicyentities",
+        target_dataset="entity-identifiers",
+        target_column="source_identifier",
+        target_when={"all": [{"field": "entity_kind", "equals": "organization"}, {"field": "source_system", "equals": "regulations_gov_agency"}]},
+        meaning="Resolve a Unified Agenda agency code into SpicyEntities canonical federal agency identity.",
+    ),
+    CrossCatalogLinkSpec(
+        source_table="court_courts",
+        source_column="court_id",
+        peer_alias="spicyentities",
+        target_dataset="entity-identifiers",
+        target_column="source_identifier",
+        target_when={"all": [{"field": "entity_kind", "equals": "organization"}, {"field": "source_system", "equals": "courtlistener_court"}]},
+        meaning="Resolve a CourtListener court ID into SpicyEntities canonical court identity.",
+    ),
+    # SpicyGov -> Congressional Tech (many_to_one against verified CT single-column primary keys)
+    CrossCatalogLinkSpec(
+        source_table="congress_bills",
+        source_column="bill_id",
+        peer_alias="congressional-tech",
+        target_dataset="bills",
+        target_column="bill_id",
+        meaning="Link a SpicyGov Congress.gov bill to Congressional Tech hearing-referenced bill metadata.",
+    ),
+    CrossCatalogLinkSpec(
+        source_table="members",
+        source_column="bioguide_id",
+        peer_alias="congressional-tech",
+        target_dataset="members",
+        target_column="bioguide_id",
+        meaning="Link a SpicyGov congressional member to Congressional Tech committee hearing member records.",
+    ),
+    CrossCatalogLinkSpec(
+        source_table="committees",
+        source_column="system_code",
+        peer_alias="congressional-tech",
+        target_dataset="committees",
+        target_column="system_code",
+        meaning="Link a SpicyGov congressional committee to Congressional Tech committee archive records.",
+    ),
+)
+
+
+def _extract_cross_catalog_relationships(
+    table_names: Collection[str],
+    *,
+    imports: Mapping[str, Mapping[str, Any]] | None,
+    peer_catalogs: Mapping[str, Any] | None = None,
+) -> tuple[dict[str, Any], ...]:
+    """Build verified cross-catalog ``many_to_one`` relationships for bound peer catalogs (ss-k8lf)."""
+    if not imports:
+        return ()
+    peer_datasets_by_alias: dict[str, set[str]] = {}
+    for alias, peer_ref in (peer_catalogs or {}).items():
+        peer_dir = Path(peer_ref) if isinstance(peer_ref, (str, Path)) else None
+        if peer_dir is not None and (peer_dir / "catalog.ddk.json").is_file():
+            try:
+                peer_cat = json.loads((peer_dir / "catalog.ddk.json").read_text(encoding="utf-8"))
+                peer_datasets_by_alias[alias] = {
+                    d["alias"] for d in (peer_cat.get("datasets") or ()) if isinstance(d, Mapping) and d.get("alias")
+                }
+            except (OSError, ValueError):
+                pass
+
+    table_set = set(table_names)
+    rels: list[dict[str, Any]] = []
+    for spec in CROSS_CATALOG_LINKS:
+        if spec.peer_alias not in imports or spec.source_table not in table_set:
+            continue
+        known_peer_ds = peer_datasets_by_alias.get(spec.peer_alias)
+        if known_peer_ds is not None and spec.target_dataset not in known_peer_ds:
+            continue
+        src_alias = _normalize_dataset_alias(spec.source_table)
+        target_obj: dict[str, Any] = {
+            "catalog": spec.peer_alias,
+            "dataset": spec.target_dataset,
+            "paths": [[{"field": spec.target_column}]],
+        }
+        if spec.target_when is not None:
+            target_obj["when"] = json.loads(json.dumps(spec.target_when))
+        rels.append({
+            "id": (
+                f"urn:spicy-regs:rel:{spec.source_table}:{spec.source_column}"
+                f":to:{spec.peer_alias}:{spec.target_dataset}:{spec.target_column}"
+            ),
+            "source": {
+                "dataset": src_alias,
+                "paths": [[{"field": spec.source_column}]],
+            },
+            "target": target_obj,
+            "cardinality": "many_to_one",
+            "match": "equal",
+            "nulls": "skip",
+            "scope": "version_pair",
+            "meaning": spec.meaning,
+            "resolution": "unresolved_allowed",
+            "unresolvedReason": "scope_boundary",
+        })
+    return tuple(rels)
+
+
+def resolve_peer_catalog_imports(
+    import_peers: Sequence[str] | Mapping[str, Path | str] | None,
+    *,
+    stage_dir: Path,
+    fetcher: AnonymousPublicFetcher | None = None,
+    storage: Any | None = None,
+    user_agent: str = BRIDGE_USER_AGENT,
+    allow_insecure_http: bool = False,
+) -> tuple[dict[str, dict[str, str]], dict[str, Path]]:
+    """Resolve peer catalog directories or remote R2 DDK prefixes into verified ``(imports, peer_catalogs)``.
+
+    Each entry in ``import_peers`` may be:
+    - A known default peer alias from ``DEFAULT_PEER_CATALOG_IMPORTS`` (e.g. ``'spicyentities'``,
+      ``'congressional-tech'``), fetched anonymously over HTTPS/storage from its live pointer and
+      SHA-256 verified against its release manifest and ``catalog.lock.json`` output-set inventory.
+    - ``'<alias>=<local_dir>'`` pointing to a directory containing a complete DDK catalog output set.
+    - ``'<alias>=<r2_prefix>'`` or ``'<alias>=https://<origin>/<prefix>'`` pointing to a remote
+      DDK catalog prefix holding ``current.json``.
+    """
+    if not import_peers:
+        return {}, {}
+
+    items: list[tuple[str, str | Path | None]] = []
+    if isinstance(import_peers, Mapping):
+        for alias, target in import_peers.items():
+            items.append((str(alias).strip(), target))
+    else:
+        for raw in import_peers:
+            if not isinstance(raw, str) or not raw.strip():
+                raise BridgeError(f"Empty --import-peers entry: {raw!r}")
+            for token in raw.split(","):
+                tok = token.strip()
+                if not tok or tok == "none":
+                    continue
+                if tok == "all":
+                    for alias in DEFAULT_PEER_CATALOG_IMPORTS:
+                        items.append((alias, None))
+                elif "=" in tok:
+                    alias, target = tok.split("=", 1)
+                    items.append((alias.strip(), target.strip()))
+                else:
+                    items.append((tok, None))
+
+    imports_out: dict[str, dict[str, str]] = {}
+    peers_out: dict[str, Path] = {}
+    origin_fetchers: dict[str, AnonymousPublicFetcher] = {}
+    default_origin = fetcher.public_base_url.rstrip("/") if fetcher is not None else DEFAULT_PUBLIC_BASE_URL.rstrip("/")
+
+    def _fetch_bytes(remote_key: str, *, origin: str | None = None) -> bytes:
+        eff_origin = (origin or default_origin).rstrip("/")
+        if eff_origin == default_origin:
+            if storage is not None:
+                return storage.get_bytes(remote_key)
+            if fetcher is not None:
+                raw_bytes, _ = fetcher(remote_key)
+                return raw_bytes
+        peer_fetcher = origin_fetchers.get(eff_origin)
+        if peer_fetcher is None:
+            peer_fetcher = AnonymousPublicFetcher(
+                eff_origin,
+                user_agent=fetcher.user_agent if fetcher is not None else user_agent,
+                allow_insecure_http=allow_insecure_http,
+            )
+            origin_fetchers[eff_origin] = peer_fetcher
+        raw_bytes, _ = peer_fetcher(remote_key)
+        return raw_bytes
+
+    for alias, explicit_target in items:
+        if not alias or not re.fullmatch(r"[a-z][a-z0-9-]*", alias):
+            raise BridgeError(f"Invalid peer catalog alias {alias!r}")
+        if alias in imports_out:
+            continue
+
+        local_dir: Path | None = None
+        remote_prefix: str | None = None
+        peer_origin: str | None = None
+        if explicit_target is not None:
+            target_str = str(explicit_target)
+            if target_str.startswith(("https://", "http://")):
+                parsed = urlsplit(target_str)
+                peer_origin = f"{parsed.scheme}://{parsed.netloc}"
+                remote_prefix = parsed.path.strip("/")
+            else:
+                cand = Path(explicit_target)
+                if cand.is_dir():
+                    local_dir = cand.resolve()
+                else:
+                    remote_prefix = target_str.strip("/")
+        elif alias in DEFAULT_PEER_CATALOG_IMPORTS:
+            spec = DEFAULT_PEER_CATALOG_IMPORTS[alias]
+            remote_prefix = spec.bridge_prefix
+            peer_origin = spec.public_base_url
+        else:
+            raise BridgeError(
+                f"Unknown peer catalog {alias!r}; use one of {sorted(DEFAULT_PEER_CATALOG_IMPORTS)} "
+                f"or pass '{alias}=<local_dir_or_r2_prefix>'"
+            )
+
+        if local_dir is not None:
+            cat_file = local_dir / "catalog.ddk.json"
+            lock_file = local_dir / "catalog.lock.json"
+            if not cat_file.is_file() or not lock_file.is_file():
+                raise BridgeError(f"Peer catalog dir {local_dir} missing catalog.ddk.json or catalog.lock.json")
+            cat_doc = json.loads(cat_file.read_bytes())
+            lock_sha = sha256(lock_file.read_bytes()).hexdigest()
+            imports_out[alias] = {
+                "id": str(cat_doc["id"]),
+                "audience": str(cat_doc.get("audience") or "public"),
+                "lockSha256": lock_sha,
+            }
+            peers_out[alias] = local_dir
+            continue
+
+        assert remote_prefix is not None
+        ptr = json.loads(_fetch_bytes(f"{remote_prefix}/current.json", origin=peer_origin))
+        rel_meta = ptr.get("release_manifest") or {}
+        rel_key = rel_meta.get("remote_key")
+        if not isinstance(rel_key, str) or not rel_key:
+            raise BridgeError(f"Peer pointer {remote_prefix}/current.json missing release_manifest.remote_key")
+        rel_bytes = _fetch_bytes(rel_key, origin=peer_origin)
+        expected_rel_sha = rel_meta.get("sha256")
+        if isinstance(expected_rel_sha, str) and sha256(rel_bytes).hexdigest() != expected_rel_sha:
+            raise BridgeError(f"Peer release manifest SHA-256 mismatch for {rel_key!r}")
+        rel_doc = json.loads(rel_bytes)
+        artifacts: dict[str, Mapping[str, Any]] = {}
+        for art in rel_doc.get("catalog_artifacts") or ():
+            if not isinstance(art, Mapping):
+                continue
+            art_name = art.get("name") or art.get("path")
+            if isinstance(art_name, str) and art_name:
+                artifacts[art_name] = art
+        peer_stage = stage_dir / f"peer-{alias}"
+        peer_stage.mkdir(parents=True, exist_ok=True)
+
+        lock_art = artifacts.get("catalog.lock.json")
+        if not lock_art or not isinstance(lock_art.get("remote_key"), str):
+            raise BridgeError(f"Peer release manifest for {alias!r} missing catalog.lock.json")
+        lock_payload = _fetch_bytes(lock_art["remote_key"], origin=peer_origin)
+        lock_sha = sha256(lock_payload).hexdigest()
+        exp_lock_sha = lock_art.get("sha256")
+        if isinstance(exp_lock_sha, str) and lock_sha != exp_lock_sha:
+            raise BridgeError(f"Peer {alias!r} catalog.lock.json SHA-256 mismatch")
+        (peer_stage / "catalog.lock.json").write_bytes(lock_payload)
+
+        # Fetch the complete output-set inventory declared in catalog.lock.json so DDK
+        # load_catalog_artifacts() verifies exact companion membership and digests.
+        lock_doc = json.loads(lock_payload)
+        output_set = (lock_doc.get("extensions") or {}).get("urn:ddk:catalog:output-set")
+        required_files: list[tuple[str, str | None]] = []
+        if isinstance(output_set, list) and output_set:
+            for row in output_set:
+                if isinstance(row, Mapping) and isinstance(row.get("path"), str):
+                    required_files.append((row["path"], row.get("sha256")))
+        else:
+            required_files = [("catalog.ddk.json", None), ("catalog.report.json", None)]
+
+        for rel_path, lock_item_sha in required_files:
+            art = artifacts.get(rel_path)
+            if not art or not isinstance(art.get("remote_key"), str):
+                raise BridgeError(f"Peer release manifest for {alias!r} missing required artifact {rel_path!r}")
+            payload = _fetch_bytes(art["remote_key"], origin=peer_origin)
+            actual_sha = sha256(payload).hexdigest()
+            exp_art_sha = art.get("sha256")
+            if isinstance(exp_art_sha, str) and actual_sha != exp_art_sha:
+                raise BridgeError(f"Peer {alias!r} {rel_path} SHA-256 mismatch against release manifest")
+            if isinstance(lock_item_sha, str) and actual_sha != lock_item_sha:
+                raise BridgeError(f"Peer {alias!r} {rel_path} SHA-256 mismatch against catalog.lock.json")
+            dest = peer_stage / rel_path
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_bytes(payload)
+
+        cat_doc = json.loads((peer_stage / "catalog.ddk.json").read_bytes())
+        imports_out[alias] = {
+            "id": str(cat_doc["id"]),
+            "audience": str(cat_doc.get("audience") or "public"),
+            "lockSha256": lock_sha,
+        }
+        peers_out[alias] = peer_stage
+
+    return imports_out, peers_out
+
+
+def _validate_indexed_collections(
+    indexed_collections: Sequence[str] | None,
+    *,
+    extra_mappings: Sequence[SearchSourceMapping] | None = None,
+) -> tuple[str, ...]:
     if indexed_collections is None:
         return ()
     if isinstance(indexed_collections, (str, bytes)):
@@ -1810,6 +2571,10 @@ def _validate_indexed_collections(indexed_collections: Sequence[str] | None) -> 
             "indexed_collections must be a sequence of collection names, not a bare string "
             f"(got {indexed_collections!r})"
         )
+    if extra_mappings:
+        all_cols, by_col, _ = _index_search_source_mappings((*SEARCH_SOURCE_MAPPINGS, *extra_mappings))
+    else:
+        all_cols, by_col = SEARCH_COLLECTIONS, SEARCH_SOURCES_BY_COLLECTION
     selected: list[str] = []
     seen: set[str] = set()
     for raw_col in indexed_collections:
@@ -1818,12 +2583,12 @@ def _validate_indexed_collections(indexed_collections: Sequence[str] | None) -> 
         col = raw_col.strip()
         if col in _RESERVED_SEARCH_COLLECTIONS or not _SEARCH_COLLECTION_RE.fullmatch(col):
             raise BridgeError(
-                f"Invalid search collection {col!r}; supported collections: {', '.join(SEARCH_COLLECTIONS)}"
+                f"Invalid search collection {col!r}; supported collections: {', '.join(all_cols)}"
             )
-        if col not in SEARCH_SOURCES_BY_COLLECTION:
+        if col not in by_col:
             raise BridgeError(
                 f"Unknown or unsupported search collection {col!r}; "
-                f"supported non-comment collections: {', '.join(SEARCH_COLLECTIONS)}"
+                f"supported non-comment collections: {', '.join(all_cols)}"
             )
         if col not in seen:
             seen.add(col)
@@ -1835,6 +2600,7 @@ def build_search_source_map(
     *,
     indexed_collections: Sequence[str] | None,
     available_tables: Collection[str] | None = None,
+    extra_mappings: Sequence[SearchSourceMapping] | None = None,
 ) -> dict[str, dict[str, Any]]:
     """Build a ``urn:ddk:search:source-map`` object restricted to explicitly indexed collections.
 
@@ -1843,22 +2609,34 @@ def build_search_source_map(
     ``available_tables`` is provided, only entries whose underlying table is present in the
     bridge build are emitted.
     """
-    enabled = _validate_indexed_collections(indexed_collections)
+    enabled = _validate_indexed_collections(indexed_collections, extra_mappings=extra_mappings)
     if not enabled:
         return {}
+    if extra_mappings:
+        _, by_col, _ = _index_search_source_mappings((*SEARCH_SOURCE_MAPPINGS, *extra_mappings))
+    else:
+        by_col = SEARCH_SOURCES_BY_COLLECTION
     available_set = set(available_tables) if available_tables is not None else None
     source_map: dict[str, dict[str, Any]] = {}
     for col in enabled:
-        for entry in SEARCH_SOURCES_BY_COLLECTION[col]:
+        for entry in by_col[col]:
             if available_set is not None and entry.table_name not in available_set:
                 continue
             source_map[entry.source_id] = entry.to_ddk_target()
     return source_map
 
 
-def _parse_indexed_collections_arg(raw: Sequence[str] | None) -> tuple[str, ...] | None:
+def _parse_indexed_collections_arg(
+    raw: Sequence[str] | None,
+    *,
+    extra_mappings: Sequence[SearchSourceMapping] | None = None,
+) -> tuple[str, ...] | None:
     if not raw:
         return None
+    if extra_mappings:
+        all_cols, _, _ = _index_search_source_mappings((*SEARCH_SOURCE_MAPPINGS, *extra_mappings))
+    else:
+        all_cols = SEARCH_COLLECTIONS
     tokens: list[str] = []
     for item in raw:
         if not isinstance(item, str) or not item.strip():
@@ -1873,12 +2651,12 @@ def _parse_indexed_collections_arg(raw: Sequence[str] | None) -> tuple[str, ...]
     expanded: list[str] = []
     for slug in tokens:
         if slug == "all":
-            expanded.extend(SEARCH_COLLECTIONS)
+            expanded.extend(all_cols)
         elif slug == "none":
             raise BridgeError("Cannot combine 'none' with other --indexed-collections values")
         else:
             expanded.append(slug)
-    return _validate_indexed_collections(expanded)
+    return _validate_indexed_collections(expanded, extra_mappings=extra_mappings)
 
 
 def _parse_utc_timestamp(value: str, *, label: str) -> datetime:
@@ -3163,6 +3941,9 @@ def build_pilot_bridge_bundle(
     verify_schema_parity: bool = True,
     synthesize_iceberg: bool = True,
     indexed_collections: Sequence[str] | None = None,
+    extra_search_mappings: Sequence[SearchSourceMapping] | None = None,
+    imports: Mapping[str, Mapping[str, Any]] | None = None,
+    peer_catalogs: Mapping[str, Any] | None = None,
     user_agent: str = BRIDGE_USER_AGENT,
     allow_insecure_http: bool = False,
 ) -> Any:
@@ -3184,6 +3965,7 @@ def build_pilot_bridge_bundle(
     search_source_map = build_search_source_map(
         indexed_collections=indexed_collections,
         available_tables=table_names,
+        extra_mappings=extra_search_mappings,
     )
     extensions_dict: dict[str, Any] = {}
     if lookup_keys:
@@ -3191,6 +3973,12 @@ def build_pilot_bridge_bundle(
     if search_source_map:
         extensions_dict[SEARCH_SOURCE_MAP_EXT] = search_source_map
     extensions = extensions_dict or None
+    cross_rels = _extract_cross_catalog_relationships(
+        table_names,
+        imports=imports,
+        peer_catalogs=peer_catalogs,
+    )
+    all_relationships = (*collection.relationships, *cross_rels)
     eff_prior = ... if expected_prior_release_id is _SENTINEL else expected_prior_release_id
     return dp.build_external_generation_bundle(
         tables=ddk_tables,
@@ -3207,7 +3995,9 @@ def build_pilot_bridge_bundle(
         purpose=purpose,
         observed_at=collection.observed_at,
         audience=audience,
-        relationships=collection.relationships,
+        relationships=all_relationships,
+        imports=imports or None,
+        peer_catalogs=peer_catalogs or None,
         derivations=[
             edge for edge in _all_derivations()
             if edge["upstream"] in table_names and edge["downstream"] in table_names
@@ -3295,12 +4085,18 @@ def dry_run_bridge(
     expected_prior_release_id: Any = "auto",
     verify_artifact_roots: bool = True,
     indexed_collections: Sequence[str] | None = None,
+    extra_search_mappings: Sequence[SearchSourceMapping] | None = None,
+    import_peers: Sequence[str] | Mapping[str, Path | str] | None = None,
+    imports: Mapping[str, Mapping[str, Any]] | None = None,
+    peer_catalogs: Mapping[str, Any] | None = None,
     observed_at: str | None = None,
     user_agent: str = BRIDGE_USER_AGENT,
     allow_insecure_http: bool = False,
 ) -> dict[str, Any]:
     """Run a read-only zero-write dry run against R2 or public HTTPS, verifying strict schema parity."""
-    validated_collections = _validate_indexed_collections(indexed_collections)
+    validated_collections = _validate_indexed_collections(
+        indexed_collections, extra_mappings=extra_search_mappings
+    )
     dp = _load_ddk_publication()
     active_fetcher = fetcher or AnonymousPublicFetcher(
         public_base_url,
@@ -3328,8 +4124,24 @@ def dry_run_bridge(
     else:
         eff_prior = expected_prior_release_id
 
+    table_names = {t.table_name for t in collection.tables}
     with tempfile.TemporaryDirectory(prefix="spicy-regs-ddk-dryrun-") as tmp_dir:
         cat_out = Path(output_dir) if output_dir is not None else Path(tmp_dir) / "catalog"
+        resolved_imports, resolved_peers = resolve_peer_catalog_imports(
+            import_peers,
+            stage_dir=Path(tmp_dir) / "peers",
+            fetcher=active_fetcher,
+            storage=active_storage,
+            user_agent=user_agent,
+            allow_insecure_http=allow_insecure_http,
+        )
+        eff_imports = {**resolved_imports, **(dict(imports) if imports else {})}
+        eff_peers = {**resolved_peers, **(dict(peer_catalogs) if peer_catalogs else {})}
+        cross_rels = _extract_cross_catalog_relationships(
+            table_names,
+            imports=eff_imports or None,
+            peer_catalogs=eff_peers or None,
+        )
         bundle = build_pilot_bridge_bundle(
             collection,
             output_dir=cat_out,
@@ -3340,6 +4152,9 @@ def dry_run_bridge(
             verify_schema_parity=True,
             synthesize_iceberg=True,
             indexed_collections=validated_collections or None,
+            extra_search_mappings=extra_search_mappings,
+            imports=eff_imports or None,
+            peer_catalogs=eff_peers or None,
             user_agent=user_agent,
             allow_insecure_http=allow_insecure_http,
         )
@@ -3356,7 +4171,8 @@ def dry_run_bridge(
 
     emitted_search_map = build_search_source_map(
         indexed_collections=validated_collections or None,
-        available_tables={t.table_name for t in collection.tables},
+        available_tables=table_names,
+        extra_mappings=extra_search_mappings,
     )
     return {
         **dry_receipt,
@@ -3368,7 +4184,10 @@ def dry_run_bridge(
         "observed_at": collection.observed_at,
         "lock_sha256": bundle.lock_sha256,
         "catalog_sha256": bundle.catalog_sha256,
-        "relationship_count": len(collection.relationships),
+        "relationship_count": len(collection.relationships) + len(cross_rels),
+        "cross_catalog_relationship_count": len(cross_rels),
+        "import_count": len(eff_imports),
+        "imported_catalogs": sorted(eff_imports),
         "schema_parity_passed": len(bundle.schema_parity),
         "schema_parity_total": collection.member_count,
         "catalog_upload_count": len(dry_receipt["catalog_uploads"]),
@@ -3445,12 +4264,18 @@ def publish_bridge(
     verify_artifact_roots: bool = True,
     purge_pointer_cache: bool = True,
     indexed_collections: Sequence[str] | None = None,
+    extra_search_mappings: Sequence[SearchSourceMapping] | None = None,
+    import_peers: Sequence[str] | Mapping[str, Path | str] | None = None,
+    imports: Mapping[str, Mapping[str, Any]] | None = None,
+    peer_catalogs: Mapping[str, Any] | None = None,
     observed_at: str | None = None,
     user_agent: str = BRIDGE_USER_AGENT,
     allow_insecure_http: bool = False,
 ) -> dict[str, Any]:
     """Publish the zero-copy DDK catalog bridge with CAS preconditions and anonymous HTTP readback."""
-    validated_collections = _validate_indexed_collections(indexed_collections)
+    validated_collections = _validate_indexed_collections(
+        indexed_collections, extra_mappings=extra_search_mappings
+    )
     if schema_readback_mode not in {"auto", "full", "range"}:
         raise ValueError(
             f"schema_readback_mode must be 'auto', 'full', or 'range', got {schema_readback_mode!r}"
@@ -3500,8 +4325,24 @@ def publish_bridge(
         else active_storage
     )
 
+    table_names = {t.table_name for t in collection.tables}
     with tempfile.TemporaryDirectory(prefix="spicy-regs-ddk-publish-") as tmp_dir:
         cat_out = Path(output_dir) if output_dir is not None else Path(tmp_dir) / "catalog"
+        resolved_imports, resolved_peers = resolve_peer_catalog_imports(
+            import_peers,
+            stage_dir=Path(tmp_dir) / "peers",
+            fetcher=active_fetcher,
+            storage=PublicHttpReadOnlyStorage(active_fetcher),
+            user_agent=user_agent,
+            allow_insecure_http=allow_insecure_http,
+        )
+        eff_imports = {**resolved_imports, **(dict(imports) if imports else {})}
+        eff_peers = {**resolved_peers, **(dict(peer_catalogs) if peer_catalogs else {})}
+        cross_rels = _extract_cross_catalog_relationships(
+            table_names,
+            imports=eff_imports or None,
+            peer_catalogs=eff_peers or None,
+        )
         bundle = build_pilot_bridge_bundle(
             collection,
             output_dir=cat_out,
@@ -3512,6 +4353,9 @@ def publish_bridge(
             verify_schema_parity=True,
             synthesize_iceberg=True,
             indexed_collections=validated_collections or None,
+            extra_search_mappings=extra_search_mappings,
+            imports=eff_imports or None,
+            peer_catalogs=eff_peers or None,
             user_agent=user_agent,
             allow_insecure_http=allow_insecure_http,
         )
@@ -3535,7 +4379,8 @@ def publish_bridge(
 
     emitted_search_map = build_search_source_map(
         indexed_collections=validated_collections or None,
-        available_tables={t.table_name for t in collection.tables},
+        available_tables=table_names,
+        extra_mappings=extra_search_mappings,
     )
     return {
         **pub_receipt,
@@ -3549,7 +4394,10 @@ def publish_bridge(
         "total_bytes": collection.total_bytes,
         "total_rows": collection.total_rows,
         "observed_at": collection.observed_at,
-        "relationship_count": len(collection.relationships),
+        "relationship_count": len(collection.relationships) + len(cross_rels),
+        "cross_catalog_relationship_count": len(cross_rels),
+        "import_count": len(eff_imports),
+        "imported_catalogs": sorted(eff_imports),
         "family_generations": dict(collection.family_generations),
         "search_source_map_count": len(emitted_search_map),
         "search_collections": list(dict.fromkeys(v["searchCollection"] for v in emitted_search_map.values())),
@@ -3730,6 +4578,25 @@ def build_parser() -> argparse.ArgumentParser:
         ),
     )
     parser.add_argument(
+        "--extra-search-sourcemap",
+        action="append",
+        type=Path,
+        default=None,
+        help=(
+            "Repeatable path to a shard-builder receipt JSON declaring additional Wave collection "
+            "ddk_sourcemap entries (e.g. accountability_disclosures, legislative_regulatory_spine)."
+        ),
+    )
+    parser.add_argument(
+        "--import-peers",
+        action="append",
+        default=None,
+        help=(
+            "Cross-catalog DDK peer imports (ss-k8lf): omitted/'none' (default), 'all', known peer "
+            f"aliases ({', '.join(sorted(DEFAULT_PEER_CATALOG_IMPORTS))}), or '<alias>=<dir_or_prefix_or_url>'."
+        ),
+    )
+    parser.add_argument(
         "--expect-prior-release-id",
         default="auto",
         help="CAS prior release expectation: 'auto' (re-read live pointer), 'none' (bootstrap), or 64-hex release_id.",
@@ -3802,7 +4669,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = parser.parse_args(argv)
     families = _parse_families_arg(args.families)
     try:
-        indexed_collections = _parse_indexed_collections_arg(args.indexed_collections)
+        extra_mappings_list: list[SearchSourceMapping] = []
+        for path in args.extra_search_sourcemap or ():
+            extra_mappings_list.extend(load_extra_search_source_mappings(path))
+        extra_mappings = tuple(extra_mappings_list) or None
+        indexed_collections = _parse_indexed_collections_arg(
+            args.indexed_collections, extra_mappings=extra_mappings
+        )
         if args.dry_run:
             result = dry_run_bridge(
                 families=families,
@@ -3812,6 +4685,8 @@ def main(argv: Sequence[str] | None = None) -> int:
                 bundle_dir=args.bundle_dir,
                 expected_prior_release_id=args.expect_prior_release_id,
                 indexed_collections=indexed_collections,
+                extra_search_mappings=extra_mappings,
+                import_peers=args.import_peers,
                 observed_at=args.observed_at,
                 user_agent=args.user_agent,
                 allow_insecure_http=args.allow_insecure_http,
@@ -3826,6 +4701,8 @@ def main(argv: Sequence[str] | None = None) -> int:
                 expected_prior_release_id=args.expect_prior_release_id,
                 verify_member_bytes=args.verify_member_bytes,
                 indexed_collections=indexed_collections,
+                extra_search_mappings=extra_mappings,
+                import_peers=args.import_peers,
                 observed_at=args.observed_at,
                 user_agent=args.user_agent,
                 allow_insecure_http=args.allow_insecure_http,

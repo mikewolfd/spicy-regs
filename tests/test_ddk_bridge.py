@@ -1455,16 +1455,9 @@ def test_search_source_map_matches_odcs_contracts_and_primary_keys() -> None:
             assert target["keyFields"] == list(odcs_pk)
             expected_enc = "raw" if len(odcs_pk) == 1 else "at"
             assert target["keyEncoding"] == expected_enc
-        elif mapping.source_id == "oira_reviews":
-            # oira_reviews has exact all-18-column duplicate rows in upstream XML; omitting keyFields
-            # honestly yields pkDisclosed=False without broken point-lookup locators.
-            assert mapping.key_fields == ()
-            assert mapping.key_encoding is None
-            assert "keyFields" not in target
-            assert "keyEncoding" not in target
         else:
-            # Keyless ODCS tables with audited unique public keys declare explicit keyFields + safe encoding.
-            assert mapping.key_fields
+            # Keyless ODCS tables (including deduplicated oira_reviews) declare explicit keyFields + safe encoding.
+            assert mapping.key_fields, f"{mapping.source_id}: expected explicit key_fields for 100% pkDisclosed"
             assert target["keyFields"] == list(mapping.key_fields)
             expected_enc = "raw" if len(mapping.key_fields) == 1 else "at"
             assert target["keyEncoding"] == expected_enc
@@ -1491,7 +1484,60 @@ def test_search_source_map_matches_odcs_contracts_and_primary_keys() -> None:
                 )
                 assert props[col].get("logicalType") not in {"array", "object"}
 
+        # Verify W1 derivedFieldSources contract on every dataset: every constituent column exists in ODCS
+        # and is scalar or scalar-list (never nested object or array-of-objects).
+        assert mapping.derived_field_sources, f"{mapping.source_id}: missing derived_field_sources"
+        assert "derivedFieldSources" in target
+        for derived_name, cols in mapping.derived_field_sources.items():
+            assert derived_name.strip()
+            assert cols
+            assert target["derivedFieldSources"][derived_name] == list(cols)
+            for col in cols:
+                assert col in props, (
+                    f"{mapping.source_id}: derivedFieldSources[{derived_name!r}] column {col!r} missing from ODCS"
+                )
+                prop_def = props[col]
+                ltype = prop_def.get("logicalType")
+                assert ltype != "object", f"{mapping.source_id}: derived column {col!r} is nested object"
+                if ltype == "array":
+                    items = prop_def.get("items") or {}
+                    assert items.get("logicalType") not in {"object", "array"}, (
+                        f"{mapping.source_id}: derived column {col!r} is nested array-of-objects"
+                    )
+
+    # Verify all 13 previously stripped URL datasets + oira_reviews declare source_url provenance!
+    stripped_13 = {
+        "bill_publisher_summaries",
+        "bill_sections",
+        "cbo_cost_estimates",
+        "committee_reports",
+        "congress_bills",
+        "crs_reports",
+        "dockets",
+        "gao_recommendations",
+        "grants_opportunity_observations",
+        "lobbying_activities",
+        "report_sections",
+        "statute_compilation_sections",
+        "unified_agenda",
+    }
+    for sid in stripped_13 | {"oira_reviews"}:
+        t = ddk_bridge.SEARCH_SOURCES_BY_ID[sid].to_ddk_target()
+        assert "source_url" in t["derivedFieldSources"], f"{sid} missing derivedFieldSources['source_url']"
+
     # Spot-check audited edge-case contracts explicitly.
+    oira_r = ddk_bridge.SEARCH_SOURCES_BY_ID["oira_reviews"].to_ddk_target()
+    assert oira_r["keyFields"] == [
+        "rin",
+        "agency_code",
+        "stage",
+        "received_date",
+        "concluded_date",
+        "title",
+        "source_sha256",
+    ]
+    assert oira_r["keyEncoding"] == "at"
+
     eo = ddk_bridge.SEARCH_SOURCES_BY_ID["executive_order_observations"].to_ddk_target()
     assert eo["keyFields"] == ["source_record_id"]
     assert eo["keyEncoding"] == "raw"
@@ -1529,14 +1575,16 @@ def test_build_search_source_map_filtering_and_cli_parsing() -> None:
     # Single collection.
     fr_map = ddk_bridge.build_search_source_map(indexed_collections=("federal_register",))
     assert list(fr_map) == ["federal_register_bodies"]
-    assert fr_map["federal_register_bodies"] == {
-        "dataset": "federal-register-document-bodies",
-        "searchCollection": "federal_register",
-        "keyFields": ["document_number", "publication_date"],
-        "keyEncoding": "at",
-        "sourceUrlField": "body_url",
-        "snippetSourceFields": {"title": ["title"], "body": ["body_text"]},
-    }
+    fr_target = fr_map["federal_register_bodies"]
+    assert fr_target["dataset"] == "federal-register-document-bodies"
+    assert fr_target["searchCollection"] == "federal_register"
+    assert fr_target["keyFields"] == ["document_number", "publication_date"]
+    assert fr_target["keyEncoding"] == "at"
+    assert fr_target["sourceUrlField"] == "body_url"
+    assert fr_target["snippetSourceFields"] == {"title": ["title"], "body": ["body_text"]}
+    assert fr_target["derivedFieldSources"]["document_date"] == ["publication_date"]
+    assert fr_target["derivedFieldSources"]["cited_reference"] == ["body_text", "title"]
+    assert fr_target["derivedFieldSources"]["citation_roles"] == ["body_text", "title"]
 
     # Multi-collection with deduplication.
     multi = ddk_bridge.build_search_source_map(
@@ -1842,37 +1890,39 @@ def test_e2e_search_source_map_single_and_multi_collection_ddk_disclosure() -> N
             assert scope["include_title"] is True, f"{sid}: title was not disclosed"
             assert scope["text"] == text_fields, f"{sid}: text scope {scope['text']} != {text_fields}"
 
-            # Verify PK disclosure + lossless member_key decode round-trip.
+            # Verify PK disclosure + lossless member_key decode round-trip across ALL 31 datasets (100%!).
             pk_disclosed, pk_fields, withheld_kf = sp.resolve_key_disclosure(
                 maps["key_evidence"][alias], target, allowed, "member_key"
             )
-            if sid == "oira_reviews":
-                assert pk_disclosed is False
-                assert pk_fields == []
-                mk = "0123456789ab:2060-AV00:2025-01-10:0"
-                decoded = None
-            else:
-                assert pk_disclosed is True, f"{sid}: expected pkDisclosed=True, withheld={withheld_kf}"
-                assert [name for name, _ in pk_fields] == list(mapping.key_fields)
-                raw_parts: list[str] = []
-                expected_decoded: dict[str, Any] = {}
-                for field_name, logical_type in pk_fields:
-                    if logical_type == "integer":
-                        raw_parts.append("42")
-                        expected_decoded[field_name] = 42
-                    else:
-                        val = sample_values_by_field.get(field_name, f"val-{field_name}")
-                        raw_parts.append(val)
-                        expected_decoded[field_name] = val
-                sep = "@" if mapping.key_encoding == "at" else ":"
-                mk = raw_parts[0] if len(raw_parts) == 1 else sep.join(raw_parts)
-                decoded = sp.decode_member_key(mk, pk_fields, mapping.key_encoding)
-                assert decoded == expected_decoded, (
-                    f"{sid}: decode_member_key({mk!r}, encoding={mapping.key_encoding!r}) "
-                    f"returned {decoded!r} != {expected_decoded!r}"
-                )
+            assert pk_disclosed is True, f"{sid}: expected pkDisclosed=True, withheld={withheld_kf}"
+            assert [name for name, _ in pk_fields] == list(mapping.key_fields)
+            raw_parts: list[str] = []
+            expected_decoded: dict[str, Any] = {}
+            for field_name, logical_type in pk_fields:
+                if logical_type == "integer":
+                    raw_parts.append("42")
+                    expected_decoded[field_name] = 42
+                else:
+                    val = sample_values_by_field.get(field_name, f"val-{field_name}")
+                    raw_parts.append(val)
+                    expected_decoded[field_name] = val
+            sep = "@" if mapping.key_encoding == "at" else ":"
+            mk = raw_parts[0] if len(raw_parts) == 1 else sep.join(raw_parts)
+            decoded = sp.decode_member_key(mk, pk_fields, mapping.key_encoding)
+            assert decoded == expected_decoded, (
+                f"{sid}: decode_member_key({mk!r}, encoding={mapping.key_encoding!r}) "
+                f"returned {decoded!r} != {expected_decoded!r}"
+            )
 
-            # Verify hit sanitization keeps unredacted snippets, title, URL (when mapped), and PK.
+            # Verify derivedFieldSources disclosure when W1's upgraded DDK is installed!
+            has_derived_policy = hasattr(sp, "is_derived_field_disclosed")
+            if has_derived_policy:
+                for derived_name in mapping.derived_field_sources:
+                    assert sp.is_derived_field_disclosed(derived_name, allowed, target) is True, (
+                        f"{sid}: derivedFieldSources[{derived_name!r}] was NOT disclosed!"
+                    )
+
+            # Verify hit sanitization keeps unredacted snippets, title, URL (direct or derived), and PK.
             first_text = text_fields[0]
             raw_hit = {
                 "source_id": sid,
@@ -1894,16 +1944,15 @@ def test_e2e_search_source_map_single_and_multi_collection_ddk_disclosure() -> N
             assert safe_hit["title"] == raw_hit["title"]
             assert safe_hit["snippet"].get("redacted") is not True
             assert safe_hit["snippet"]["text"] == "Verified public passage"
-            if mapping.source_url_field is not None:
-                assert safe_hit.get("source_url") == "https://example.gov/doc/1"
+            expect_url = mapping.source_url_field is not None or (
+                has_derived_policy and "source_url" in mapping.derived_field_sources
+            )
+            if expect_url:
+                assert safe_hit.get("source_url") == "https://example.gov/doc/1", f"{sid}: source_url stripped"
             else:
                 assert "source_url" not in safe_hit
-            if pk_disclosed:
-                assert safe_hit["member_key"] == mk
-                assert safe_hit["id"] == f"{sid}:{mk}"
-            else:
-                assert "member_key" not in safe_hit
-                assert "id" not in safe_hit
+            assert safe_hit["member_key"] == mk
+            assert safe_hit["id"] == f"{sid}:{mk}"
 
 
 def test_e2e_dry_run_cli_and_zero_overlap_search_source_map(tmp_path: Path) -> None:
@@ -2016,3 +2065,338 @@ def test_e2e_dry_run_cli_and_zero_overlap_search_source_map(tmp_path: Path) -> N
             ]
         )
         assert rc_blank == 1
+
+
+def test_extra_search_source_mappings_and_derived_field_guards(tmp_path: Path) -> None:
+    # derived_field_sources immutability and invariant guards.
+    derived_any: Any = ddk_bridge.SEARCH_SOURCE_MAPPINGS[0].derived_field_sources
+    with pytest.raises(TypeError):
+        derived_any["x"] = ("title",)
+
+    bare_derived_cols: Any = {"document_date": "publication_date"}
+    with pytest.raises(ValueError, match="non-empty sequence"):
+        ddk_bridge.SearchSourceMapping(
+            source_id="amendments",
+            table_name="amendments",
+            search_collection="legislation",
+            key_fields=("amendment_id",),
+            key_encoding="raw",
+            source_url_field=None,
+            snippet_source_fields={"title": ("purpose",)},
+            derived_field_sources=bare_derived_cols,
+        )
+    with pytest.raises(ValueError, match="whitespace-padded"):
+        ddk_bridge.SearchSourceMapping(
+            source_id="amendments",
+            table_name="amendments",
+            search_collection="legislation",
+            key_fields=("amendment_id",),
+            key_encoding="raw",
+            source_url_field=None,
+            snippet_source_fields={"title": ("purpose",)},
+            derived_field_sources={"document_date": (" proposed_date",)},
+        )
+
+    # Declarative Wave receipt registration (matching W4/W5 receipt shapes).
+    receipt = {
+        "ddk_sourcemap_all": {
+            "court_parentheticals": {
+                "dataset": "court-parentheticals",
+                "searchCollection": "court_parentheticals",
+                "keyFields": ["id"],
+                "keyEncoding": "raw",
+                "snippetSourceFields": {"title": ["text"], "body": ["text"]},
+                "derivedFieldSources": {"cited_reference": ["described_opinion_id", "citing_opinion_id"]},
+            },
+            "sam_entities": {
+                "dataset": "sam-entities",
+                "searchCollection": "sam_ofac_usaspending_dirs",
+                "keyFields": ["uei"],
+                "keyEncoding": "raw",
+                "snippetSourceFields": {"title": ["legal_business_name"], "body": ["legal_business_name"]},
+                "derivedFieldSources": {"identifiers": ["uei", "cage_code"]},
+            },
+        }
+    }
+    receipt_path = tmp_path / "wave-receipt.json"
+    receipt_path.write_text(json.dumps(receipt), encoding="utf-8")
+
+    loaded = ddk_bridge.load_extra_search_source_mappings(receipt_path)
+    assert [m.source_id for m in loaded] == ["court_parentheticals", "sam_entities"]
+    assert loaded[0].table_name == "court_parentheticals"
+    assert loaded[1].table_name == "sam_entities"
+
+    # Also supports per-collection nested ddk_sourcemap dicts.
+    nested_path = tmp_path / "wave-nested.json"
+    nested_path.write_text(
+        json.dumps({"my_col": {"ddk_sourcemap": {"sam_entities": receipt["ddk_sourcemap_all"]["sam_entities"]}}}),
+        encoding="utf-8",
+    )
+    assert [m.source_id for m in ddk_bridge.load_extra_search_source_mappings(nested_path)] == ["sam_entities"]
+
+    parsed_cols = ddk_bridge._parse_indexed_collections_arg(
+        ["federal_register,court_parentheticals,sam_ofac_usaspending_dirs"],
+        extra_mappings=loaded,
+    )
+    assert parsed_cols == ("federal_register", "court_parentheticals", "sam_ofac_usaspending_dirs")
+    combined = ddk_bridge.build_search_source_map(
+        indexed_collections=parsed_cols,
+        extra_mappings=loaded,
+    )
+    assert set(combined) == {"federal_register_bodies", "court_parentheticals", "sam_entities"}
+    assert combined["court_parentheticals"]["derivedFieldSources"] == {
+        "cited_reference": ["described_opinion_id", "citing_opinion_id"]
+    }
+
+    parsed_cli = ddk_bridge.build_parser().parse_args(
+        [
+            "--dry-run",
+            "--extra-search-sourcemap",
+            str(receipt_path),
+            "--import-peers",
+            "spicyentities,congressional-tech",
+        ]
+    )
+    assert parsed_cli.extra_search_sourcemap == [receipt_path]
+    assert parsed_cli.import_peers == ["spicyentities,congressional-tech"]
+
+
+def _build_hermetic_peer_catalog(
+    tmp_path: Path,
+    *,
+    alias: str,
+    catalog_id: str,
+    tables_spec: list[tuple[str, pa.Schema, tuple[str, ...]]],
+    server: _LoopbackR2Server,
+    bridge_prefix: str,
+) -> tuple[Path, dict[str, Any]]:
+    """Build and seed a minimal valid peer DDK catalog output set (catalog.ddk.json + lock + report + companions)."""
+    dp = ddk_bridge._load_ddk_publication()
+    ext_tables = []
+    local_parquets: dict[str, Path] = {}
+    for table_name, schema, pk_cols in tables_spec:
+        buf = io.BytesIO()
+        tbl = pa.table({f.name: [_sample_value(f.type, 0)] for f in schema}, schema=schema)
+        pq.write_table(tbl, buf)
+        pq_bytes = buf.getvalue()
+        pq_sha = sha256(pq_bytes).hexdigest()
+        remote_key = f"peer-data/{alias}/{table_name}.parquet"
+        server.seed(remote_key, pq_bytes, content_type="application/octet-stream")
+        pq_file = tmp_path / f"{alias}_{table_name}.parquet"
+        pq_file.write_bytes(pq_bytes)
+        local_parquets[remote_key] = pq_file
+
+        props = []
+        for field in schema:
+            ltype = "integer" if pa.types.is_integer(field.type) else "string"
+            ptype = "Int64" if pa.types.is_integer(field.type) else "Utf8"
+            prop: dict[str, Any] = {
+                "name": field.name,
+                "logicalType": ltype,
+                "physicalType": ptype,
+            }
+            if field.name in pk_cols:
+                prop["primaryKey"] = True
+                prop["primaryKeyPosition"] = pk_cols.index(field.name) + 1
+            props.append(prop)
+        contract_doc = {
+            "apiVersion": "v3.2.0",
+            "kind": "DataContract",
+            "id": f"urn:peer:{alias}:contract:{table_name}",
+            "version": "1.0.0",
+            "status": "active",
+            "name": table_name,
+            "schema": [{"name": table_name, "physicalName": table_name, "properties": props}],
+        }
+        ext_tables.append(
+            dp.ExternalTableSpec(
+                table_name=table_name,
+                contract=contract_doc,
+                members=(
+                    dp.ExternalParquetObjectSpec(
+                        table_name=table_name,
+                        remote_key=remote_key,
+                        sha256=pq_sha,
+                        size=len(pq_bytes),
+                        rows=1,
+                        url=f"{server.base_url}/{remote_key}",
+                        allow_insecure_http=True,
+                    ),
+                ),
+                contract_object=table_name,
+                catalog_id=f"urn:{alias}:dataset:{table_name.replace('_', '-')}",
+                schema_profile=ddk_bridge.DDK_MANAGED_SCHEMA_V3,
+                normalize_arrow_encodings=False,
+                check_column_order=True,
+            )
+        )
+
+    out_dir = tmp_path / f"peer_out_{alias}"
+    bundle_dir = tmp_path / f"peer_bundle_{alias}"
+    dest = ddk_bridge.make_bridge_destination(
+        bucket="spicy-regs",
+        bridge_prefix=bridge_prefix,
+        public_base_url=server.base_url,
+        allow_insecure_http=True,
+    )
+    adapter = ddk_bridge.Boto3BridgeStorageAdapter(server, bucket="spicy-regs", bridge_prefix=bridge_prefix)
+    fetcher = ddk_bridge.AnonymousPublicFetcher(server.base_url, allow_insecure_http=True)
+    bundle = dp.build_external_generation_bundle(
+        tables=ext_tables,
+        destination=dest,
+        output_dir=out_dir,
+        bundle_dir=bundle_dir,
+        dataset=alias,
+        expected_prior_release_id=None,
+        catalog_id=catalog_id,
+        project_id=f"urn:{alias}:project:public",
+        version="1.0.0",
+        authority=f"urn:{alias}:authority:test",
+        purpose="shadow-read",
+        observed_at="2026-12-09T00:00:00Z",
+        audience="public",
+        exports=("dcat", "graph"),
+        verify_schema_parity=True,
+        schema_profile=ddk_bridge.DDK_MANAGED_SCHEMA_V3,
+        normalize_arrow_encodings=False,
+        check_column_order=True,
+        synthesize_iceberg=True,
+        local_parquet_paths=local_parquets,
+        base_url=server.base_url,
+        allow_insecure_http=True,
+        user_agent=ddk_bridge.BRIDGE_USER_AGENT,
+    )
+    pub_rec = dp.publish_and_verify_remote_publication(
+        bundle,
+        storage=adapter,
+        anonymous_fetch=fetcher,
+        expected_prior_release_id=None,
+        verify_schema_parity=False,
+        verify_member_bytes=False,
+        allow_insecure_http=True,
+        user_agent=fetcher.user_agent,
+    )
+    return out_dir, pub_rec
+
+
+def test_e2e_cross_catalog_imports_and_relationships_ss_k8lf(tmp_path: Path) -> None:
+    _require_ddk_multi_collection()
+    with _LoopbackR2Server(require_explicit_ua=True) as srv:
+        # 1. Build & publish hermetic peer catalogs (spicyentities + congressional-tech).
+        se_dir, _ = _build_hermetic_peer_catalog(
+            tmp_path,
+            alias="spicyentities",
+            catalog_id="urn:spicyentities:catalog:public",
+            tables_spec=[
+                (
+                    "entity_identifiers",
+                    pa.schema(
+                        [
+                            pa.field("entity_kind", pa.string()),
+                            pa.field("source_system", pa.string()),
+                            pa.field("source_identifier", pa.string()),
+                            pa.field("person_id", pa.string()),
+                            pa.field("org_id", pa.string()),
+                        ]
+                    ),
+                    ("entity_kind", "source_system", "source_identifier"),
+                ),
+            ],
+            server=srv,
+            bridge_prefix="ddk-catalogs/spicyentities",
+        )
+        ct_dir, _ = _build_hermetic_peer_catalog(
+            tmp_path,
+            alias="congressional-tech",
+            catalog_id="urn:congressional-tech:catalog:archive",
+            tables_spec=[
+                (
+                    "bills",
+                    pa.schema([pa.field("bill_id", pa.string()), pa.field("title", pa.string())]),
+                    ("bill_id",),
+                ),
+                (
+                    "members",
+                    pa.schema([pa.field("bioguide_id", pa.string()), pa.field("name", pa.string())]),
+                    ("bioguide_id",),
+                ),
+            ],
+            server=srv,
+            bridge_prefix="ddk-catalogs/congressional-tech",
+        )
+
+        # 2. Seed SpicyGov families that have cross-catalog links to both peers.
+        _seed_pilot_subset_bucket(srv, families=("members", "bill-family", "amendments", "dockets"))
+        adapter = ddk_bridge.Boto3BridgeStorageAdapter(srv, bucket="spicy-regs")
+        fetcher = ddk_bridge.AnonymousPublicFetcher(srv.base_url, allow_insecure_http=True)
+
+        # 3. Publish SpicyGov with BOTH peer catalogs bound (local dir for CT + remote R2 HTTP for spicyentities!).
+        pub_res = ddk_bridge.publish_bridge(
+            families=("members", "bill-family", "amendments", "dockets"),
+            public_base_url=srv.base_url,
+            storage=adapter,
+            fetcher=fetcher,
+            expected_prior_release_id="none",
+            indexed_collections=("legislation", "rulemaking_dockets"),
+            import_peers=[
+                "spicyentities=ddk-catalogs/spicyentities",
+                f"congressional-tech={ct_dir}",
+            ],
+            verify_member_bytes=False,
+            purge_pointer_cache=False,
+            allow_insecure_http=True,
+        )
+        assert pub_res["import_count"] == 2
+        assert pub_res["imported_catalogs"] == ["congressional-tech", "spicyentities"]
+        assert pub_res["cross_catalog_relationship_count"] >= 6
+
+        cat_key = f"{ddk_bridge.BRIDGE_RELEASES_PREFIX}/{pub_res['release_id']}/catalog/catalog.ddk.json"
+        rep_key = f"{ddk_bridge.BRIDGE_RELEASES_PREFIX}/{pub_res['release_id']}/catalog/catalog.report.json"
+        cat_doc = json.loads(srv.objects[cat_key])
+        rep_doc = json.loads(srv.objects[rep_key])
+
+        assert rep_doc["decision"] == "passed"
+        assert set(cat_doc.get("imports") or {}) == {"spicyentities", "congressional-tech"}
+        assert cat_doc["imports"]["spicyentities"]["id"] == "urn:spicyentities:catalog:public"
+        assert cat_doc["imports"]["spicyentities"]["lockSha256"] == sha256((se_dir / "catalog.lock.json").read_bytes()).hexdigest()
+        assert cat_doc["imports"]["congressional-tech"]["id"] == "urn:congressional-tech:catalog:archive"
+        assert cat_doc["imports"]["congressional-tech"]["lockSha256"] == sha256((ct_dir / "catalog.lock.json").read_bytes()).hexdigest()
+
+        cross_rels = [r for r in cat_doc.get("relationships", ()) if "catalog" in (r.get("target") or {})]
+        assert len(cross_rels) == pub_res["cross_catalog_relationship_count"]
+        se_member_rel = next(
+            r for r in cross_rels if r["source"]["dataset"] == "members" and r["target"]["catalog"] == "spicyentities"
+        )
+        assert se_member_rel["cardinality"] == "many_to_one"
+        assert se_member_rel["target"]["dataset"] == "entity-identifiers"
+        assert se_member_rel["target"]["when"] == {
+            "all": [{"field": "entity_kind", "equals": "person"}, {"field": "source_system", "equals": "bioguide"}]
+        }
+        ct_bill_rel = next(
+            r for r in cross_rels if r["source"]["dataset"] == "congress-bills" and r["target"]["catalog"] == "congressional-tech"
+        )
+        assert ct_bill_rel["target"]["dataset"] == "bills"
+
+        # 4. Also verify dry-run CLI with --import-peers over remote loopback HTTP!
+        cli_out = tmp_path / "cli-imports.json"
+        rc = ddk_bridge.main(
+            [
+                "--dry-run",
+                "--families",
+                "members,dockets",
+                "--import-peers",
+                "spicyentities=ddk-catalogs/spicyentities",
+                "--expect-prior-release-id",
+                "auto",
+                "--public-base-url",
+                srv.base_url,
+                "--allow-insecure-http",
+                "--output",
+                str(cli_out),
+            ]
+        )
+        assert rc == 0
+        cli_doc = json.loads(cli_out.read_text(encoding="utf-8"))
+        assert cli_doc["import_count"] == 1
+        assert cli_doc["imported_catalogs"] == ["spicyentities"]
+        assert cli_doc["cross_catalog_relationship_count"] == 2
