@@ -1373,6 +1373,12 @@ def search_source_mapping_from_dict(source_id: str, raw: Mapping[str, Any]) -> S
     raw_kf = raw.get("keyFields") or ()
     key_fields = tuple(raw_kf)
     key_encoding = raw.get("keyEncoding") if key_fields else None
+    raw_url_field = raw.get("sourceUrlField")
+    source_url_field = (
+        raw_url_field.strip()
+        if isinstance(raw_url_field, str) and raw_url_field.strip()
+        else None
+    )
     raw_snips = raw.get("snippetSourceFields") or {}
     raw_derived = raw.get("derivedFieldSources") or {}
     return SearchSourceMapping(
@@ -1381,28 +1387,57 @@ def search_source_mapping_from_dict(source_id: str, raw: Mapping[str, Any]) -> S
         search_collection=str(raw.get("searchCollection") or ""),
         key_fields=key_fields,
         key_encoding=key_encoding,
-        source_url_field=raw.get("sourceUrlField"),
+        source_url_field=source_url_field,
         snippet_source_fields={k: tuple(v) for k, v in raw_snips.items()},
         derived_field_sources={k: tuple(v) for k, v in raw_derived.items()},
     )
 
 
-def load_extra_search_source_mappings(path: Path | str) -> tuple[SearchSourceMapping, ...]:
-    """Load Wave collection ``SearchSourceMapping`` entries from a builder receipt JSON file."""
+def load_extra_search_source_mappings(
+    path: Path | str,
+    *,
+    catalog: str = "spicygov",
+) -> tuple[SearchSourceMapping, ...]:
+    """Load Wave collection ``SearchSourceMapping`` entries from a builder receipt JSON file.
+
+    Supports:
+    - W4 receipt layout: ``doc["ddk_source_map_targets"][catalog]`` (strictly scoped to ``catalog``,
+      defaulting to ``"spicygov"`` so Congressional Tech targets are never imported into SpicyGov).
+    - W5 receipt layout: ``doc["ddk_sourcemap_all"]`` or ``doc["ddk_sourcemap"]``.
+    - Nested collection layout: ``doc["collections"][col]["ddk_sourcemap"]`` or ``doc[col]["ddk_sourcemap"]``.
+    """
     doc = json.loads(Path(path).read_text(encoding="utf-8"))
     entries: list[SearchSourceMapping] = []
-    if isinstance(doc, Mapping):
-        raw_all = doc.get("ddk_sourcemap_all") or doc.get("ddk_sourcemap")
-        if isinstance(raw_all, Mapping):
-            for sid, item in sorted(raw_all.items()):
+    if not isinstance(doc, Mapping):
+        return ()
+
+    raw_by_catalog = doc.get("ddk_source_map_targets")
+    if isinstance(raw_by_catalog, Mapping):
+        scoped = raw_by_catalog.get(catalog)
+        if isinstance(scoped, Mapping):
+            for sid, item in sorted(scoped.items()):
                 if isinstance(item, Mapping):
                     entries.append(search_source_mapping_from_dict(sid, item))
-        else:
-            for val in doc.values():
-                if isinstance(val, Mapping) and isinstance(val.get("ddk_sourcemap"), Mapping):
-                    for sid, item in sorted(val["ddk_sourcemap"].items()):
-                        if isinstance(item, Mapping):
-                            entries.append(search_source_mapping_from_dict(sid, item))
+        return tuple(entries)
+
+    raw_all = doc.get("ddk_sourcemap_all") or doc.get("ddk_sourcemap")
+    if isinstance(raw_all, Mapping):
+        for sid, item in sorted(raw_all.items()):
+            if isinstance(item, Mapping):
+                entries.append(search_source_mapping_from_dict(sid, item))
+        return tuple(entries)
+
+    containers: list[Mapping[str, Any]] = [doc]
+    if isinstance(doc.get("collections"), Mapping):
+        containers.append(doc["collections"])
+    seen_sids: set[str] = set()
+    for container in containers:
+        for val in container.values():
+            if isinstance(val, Mapping) and isinstance(val.get("ddk_sourcemap"), Mapping):
+                for sid, item in sorted(val["ddk_sourcemap"].items()):
+                    if isinstance(item, Mapping) and sid not in seen_sids:
+                        seen_sids.add(sid)
+                        entries.append(search_source_mapping_from_dict(sid, item))
     return tuple(entries)
 
 
@@ -2533,7 +2568,13 @@ def resolve_peer_catalog_imports(
         else:
             required_files = [("catalog.ddk.json", None), ("catalog.report.json", None)]
 
+        stage_root = peer_stage.resolve()
         for rel_path, lock_item_sha in required_files:
+            if not rel_path or rel_path.startswith("/") or ".." in PurePosixPath(rel_path).parts:
+                raise BridgeError(f"Unsafe peer artifact path {rel_path!r} for {alias!r}")
+            dest = (peer_stage / rel_path).resolve()
+            if not dest.is_relative_to(stage_root) or dest == stage_root:
+                raise BridgeError(f"Peer artifact path {rel_path!r} escapes staging directory for {alias!r}")
             art = artifacts.get(rel_path)
             if not art or not isinstance(art.get("remote_key"), str):
                 raise BridgeError(f"Peer release manifest for {alias!r} missing required artifact {rel_path!r}")
@@ -2544,7 +2585,6 @@ def resolve_peer_catalog_imports(
                 raise BridgeError(f"Peer {alias!r} {rel_path} SHA-256 mismatch against release manifest")
             if isinstance(lock_item_sha, str) and actual_sha != lock_item_sha:
                 raise BridgeError(f"Peer {alias!r} {rel_path} SHA-256 mismatch against catalog.lock.json")
-            dest = peer_stage / rel_path
             dest.parent.mkdir(parents=True, exist_ok=True)
             dest.write_bytes(payload)
 

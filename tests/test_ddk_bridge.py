@@ -2134,6 +2134,63 @@ def test_extra_search_source_mappings_and_derived_field_guards(tmp_path: Path) -
     )
     assert [m.source_id for m in ddk_bridge.load_extra_search_source_mappings(nested_path)] == ["sam_entities"]
 
+    # [B4] W4 receipt format: ddk_source_map_targets.spicygov (ignoring congressional-tech!)
+    # and stripping null sourceUrlField so DDK parse_search_source_target accepts 100% of targets.
+    w4_style = {
+        "ddk_source_map_targets": {
+            "spicygov": {
+                "court_parentheticals": {
+                    "dataset": "court-parentheticals",
+                    "searchCollection": "court_parentheticals",
+                    "keyFields": ["parenthetical_id"],
+                    "keyEncoding": "raw",
+                    "sourceUrlField": None,
+                    "snippetSourceFields": {"title": ["text"], "body": ["text"]},
+                    "derivedFieldSources": {"source_url": ["described_opinion_id"]},
+                },
+                "documents": {
+                    "dataset": "documents",
+                    "searchCollection": "documents_and_attributes",
+                    "keyFields": ["document_id"],
+                    "keyEncoding": "raw",
+                    "sourceUrlField": "file_url",
+                    "snippetSourceFields": {"title": ["title"], "body": ["title"]},
+                    "derivedFieldSources": {"document_date": ["posted_date"]},
+                },
+                "docket_attributes": {
+                    "dataset": "docket-attributes",
+                    "searchCollection": "documents_and_attributes",
+                    "keyFields": ["docket_id"],
+                    "keyEncoding": "raw",
+                    "sourceUrlField": None,
+                    "snippetSourceFields": {"title": ["short_title"], "body": ["short_title"]},
+                    "derivedFieldSources": {"source_url": ["docket_id"]},
+                },
+            },
+            "congressional-tech": {
+                "meetings": {
+                    "dataset": "meetings",
+                    "searchCollection": "ct_metadata",
+                    "keyFields": ["event_id"],
+                    "keyEncoding": "raw",
+                    "snippetSourceFields": {"title": ["title"], "body": ["title"]},
+                    "derivedFieldSources": {"chambers": ["chamber"]},
+                },
+            },
+        }
+    }
+    w4_path = tmp_path / "w4-receipt.json"
+    w4_path.write_text(json.dumps(w4_style), encoding="utf-8")
+    loaded_w4 = ddk_bridge.load_extra_search_source_mappings(w4_path)
+    assert [m.source_id for m in loaded_w4] == ["court_parentheticals", "docket_attributes", "documents"]
+    assert all(m.search_collection != "ct_metadata" for m in loaded_w4)
+    sp = _require_ddk_multi_collection()
+    for m in loaded_w4:
+        target = m.to_ddk_target()
+        if m.source_id in {"court_parentheticals", "docket_attributes"}:
+            assert "sourceUrlField" not in target
+        assert sp.parse_search_source_target(target) is not None, f"DDK rejected {m.source_id}: {target}"
+
     parsed_cols = ddk_bridge._parse_indexed_collections_arg(
         ["federal_register,court_parentheticals,sam_ofac_usaspending_dirs"],
         extra_mappings=loaded,
@@ -2400,3 +2457,51 @@ def test_e2e_cross_catalog_imports_and_relationships_ss_k8lf(tmp_path: Path) -> 
         assert cli_doc["import_count"] == 1
         assert cli_doc["imported_catalogs"] == ["spicyentities"]
         assert cli_doc["cross_catalog_relationship_count"] == 2
+
+        # [W6] Defense-in-depth containment guard: reject unsafe rel_path traversal in peer catalog.lock.json.
+        for bad_rel_path in ("../escaped.json", "/etc/passwd", "sub/../../escaped.json"):
+            evil_lock = json.dumps(
+                {
+                    "extensions": {
+                        "urn:ddk:catalog:output-set": [
+                            {"path": bad_rel_path, "sha256": "0" * 64, "role": "companion"}
+                        ]
+                    }
+                }
+            ).encode()
+            evil_lock_sha = sha256(evil_lock).hexdigest()
+            evil_rel = json.dumps(
+                {
+                    "catalog_artifacts": [
+                        {
+                            "name": "catalog.lock.json",
+                            "remote_key": "ddk-catalogs/evil/lock.json",
+                            "sha256": evil_lock_sha,
+                        },
+                        {
+                            "name": bad_rel_path,
+                            "remote_key": "ddk-catalogs/evil/evil.json",
+                            "sha256": sha256(b"{}").hexdigest(),
+                        },
+                    ]
+                }
+            ).encode()
+            evil_ptr = json.dumps(
+                {
+                    "release_manifest": {
+                        "remote_key": "ddk-catalogs/evil/release.json",
+                        "sha256": sha256(evil_rel).hexdigest(),
+                    }
+                }
+            ).encode()
+            srv.seed("ddk-catalogs/evil/current.json", evil_ptr, content_type="application/json")
+            srv.seed("ddk-catalogs/evil/release.json", evil_rel, content_type="application/json")
+            srv.seed("ddk-catalogs/evil/lock.json", evil_lock, content_type="application/json")
+            srv.seed("ddk-catalogs/evil/evil.json", b"{}", content_type="application/json")
+            with pytest.raises(ddk_bridge.BridgeError, match="Unsafe peer artifact path|escapes staging"):
+                ddk_bridge.resolve_peer_catalog_imports(
+                    ["evil=ddk-catalogs/evil"],
+                    stage_dir=tmp_path / "evil-stage",
+                    fetcher=fetcher,
+                    allow_insecure_http=True,
+                )
