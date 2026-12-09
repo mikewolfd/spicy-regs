@@ -89,6 +89,12 @@ from spicy_regs.mcp_rule_tools import (
 from spicy_regs import refspec_tools
 from spicy_regs.vocabulary_mapping import Namespace
 
+SPICYENTITIES_PUBLIC_VIEWS: tuple[str, ...] = ("spicyentities_projected_relationships",)
+WITNESS_PROFILES_PUBLIC_TABLES: tuple[str, ...] = (
+    "witness_career_claims",
+    "witness_grant_disclosures",
+)
+
 TABLES = (
     "dockets",
     "documents",
@@ -930,13 +936,14 @@ def _immutable_metadata_inputs(
     allowed_paths,
     archive=None,
     fec_insights_paths: Sequence[str] | None = None,
+    extra_immutable_paths: Mapping[str, str] | None = None,
 ) -> dict[str, str] | None:
     """Classify every admitted SQL URL from validated records, or retain cache defaults.
 
     ``archive`` is the connection's verified archive binding: its release prefix is create-only, so its
     files are immutable inputs too, and admitting them must not turn the cache off for every query.
-    ``fec_insights_paths`` are SHA-256-verified, audience='public' local Parquet files from the immutable
-    FEC insights release.
+    ``fec_insights_paths`` and ``extra_immutable_paths`` are SHA-256-verified, audience-checked local
+    Parquet files from immutable public releases.
     """
     from spicy_regs.sources.publication import (
         PublicationError, SNAPSHOT_POINTER, load_rulemaking_snapshot, parse_index,
@@ -979,6 +986,8 @@ def _immutable_metadata_inputs(
             owned.update({archive.url(stem): "archive_release" for stem in archive.files})
         if fec_insights_paths:
             owned.update({path: "fec_insights_release" for path in fec_insights_paths})
+        if extra_immutable_paths:
+            owned.update(extra_immutable_paths)
         if any(path not in owned for path in allowed_paths):
             return None
         return {path: owned[path] for path in allowed_paths}
@@ -986,13 +995,23 @@ def _immutable_metadata_inputs(
         return None
 
 
-def _enable_immutable_metadata_cache(con, index, rulemaking, allowed_paths, archive=None, fec_insights_paths=None):
+def _enable_immutable_metadata_cache(
+    con,
+    index,
+    rulemaking,
+    allowed_paths,
+    archive=None,
+    fec_insights_paths=None,
+    extra_immutable_paths=None,
+):
     """Reuse HTTP headers and parsed Parquet metadata after fresh immutable-input admission.
 
     Rulemaking immutability is the maintained source-owner policy, weaker than
     managed generation create-only writes. Neither premise covers legacy mirrors.
     """
-    inputs = _immutable_metadata_inputs(index, rulemaking, allowed_paths, archive, fec_insights_paths)
+    inputs = _immutable_metadata_inputs(
+        index, rulemaking, allowed_paths, archive, fec_insights_paths, extra_immutable_paths
+    )
     if inputs is not None:
         con.execute("SET enable_http_metadata_cache=true")
         con.execute("SET GLOBAL parquet_metadata_cache=true")
@@ -1223,6 +1242,147 @@ def _bind_fec_insights(query_scope, *, download_tables: bool = True):
                     "zip_granularity": "zip3",
                     "contains_home_addresses": False,
                     "contains_donor_names": False,
+                    "notice": PRIVACY_NOTICE,
+                },
+                "tables": {},
+            },
+            [],
+        )
+
+
+def _spicyentities_public_views(query_scope) -> list[str]:
+    """The public SpicyEntities views a build admits: all for an unscoped build, else only those named."""
+    return [name for name in SPICYENTITIES_PUBLIC_VIEWS if query_scope is None or name in query_scope]
+
+
+def _should_bind_spicyentities_public() -> bool:
+    """Bind public SpicyEntities relationships in remote mode or whenever SPICYENTITIES_PUBLICATION_URL is set."""
+    if os.environ.get("SPICYENTITIES_PUBLICATION_URL", "").strip():
+        return True
+    if DATA_DIR is not None:
+        return False
+    return R2_BASE_URL.startswith(("https://", "http://"))
+
+
+@_diagnostic_phase("spicyentities_public_release")
+def _bind_spicyentities_public(query_scope, *, download_tables: bool = True):
+    """Bind strictly publishable SpicyEntities standing relationships with graceful degradation."""
+    if not _should_bind_spicyentities_public():
+        return None, None, []
+    requested = _spicyentities_public_views(query_scope)
+    if query_scope is not None and not requested:
+        return None, None, []
+
+    from spicy_regs.spicyentities_remote_client import (
+        DEFAULT_STATUTORY_NOTICE,
+        SpicyEntitiesRemoteError,
+        ensure_spicyentities_table_cached,
+        load_spicyentities_publication,
+        resolve_spicyentities_publication_url,
+        view_sql_for_projected_relationships,
+    )
+
+    pointer_url: str | None = None
+    try:
+        pointer_url = resolve_spicyentities_publication_url()
+        pub = load_spicyentities_publication(pointer_url=pointer_url)
+        view_specs: list[tuple[str, tuple[Path, ...], str]] = []
+        if download_tables and "spicyentities_projected_relationships" in requested:
+            path = ensure_spicyentities_table_cached(pub, "projected_relationships")
+            view_specs.append(
+                (
+                    "spicyentities_projected_relationships",
+                    (path,),
+                    view_sql_for_projected_relationships(path),
+                )
+            )
+        return pub, pub.mcp_description(), view_specs
+    except TimeoutError:
+        raise
+    except (SpicyEntitiesRemoteError, OSError, ValueError, KeyError, TypeError) as exc:
+        if query_scope is not None:
+            raise RuntimeError(f"Public SpicyEntities publication unavailable: {exc}") from exc
+        logger.warning("public SpicyEntities publication unavailable; views are not bound: %s", exc)
+        return (
+            None,
+            {
+                "status": "unavailable",
+                "audience": "publishable",
+                "pointer_url": pointer_url,
+                "reason": str(exc),
+                "privacy": {
+                    "audience": "publishable",
+                    "privacy_audit_passed": False,
+                    "contains_private_individuals": False,
+                    "statutory_notice": DEFAULT_STATUTORY_NOTICE,
+                },
+                "tables": {},
+            },
+            [],
+        )
+
+
+def _witness_profiles_tables(query_scope) -> list[str]:
+    """The public Rule XI witness-profiles views a build admits: both unscoped, else only those named."""
+    return [name for name in WITNESS_PROFILES_PUBLIC_TABLES if query_scope is None or name in query_scope]
+
+
+def _should_bind_witness_profiles() -> bool:
+    """Bind public witness profiles in remote mode or whenever SPICYGOV_WITNESS_PROFILES_URL is set."""
+    if os.environ.get("SPICYGOV_WITNESS_PROFILES_URL", "").strip():
+        return True
+    if DATA_DIR is not None:
+        return False
+    return R2_BASE_URL.startswith(("https://", "http://"))
+
+
+@_diagnostic_phase("witness_profiles_release")
+def _bind_witness_profiles(query_scope, *, download_tables: bool = True):
+    """Bind strictly public House Rule XI witness-profiles views with graceful degradation."""
+    if not _should_bind_witness_profiles():
+        return None, None, []
+    requested = _witness_profiles_tables(query_scope)
+    if query_scope is not None and not requested:
+        return None, None, []
+
+    from spicy_regs.witness_profiles_client import (
+        PRIVACY_NOTICE,
+        WitnessProfilesError,
+        ensure_witness_table_cached,
+        load_witness_profiles_release,
+        resolve_witness_profiles_url,
+        view_sql_for_table,
+    )
+
+    pointer_url: str | None = None
+    try:
+        pointer_url = resolve_witness_profiles_url()
+        release = load_witness_profiles_release(pointer_url=pointer_url)
+        view_specs: list[tuple[str, tuple[Path, ...], str]] = []
+        if download_tables:
+            for name in requested:
+                path = ensure_witness_table_cached(release, name)
+                view_specs.append((name, (path,), view_sql_for_table(name, path)))
+        return release, release.mcp_description(), view_specs
+    except TimeoutError:
+        raise
+    except (WitnessProfilesError, OSError, ValueError, KeyError, TypeError) as exc:
+        if query_scope is not None:
+            raise RuntimeError(f"Public witness-profiles release unavailable: {exc}") from exc
+        logger.warning("public witness-profiles release unavailable; views are not bound: %s", exc)
+        return (
+            None,
+            {
+                "status": "unavailable",
+                "audience": "public",
+                "pointer_url": pointer_url,
+                "reason": str(exc),
+                "privacy": {
+                    "audience": "public",
+                    "pii_audit_passed": False,
+                    "pii_leaks_total": 0,
+                    "contains_private_pii": False,
+                    "join_key": "ct_witness_appearance",
                     "notice": PRIVACY_NOTICE,
                 },
                 "tables": {},
@@ -1484,6 +1644,63 @@ def _build_connection_inputs(con, publication):
         path_strs = [str(p) for p in paths]
         allowed_paths.extend(path_strs)
         fec_insights_paths.extend(path_strs)
+    extra_immutable_paths: dict[str, str] = {}
+    _se_pub, spicyentities_public_record, spicyentities_public_views = _bind_spicyentities_public(
+        query_scope, download_tables=not catalog_only
+    )
+    for table_name, paths, view_sql in spicyentities_public_views:
+        try:
+            with _diagnostic_phase("view_registration", table_name):
+                con.execute(f'CREATE VIEW "{table_name}" AS {view_sql}')
+        except duckdb.Error as exc:
+            if query_scope is not None:
+                con.close()
+                raise RuntimeError(f"Public SpicyEntities table unavailable: {table_name}") from exc
+            logger.warning("public SpicyEntities view %s failed to bind: %s", table_name, exc)
+            for bound_name, _, _ in spicyentities_public_views:
+                con.execute(f'DROP VIEW IF EXISTS "{bound_name}"')
+            for path_key in [k for k, v in extra_immutable_paths.items() if v == "spicyentities_publication"]:
+                extra_immutable_paths.pop(path_key, None)
+            if spicyentities_public_record is not None:
+                spicyentities_public_record = {
+                    **spicyentities_public_record,
+                    "status": "unavailable",
+                    "reason": f"Failed to register view {table_name}: {exc}",
+                    "tables": {},
+                }
+            break
+        path_strs = [str(p) for p in paths]
+        allowed_paths.extend(path_strs)
+        for p_str in path_strs:
+            extra_immutable_paths[p_str] = "spicyentities_publication"
+    _wp_rel, witness_profiles_record, witness_profiles_views = _bind_witness_profiles(
+        query_scope, download_tables=not catalog_only
+    )
+    for table_name, paths, view_sql in witness_profiles_views:
+        try:
+            with _diagnostic_phase("view_registration", table_name):
+                con.execute(f'CREATE VIEW "{table_name}" AS {view_sql}')
+        except duckdb.Error as exc:
+            if query_scope is not None:
+                con.close()
+                raise RuntimeError(f"Public witness-profiles table unavailable: {table_name}") from exc
+            logger.warning("public witness-profiles view %s failed to bind: %s", table_name, exc)
+            for bound_name, _, _ in witness_profiles_views:
+                con.execute(f'DROP VIEW IF EXISTS "{bound_name}"')
+            for path_key in [k for k, v in extra_immutable_paths.items() if v == "witness_profiles_release"]:
+                extra_immutable_paths.pop(path_key, None)
+            if witness_profiles_record is not None:
+                witness_profiles_record = {
+                    **witness_profiles_record,
+                    "status": "unavailable",
+                    "reason": f"Failed to register view {table_name}: {exc}",
+                    "tables": {},
+                }
+            break
+        path_strs = [str(p) for p in paths]
+        allowed_paths.extend(path_strs)
+        for p_str in path_strs:
+            extra_immutable_paths[p_str] = "witness_profiles_release"
     for view, stem in (_archive_views(query_scope) if archive is not None else ()):
         if local is None:
             # Unscoped (discovery) builds tolerate an unreadable release file, e.g. a release pruned under a
@@ -1613,6 +1830,12 @@ def _build_connection_inputs(con, publication):
     if fec_insights_record is not None:
         con.execute("CREATE TABLE _spicy_fec_insights (snapshot VARCHAR)")
         con.execute("INSERT INTO _spicy_fec_insights VALUES (?)", [json.dumps(fec_insights_record)])
+    if spicyentities_public_record is not None:
+        con.execute("CREATE TABLE _spicy_spicyentities_public (snapshot VARCHAR)")
+        con.execute("INSERT INTO _spicy_spicyentities_public VALUES (?)", [json.dumps(spicyentities_public_record)])
+    if witness_profiles_record is not None:
+        con.execute("CREATE TABLE _spicy_witness_profiles (snapshot VARCHAR)")
+        con.execute("INSERT INTO _spicy_witness_profiles VALUES (?)", [json.dumps(witness_profiles_record)])
     if comments is not None:
         try:
             matched = _comments_exports(comments, exports)
@@ -1660,11 +1883,11 @@ def _build_connection_inputs(con, publication):
             raise RuntimeError("Published ETL receipt member unavailable") from exc
     try:
         immutable_inputs = _enable_immutable_metadata_cache(
-            con, publication_index, rulemaking, allowed_paths, archive, fec_insights_paths
+            con, publication_index, rulemaking, allowed_paths, archive, fec_insights_paths, extra_immutable_paths
         )
         _install_relationship_views(con)
         if immutable_inputs is not None and immutable_inputs != _immutable_metadata_inputs(
-                publication_index, rulemaking, allowed_paths, archive, fec_insights_paths):
+                publication_index, rulemaking, allowed_paths, archive, fec_insights_paths, extra_immutable_paths):
             raise RuntimeError("Immutable SQL inputs changed before the security lock")
         from spicy_regs.relationship_views.reference import reference_paths
 
@@ -1720,6 +1943,8 @@ def _connection_generation(cursor: duckdb.DuckDBPyConnection) -> str:
         "_spicy_local_selection",
         "_spicy_archive",
         "_spicy_fec_insights",
+        "_spicy_spicyentities_public",
+        "_spicy_witness_profiles",
     ):
         try:
             row = cursor.execute(f"SELECT snapshot FROM {table}").fetchone()
@@ -1954,6 +2179,36 @@ def _publication_status(cursor: duckdb.DuckDBPyConnection) -> dict:
         for name, meta in fec_insights.get("tables", {}).items()
         if fec_insights.get("status") == "bound"
     }
+    se_pub = _pinned_record(cursor, "_spicy_spicyentities_public") or {}
+    se_pub_pins = {
+        name: {
+            "status": "spicyentities_publication",
+            "audience": se_pub.get("audience", "publishable"),
+            "release_id": se_pub["release_id"],
+            "lock_sha256": se_pub.get("lock_sha256"),
+            "pointer_url": se_pub.get("pointer_url"),
+            "path": meta["path"],
+            "sha256": meta["sha256"],
+            "rows": meta["rows"],
+        }
+        for name, meta in se_pub.get("tables", {}).items()
+        if se_pub.get("status") == "bound"
+    }
+    wp_rel = _pinned_record(cursor, "_spicy_witness_profiles") or {}
+    wp_pins = {
+        name: {
+            "status": "witness_profiles_release",
+            "audience": wp_rel.get("audience", "public"),
+            "release_id": wp_rel["release_id"],
+            "cohort": wp_rel.get("cohort"),
+            "pointer_url": wp_rel.get("pointer_url"),
+            "filename": meta["filename"],
+            "sha256": meta["sha256"],
+            "rows": meta["rows"],
+        }
+        for name, meta in wp_rel.get("tables", {}).items()
+        if wp_rel.get("status") == "bound"
+    }
     return {
         "tables": available,
         "declared_tables": list(TABLES),
@@ -1963,6 +2218,8 @@ def _publication_status(cursor: duckdb.DuckDBPyConnection) -> dict:
                 or managed.get(name)
                 or archived.get(name)
                 or fec_insights_pins.get(name)
+                or se_pub_pins.get(name)
+                or wp_pins.get(name)
                 or snapshot.get(name, {"status": fallback})
             )
             for name in available
@@ -2343,6 +2600,10 @@ def _claim_pointer_refresh(current, cached_at: float) -> bool:
                 }
                 if _should_bind_fec_insights():
                     known.update(FEC_INSIGHTS_PUBLIC_TABLES)
+                if _should_bind_spicyentities_public():
+                    known.update(SPICYENTITIES_PUBLIC_VIEWS)
+                if _should_bind_witness_profiles():
+                    known.update(WITNESS_PROFILES_PUBLIC_TABLES)
                 present = set(_available_tables(cursor)) if _discovery_only.get() else _registered_tables(cursor)
                 if not (requested & known) - present:
                     return False
@@ -2542,6 +2803,79 @@ def _fec_insights_changed(current: duckdb.DuckDBPyConnection) -> bool:
     )
 
 
+def _spicyentities_public_changed(current: duckdb.DuckDBPyConnection) -> bool:
+    """Return True when the live public SpicyEntities publication moved or recovered from unavailable."""
+    with current.cursor() as cursor:
+        pinned = _pinned_record(cursor, "_spicy_spicyentities_public")
+        scope = _pinned_record(cursor, "_spicy_query_scope")
+    requested = _requested_relations.get()
+    wants_se = (
+        pinned is not None
+        or scope is None
+        or _discovery_only.get()
+        or requested is None
+        or bool(requested & set(SPICYENTITIES_PUBLIC_VIEWS))
+    )
+    if not wants_se:
+        return False
+
+    from spicy_regs.spicyentities_remote_client import (
+        SpicyEntitiesRemoteError,
+        load_spicyentities_publication,
+        resolve_spicyentities_publication_url,
+    )
+
+    try:
+        live = load_spicyentities_publication(pointer_url=resolve_spicyentities_publication_url(), force_refresh=True)
+    except TimeoutError:
+        raise
+    except (SpicyEntitiesRemoteError, OSError, ValueError):
+        return False
+    if pinned is None or pinned.get("status") != "bound":
+        return True
+    return (
+        pinned.get("lock_sha256") != live.lock_sha256
+        or pinned.get("release_id") != live.release_id
+        or pinned.get("pointer_url") != live.pointer_url
+    )
+
+
+def _witness_profiles_changed(current: duckdb.DuckDBPyConnection) -> bool:
+    """Return True when the live public witness-profiles release moved or recovered from unavailable."""
+    with current.cursor() as cursor:
+        pinned = _pinned_record(cursor, "_spicy_witness_profiles")
+        scope = _pinned_record(cursor, "_spicy_query_scope")
+    requested = _requested_relations.get()
+    wants_wp = (
+        pinned is not None
+        or scope is None
+        or _discovery_only.get()
+        or requested is None
+        or bool(requested & set(WITNESS_PROFILES_PUBLIC_TABLES))
+    )
+    if not wants_wp:
+        return False
+
+    from spicy_regs.witness_profiles_client import (
+        WitnessProfilesError,
+        load_witness_profiles_release,
+        resolve_witness_profiles_url,
+    )
+
+    try:
+        live = load_witness_profiles_release(pointer_url=resolve_witness_profiles_url(), force_refresh=True)
+    except TimeoutError:
+        raise
+    except (WitnessProfilesError, OSError, ValueError):
+        return False
+    if pinned is None or pinned.get("status") != "bound":
+        return True
+    return (
+        pinned.get("release_id") != live.release_id
+        or pinned.get("pointer_url") != live.pointer_url
+    )
+
+
 def _refreshed(current: duckdb.DuckDBPyConnection) -> duckdb.DuckDBPyConnection:
     """``current`` while its remote pointers have not moved; otherwise a new connection."""
     if DATA_DIR is not None:
@@ -2563,6 +2897,10 @@ def _refreshed(current: duckdb.DuckDBPyConnection) -> duckdb.DuckDBPyConnection:
         return _build_connection(publication)
     if _should_bind_fec_insights() and _fec_insights_changed(current):
         return _build_connection(publication)
+    if _should_bind_spicyentities_public() and _spicyentities_public_changed(current):
+        return _build_connection(publication)
+    if _should_bind_witness_profiles() and _witness_profiles_changed(current):
+        return _build_connection(publication)
     return current
 
 
@@ -2579,8 +2917,12 @@ def _reset_connection_cache() -> None:
         _MEMBER_MANIFEST_CACHE.clear()
     _last_pointer_refresh_at = None
     from spicy_regs.fec_insights_client import clear_fec_insights_cache
+    from spicy_regs.spicyentities_remote_client import clear_spicyentities_remote_cache
+    from spicy_regs.witness_profiles_client import clear_witness_profiles_cache
 
     clear_fec_insights_cache()
+    clear_spicyentities_remote_cache()
+    clear_witness_profiles_cache()
 
 
 @contextmanager
@@ -3055,6 +3397,157 @@ def _describe_unavailable_fec_insights_table(cursor, fec_insights: dict, table: 
     }
 
 
+def _describe_spicyentities_public_table(cursor, se_pub: dict, table: str, *, available: bool) -> dict[str, Any]:
+    """describe_table for a verified publishable SpicyEntities view."""
+    meta = se_pub["tables"][table]
+    declared_cols = {
+        col["column_name"]: col
+        for col in meta.get("columns", ())
+        if isinstance(col, Mapping) and isinstance(col.get("column_name"), str)
+    }
+    registered_here = table in _registered_tables(cursor)
+    actual = cursor.execute(f'DESCRIBE "{table}"').fetchall() if available and registered_here else []
+    columns = (
+        [
+            {
+                "column_name": name,
+                "column_type": dtype,
+                "description": declared_cols.get(name, {}).get("description"),
+            }
+            for name, dtype, *_ in actual
+        ]
+        if actual
+        else [
+            {
+                "column_name": col["column_name"],
+                "column_type": col.get("column_type"),
+                "description": col.get("description"),
+            }
+            for col in meta.get("columns", ())
+        ]
+    )
+    return {
+        "table": table,
+        **_source_details(cursor),
+        "available": available,
+        "publication": {
+            "status": "spicyentities_publication",
+            "schema_version": se_pub.get("schema_version"),
+            "audience": se_pub.get("audience", "publishable"),
+            "release_id": se_pub.get("release_id"),
+            "lock_sha256": se_pub.get("lock_sha256"),
+            "published_at": se_pub.get("published_at"),
+            "pointer_url": se_pub.get("pointer_url"),
+            "path": meta.get("path"),
+            "sha256": meta.get("sha256"),
+            "size": meta.get("size"),
+            "rows": meta.get("rows"),
+        },
+        "privacy": se_pub.get("privacy"),
+        "metadata": {
+            "subject": "reference",
+            "label": meta.get("description"),
+            "row_meaning": meta.get("row_meaning"),
+            "purpose": meta.get("purpose"),
+            "coverage": "derived",
+        },
+        "columns": columns,
+    }
+
+
+def _describe_unavailable_spicyentities_public_table(cursor, se_pub: dict, table: str) -> dict[str, Any]:
+    return {
+        "table": table,
+        **_source_details(cursor),
+        "available": False,
+        "publication": {
+            "status": "unavailable",
+            "audience": se_pub.get("audience", "publishable"),
+            "pointer_url": se_pub.get("pointer_url"),
+            "reason": se_pub.get("reason"),
+        },
+        "privacy": se_pub.get("privacy"),
+        "metadata": {"subject": "reference", "coverage": "derived"},
+        "columns": [],
+    }
+
+
+def _describe_witness_profiles_table(cursor, wp_rel: dict, table: str, *, available: bool) -> dict[str, Any]:
+    """describe_table for a verified public House Rule XI witness-profiles table."""
+    meta = wp_rel["tables"][table]
+    declared_cols = {
+        col["column_name"]: col
+        for col in meta.get("columns", ())
+        if isinstance(col, Mapping) and isinstance(col.get("column_name"), str)
+    }
+    registered_here = table in _registered_tables(cursor)
+    actual = cursor.execute(f'DESCRIBE "{table}"').fetchall() if available and registered_here else []
+    columns = (
+        [
+            {
+                "column_name": name,
+                "column_type": dtype,
+                "description": declared_cols.get(name, {}).get("description"),
+            }
+            for name, dtype, *_ in actual
+        ]
+        if actual
+        else [
+            {
+                "column_name": col["column_name"],
+                "column_type": col.get("column_type"),
+                "description": col.get("description"),
+            }
+            for col in meta.get("columns", ())
+        ]
+    )
+    return {
+        "table": table,
+        **_source_details(cursor),
+        "available": available,
+        "publication": {
+            "status": "witness_profiles_release",
+            "dataset": wp_rel.get("dataset"),
+            "audience": wp_rel.get("audience", "public"),
+            "release_id": wp_rel.get("release_id"),
+            "cohort": wp_rel.get("cohort"),
+            "published_at_utc": wp_rel.get("published_at_utc"),
+            "pointer_url": wp_rel.get("pointer_url"),
+            "export_receipt_sha256": wp_rel.get("export_receipt_sha256"),
+            "filename": meta.get("filename"),
+            "sha256": meta.get("sha256"),
+            "size": meta.get("size"),
+            "rows": meta.get("rows"),
+        },
+        "privacy": wp_rel.get("privacy"),
+        "metadata": {
+            "subject": "congress",
+            "label": meta.get("description"),
+            "row_meaning": meta.get("row_meaning"),
+            "purpose": meta.get("purpose"),
+            "coverage": "derived",
+        },
+        "columns": columns,
+    }
+
+
+def _describe_unavailable_witness_profiles_table(cursor, wp_rel: dict, table: str) -> dict[str, Any]:
+    return {
+        "table": table,
+        **_source_details(cursor),
+        "available": False,
+        "publication": {
+            "status": "unavailable",
+            "audience": wp_rel.get("audience", "public"),
+            "pointer_url": wp_rel.get("pointer_url"),
+            "reason": wp_rel.get("reason"),
+        },
+        "privacy": wp_rel.get("privacy"),
+        "metadata": {"subject": "congress", "coverage": "derived"},
+        "columns": [],
+    }
+
+
 def _registered_tables(cursor: duckdb.DuckDBPyConnection) -> set[str]:
     """Actual main-schema tables/views, without reading data or publication metadata."""
     rows = cursor.execute(
@@ -3088,11 +3581,31 @@ def _available_tables(cursor: duckdb.DuckDBPyConnection) -> list[str]:
     fec_insights_tables = (
         fec_insights.get("tables", {}) if fec_insights.get("status") == "bound" else {}
     )
-    if _DISCOVERY_CATALOG in registered and fec_insights_tables:
-        registered.update(fec_insights_tables)
+    se_pub = _pinned_record(cursor, "_spicy_spicyentities_public") or {}
+    se_pub_tables = se_pub.get("tables", {}) if se_pub.get("status") == "bound" else {}
+    wp_rel = _pinned_record(cursor, "_spicy_witness_profiles") or {}
+    wp_tables = wp_rel.get("tables", {}) if wp_rel.get("status") == "bound" else {}
+    if _DISCOVERY_CATALOG in registered:
+        if fec_insights_tables:
+            registered.update(fec_insights_tables)
+        if se_pub_tables:
+            registered.update(se_pub_tables)
+        if wp_tables:
+            registered.update(wp_tables)
     return [
         name for name in dict.fromkeys(
-            (*TABLES, *managed, *snapshot, *selected, *relationships, "etl_receipts", *archive, *fec_insights_tables)
+            (
+                *TABLES,
+                *managed,
+                *snapshot,
+                *selected,
+                *relationships,
+                "etl_receipts",
+                *archive,
+                *fec_insights_tables,
+                *se_pub_tables,
+                *wp_tables,
+            )
         )
         if name in registered
     ]
@@ -3602,6 +4115,272 @@ def _tools() -> list[Tool]:
         }
 
     @tool
+    def entity_relationships(
+        entity_id: Annotated[str | None, Field(min_length=1, max_length=128)] = None,
+        relationship_type: Literal[
+            "testified_representing",
+            "principal_campaign_committee",
+            "former_official_of",
+            "committee_member",
+            "appointed_to",
+            "connected_organization",
+            "ten_percent_owner_of",
+            "authorized_committee",
+            "ultimate_parent",
+            "joint_fundraising_participant",
+            "linked_candidate_committee",
+            "director_of",
+            "leadership_pac_sponsor",
+            "officer_of",
+        ] | None = None,
+        direction: Literal["both", "outgoing", "incoming"] = "both",
+        counterparty_name: Annotated[str | None, Field(min_length=1, max_length=200)] = None,
+        current_only: bool = False,
+        limit: Annotated[int, Field(strict=True, ge=1, le=100)] = 25,
+    ) -> dict[str, Any]:
+        """Query publishable SpicyEntities standing relationships across people and organizations.
+
+        Pass entity_id ('person:...' or 'org:...') for standing edges involving that canonical entity
+        (redirects followed automatically), optionally filtered by relationship_type, direction
+        ('both', 'outgoing', 'incoming'), counterparty_name, or current_only. Or omit entity_id and
+        filter by relationship_type and/or counterparty_name (e.g. everyone who testified_representing
+        an organization). Returns counterparty names, roles/org_kind, date spans, role_detail, type
+        counts, and SHA-256 provenance.
+
+        Privacy: strictly audience='publishable' from https://data.spicygov.ai/spicyentities/publication.v1.json
+        (zero private individuals or contribution/financial-disclosure edges). Also queryable via
+        query_sql on spicyentities_projected_relationships. Degrades gracefully if unreachable.
+        """
+        from spicy_regs.spicyentities_remote_client import (
+            DEFAULT_STATUTORY_NOTICE,
+            SpicyEntitiesRemoteError,
+            normalize_entity_id,
+            query_entity_relationships,
+        )
+
+        accepted_args = (
+            "counterparty_name",
+            "current_only",
+            "direction",
+            "entity_id",
+            "limit",
+            "relationship_type",
+        )
+        normalized_entity: str | None = None
+        if entity_id is not None:
+            try:
+                normalized_entity = normalize_entity_id(entity_id)
+            except ValueError as exc:
+                raise build_parameter_error(
+                    "entity_relationships",
+                    str(exc),
+                    hints=(
+                        ParameterHint(
+                            kind="invalid_entity_id",
+                            parameter="entity_id",
+                            invalid_value=entity_id,
+                            hint="Pass a canonical SpicyEntities ID starting with 'person:' or 'org:' (e.g. 'org:98a53980b128d093').",
+                        ),
+                    ),
+                    accepted_arguments=accepted_args,
+                    retry_hint="Retry with a valid 'person:...' or 'org:...' entity_id, or omit entity_id and filter by relationship_type/counterparty_name.",
+                ) from exc
+
+        cleaned_counterparty = counterparty_name.strip() if counterparty_name is not None else None
+        if cleaned_counterparty == "":
+            cleaned_counterparty = None
+        if normalized_entity is None and relationship_type is None and cleaned_counterparty is None:
+            raise build_parameter_error(
+                "entity_relationships",
+                "Provide at least one filter: entity_id, relationship_type, or counterparty_name.",
+                hints=(
+                    ParameterHint(
+                        kind="missing_filter",
+                        parameter="entity_id",
+                        hint="Pass entity_id ('person:...' or 'org:...'), relationship_type (e.g. 'testified_representing'), or counterparty_name.",
+                    ),
+                ),
+                accepted_arguments=accepted_args,
+                retry_hint="Retry entity_relationships with at least one of entity_id, relationship_type, or counterparty_name.",
+            )
+
+        try:
+            return query_entity_relationships(
+                entity_id=normalized_entity,
+                relationship_type=relationship_type,
+                direction=direction,
+                counterparty_name=cleaned_counterparty,
+                current_only=current_only,
+                limit=limit,
+            )
+        except SpicyEntitiesRemoteError as exc:
+            return {
+                "status": "unavailable",
+                "audience": "publishable",
+                "error_kind": type(exc).__name__,
+                "reason": str(exc),
+                "entity_id": normalized_entity,
+                "relationship_type": relationship_type,
+                "privacy": {
+                    "audience": "publishable",
+                    "privacy_audit_passed": False,
+                    "contains_private_individuals": False,
+                    "statutory_notice": DEFAULT_STATUTORY_NOTICE,
+                },
+            }
+
+    @tool
+    def witness_disclosures(
+        witness_key: Annotated[str | None, Field(min_length=1, max_length=32)] = None,
+        person_id: Annotated[str | None, Field(min_length=1, max_length=128)] = None,
+        organization: Annotated[str | None, Field(min_length=1, max_length=200)] = None,
+        funding_source: Annotated[str | None, Field(min_length=1, max_length=200)] = None,
+        claim_type: Literal[
+            "employment",
+            "represented_entity",
+            "fiduciary",
+            "education",
+            "military_rank",
+            "bar_admission",
+        ] | None = None,
+        disclosure_type: Literal[
+            "federal_grant_contract",
+            "foreign_gov_payment",
+        ] | None = None,
+        min_amount_usd: Annotated[float | None, Field(ge=0.0)] = None,
+        limit: Annotated[int, Field(strict=True, ge=1, le=100)] = 25,
+    ) -> dict[str, Any]:
+        """Query public House Rule XI Truth-in-Testimony witness career claims and grant/foreign-payment disclosures.
+
+        Filter by 16-hex witness_key, canonical SpicyEntities person_id (bridged via ct_witness_appearance),
+        organization name, funding_source, claim_type, disclosure_type ('federal_grant_contract' or
+        'foreign_gov_payment'), or min_amount_usd. Returns total USD disclosed (federal vs foreign),
+        career claims, grant disclosures, canonical person identities, and grounded document evidence
+        (body_sha, evidence_quote, byte offsets, OCR flags).
+
+        Privacy: strictly audience='public' PII-scrubbed release (pii_leaks_total=0) from
+        https://data.spicygov.ai/congressional-tech/witness-profiles/current.json. Underlying tables
+        (witness_career_claims, witness_grant_disclosures) are also queryable via query_sql.
+        Degrades gracefully if unreachable.
+        """
+        from spicy_regs.spicyentities_remote_client import normalize_person_id
+        from spicy_regs.witness_profiles_client import (
+            PRIVACY_NOTICE,
+            WitnessProfilesError,
+            normalize_witness_key,
+            query_witness_disclosures,
+        )
+
+        accepted_args = (
+            "claim_type",
+            "disclosure_type",
+            "funding_source",
+            "limit",
+            "min_amount_usd",
+            "organization",
+            "person_id",
+            "witness_key",
+        )
+        norm_wkey: str | None = None
+        if witness_key is not None:
+            try:
+                norm_wkey = normalize_witness_key(witness_key)
+            except ValueError as exc:
+                raise build_parameter_error(
+                    "witness_disclosures",
+                    str(exc),
+                    hints=(
+                        ParameterHint(
+                            kind="invalid_witness_key",
+                            parameter="witness_key",
+                            invalid_value=witness_key,
+                            hint="Pass a 16-character lowercase hex witness_key (e.g. '001b9b673929e6a8'), or pass person_id / organization / funding_source.",
+                        ),
+                    ),
+                    accepted_arguments=accepted_args,
+                    retry_hint="Retry with a 16-hex witness_key or query by person_id, organization, or funding_source.",
+                ) from exc
+
+        norm_pid: str | None = None
+        if person_id is not None:
+            try:
+                norm_pid = normalize_person_id(person_id)
+            except ValueError as exc:
+                raise build_parameter_error(
+                    "witness_disclosures",
+                    str(exc),
+                    hints=(
+                        ParameterHint(
+                            kind="invalid_person_id",
+                            parameter="person_id",
+                            invalid_value=person_id,
+                            hint="Pass a canonical SpicyEntities person_id starting with 'person:' (e.g. 'person:0edded22acec60f3').",
+                        ),
+                    ),
+                    accepted_arguments=accepted_args,
+                    retry_hint="Retry with a valid 'person:...' person_id, or query by witness_key / organization / funding_source.",
+                ) from exc
+
+        cleaned_org = organization.strip() if organization is not None else None
+        if cleaned_org == "":
+            cleaned_org = None
+        cleaned_funder = funding_source.strip() if funding_source is not None else None
+        if cleaned_funder == "":
+            cleaned_funder = None
+
+        if (
+            norm_wkey is None
+            and norm_pid is None
+            and cleaned_org is None
+            and cleaned_funder is None
+            and claim_type is None
+            and disclosure_type is None
+            and min_amount_usd is None
+        ):
+            raise build_parameter_error(
+                "witness_disclosures",
+                "Provide at least one filter: witness_key, person_id, organization, funding_source, claim_type, disclosure_type, or min_amount_usd.",
+                hints=(
+                    ParameterHint(
+                        kind="missing_filter",
+                        parameter="witness_key",
+                        hint="Pass witness_key, person_id ('person:...'), organization, funding_source, claim_type, disclosure_type, or min_amount_usd.",
+                    ),
+                ),
+                accepted_arguments=accepted_args,
+                retry_hint="Retry witness_disclosures with at least one filter argument.",
+            )
+
+        try:
+            return query_witness_disclosures(
+                witness_key=norm_wkey,
+                person_id=norm_pid,
+                organization=cleaned_org,
+                funding_source=cleaned_funder,
+                claim_type=claim_type,
+                disclosure_type=disclosure_type,
+                min_amount_usd=min_amount_usd,
+                limit=limit,
+            )
+        except WitnessProfilesError as exc:
+            return {
+                "status": "unavailable",
+                "audience": "public",
+                "error_kind": type(exc).__name__,
+                "reason": str(exc),
+                "witness_key": norm_wkey,
+                "person_id": norm_pid,
+                "privacy": {
+                    "audience": "public",
+                    "pii_audit_passed": False,
+                    "pii_leaks_total": 0,
+                    "contains_private_pii": False,
+                    "join_key": "ct_witness_appearance",
+                    "notice": PRIVACY_NOTICE,
+                },
+            }
+
+    @tool
     def fec_committee_insights(
         committee_id: Annotated[str | None, Field(min_length=1, max_length=32)] = None,
         metric: Literal[
@@ -3862,6 +4641,18 @@ def _tools() -> list[Tool]:
             if isinstance(fec_insights, Mapping) and fec_insights.get("status") == "bound"
             else {}
         )
+        se_pub = _pinned_record(cursor, "_spicy_spicyentities_public")
+        se_pub_tables = (
+            se_pub.get("tables", {})
+            if isinstance(se_pub, Mapping) and se_pub.get("status") == "bound"
+            else {}
+        )
+        wp_rel = _pinned_record(cursor, "_spicy_witness_profiles")
+        wp_tables = (
+            wp_rel.get("tables", {})
+            if isinstance(wp_rel, Mapping) and wp_rel.get("status") == "bound"
+            else {}
+        )
         for name in available:
             if name in (archive or {}).get("views", {}):
                 continue
@@ -3874,6 +4665,30 @@ def _tools() -> list[Tool]:
                         "coverage": "derived",
                         "rows": meta.get("rows"),
                         "audience": (fec_insights or {}).get("audience", "public"),
+                    }
+                )
+                continue
+            if name in se_pub_tables:
+                meta = se_pub_tables[name]
+                subjects.setdefault("reference", []).append(
+                    {
+                        "table": name,
+                        "label": meta.get("description") or name,
+                        "coverage": "derived",
+                        "rows": meta.get("rows"),
+                        "audience": (se_pub or {}).get("audience", "publishable"),
+                    }
+                )
+                continue
+            if name in wp_tables:
+                meta = wp_tables[name]
+                subjects.setdefault("congress", []).append(
+                    {
+                        "table": name,
+                        "label": meta.get("description") or name,
+                        "coverage": "derived",
+                        "rows": meta.get("rows"),
+                        "audience": (wp_rel or {}).get("audience", "public"),
                     }
                 )
                 continue
@@ -3944,6 +4759,30 @@ def _tools() -> list[Tool]:
                         }
                     }
                     if fec_insights
+                    else {}
+                ),
+                **(
+                    {
+                        "spicyentities_public": {
+                            "status": se_pub["status"],
+                            "audience": se_pub.get("audience", "publishable"),
+                            **({"release_id": se_pub["release_id"]} if se_pub.get("release_id") else {}),
+                            "tables": len(se_pub_tables),
+                        }
+                    }
+                    if se_pub
+                    else {}
+                ),
+                **(
+                    {
+                        "witness_profiles": {
+                            "status": wp_rel["status"],
+                            "audience": wp_rel.get("audience", "public"),
+                            **({"release_id": wp_rel["release_id"]} if wp_rel.get("release_id") else {}),
+                            "tables": len(wp_tables),
+                        }
+                    }
+                    if wp_rel
                     else {}
                 ),
                 "pages": other_pages,
@@ -4039,6 +4878,18 @@ def _tools() -> list[Tool]:
                 return _describe_fec_insights_table(cursor, fec_insights, table, available=table in status["tables"])
         if fec_insights is not None and fec_insights.get("status") == "unavailable" and table in FEC_INSIGHTS_PUBLIC_TABLES:
             return _describe_unavailable_fec_insights_table(cursor, fec_insights, table)
+        se_pub = _pinned_record(cursor, "_spicy_spicyentities_public")
+        if se_pub is not None and se_pub.get("status") == "bound" and table in se_pub.get("tables", {}):
+            with _statement_timeout(cursor):
+                return _describe_spicyentities_public_table(cursor, se_pub, table, available=table in status["tables"])
+        if se_pub is not None and se_pub.get("status") == "unavailable" and table in SPICYENTITIES_PUBLIC_VIEWS:
+            return _describe_unavailable_spicyentities_public_table(cursor, se_pub, table)
+        wp_rel = _pinned_record(cursor, "_spicy_witness_profiles")
+        if wp_rel is not None and wp_rel.get("status") == "bound" and table in wp_rel.get("tables", {}):
+            with _statement_timeout(cursor):
+                return _describe_witness_profiles_table(cursor, wp_rel, table, available=table in status["tables"])
+        if wp_rel is not None and wp_rel.get("status") == "unavailable" and table in WITNESS_PROFILES_PUBLIC_TABLES:
+            return _describe_unavailable_witness_profiles_table(cursor, wp_rel, table)
         if table not in TABLES and table != "etl_receipts" and table not in status["tables"] and table not in relationships:
             known = list(dict.fromkeys((*TABLES, *status["tables"], *relationships)))
             close = nearest_names(table, known, limit=5)

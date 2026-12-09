@@ -33,6 +33,22 @@ EXPOSED_TOOLS: tuple[ToolCapability, ...] = (
         summary="Resolve people and organizations across federal datasets using the pinned SpicyEntities catalog.",
     ),
     ToolCapability(
+        name="entity_relationships",
+        capability_id="entities.relationships",
+        summary=(
+            "Query publishable SpicyEntities standing relationships (testified_representing, former_official_of, "
+            "appointed_to, connected_organization, principal_campaign_committee, ultimate_parent) with counterparty metadata."
+        ),
+    ),
+    ToolCapability(
+        name="witness_disclosures",
+        capability_id="witnesses.disclosures",
+        summary=(
+            "Query public House Rule XI witness career claims and federal grant / foreign-government payment "
+            "disclosures with total USD disclosed and document-grounded evidence."
+        ),
+    ),
+    ToolCapability(
         name="fec_committee_insights",
         capability_id="fec.committee_insights",
         summary=(

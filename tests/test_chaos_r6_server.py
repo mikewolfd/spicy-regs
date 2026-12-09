@@ -29,6 +29,8 @@ VALID = {
     "query_sql": {"sql": "SELECT 1"},
     "lookup_agency": {"namespace": "regulations.gov:agency", "identifier": "OPM"},
     "resolve_entity": {"system": "bioguide", "identifier": "S000148"},
+    "entity_relationships": {"entity_id": "org:98a53980b128d093"},
+    "witness_disclosures": {"witness_key": "001b9b673929e6a8"},
     "fec_committee_insights": {"committee_id": "C00000422"},
     "lookup_concept": {"query": "ocean fisheries"},
     "explain_identifier": {"value": "42 CFR 483.35"},

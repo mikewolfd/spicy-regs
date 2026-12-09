@@ -44,7 +44,8 @@ def test_every_registered_description_fits_the_client_cap_without_indentation():
     tools = asyncio.run(server.build_server().list_tools())
     # Named, so a tool that failed to register cannot pass by not being measured.
     assert [tool.name for tool in tools] == [
-        "resolve_entity", "fec_committee_insights", "lookup_agency", "lookup_concept", "explain_identifier",
+        "resolve_entity", "entity_relationships", "witness_disclosures", "fec_committee_insights",
+        "lookup_agency", "lookup_concept", "explain_identifier",
         "list_sources", "describe_table", "query_sql",
         "resolve_document_citations", "resolve_usc_disposition", "resolve_act_citation",
         "prepare_comment", "get_rule_text", "connection_status",

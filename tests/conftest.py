@@ -10,7 +10,17 @@ from pathlib import Path
 import polars as pl
 import pytest
 
-_ISOLATED_PREFIXES = ("R2_", "SPICYREGS_", "SPICY_REGS_", "SPICYGOV_FEC_INSIGHTS_", "CLOUDFLARE_", "AWS_", "FEC_")
+_ISOLATED_PREFIXES = (
+    "R2_",
+    "SPICYREGS_",
+    "SPICY_REGS_",
+    "SPICYGOV_FEC_INSIGHTS_",
+    "SPICYGOV_WITNESS_PROFILES_",
+    "SPICYENTITIES_",
+    "CLOUDFLARE_",
+    "AWS_",
+    "FEC_",
+)
 _ISOLATED_NAMES = frozenset({"AGENCIES", "API_GOV", "DATA_GOV_API_KEY", "SAM_API_KEY", "LDA_API_KEY", "COURTLISTENER_API_TOKEN",
                              "SPICYGOV_PUBLICATION_MIRROR",
                              # Paid proxies: a walled-fetch ladder must never spend a developer's credits in a test.
@@ -210,6 +220,54 @@ def no_fec_insights_network(request: pytest.FixtureRequest, monkeypatch: pytest.
         return real_fetch(url, max_bytes=max_bytes, timeout=timeout)
 
     monkeypatch.setattr(fec_insights_client, "_fetch_bytes", _hermetic_fetch)
+
+
+@pytest.fixture(autouse=True)
+def no_spicyentities_remote_network(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep public SpicyEntities remote client off external networks in hermetic unit tests."""
+    if "integration" in request.keywords:
+        return
+    from urllib.parse import urlsplit
+    from spicy_regs import spicyentities_remote_client
+
+    spicyentities_remote_client.clear_spicyentities_remote_cache()
+    real_fetch = spicyentities_remote_client._fetch_bytes
+
+    def _hermetic_fetch(
+        url: str, *, max_bytes: int, timeout: float = spicyentities_remote_client.DEFAULT_CONTROL_TIMEOUT_SECONDS
+    ) -> bytes:
+        host = (urlsplit(url).hostname or "").lower()
+        if host not in {"127.0.0.1", "localhost", "::1"}:
+            raise spicyentities_remote_client.SpicyEntitiesUnavailableError(
+                f"no external SpicyEntities network in a hermetic test ({url})"
+            )
+        return real_fetch(url, max_bytes=max_bytes, timeout=timeout)
+
+    monkeypatch.setattr(spicyentities_remote_client, "_fetch_bytes", _hermetic_fetch)
+
+
+@pytest.fixture(autouse=True)
+def no_witness_profiles_network(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep public witness-profiles client off external networks in hermetic unit tests."""
+    if "integration" in request.keywords:
+        return
+    from urllib.parse import urlsplit
+    from spicy_regs import witness_profiles_client
+
+    witness_profiles_client.clear_witness_profiles_cache()
+    real_fetch = witness_profiles_client._fetch_bytes
+
+    def _hermetic_fetch(
+        url: str, *, max_bytes: int, timeout: float = witness_profiles_client.DEFAULT_CONTROL_TIMEOUT_SECONDS
+    ) -> bytes:
+        host = (urlsplit(url).hostname or "").lower()
+        if host not in {"127.0.0.1", "localhost", "::1"}:
+            raise witness_profiles_client.WitnessProfilesUnavailableError(
+                f"no external witness-profiles network in a hermetic test ({url})"
+            )
+        return real_fetch(url, max_bytes=max_bytes, timeout=timeout)
+
+    monkeypatch.setattr(witness_profiles_client, "_fetch_bytes", _hermetic_fetch)
 
 
 @pytest.fixture(autouse=True)

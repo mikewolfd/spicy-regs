@@ -56,6 +56,43 @@ test("container forwards optional SPICYGOV_FEC_INSIGHTS_URL cleanly and fails cl
   }
 });
 
+test("container forwards allowlisted SPICYENTITIES_PUBLICATION_URL and SPICYGOV_WITNESS_PROFILES_URL and rejects other origins", () => {
+  assert.equal(new McpContainer({}, {}).envVars.SPICYENTITIES_PUBLICATION_URL, "");
+  assert.equal(new McpContainer({}, {}).envVars.SPICYGOV_WITNESS_PROFILES_URL, "");
+
+  const seUrl = "https://data.spicygov.ai/spicyentities/publication.v1.json";
+  const wpUrl = "https://data.spicygov.ai/congressional-tech/witness-profiles/current.json";
+  assert.equal(
+    new McpContainer({}, { SPICYENTITIES_PUBLICATION_URL: seUrl }).envVars.SPICYENTITIES_PUBLICATION_URL,
+    seUrl,
+  );
+  assert.equal(
+    new McpContainer({}, { SPICYGOV_WITNESS_PROFILES_URL: wpUrl }).envVars.SPICYGOV_WITNESS_PROFILES_URL,
+    wpUrl,
+  );
+
+  for (const invalid of [
+    "https://evil.example/spicyentities/publication.v1.json",
+    "https://data.spicygov.ai.evil.example/spicyentities/publication.v1.json",
+    "https://169.254.169.254/latest/meta-data.json",
+    "http://data.spicygov.ai/spicyentities/publication.v1.json",
+    "https://user@data.spicygov.ai/spicyentities/publication.v1.json",
+    "https://data.spicygov.ai/spicyentities/../publication.v1.json",
+    "https://data.spicygov.ai/spicyentities/publication.v1.json?x=1",
+  ]) {
+    assert.equal(
+      new McpContainer({}, { SPICYENTITIES_PUBLICATION_URL: invalid }).envVars.SPICYENTITIES_PUBLICATION_URL,
+      "",
+      `expected invalid SpicyEntities URL to fail closed: ${invalid}`,
+    );
+    assert.equal(
+      new McpContainer({}, { SPICYGOV_WITNESS_PROFILES_URL: invalid }).envVars.SPICYGOV_WITNESS_PROFILES_URL,
+      "",
+      `expected invalid witness-profiles URL to fail closed: ${invalid}`,
+    );
+  }
+});
+
 function scenario({ status = 500, running = true, probeError, startError } = {}) {
   const ctx = {
     forwarded: [], probes: [], resets: [], starts: [], startError,

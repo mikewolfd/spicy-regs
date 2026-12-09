@@ -13,7 +13,9 @@
 import { Container, getContainer } from "@cloudflare/containers";
 import startReader from "../start_reader.py";
 
-function sanitizeFecInsightsUrl(raw: unknown): string {
+const ALLOWED_PUBLIC_POINTER_ORIGINS = new Set(["https://data.spicygov.ai"]);
+
+function sanitizeJsonPointerUrl(raw: unknown, allowedOrigins?: ReadonlySet<string>): string {
   if (typeof raw !== "string") return "";
   const trimmed = raw.trim();
   if (!trimmed || /['\\\x00\r\n\t ]/.test(trimmed)) return "";
@@ -45,6 +47,9 @@ function sanitizeFecInsightsUrl(raw: unknown): string {
     parsed.hash !== "" ||
     !parsed.pathname.endsWith(".json")
   ) {
+    return "";
+  }
+  if (allowedOrigins && !allowedOrigins.has(parsed.origin.toLowerCase())) {
     return "";
   }
   return trimmed;
@@ -116,8 +121,16 @@ export class McpContainer extends Container<Env> {
     SPICY_REGS_R2_URL: this.env.SPICY_REGS_R2_URL,
     SPICY_REGS_FEC_RELEASE_SHA256: this.env.SPICY_REGS_FEC_RELEASE_SHA256,
     SPICY_REGS_CONSUMER_IMAGE_DIGEST: this.env.SPICY_REGS_CONSUMER_IMAGE_DIGEST,
-    SPICYGOV_FEC_INSIGHTS_URL: sanitizeFecInsightsUrl(
+    SPICYGOV_FEC_INSIGHTS_URL: sanitizeJsonPointerUrl(
       "SPICYGOV_FEC_INSIGHTS_URL" in this.env ? this.env.SPICYGOV_FEC_INSIGHTS_URL : "",
+    ),
+    SPICYENTITIES_PUBLICATION_URL: sanitizeJsonPointerUrl(
+      "SPICYENTITIES_PUBLICATION_URL" in this.env ? this.env.SPICYENTITIES_PUBLICATION_URL : "",
+      ALLOWED_PUBLIC_POINTER_ORIGINS,
+    ),
+    SPICYGOV_WITNESS_PROFILES_URL: sanitizeJsonPointerUrl(
+      "SPICYGOV_WITNESS_PROFILES_URL" in this.env ? this.env.SPICYGOV_WITNESS_PROFILES_URL : "",
+      ALLOWED_PUBLIC_POINTER_ORIGINS,
     ),
     R2_CATALOG_URI: this.env.R2_CATALOG_URI,
     R2_CATALOG_WAREHOUSE: this.env.R2_CATALOG_WAREHOUSE,

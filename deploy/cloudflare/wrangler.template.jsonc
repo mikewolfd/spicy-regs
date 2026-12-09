@@ -35,6 +35,12 @@
     // Optional public FEC insights pointer override (audience='public', k>=10);
     // blank derives https://data.<SPICYREGS_DOMAIN>/spicygov/fec-insights/current.json.
     "SPICYGOV_FEC_INSIGHTS_URL": "{{ SPICYGOV_FEC_INSIGHTS_URL }}",
+    // Optional public SpicyEntities publication pointer override (audience='publishable');
+    // blank defaults to https://data.spicygov.ai/spicyentities/publication.v1.json.
+    "SPICYENTITIES_PUBLICATION_URL": "{{ SPICYENTITIES_PUBLICATION_URL }}",
+    // Optional public House Rule XI witness-profiles pointer override (audience='public', zero PII);
+    // blank defaults to https://data.spicygov.ai/congressional-tech/witness-profiles/current.json.
+    "SPICYGOV_WITNESS_PROFILES_URL": "{{ SPICYGOV_WITNESS_PROFILES_URL }}",
     "R2_CATALOG_URI": "",
     "R2_CATALOG_WAREHOUSE": "",
     "R2_CATALOG_NAMESPACE": "default"
