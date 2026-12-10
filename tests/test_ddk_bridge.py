@@ -1454,8 +1454,44 @@ _EXPECTED_SEARCH_COLLECTIONS: dict[str, tuple[str, ...]] = {
         "senate_disclosure_transactions",
         "senate_expenditures",
     ),
+    "lobbying_and_cms_directories": (
+        "cms_medicare_provider",
+        "cms_open_payments_summaries",
+        "lobbying_activity_lobbyists",
+    ),
+    "court_opinions": ("court_opinions",),
     "court_parentheticals": ("court_parentheticals",),
+    "courtlistener_bankruptcy": ("courtlistener_bankruptcy_dockets",),
     "documents_and_attributes": ("docket_attributes", "documents"),
+    "fec_campaign_finance": (
+        "fec_account_transfers",
+        "fec_allocated_disbursements",
+        "fec_bundled_contributions",
+        "fec_communication_costs",
+        "fec_debts",
+        "fec_disbursements",
+        "fec_electioneering_communications",
+        "fec_inaugural_donations",
+        "fec_independent_expenditures",
+        "fec_intercommittee_transactions",
+        "fec_loan_guarantors",
+        "fec_loans",
+        "fec_receipts",
+    ),
+    "political_irs527": (
+        "irs527_contributions",
+        "irs527_directors",
+        "irs527_eains",
+        "irs527_expenditures",
+        "irs527_form8871",
+        "irs527_form8872",
+        "irs527_related_entities",
+    ),
+    "nonprofit_irs990": (
+        "irs990_filings",
+        "irs990_grants",
+        "irs990_officers",
+    ),
     "sam_ofac_usaspending_dirs": (
         "ofac_entity_observations",
         "sam_entities",
@@ -1484,8 +1520,9 @@ def _require_ddk_multi_collection() -> Any:
 def test_search_source_map_registry_covers_expected_non_comment_collections_and_tables() -> None:
     assert ddk_bridge.SEARCH_COLLECTIONS == tuple(_EXPECTED_SEARCH_COLLECTIONS)
     assert len(ddk_bridge.CORE_SEARCH_SOURCE_MAPPINGS) == 31
-    assert len(ddk_bridge.WAVE_SEARCH_SOURCE_MAPPINGS) == 76
-    assert len(ddk_bridge.SEARCH_SOURCE_MAPPINGS) == 107
+    assert len(ddk_bridge.WAVE_SEARCH_SOURCE_MAPPINGS) == 104
+    assert len(ddk_bridge.SEARCH_SOURCE_MAPPINGS) == 135
+    assert len(ddk_bridge.SEARCH_COLLECTIONS) == 19
     assert set(ddk_bridge.SEARCH_SOURCES_BY_COLLECTION) == set(_EXPECTED_SEARCH_COLLECTIONS)
 
     for col, expected_sids in _EXPECTED_SEARCH_COLLECTIONS.items():
@@ -1826,11 +1863,94 @@ def test_search_source_map_ddk_schema_validation() -> None:
     sp = _require_ddk_multi_collection()
     full_map = ddk_bridge.build_search_source_map(indexed_collections=ddk_bridge.SEARCH_COLLECTIONS)
     validated = sp.validate_search_source_map(full_map)
-    assert len(validated) == 107
+    assert len(validated) == 135
+    assert len(ddk_bridge.SEARCH_COLLECTIONS) == 19
     for sid, target in validated.items():
+        assert "sourceUrlField" not in target or target["sourceUrlField"] is not None
         parsed = sp.parse_search_source_target(target)
         assert parsed is not None, f"parse_search_source_target rejected {sid!r}"
         assert sp.resolve_target_collection(parsed, None) == target["searchCollection"]
+
+
+def test_wave4_tier2_tier3_search_source_map_targets_and_homogeneity() -> None:
+    """Confirm all 28 Wave 4 targets (6 collections) and all 135/19 SpicyGov targets validate cleanly."""
+    sp = _require_ddk_multi_collection()
+    wave4_expected = {
+        "courtlistener_bankruptcy": {"courtlistener_bankruptcy_dockets"},
+        "lobbying_and_cms_directories": {
+            "cms_medicare_provider",
+            "cms_open_payments_summaries",
+            "lobbying_activity_lobbyists",
+        },
+        "nonprofit_irs990": {
+            "irs990_filings",
+            "irs990_grants",
+            "irs990_officers",
+        },
+        "political_irs527": {
+            "irs527_contributions",
+            "irs527_directors",
+            "irs527_eains",
+            "irs527_expenditures",
+            "irs527_form8871",
+            "irs527_form8872",
+            "irs527_related_entities",
+        },
+        "fec_campaign_finance": {
+            "fec_account_transfers",
+            "fec_allocated_disbursements",
+            "fec_bundled_contributions",
+            "fec_communication_costs",
+            "fec_debts",
+            "fec_disbursements",
+            "fec_electioneering_communications",
+            "fec_inaugural_donations",
+            "fec_independent_expenditures",
+            "fec_intercommittee_transactions",
+            "fec_loan_guarantors",
+            "fec_loans",
+            "fec_receipts",
+        },
+        "court_opinions": {"court_opinions"},
+    }
+    assert sum(len(v) for v in wave4_expected.values()) == 28
+    for col, expected_sids in wave4_expected.items():
+        assert col in ddk_bridge.SEARCH_SOURCES_BY_COLLECTION
+        actual_sids = {m.source_id for m in ddk_bridge.SEARCH_SOURCES_BY_COLLECTION[col]}
+        assert actual_sids == expected_sids
+
+    # Confirm all 19 collections have homogeneous text-field sets across member sources
+    # and zero explicit composite ODCS column references.
+    odcs_props_by_table: dict[str, dict[str, dict[str, Any]]] = {}
+    for family in sorted(odcs_contracts.FAMILY_TABLES):
+        loaded = odcs_contracts.load_enrolled_family_contract(family)
+        assert loaded is not None
+        contract, _ = loaded
+        for schema_obj in contract.get("schema") or ():
+            odcs_props_by_table[schema_obj["name"]] = {
+                prop["name"]: prop
+                for prop in schema_obj.get("properties", ())
+                if isinstance(prop, dict) and isinstance(prop.get("name"), str)
+            }
+
+    for col in ddk_bridge.SEARCH_COLLECTIONS:
+        members = ddk_bridge.SEARCH_SOURCES_BY_COLLECTION[col]
+        assert members
+        text_field_sets: set[tuple[str, ...]] = set()
+        for m in members:
+            target = m.to_ddk_target()
+            assert sp.parse_search_source_target(target) is not None
+            text_fields = tuple(k for k in m.snippet_source_fields if k != "title")
+            assert text_fields, f"{m.source_id}: empty text fields"
+            text_field_sets.add(text_fields)
+            props = odcs_props_by_table[m.table_name]
+            for mapping_dict in (m.snippet_source_fields, m.derived_field_sources):
+                for cols in mapping_dict.values():
+                    for c in cols:
+                        assert not sp._is_explicit_composite_field(props.get(c)), (
+                            f"{m.source_id}: composite ODCS column ref {c!r}"
+                        )
+        assert len(text_field_sets) == 1, f"{col}: heterogeneous text field sets {text_field_sets!r}"
 
 
 def test_e2e_search_source_map_single_and_multi_collection_ddk_disclosure() -> None:
@@ -1905,7 +2025,7 @@ def test_e2e_search_source_map_single_and_multi_collection_ddk_disclosure() -> N
         cat_partial = _read_catalog_doc(srv, pub_partial["release_id"])
         assert list(cat_partial["extensions"][ddk_bridge.SEARCH_SOURCE_MAP_EXT]) == ["amendments"]
 
-        # 4. Full multi-collection emission across all 13 non-comment collections (107 datasets),
+        # 4. Full multi-collection emission across all 19 non-comment collections (135 datasets),
         #    even while the comments and comment-attributes families are also bridged in the catalog.
         pub_all = ddk_bridge.publish_bridge(
             families=all_search_families,
@@ -1918,12 +2038,12 @@ def test_e2e_search_source_map_single_and_multi_collection_ddk_disclosure() -> N
             purge_pointer_cache=False,
             allow_insecure_http=True,
         )
-        assert pub_all["search_source_map_count"] == 107
+        assert pub_all["search_source_map_count"] == 135
         assert pub_all["search_collections"] == list(ddk_bridge.SEARCH_COLLECTIONS)
 
         cat_all = _read_catalog_doc(srv, pub_all["release_id"])
         emitted_map = cat_all["extensions"][ddk_bridge.SEARCH_SOURCE_MAP_EXT]
-        assert len(emitted_map) == 107
+        assert len(emitted_map) == 135
         # Verify regulatory comment tables exist in the catalog but were NOT mapped for search.
         catalog_aliases = {ds["alias"] for ds in cat_all["datasets"]}
         assert {"comments", "comments-index", "comment-attributes"} <= catalog_aliases
@@ -1980,7 +2100,7 @@ def test_e2e_search_source_map_single_and_multi_collection_ddk_disclosure() -> N
             assert scope["include_title"] is True, f"{sid}: title was not disclosed"
             assert scope["text"] == text_fields, f"{sid}: text scope {scope['text']} != {text_fields}"
 
-            # Verify PK disclosure + lossless member_key decode round-trip across ALL 107 datasets (100%!).
+            # Verify PK disclosure + lossless member_key decode round-trip across ALL 135 datasets (100%!).
             pk_disclosed, pk_fields, withheld_kf = sp.resolve_key_disclosure(
                 maps["key_evidence"][alias], target, allowed, "member_key"
             )

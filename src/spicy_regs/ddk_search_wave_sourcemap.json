@@ -3960,6 +3960,1797 @@
           "recipient_id"
         ]
       }
+    },
+    "cms_medicare_provider": {
+      "dataset": "cms-medicare-provider",
+      "searchCollection": "lobbying_and_cms_directories",
+      "keyFields": [
+        "observation_id"
+      ],
+      "keyEncoding": "raw",
+      "snippetSourceFields": {
+        "title": [
+          "first_name",
+          "last_or_organization_name",
+          "specialty",
+          "entity_type",
+          "raw_row_json"
+        ],
+        "summary": [
+          "specialty",
+          "entity_type",
+          "city",
+          "state",
+          "zip5",
+          "npi",
+          "benefit_year",
+          "medicare_payment_usd",
+          "beneficiaries",
+          "services",
+          "raw_row_json"
+        ],
+        "body": [
+          "first_name",
+          "last_or_organization_name",
+          "entity_type",
+          "specialty",
+          "npi",
+          "city",
+          "state",
+          "zip5",
+          "country",
+          "ruca_description",
+          "medicare_participating_indicator",
+          "program",
+          "benefit_year",
+          "hcpcs_codes",
+          "beneficiaries",
+          "services",
+          "submitted_charges_usd",
+          "allowed_amount_usd",
+          "medicare_payment_usd",
+          "standardized_payment_usd",
+          "raw_row_json"
+        ]
+      },
+      "derivedFieldSources": {
+        "domains": [
+          "observation_id"
+        ],
+        "states": [
+          "state"
+        ],
+        "report_years": [
+          "benefit_year"
+        ],
+        "document_date": [
+          "benefit_year"
+        ],
+        "identifiers": [
+          "npi"
+        ],
+        "source_url": [
+          "npi"
+        ]
+      }
+    },
+    "cms_open_payments_summaries": {
+      "dataset": "cms-open-payments-summaries",
+      "searchCollection": "lobbying_and_cms_directories",
+      "keyFields": [
+        "observation_id"
+      ],
+      "keyEncoding": "raw",
+      "sourceUrlField": "source_download_url",
+      "snippetSourceFields": {
+        "title": [
+          "name",
+          "recipient_type",
+          "aggregation_level",
+          "payment_category",
+          "program_year",
+          "country_name",
+          "country_code"
+        ],
+        "summary": [
+          "recipient_type",
+          "aggregation_level",
+          "state",
+          "country_name",
+          "npi",
+          "payment_category",
+          "general_amount_usd",
+          "research_amount_usd",
+          "investment_amount_usd",
+          "interest_amount_usd",
+          "associated_research_amount_usd",
+          "category_amount_usd",
+          "raw_row_json"
+        ],
+        "body": [
+          "name",
+          "recipient_type",
+          "aggregation_level",
+          "native_id",
+          "npi",
+          "state",
+          "country_name",
+          "program_year",
+          "payment_category",
+          "general_amount_usd",
+          "research_amount_usd",
+          "investment_amount_usd",
+          "interest_amount_usd",
+          "associated_research_amount_usd",
+          "category_amount_usd",
+          "general_payment_count",
+          "research_payment_count",
+          "investment_payment_count",
+          "interest_payment_count",
+          "associated_research_payment_count",
+          "category_payment_count",
+          "recipient_count",
+          "raw_row_json"
+        ]
+      },
+      "derivedFieldSources": {
+        "domains": [
+          "observation_id"
+        ],
+        "states": [
+          "state"
+        ],
+        "report_years": [
+          "program_year"
+        ],
+        "document_date": [
+          "program_year"
+        ],
+        "identifiers": [
+          "npi",
+          "native_id",
+          "aggregation_level"
+        ]
+      }
+    },
+    "courtlistener_bankruptcy_dockets": {
+      "dataset": "courtlistener-bankruptcy-dockets",
+      "searchCollection": "courtlistener_bankruptcy",
+      "keyFields": [
+        "cl_docket_id"
+      ],
+      "keyEncoding": "raw",
+      "snippetSourceFields": {
+        "title": [
+          "case_name",
+          "case_name_full",
+          "case_name_short",
+          "docket_number",
+          "court_id",
+          "cl_docket_id"
+        ],
+        "summary": [
+          "court_id",
+          "docket_number",
+          "date_filed",
+          "date_terminated",
+          "blocked",
+          "assigned_to_str"
+        ],
+        "body": [
+          "case_name",
+          "case_name_full",
+          "case_name_short",
+          "court_id",
+          "docket_number",
+          "docket_number_core",
+          "pacer_case_id",
+          "assigned_to_str",
+          "referred_to_str",
+          "date_filed",
+          "date_terminated",
+          "blocked",
+          "date_blocked",
+          "dump_date"
+        ]
+      },
+      "derivedFieldSources": {
+        "courts": [
+          "court_id"
+        ],
+        "report_years": [
+          "date_filed"
+        ],
+        "document_date": [
+          "date_filed"
+        ],
+        "identifiers": [
+          "cl_docket_id",
+          "docket_number",
+          "docket_number_core",
+          "pacer_case_id",
+          "court_id"
+        ],
+        "source_url": [
+          "cl_docket_id"
+        ]
+      }
+    },
+    "lobbying_activity_lobbyists": {
+      "dataset": "lobbying-activity-lobbyists",
+      "searchCollection": "lobbying_and_cms_directories",
+      "keyFields": [
+        "filing_uuid",
+        "activity_index",
+        "lobbyist_index"
+      ],
+      "keyEncoding": "at",
+      "snippetSourceFields": {
+        "title": [
+          "prefix",
+          "first_name",
+          "middle_name",
+          "last_name",
+          "suffix",
+          "nickname",
+          "lobbyist_id",
+          "filing_uuid"
+        ],
+        "summary": [
+          "covered_position",
+          "new",
+          "filing_uuid",
+          "activity_index"
+        ],
+        "body": [
+          "prefix",
+          "first_name",
+          "nickname",
+          "middle_name",
+          "last_name",
+          "suffix",
+          "covered_position",
+          "new",
+          "lobbyist_id",
+          "filing_uuid",
+          "activity_index"
+        ]
+      },
+      "derivedFieldSources": {
+        "domains": [
+          "filing_uuid",
+          "activity_index",
+          "lobbyist_index"
+        ],
+        "states": [
+          "filing_uuid"
+        ],
+        "report_years": [
+          "filing_uuid"
+        ],
+        "document_date": [
+          "filing_uuid"
+        ],
+        "identifiers": [
+          "lobbyist_id",
+          "filing_uuid",
+          "activity_index",
+          "lobbyist_index"
+        ],
+        "source_url": [
+          "filing_uuid"
+        ]
+      }
+    },
+    "irs527_contributions": {
+      "dataset": "irs527-contributions",
+      "searchCollection": "political_irs527",
+      "keyFields": [
+        "source_sha256",
+        "line_number"
+      ],
+      "keyEncoding": "at",
+      "sourceUrlField": "source_url",
+      "snippetSourceFields": {
+        "title": [
+          "contributor_name",
+          "org_name",
+          "contribution_amount"
+        ],
+        "summary": [
+          "contributor_name",
+          "org_name",
+          "ein",
+          "contribution_amount",
+          "contributor_address_city",
+          "contributor_address_state"
+        ],
+        "body": [
+          "contributor_name",
+          "contributor_employer",
+          "contributor_occupation",
+          "contributor_address_city",
+          "contributor_address_state",
+          "org_name",
+          "ein",
+          "contribution_amount",
+          "agg_contribution_ytd",
+          "form_id_number"
+        ]
+      },
+      "derivedFieldSources": {
+        "document_date": [
+          "contribution_date",
+          "form_id_number"
+        ],
+        "identifiers": [
+          "ein",
+          "form_id_number"
+        ],
+        "domains": [
+          "source_sha256",
+          "line_number"
+        ],
+        "report_years": [
+          "contribution_date",
+          "form_id_number"
+        ],
+        "states": [
+          "contributor_address_state"
+        ]
+      }
+    },
+    "irs527_directors": {
+      "dataset": "irs527-directors",
+      "searchCollection": "political_irs527",
+      "keyFields": [
+        "source_sha256",
+        "line_number"
+      ],
+      "keyEncoding": "at",
+      "sourceUrlField": "source_url",
+      "snippetSourceFields": {
+        "title": [
+          "entity_name",
+          "entity_title",
+          "org_name"
+        ],
+        "summary": [
+          "entity_name",
+          "entity_title",
+          "org_name",
+          "ein",
+          "entity_address_city",
+          "entity_address_state"
+        ],
+        "body": [
+          "entity_name",
+          "entity_title",
+          "org_name",
+          "ein",
+          "entity_address_city",
+          "entity_address_state",
+          "form_id_number"
+        ]
+      },
+      "derivedFieldSources": {
+        "document_date": [
+          "form_id_number"
+        ],
+        "identifiers": [
+          "ein",
+          "form_id_number"
+        ],
+        "domains": [
+          "source_sha256",
+          "line_number"
+        ],
+        "report_years": [
+          "form_id_number"
+        ],
+        "states": [
+          "entity_address_state"
+        ]
+      }
+    },
+    "irs527_eains": {
+      "dataset": "irs527-eains",
+      "searchCollection": "political_irs527",
+      "keyFields": [
+        "source_sha256",
+        "line_number"
+      ],
+      "keyEncoding": "at",
+      "sourceUrlField": "source_url",
+      "snippetSourceFields": {
+        "title": [
+          "election_authority_id_number",
+          "state_issued",
+          "form_id_number"
+        ],
+        "summary": [
+          "election_authority_id_number",
+          "state_issued",
+          "form_id_number"
+        ],
+        "body": [
+          "election_authority_id_number",
+          "state_issued",
+          "form_id_number",
+          "eain_id"
+        ]
+      },
+      "derivedFieldSources": {
+        "document_date": [
+          "form_id_number"
+        ],
+        "identifiers": [
+          "form_id_number",
+          "election_authority_id_number"
+        ],
+        "domains": [
+          "source_sha256",
+          "line_number"
+        ],
+        "report_years": [
+          "form_id_number"
+        ],
+        "states": [
+          "state_issued"
+        ]
+      }
+    },
+    "irs527_expenditures": {
+      "dataset": "irs527-expenditures",
+      "searchCollection": "political_irs527",
+      "keyFields": [
+        "source_sha256",
+        "line_number"
+      ],
+      "keyEncoding": "at",
+      "sourceUrlField": "source_url",
+      "snippetSourceFields": {
+        "title": [
+          "org_name",
+          "recipient_name",
+          "expenditure_amount"
+        ],
+        "summary": [
+          "org_name",
+          "recipient_name",
+          "ein",
+          "expenditure_amount",
+          "expenditure_purpose",
+          "recipient_address_city",
+          "recipient_address_state"
+        ],
+        "body": [
+          "expenditure_purpose",
+          "recipient_name",
+          "recipient_employer",
+          "recipient_occupation",
+          "recipient_address_city",
+          "recipient_address_state",
+          "org_name",
+          "ein",
+          "expenditure_amount",
+          "form_id_number"
+        ]
+      },
+      "derivedFieldSources": {
+        "document_date": [
+          "expenditure_date",
+          "form_id_number"
+        ],
+        "identifiers": [
+          "ein",
+          "form_id_number"
+        ],
+        "domains": [
+          "source_sha256",
+          "line_number"
+        ],
+        "report_years": [
+          "expenditure_date",
+          "form_id_number"
+        ],
+        "states": [
+          "recipient_address_state"
+        ]
+      }
+    },
+    "irs527_form8871": {
+      "dataset": "irs527-form8871",
+      "searchCollection": "political_irs527",
+      "keyFields": [
+        "source_sha256",
+        "line_number"
+      ],
+      "keyEncoding": "at",
+      "sourceUrlField": "source_url",
+      "snippetSourceFields": {
+        "title": [
+          "organization_name",
+          "form_type"
+        ],
+        "summary": [
+          "organization_name",
+          "ein",
+          "purpose",
+          "mailing_address_city",
+          "mailing_address_state"
+        ],
+        "body": [
+          "organization_name",
+          "ein",
+          "purpose",
+          "mailing_address_city",
+          "mailing_address_state",
+          "business_address_city",
+          "business_address_state",
+          "custodian_name",
+          "contact_person_name",
+          "established_date",
+          "exempt_state",
+          "form_id_number"
+        ]
+      },
+      "derivedFieldSources": {
+        "document_date": [
+          "insert_datetime_raw",
+          "material_change_date",
+          "established_date"
+        ],
+        "identifiers": [
+          "ein",
+          "form_id_number"
+        ],
+        "domains": [
+          "source_sha256",
+          "line_number"
+        ],
+        "report_years": [
+          "insert_datetime_raw",
+          "material_change_date",
+          "established_date"
+        ],
+        "states": [
+          "mailing_address_state",
+          "business_address_state",
+          "exempt_state"
+        ]
+      }
+    },
+    "irs527_form8872": {
+      "dataset": "irs527-form8872",
+      "searchCollection": "political_irs527",
+      "keyFields": [
+        "source_sha256",
+        "line_number"
+      ],
+      "keyEncoding": "at",
+      "sourceUrlField": "source_url",
+      "snippetSourceFields": {
+        "title": [
+          "organization_name",
+          "form_type"
+        ],
+        "summary": [
+          "organization_name",
+          "ein",
+          "period_begin_date",
+          "period_end_date",
+          "mailing_address_city",
+          "mailing_address_state",
+          "total_sched_a",
+          "total_sched_b"
+        ],
+        "body": [
+          "organization_name",
+          "ein",
+          "period_begin_date",
+          "period_end_date",
+          "mailing_address_city",
+          "mailing_address_state",
+          "business_address_city",
+          "business_address_state",
+          "custodian_name",
+          "contact_person_name",
+          "total_sched_a",
+          "total_sched_b",
+          "form_id_number"
+        ]
+      },
+      "derivedFieldSources": {
+        "document_date": [
+          "period_end_date",
+          "period_begin_date",
+          "insert_datetime_raw"
+        ],
+        "identifiers": [
+          "ein",
+          "form_id_number"
+        ],
+        "domains": [
+          "source_sha256",
+          "line_number"
+        ],
+        "report_years": [
+          "period_end_date",
+          "period_begin_date",
+          "insert_datetime_raw"
+        ],
+        "states": [
+          "mailing_address_state",
+          "business_address_state",
+          "pre_or_post_elect_state"
+        ]
+      }
+    },
+    "irs527_related_entities": {
+      "dataset": "irs527-related-entities",
+      "searchCollection": "political_irs527",
+      "keyFields": [
+        "source_sha256",
+        "line_number"
+      ],
+      "keyEncoding": "at",
+      "sourceUrlField": "source_url",
+      "snippetSourceFields": {
+        "title": [
+          "entity_name",
+          "org_name"
+        ],
+        "summary": [
+          "entity_name",
+          "entity_relationship",
+          "org_name",
+          "ein",
+          "entity_address_city",
+          "entity_address_state"
+        ],
+        "body": [
+          "entity_name",
+          "entity_relationship",
+          "org_name",
+          "ein",
+          "entity_address_city",
+          "entity_address_state",
+          "form_id_number"
+        ]
+      },
+      "derivedFieldSources": {
+        "document_date": [
+          "form_id_number"
+        ],
+        "identifiers": [
+          "ein",
+          "form_id_number"
+        ],
+        "domains": [
+          "source_sha256",
+          "line_number"
+        ],
+        "report_years": [
+          "form_id_number"
+        ],
+        "states": [
+          "entity_address_state"
+        ]
+      }
+    },
+    "irs990_filings": {
+      "dataset": "irs990-filings",
+      "searchCollection": "nonprofit_irs990",
+      "keyFields": [
+        "filing_id"
+      ],
+      "keyEncoding": "raw",
+      "snippetSourceFields": {
+        "title": [
+          "organization_name",
+          "ein",
+          "return_type",
+          "tax_year"
+        ],
+        "summary": [
+          "organization_name",
+          "ein",
+          "return_type",
+          "tax_year",
+          "tax_period",
+          "revenue_usd",
+          "expenses_usd",
+          "grants_paid_usd"
+        ],
+        "body": [
+          "organization_name",
+          "ein",
+          "return_type",
+          "return_version",
+          "tax_year",
+          "tax_period",
+          "tax_period_begin",
+          "tax_period_end",
+          "revenue_usd",
+          "expenses_usd",
+          "grants_paid_usd",
+          "amended_status",
+          "schedule_i_status"
+        ]
+      },
+      "derivedFieldSources": {
+        "document_date": [
+          "tax_period_end",
+          "tax_period"
+        ],
+        "identifiers": [
+          "ein",
+          "filing_id",
+          "return_id"
+        ],
+        "domains": [
+          "filing_id"
+        ],
+        "tax_years": [
+          "tax_year",
+          "submission_year"
+        ],
+        "states": [
+          "filing_id"
+        ]
+      }
+    },
+    "irs990_grants": {
+      "dataset": "irs990-grants",
+      "searchCollection": "nonprofit_irs990",
+      "keyFields": [
+        "filing_id",
+        "entry_ordinal"
+      ],
+      "keyEncoding": "at",
+      "snippetSourceFields": {
+        "title": [
+          "recipient_name",
+          "recipient_ein",
+          "ein",
+          "filing_id"
+        ],
+        "summary": [
+          "recipient_name",
+          "recipient_ein",
+          "ein",
+          "purpose",
+          "cash_usd",
+          "noncash_usd",
+          "submission_year"
+        ],
+        "body": [
+          "recipient_name",
+          "recipient_ein",
+          "ein",
+          "purpose",
+          "cash_usd",
+          "noncash_usd",
+          "filing_id",
+          "submission_year"
+        ]
+      },
+      "derivedFieldSources": {
+        "document_date": [
+          "filing_id",
+          "submission_year"
+        ],
+        "identifiers": [
+          "ein",
+          "recipient_ein",
+          "filing_id"
+        ],
+        "domains": [
+          "filing_id",
+          "entry_ordinal"
+        ],
+        "tax_years": [
+          "filing_id",
+          "submission_year"
+        ],
+        "states": [
+          "native_entry_json"
+        ]
+      }
+    },
+    "irs990_officers": {
+      "dataset": "irs990-officers",
+      "searchCollection": "nonprofit_irs990",
+      "keyFields": [
+        "filing_id",
+        "entry_ordinal"
+      ],
+      "keyEncoding": "at",
+      "snippetSourceFields": {
+        "title": [
+          "person_name",
+          "business_name",
+          "title",
+          "ein"
+        ],
+        "summary": [
+          "person_name",
+          "business_name",
+          "title",
+          "ein",
+          "compensation_usd",
+          "related_compensation_usd",
+          "other_compensation_usd",
+          "submission_year"
+        ],
+        "body": [
+          "person_name",
+          "business_name",
+          "title",
+          "ein",
+          "compensation_usd",
+          "related_compensation_usd",
+          "other_compensation_usd",
+          "filing_id",
+          "submission_year"
+        ]
+      },
+      "derivedFieldSources": {
+        "document_date": [
+          "filing_id",
+          "submission_year"
+        ],
+        "identifiers": [
+          "ein",
+          "filing_id"
+        ],
+        "domains": [
+          "filing_id",
+          "entry_ordinal"
+        ],
+        "tax_years": [
+          "filing_id",
+          "submission_year"
+        ],
+        "states": [
+          "filing_id",
+          "entry_ordinal"
+        ]
+      }
+    },
+    "fec_account_transfers": {
+      "dataset": "fec-account-transfers",
+      "searchCollection": "fec_campaign_finance",
+      "keyFields": [
+        "record_id"
+      ],
+      "keyEncoding": "raw",
+      "snippetSourceFields": {
+        "title": [
+          "account_name",
+          "activity_event_name",
+          "reporting_committee_id",
+          "transferred_amount",
+          "total_amount"
+        ],
+        "summary": [
+          "form_type",
+          "reporting_committee_id",
+          "activity_event_name",
+          "event_type",
+          "transaction_date"
+        ],
+        "body": [
+          "account_name",
+          "activity_event_name",
+          "event_type",
+          "transferred_amount",
+          "total_amount",
+          "voter_registration_amount",
+          "gotv_amount"
+        ]
+      },
+      "derivedFieldSources": {
+        "domains": [
+          "record_id"
+        ],
+        "report_years": [
+          "transaction_date"
+        ],
+        "states": [
+          "record_id"
+        ],
+        "election_cycles": [
+          "source_cycle",
+          "transaction_date"
+        ],
+        "document_date": [
+          "transaction_date"
+        ],
+        "source_url": [
+          "filing_key",
+          "reporting_committee_id"
+        ],
+        "identifiers": [
+          "reporting_committee_id",
+          "filing_key"
+        ]
+      }
+    },
+    "fec_allocated_disbursements": {
+      "dataset": "fec-allocated-disbursements",
+      "searchCollection": "fec_campaign_finance",
+      "keyFields": [
+        "record_id"
+      ],
+      "keyEncoding": "raw",
+      "snippetSourceFields": {
+        "title": [
+          "payee_name",
+          "payee_organization",
+          "payee_first_name",
+          "payee_last_name",
+          "reporting_committee_id",
+          "total_amount"
+        ],
+        "summary": [
+          "form_type",
+          "reporting_committee_id",
+          "purpose",
+          "source_purpose_event",
+          "payee_city",
+          "payee_state",
+          "transaction_date"
+        ],
+        "body": [
+          "memo_text",
+          "source_additional_description",
+          "federal_share",
+          "nonfederal_share",
+          "levin_share",
+          "source_candidate_name"
+        ]
+      },
+      "derivedFieldSources": {
+        "domains": [
+          "record_id"
+        ],
+        "report_years": [
+          "report_year",
+          "transaction_date"
+        ],
+        "states": [
+          "payee_state",
+          "source_candidate_state"
+        ],
+        "election_cycles": [
+          "source_cycle",
+          "reported_cycle",
+          "transaction_date"
+        ],
+        "document_date": [
+          "transaction_date"
+        ],
+        "source_url": [
+          "image_number",
+          "report_number",
+          "filing_key",
+          "reporting_committee_id"
+        ],
+        "identifiers": [
+          "reporting_committee_id",
+          "source_committee_id",
+          "conduit_committee_id",
+          "source_candidate_id",
+          "filing_key",
+          "report_number",
+          "image_number"
+        ]
+      }
+    },
+    "fec_bundled_contributions": {
+      "dataset": "fec-bundled-contributions",
+      "searchCollection": "fec_campaign_finance",
+      "keyFields": [
+        "record_id"
+      ],
+      "keyEncoding": "raw",
+      "snippetSourceFields": {
+        "title": [
+          "bundler_organization",
+          "bundler_first_name",
+          "bundler_last_name",
+          "bundled_amount",
+          "semiannual_bundled_amount"
+        ],
+        "summary": [
+          "form_type",
+          "reporting_committee_id",
+          "purpose",
+          "bundler_city",
+          "bundler_state",
+          "transaction_date"
+        ],
+        "body": [
+          "employer",
+          "occupation",
+          "memo_text",
+          "donor_committee_name",
+          "conduit_name",
+          "bundled_amount",
+          "semiannual_bundled_amount"
+        ]
+      },
+      "derivedFieldSources": {
+        "domains": [
+          "record_id"
+        ],
+        "report_years": [
+          "transaction_date"
+        ],
+        "states": [
+          "bundler_state",
+          "donor_candidate_state"
+        ],
+        "election_cycles": [
+          "source_cycle",
+          "transaction_date"
+        ],
+        "document_date": [
+          "transaction_date"
+        ],
+        "source_url": [
+          "filing_key",
+          "reporting_committee_id"
+        ],
+        "identifiers": [
+          "reporting_committee_id",
+          "donor_committee_id",
+          "donor_candidate_id",
+          "filing_key"
+        ]
+      }
+    },
+    "fec_communication_costs": {
+      "dataset": "fec-communication-costs",
+      "searchCollection": "fec_campaign_finance",
+      "keyFields": [
+        "record_id"
+      ],
+      "keyEncoding": "raw",
+      "snippetSourceFields": {
+        "title": [
+          "reporting_entity_name",
+          "candidate_name",
+          "support_oppose_code",
+          "amount"
+        ],
+        "summary": [
+          "transaction_type",
+          "reporting_entity_id",
+          "purpose",
+          "candidate_state",
+          "transaction_date"
+        ],
+        "body": [
+          "candidate_name",
+          "candidate_office",
+          "candidate_state",
+          "candidate_district",
+          "candidate_party_description",
+          "support_oppose_code",
+          "communication_type",
+          "communication_class"
+        ]
+      },
+      "derivedFieldSources": {
+        "domains": [
+          "record_id"
+        ],
+        "report_years": [
+          "report_year",
+          "transaction_date"
+        ],
+        "states": [
+          "candidate_state"
+        ],
+        "election_cycles": [
+          "source_cycle",
+          "transaction_date"
+        ],
+        "document_date": [
+          "transaction_date"
+        ],
+        "source_url": [
+          "image_number",
+          "report_number",
+          "filing_key",
+          "reporting_entity_id"
+        ],
+        "identifiers": [
+          "reporting_entity_id",
+          "candidate_id",
+          "filing_key",
+          "report_number",
+          "image_number"
+        ]
+      }
+    },
+    "fec_debts": {
+      "dataset": "fec-debts",
+      "searchCollection": "fec_campaign_finance",
+      "keyFields": [
+        "record_id"
+      ],
+      "keyEncoding": "raw",
+      "snippetSourceFields": {
+        "title": [
+          "creditor_debtor_name",
+          "creditor_debtor_organization",
+          "creditor_debtor_first_name",
+          "creditor_debtor_last_name",
+          "closing_balance",
+          "incurred_in_period"
+        ],
+        "summary": [
+          "form_type",
+          "reporting_committee_id",
+          "purpose",
+          "creditor_debtor_city",
+          "creditor_debtor_state",
+          "period_end"
+        ],
+        "body": [
+          "purpose",
+          "opening_balance",
+          "incurred_in_period",
+          "paid_in_period",
+          "closing_balance",
+          "entity_type",
+          "source_candidate_name"
+        ]
+      },
+      "derivedFieldSources": {
+        "domains": [
+          "record_id"
+        ],
+        "report_years": [
+          "report_year",
+          "period_end",
+          "period_start"
+        ],
+        "states": [
+          "creditor_debtor_state",
+          "source_candidate_state"
+        ],
+        "election_cycles": [
+          "source_cycle",
+          "reported_cycle",
+          "period_end",
+          "period_start"
+        ],
+        "document_date": [
+          "period_end",
+          "period_start"
+        ],
+        "source_url": [
+          "image_number",
+          "report_number",
+          "filing_key",
+          "reporting_committee_id"
+        ],
+        "identifiers": [
+          "reporting_committee_id",
+          "source_committee_id",
+          "source_candidate_id",
+          "filing_key",
+          "report_number",
+          "image_number"
+        ]
+      }
+    },
+    "fec_disbursements": {
+      "dataset": "fec-disbursements",
+      "searchCollection": "fec_campaign_finance",
+      "keyFields": [
+        "record_id"
+      ],
+      "keyEncoding": "raw",
+      "snippetSourceFields": {
+        "title": [
+          "payee_name",
+          "payee_organization",
+          "payee_first_name",
+          "payee_last_name",
+          "reporting_committee_id",
+          "amount"
+        ],
+        "summary": [
+          "payment_type",
+          "form_type",
+          "reporting_committee_id",
+          "purpose",
+          "category_description",
+          "payee_city",
+          "payee_state",
+          "transaction_date"
+        ],
+        "body": [
+          "memo_text",
+          "beneficiary_committee_name",
+          "beneficiary_candidate_name",
+          "beneficiary_candidate_office",
+          "conduit_name",
+          "transaction_election",
+          "election_other_description"
+        ]
+      },
+      "derivedFieldSources": {
+        "domains": [
+          "record_id"
+        ],
+        "report_years": [
+          "report_year",
+          "transaction_date"
+        ],
+        "states": [
+          "payee_state",
+          "beneficiary_candidate_state"
+        ],
+        "election_cycles": [
+          "source_cycle",
+          "transaction_date"
+        ],
+        "document_date": [
+          "transaction_date"
+        ],
+        "source_url": [
+          "image_number",
+          "report_number",
+          "filing_key",
+          "reporting_committee_id"
+        ],
+        "identifiers": [
+          "reporting_committee_id",
+          "beneficiary_committee_id",
+          "beneficiary_candidate_id",
+          "filing_key",
+          "report_number",
+          "image_number"
+        ]
+      }
+    },
+    "fec_electioneering_communications": {
+      "dataset": "fec-electioneering-communications",
+      "searchCollection": "fec_campaign_finance",
+      "keyFields": [
+        "record_id"
+      ],
+      "keyEncoding": "raw",
+      "snippetSourceFields": {
+        "title": [
+          "reporting_entity_name",
+          "candidate_name",
+          "payee_name",
+          "allocated_candidate_amount",
+          "amount"
+        ],
+        "summary": [
+          "reporting_entity_id",
+          "payee_name",
+          "purpose",
+          "payee_city",
+          "payee_state",
+          "disbursement_date"
+        ],
+        "body": [
+          "candidate_name",
+          "candidate_office",
+          "candidate_state",
+          "candidate_district",
+          "purpose",
+          "amount",
+          "allocated_candidate_amount"
+        ]
+      },
+      "derivedFieldSources": {
+        "domains": [
+          "record_id"
+        ],
+        "report_years": [
+          "disbursement_date",
+          "communication_date",
+          "public_disbursement_date"
+        ],
+        "states": [
+          "candidate_state",
+          "payee_state"
+        ],
+        "election_cycles": [
+          "source_cycle",
+          "disbursement_date",
+          "communication_date",
+          "public_disbursement_date"
+        ],
+        "document_date": [
+          "disbursement_date",
+          "communication_date",
+          "public_disbursement_date"
+        ],
+        "source_url": [
+          "image_number",
+          "filing_key",
+          "reporting_entity_id"
+        ],
+        "identifiers": [
+          "reporting_entity_id",
+          "candidate_id",
+          "filing_key",
+          "image_number"
+        ]
+      }
+    },
+    "fec_inaugural_donations": {
+      "dataset": "fec-inaugural-donations",
+      "searchCollection": "fec_campaign_finance",
+      "keyFields": [
+        "record_id"
+      ],
+      "keyEncoding": "raw",
+      "snippetSourceFields": {
+        "title": [
+          "contributor_organization",
+          "contributor_first_name",
+          "contributor_last_name",
+          "reporting_committee_id",
+          "amount"
+        ],
+        "summary": [
+          "form_type",
+          "activity_kind",
+          "reporting_committee_id",
+          "contributor_city",
+          "contributor_state",
+          "transaction_date"
+        ],
+        "body": [
+          "memo_text",
+          "entity_type",
+          "reported_aggregate_amount",
+          "activity_kind"
+        ]
+      },
+      "derivedFieldSources": {
+        "domains": [
+          "record_id"
+        ],
+        "report_years": [
+          "transaction_date"
+        ],
+        "states": [
+          "contributor_state"
+        ],
+        "election_cycles": [
+          "source_cycle",
+          "transaction_date"
+        ],
+        "document_date": [
+          "transaction_date"
+        ],
+        "source_url": [
+          "image_number",
+          "filing_key",
+          "reporting_committee_id"
+        ],
+        "identifiers": [
+          "reporting_committee_id",
+          "filing_key",
+          "image_number"
+        ]
+      }
+    },
+    "fec_independent_expenditures": {
+      "dataset": "fec-independent-expenditures",
+      "searchCollection": "fec_campaign_finance",
+      "keyFields": [
+        "record_id"
+      ],
+      "keyEncoding": "raw",
+      "snippetSourceFields": {
+        "title": [
+          "spender_name",
+          "payee_name",
+          "candidate_name",
+          "support_oppose_code",
+          "amount"
+        ],
+        "summary": [
+          "spender_native_id",
+          "reporting_committee_id",
+          "payee_name",
+          "purpose",
+          "candidate_state",
+          "expenditure_date",
+          "dissemination_date"
+        ],
+        "body": [
+          "candidate_name",
+          "candidate_office",
+          "candidate_state",
+          "candidate_district",
+          "candidate_party",
+          "support_oppose_code",
+          "purpose",
+          "memo_text"
+        ]
+      },
+      "derivedFieldSources": {
+        "domains": [
+          "record_id"
+        ],
+        "report_years": [
+          "candidate_election_year",
+          "expenditure_date",
+          "dissemination_date",
+          "disbursement_date",
+          "receipt_date",
+          "signed_date"
+        ],
+        "states": [
+          "candidate_state",
+          "payee_state"
+        ],
+        "election_cycles": [
+          "source_cycle",
+          "candidate_election_year",
+          "expenditure_date",
+          "dissemination_date",
+          "receipt_date"
+        ],
+        "document_date": [
+          "expenditure_date",
+          "dissemination_date",
+          "disbursement_date",
+          "receipt_date",
+          "signed_date"
+        ],
+        "source_url": [
+          "image_number",
+          "report_number",
+          "filing_key",
+          "reporting_committee_id",
+          "spender_native_id"
+        ],
+        "identifiers": [
+          "reporting_committee_id",
+          "spender_native_id",
+          "payee_committee_id",
+          "candidate_id",
+          "filing_key",
+          "report_number",
+          "image_number"
+        ]
+      }
+    },
+    "fec_intercommittee_transactions": {
+      "dataset": "fec-intercommittee-transactions",
+      "searchCollection": "fec_campaign_finance",
+      "keyFields": [
+        "record_id"
+      ],
+      "keyEncoding": "raw",
+      "snippetSourceFields": {
+        "title": [
+          "counterparty_name",
+          "reporting_committee_id",
+          "amount"
+        ],
+        "summary": [
+          "transaction_type",
+          "transaction_population",
+          "reporting_committee_id",
+          "counterparty_type",
+          "counterparty_city",
+          "counterparty_state",
+          "transaction_date"
+        ],
+        "body": [
+          "employer",
+          "occupation",
+          "memo_text",
+          "candidate_id",
+          "other_native_id",
+          "transaction_election",
+          "report_type"
+        ]
+      },
+      "derivedFieldSources": {
+        "domains": [
+          "record_id"
+        ],
+        "report_years": [
+          "transaction_date"
+        ],
+        "states": [
+          "counterparty_state"
+        ],
+        "election_cycles": [
+          "source_cycle",
+          "transaction_date"
+        ],
+        "document_date": [
+          "transaction_date"
+        ],
+        "source_url": [
+          "image_number",
+          "report_number",
+          "filing_key",
+          "reporting_committee_id"
+        ],
+        "identifiers": [
+          "reporting_committee_id",
+          "candidate_id",
+          "other_native_id",
+          "filing_key",
+          "report_number",
+          "image_number"
+        ]
+      }
+    },
+    "fec_loan_guarantors": {
+      "dataset": "fec-loan-guarantors",
+      "searchCollection": "fec_campaign_finance",
+      "keyFields": [
+        "record_id"
+      ],
+      "keyEncoding": "raw",
+      "snippetSourceFields": {
+        "title": [
+          "guarantor_organization",
+          "guarantor_first_name",
+          "guarantor_last_name",
+          "guaranteed_amount"
+        ],
+        "summary": [
+          "form_type",
+          "reporting_committee_id",
+          "guarantor_city",
+          "guarantor_state"
+        ],
+        "body": [
+          "employer",
+          "occupation",
+          "guaranteed_amount",
+          "entity_type"
+        ]
+      },
+      "derivedFieldSources": {
+        "domains": [
+          "record_id"
+        ],
+        "report_years": [
+          "record_id"
+        ],
+        "states": [
+          "guarantor_state"
+        ],
+        "election_cycles": [
+          "source_cycle"
+        ],
+        "document_date": [
+          "record_id"
+        ],
+        "source_url": [
+          "filing_key",
+          "reporting_committee_id"
+        ],
+        "identifiers": [
+          "reporting_committee_id",
+          "guarantor_committee_id",
+          "filing_key"
+        ]
+      }
+    },
+    "fec_loans": {
+      "dataset": "fec-loans",
+      "searchCollection": "fec_campaign_finance",
+      "keyFields": [
+        "record_id"
+      ],
+      "keyEncoding": "raw",
+      "snippetSourceFields": {
+        "title": [
+          "lender_name",
+          "lender_organization",
+          "lender_first_name",
+          "lender_last_name",
+          "original_loan_amount",
+          "outstanding_balance"
+        ],
+        "summary": [
+          "form_type",
+          "reporting_committee_id",
+          "lender_city",
+          "lender_state",
+          "incurred_date"
+        ],
+        "body": [
+          "memo_text",
+          "due_date_terms",
+          "interest_rate_terms",
+          "original_loan_amount",
+          "outstanding_balance",
+          "payments_to_date",
+          "candidate_name",
+          "lender_candidate_office"
+        ]
+      },
+      "derivedFieldSources": {
+        "domains": [
+          "record_id"
+        ],
+        "report_years": [
+          "report_year",
+          "incurred_date"
+        ],
+        "states": [
+          "lender_state",
+          "lender_candidate_state"
+        ],
+        "election_cycles": [
+          "source_cycle",
+          "reported_cycle",
+          "incurred_date"
+        ],
+        "document_date": [
+          "incurred_date"
+        ],
+        "source_url": [
+          "image_number",
+          "report_number",
+          "filing_key",
+          "reporting_committee_id"
+        ],
+        "identifiers": [
+          "reporting_committee_id",
+          "lender_committee_id",
+          "candidate_id",
+          "lender_candidate_id",
+          "filing_key",
+          "report_number",
+          "image_number"
+        ]
+      }
+    },
+    "fec_receipts": {
+      "dataset": "fec-receipts",
+      "searchCollection": "fec_campaign_finance",
+      "keyFields": [
+        "record_id"
+      ],
+      "keyEncoding": "raw",
+      "snippetSourceFields": {
+        "title": [
+          "contributor_name",
+          "contributor_organization",
+          "contributor_first_name",
+          "contributor_last_name",
+          "reporting_committee_id",
+          "amount"
+        ],
+        "summary": [
+          "transaction_type",
+          "form_type",
+          "reporting_committee_id",
+          "purpose",
+          "receipt_description",
+          "contributor_city",
+          "contributor_state",
+          "transaction_date"
+        ],
+        "body": [
+          "employer",
+          "occupation",
+          "memo_text",
+          "conduit_name",
+          "donor_committee_name",
+          "donor_candidate_name",
+          "donor_candidate_office",
+          "election_other_description"
+        ]
+      },
+      "derivedFieldSources": {
+        "domains": [
+          "record_id"
+        ],
+        "report_years": [
+          "report_year",
+          "transaction_date"
+        ],
+        "states": [
+          "contributor_state",
+          "donor_candidate_state"
+        ],
+        "election_cycles": [
+          "source_cycle",
+          "reported_cycle",
+          "transaction_date"
+        ],
+        "document_date": [
+          "transaction_date"
+        ],
+        "source_url": [
+          "image_number",
+          "report_number",
+          "filing_key",
+          "reporting_committee_id"
+        ],
+        "identifiers": [
+          "reporting_committee_id",
+          "donor_committee_id",
+          "contributor_committee_id",
+          "donor_candidate_id",
+          "contributor_candidate_id",
+          "other_native_id",
+          "filing_key",
+          "report_number",
+          "image_number"
+        ]
+      }
+    },
+    "court_opinions": {
+      "dataset": "court-opinions",
+      "searchCollection": "court_opinions",
+      "keyFields": [
+        "opinion_id"
+      ],
+      "keyEncoding": "raw",
+      "snippetSourceFields": {
+        "title": [
+          "cluster_id",
+          "opinion_id"
+        ],
+        "summary": [
+          "cluster_id",
+          "opinion_type",
+          "author_str",
+          "per_curiam"
+        ],
+        "body": [
+          "opinion_id",
+          "cluster_id"
+        ]
+      },
+      "derivedFieldSources": {
+        "document_date": [
+          "cluster_id"
+        ],
+        "source_url": [
+          "cluster_id",
+          "opinion_id"
+        ],
+        "identifiers": [
+          "opinion_id",
+          "cluster_id"
+        ],
+        "courts": [
+          "cluster_id"
+        ],
+        "opinion_types": [
+          "opinion_type"
+        ],
+        "precedential_statuses": [
+          "cluster_id"
+        ],
+        "report_years": [
+          "cluster_id"
+        ],
+        "cited_reference": [
+          "opinion_id",
+          "cluster_id"
+        ]
+      }
     }
   }
 }
