@@ -220,7 +220,9 @@ _SQL = f"""
     """
 
 
-def _render(text: str, *, single: bool, filed: bool, court: bool, mask: str) -> tuple[str, str, str]:
+def _render(
+    text: str, *, single: bool, filed: bool, court: bool, mask: str, combined: bool = False
+) -> tuple[str, str, str]:
     def check_markers(value: str) -> None:
         for marker, expected in ((_FILED, filed), (_COURT, court and not single)):
             if value.count(marker) != int(expected) or marker[0] in value.replace(marker, ""):
@@ -237,7 +239,7 @@ def _render(text: str, *, single: bool, filed: bool, court: bool, mask: str) -> 
         display, text = original, tagged
     return (
         display,
-        text.replace(_FILED, mask).replace(_COURT, "Court"),
+        text.replace(_FILED, mask).replace(_COURT, mask if combined else "Court"),
         text.replace(_FILED, "Filed").replace(_COURT, mask),
     )
 
@@ -254,8 +256,10 @@ def _check_display(row: dict) -> None:
             raise ValueError("Invalid key, identifier, court or report year")
 
 
-def paired(dockets: pa.Table, courts: pa.Table, *, position_token: bool = False) -> pa.Table:
+def paired(dockets: pa.Table, courts: pa.Table, *, position_token: bool = False, combined: bool = False) -> pa.Table:
     """Prepare a single local sample. Input tables must belong to the same release."""
+    if combined and not position_token:
+        raise ValueError("Combined labels require a position token")
     if not 0 < len(dockets) <= MAX_ROWS:
         raise ValueError("Expected one bounded row group")
     if len(courts) > MAX_ROWS:
@@ -289,7 +293,12 @@ def paired(dockets: pa.Table, courts: pa.Table, *, position_token: bool = False)
             row["title"] = title[:277].rstrip() + "…" if len(title) > 280 else title
         for field in ("body", "summary"):
             row[field], row["score_" + field], row["court_" + field] = _render(
-                row[field], single=field == "summary", filed=row["has_filed"], court=row["has_court"], mask=mask
+                row[field],
+                single=field == "summary",
+                filed=row["has_filed"],
+                court=row["has_court"],
+                mask=mask,
+                combined=combined,
             )
         _check_display(row)
         if position_token:

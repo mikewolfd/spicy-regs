@@ -36,6 +36,11 @@ _MAX_LOOKUP_DECODED = 64 << 20
 SCORING = {"body": "score_body", "summary": "score_summary"}
 
 
+# Only occurrences added by the renderer. A word in a caption, court name,
+# assignment, identifier, or status remains searchable.
+LABELS = {"body": {fixture.SOURCE_ID: ["Filed", "Court"]}, "summary": {fixture.SOURCE_ID: ["Filed"]}}
+
+
 def _sha(path: Path) -> str:
     with path.open("rb") as stream:
         return hashlib.file_digest(stream, "sha256").hexdigest()
@@ -57,7 +62,9 @@ def _seal(path: Path, data: bytes) -> None:
                 raise ValueError(f"Conflicting immutable output: {path.name}") from None
 
 
-def _part(folder: Path, number: int, batch: pa.RecordBatch, courts: pa.Table, lookup_digest: str) -> dict:
+def _part(
+    folder: Path, number: int, batch: pa.RecordBatch, courts: pa.Table, lookup_digest: str, combined: bool
+) -> dict:
     target = folder / f"part-{number:06}.parquet"
     receipt = target.with_suffix(".json")
     # Bind a checkpoint to the exact values read, even after an interrupted
@@ -79,7 +86,7 @@ def _part(folder: Path, number: int, batch: pa.RecordBatch, courts: pa.Table, lo
         ):
             raise ValueError(f"Invalid completed part: {target.name}")
         return saved
-    rows = fixture.paired(pa.Table.from_batches([batch]), courts, position_token=True)
+    rows = fixture.paired(pa.Table.from_batches([batch]), courts, position_token=True, combined=combined)
     table = rows.select([*fixture.SCHEMA.names, *SCORING.values()])
     output = pa.BufferOutputStream()
     parquet_layout.write_table(table, output, compression="zstd", compression_level=3)
@@ -90,7 +97,7 @@ def _part(folder: Path, number: int, batch: pa.RecordBatch, courts: pa.Table, lo
     return result
 
 
-def _dataset(folder: Path) -> dict:
+def _dataset(folder: Path, combined: bool) -> dict:
     return {
         "input": {"parquet": str(folder / "part-*.parquet")},
         "label": "CourtListener Bankruptcy Dockets",
@@ -102,6 +109,7 @@ def _dataset(folder: Path) -> dict:
             "identifiers": "identifiers",
             "text": ["body", "summary"],
             "scoring_text": SCORING,
+            **({"scoring_labels": LABELS} if combined else {}),
             "date_default": "document_date",
             "labels": {"courts": "Courts", "report_years": "Report years", "document_date": "Filing date"},
         },
@@ -133,6 +141,7 @@ def build_candidate(
     batch_size: int = fixture.MAX_ROWS,
     generation: str = "local-unverified",
     scope: str = "sample",
+    combined: bool = False,
 ) -> Path:
     """Expose dataset.json only after verifying the local generation and all parts."""
     if not 0 < batch_size <= fixture.MAX_ROWS:
@@ -160,6 +169,7 @@ def build_candidate(
             "arrow": pa.__version__,
             "batch_size": batch_size,
             "position_token": fixture.POSITION_TOKEN,
+            "scoring_labels": LABELS if combined else None,
         }
         folder = output.resolve() / hashlib.sha256(_json(identity)).hexdigest()
         if folder.is_symlink() or any(ch in str(folder) for ch in "*?[]"):
@@ -176,12 +186,12 @@ def build_candidate(
                 raise ValueError("Source changed during build")
 
         check_inputs()
-        parts = _write_parts(stream, folder, lookup, digest, batch_size, check_inputs)
+        parts = _write_parts(stream, folder, lookup, digest, batch_size, check_inputs, combined)
         check_inputs()
     rows = sum(part["rows"] for part in parts)
     if {p.name for p in folder.glob("part-*.parquet")} != {part["file"] for part in parts}:
         raise ValueError("Unexpected Parquet files in candidate")
-    dataset = _json(_dataset(folder))
+    dataset = _json(_dataset(folder, combined))
     _seal(
         folder / "manifest.json",
         _json(
@@ -193,7 +203,13 @@ def build_candidate(
 
 
 def _write_parts(
-    stream: BinaryIO, folder: Path, lookup: pa.Table, digest: str, batch_size: int, check_inputs: Callable[[], None]
+    stream: BinaryIO,
+    folder: Path,
+    lookup: pa.Table,
+    digest: str,
+    batch_size: int,
+    check_inputs: Callable[[], None],
+    combined: bool,
 ) -> list[dict]:
     parts = []
     source = pq.ParquetFile(stream)
@@ -211,7 +227,7 @@ def _write_parts(
             except sqlite3.IntegrityError:
                 raise ValueError("Duplicate docket key across input") from None
             check_inputs()
-            parts.append(_part(folder, i, batch, lookup, digest))
+            parts.append(_part(folder, i, batch, lookup, digest, combined))
     rows = sum(part["rows"] for part in parts)
     if not rows or rows != source.metadata.num_rows:
         raise ValueError("Incomplete or empty docket input")
@@ -225,6 +241,9 @@ if __name__ == "__main__":
     parser.add_argument("--batch-size", type=int, default=fixture.MAX_ROWS)
     parser.add_argument("--generation", required=True, help="Selected source release ID or synthetic fixture version")
     parser.add_argument("--scope", required=True, choices=("sample", "synthetic"))
+    parser.add_argument(
+        "--combined", action="store_true", help="Mask generated Filed and Court labels and preserve explicit searches"
+    )
     args = parser.parse_args()
     print(
         build_candidate(
@@ -234,5 +253,6 @@ if __name__ == "__main__":
             batch_size=args.batch_size,
             generation=args.generation,
             scope=args.scope,
+            combined=args.combined,
         )
     )

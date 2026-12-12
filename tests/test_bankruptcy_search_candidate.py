@@ -150,3 +150,35 @@ def test_checkpoint_binds_lookup_and_generation(inputs):
     assert manifest["parts"][0]["court_lookup_sha256"] == hashlib.sha256(inputs[1].read_bytes()).hexdigest()
     assert dataset != build_candidate(*inputs, generation="release-b", scope="synthetic")
     assert dataset != build_candidate(*inputs, generation="release-a", scope="sample")
+
+
+def test_combined_labels_are_scoped_to_generated_positions(inputs):
+    legacy = build_candidate(*inputs)
+    path = build_candidate(*inputs, combined=True)
+    assert path != legacy and path == build_candidate(*inputs, combined=True)
+    assert "scoring_labels" not in json.loads(legacy.read_bytes())["fields"]
+    labels = json.loads(path.read_bytes())["fields"]["scoring_labels"]
+    assert labels == {"body": {fixture.SOURCE_ID: ["Filed", "Court"]}, "summary": {fixture.SOURCE_ID: ["Filed"]}}
+    assert json.loads((path.parent / "identity.json").read_bytes())["scoring_labels"] == labels
+    original = pq.read_table(list(legacy.parent.glob("part-*.parquet")))
+    result = pq.read_table(list(path.parent.glob("part-*.parquet")))
+    assert result.select(fixture.SCHEMA.names).equals(original.select(fixture.SCHEMA.names))
+    assert result["score_summary"].equals(original["score_summary"])
+    for row in result.to_pylist():
+        assert "Court: nyeb" in row["body"]
+        assert "Court: nyeb" not in row["score_body"]
+        assert row["score_body"].count(fixture.POSITION_TOKEN) == (2 if row["document_date"] else 1)
+        assert len(row["body"].encode()) == len(row["score_body"].encode())
+    assert "Court Square Trust" in result["score_body"][2].as_py()
+    assert "École & Médical Filings" in result["score_body"][3].as_py()
+
+
+def test_combined_requires_markers_and_protects_source_text():
+    dockets, courts = fixture.synthetic_inputs()
+    with pytest.raises(ValueError, match="position token"):
+        fixture.paired(dockets.slice(0, 1), courts, combined=True)
+    row = dockets.slice(0, 1).to_pylist()[0]
+    name = "Court: West | Filed: 2000"
+    data = pa.Table.from_pylist([dict(row, case_name=name)], schema=dockets.schema)
+    out = fixture.paired(data, courts, combined=True, position_token=True)
+    assert name in out["score_body"][0].as_py()
