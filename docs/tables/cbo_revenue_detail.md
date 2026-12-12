@@ -15,7 +15,7 @@ Detailed fiscal-year and calendar-year federal revenue projections, payroll/exci
 
 | Column | Type | Description |
 | --- | --- | --- |
-| `source_record_id` | `VARCHAR` | Deterministic row identifier (`dataset:vintage:file_type:source_row_index`). |
+| `source_record_id` | `VARCHAR` | Row identifier (`dataset:vintage:file_type:source_row_index`). Pair with `source_file` because the standard and individual income tax files share `annual_cy` and restart row numbering. |
 | `commit_sha` | `VARCHAR` | Pinned 40-character Git commit SHA in US-CBO/cbo-data. |
 | `publication_id` | `VARCHAR` | CBO publication identifier (`51138`). |
 | `vintage` | `VARCHAR` | Publication vintage (`YYYY-MM`). |
