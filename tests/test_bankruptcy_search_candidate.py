@@ -93,3 +93,60 @@ def test_reject_empty_or_unbounded(inputs):
     pq.write_table(pq.read_table(inputs[0]).slice(0, 0), inputs[0])
     with pytest.raises(ValueError, match="empty"):
         build_candidate(*inputs)
+
+
+@pytest.mark.parametrize("which", ["dockets", "courts"])
+def test_changed_input_after_hash_cannot_poison_restart(inputs, monkeypatch, which):
+    from spicy_regs import bankruptcy_search_candidate as candidate
+
+    dockets, courts, output = inputs
+    target = courts if which == "courts" else dockets
+    replacement = (
+        pa.table({"court_id": ["nyeb"], "short_name": ["WRONG COURT"], "full_name": ["WRONG COURT"]})
+        if which == "courts"
+        else pq.read_table(dockets).slice(0, 1)
+    )
+    original = target.read_bytes()
+    seal = candidate._seal
+
+    def mutate_after_identity(path, data):
+        seal(path, data)
+        if path.name == "identity.json":
+            pq.write_table(replacement, target)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(candidate, "_seal", mutate_after_identity)
+        with pytest.raises(ValueError, match="Source changed"):
+            build_candidate(*inputs)
+    target.write_bytes(original)
+    assert not list(output.glob("*/dataset.json"))
+    version = build_candidate(*inputs).parent
+    result = pq.read_table(version / "part-000000.parquet")
+    assert len(result) == 5
+    assert all("WRONG COURT" not in v for v in result["body"].to_pylist())
+
+
+def test_bounded_lookup_rejected_before_parquet_decode(inputs, monkeypatch):
+    from spicy_regs import bankruptcy_search_candidate as candidate
+
+    monkeypatch.setattr(candidate, "_MAX_LOOKUP_BYTES", 16)
+    with pytest.raises(ValueError, match="Oversized court lookup"):
+        build_candidate(*inputs)
+    assert not inputs[2].exists()
+
+
+def test_lookup_decoding_requires_exact_verified_bytes():
+    from spicy_regs import bankruptcy_search_candidate as candidate
+
+    with pytest.raises(ValueError, match="Source changed"):
+        candidate._lookup(b"changed", hashlib.sha256(b"unchanged").hexdigest())
+
+
+def test_checkpoint_binds_lookup_and_generation(inputs):
+    dataset = build_candidate(*inputs, generation="release-a", scope="synthetic")
+    manifest = json.loads((dataset.parent / "manifest.json").read_bytes())
+    assert manifest["identity"]["generation"] == "release-a"
+    assert manifest["identity"]["scope"] == "synthetic"
+    assert manifest["parts"][0]["court_lookup_sha256"] == hashlib.sha256(inputs[1].read_bytes()).hexdigest()
+    assert dataset != build_candidate(*inputs, generation="release-b", scope="synthetic")
+    assert dataset != build_candidate(*inputs, generation="release-a", scope="sample")

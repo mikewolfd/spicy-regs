@@ -1,6 +1,9 @@
 """Write an isolated, immutable docket search candidate from two local typed Parquet files.
 
-Run python -m spicy_regs.bankruptcy_search_candidate DOCKETS COURTS DIRECTORY.
+Run python -m spicy_regs.bankruptcy_search_candidate DOCKETS COURTS DIRECTORY
+--generation RELEASE_ID --scope sample (or --scope synthetic for authored data).
+Generation and scope record the caller's provenance, not proof of whole-file
+coverage. Input digests identify only the supplied files.
 Use only files from the same source release. A successful run prints the new
 dataset.json path. Rerun with the same inputs to verify or resume that version.
 The position token requires query-side protection in the experimental Engine.
@@ -13,8 +16,10 @@ import hashlib
 import json
 import os
 import sqlite3
+from collections.abc import Callable
 from contextlib import closing
 from pathlib import Path
+from typing import BinaryIO
 from tempfile import NamedTemporaryFile, TemporaryDirectory
 
 import duckdb
@@ -24,6 +29,10 @@ import pyarrow.parquet as pq
 from spicy_regs import bankruptcy_search_fixture as fixture
 from spicy_regs import parquet_layout
 
+# The Wave 4 lookup is about 163 KiB compressed. Bound both the immutable
+# snapshot and decoded column data before handing any labels to a checkpoint.
+_MAX_LOOKUP_BYTES = 8 << 20
+_MAX_LOOKUP_DECODED = 64 << 20
 SCORING = {"body": "score_body", "summary": "score_summary"}
 
 
@@ -48,7 +57,7 @@ def _seal(path: Path, data: bytes) -> None:
                 raise ValueError(f"Conflicting immutable output: {path.name}") from None
 
 
-def _part(folder: Path, number: int, batch: pa.RecordBatch, courts: pa.Table) -> dict:
+def _part(folder: Path, number: int, batch: pa.RecordBatch, courts: pa.Table, lookup_digest: str) -> dict:
     target = folder / f"part-{number:06}.parquet"
     receipt = target.with_suffix(".json")
     # Bind a checkpoint to the exact values read, even after an interrupted
@@ -57,6 +66,7 @@ def _part(folder: Path, number: int, batch: pa.RecordBatch, courts: pa.Table) ->
         "file": target.name,
         "rows": len(batch),
         "version": folder.name,
+        "court_lookup_sha256": lookup_digest,
         "batch_sha256": hashlib.sha256(batch.serialize()).hexdigest(),
     }
     if receipt.exists():
@@ -98,31 +108,95 @@ def _dataset(folder: Path) -> dict:
     }
 
 
-def build_candidate(dockets: Path, courts: Path, output: Path, *, batch_size: int = fixture.MAX_ROWS) -> Path:
-    """Stream one part per batch and expose dataset.json only after verification."""
+def _stat_id(stat: os.stat_result) -> tuple[int, ...]:
+    return stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns
+
+
+def _lookup(payload: bytes, expected: str) -> pa.Table:
+    if hashlib.sha256(payload).hexdigest() != expected:
+        raise ValueError("Source changed during build")
+    reader = pq.ParquetFile(pa.BufferReader(payload))
+    meta = reader.metadata
+    if (
+        meta.num_rows > fixture.MAX_ROWS
+        or sum(meta.row_group(i).total_byte_size for i in range(meta.num_row_groups)) > _MAX_LOOKUP_DECODED
+    ):
+        raise ValueError("Oversized court lookup")
+    return reader.read(columns=["court_id", "short_name", "full_name"])
+
+
+def build_candidate(
+    dockets: Path,
+    courts: Path,
+    output: Path,
+    *,
+    batch_size: int = fixture.MAX_ROWS,
+    generation: str = "local-unverified",
+    scope: str = "sample",
+) -> Path:
+    """Expose dataset.json only after verifying the local generation and all parts."""
     if not 0 < batch_size <= fixture.MAX_ROWS:
         raise ValueError("Invalid batch size")
-    sources = {"dockets": dockets, "courts": courts}
-    before = {key: path.stat() for key, path in sources.items()}
-    identity = {
-        "format": "bankruptcy-score-v1",
-        "inputs": {key: _sha(path) for key, path in sources.items()},
-        "code": {Path(file).name: _sha(Path(file)) for file in (__file__, fixture.__file__, parquet_layout.__file__)},
-        "duckdb": duckdb.__version__,
-        "arrow": pa.__version__,
-        "batch_size": batch_size,
-        "position_token": fixture.POSITION_TOKEN,
-    }
-    folder = output.resolve() / hashlib.sha256(_json(identity)).hexdigest()
-    folder.mkdir(mode=0o700, parents=True, exist_ok=True)
-    if folder.is_symlink() or any(ch in str(folder) for ch in "*?[]"):
-        raise ValueError("Unsafe output directory for Parquet glob")
-    _seal(folder / "identity.json", _json(identity))
-    if pq.ParquetFile(courts).metadata.num_rows > fixture.MAX_ROWS:
+    if scope not in {"sample", "synthetic"} or not generation.strip():
+        raise ValueError("Expected source generation and sample scope")
+    before = (_stat_id(dockets.stat()), _stat_id(courts.stat()))
+    # Hash and decode the very same bounded byte string. A subsequent
+    # replacement at the source path can never change checkpoint labels.
+    with courts.open("rb") as court_file:
+        payload = court_file.read(_MAX_LOOKUP_BYTES + 1)
+    if len(payload) > _MAX_LOOKUP_BYTES:
         raise ValueError("Oversized court lookup")
-    lookup = pq.ParquetFile(courts).read(columns=["court_id", "short_name", "full_name"])
+    digest = hashlib.sha256(payload).hexdigest()
+    with dockets.open("rb") as stream:
+        identity = {
+            "format": "bankruptcy-score-v2",
+            "generation": generation,
+            "scope": scope,
+            "inputs": {"dockets": hashlib.file_digest(stream, "sha256").hexdigest(), "courts": digest},
+            "code": {
+                Path(file).name: _sha(Path(file)) for file in (__file__, fixture.__file__, parquet_layout.__file__)
+            },
+            "duckdb": duckdb.__version__,
+            "arrow": pa.__version__,
+            "batch_size": batch_size,
+            "position_token": fixture.POSITION_TOKEN,
+        }
+        folder = output.resolve() / hashlib.sha256(_json(identity)).hexdigest()
+        if folder.is_symlink() or any(ch in str(folder) for ch in "*?[]"):
+            raise ValueError("Unsafe output directory for Parquet glob")
+        folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+        _seal(folder / "identity.json", _json(identity))
+        lookup = _lookup(payload, digest)
+        stream.seek(0)
+
+        def check_inputs() -> None:
+            if (_stat_id(dockets.stat()), _stat_id(courts.stat())) != before or _stat_id(
+                os.fstat(stream.fileno())
+            ) != before[0]:
+                raise ValueError("Source changed during build")
+
+        check_inputs()
+        parts = _write_parts(stream, folder, lookup, digest, batch_size, check_inputs)
+        check_inputs()
+    rows = sum(part["rows"] for part in parts)
+    if {p.name for p in folder.glob("part-*.parquet")} != {part["file"] for part in parts}:
+        raise ValueError("Unexpected Parquet files in candidate")
+    dataset = _json(_dataset(folder))
+    _seal(
+        folder / "manifest.json",
+        _json(
+            {"identity": identity, "rows": rows, "parts": parts, "dataset_sha256": hashlib.sha256(dataset).hexdigest()}
+        ),
+    )
+    _seal(folder / "dataset.json", dataset)
+    return folder / "dataset.json"
+
+
+def _write_parts(
+    stream: BinaryIO, folder: Path, lookup: pa.Table, digest: str, batch_size: int, check_inputs: Callable[[], None]
+) -> list[dict]:
     parts = []
-    source = pq.ParquetFile(dockets)
+    source = pq.ParquetFile(stream)
     # Bound memory even when duplicate keys span distant batches.
     with TemporaryDirectory(dir=folder) as scratch, closing(sqlite3.connect(Path(scratch) / "keys.db")) as db:
         db.execute("CREATE TABLE keys (id TEXT PRIMARY KEY) WITHOUT ROWID")
@@ -136,30 +210,12 @@ def build_candidate(dockets: Path, courts: Path, output: Path, *, batch_size: in
                 )
             except sqlite3.IntegrityError:
                 raise ValueError("Duplicate docket key across input") from None
-            parts.append(_part(folder, i, batch, lookup))
+            check_inputs()
+            parts.append(_part(folder, i, batch, lookup, digest))
     rows = sum(part["rows"] for part in parts)
     if not rows or rows != source.metadata.num_rows:
         raise ValueError("Incomplete or empty docket input")
-    if {p.name for p in folder.glob("part-*.parquet")} != {part["file"] for part in parts}:
-        raise ValueError("Unexpected Parquet files in candidate")
-    for key, path in sources.items():
-        old, now = before[key], path.stat()
-        if (old.st_dev, old.st_ino, old.st_size, old.st_mtime_ns) != (
-            now.st_dev,
-            now.st_ino,
-            now.st_size,
-            now.st_mtime_ns,
-        ):
-            raise ValueError("Source changed during build")
-    dataset = _json(_dataset(folder))
-    _seal(
-        folder / "manifest.json",
-        _json(
-            {"identity": identity, "rows": rows, "parts": parts, "dataset_sha256": hashlib.sha256(dataset).hexdigest()}
-        ),
-    )
-    _seal(folder / "dataset.json", dataset)
-    return folder / "dataset.json"
+    return parts
 
 
 if __name__ == "__main__":
@@ -167,5 +223,16 @@ if __name__ == "__main__":
     for name in ("dockets", "courts", "output"):
         parser.add_argument(name, type=Path)
     parser.add_argument("--batch-size", type=int, default=fixture.MAX_ROWS)
+    parser.add_argument("--generation", required=True, help="Selected source release ID or synthetic fixture version")
+    parser.add_argument("--scope", required=True, choices=("sample", "synthetic"))
     args = parser.parse_args()
-    print(build_candidate(args.dockets, args.courts, args.output, batch_size=args.batch_size))
+    print(
+        build_candidate(
+            args.dockets,
+            args.courts,
+            args.output,
+            batch_size=args.batch_size,
+            generation=args.generation,
+            scope=args.scope,
+        )
+    )

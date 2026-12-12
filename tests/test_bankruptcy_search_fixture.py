@@ -6,7 +6,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
-from spicy_regs.bankruptcy_search_fixture import MAX_ROWS, paired, synthetic, write_sample
+from spicy_regs.bankruptcy_search_fixture import MAX_ROWS, paired, synthetic, synthetic_inputs, write_sample
 from spicy_regs.transforms.build_courtlistener_bankruptcy_dockets import SCHEMA
 
 
@@ -128,3 +128,9 @@ def test_position_token_rejects_source_collisions_in_optional_arm_only(value):
     assert paired(dockets, COURTS).num_rows == 1
     with pytest.raises(ValueError, match="Reserved position token"):
         paired(dockets, COURTS, position_token=True)
+
+
+def test_lookup_join_preserves_input_order_for_matched_and_missing_courts():
+    dockets, _ = synthetic_inputs()
+    mixed = dockets.take(pa.array([6, 2, 0, 7, 1]))
+    assert paired(mixed, COURTS)["member_key"].to_pylist() == mixed["cl_docket_id"].to_pylist()

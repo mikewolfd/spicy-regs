@@ -132,6 +132,7 @@ _SQL = f"""
         ),
         base AS (
             SELECT
+                b.input_ordinal,
                 trim(b.cl_docket_id) AS cl_docket_id,
                 NULLIF(trim(b.court_id), '') AS court_id,
                 COALESCE(c.court_label, NULLIF(trim(b.court_id), '')) AS court_label,
@@ -215,7 +216,7 @@ _SQL = f"""
             ('https://www.courtlistener.com/docket/' || cl_docket_id || '/')::VARCHAR AS source_url,
             CASE WHEN court_id IS NOT NULL THEN [court_id] ELSE []::VARCHAR[] END AS courts,
             CASE WHEN valid_date_filed IS NOT NULL THEN [CAST(year(valid_date_filed) AS VARCHAR)] ELSE []::VARCHAR[] END AS report_years
-        FROM shaped
+        FROM shaped ORDER BY input_ordinal
     """
 
 
@@ -263,7 +264,7 @@ def paired(dockets: pa.Table, courts: pa.Table, *, position_token: bool = False)
     if len(set(court_ids)) != len(court_ids) or not all(court_ids):
         raise ValueError("Expected unique nonempty court IDs")
     with duckdb.connect(config={"threads": 1}) as db:
-        db.register("docket_input", dockets)
+        db.register("docket_input", dockets.append_column("input_ordinal", pa.array(range(len(dockets)))))
         db.register("court_input", courts)
         result = db.execute(_SQL).to_arrow_table()
     keys = result["member_key"].to_pylist()
