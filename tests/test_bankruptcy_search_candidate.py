@@ -1,0 +1,95 @@
+"""Bounded local candidate writing and restart behavior."""
+
+import hashlib
+import json
+
+import pyarrow as pa
+import pyarrow.parquet as pq
+import pytest
+
+from spicy_regs import bankruptcy_search_fixture as fixture
+from spicy_regs.bankruptcy_search_candidate import build_candidate
+
+
+@pytest.fixture()
+def inputs(tmp_path):
+    dockets, courts = fixture.synthetic_inputs()
+    a, b = tmp_path / "dockets.parquet", tmp_path / "courts.parquet"
+    fixture.write_sample(dockets.slice(0, 5), a)
+    fixture.write_sample(courts, b)
+    return a, b, tmp_path / "versions"
+
+
+def test_candidate_has_private_scores_only_and_ordered_public_data(inputs):
+    dataset = build_candidate(*inputs, batch_size=2)
+    config = json.loads(dataset.read_bytes())
+    folder = dataset.parent
+    assert config["input"] == {"parquet": str(folder / "part-*.parquet")}
+    assert config["text_storage"] == "source"
+    assert config["fields"]["scoring_text"] == {"body": "score_body", "summary": "score_summary"}
+    assert config["release_id"] == folder.name
+    manifest = json.loads((folder / "manifest.json").read_bytes())
+    assert manifest["dataset_sha256"] == hashlib.sha256(dataset.read_bytes()).hexdigest()
+    assert [p["rows"] for p in manifest["parts"]] == [2, 2, 1]
+    result = pq.read_table([folder / p["file"] for p in manifest["parts"]])
+    expected = fixture.paired(pq.read_table(inputs[0]), pq.read_table(inputs[1]), position_token=True)
+    assert result.equals(expected.select([*fixture.SCHEMA.names, "score_body", "score_summary"]))
+    assert "qzxvx" in result["score_summary"][0].as_py()
+    assert "Filed" in result["summary"][0].as_py()
+
+
+def test_resume_matches_inputs_and_reuses_verified_parts(inputs, monkeypatch):
+    real = fixture.paired
+    calls = []
+
+    def fail_second(dockets, courts, **kwargs):
+        calls.append(len(dockets))
+        if len(calls) == 2:
+            raise RuntimeError("injected stop")
+        return real(dockets, courts, **kwargs)
+
+    monkeypatch.setattr(fixture, "paired", fail_second)
+    with pytest.raises(RuntimeError, match="injected stop"):
+        build_candidate(*inputs, batch_size=2)
+    version = next(inputs[2].iterdir())
+    assert not (version / "dataset.json").exists()
+    part = version / "part-000000.parquet"
+    inode = part.stat().st_ino
+    dataset = build_candidate(*inputs, batch_size=2)
+    assert calls == [2, 2, 2, 1]
+    assert dataset.parent == version and part.stat().st_ino == inode
+    assert build_candidate(*inputs, batch_size=2) == dataset
+    assert len(calls) == 4
+    assert build_candidate(*inputs, batch_size=3).parent != version
+    pq.write_table(pq.read_table(inputs[0]).slice(0, 1), inputs[0])
+    assert build_candidate(*inputs, batch_size=2).parent != version
+    assert dataset.is_file() and part.stat().st_ino == inode
+
+
+@pytest.mark.parametrize(
+    "changed", ["part-000000.parquet", "part-000000.json", "identity.json", "dataset.json", "part-extra.parquet"]
+)
+def test_restart_refuses_corruption_or_glob_expansion(inputs, changed):
+    dataset = build_candidate(*inputs)
+    path = dataset.parent / changed
+    path.write_bytes(b"{}")
+    with pytest.raises(ValueError, match="Conflicting|Invalid completed|Unexpected"):
+        build_candidate(*inputs)
+    assert path.read_bytes() == b"{}"
+
+
+def test_cross_batch_duplicates_block_publication(inputs):
+    a, b, root = inputs
+    d = pq.read_table(a)
+    pq.write_table(pa.concat_tables([d, d]), a)
+    with pytest.raises(ValueError, match="Duplicate docket"):
+        build_candidate(a, b, root, batch_size=5)
+    assert not list(root.glob("*/dataset.json"))
+
+
+def test_reject_empty_or_unbounded(inputs):
+    with pytest.raises(ValueError, match="batch size"):
+        build_candidate(*inputs, batch_size=fixture.MAX_ROWS + 1)
+    pq.write_table(pq.read_table(inputs[0]).slice(0, 0), inputs[0])
+    with pytest.raises(ValueError, match="empty"):
+        build_candidate(*inputs)
