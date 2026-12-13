@@ -308,6 +308,17 @@ def test_digest_only_files_can_be_kept_later_if_the_publisher_still_serves_the_s
     assert (again["wanted"], again["retained"], again["changed_at_publisher"]) == (1, 0, 1)
 
 
+def test_retrying_a_failed_digest_only_file_keeps_its_first_result(inputs: dict) -> None:
+    build(inputs)
+    run(inputs, Source(), retain_floor=1 << 60)
+    db = recovery.connect(inputs["work"])
+    before = db.execute("SELECT sha256, state, cause FROM objects ORDER BY 1").fetchall()
+    result = recovery.extract(inputs["work"], raw_root=inputs["raw_root"], workers=1, retry_failed=True, settings=recovery.ExtractSettings(ocr=False))
+    # The scan failed for lack of recognition; its bytes were never kept, so there is nothing to read again.
+    assert result["states"] == {"not_held": 1}
+    assert db.execute("SELECT sha256, state, cause FROM objects ORDER BY 1").fetchall() == before
+
+
 def test_free_space_under_the_stop_floor_reads_nothing(inputs: dict) -> None:
     build(inputs)
     source = Source()

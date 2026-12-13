@@ -929,7 +929,12 @@ def _extract_worker(channel: Connection, raw_root: str, spool: str, settings: Ex
     while (task := channel.recv()) is not None:
         digest, declared = task
         try:
-            data = _read_object(Path(raw_root), Path(spool), digest)
+            try:
+                data = _read_object(Path(raw_root), Path(spool), digest)
+            except (OSError, KeyError):
+                # A digest-only file has no bytes to read again; its earlier result stands.
+                channel.send(ObjectText("not_held", "bytes_not_held", extractor=settings.label))
+                continue
             if backend is None and settings.ocr and sniff_kind(data) == "pdf":
                 backend = settings.recognizer()
             result = extract_bytes(data, declared, settings, backend)
@@ -1048,6 +1053,11 @@ def extract(
 
     def done(digest: str, result: ObjectText, seconds: float) -> None:
         nonlocal pending_bytes
+        if result.state == "not_held":
+            totals["not_held"] = totals.get("not_held", 0) + 1
+            if db.execute("SELECT 1 FROM objects WHERE sha256=?", [digest]).fetchone():
+                return  # keep what the first read recorded
+            result = ObjectText("failed_extraction", result.cause, extractor=result.extractor)
         pending.append((digest, result, seconds))
         pending_bytes += sum(len(text) for _, _, text in result.pages)
         totals[result.state] = totals.get(result.state, 0) + 1
@@ -1070,6 +1080,11 @@ def extract(
                 retry_failed, query = False, query.replace(retry, "")
             if not tasks and not any(worker.task for worker in pool):
                 flush()
+                # The same bytes can arrive again under another URL after their text was already read.
+                finished = {row[0] for row in db.execute("SELECT sha256 FROM objects WHERE cause IS NOT 'extractor_process_died'")}
+                for leftover in spool.iterdir():
+                    if leftover.name in finished:
+                        leftover.unlink(missing_ok=True)
                 if not follow or STOP.is_set() or time.monotonic() - idle_since > idle_exit:
                     break
                 time.sleep(10)
