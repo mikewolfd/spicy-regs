@@ -74,6 +74,8 @@ MEDIA_TYPES = (
     "binary/octet-stream",
 )
 GIB = 1024**3
+#: Set by SIGTERM or SIGINT: finish the file in hand, write what is pending, and leave a clean checkpoint.
+STOP = Event()
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS formats(
@@ -548,7 +550,7 @@ def fetch(
     budget = AttachmentBudget(max_requests=2, max_bytes=cap, timeout_seconds=120.0, min_request_interval_seconds=0.0)
 
     def read(row: sqlite3.Row) -> Fetched:
-        if pace.halted.is_set():
+        if pace.halted.is_set() or STOP.is_set():
             return Fetched(row["url"], "deferred")
         pace.wait()
         if getattr(threads, "acquirer", None) is None:
@@ -608,6 +610,9 @@ def fetch(
                     states=dict(totals), rejected_requests=rejected, requests_per_second=round(1 / pace.interval, 2),
                     seconds=round(time.monotonic() - started, 1),
                 )
+                if STOP.is_set():
+                    stopped = "stop requested; resume with the same command"
+                    break
                 if not deferred:
                     halts = 0
                     continue
@@ -971,7 +976,7 @@ def extract(
                 retry_failed, query = False, query.replace(retry, "")
             if not tasks and not any(worker.task for worker in pool):
                 flush()
-                if not follow or time.monotonic() - idle_since > idle_exit:
+                if not follow or STOP.is_set() or time.monotonic() - idle_since > idle_exit:
                     break
                 time.sleep(10)
                 continue
@@ -979,6 +984,8 @@ def extract(
             queued.update(digest for digest, _ in tasks)
             tasks.reverse()
             while tasks or any(worker.task for worker in pool):
+                if STOP.is_set():
+                    tasks.clear()  # let the files in hand finish; the rest are picked up by the next run
                 for worker in pool:
                     if worker.task is None and tasks:
                         worker.give(tasks.pop())
@@ -1005,6 +1012,8 @@ def extract(
                     done(digest, result, elapsed)
             flush()
             _log_resources(work, "extract", raw_root, states=dict(totals))
+            if STOP.is_set():
+                break
     finally:
         flush()
         for worker in pool:
@@ -1155,6 +1164,8 @@ def main(argv: list[str] | None = None) -> None:
     stages.add_parser("report")
     args = parser.parse_args(argv)
     faulthandler.register(signal.SIGUSR1)  # `kill -USR1 <pid>` prints every thread's stack when a run looks stuck
+    for stop_signal in (signal.SIGTERM, signal.SIGINT):
+        signal.signal(stop_signal, lambda *_: STOP.set())
 
     if args.raw_root is None:
         from spicy_docs.storage.raw_archive import default_raw_archive_root
