@@ -2510,7 +2510,7 @@
           ],
           "primaryKey": true,
           "primaryKeyPosition": 1,
-          "description": "Deterministic row identifier (`dataset:vintage:file_type:source_row_index`)."
+          "description": "Row identifier (`dataset:vintage:file_type:source_row_index`). Pair with `source_file` because the standard and individual income tax files share `annual_cy` and restart row numbering."
         },
         {
           "name": "commit_sha",
@@ -2721,6 +2721,8 @@
               "value": "VARCHAR"
             }
           ],
+          "primaryKey": true,
+          "primaryKeyPosition": 2,
           "description": "Relative CSV path inside US-CBO/cbo-data."
         },
         {
@@ -2766,7 +2768,7 @@
           "description": "SHA-256 digest of the dataset `schema.json` bytes."
         }
       ],
-      "dataGranularityDescription": "One revenue variable observation in one period, file type, and vintage.",
+      "dataGranularityDescription": "One revenue observation per source file and row position.",
       "tags": [
         "subject:spending",
         "coverage:sampled"
@@ -2791,7 +2793,8 @@
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
-            "source_record_id"
+            "source_record_id",
+            "source_file"
           ]
         }
       ]
@@ -4043,7 +4046,7 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "784126e4678a935abef1a06d986d0d7c27e6ce6f00b6e5f29488bf506758eb2e"
+      "value": "38964cc072e3a85637cb57a7e957bed8a5886122fd07fcf5b663ec7d0d067d56"
     },
     {
       "vendor": "spicy-regs",
