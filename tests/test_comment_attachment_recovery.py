@@ -388,6 +388,13 @@ def test_scanned_pages_are_recognized_within_the_page_bound() -> None:
     assert backend.calls == 0 and [method for _, method, _ in result.pages] == ["native", "native"]
 
     assert recovery.extract_bytes(b"", "pdf").state == "valid_empty"
+    # A sheet too large to render at full resolution is read from a coarse render, not dropped as a page error.
+    sheet = pymupdf.open()
+    poster = sheet.new_page(width=4000, height=4000)
+    poster.insert_image(poster.rect, pixmap=pymupdf.open(stream=scanned_pdf("x"), filetype="pdf")[0].get_pixmap(dpi=20))
+    backend = Typist()
+    large = recovery.extract_bytes(sheet.tobytes(), "pdf", recovery.ExtractSettings(), backend)
+    assert (large.state, [method for _, method, _ in large.pages], backend.calls) == ("usable_text", ["ocr"], 1)
     # A typed letter saved as plain text under a .doc name is read as text, not refused as a bad Word file.
     note = recovery.extract_bytes("From: Example Growers Cooperative\nWe oppose the rule \u2014 strongly.".encode("cp1252"), "doc")
     assert (note.state, note.kind, note.pages[0][:2]) == ("usable_text", "text", (0, "text")) and "\u2014" in note.pages[0][2]

@@ -50,7 +50,7 @@ import sqlite3
 import time
 from collections.abc import Callable, Iterable, Iterator
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import closing
+from contextlib import ExitStack, closing
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from multiprocessing.connection import Connection, wait
@@ -796,6 +796,7 @@ class ExtractSettings:
     ocr_head: int = 6
     ocr_tail: int = 4
     dpi: int = 200
+    large_page_dpi: int = 60
     ocr: bool = True
     tessdata_dir: str | None = None
 
@@ -826,13 +827,22 @@ def _pdf_text(data: bytes, settings: ExtractSettings, backend: Any = None) -> Ob
     strategy = NativeOrOcr(gate, native_geometry_fallback=("zero_area", "outside_page"))
     result = ObjectText("usable_text", kind="pdf")
     try:
-        with DefaultReader(dpi=settings.dpi).open(data, "application/pdf") as document:
+        with ExitStack() as opened:
+            document = opened.enter_context(DefaultReader(dpi=settings.dpi).open(data, "application/pdf"))
+            coarse = None  # the same file at low resolution, opened only for a page too large to render
             count = document.page_count
             for number in range(1, count + 1):
                 gate.open = backend is not None and (number <= settings.ocr_head or number > count - settings.ocr_tail)
                 gate.skipped = False
                 try:
-                    content = strategy.extract(document.page(number))
+                    try:
+                        content = strategy.extract(document.page(number))
+                    except ExtractionError as error:
+                        if "max_pixels" not in str(error):
+                            raise
+                        # A map or poster sheet: its lettering is large, so a coarse render still reads.
+                        coarse = coarse or opened.enter_context(DefaultReader(dpi=settings.large_page_dpi).open(data, "application/pdf"))
+                        content = strategy.extract(coarse.page(number))
                 except (ExtractionError, ValueError, RuntimeError):
                     result.pages.append((number, "error", ""))
                     continue
@@ -913,6 +923,8 @@ def _read_object(raw_root: Path, spool: Path, digest: str) -> bytes:
 
 def _extract_worker(channel: Connection, raw_root: str, spool: str, settings: ExtractSettings) -> None:
     """Child process: one file at a time, so the parent can stop a stuck parser without losing the run."""
+    for stop_signal in (signal.SIGTERM, signal.SIGINT):
+        signal.signal(stop_signal, signal.SIG_IGN)  # finish the file in hand; the parent says when to leave
     backend = None
     while (task := channel.recv()) is not None:
         digest, declared = task
@@ -1029,8 +1041,9 @@ def extract(
                      round(seconds, 3), (prior["attempts"] + 1) if prior else 1],
                 )
             db.execute("COMMIT")
-        for digest, _, _ in pending:
-            (spool / digest).unlink(missing_ok=True)  # a digest-only body is not kept once it has a result
+        for digest, result, _ in pending:
+            if result.cause != "extractor_process_died":  # a digest-only body is dropped once it has a real result
+                (spool / digest).unlink(missing_ok=True)
         pending, pending_bytes = [], 0
 
     def done(digest: str, result: ObjectText, seconds: float) -> None:
