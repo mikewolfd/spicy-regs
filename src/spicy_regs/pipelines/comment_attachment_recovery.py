@@ -1134,12 +1134,38 @@ def extract(
 # --------------------------------------------------------------------------- report
 
 
+def drop_superseded_pages(work: Path, db: sqlite3.Connection) -> int:
+    """Remove page rows that no recorded result points to, so ``text/part-*.parquet`` holds one reading per file.
+
+    A file read twice leaves its first rows behind: an interrupted run wrote a part before recording it, or a
+    failed reading was retried. ``objects.part`` names the part that holds the recorded reading; rows for that
+    file anywhere else are superseded. Each affected part is rewritten in place and renamed atomically.
+    """
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+
+    recorded = dict(db.execute("SELECT sha256, part FROM objects WHERE part IS NOT NULL"))
+    removed = 0
+    for path in sorted((work / "text").glob("part-*.parquet")):
+        digests = pq.read_table(path, columns=["sha256"]).column("sha256").to_pylist()
+        stale = {digest for digest in set(digests) if recorded.get(digest) != path.name}
+        if not stale:
+            continue
+        kept = pq.read_table(path).filter(pa.array([digest not in stale for digest in digests]))
+        removed += len(digests) - kept.num_rows
+        partial = path.with_suffix(".partial")
+        pq.write_table(kept, partial, compression="zstd")
+        partial.rename(path)
+    return removed
+
+
 def report(work: Path) -> dict:
     """One outcome per format, position and post, written beside a summary that must reconcile with the inventory."""
     import pyarrow as pa
     import pyarrow.parquet as pq
 
     db = connect(work)
+    superseded = drop_superseded_pages(work, db)
     db.execute(_OUTCOME_VIEW)
     inventory = json.loads(db.execute("SELECT value FROM meta WHERE key='inventory'").fetchone()[0])
 
@@ -1220,6 +1246,7 @@ def report(work: Path) -> dict:
             "SELECT sum(pages) AS pages, sum(pages_native) AS native, sum(pages_ocr) AS ocr, "
             "sum(pages_ocr_skipped) AS ocr_skipped, sum(pages_failed) AS failed FROM objects"
         )[0],
+        "superseded_page_rows_removed": superseded,
         "reported_at": _now(),
     }
     for key, unit, expected in (

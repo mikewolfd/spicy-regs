@@ -319,6 +319,23 @@ def test_retrying_a_failed_digest_only_file_keeps_its_first_result(inputs: dict)
     assert db.execute("SELECT sha256, state, cause FROM objects ORDER BY 1").fetchall() == before
 
 
+def test_report_drops_page_rows_left_by_an_interrupted_or_retried_reading(inputs: dict) -> None:
+    import pyarrow.parquet as pq
+
+    build(inputs)
+    run(inputs, Source())
+    text = inputs["work"] / "text"
+    part = next(text.glob("part-*.parquet"))
+    rows = pq.read_table(part)
+    # An interrupted run left a part that no result points to, holding an earlier reading of the same files.
+    pq.write_table(rows, text / "part-99999-orphaned.parquet")
+    assert duckdb.sql(f"SELECT count(*) - count(DISTINCT (sha256, page)) FROM '{text}/*.parquet'").fetchone()[0] == rows.num_rows
+    summary = recovery.report(inputs["work"])
+    assert summary["superseded_page_rows_removed"] == rows.num_rows
+    assert duckdb.sql(f"SELECT count(*), count(DISTINCT (sha256, page)) FROM '{text}/*.parquet'").fetchone() == (rows.num_rows, rows.num_rows)
+    assert pq.read_table(part).equals(rows) and recovery.report(inputs["work"])["superseded_page_rows_removed"] == 0
+
+
 def test_free_space_under_the_stop_floor_reads_nothing(inputs: dict) -> None:
     build(inputs)
     source = Source()
