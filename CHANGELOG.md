@@ -145,6 +145,17 @@ Entries link to the pull request that introduced the change.
 
 ### Added
 
+- **Attachment text can be recovered for a pinned comment inventory**
+  (ss-wap6). `spicy_regs.pipelines.comment_attachment_recovery` re-checks
+  every listed format against the pinned comments row, reads missing originals
+  from `downloads.regulations.gov` at a fixed request rate, retains them
+  through `CaptureEvidence` under the `comment-attachments` family, extracts
+  each distinct file once with one text row per page (Tesseract for pages
+  without a usable text layer), and gives every format, position and post one
+  outcome. It writes private evidence only; no comments table, schema or
+  publication changes. Run sequence, outcomes and limits:
+  `docs/comment-attachment-recovery.md`.
+
 - **`committee_report_cbo_letters`: every CBO letter a committee report
   reprints, one row per letter** (ss-uep5; owner answers 2026-10-31, Q1-Q4).
   - **Rows.** Keyed `(package_id, part_id, letter_seq)` and joined to

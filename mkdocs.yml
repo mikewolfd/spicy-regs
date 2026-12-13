@@ -87,6 +87,7 @@ nav:
       - comment_attachments: tables/comment_attachments.md
       - comment_attachment_coverage: tables/comment_attachment_coverage.md
       - Historical attachment query guide: comment-attachment-sidecar.md
+      - Recover attachment text for a pinned inventory: comment-attachment-recovery.md
       - comments_index: tables/comments_index.md
       - feed_summary: tables/feed_summary.md
       - agency_stats: tables/agency_stats.md
