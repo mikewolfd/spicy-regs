@@ -16747,12 +16747,13 @@ tables:
     subject: spending
     identity_columns:
     - source_record_id
+    - source_file
     summary: Detailed fiscal-year and calendar-year federal revenue projections, payroll/excise detail, capital gains, and IIT components (`revenue_detail`, Pub 51138).
     coverage: Sampled. Complete published CSV vintages from the pinned US-CBO/cbo-data commit only; fiscal-year and calendar-year distributions remain distinguished by `file_type`.
     measured_on: '2026-11-27'
-    grain: One revenue variable observation in one period, file type, and vintage.
+    grain: One revenue observation per source file and row position.
     columns:
-      source_record_id: Deterministic row identifier (`dataset:vintage:file_type:source_row_index`).
+      source_record_id: Row identifier (`dataset:vintage:file_type:source_row_index`). Pair with `source_file` because the standard and individual income tax files share `annual_cy` and restart row numbering.
       commit_sha: Pinned 40-character Git commit SHA in US-CBO/cbo-data.
       publication_id: CBO publication identifier (`51138`).
       vintage: Publication vintage (`YYYY-MM`).
@@ -16975,6 +16976,7 @@ tables:
     - dataset
     - vintage
     - file_type
+    - source_file
     summary: One provenance row per acquired US-CBO/cbo-data CSV distribution with commit SHA, publication ID, row count, and SHA-256 digests.
     coverage: Sampled. Every CSV distribution present in the pinned US-CBO/cbo-data commit; missing older CBO releases are not implied.
     measured_on: '2026-11-27'

@@ -40165,7 +40165,7 @@
       {
         "column_name": "source_record_id",
         "column_type": "VARCHAR",
-        "description": "Deterministic row identifier (`dataset:vintage:file_type:source_row_index`)."
+        "description": "Row identifier (`dataset:vintage:file_type:source_row_index`). Pair with `source_file` because the standard and individual income tax files share `annual_cy` and restart row numbering."
       },
       {
         "column_name": "commit_sha",
@@ -40264,9 +40264,10 @@
       }
     ],
     "subject": "spending",
-    "grain": "One revenue variable observation in one period, file type, and vintage.",
+    "grain": "One revenue observation per source file and row position.",
     "identity_columns": [
-      "source_record_id"
+      "source_record_id",
+      "source_file"
     ]
   },
   "cbo_tax_parameters": {
@@ -41091,7 +41092,8 @@
     "identity_columns": [
       "dataset",
       "vintage",
-      "file_type"
+      "file_type",
+      "source_file"
     ]
   },
   "cbo_projection_errors": {

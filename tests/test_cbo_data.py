@@ -99,6 +99,27 @@ def test_acquire_build_publish_replay_and_query_all_13_datasets(tmp_path, monkey
         assert metadata["tables"][name]["sourceStatus"] == "documented"
         assert metadata["tables"][name]["metadataStatus"] == "documented"
 
+    # Both annual calendar-year files start at row zero with the same legacy ID.
+    files = {
+        "data/budget/revenue_detail/annual_cy_2026-02.csv",
+        "data/budget/revenue_detail/annual_cy_iit_2026-02.csv",
+    }
+    revenue = pq.read_table(output / "generation" / "cbo_revenue_detail.parquet").to_pylist()
+    for name, rows, key in (
+        ("cbo_revenue_detail", revenue, ["source_record_id", "source_file"]),
+        ("cbo_data_snapshots", snapshots, ["dataset", "vintage", "file_type", "source_file"]),
+    ):
+        assert metadata["tables"][name]["recordIdentity"]["columns"] == key
+        assert len({tuple(row[field] for field in key) for row in rows}) == len(rows)
+    assert {
+        row["source_file"] for row in revenue
+        if row["source_record_id"] == "revenue_detail:2026-02:annual_cy:0"
+    } == files
+    assert {
+        row["source_file"] for row in snapshots
+        if row["dataset"] == "revenue_detail" and row["vintage"] == "2026-02" and row["file_type"] == "annual_cy"
+    } == files
+
     # Verify DuckDB / MCP queries across fiscal, economic, revenue_detail, spending_detail, and demographic tables
     monkeypatch.setattr(mcp_server, "DATA_DIR", output / "generation")
     with mcp_server._build_connection() as con:
