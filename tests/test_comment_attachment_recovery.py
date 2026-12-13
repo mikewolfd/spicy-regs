@@ -290,6 +290,24 @@ def test_below_the_retention_floor_the_digest_is_recorded_and_the_text_still_ext
     assert {receipt["policy_decision_id"] for receipt in captures} == {recovery.DISK_FLOOR_DECISION}
 
 
+def test_digest_only_files_can_be_kept_later_if_the_publisher_still_serves_the_same_bytes(inputs: dict) -> None:
+    build(inputs)
+    run(inputs, Source(), retain_floor=1 << 60)
+    changed = dict(SERVED) | {f"{HOST}/X-2020-0001-0003/attachment_4.pdf": (200, SCAN + b"%appended")}
+    source = Source(changed)
+    wanted = [hashlib.sha256(body).hexdigest() for body in (LETTER, SCAN)]
+    result = recovery.retain(inputs["work"], raw_root=inputs["raw_root"], digests=wanted, stop_floor=0, transport=source, sleep=lambda s: None)
+    # Four URLs serve the letter; the scan now differs at the publisher and is not accepted as the same original.
+    assert result == {"wanted": 5, "retained": 4, "changed_at_publisher": 1, "unavailable": 0, "stopped": None}
+    stored = inputs["raw_root"] / "objects/sha256" / wanted[0][:2] / wanted[0]
+    assert stored.read_bytes() == LETTER and not (stored.parent.parent / wanted[1][:2] / wanted[1]).exists()
+    summary = recovery.report(inputs["work"])
+    assert (summary["distinct_files"]["retained"], summary["distinct_files"]["digest_only"]) == (1, 3)
+    # A second pass asks only for the file still not kept.
+    again = recovery.retain(inputs["work"], raw_root=inputs["raw_root"], digests=wanted, stop_floor=0, transport=source, sleep=lambda s: None)
+    assert (again["wanted"], again["retained"], again["changed_at_publisher"]) == (1, 0, 1)
+
+
 def test_free_space_under_the_stop_floor_reads_nothing(inputs: dict) -> None:
     build(inputs)
     source = Source()

@@ -27,7 +27,7 @@ row. The module never builds a URL.
 
 ## What happens
 
-Run the four stages in order against one work directory outside the
+Run the stages in order against one work directory outside the
 repository and outside the raw archive. Each stage can be run again; it keeps
 every finished row and only attempts what is still open.
 
@@ -37,6 +37,7 @@ $RUN inventory --inventory priority-documents.parquet --inventory-sha256 $INVENT
      --comments comments.parquet --comments-sha256 $COMMENTS_SHA256 --catalog index.sqlite
 $RUN fetch --rate 5 --workers 4
 $RUN extract --workers 4 --follow     # may run beside fetch
+$RUN retain --digests keep.txt        # optional: keep digest-only originals
 $RUN report
 ```
 
@@ -112,8 +113,10 @@ outcome among its formats, in this order.
   `--retain-floor-gb` free. Below that the same writer records a digest-only
   receipt under decision `ss-wap6-disk-floor-2026-12-13`, the bytes wait in
   `spool/` until extracted, and are then dropped. Those rows have
-  `retained = 0`; a later run with more space can fetch them again and compare
-  the digest. Below `--stop-floor-gb` nothing is read.
+  `retained = 0`. `retain` reads such files again and keeps them, accepting a
+  file only if it still hashes to the recorded digest; pass `--digests` to keep
+  exactly the originals that later work relies on, such as the letters behind
+  reported role evidence. Below `--stop-floor-gb` nothing is read.
 - **Recognition.** Tesseract runs on the first `--ocr-head` and last
   `--ocr-tail` pages of a file, where letterhead and signatures sit. Scanned
   pages outside that bound are rows with `method = 'ocr_skipped'` and no text.

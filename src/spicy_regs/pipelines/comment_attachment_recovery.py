@@ -20,6 +20,9 @@ What happens, as four resumable stages over one work directory:
     Read each distinct file once, keyed by its SHA-256. PDFs keep their native text layer page by page and
     send pages without a usable layer to Tesseract; ``.doc`` and ``.docx`` use the shared Word reader. Magic
     decides the reader because the extension is a publisher claim.
+``retain``
+    Optional. Read digest-only files again and keep them, accepting a file only if it still hashes to the
+    recorded digest.
 ``report``
     Give every format, position and post exactly one outcome and reconcile the totals with the inventory.
 
@@ -632,6 +635,84 @@ def fetch(
     return {"read": done, "states": totals, "stopped": stopped, "remaining": len(queue) - done, "rejected_requests": rejected}
 
 
+def retain(
+    work: Path,
+    *,
+    raw_root: Path,
+    digests: Iterable[str] | None = None,
+    rate: float = 5.0,
+    stop_floor: int = 10 * GIB,
+    batch: int = 500,
+    transport: Any = None,
+    sleep: Callable[[float], None] = time.sleep,
+) -> dict:
+    """Read digest-only files again and keep their bytes, but only if they still hash to the recorded digest.
+
+    Use it when space returns, or with ``digests`` to keep exactly the originals that later work relies on.
+    The publisher's file is accepted as the same original by its SHA-256, never by its name or size alone. One
+    request at a time, at ``rate`` per second; a rejection by the host or free space under ``stop_floor`` ends
+    the pass, which can be run again.
+    """
+    from spicy_docs.sources.regulations_gov.attachments import (
+        MAX_ATTACHMENT_BYTES,
+        AttachmentBudget,
+        RegulationsGovAttachmentAcquirer,
+    )
+
+    wanted = None if digests is None else set(digests)
+    db = connect(work)
+    rows = [
+        row
+        for row in db.execute(
+            "SELECT x.url, x.sha256, x.byte_size, min(f.comment_id) AS comment_id, min(f.modify_date) AS modify_date, "
+            "min(f.slot) AS slot, min(f.rendition) AS rendition FROM fetches x JOIN formats f USING(url) "
+            "WHERE x.state='ok' AND x.retained=0 GROUP BY x.url ORDER BY x.byte_size, x.url"
+        )
+        if wanted is None or row["sha256"] in wanted
+    ]
+    budget = AttachmentBudget(
+        max_requests=2, max_bytes=MAX_ATTACHMENT_BYTES, timeout_seconds=120.0, min_request_interval_seconds=0.0
+    )
+    acquirer = RegulationsGovAttachmentAcquirer(budget=budget, transport=transport)
+    pace, retention = _Pace(rate, sleep), _Retention(work, raw_root, retain_floor=0)
+    counts = {"retained": 0, "changed_at_publisher": 0, "unavailable": 0}
+    stopped = None
+    try:
+        for index, row in enumerate(rows):
+            if STOP.is_set():
+                stopped = "stop requested; resume with the same command"
+            elif shutil.disk_usage(raw_root).free < stop_floor + row["byte_size"]:
+                stopped = "free space is under the stop floor"
+            if stopped:
+                break
+            pace.wait()
+            fetched = fetch_one(acquirer, row["url"], None, max_bytes=MAX_ATTACHMENT_BYTES)
+            if fetched.state == "error" and fetched.http_status == 403:
+                stopped = "the host rejected this client; resume later"
+                break
+            if fetched.capture is None:
+                counts["unavailable"] += 1
+            elif hashlib.sha256(fetched.capture.body).hexdigest() != row["sha256"]:
+                counts["changed_at_publisher"] += 1
+            else:
+                key = f"{row['comment_id']}@{row['modify_date']}#{row['slot']}.{row['rendition']}"
+                kept = retention.keep(fetched, source_record_key=key, declared_size=row["byte_size"])
+                db.execute(
+                    "UPDATE fetches SET retained=1, receipt_key=?, evidence_run=? WHERE url=? AND sha256=?",
+                    [kept["receipt_key"], kept["evidence_run"], row["url"], row["sha256"]],
+                )
+                counts["retained"] += 1
+            if (index + 1) % batch == 0:
+                retention.finish()
+                _log_resources(work, "retain", raw_root, done=index + 1, todo=len(rows), **counts)
+        retention.finish()
+    except BaseException as error:
+        retention.finish(error)
+        raise
+    db.close()
+    return {"wanted": len(rows), **counts, "stopped": stopped}
+
+
 def _record_fetch(db: sqlite3.Connection, url: str, values: dict) -> None:
     """A finished fetch is never replaced by a later failure; a failure counts its attempts."""
     prior = db.execute("SELECT state, attempts FROM fetches WHERE url=?", [url]).fetchone()
@@ -1161,6 +1242,10 @@ def main(argv: list[str] | None = None) -> None:
     ext.add_argument("--ocr-tail", type=int, default=ExtractSettings.ocr_tail)
     ext.add_argument("--retry-failed", action="store_true")
     ext.add_argument("--follow", action="store_true")
+    keep = stages.add_parser("retain")
+    keep.add_argument("--digests", type=Path, help="text file of SHA-256 digests to keep, one per line (default: all)")
+    keep.add_argument("--rate", type=float, default=5.0)
+    keep.add_argument("--stop-floor-gb", type=float, default=10.0)
     stages.add_parser("report")
     args = parser.parse_args(argv)
     faulthandler.register(signal.SIGUSR1)  # `kill -USR1 <pid>` prints every thread's stack when a run looks stuck
@@ -1187,6 +1272,11 @@ def main(argv: list[str] | None = None) -> None:
             args.work, raw_root=args.raw_root, workers=args.workers, timeout=args.timeout,
             settings=ExtractSettings(ocr_head=args.ocr_head, ocr_tail=args.ocr_tail),
             retry_failed=args.retry_failed, follow=args.follow,
+        )
+    elif args.stage == "retain":
+        digests = args.digests.read_text().split() if args.digests else None
+        result = retain(
+            args.work, raw_root=args.raw_root, digests=digests, rate=args.rate, stop_floor=int(args.stop_floor_gb * GIB)
         )
     else:
         result = report(args.work)
