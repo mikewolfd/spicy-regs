@@ -512,7 +512,7 @@
             {
               "vendor": "spicy-regs",
               "property": "joinKind",
-              "value": "unmeasured"
+              "value": "scope"
             },
             {
               "vendor": "spicy-regs",
@@ -522,12 +522,17 @@
             {
               "vendor": "spicy-regs",
               "property": "baselineKeys",
-              "value": 0
+              "value": 1990059
             },
             {
               "vendor": "spicy-regs",
               "property": "baselineMissing",
-              "value": 0
+              "value": 1989799
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 0.013
             },
             {
               "vendor": "spicy-regs",
@@ -562,7 +567,7 @@
             {
               "vendor": "spicy-regs",
               "property": "joinKind",
-              "value": "unmeasured"
+              "value": "scope"
             },
             {
               "vendor": "spicy-regs",
@@ -572,12 +577,17 @@
             {
               "vendor": "spicy-regs",
               "property": "baselineKeys",
-              "value": 0
+              "value": 1990059
             },
             {
               "vendor": "spicy-regs",
               "property": "baselineMissing",
-              "value": 0
+              "value": 1586254
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 20.2911
             },
             {
               "vendor": "spicy-regs",
@@ -612,7 +622,7 @@
             {
               "vendor": "spicy-regs",
               "property": "joinKind",
-              "value": "unmeasured"
+              "value": "scope"
             },
             {
               "vendor": "spicy-regs",
@@ -622,12 +632,17 @@
             {
               "vendor": "spicy-regs",
               "property": "baselineKeys",
-              "value": 0
+              "value": 1990059
             },
             {
               "vendor": "spicy-regs",
               "property": "baselineMissing",
-              "value": 0
+              "value": 1597616
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 19.7201
             },
             {
               "vendor": "spicy-regs",
@@ -662,7 +677,7 @@
             {
               "vendor": "spicy-regs",
               "property": "joinKind",
-              "value": "unmeasured"
+              "value": "complete"
             },
             {
               "vendor": "spicy-regs",
@@ -672,12 +687,17 @@
             {
               "vendor": "spicy-regs",
               "property": "baselineKeys",
-              "value": 0
+              "value": 4
             },
             {
               "vendor": "spicy-regs",
               "property": "baselineMissing",
               "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 100.0
             },
             {
               "vendor": "spicy-regs",
@@ -1012,7 +1032,7 @@
     {
       "vendor": "spicy-regs",
       "property": "tableJoinsSha256",
-      "value": "9b31a7e01cf38d891a576db6967349778cbb8e1797a4ba7630eb2717ec186864"
+      "value": "ea1f144b507cf94661880862f1b60f1f457678fce9eda9e5d2c828919c3c9698"
     }
   ]
 }

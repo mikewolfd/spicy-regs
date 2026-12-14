@@ -7003,14 +7003,42 @@
       "parent_columns": [
         "source_region"
       ],
-      "kind": "unmeasured",
+      "kind": "complete",
       "reason": "Each IRS exempt organization roster row links 1:1 to its regional source file inventory record (ss-wwzr: locally verified 4 of 4 regions across 1,990,059 rows in the 2026-12-08 snapshot; awaiting first live publication).",
       "measured_via": null,
-      "baseline_keys": 0,
+      "baseline_keys": 4,
       "baseline_missing": 0,
-      "floor_pct": null,
+      "floor_pct": 100.0,
       "expected_cardinality": "one",
-      "measurement": null
+      "measurement": {
+        "join": "irs_eo_bmf.source_region -> irs_eo_bmf_region_files.source_region",
+        "kind": "complete",
+        "keys": 4,
+        "missing": 0,
+        "resolved_pct": 100.0,
+        "examples": [],
+        "child_input_rows": 1990059,
+        "child_nonnull_rows": 1990059,
+        "parent_input_rows": 4,
+        "parent_distinct_keys": 4,
+        "parent_duplicate_keys": 0,
+        "max_parent_multiplicity": 1,
+        "max_matched_parent_multiplicity": 1,
+        "inner_join_rows": 1990059,
+        "left_join_nonnull_rows": 1990059,
+        "child_urls": [
+          "https://data.spicygov.ai/generations/irs-eo-bmf/36f8f80b368beb052ce824d25c0c9b70f177d8ce281381dd38b4ad2b5c250758/irs_eo_bmf.parquet"
+        ],
+        "parent_urls": [
+          "https://data.spicygov.ai/generations/irs-eo-bmf/36f8f80b368beb052ce824d25c0c9b70f177d8ce281381dd38b4ad2b5c250758/irs_eo_bmf_region_files.parquet"
+        ],
+        "expected_cardinality": "one",
+        "scope": "full_selected_inputs",
+        "sql": "\n        WITH c0 AS (SELECT \"source_region\" AS k0, count(*) AS n0 FROM read_parquet(['https://data.spicygov.ai/generations/irs-eo-bmf/36f8f80b368beb052ce824d25c0c9b70f177d8ce281381dd38b4ad2b5c250758/irs_eo_bmf.parquet'], hive_partitioning = false) GROUP BY 1), p0 AS (SELECT \"source_region\" AS k0, count(*) AS n0 FROM read_parquet(['https://data.spicygov.ai/generations/irs-eo-bmf/36f8f80b368beb052ce824d25c0c9b70f177d8ce281381dd38b4ad2b5c250758/irs_eo_bmf_region_files.parquet'], hive_partitioning = false) GROUP BY 1),\n             c AS (SELECT k0, n0 AS n FROM c0 WHERE n0>0 AND k0 IS NOT NULL),\n             p AS (SELECT k0, n0 AS n FROM p0 WHERE n0>0 AND k0 IS NOT NULL),\n             j AS (SELECT k0, c.n AS child_rows, coalesce(p.n, 0) AS parent_rows\n                   FROM c LEFT JOIN p USING (k0))\n        SELECT count(*) AS keys, count(*) FILTER (WHERE parent_rows=0) AS missing,\n               arg_min(concat_ws('|', k0), row(k0), 3) FILTER (WHERE parent_rows=0) AS examples,\n               (SELECT coalesce(sum(n0),0) FROM c0) AS child_input_rows,\n               coalesce(sum(child_rows),0) AS child_nonnull_rows,\n               (SELECT coalesce(sum(n0),0) FROM p0) AS parent_input_rows,\n               (SELECT count(*) FROM p) AS parent_distinct_keys,\n               (SELECT count(*) FROM p WHERE n>1) AS parent_duplicate_keys,\n               coalesce((SELECT max(n) FROM p),0) AS max_parent_multiplicity,\n               coalesce(max(parent_rows),0) AS max_matched_parent_multiplicity,\n               coalesce(sum(child_rows*parent_rows),0) AS inner_join_rows,\n               coalesce(sum(child_rows*greatest(parent_rows,1)),0) AS left_join_nonnull_rows\n        FROM j",
+        "measured_on": "2026-12-13",
+        "receipt": "docs/evidence/join-irs-eo-bmf-2026-12-14.json",
+        "measured_expected_cardinality": "one"
+      }
     },
     {
       "child": "irs_eo_bmf",
@@ -7021,14 +7049,61 @@
       "parent_columns": [
         "ein"
       ],
-      "kind": "unmeasured",
+      "kind": "scope",
       "reason": "Current IRS exempt organizations linked to their Form 990 filings by nine-digit EIN (ss-wwzr: locally verified 403,805 of 1,990,059 roster EINs and 91.38% of live Form 990 filer EINs on the 2026-12-08 snapshot; Form 990-EZ, 990-PF, 990-N, and non-filing exempt entities stay unjoined; hyphenless_ein normalization keeps raw columns untouched; awaiting first live publication).",
       "measured_via": null,
-      "baseline_keys": 0,
-      "baseline_missing": 0,
-      "floor_pct": null,
+      "baseline_keys": 1990059,
+      "baseline_missing": 1586254,
+      "floor_pct": 20.2911,
       "expected_cardinality": "many",
-      "measurement": null,
+      "measurement": {
+        "join": "irs_eo_bmf.ein -> irs990_filings.ein",
+        "kind": "scope",
+        "keys": 1990059,
+        "missing": 1586254,
+        "resolved_pct": 20.2911,
+        "examples": [
+          "000019818",
+          "000029215",
+          "000260049"
+        ],
+        "child_input_rows": 1990059,
+        "child_nonnull_rows": 1990059,
+        "parent_input_rows": 2385122,
+        "parent_distinct_keys": 441891,
+        "parent_duplicate_keys": 395264,
+        "max_parent_multiplicity": 17,
+        "max_matched_parent_multiplicity": 17,
+        "inner_join_rows": 2261007,
+        "left_join_nonnull_rows": 3847261,
+        "child_urls": [
+          "https://data.spicygov.ai/generations/irs-eo-bmf/36f8f80b368beb052ce824d25c0c9b70f177d8ce281381dd38b4ad2b5c250758/irs_eo_bmf.parquet"
+        ],
+        "parent_urls": [
+          "https://data.spicygov.ai/generations/irs-form990/10761af7c92223df7e14269b44c78388076b5ef7864b28b896b5391c747ad951/irs990_filings/submission_year=2019/part-000000.parquet",
+          "https://data.spicygov.ai/generations/irs-form990/10761af7c92223df7e14269b44c78388076b5ef7864b28b896b5391c747ad951/irs990_filings/submission_year=2020/part-000000.parquet",
+          "https://data.spicygov.ai/generations/irs-form990/10761af7c92223df7e14269b44c78388076b5ef7864b28b896b5391c747ad951/irs990_filings/submission_year=2021/part-000000.parquet",
+          "https://data.spicygov.ai/generations/irs-form990/10761af7c92223df7e14269b44c78388076b5ef7864b28b896b5391c747ad951/irs990_filings/submission_year=2022/part-000000.parquet",
+          "https://data.spicygov.ai/generations/irs-form990/10761af7c92223df7e14269b44c78388076b5ef7864b28b896b5391c747ad951/irs990_filings/submission_year=2023/part-000000.parquet",
+          "https://data.spicygov.ai/generations/irs-form990/10761af7c92223df7e14269b44c78388076b5ef7864b28b896b5391c747ad951/irs990_filings/submission_year=2024/part-000000.parquet",
+          "https://data.spicygov.ai/generations/irs-form990/10761af7c92223df7e14269b44c78388076b5ef7864b28b896b5391c747ad951/irs990_filings/submission_year=2025/part-000000.parquet",
+          "https://data.spicygov.ai/generations/irs-form990/10761af7c92223df7e14269b44c78388076b5ef7864b28b896b5391c747ad951/irs990_filings/submission_year=2026/part-000000.parquet"
+        ],
+        "expected_cardinality": "many",
+        "normalization": {
+          "child_transforms": [
+            "hyphenless_ein"
+          ],
+          "parent_transforms": [
+            "hyphenless_ein"
+          ]
+        },
+        "scope": "full_selected_inputs",
+        "sql": "\n        WITH c0 AS (SELECT NULLIF(TRIM(REPLACE(CAST(\"ein\" AS VARCHAR), '-', ''), E' \\t\\r\\n'), '') AS k0, count(*) AS n0 FROM read_parquet(['https://data.spicygov.ai/generations/irs-eo-bmf/36f8f80b368beb052ce824d25c0c9b70f177d8ce281381dd38b4ad2b5c250758/irs_eo_bmf.parquet'], hive_partitioning = false) GROUP BY 1), p0 AS (SELECT NULLIF(TRIM(REPLACE(CAST(\"ein\" AS VARCHAR), '-', ''), E' \\t\\r\\n'), '') AS k0, count(*) AS n0 FROM read_parquet(['https://data.spicygov.ai/generations/irs-form990/10761af7c92223df7e14269b44c78388076b5ef7864b28b896b5391c747ad951/irs990_filings/submission_year=2019/part-000000.parquet', 'https://data.spicygov.ai/generations/irs-form990/10761af7c92223df7e14269b44c78388076b5ef7864b28b896b5391c747ad951/irs990_filings/submission_year=2020/part-000000.parquet', 'https://data.spicygov.ai/generations/irs-form990/10761af7c92223df7e14269b44c78388076b5ef7864b28b896b5391c747ad951/irs990_filings/submission_year=2021/part-000000.parquet', 'https://data.spicygov.ai/generations/irs-form990/10761af7c92223df7e14269b44c78388076b5ef7864b28b896b5391c747ad951/irs990_filings/submission_year=2022/part-000000.parquet', 'https://data.spicygov.ai/generations/irs-form990/10761af7c92223df7e14269b44c78388076b5ef7864b28b896b5391c747ad951/irs990_filings/submission_year=2023/part-000000.parquet', 'https://data.spicygov.ai/generations/irs-form990/10761af7c92223df7e14269b44c78388076b5ef7864b28b896b5391c747ad951/irs990_filings/submission_year=2024/part-000000.parquet', 'https://data.spicygov.ai/generations/irs-form990/10761af7c92223df7e14269b44c78388076b5ef7864b28b896b5391c747ad951/irs990_filings/submission_year=2025/part-000000.parquet', 'https://data.spicygov.ai/generations/irs-form990/10761af7c92223df7e14269b44c78388076b5ef7864b28b896b5391c747ad951/irs990_filings/submission_year=2026/part-000000.parquet'], hive_partitioning = false) GROUP BY 1),\n             c AS (SELECT k0, n0 AS n FROM c0 WHERE n0>0 AND k0 IS NOT NULL),\n             p AS (SELECT k0, n0 AS n FROM p0 WHERE n0>0 AND k0 IS NOT NULL),\n             j AS (SELECT k0, c.n AS child_rows, coalesce(p.n, 0) AS parent_rows\n                   FROM c LEFT JOIN p USING (k0))\n        SELECT count(*) AS keys, count(*) FILTER (WHERE parent_rows=0) AS missing,\n               arg_min(concat_ws('|', k0), row(k0), 3) FILTER (WHERE parent_rows=0) AS examples,\n               (SELECT coalesce(sum(n0),0) FROM c0) AS child_input_rows,\n               coalesce(sum(child_rows),0) AS child_nonnull_rows,\n               (SELECT coalesce(sum(n0),0) FROM p0) AS parent_input_rows,\n               (SELECT count(*) FROM p) AS parent_distinct_keys,\n               (SELECT count(*) FROM p WHERE n>1) AS parent_duplicate_keys,\n               coalesce((SELECT max(n) FROM p),0) AS max_parent_multiplicity,\n               coalesce(max(parent_rows),0) AS max_matched_parent_multiplicity,\n               coalesce(sum(child_rows*parent_rows),0) AS inner_join_rows,\n               coalesce(sum(child_rows*greatest(parent_rows,1)),0) AS left_join_nonnull_rows\n        FROM j",
+        "measured_on": "2026-12-13",
+        "receipt": "docs/evidence/join-irs-eo-bmf-2026-12-14.json",
+        "measured_expected_cardinality": "many"
+      },
       "normalization": {
         "child_transforms": [
           "hyphenless_ein"
@@ -7047,14 +7122,61 @@
       "parent_columns": [
         "recipient_ein"
       ],
-      "kind": "unmeasured",
+      "kind": "scope",
       "reason": "Current IRS exempt organizations linked to Form 990 Schedule I domestic grant receipts by EIN (ss-wwzr: locally verified 392,443 of 1,990,059 roster EINs and 59.51% of Schedule I grant recipient EINs on the 2026-12-08 snapshot; hyphenless_ein normalization keeps raw columns untouched; awaiting first live publication).",
       "measured_via": null,
-      "baseline_keys": 0,
-      "baseline_missing": 0,
-      "floor_pct": null,
+      "baseline_keys": 1990059,
+      "baseline_missing": 1597616,
+      "floor_pct": 19.7201,
       "expected_cardinality": "many",
-      "measurement": null,
+      "measurement": {
+        "join": "irs_eo_bmf.ein -> irs990_grants.recipient_ein",
+        "kind": "scope",
+        "keys": 1990059,
+        "missing": 1597616,
+        "resolved_pct": 19.7202,
+        "examples": [
+          "000019818",
+          "000029215",
+          "000260049"
+        ],
+        "child_input_rows": 1990059,
+        "child_nonnull_rows": 1990059,
+        "parent_input_rows": 5385429,
+        "parent_distinct_keys": 659428,
+        "parent_duplicate_keys": 391829,
+        "max_parent_multiplicity": 8003,
+        "max_matched_parent_multiplicity": 6466,
+        "inner_join_rows": 4181567,
+        "left_join_nonnull_rows": 5779183,
+        "child_urls": [
+          "https://data.spicygov.ai/generations/irs-eo-bmf/36f8f80b368beb052ce824d25c0c9b70f177d8ce281381dd38b4ad2b5c250758/irs_eo_bmf.parquet"
+        ],
+        "parent_urls": [
+          "https://data.spicygov.ai/generations/irs-form990/10761af7c92223df7e14269b44c78388076b5ef7864b28b896b5391c747ad951/irs990_grants/submission_year=2019/part-000000.parquet",
+          "https://data.spicygov.ai/generations/irs-form990/10761af7c92223df7e14269b44c78388076b5ef7864b28b896b5391c747ad951/irs990_grants/submission_year=2020/part-000000.parquet",
+          "https://data.spicygov.ai/generations/irs-form990/10761af7c92223df7e14269b44c78388076b5ef7864b28b896b5391c747ad951/irs990_grants/submission_year=2021/part-000000.parquet",
+          "https://data.spicygov.ai/generations/irs-form990/10761af7c92223df7e14269b44c78388076b5ef7864b28b896b5391c747ad951/irs990_grants/submission_year=2022/part-000000.parquet",
+          "https://data.spicygov.ai/generations/irs-form990/10761af7c92223df7e14269b44c78388076b5ef7864b28b896b5391c747ad951/irs990_grants/submission_year=2023/part-000000.parquet",
+          "https://data.spicygov.ai/generations/irs-form990/10761af7c92223df7e14269b44c78388076b5ef7864b28b896b5391c747ad951/irs990_grants/submission_year=2024/part-000000.parquet",
+          "https://data.spicygov.ai/generations/irs-form990/10761af7c92223df7e14269b44c78388076b5ef7864b28b896b5391c747ad951/irs990_grants/submission_year=2025/part-000000.parquet",
+          "https://data.spicygov.ai/generations/irs-form990/10761af7c92223df7e14269b44c78388076b5ef7864b28b896b5391c747ad951/irs990_grants/submission_year=2026/part-000000.parquet"
+        ],
+        "expected_cardinality": "many",
+        "normalization": {
+          "child_transforms": [
+            "hyphenless_ein"
+          ],
+          "parent_transforms": [
+            "hyphenless_ein"
+          ]
+        },
+        "scope": "full_selected_inputs",
+        "sql": "\n        WITH c0 AS (SELECT NULLIF(TRIM(REPLACE(CAST(\"ein\" AS VARCHAR), '-', ''), E' \\t\\r\\n'), '') AS k0, count(*) AS n0 FROM read_parquet(['https://data.spicygov.ai/generations/irs-eo-bmf/36f8f80b368beb052ce824d25c0c9b70f177d8ce281381dd38b4ad2b5c250758/irs_eo_bmf.parquet'], hive_partitioning = false) GROUP BY 1), p0 AS (SELECT NULLIF(TRIM(REPLACE(CAST(\"recipient_ein\" AS VARCHAR), '-', ''), E' \\t\\r\\n'), '') AS k0, count(*) AS n0 FROM read_parquet(['https://data.spicygov.ai/generations/irs-form990/10761af7c92223df7e14269b44c78388076b5ef7864b28b896b5391c747ad951/irs990_grants/submission_year=2019/part-000000.parquet', 'https://data.spicygov.ai/generations/irs-form990/10761af7c92223df7e14269b44c78388076b5ef7864b28b896b5391c747ad951/irs990_grants/submission_year=2020/part-000000.parquet', 'https://data.spicygov.ai/generations/irs-form990/10761af7c92223df7e14269b44c78388076b5ef7864b28b896b5391c747ad951/irs990_grants/submission_year=2021/part-000000.parquet', 'https://data.spicygov.ai/generations/irs-form990/10761af7c92223df7e14269b44c78388076b5ef7864b28b896b5391c747ad951/irs990_grants/submission_year=2022/part-000000.parquet', 'https://data.spicygov.ai/generations/irs-form990/10761af7c92223df7e14269b44c78388076b5ef7864b28b896b5391c747ad951/irs990_grants/submission_year=2023/part-000000.parquet', 'https://data.spicygov.ai/generations/irs-form990/10761af7c92223df7e14269b44c78388076b5ef7864b28b896b5391c747ad951/irs990_grants/submission_year=2024/part-000000.parquet', 'https://data.spicygov.ai/generations/irs-form990/10761af7c92223df7e14269b44c78388076b5ef7864b28b896b5391c747ad951/irs990_grants/submission_year=2025/part-000000.parquet', 'https://data.spicygov.ai/generations/irs-form990/10761af7c92223df7e14269b44c78388076b5ef7864b28b896b5391c747ad951/irs990_grants/submission_year=2026/part-000000.parquet'], hive_partitioning = false) GROUP BY 1),\n             c AS (SELECT k0, n0 AS n FROM c0 WHERE n0>0 AND k0 IS NOT NULL),\n             p AS (SELECT k0, n0 AS n FROM p0 WHERE n0>0 AND k0 IS NOT NULL),\n             j AS (SELECT k0, c.n AS child_rows, coalesce(p.n, 0) AS parent_rows\n                   FROM c LEFT JOIN p USING (k0))\n        SELECT count(*) AS keys, count(*) FILTER (WHERE parent_rows=0) AS missing,\n               arg_min(concat_ws('|', k0), row(k0), 3) FILTER (WHERE parent_rows=0) AS examples,\n               (SELECT coalesce(sum(n0),0) FROM c0) AS child_input_rows,\n               coalesce(sum(child_rows),0) AS child_nonnull_rows,\n               (SELECT coalesce(sum(n0),0) FROM p0) AS parent_input_rows,\n               (SELECT count(*) FROM p) AS parent_distinct_keys,\n               (SELECT count(*) FROM p WHERE n>1) AS parent_duplicate_keys,\n               coalesce((SELECT max(n) FROM p),0) AS max_parent_multiplicity,\n               coalesce(max(parent_rows),0) AS max_matched_parent_multiplicity,\n               coalesce(sum(child_rows*parent_rows),0) AS inner_join_rows,\n               coalesce(sum(child_rows*greatest(parent_rows,1)),0) AS left_join_nonnull_rows\n        FROM j",
+        "measured_on": "2026-12-13",
+        "receipt": "docs/evidence/join-irs-eo-bmf-2026-12-14.json",
+        "measured_expected_cardinality": "many"
+      },
       "normalization": {
         "child_transforms": [
           "hyphenless_ein"
@@ -7073,14 +7195,54 @@
       "parent_columns": [
         "ein"
       ],
-      "kind": "unmeasured",
+      "kind": "scope",
       "reason": "Current IRS exempt organizations that also registered as Section 527 political organizations on Form 8871 (ss-wwzr: locally verified 260 of 1,990,059 roster EINs on the 2026-12-08 snapshot; hyphenless_ein normalization keeps raw columns untouched; awaiting first live publication).",
       "measured_via": null,
-      "baseline_keys": 0,
-      "baseline_missing": 0,
-      "floor_pct": null,
+      "baseline_keys": 1990059,
+      "baseline_missing": 1989799,
+      "floor_pct": 0.013,
       "expected_cardinality": "many",
-      "measurement": null,
+      "measurement": {
+        "join": "irs_eo_bmf.ein -> irs527_form8871.ein",
+        "kind": "scope",
+        "keys": 1990059,
+        "missing": 1989799,
+        "resolved_pct": 0.0131,
+        "examples": [
+          "000019818",
+          "000029215",
+          "000260049"
+        ],
+        "child_input_rows": 1990059,
+        "child_nonnull_rows": 1990059,
+        "parent_input_rows": 78849,
+        "parent_distinct_keys": 59746,
+        "parent_duplicate_keys": 9947,
+        "max_parent_multiplicity": 70,
+        "max_matched_parent_multiplicity": 4,
+        "inner_join_rows": 280,
+        "left_join_nonnull_rows": 1990079,
+        "child_urls": [
+          "https://data.spicygov.ai/generations/irs-eo-bmf/36f8f80b368beb052ce824d25c0c9b70f177d8ce281381dd38b4ad2b5c250758/irs_eo_bmf.parquet"
+        ],
+        "parent_urls": [
+          "https://data.spicygov.ai/generations/irs-527/278cd6f73b478d045ca1a78ad6e250ee22a2794632591fa6067bd0a1bc30cf5a/irs527_form8871.parquet"
+        ],
+        "expected_cardinality": "many",
+        "normalization": {
+          "child_transforms": [
+            "hyphenless_ein"
+          ],
+          "parent_transforms": [
+            "hyphenless_ein"
+          ]
+        },
+        "scope": "full_selected_inputs",
+        "sql": "\n        WITH c0 AS (SELECT NULLIF(TRIM(REPLACE(CAST(\"ein\" AS VARCHAR), '-', ''), E' \\t\\r\\n'), '') AS k0, count(*) AS n0 FROM read_parquet(['https://data.spicygov.ai/generations/irs-eo-bmf/36f8f80b368beb052ce824d25c0c9b70f177d8ce281381dd38b4ad2b5c250758/irs_eo_bmf.parquet'], hive_partitioning = false) GROUP BY 1), p0 AS (SELECT NULLIF(TRIM(REPLACE(CAST(\"ein\" AS VARCHAR), '-', ''), E' \\t\\r\\n'), '') AS k0, count(*) AS n0 FROM read_parquet(['https://data.spicygov.ai/generations/irs-527/278cd6f73b478d045ca1a78ad6e250ee22a2794632591fa6067bd0a1bc30cf5a/irs527_form8871.parquet'], hive_partitioning = false) GROUP BY 1),\n             c AS (SELECT k0, n0 AS n FROM c0 WHERE n0>0 AND k0 IS NOT NULL),\n             p AS (SELECT k0, n0 AS n FROM p0 WHERE n0>0 AND k0 IS NOT NULL),\n             j AS (SELECT k0, c.n AS child_rows, coalesce(p.n, 0) AS parent_rows\n                   FROM c LEFT JOIN p USING (k0))\n        SELECT count(*) AS keys, count(*) FILTER (WHERE parent_rows=0) AS missing,\n               arg_min(concat_ws('|', k0), row(k0), 3) FILTER (WHERE parent_rows=0) AS examples,\n               (SELECT coalesce(sum(n0),0) FROM c0) AS child_input_rows,\n               coalesce(sum(child_rows),0) AS child_nonnull_rows,\n               (SELECT coalesce(sum(n0),0) FROM p0) AS parent_input_rows,\n               (SELECT count(*) FROM p) AS parent_distinct_keys,\n               (SELECT count(*) FROM p WHERE n>1) AS parent_duplicate_keys,\n               coalesce((SELECT max(n) FROM p),0) AS max_parent_multiplicity,\n               coalesce(max(parent_rows),0) AS max_matched_parent_multiplicity,\n               coalesce(sum(child_rows*parent_rows),0) AS inner_join_rows,\n               coalesce(sum(child_rows*greatest(parent_rows,1)),0) AS left_join_nonnull_rows\n        FROM j",
+        "measured_on": "2026-12-13",
+        "receipt": "docs/evidence/join-irs-eo-bmf-2026-12-14.json",
+        "measured_expected_cardinality": "many"
+      },
       "normalization": {
         "child_transforms": [
           "hyphenless_ein"

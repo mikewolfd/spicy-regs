@@ -28,6 +28,7 @@ import argparse
 import calendar
 import hashlib
 import json
+import os
 import sys
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
@@ -37,6 +38,7 @@ from pathlib import Path
 import duckdb
 import httpx
 
+from spicy_regs.duckdb_settings import PUBLIC_HTTP_RETRIES, load_public_http
 from spicy_regs.public_url import resolve_r2_base_url
 from spicy_regs.sources import publication
 
@@ -298,6 +300,14 @@ def _query(sources: Mapping[str, list[str]]) -> str:
     return "\nUNION ALL\n".join(branches)
 
 
+def _connect_public_duckdb() -> duckdb.DuckDBPyConnection:
+    con = duckdb.connect(config={"custom_user_agent": "spicy-regs-freshness-check/1"})
+    load_public_http(con, PUBLIC_HTTP_RETRIES)
+    if ca_cert := (os.environ.get("SSL_CERT_FILE") or os.environ.get("CURL_CA_BUNDLE")):
+        con.execute("SET ca_cert_file = ?", [ca_cert])
+    return con
+
+
 def read_freshness_rows(base_url: str, selected_tables: Sequence[str] | None = None) -> list[FreshnessRow]:
     """Measure selected members; a broken managed target never falls back."""
     default_tables = [check.table for check in DATE_CHECKS if not check.managed_only] + list(ROW_CHANGE_BUDGETS)
@@ -306,7 +316,7 @@ def read_freshness_rows(base_url: str, selected_tables: Sequence[str] | None = N
     with publication.snapshot(base_url) as index:
         if selected_tables is None:
             tables.update(dict.fromkeys(publication.parquet_tables(index)))
-        con = duckdb.connect()
+        con = _connect_public_duckdb()
         try:
             for table in tables:
                 descriptor = publication.table_descriptor(index, f"{table}.parquet")
@@ -354,7 +364,7 @@ COVERAGE_MAX_TOTAL_DROP = 0.02
 def read_comment_counts(base_url: str) -> dict[str, int]:
     """Per-agency comment rows from the published ``comments_index`` (small: one row per group)."""
     target = publication.parquet_scan([f"{base_url.rstrip('/')}/{COMMENTS_INDEX}.parquet"])
-    with duckdb.connect() as con:
+    with _connect_public_duckdb() as con:
         return dict(con.execute(f"""SELECT agency_code, CAST(SUM(row_count) AS BIGINT) FROM {target}
                                     WHERE agency_code IS NOT NULL GROUP BY agency_code""").fetchall())
 
