@@ -138,7 +138,7 @@ class _WordTextResult:
     page_count: None = None
 
 
-def _extract_word_text(data: bytes, rendition: str) -> _WordTextResult:
+def extract_word_text(data: bytes, rendition: str) -> _WordTextResult:
     try:
         from spicy_docs.extraction.body_text import BodyTextError, rendition_text
     except ImportError:
@@ -385,7 +385,7 @@ def _preferred_attempts(
         urls = _dedupe([url for _, _, group in pending for url in group.get(rendition, [])])
         if not urls:
             continue
-        reader = extract if rendition == "pdf" else lambda data, kind=rendition: _extract_word_text(data, kind)
+        reader = extract if rendition == "pdf" else lambda data, kind=rendition: extract_word_text(data, kind)
         outcomes = _extract_unique(urls, fetch, reader, max_workers)
         unresolved = []
         for row, position, group in pending:
