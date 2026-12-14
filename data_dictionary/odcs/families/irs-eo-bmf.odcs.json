@@ -554,7 +554,7 @@
             {
               "vendor": "spicy-regs",
               "property": "reason",
-              "value": "Current IRS exempt organizations that also registered as Section 527 political organizations on Form 8871 (ss-wwzr: locally verified 260 of 1,990,059 roster EINs on the 2026-12-08 snapshot; hyphenless_ein normalization keeps raw columns untouched; awaiting first live publication)."
+              "value": "Current IRS exempt organizations that also registered as Section 527 political organizations on Form 8871 (ss-wwzr: live-verified 260 of 1,990,059 roster EINs on R2, 2026-12-14; hyphenless_ein normalization keeps raw columns untouched; docs/evidence/join-irs-eo-bmf-2026-12-14.json)."
             }
           ]
         },
@@ -609,7 +609,7 @@
             {
               "vendor": "spicy-regs",
               "property": "reason",
-              "value": "Current IRS exempt organizations linked to their Form 990 filings by nine-digit EIN (ss-wwzr: locally verified 403,805 of 1,990,059 roster EINs and 91.38% of live Form 990 filer EINs on the 2026-12-08 snapshot; Form 990-EZ, 990-PF, 990-N, and non-filing exempt entities stay unjoined; hyphenless_ein normalization keeps raw columns untouched; awaiting first live publication)."
+              "value": "Current IRS exempt organizations linked to their Form 990 filings by nine-digit EIN (ss-wwzr: live-verified 403,805 of 1,990,059 roster EINs and 91.38% of live Form 990 filer EINs on R2, 2026-12-14; Form 990-EZ, 990-PF, 990-N, and non-filing exempt entities stay unjoined; hyphenless_ein normalization keeps raw columns untouched; docs/evidence/join-irs-eo-bmf-2026-12-14.json)."
             }
           ]
         },
@@ -664,7 +664,7 @@
             {
               "vendor": "spicy-regs",
               "property": "reason",
-              "value": "Current IRS exempt organizations linked to Form 990 Schedule I domestic grant receipts by EIN (ss-wwzr: locally verified 392,443 of 1,990,059 roster EINs and 59.51% of Schedule I grant recipient EINs on the 2026-12-08 snapshot; hyphenless_ein normalization keeps raw columns untouched; awaiting first live publication)."
+              "value": "Current IRS exempt organizations linked to Form 990 Schedule I domestic grant receipts by EIN (ss-wwzr: live-verified 392,443 of 1,990,059 roster EINs and 59.51% of Schedule I grant recipient EINs on R2, 2026-12-14; hyphenless_ein normalization keeps raw columns untouched; docs/evidence/join-irs-eo-bmf-2026-12-14.json)."
             }
           ]
         },
@@ -707,7 +707,7 @@
             {
               "vendor": "spicy-regs",
               "property": "reason",
-              "value": "Each IRS exempt organization roster row links 1:1 to its regional source file inventory record (ss-wwzr: locally verified 4 of 4 regions across 1,990,059 rows in the 2026-12-08 snapshot; awaiting first live publication)."
+              "value": "Each IRS exempt organization roster row links 1:1 to its regional source file inventory record (ss-wwzr: live-verified 4 of 4 regions across 1,990,059 rows on R2, 2026-12-14; docs/evidence/join-irs-eo-bmf-2026-12-14.json)."
             }
           ]
         }
@@ -1032,7 +1032,7 @@
     {
       "vendor": "spicy-regs",
       "property": "tableJoinsSha256",
-      "value": "ea1f144b507cf94661880862f1b60f1f457678fce9eda9e5d2c828919c3c9698"
+      "value": "f685512d9365c05a5df5b3ff6f09e5b615ffd5666a36db003a90a04fb9e9b2eb"
     }
   ]
 }

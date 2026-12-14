@@ -87,9 +87,10 @@ for regional CSV inputs above the 50 MiB bulk evidence limit (`eo2.csv`, `eo3.cs
   `workflow_dispatch` defaults to `skip_upload=true` for dry-run rehearsal). It
   reads live published state via `irs_eo_bmf published-state`, acquires all four
   regions, and runs `irs_eo_bmf assess-refresh`:
-  - **Unchanged no-op:** when the directory page SHA-256 and all four regional
-    CSV SHA-256 digests match the live generation, the run exits green without
-    building or writing to R2.
+  - **Unchanged no-op:** when the posting date, declared record count, and all
+    four regional CSV SHA-256 digests match the live generation, the run exits
+    green without building or writing to R2 (recording cosmetic directory-page
+    HTML byte drift via `directory_page_changed`).
   - **Stale / inconsistent refusal:** refuses before build or publish when any
     region is missing (HTTP 404/410), refused (HTTP 401/403), empty, failed, or
     absent; when regional `Last-Modified` timestamps span more than 7 days or
@@ -99,17 +100,19 @@ for regional CSV inputs above the 50 MiB bulk evidence limit (`eo2.csv`, `eo3.cs
   - **Recovery after incomplete input:** once all four regions return consistent
     captures on a subsequent run, `assess-refresh` permits the build and
     `publish-local-generation --expect-prior` atomically advances the pointer.
-- **Freshness monitoring:** `scripts/check_rollup_freshness.py` checks
+- **Freshness monitoring:** `scripts/check_rollup_freshness.py` monitors
   `snapshot_date` on both `irs_eo_bmf` and `irs_eo_bmf_region_files` (50-day
   budget covering a 35-day observed monthly posting interval plus 7-day weekly
-  polling plus 8 days grace, gated on `managed_only=True` until first live
-  publish) alongside `FAMILY_CADENCE["irs-eo-bmf"]` (`months=1`, `release_lag=1`,
-  `grace=27`).
+  polling plus 8 days grace; `managed_only=True` keeps it scoped to buckets
+  whose `publication.v2.json` publishes the managed generation, so
+  `https://data.spicygov.ai` monitors both tables automatically without 404ing
+  against legacy flat-Parquet hosts) alongside `FAMILY_CADENCE["irs-eo-bmf"]`
+  (`months=1`, `release_lag=1`, `grace=27`).
 - **Cross-family joins (ss-u6av):** `table_joins.json` links `irs_eo_bmf` to
   `irs_eo_bmf_region_files` on `source_region`, and cross-family by normalized
   nine-digit `ein` (`hyphenless_ein`) to `irs990_filings.ein`,
-  `irs990_grants.recipient_ein`, and `irs527_form8871.ein`. Once live on R2,
-  record exact live baselines with `scripts/check_table_joins.py --record`.
+  `irs990_grants.recipient_ein`, and `irs527_form8871.ein`, with live R2
+  baselines recorded in `docs/evidence/join-irs-eo-bmf-2026-12-14.json`.
 - **Consumer handoff (SpicyEntities):** `spicyentities` pins the verified
   snapshot via `bundles/irs-eo-bmf.pin.json` (default root
   `../artifacts/spicyentities-irs-eo-bmf`, verified with

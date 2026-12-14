@@ -115,6 +115,8 @@ EXTERNAL_DATE_CHECKS = (
     # Monthly IRS EO BMF regional extract polled weekly (refresh-irs-eo-bmf.yml, Sundays 08:19 UTC).
     # Observed 2026 IRS posting dates: 09/08, 10/13 (35d), 11/10 (28d), 12/08 (28d). A 50-day budget
     # covers a 35-day monthly interval plus 7-day weekly polling plus 8 days holiday/posting grace.
+    # Keep managed_only=True because irs-eo-bmf is published solely as a managed generation (no legacy
+    # flat Parquet fallback); publication.v2.json on data.spicygov.ai includes both tables automatically.
     DateCheck("irs_eo_bmf", "snapshot_date", 50, "snapshot date", managed_only=True),
     DateCheck("irs_eo_bmf_region_files", "snapshot_date", 50, "snapshot date", managed_only=True),
 )

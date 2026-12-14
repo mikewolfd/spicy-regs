@@ -1358,29 +1358,30 @@ JOINS += (
 
     # Cluster 3: Nonprofit & political tax flow (irs-eo-bmf <-> irs-form990 <-> irs-527 + FEC via EAIN).
     _join("irs_eo_bmf", "source_region", "irs_eo_bmf_region_files", "source_region",
-          0, 0, "unmeasured",
+          4, 0, "complete",
           "Each IRS exempt organization roster row links 1:1 to its regional source file inventory record "
-          "(ss-wwzr: locally verified 4 of 4 regions across 1,990,059 rows in the 2026-12-08 snapshot; "
-          "awaiting first live publication).",
+          "(ss-wwzr: live-verified 4 of 4 regions across 1,990,059 rows on R2, 2026-12-14; "
+          "docs/evidence/join-irs-eo-bmf-2026-12-14.json).",
           expected_cardinality="one"),
     _join("irs_eo_bmf", "ein", "irs990_filings", "ein",
-          0, 0, "unmeasured",
+          1_990_059, 1_586_254, "scope",
           "Current IRS exempt organizations linked to their Form 990 filings by nine-digit EIN "
-          "(ss-wwzr: locally verified 403,805 of 1,990,059 roster EINs and 91.38% of live Form 990 filer EINs "
-          "on the 2026-12-08 snapshot; Form 990-EZ, 990-PF, 990-N, and non-filing exempt entities stay unjoined; "
-          "hyphenless_ein normalization keeps raw columns untouched; awaiting first live publication).",
+          "(ss-wwzr: live-verified 403,805 of 1,990,059 roster EINs and 91.38% of live Form 990 filer EINs "
+          "on R2, 2026-12-14; Form 990-EZ, 990-PF, 990-N, and non-filing exempt entities stay unjoined; "
+          "hyphenless_ein normalization keeps raw columns untouched; docs/evidence/join-irs-eo-bmf-2026-12-14.json).",
           expected_cardinality="many", child_transforms="hyphenless_ein", parent_transforms="hyphenless_ein"),
     _join("irs_eo_bmf", "ein", "irs990_grants", "recipient_ein",
-          0, 0, "unmeasured",
+          1_990_059, 1_597_616, "scope",
           "Current IRS exempt organizations linked to Form 990 Schedule I domestic grant receipts by EIN "
-          "(ss-wwzr: locally verified 392,443 of 1,990,059 roster EINs and 59.51% of Schedule I grant recipient EINs "
-          "on the 2026-12-08 snapshot; hyphenless_ein normalization keeps raw columns untouched; awaiting first live publication).",
+          "(ss-wwzr: live-verified 392,443 of 1,990,059 roster EINs and 59.51% of Schedule I grant recipient EINs "
+          "on R2, 2026-12-14; hyphenless_ein normalization keeps raw columns untouched; "
+          "docs/evidence/join-irs-eo-bmf-2026-12-14.json).",
           expected_cardinality="many", child_transforms="hyphenless_ein", parent_transforms="hyphenless_ein"),
     _join("irs_eo_bmf", "ein", "irs527_form8871", "ein",
-          0, 0, "unmeasured",
+          1_990_059, 1_989_799, "scope",
           "Current IRS exempt organizations that also registered as Section 527 political organizations on Form 8871 "
-          "(ss-wwzr: locally verified 260 of 1,990,059 roster EINs on the 2026-12-08 snapshot; hyphenless_ein "
-          "normalization keeps raw columns untouched; awaiting first live publication).",
+          "(ss-wwzr: live-verified 260 of 1,990,059 roster EINs on R2, 2026-12-14; hyphenless_ein "
+          "normalization keeps raw columns untouched; docs/evidence/join-irs-eo-bmf-2026-12-14.json).",
           expected_cardinality="many", child_transforms="hyphenless_ein", parent_transforms="hyphenless_ein"),
     _join("irs527_form8871", "ein", "irs990_filings", "ein",
           59_746, 59_613, "scope",
