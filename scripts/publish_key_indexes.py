@@ -167,6 +167,14 @@ def _select_eligible_tables(
             id_types = [str(col_types.get(c, "")).upper() for c in identity]
             if any(t in UNSUPPORTED_TYPES or t.endswith("[]") or not t for t in id_types):
                 continue
+            total_bytes = int(
+                table_entry.get("byteSize")
+                or sum(int(m.get("byteSize") or 0) for m in (table_entry.get("members") or []))
+            )
+            # Skip duplicating giant (>1 GiB) all-column-identity tables (e.g. fec_record_evidence,
+            # 13/13 columns / 68.75 GB uncompressed) where a sidecar would copy the entire table.
+            if wanted is None and len(identity) >= len(col_types) and total_bytes > 1_000_000_000:
+                continue
             candidates.append(
                 {
                     "table": table_id,
