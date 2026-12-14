@@ -18,6 +18,7 @@ MAX_ROW_GROUP_BYTES = 64 * 1024**2
 ROW_GROUP_ROWS = 128 * 1024
 PAGE_BYTES = 256 * 1024
 FOOTER_WARNING_BYTES = 14 * 1024**2
+KEY_INDEX_META_KEY = b"spicy_regs.key_index.v1"
 # PyArrow 23 drops bounds over 4096 bytes. Its Python API exposes per-column
 # statistics selection, not a configurable truncation length.
 # Retain indexes for filter keys and omit min/max payloads for narrative and raw fields.
@@ -48,6 +49,17 @@ def _statistics(schema):
             yield path
 
     return [path for field in schema for path in leaves(field.name, field.type, field.name)]
+
+
+def statistics_columns(schema, required=()):
+    """Default statistics columns plus any explicitly required leaf paths (e.g. identity keys)."""
+    cols = _statistics(schema)
+    seen = set(cols)
+    for name in required:
+        if name not in seen:
+            cols.append(name)
+            seen.add(name)
+    return cols
 
 
 def _narrow_physical_width(dtype):
