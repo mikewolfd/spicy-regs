@@ -439,3 +439,20 @@ def test_remote_http_member_sends_custom_user_agent_and_verifies_size(tmp_path: 
         srv.server_close()
 
 
+def test_two_phase_disk_backed_duckdb_matches_arrow(tmp_path: Path):
+    # 6 members exceeds TWO_PHASE_MEMBER_THRESHOLD (4), exercising batched work.duckdb ingest + threads=2 sort.
+    members = []
+    for i in range(6):
+        keys = [f"k-{5 - i}-{j:02d}" for j in reversed(range(5))]
+        members.append(_write_member(tmp_path / f"part-{i}.parquet", pa.table({"id": keys})))
+
+    out_arrow = tmp_path / "arrow.idx.parquet"
+    out_duck = tmp_path / "duck.idx.parquet"
+    r_arrow = key_index.build_key_index(members, out_arrow, table="six", identity=["id"], out_of_core_threshold_rows=100)
+    r_duck = key_index.build_key_index(members, out_duck, table="six", identity=["id"], out_of_core_threshold_rows=0)
+
+    assert r_arrow.rows == 30 and r_duck.rows == 30
+    assert pq.read_table(out_arrow).equals(pq.read_table(out_duck))
+
+
+
