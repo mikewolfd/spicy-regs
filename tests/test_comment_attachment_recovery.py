@@ -4,6 +4,9 @@ from __future__ import annotations
 
 import hashlib
 import json
+import threading
+import time
+from collections.abc import Iterator
 from pathlib import Path
 
 import duckdb
@@ -13,6 +16,15 @@ import pytest
 from spicy_regs.pipelines import comment_attachment_recovery as recovery
 
 pymupdf = pytest.importorskip("pymupdf")
+
+
+@pytest.fixture(autouse=True)
+def _reset_stop() -> Iterator[None]:
+    recovery.STOP.clear()
+    try:
+        yield
+    finally:
+        recovery.STOP.clear()
 
 HOST = "https://downloads.regulations.gov"
 DENIED = b'<?xml version="1.0" encoding="UTF-8"?>\n<Error><Code>AccessDenied</Code><Message>Access Denied</Message></Error>'
@@ -212,18 +224,21 @@ def test_every_format_position_and_post_gets_one_outcome(inputs: dict) -> None:
     assert outcomes(inputs, "posts")[("3",)]["outcome"] == "usable_text"
     # A served file of another size is a different version: kept, never offered as this version's text.
     mismatch = formats[("4", 0, 0)]
-    assert (mismatch["outcome"], mismatch["cause"], mismatch["size_check"]) == ("version_mismatch", "served_size_differs_from_declared", "differs")
+    assert (mismatch["outcome"], mismatch["cause"], mismatch["size_check"]) == ("version_mismatch", "served_size_differs_from_declared", "mismatched")
+    assert formats[("2", 0, 0)]["size_check"] == "matched"
     assert mismatch["retained"] == 1
     # An undeclared size cannot be checked; the bytes decide. An HTML page is not a PDF, and a broken package is unreadable.
     assert (formats[("5", 0, 0)]["outcome"], formats[("5", 0, 0)]["cause"]) == ("unreadable", "served_html_for_pdf")
     assert formats[("5", 1, 0)]["outcome"] == "unreadable" and formats[("5", 1, 0)]["size_check"] == "undeclared"
+    assert summary["distinct_files"]["formats_reused_from_archive"] == 0
+    assert any(row["size_check"] == "undeclared" for row in summary["formats_by_size_check"])
 
     assert sum(row["formats"] for row in summary["formats_by_outcome"]) == 9
     assert sum(row["positions"] for row in summary["positions_by_outcome"]) == 8
     assert sum(row["posts"] for row in summary["posts_by_outcome"]) == 4
-    pages = duckdb.sql(f"SELECT sha256, page, method, text FROM '{inputs['work']}/text/*.parquet' ORDER BY 1, 2").fetchall()
+    pages = duckdb.sql(f"SELECT sha256, page, method, text, render_dpi FROM '{inputs['work']}/text/*.parquet' ORDER BY 1, 2").fetchall()
     letter = [row for row in pages if row[0] == hashlib.sha256(LETTER).hexdigest()]
-    assert [(page, method) for _, page, method, _ in letter] == [(1, "native"), (2, "native")]
+    assert [(page, method, dpi) for _, page, method, _, dpi in letter] == [(1, "native", None), (2, "native", None)]
     assert "Example Dairy Association" in letter[0][3] and "Sincerely" in letter[1][3]
 
 
@@ -297,8 +312,13 @@ def test_digest_only_files_can_be_kept_later_if_the_publisher_still_serves_the_s
     source = Source(changed)
     wanted = [hashlib.sha256(body).hexdigest() for body in (LETTER, SCAN)]
     result = recovery.retain(inputs["work"], raw_root=inputs["raw_root"], digests=wanted, stop_floor=0, transport=source, sleep=lambda s: None)
-    # Four URLs serve the letter; the scan now differs at the publisher and is not accepted as the same original.
-    assert result == {"wanted": 5, "retained": 4, "changed_at_publisher": 1, "unavailable": 0, "stopped": None}
+    # Four URLs serve the letter, but retain fetches each distinct sha256 once and marks all four URLs retained.
+    assert result == {"wanted": 2, "retained": 1, "changed_at_publisher": 1, "unavailable": 0, "stopped": None}
+    assert len(source.requests) == 2
+    db = recovery.connect(inputs["work"])
+    retained_flags = [row[0] for row in db.execute("SELECT retained FROM fetches WHERE sha256=?", [wanted[0]])]
+    db.close()
+    assert retained_flags == [1, 1, 1, 1]
     stored = inputs["raw_root"] / "objects/sha256" / wanted[0][:2] / wanted[0]
     assert stored.read_bytes() == LETTER and not (stored.parent.parent / wanted[1][:2] / wanted[1]).exists()
     summary = recovery.report(inputs["work"])
@@ -306,6 +326,42 @@ def test_digest_only_files_can_be_kept_later_if_the_publisher_still_serves_the_s
     # A second pass asks only for the file still not kept.
     again = recovery.retain(inputs["work"], raw_root=inputs["raw_root"], digests=wanted, stop_floor=0, transport=source, sleep=lambda s: None)
     assert (again["wanted"], again["retained"], again["changed_at_publisher"]) == (1, 0, 1)
+
+
+def test_retain_falls_back_to_next_url_and_stops_on_throttling(inputs: dict) -> None:
+    build(inputs)
+    run(inputs, Source(), retain_floor=1 << 60)
+    letter_sha = hashlib.sha256(LETTER).hexdigest()
+    # First URL in sorted order fails with 404; retain falls back to the second URL and skips the remaining two.
+    fallback_served = dict(SERVED) | {f"{HOST}/X-2020-0001-0002/attachment_1.doc": (404, b"NoSuchKey")}
+    source = Source(fallback_served)
+    result = recovery.retain(
+        inputs["work"], raw_root=inputs["raw_root"], digests=[letter_sha], stop_floor=0, transport=source, sleep=lambda s: None
+    )
+    assert result == {"wanted": 1, "retained": 1, "changed_at_publisher": 0, "unavailable": 0, "stopped": None}
+    assert len(source.requests) == 2
+
+    # A 429 or 503 during retain stops immediately after 1 attempt (max_requests=1).
+    scan_sha = hashlib.sha256(SCAN).hexdigest()
+
+    class Throttled(httpx.MockTransport):
+        def __init__(self, status: int) -> None:
+            self.requests: list[str] = []
+            self.status = status
+            super().__init__(self._answer)
+
+        def _answer(self, request: httpx.Request) -> httpx.Response:
+            self.requests.append(str(request.url))
+            return httpx.Response(self.status, stream=httpx.ByteStream(b"SlowDown"), headers={"retry-after": "30"})
+
+    for status in (429, 503):
+        throttled = Throttled(status)
+        stopped = recovery.retain(
+            inputs["work"], raw_root=inputs["raw_root"], digests=[scan_sha], stop_floor=0, transport=throttled, sleep=lambda s: None
+        )
+        assert len(throttled.requests) == 1
+        assert stopped["retained"] == 0 and stopped["unavailable"] == 0
+        assert stopped["stopped"] is not None and "rejected this client" in stopped["stopped"] and "30s" in stopped["stopped"]
 
 
 def test_retrying_a_failed_digest_only_file_keeps_its_first_result(inputs: dict) -> None:
@@ -334,6 +390,59 @@ def test_report_drops_page_rows_left_by_an_interrupted_or_retried_reading(inputs
     assert summary["superseded_page_rows_removed"] == rows.num_rows
     assert duckdb.sql(f"SELECT count(*), count(DISTINCT (sha256, page)) FROM '{text}/*.parquet'").fetchone() == (rows.num_rows, rows.num_rows)
     assert pq.read_table(part).equals(rows) and recovery.report(inputs["work"])["superseded_page_rows_removed"] == 0
+    # Superseded rows are quarantined into text-quarantine/, never deleted outright.
+    quarantined = sorted((inputs["work"] / "text-quarantine").glob("superseded-*.parquet"))
+    assert len(quarantined) == 1 and pq.read_table(quarantined[0]).equals(rows)
+
+
+def test_report_preserves_text_parts_when_work_sqlite_is_missing_fresh_or_rebuilt(inputs: dict) -> None:
+    import pyarrow.parquet as pq
+
+    build(inputs)
+    run(inputs, Source(), retain_floor=1 << 60)
+    text = inputs["work"] / "text"
+    part = next(text.glob("part-*.parquet"))
+    original = pq.read_table(part)
+    assert original.num_rows > 0
+
+    # 1. Missing work.sqlite: report refuses without recreating work.sqlite or mutating text parts.
+    work_db = inputs["work"] / "work.sqlite"
+    work_db.unlink()
+    with pytest.raises(ValueError, match="missing"):
+        recovery.report(inputs["work"])
+    assert not work_db.exists()
+    assert pq.read_table(part).equals(original)
+
+    # 2. Fresh empty work.sqlite (no inventory meta): report refuses before touching text parts.
+    recovery.connect(inputs["work"]).close()
+    with pytest.raises(ValueError, match="inventory"):
+        recovery.report(inputs["work"])
+    assert pq.read_table(part).equals(original)
+
+    # 3. Rebuilt inventory with an empty objects table: digests with no objects record are preserved intact.
+    build(inputs)
+    summary = recovery.report(inputs["work"])
+    assert summary["superseded_page_rows_removed"] == 0
+    assert pq.read_table(part).equals(original)
+    assert not (inputs["work"] / "text-quarantine").exists()
+
+    # 4. Shared lock file serializes report with extract flushes.
+    entered = threading.Event()
+    finished = threading.Event()
+
+    def run_report() -> None:
+        entered.set()
+        recovery.report(inputs["work"])
+        finished.set()
+
+    with recovery._work_lock(inputs["work"]):
+        worker = threading.Thread(target=run_report)
+        worker.start()
+        assert entered.wait(timeout=5)
+        time.sleep(0.05)
+        assert not finished.is_set()
+    worker.join(timeout=5)
+    assert finished.is_set()
 
 
 def test_free_space_under_the_stop_floor_reads_nothing(inputs: dict) -> None:
@@ -389,6 +498,291 @@ def test_a_block_by_the_host_stops_requests_and_is_not_recorded_as_a_result(inpu
     assert recovery.report(inputs["work"])["formats_by_outcome"]
 
 
+def test_429_503_and_consecutive_transport_errors_trip_circuit_breaker(inputs: dict) -> None:
+    # F8: rates below 0.5 req/s strictly slow down rather than speeding up to 2.0s.
+    pace = recovery._Pace(0.25, lambda _: None)
+    assert pace.interval == pytest.approx(4.0)
+    pace.resume_slower()
+    assert pace.interval == pytest.approx(8.0)
+
+    # 1. HTTP 429 with Retry-After and 3 workers: waiting threads recheck halted after pace.wait(),
+    #    max_requests=1 sends no hidden retry, and cooldown honors Retry-After > cooldown.
+    build(inputs)
+    halted_seen = threading.Event()
+
+    class Throttle429(Source):
+        def __init__(self) -> None:
+            super().__init__()
+            self.lifted = False
+            self.throttled = 0
+
+        def _answer(self, request: httpx.Request) -> httpx.Response:
+            if not self.lifted:
+                self.requests.append(str(request.url))
+                self.throttled += 1
+                halted_seen.set()
+                return httpx.Response(
+                    429,
+                    stream=httpx.ByteStream(b"Too Many Requests"),
+                    headers={"content-type": "text/plain", "retry-after": "45"},
+                )
+            return super()._answer(request)
+
+    source429 = Throttle429()
+    waits: list[float] = []
+
+    def paced_sleep(seconds: float) -> None:
+        waits.append(seconds)
+        if seconds >= 45:
+            source429.lifted = True
+        else:
+            # Hold sibling workers inside pace.wait() until worker 1 has received 429 and set halted.
+            halted_seen.wait(timeout=5)
+            time.sleep(0.02)
+
+    result = fetch(inputs, source429, workers=3, rate=5.0, batch=9, cooldown=10, sleep=paced_sleep)
+    assert (result["stopped"], result["remaining"]) == (None, 0)
+    assert source429.throttled == 1 and result["rejected_requests"] == 1
+    assert any(delay >= 45 for delay in waits)
+
+    # 2. HTTP 503 SlowDown with 2 workers and cooldown=0 halts immediately without recording the 503 row.
+    fresh_raw = inputs["raw_root"].with_name("raw-503")
+    fresh_raw.mkdir()
+    fresh_work = inputs["work"].with_name("work-503")
+    inputs_503 = inputs | {"work": fresh_work, "raw_root": fresh_raw}
+    build(inputs_503)
+    seen_503 = threading.Event()
+
+    class SlowDown503(Source):
+        def __init__(self) -> None:
+            super().__init__()
+            self.throttled = 0
+
+        def _answer(self, request: httpx.Request) -> httpx.Response:
+            self.requests.append(str(request.url))
+            self.throttled += 1
+            seen_503.set()
+            return httpx.Response(503, stream=httpx.ByteStream(b"<Error><Code>SlowDown</Code></Error>"))
+
+    source503 = SlowDown503()
+
+    def wait_503(seconds: float) -> None:
+        seen_503.wait(timeout=5)
+        time.sleep(0.02)
+
+    result503 = fetch(inputs_503, source503, workers=2, rate=5.0, batch=9, cooldown=0, sleep=wait_503)
+    assert source503.throttled == 1 and result503["rejected_requests"] == 1
+    assert result503["read"] == 0 and result503["remaining"] == 9
+    assert result503["stopped"] is not None and "rejected this client" in result503["stopped"]
+    db = recovery.connect(inputs_503["work"])
+    assert db.execute("SELECT count(*) FROM fetches").fetchone()[0] == 0
+    db.close()
+
+    # 3. Three consecutive transport errors trip the breaker instead of burning through the whole queue.
+    class BrokenTransport(Source):
+        def _answer(self, request: httpx.Request) -> httpx.Response:
+            self.requests.append(str(request.url))
+            raise httpx.ConnectError("network down")
+
+    broken = BrokenTransport()
+    result_err = fetch(inputs_503, broken, workers=1, batch=9, cooldown=0, transport_error_limit=3)
+    assert len(broken.requests) == 3
+    assert result_err["rejected_requests"] == 1
+    assert result_err["stopped"] is not None and "rejected this client" in result_err["stopped"]
+
+
+def test_stop_clean_shutdown_across_fetch_retain_and_extract(inputs: dict, monkeypatch: pytest.MonkeyPatch) -> None:
+    # 1. fetch stops cleanly on STOP after the in-flight request and preserves finished rows.
+    build(inputs)
+
+    class StopAfterOne(Source):
+        def _answer(self, request: httpx.Request) -> httpx.Response:
+            response = super()._answer(request)
+            recovery.STOP.set()
+            return response
+
+    source = StopAfterOne()
+    stopped_fetch = fetch(inputs, source, workers=1, batch=9)
+    assert stopped_fetch["read"] == 1 and stopped_fetch["remaining"] == 8
+    assert stopped_fetch["stopped"] is not None and "stop requested" in stopped_fetch["stopped"]
+    recovery.STOP.clear()
+
+    # Default sleep (STOP.wait) wakes immediately when STOP is set during cooldown.
+    class Always429(Source):
+        def _answer(self, request: httpx.Request) -> httpx.Response:
+            self.requests.append(str(request.url))
+            threading.Timer(0.05, recovery.STOP.set).start()
+            return httpx.Response(429, stream=httpx.ByteStream(b"Too Many Requests"))
+
+    started = time.monotonic()
+    interrupted = recovery.fetch(
+        inputs["work"], raw_root=inputs["raw_root"], workers=1, batch=8, retain_floor=0, stop_floor=0,
+        cooldown=60.0, transport=Always429(),
+    )
+    assert time.monotonic() - started < 5.0
+    assert interrupted["stopped"] is not None and "stop requested" in interrupted["stopped"]
+    recovery.STOP.clear()
+
+    # Default sleep (STOP.wait) also wakes immediately during the spool wait loop (F7).
+    spool_dir = inputs["work"] / "spool"
+    spool_dir.mkdir(exist_ok=True)
+    dummy_spool = spool_dir / ("f" * 64)
+    dummy_spool.write_bytes(b"x" * 1024)
+    threading.Timer(0.05, recovery.STOP.set).start()
+    started = time.monotonic()
+    spool_stopped = recovery.fetch(
+        inputs["work"], raw_root=inputs["raw_root"], workers=1, batch=8, retain_floor=0, stop_floor=0,
+        spool_limit=10, spool_wait=60.0, transport=Source(),
+    )
+    dummy_spool.unlink(missing_ok=True)
+    assert time.monotonic() - started < 5.0
+    assert spool_stopped["stopped"] is not None and "stop requested" in spool_stopped["stopped"]
+    recovery.STOP.clear()
+
+    # Finish fetching digest-only so we can test retain and extract STOP paths.
+    (inputs["work"] / "work.sqlite").unlink()
+    build(inputs)
+    fetch(inputs, Source(), retain_floor=1 << 60, workers=1)
+
+    # 2. retain stops cleanly on STOP after one digest, keeping that digest retained.
+    class StopRetainAfterOne(Source):
+        def _answer(self, request: httpx.Request) -> httpx.Response:
+            response = super()._answer(request)
+            recovery.STOP.set()
+            return response
+
+    stopped_retain = recovery.retain(
+        inputs["work"], raw_root=inputs["raw_root"], stop_floor=0, transport=StopRetainAfterOne(), sleep=lambda s: None
+    )
+    assert stopped_retain["retained"] == 1
+    assert stopped_retain["stopped"] is not None and "stop requested" in stopped_retain["stopped"]
+    recovery.STOP.clear()
+
+    # 3. extract flushes cleanly in finally on STOP and leaves unfinished files for the next run.
+    original_wait = recovery.wait
+
+    def stop_after_first_ready(objects, timeout=None):
+        ready = original_wait(objects, timeout=timeout)
+        if ready:
+            recovery.STOP.set()
+        return ready
+
+    monkeypatch.setattr(recovery, "wait", stop_after_first_ready)
+    partial = recovery.extract(
+        inputs["work"], raw_root=inputs["raw_root"], workers=1, timeout=120, settings=recovery.ExtractSettings(ocr=False)
+    )
+    monkeypatch.setattr(recovery, "wait", original_wait)
+    recovery.STOP.clear()
+    assert partial["extracted"] == 1
+    db = recovery.connect(inputs["work"])
+    recorded_before = db.execute("SELECT count(*) FROM objects").fetchone()[0]
+    db.close()
+    assert recorded_before == 1
+    # Even if an exception aborts extract before the batch ends, finally flushes already-finished pending work.
+    calls = 0
+
+    def fail_on_second_wait(objects, timeout=None):
+        nonlocal calls
+        ready = original_wait(objects, timeout=timeout)
+        if ready:
+            calls += 1
+            if calls == 2:
+                raise RuntimeError("simulated interrupt")
+        return ready
+
+    monkeypatch.setattr(recovery, "wait", fail_on_second_wait)
+    with pytest.raises(RuntimeError, match="simulated interrupt"):
+        recovery.extract(
+            inputs["work"], raw_root=inputs["raw_root"], workers=1, timeout=120, settings=recovery.ExtractSettings(ocr=False)
+        )
+    monkeypatch.setattr(recovery, "wait", original_wait)
+    db = recovery.connect(inputs["work"])
+    recorded_mid = db.execute("SELECT count(*) FROM objects").fetchone()[0]
+    db.close()
+    assert recorded_mid == 2
+    # Resuming extract completes the remaining 2 distinct files without repeating finished ones.
+    rest = recovery.extract(
+        inputs["work"], raw_root=inputs["raw_root"], workers=1, timeout=120, settings=recovery.ExtractSettings(ocr=False)
+    )
+    assert rest["extracted"] == 2
+
+
+def test_timeout_keeps_spool_copy_and_skips_worker_restart_on_stop(inputs: dict, monkeypatch: pytest.MonkeyPatch) -> None:
+    build(inputs)
+    fetch(inputs, Source(), retain_floor=1 << 60, workers=1)
+    spool = inputs["work"] / "spool"
+    spooled_before = {path.name for path in spool.iterdir()}
+    assert len(spooled_before) == 4
+
+    class HangingWorker:
+        instances: list[HangingWorker] = []
+
+        def __init__(self, raw_root: Path, spool_dir: Path, settings: recovery.ExtractSettings) -> None:
+            self.task: tuple[str, str] | None = None
+            self.started = 0.0
+            self.channel = object()
+            self.restarts = 0
+            self.kills = 0
+            self.stops = 0
+            HangingWorker.instances.append(self)
+
+        class _Alive:
+            @staticmethod
+            def is_alive() -> bool:
+                return True
+
+        process = _Alive()
+
+        def give(self, task: tuple[str, str]) -> None:
+            self.task = task
+            self.started = time.monotonic() - 10.0  # already past timeout
+
+        def kill(self) -> None:
+            self.kills += 1
+
+        def restart(self) -> None:
+            self.restarts += 1
+
+        def stop(self) -> None:
+            self.stops += 1
+
+    monkeypatch.setattr(recovery, "_Worker", HangingWorker)
+    monkeypatch.setattr(recovery, "wait", lambda _channels, timeout=None: [])
+
+    # When STOP is set as a worker times out, it kills instead of restarting and preserves the spool copy (F7, F9).
+    HangingWorker.instances.clear()
+    original_give = HangingWorker.give
+
+    def give_and_stop(self, task: tuple[str, str]) -> None:
+        original_give(self, task)
+        recovery.STOP.set()
+
+    monkeypatch.setattr(HangingWorker, "give", give_and_stop)
+    result = recovery.extract(
+        inputs["work"], raw_root=inputs["raw_root"], workers=1, timeout=1.0, settings=recovery.ExtractSettings(ocr=False)
+    )
+    recovery.STOP.clear()
+    worker = HangingWorker.instances[0]
+    assert result["states"] == {"failed_extraction": 1}
+    assert worker.kills == 1 and worker.restarts == 0 and worker.stops == 1
+    db = recovery.connect(inputs["work"])
+    timed_out = db.execute("SELECT sha256, state, cause FROM objects").fetchall()
+    db.close()
+    assert len(timed_out) == 1 and timed_out[0]["cause"] == "timeout_after_1s"
+    # F9: spool copy is preserved for retry after timeout_after_*.
+    assert (spool / timed_out[0]["sha256"]).is_file()
+
+    # Without STOP, a timeout restarts the worker and idle cleanup still preserves all timed-out spool copies (F9).
+    monkeypatch.setattr(HangingWorker, "give", original_give)
+    HangingWorker.instances.clear()
+    rest_result = recovery.extract(
+        inputs["work"], raw_root=inputs["raw_root"], workers=1, timeout=1.0, settings=recovery.ExtractSettings(ocr=False)
+    )
+    assert rest_result["states"] == {"failed_extraction": 3}
+    assert HangingWorker.instances[0].restarts == 3
+    assert {path.name for path in spool.iterdir()} == spooled_before
+
+
 class Typist:
     """A recognizer that answers with fixed text and counts the pages it was shown."""
 
@@ -408,12 +802,15 @@ def test_scanned_pages_are_recognized_within_the_page_bound() -> None:
     result = recovery.extract_bytes(scan, "pdf", recovery.ExtractSettings(ocr_head=2, ocr_tail=1), backend)
     assert backend.calls == 3
     assert [method for _, method, _ in result.pages] == ["ocr", "ocr", *["ocr_skipped"] * 4, "ocr"]
+    assert result.page_dpi == {1: 200, 2: 200, 7: 200}
+    assert "@200dpi" in (result.extractor or "")
     assert result.state == "usable_text" and result.count("ocr_skipped") == 4
 
     # A typed page keeps its own text and never reaches the recognizer.
     backend = Typist()
     result = recovery.extract_bytes(LETTER, "pdf", recovery.ExtractSettings(), backend)
     assert backend.calls == 0 and [method for _, method, _ in result.pages] == ["native", "native"]
+    assert result.page_dpi == {}
 
     assert recovery.extract_bytes(b"", "pdf").state == "valid_empty"
     # A sheet too large to render at full resolution is read from a coarse render, not dropped as a page error.
@@ -423,6 +820,8 @@ def test_scanned_pages_are_recognized_within_the_page_bound() -> None:
     backend = Typist()
     large = recovery.extract_bytes(sheet.tobytes(), "pdf", recovery.ExtractSettings(), backend)
     assert (large.state, [method for _, method, _ in large.pages], backend.calls) == ("usable_text", ["ocr"], 1)
+    assert large.page_dpi == {1: 60}
+    assert "@60dpi" in (large.extractor or "") and "@200dpi" not in (large.extractor or "")
     # A typed letter saved as plain text under a .doc name is read as text, not refused as a bad Word file.
     note = recovery.extract_bytes("From: Example Growers Cooperative\nWe oppose the rule \u2014 strongly.".encode("cp1252"), "doc")
     assert (note.state, note.kind, note.pages[0][:2]) == ("usable_text", "text", (0, "text")) and "\u2014" in note.pages[0][2]

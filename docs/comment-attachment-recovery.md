@@ -65,7 +65,8 @@ $RUN report
 | File | Content |
 |---|---|
 | `work.sqlite` | Stage state: `formats`, `fetches` (one row per URL), `objects` (one row per distinct file). |
-| `text/part-*.parquet` | One row per page of each distinct file: `sha256`, `page`, `page_count`, `method`, `chars`, `text`. Word and plain-text files are unpaginated and use page `0`. |
+| `text/part-*.parquet` | One row per page of each distinct file: `sha256`, `page`, `page_count`, `method`, `chars`, `text`, `render_dpi` (set on OCR pages, null otherwise). Word and plain-text files are unpaginated and use page `0`. |
+| `text-quarantine/` | Superseded page rows quarantined by `report` before rewriting a part file, never deleted outright. |
 | `formats.parquet`, `positions.parquet`, `posts.parquet` | One outcome per format, position and post, with the cause, digest, sizes and receipt key. |
 | `summary.json`, `gap-by-agency.csv` | Reconciled counts, and what is still missing by agency and cause. |
 | `resources.jsonl` | One line per batch: free disk, load, counts, rejected requests. |
@@ -76,7 +77,7 @@ outcome among its formats, in this order.
 
 | Outcome | Meaning |
 |---|---|
-| `usable_text` | The file is held, matches the declared size, and yielded text. `cause` says whether it was the native layer, recognition or both. |
+| `usable_text` | The file was fetched and yielded text, with either a matching declared size (`size_check = 'matched'`) or no declared size (`size_check = 'undeclared'`, which cannot be size-verified). Original bytes are held in the archive when `retained = 1`, or recorded digest-only when fetched below the disk floor (`retained = 0`). `cause` says whether it was the native layer, recognition or both. |
 | `valid_empty` | The file opened and has no text, even after recognition, or is zero bytes. |
 | `failed_extraction` | The file opened but reading did not finish: a timeout, page errors, or no text on the pages inside the recognition bound. |
 | `unreadable` | The bytes are not a document a reader can open: encrypted, corrupt, or another kind of file under the declared name. |
@@ -88,12 +89,13 @@ outcome among its formats, in this order.
 
 - A link is a lead until its bytes are held. The publisher states no checksum,
   so the declared byte size is the only tie between a comment version and the
-  file now served. A zero or absent declared size cannot be checked; those
-  rows carry `size_check = 'undeclared'`.
-- Only 404 and 410 mean the file is absent. The host answers a rate-limited
-  client with a 403 block page and a denied file with S3's `AccessDenied`;
-  neither says the file does not exist. The first is not recorded as a result
-  at all.
+  file now served (`size_check = 'matched'` or `'mismatched'`). A zero or absent
+  declared size cannot be checked; those rows carry `size_check = 'undeclared'`
+  and are not claimed size-verified.
+- Only 404 and 410 mean the file is absent. The host answers a rate-limited or
+  throttled client with a 403 block page, HTTP 429, or 5xx (such as S3's 503
+  `SlowDown`), and a denied file with S3's `AccessDenied`; none says the file
+  does not exist. Host rejections are never recorded as a file result.
 - Alternate formats that serve identical bytes share one `sha256`, are read
   once, and are each accounted for.
 - `tests/test_comment_attachment_recovery.py` covers an attachment without an
@@ -106,17 +108,21 @@ outcome among its formats, in this order.
 - **Request rate.** On 2026-12-13 an unpaced run (about 100 requests per
   second) was blocked by the host's edge after roughly 8,000 files in two
   minutes. `fetch` now paces all workers to `--rate` requests per second
-  (default 5), stops at the first rejection, waits `--cooldown` seconds and
-  resumes at half the rate. Do not raise the rate without evidence that the
-  host allows it; other work on the same network address shares the limit.
+  (default 5) with one network attempt per paced slot, stops at the first host
+  rejection (403 block, 429, 5xx, or consecutive transport failures), waits at
+  least `--cooldown` seconds and any `Retry-After` delay, and resumes at half
+  the rate. Do not raise the rate without evidence that the host allows it;
+  other work on the same network address shares the limit.
 - **Disk.** Originals are retained while the archive volume has at least
   `--retain-floor-gb` free. Below that the same writer records a digest-only
   receipt under decision `ss-wap6-disk-floor-2026-12-13`, the bytes wait in
-  `spool/` until extracted, and are then dropped. Those rows have
-  `retained = 0`. `retain` reads such files again and keeps them, accepting a
-  file only if it still hashes to the recorded digest; pass `--digests` to keep
-  exactly the originals that later work relies on, such as the letters behind
-  reported role evidence. Below `--stop-floor-gb` nothing is read.
+  `spool/` until extracted, and are then dropped (aborted timeouts and dead
+  workers keep their spooled bytes for retry). Those rows have `retained = 0`.
+  `retain` reads each distinct digest once (falling back to another URL for the
+  same digest only if needed) and keeps it only if it still hashes to the
+  recorded digest; pass `--digests` to keep exactly the originals that later
+  work relies on, such as the letters behind reported role evidence. Below
+  `--stop-floor-gb` nothing is read.
 - **Recognition.** Tesseract runs on the first `--ocr-head` and last
   `--ocr-tail` pages of a file, where letterhead and signatures sit. Scanned
   pages outside that bound are rows with `method = 'ocr_skipped'` and no text.

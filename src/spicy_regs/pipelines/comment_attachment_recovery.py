@@ -31,17 +31,21 @@ What comes out: ``work.sqlite`` (state), ``text/part-*.parquet`` (one row per pa
 
 How we check it: a link is a lead until its bytes are held. The publisher states no checksum, so the declared
 byte size is the only binding between a comment version and the file now served; a different size is a
-``version_mismatch`` whose text is kept but never offered as evidence for that version. Nothing here writes to
-the comments tables, so text already in a release is never replaced. Re-running a stage keeps every finished
-row; only failures are attempted again, and extraction retries read the retained bytes instead of the network.
+``version_mismatch`` whose text is kept but never offered as evidence for that version. When the publisher
+declares no size (null or zero), the file cannot be size-verified and is explicitly tagged
+``size_check='undeclared'``. Nothing here writes to the comments tables, so text already in a release is never
+replaced. Re-running a stage keeps every finished row; only failures are attempted again, and extraction retries
+read the retained bytes instead of the network.
 """
 
 from __future__ import annotations
 
 import argparse
 import faulthandler
+import fcntl
 import hashlib
 import json
+import math
 import multiprocessing
 import os
 import shutil
@@ -50,7 +54,7 @@ import sqlite3
 import time
 from collections.abc import Callable, Iterable, Iterator
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import ExitStack, closing
+from contextlib import ExitStack, closing, contextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from multiprocessing.connection import Connection, wait
@@ -100,15 +104,15 @@ CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT NOT NULL);
 """
 
 #: One outcome and one cause per format. ``declared_size`` of zero or null is the publisher declining to state
-#: a size, so there is nothing to compare; such files are accepted and marked ``size_check='undeclared'``.
+#: a size, so there is nothing to compare; such files are NOT size-verified and are tagged ``size_check='undeclared'``.
 _OUTCOME_VIEW = """
 CREATE TEMP VIEW format_outcomes AS
 SELECT f.*, x.state AS fetch_state, x.http_status, x.sha256, x.byte_size, x.content_type, x.etag, x.observed_at,
        x.retained, x.reused, x.receipt_key, o.state AS object_state, o.kind, o.pages, o.pages_native, o.pages_ocr,
        o.pages_ocr_skipped, o.pages_failed, o.chars, o.extractor, o.part,
   CASE WHEN x.state='ok' AND coalesce(f.declared_size,0)<=0 THEN 'undeclared'
-       WHEN x.state='ok' AND x.byte_size=f.declared_size THEN 'match'
-       WHEN x.state='ok' THEN 'differs' END AS size_check,
+       WHEN x.state='ok' AND x.byte_size=f.declared_size THEN 'matched'
+       WHEN x.state='ok' THEN 'mismatched' END AS size_check,
   CASE WHEN f.listing_check='restricted' THEN 'restricted'
        WHEN f.listing_check<>'match' THEN 'version_mismatch'
        WHEN x.state IS NULL THEN 'missing'
@@ -131,6 +135,24 @@ FROM formats f LEFT JOIN fetches x USING(url) LEFT JOIN objects o USING(sha256)
 
 def _now() -> str:
     return datetime.now(UTC).isoformat()
+
+
+def _sleep_stop(seconds: float) -> None:
+    """Wait up to ``seconds``, waking immediately if ``STOP`` is set."""
+    if seconds > 0:
+        STOP.wait(seconds)
+
+
+@contextmanager
+def _work_lock(work: Path) -> Iterator[None]:
+    """Exclusive advisory lock shared between ``extract`` flushes and ``report``."""
+    work.mkdir(parents=True, exist_ok=True)
+    with (work / "text.lock").open("a+") as handle:
+        fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
 
 
 def file_sha256(path: Path) -> str:
@@ -384,10 +406,20 @@ class Fetched:
     cause: str | None = None
     http_status: int | None = None
     capture: Any = None
+    retry_after: float | None = None
+    transport_error: bool = False
+
+
+def _is_host_rejection(fetched: Fetched) -> bool:
+    """True when the host rejected or throttled the client rather than answering about the file."""
+    if fetched.state != "error":
+        return False
+    return fetched.http_status in (401, 403, 429) or (fetched.http_status is not None and fetched.http_status >= 500)
 
 
 def fetch_one(acquirer: Any, url: str, declared_size: int | None, *, max_bytes: int) -> Fetched:
     """Read one declared file. Only 404/410 mean absent and only S3's AccessDenied means restricted."""
+    import httpx
     from spicy_docs.sources.regulations_gov.attachments import (
         RegulationsGovAttachmentError,
         RegulationsGovAttachmentUnavailableError,
@@ -395,6 +427,8 @@ def fetch_one(acquirer: Any, url: str, declared_size: int | None, *, max_bytes: 
     )
     from spicy_docs.transport.captured import attached_capture
     from spicy_docs.transport.credentials import CredentialRefusedError
+    from spicy_docs.transport.http import RetryableHTTPStatusError
+    from spicy_docs.transport.retry import retry_after_seconds
 
     if declared_size is not None and declared_size > max_bytes:
         return Fetched(url, "too_large", "declared_size_exceeds_capture_bound")
@@ -414,12 +448,23 @@ def fetch_one(acquirer: Any, url: str, declared_size: int | None, *, max_bytes: 
         kind = attachment_refusal_kind(getattr(refused, "response_bytes", None))
         state = "restricted" if kind == "object-access-denied" else "error"
         return Fetched(url, state, kind.replace("-", "_"), getattr(refused, "status_code", 403))
+    except RetryableHTTPStatusError as error:
+        status = error.response.status_code
+        delay = retry_after_seconds(error.response.headers.get("retry-after"), now=datetime.now(UTC))
+        if delay is not None and not math.isfinite(delay):
+            delay = None
+        return Fetched(url, "error", f"http_{status}", status, retry_after=delay)
     except RegulationsGovAttachmentError as error:
         capture = attached_capture(error)
-        if capture is None or capture.status_code != 200:
-            return Fetched(url, "error", "response_refused", getattr(capture, "status_code", None))
+        if capture is None:
+            oversize = "bound" in str(error) or "exceed" in str(error)
+            return Fetched(url, "too_large" if oversize else "error", "exceeds_capture_bound" if oversize else "response_refused")
+        if capture.status_code != 200:
+            return Fetched(url, "error", "response_refused", capture.status_code)
         return Fetched(url, "ok", "unexpected_content_type", 200, capture)
-    except Exception as error:  # transport, timeout or byte-bound failure: keep the row and move on
+    except (ConnectionError, OSError, TimeoutError, httpx.RequestError) as error:
+        return Fetched(url, "error", type(error).__name__, transport_error=True)
+    except Exception as error:  # other unexpected failure: keep the row and move on
         cause = "exceeds_capture_bound" if "bound" in str(error) or "exceed" in str(error) else type(error).__name__
         return Fetched(url, "too_large" if cause == "exceeds_capture_bound" else "error", cause)
     return Fetched(url, "ok", None, capture.status_code, capture)
@@ -485,25 +530,63 @@ class _Retention:
 class _Pace:
     """One request rate shared by every reader thread, and one switch that stops them all.
 
-    The host's edge answers a client it has rate-limited with a 403 block page. That says nothing about the
-    file, so the first such answer stops further requests instead of spending one on every remaining file.
+    The host's edge answers a client it has rate-limited with 403, 429 or 5xx (or drops connections
+    repeatedly). That says nothing about the file, so the first rejection stops further requests instead of
+    spending one on every remaining file.
     """
 
-    def __init__(self, rate: float, sleep: Callable[[float], None]) -> None:
+    def __init__(
+        self,
+        rate: float,
+        sleep: Callable[[float], None],
+        *,
+        transport_error_limit: int = 3,
+    ) -> None:
         self.interval, self._sleep, self._next = 1.0 / rate, sleep, 0.0
         self._lock, self.halted = Lock(), Event()
+        self._retry_after: float | None = None
+        self._transport_errors = 0
+        self._transport_error_limit = transport_error_limit
 
     def wait(self) -> None:
         with self._lock:
+            if self.halted.is_set() or STOP.is_set():
+                return
             now = time.monotonic()
             start = max(now, self._next)
             self._next = start + self.interval
         if start > now:
             self._sleep(start - now)
 
+    def halt(self, retry_after: float | None = None) -> None:
+        with self._lock:
+            self.halted.set()
+            if retry_after is not None and retry_after > 0:
+                self._retry_after = max(self._retry_after or 0.0, retry_after)
+
+    def note_outcome(self, *, transport_error: bool) -> bool:
+        """Track consecutive transport failures; return True once the threshold trips the breaker."""
+        with self._lock:
+            if not transport_error:
+                self._transport_errors = 0
+                return False
+            self._transport_errors += 1
+            if self._transport_errors >= self._transport_error_limit:
+                self.halted.set()
+                return True
+            return False
+
+    def retry_after(self) -> float | None:
+        with self._lock:
+            return self._retry_after
+
     def resume_slower(self) -> None:
-        self.interval = min(self.interval * 2, 2.0)
-        self.halted.clear()
+        with self._lock:
+            self.interval *= 2.0
+            self._next = 0.0
+            self._retry_after = None
+            self._transport_errors = 0
+            self.halted.clear()
 
 
 def fetch(
@@ -519,17 +602,19 @@ def fetch(
     spool_wait: float = 1800.0,
     cooldown: float = 900.0,
     max_halts: int = 6,
+    transport_error_limit: int = 3,
     max_bytes: int | None = None,
     serial_above: int = 48 * 1024 * 1024,
     max_attempts: int = 3,
     limit: int | None = None,
     transport: Any = None,
-    sleep: Callable[[float], None] = time.sleep,
+    sleep: Callable[[float], None] = _sleep_stop,
 ) -> dict:
     """Read every matching format that has no finished fetch, smallest declared size first.
 
-    Requests are paced to ``rate`` per second across all threads. When the host rejects the client, reading
-    stops, waits ``cooldown`` seconds (longer each time) and resumes at half the rate; after ``max_halts``
+    Requests are paced to ``rate`` per second across all threads. When the host rejects or throttles the client
+    (403 block, 429, 5xx or consecutive transport failures), reading stops, waits ``cooldown`` seconds (longer
+    each time, and at least any ``Retry-After`` delay) and resumes at half the rate; after ``max_halts``
     rejections in a row the run ends and can be resumed later. A rejected or failed read is not a result:
     the file is tried again, a failure at most ``max_attempts`` times.
     """
@@ -541,7 +626,7 @@ def fetch(
 
     cap = MAX_ATTACHMENT_BYTES if max_bytes is None else max_bytes
     db = connect(work)
-    retryable = f"OR (x.state='error' AND (x.attempts < {int(max_attempts)} OR x.cause='client_rejected'))"
+    retryable = f"OR (x.state='error' AND x.attempts < {int(max_attempts)})"
     queue = db.execute(
         f"SELECT f.url, max(f.declared_size) AS declared_size, min(f.comment_id) AS comment_id, "
         f"min(f.modify_date) AS modify_date, min(f.slot) AS slot, min(f.rendition) AS rendition "
@@ -549,18 +634,22 @@ def fetch(
         f"GROUP BY f.url ORDER BY declared_size, f.url" + (f" LIMIT {int(limit)}" if limit else "")
     ).fetchall()
     threads = local()
-    pace = _Pace(rate, sleep)
-    budget = AttachmentBudget(max_requests=2, max_bytes=cap, timeout_seconds=120.0, min_request_interval_seconds=0.0)
+    pace = _Pace(rate, sleep, transport_error_limit=transport_error_limit)
+    budget = AttachmentBudget(max_requests=1, max_bytes=cap, timeout_seconds=120.0, min_request_interval_seconds=0.0)
 
     def read(row: sqlite3.Row) -> Fetched:
         if pace.halted.is_set() or STOP.is_set():
             return Fetched(row["url"], "deferred")
         pace.wait()
+        if pace.halted.is_set() or STOP.is_set():
+            return Fetched(row["url"], "deferred")
         if getattr(threads, "acquirer", None) is None:
             threads.acquirer = RegulationsGovAttachmentAcquirer(budget=budget, transport=transport)
         fetched = fetch_one(threads.acquirer, row["url"], row["declared_size"], max_bytes=cap)
-        if fetched.state == "error" and fetched.http_status == 403:  # the edge refused the client, not the file
-            pace.halted.set()
+        if _is_host_rejection(fetched):  # the host rejected or throttled the client, not the file
+            pace.halt(fetched.retry_after)
+            return Fetched(row["url"], "deferred", "client_rejected", fetched.http_status, retry_after=fetched.retry_after)
+        if pace.note_outcome(transport_error=fetched.transport_error):
             return Fetched(row["url"], "deferred", "client_rejected")
         return fetched
 
@@ -581,14 +670,21 @@ def fetch(
     try:
         with ThreadPoolExecutor(max_workers=workers) as pool:
             while position < len(queue):
+                if STOP.is_set():
+                    stopped = "stop requested; resume with the same command"
+                    break
                 free = shutil.disk_usage(raw_root).free
                 if free < stop_floor:
                     stopped = f"free space {free} is under the stop floor {stop_floor}"
                     break
                 waited = 0.0
-                while retention.spool_bytes() > spool_limit and waited < spool_wait:  # extraction drains the spool
-                    sleep(15)
-                    waited += 15
+                while retention.spool_bytes() > spool_limit and waited < spool_wait and not STOP.is_set():
+                    step = min(15.0, spool_wait - waited)
+                    sleep(step)
+                    waited += step
+                if STOP.is_set():
+                    stopped = "stop requested; resume with the same command"
+                    break
                 if retention.spool_bytes() > spool_limit:
                     stopped = "spool stayed full; run extract to drain it"
                     break
@@ -625,7 +721,11 @@ def fetch(
                     break
                 position -= len(deferred)
                 queue[position : position + len(deferred)] = deferred  # the same files, after the pause
-                sleep(cooldown * halts)
+                pause = max(cooldown * halts, pace.retry_after() or 0.0)
+                sleep(pause)
+                if STOP.is_set():
+                    stopped = "stop requested; resume with the same command"
+                    break
                 pace.resume_slower()
     except BaseException as error:
         retention.finish(error)
@@ -643,15 +743,17 @@ def retain(
     rate: float = 5.0,
     stop_floor: int = 10 * GIB,
     batch: int = 500,
+    transport_error_limit: int = 3,
     transport: Any = None,
-    sleep: Callable[[float], None] = time.sleep,
+    sleep: Callable[[float], None] = _sleep_stop,
 ) -> dict:
     """Read digest-only files again and keep their bytes, but only if they still hash to the recorded digest.
 
     Use it when space returns, or with ``digests`` to keep exactly the originals that later work relies on.
-    The publisher's file is accepted as the same original by its SHA-256, never by its name or size alone. One
-    request at a time, at ``rate`` per second; a rejection by the host or free space under ``stop_floor`` ends
-    the pass, which can be run again.
+    Each distinct ``sha256`` is fetched at most once, falling back to another URL for the same digest only if
+    needed; once retained, every URL sharing that digest is marked retained. The publisher's file is accepted as
+    the same original by its SHA-256, never by its name or size alone. One request at a time, at ``rate`` per
+    second; a rejection by the host or free space under ``stop_floor`` ends the pass, which can be run again.
     """
     from spicy_docs.sources.regulations_gov.attachments import (
         MAX_ATTACHMENT_BYTES,
@@ -661,56 +763,81 @@ def retain(
 
     wanted = None if digests is None else set(digests)
     db = connect(work)
-    rows = [
-        row
-        for row in db.execute(
-            "SELECT x.url, x.sha256, x.byte_size, min(f.comment_id) AS comment_id, min(f.modify_date) AS modify_date, "
-            "min(f.slot) AS slot, min(f.rendition) AS rendition FROM fetches x JOIN formats f USING(url) "
-            "WHERE x.state='ok' AND x.retained=0 GROUP BY x.url ORDER BY x.byte_size, x.url"
-        )
-        if wanted is None or row["sha256"] in wanted
-    ]
+    rows = db.execute(
+        "SELECT x.sha256, x.url, x.byte_size, min(f.comment_id) AS comment_id, min(f.modify_date) AS modify_date, "
+        "min(f.slot) AS slot, min(f.rendition) AS rendition FROM fetches x JOIN formats f USING(url) "
+        "WHERE x.state='ok' AND x.retained=0 AND x.sha256 IS NOT NULL "
+        "AND NOT EXISTS (SELECT 1 FROM fetches r WHERE r.sha256=x.sha256 AND r.state='ok' AND r.retained=1) "
+        "GROUP BY x.sha256, x.url ORDER BY x.byte_size, x.sha256, x.url"
+    ).fetchall()
+    by_digest: dict[str, list[sqlite3.Row]] = {}
+    for row in rows:
+        if wanted is not None and row["sha256"] not in wanted:
+            continue
+        by_digest.setdefault(row["sha256"], []).append(row)
+    groups = sorted(by_digest.items(), key=lambda item: (min(r["byte_size"] for r in item[1]), item[0]))
     budget = AttachmentBudget(
-        max_requests=2, max_bytes=MAX_ATTACHMENT_BYTES, timeout_seconds=120.0, min_request_interval_seconds=0.0
+        max_requests=1, max_bytes=MAX_ATTACHMENT_BYTES, timeout_seconds=120.0, min_request_interval_seconds=0.0
     )
     acquirer = RegulationsGovAttachmentAcquirer(budget=budget, transport=transport)
-    pace, retention = _Pace(rate, sleep), _Retention(work, raw_root, retain_floor=0)
+    pace = _Pace(rate, sleep, transport_error_limit=transport_error_limit)
+    retention = _Retention(work, raw_root, retain_floor=0)
     counts = {"retained": 0, "changed_at_publisher": 0, "unavailable": 0}
     stopped = None
     try:
-        for index, row in enumerate(rows):
+        for index, (sha, candidates) in enumerate(groups):
+            byte_size = min(row["byte_size"] for row in candidates)
             if STOP.is_set():
                 stopped = "stop requested; resume with the same command"
-            elif shutil.disk_usage(raw_root).free < stop_floor + row["byte_size"]:
+            elif shutil.disk_usage(raw_root).free < stop_floor + byte_size:
                 stopped = "free space is under the stop floor"
             if stopped:
                 break
-            pace.wait()
-            fetched = fetch_one(acquirer, row["url"], None, max_bytes=MAX_ATTACHMENT_BYTES)
-            if fetched.state == "error" and fetched.http_status == 403:
-                stopped = "the host rejected this client; resume later"
-                break
-            if fetched.capture is None:
-                counts["unavailable"] += 1
-            elif hashlib.sha256(fetched.capture.body).hexdigest() != row["sha256"]:
-                counts["changed_at_publisher"] += 1
-            else:
+            retained_digest = False
+            saw_changed = False
+            for row in candidates:
+                if STOP.is_set():
+                    stopped = "stop requested; resume with the same command"
+                    break
+                pace.wait()
+                if STOP.is_set():
+                    stopped = "stop requested; resume with the same command"
+                    break
+                fetched = fetch_one(acquirer, row["url"], None, max_bytes=MAX_ATTACHMENT_BYTES)
+                if _is_host_rejection(fetched):
+                    hint = f" (retry after {fetched.retry_after:.0f}s)" if fetched.retry_after else ""
+                    stopped = f"the host rejected this client{hint}; resume later"
+                    break
+                if pace.note_outcome(transport_error=fetched.transport_error):
+                    stopped = "the host rejected this client (consecutive transport errors); resume later"
+                    break
+                if fetched.capture is None:
+                    continue
+                if hashlib.sha256(fetched.capture.body).hexdigest() != sha:
+                    saw_changed = True
+                    continue
                 key = f"{row['comment_id']}@{row['modify_date']}#{row['slot']}.{row['rendition']}"
                 kept = retention.keep(fetched, source_record_key=key, declared_size=row["byte_size"])
                 db.execute(
-                    "UPDATE fetches SET retained=1, receipt_key=?, evidence_run=? WHERE url=? AND sha256=?",
-                    [kept["receipt_key"], kept["evidence_run"], row["url"], row["sha256"]],
+                    "UPDATE fetches SET retained=1, receipt_key=?, evidence_run=? WHERE sha256=? AND state='ok'",
+                    [kept["receipt_key"], kept["evidence_run"], sha],
                 )
                 counts["retained"] += 1
+                retained_digest = True
+                break
+            if stopped:
+                break
+            if not retained_digest:
+                counts["changed_at_publisher" if saw_changed else "unavailable"] += 1
             if (index + 1) % batch == 0:
                 retention.finish()
-                _log_resources(work, "retain", raw_root, done=index + 1, todo=len(rows), **counts)
+                _log_resources(work, "retain", raw_root, done=index + 1, todo=len(groups), **counts)
         retention.finish()
     except BaseException as error:
         retention.finish(error)
         raise
     db.close()
-    return {"wanted": len(rows), **counts, "stopped": stopped}
+    return {"wanted": len(groups), **counts, "stopped": stopped}
 
 
 def _record_fetch(db: sqlite3.Connection, url: str, values: dict) -> None:
@@ -740,6 +867,7 @@ class ObjectText:
     kind: str | None = None
     pages: list[tuple[int, str, str]] = field(default_factory=list)
     extractor: str | None = None
+    page_dpi: dict[int, int] = field(default_factory=dict)
 
     def count(self, method: str) -> int:
         return sum(1 for _, used, _ in self.pages if used == method)
@@ -808,12 +936,22 @@ class ExtractSettings:
         found = self.tessdata_dir or next((place for place in places if place and Path(place, "eng.traineddata").is_file()), None)
         return Tesseract(tessdata_dir=found)
 
-    @property
-    def label(self) -> str:
+    def label_for(self, dpis: Iterable[int] = ()) -> str:
         from importlib.metadata import version
 
-        ocr = f"tesseract-fast@{self.dpi}dpi head{self.ocr_head}/tail{self.ocr_tail}" if self.ocr else "no-ocr"
+        used = sorted(set(dpis))
+        if not self.ocr:
+            ocr = "no-ocr"
+        elif used:
+            dpi_text = "/".join(str(value) for value in used)
+            ocr = f"tesseract-fast@{dpi_text}dpi head{self.ocr_head}/tail{self.ocr_tail}"
+        else:
+            ocr = f"tesseract-fast@{self.dpi}dpi head{self.ocr_head}/tail{self.ocr_tail}"
         return f"spicy-docs {version('spicy-docs')} pymupdf-native-or-ocr({ocr}); word=rendition_text"
+
+    @property
+    def label(self) -> str:
+        return self.label_for()
 
 
 def _pdf_text(data: bytes, settings: ExtractSettings, backend: Any = None) -> ObjectText:
@@ -834,6 +972,7 @@ def _pdf_text(data: bytes, settings: ExtractSettings, backend: Any = None) -> Ob
             for number in range(1, count + 1):
                 gate.open = backend is not None and (number <= settings.ocr_head or number > count - settings.ocr_tail)
                 gate.skipped = False
+                render_dpi = settings.dpi
                 try:
                     try:
                         content = strategy.extract(document.page(number))
@@ -842,12 +981,15 @@ def _pdf_text(data: bytes, settings: ExtractSettings, backend: Any = None) -> Ob
                             raise
                         # A map or poster sheet: its lettering is large, so a coarse render still reads.
                         coarse = coarse or opened.enter_context(DefaultReader(dpi=settings.large_page_dpi).open(data, "application/pdf"))
+                        render_dpi = settings.large_page_dpi
                         content = strategy.extract(coarse.page(number))
                 except (ExtractionError, ValueError, RuntimeError):
                     result.pages.append((number, "error", ""))
                     continue
                 recognized = content.observations[-1].id != "native"
                 method = "ocr_skipped" if gate.skipped else "ocr" if recognized else "native"
+                if method == "ocr":
+                    result.page_dpi[number] = render_dpi
                 result.pages.append((number, method, content.text))
     except ExtractionError as error:
         message = str(error).lower()
@@ -880,7 +1022,7 @@ def extract_bytes(data: bytes, declared: str, settings: ExtractSettings | None =
         result = ObjectText("usable_text", kind=kind, pages=[(0, "text", _plain_text(data))])
     else:
         result = ObjectText("unreadable", f"served_{kind}_for_{declared}", kind)
-    result.extractor = settings.label
+    result.extractor = settings.label_for(result.page_dpi.values())
     if result.state == "usable_text":
         incomplete = result.count("error") + result.count("ocr_skipped")
         if result.chars < MIN_USABLE_CHARS:
@@ -960,10 +1102,17 @@ class _Worker:
         self.task, self.started = task, time.monotonic()
         self.channel.send(task)
 
-    def restart(self) -> None:
-        self.process.kill()
+    def kill(self) -> None:
+        if self.process.is_alive():
+            self.process.kill()
         self.process.join()
-        self.channel.close()
+        try:
+            self.channel.close()
+        except OSError:
+            pass
+
+    def restart(self) -> None:
+        self.kill()
         self._spawn()
 
     def stop(self) -> None:
@@ -971,12 +1120,33 @@ class _Worker:
             self.channel.send(None)
         except (OSError, ValueError):
             pass
-        self.process.join(timeout=10)
         if self.process.is_alive():
-            self.process.kill()
+            self.process.join(timeout=10)
+            if self.process.is_alive():
+                self.process.kill()
+                self.process.join()
+        try:
+            self.channel.close()
+        except OSError:
+            pass
 
 
-_PART_SCHEMA_FIELDS = (("sha256", "string"), ("page", "int32"), ("page_count", "int32"), ("method", "string"), ("chars", "int32"), ("text", "large_string"))
+_PART_SCHEMA_FIELDS = (
+    ("sha256", "string"),
+    ("page", "int32"),
+    ("page_count", "int32"),
+    ("method", "string"),
+    ("chars", "int32"),
+    ("text", "large_string"),
+    ("render_dpi", "int32"),
+)
+
+
+def _keep_spool(state: str, cause: str | None) -> bool:
+    """Keep a spooled digest-only copy when extraction aborted before reading the file."""
+    return state == "failed_extraction" and (
+        cause == "extractor_process_died" or (cause is not None and cause.startswith("timeout_after_"))
+    )
 
 
 def _write_part(work: Path, rows: list[tuple]) -> str:
@@ -1028,27 +1198,28 @@ def extract(
         if not pending:
             return
         rows = [
-            (digest, page, len(result.pages), method, len("".join(text.split())), text)
+            (digest, page, len(result.pages), method, len("".join(text.split())), text, result.page_dpi.get(page))
             for digest, result, _ in pending
             for page, method, text in result.pages
         ]
-        part = _write_part(work, rows) if rows else None
-        with db:
-            db.execute("BEGIN IMMEDIATE")  # take the write lock up front; fetch writes to the same file
-            for digest, result, seconds in pending:
-                prior = db.execute("SELECT attempts FROM objects WHERE sha256=?", [digest]).fetchone()
-                db.execute(
-                    "INSERT OR REPLACE INTO objects VALUES(?,?,?,?,(SELECT max(byte_size) FROM fetches WHERE sha256=?),"
-                    "?,?,?,?,?,?,?,?,?,?)",
-                    [digest, result.state, result.cause, result.kind, digest, len(result.pages),
-                     result.count("native") + result.count("word") + result.count("text"), result.count("ocr"), result.count("ocr_skipped"),
-                     result.count("error"), result.chars, result.extractor, part if result.pages else None,
-                     round(seconds, 3), (prior["attempts"] + 1) if prior else 1],
-                )
-            db.execute("COMMIT")
-        for digest, result, _ in pending:
-            if result.cause != "extractor_process_died":  # a digest-only body is dropped once it has a real result
-                (spool / digest).unlink(missing_ok=True)
+        with _work_lock(work):
+            part = _write_part(work, rows) if rows else None
+            with db:
+                db.execute("BEGIN IMMEDIATE")  # take the write lock up front; fetch writes to the same file
+                for digest, result, seconds in pending:
+                    prior = db.execute("SELECT attempts FROM objects WHERE sha256=?", [digest]).fetchone()
+                    db.execute(
+                        "INSERT OR REPLACE INTO objects VALUES(?,?,?,?,(SELECT max(byte_size) FROM fetches WHERE sha256=?),"
+                        "?,?,?,?,?,?,?,?,?,?)",
+                        [digest, result.state, result.cause, result.kind, digest, len(result.pages),
+                         result.count("native") + result.count("word") + result.count("text"), result.count("ocr"), result.count("ocr_skipped"),
+                         result.count("error"), result.chars, result.extractor, part if result.pages else None,
+                         round(seconds, 3), (prior["attempts"] + 1) if prior else 1],
+                    )
+                db.execute("COMMIT")
+            for digest, result, _ in pending:
+                if not _keep_spool(result.state, result.cause):  # drop digest-only body once extraction has a real result
+                    (spool / digest).unlink(missing_ok=True)
         pending, pending_bytes = [], 0
 
     def done(digest: str, result: ObjectText, seconds: float) -> None:
@@ -1075,19 +1246,29 @@ def extract(
     queued: set[str] = set()
     try:
         while True:
+            if STOP.is_set() and not any(worker.task for worker in pool):
+                break
             tasks = [(row["sha256"], row["fmt"]) for row in db.execute(query) if row["sha256"] not in queued]
             if retry_failed:
                 retry_failed, query = False, query.replace(retry, "")
             if not tasks and not any(worker.task for worker in pool):
                 flush()
                 # The same bytes can arrive again under another URL after their text was already read.
-                finished = {row[0] for row in db.execute("SELECT sha256 FROM objects WHERE cause IS NOT 'extractor_process_died'")}
+                finished = {
+                    row[0]
+                    for row in db.execute(
+                        "SELECT sha256 FROM objects WHERE NOT (state='failed_extraction' AND "
+                        "(cause='extractor_process_died' OR cause LIKE 'timeout_after_%'))"
+                    )
+                }
                 for leftover in spool.iterdir():
                     if leftover.name in finished:
                         leftover.unlink(missing_ok=True)
                 if not follow or STOP.is_set() or time.monotonic() - idle_since > idle_exit:
                     break
-                time.sleep(10)
+                _sleep_stop(10)
+                if STOP.is_set():
+                    break
                 continue
             idle_since = time.monotonic()
             queued.update(digest for digest, _ in tasks)
@@ -1108,13 +1289,22 @@ def extract(
                             result = worker.channel.recv()
                         except (EOFError, OSError):
                             result = ObjectText("failed_extraction", "extractor_process_died", extractor=settings.label)
-                            worker.restart()
+                            if STOP.is_set():
+                                worker.kill()
+                            else:
+                                worker.restart()
                     elif elapsed > timeout:
                         result = ObjectText("failed_extraction", f"timeout_after_{int(timeout)}s", extractor=settings.label)
-                        worker.restart()
+                        if STOP.is_set():
+                            worker.kill()
+                        else:
+                            worker.restart()
                     elif not worker.process.is_alive():
                         result = ObjectText("failed_extraction", "extractor_process_died", extractor=settings.label)
-                        worker.restart()
+                        if STOP.is_set():
+                            worker.kill()
+                        else:
+                            worker.restart()
                     else:
                         continue
                     worker.task = None
@@ -1135,24 +1325,56 @@ def extract(
 
 
 def drop_superseded_pages(work: Path, db: sqlite3.Connection) -> int:
-    """Remove page rows that no recorded result points to, so ``text/part-*.parquet`` holds one reading per file.
+    """Quarantine superseded page rows so ``text/part-*.parquet`` holds one reading per file.
 
-    A file read twice leaves its first rows behind: an interrupted run wrote a part before recording it, or a
-    failed reading was retried. ``objects.part`` names the part that holds the recorded reading; rows for that
-    file anywhere else are superseded. Each affected part is rewritten in place and renamed atomically.
+    A file read twice leaves its earlier rows behind: an interrupted run wrote a part before recording it, or a
+    failed reading was retried. ``objects.part`` names the part that holds the recorded reading. A row is
+    considered superseded ONLY when ``objects`` records a different existing part that actually holds rows for
+    the same digest; digests with no record in ``work.sqlite`` are never dropped. Dropped rows are written to
+    ``text-quarantine/`` before rewriting the affected part atomically.
     """
     import pyarrow as pa
     import pyarrow.parquet as pq
 
+    text_dir = work / "text"
+    if not text_dir.is_dir():
+        return 0
     recorded = dict(db.execute("SELECT sha256, part FROM objects WHERE part IS NOT NULL"))
-    removed = 0
-    for path in sorted((work / "text").glob("part-*.parquet")):
+    if not recorded:
+        return 0
+    parts = sorted(text_dir.glob("part-*.parquet"))
+    digests_by_part: dict[str, list[str]] = {}
+    digest_sets: dict[str, set[str]] = {}
+    for path in parts:
         digests = pq.read_table(path, columns=["sha256"]).column("sha256").to_pylist()
-        stale = {digest for digest in set(digests) if recorded.get(digest) != path.name}
+        digests_by_part[path.name] = digests
+        digest_sets[path.name] = set(digests)
+
+    removed = 0
+    quarantine_dir = work / "text-quarantine"
+    for path in parts:
+        digests = digests_by_part[path.name]
+        stale = {
+            digest
+            for digest in digest_sets[path.name]
+            if (target := recorded.get(digest)) is not None
+            and target != path.name
+            and digest in digest_sets.get(target, ())
+        }
         if not stale:
             continue
-        kept = pq.read_table(path).filter(pa.array([digest not in stale for digest in digests]))
-        removed += len(digests) - kept.num_rows
+        table = pq.read_table(path)
+        keep_mask = pa.array([digest not in stale for digest in digests])
+        drop_mask = pa.array([digest in stale for digest in digests])
+        dropped = table.filter(drop_mask)
+        kept = table.filter(keep_mask)
+        quarantine_dir.mkdir(exist_ok=True)
+        q_index = len(list(quarantine_dir.glob("superseded-*.parquet")))
+        q_name = f"superseded-{q_index:05d}-{path.name}"
+        q_partial = quarantine_dir / (q_name + ".partial")
+        pq.write_table(dropped, q_partial, compression="zstd")
+        q_partial.rename(quarantine_dir / q_name)
+        removed += dropped.num_rows
         partial = path.with_suffix(".partial")
         pq.write_table(kept, partial, compression="zstd")
         partial.rename(path)
@@ -1164,106 +1386,121 @@ def report(work: Path) -> dict:
     import pyarrow as pa
     import pyarrow.parquet as pq
 
-    db = connect(work)
-    superseded = drop_superseded_pages(work, db)
-    db.execute(_OUTCOME_VIEW)
-    inventory = json.loads(db.execute("SELECT value FROM meta WHERE key='inventory'").fetchone()[0])
+    if not (work / "work.sqlite").is_file():
+        raise ValueError("work database is missing; run inventory before report")
+    with _work_lock(work):
+        db = connect(work)
+        try:
+            meta_row = db.execute("SELECT value FROM meta WHERE key='inventory'").fetchone()
+            if meta_row is None:
+                raise ValueError("work database has no inventory record; run inventory before report")
+            inventory = json.loads(meta_row[0])
+            superseded = drop_superseded_pages(work, db)
+            db.execute(_OUTCOME_VIEW)
 
-    def export(name: str, sql: str) -> int:
-        cursor = db.execute(sql)
-        names = [column[0] for column in cursor.description]
-        rows = cursor.fetchall()
-        table = pa.Table.from_pydict({column: [row[i] for row in rows] for i, column in enumerate(names)})
-        pq.write_table(table, work / name, compression="zstd")
-        return len(rows)
+            def export(name: str, sql: str) -> int:
+                cursor = db.execute(sql)
+                names = [column[0] for column in cursor.description]
+                rows = cursor.fetchall()
+                table = pa.Table.from_pydict({column: [row[i] for row in rows] for i, column in enumerate(names)})
+                pq.write_table(table, work / name, compression="zstd")
+                return len(rows)
 
-    def counts(sql: str) -> list[dict]:
-        cursor = db.execute(sql)
-        names = [column[0] for column in cursor.description]
-        return [dict(zip(names, row, strict=True)) for row in cursor.fetchall()]
+            def counts(sql: str) -> list[dict]:
+                cursor = db.execute(sql)
+                names = [column[0] for column in cursor.description]
+                return [dict(zip(names, row, strict=True)) for row in cursor.fetchall()]
 
-    db.execute("CREATE TEMP TABLE ranks(outcome TEXT PRIMARY KEY, r INTEGER)")
-    db.executemany("INSERT INTO ranks VALUES(?,?)", [(name, rank) for rank, name in enumerate(OUTCOMES)])
-    db.execute("CREATE TEMP TABLE format_rows AS SELECT * FROM format_outcomes")
-    db.execute(
-        """CREATE TEMP TABLE positions_out AS
-        SELECT p.*, k.outcome FROM (
-            SELECT f.row_no, f.slot, min(f.comment_id) AS comment_id, min(f.modify_date) AS modify_date,
-                   min(f.agency_code) AS agency_code, min(f.docket_id) AS docket_id,
-                   min(f.attachment_id) AS attachment_id, count(*) AS formats,
-                   count(DISTINCT f.sha256) AS distinct_files, sum(f.outcome='usable_text') AS usable_formats,
-                   group_concat(f.fmt || ':' || f.outcome || ':' || f.cause, ' | ') AS format_outcomes,
-                   min(r.r) AS best_rank
-            FROM format_rows f JOIN ranks r USING(outcome) GROUP BY f.row_no, f.slot
-        ) p JOIN ranks k ON k.r = p.best_rank"""
-    )
-    db.execute(
-        """CREATE TEMP TABLE posts_out AS
-        SELECT p.*, k.outcome FROM (
-            SELECT row_no, min(comment_id) AS comment_id, min(modify_date) AS modify_date,
-                   min(agency_code) AS agency_code, min(docket_id) AS docket_id, count(*) AS positions,
-                   sum(outcome='usable_text') AS usable_positions, sum(outcome<>'usable_text') AS other_positions,
-                   min(best_rank) AS best_rank
-            FROM positions_out GROUP BY row_no
-        ) p JOIN ranks k ON k.r = p.best_rank"""
-    )
-    written = {
-        "formats.parquet": export("formats.parquet", "SELECT * FROM format_rows ORDER BY row_no, slot, rendition"),
-        "positions.parquet": export("positions.parquet", "SELECT * FROM positions_out ORDER BY row_no, slot"),
-        "posts.parquet": export("posts.parquet", "SELECT * FROM posts_out ORDER BY row_no"),
-    }
-    summary: dict[str, Any] = {
-        "inventory": inventory,
-        "rows": written,
-        "formats_by_outcome": counts("SELECT outcome, count(*) AS formats FROM format_rows GROUP BY 1 ORDER BY 2 DESC"),
-        "formats_by_cause": counts(
-            "SELECT outcome, cause, fmt, count(*) AS formats FROM format_rows GROUP BY 1,2,3 ORDER BY 4 DESC"
-        ),
-        "positions_by_outcome": counts("SELECT outcome, count(*) AS positions FROM positions_out GROUP BY 1 ORDER BY 2 DESC"),
-        "posts_by_outcome": counts(
-            "SELECT outcome, count(*) AS posts, count(DISTINCT docket_id) AS dockets FROM posts_out GROUP BY 1 ORDER BY 2 DESC"
-        ),
-        "posts_mixed": counts(
-            "SELECT count(*) AS posts FROM posts_out WHERE usable_positions>0 AND other_positions>0"
-        )[0]["posts"],
-        "gap_by_agency_and_cause": counts(
-            "SELECT agency_code, outcome, cause, count(*) AS formats, count(DISTINCT row_no||'/'||slot) AS positions, "
-            "count(DISTINCT row_no) AS posts FROM format_rows WHERE outcome<>'usable_text' GROUP BY 1,2,3 "
-            "ORDER BY 4 DESC, 1, 2, 3"
-        ),
-        "distinct_files": counts(
-            "SELECT count(DISTINCT sha256) AS files, count(DISTINCT CASE WHEN retained=1 THEN sha256 END) AS retained, "
-            "count(DISTINCT CASE WHEN retained=0 THEN sha256 END) AS digest_only, "
-            "(SELECT sum(byte_size) FROM (SELECT DISTINCT sha256, byte_size FROM format_rows WHERE retained=1)) AS retained_bytes, "
-            "(SELECT sum(byte_size) FROM (SELECT DISTINCT sha256, byte_size FROM format_rows WHERE retained=0)) AS digest_only_bytes, "
-            "sum(reused=1) AS formats_reused_from_archive FROM format_rows WHERE sha256 IS NOT NULL"
-        )[0],
-        "identical_bytes": counts(
-            "SELECT count(*) AS shared_files, sum(n) AS formats FROM (SELECT sha256, count(*) AS n FROM format_rows "
-            "WHERE sha256 IS NOT NULL GROUP BY 1 HAVING n>1)"
-        )[0],
-        "pages": counts(
-            "SELECT sum(pages) AS pages, sum(pages_native) AS native, sum(pages_ocr) AS ocr, "
-            "sum(pages_ocr_skipped) AS ocr_skipped, sum(pages_failed) AS failed FROM objects"
-        )[0],
-        "superseded_page_rows_removed": superseded,
-        "reported_at": _now(),
-    }
-    for key, unit, expected in (
-        ("formats_by_outcome", "formats", inventory["formats"]),
-        ("positions_by_outcome", "positions", inventory["positions"]),
-        ("posts_by_outcome", "posts", inventory["posts"]),
-    ):
-        total = sum(row[unit] for row in summary[key])
-        if total != expected or any(row["outcome"] not in OUTCOMES for row in summary[key]):
-            raise AssertionError(f"{unit} do not reconcile with the inventory: {total} of {expected}")
-    with (work / "gap-by-agency.csv").open("w") as stream:
-        stream.write("agency_code,outcome,cause,formats,positions,posts\n")
-        for row in summary["gap_by_agency_and_cause"]:
-            stream.write(",".join(str(row[name]) for name in ("agency_code", "outcome", "cause", "formats", "positions", "posts")) + "\n")
-    (work / "summary.json").write_text(json.dumps(summary, indent=2, sort_keys=True) + "\n")
-    db.close()
-    return summary
+            db.execute("CREATE TEMP TABLE ranks(outcome TEXT PRIMARY KEY, r INTEGER)")
+            db.executemany("INSERT INTO ranks VALUES(?,?)", [(name, rank) for rank, name in enumerate(OUTCOMES)])
+            db.execute("CREATE TEMP TABLE format_rows AS SELECT * FROM format_outcomes")
+            db.execute(
+                """CREATE TEMP TABLE positions_out AS
+                SELECT p.*, k.outcome FROM (
+                    SELECT f.row_no, f.slot, min(f.comment_id) AS comment_id, min(f.modify_date) AS modify_date,
+                           min(f.agency_code) AS agency_code, min(f.docket_id) AS docket_id,
+                           min(f.attachment_id) AS attachment_id, count(*) AS formats,
+                           count(DISTINCT f.sha256) AS distinct_files, sum(f.outcome='usable_text') AS usable_formats,
+                           group_concat(f.fmt || ':' || f.outcome || ':' || f.cause, ' | ') AS format_outcomes,
+                           min(r.r) AS best_rank
+                    FROM format_rows f JOIN ranks r USING(outcome) GROUP BY f.row_no, f.slot
+                ) p JOIN ranks k ON k.r = p.best_rank"""
+            )
+            db.execute(
+                """CREATE TEMP TABLE posts_out AS
+                SELECT p.*, k.outcome FROM (
+                    SELECT row_no, min(comment_id) AS comment_id, min(modify_date) AS modify_date,
+                           min(agency_code) AS agency_code, min(docket_id) AS docket_id, count(*) AS positions,
+                           sum(outcome='usable_text') AS usable_positions, sum(outcome<>'usable_text') AS other_positions,
+                           min(best_rank) AS best_rank
+                    FROM positions_out GROUP BY row_no
+                ) p JOIN ranks k ON k.r = p.best_rank"""
+            )
+            written = {
+                "formats.parquet": export("formats.parquet", "SELECT * FROM format_rows ORDER BY row_no, slot, rendition"),
+                "positions.parquet": export("positions.parquet", "SELECT * FROM positions_out ORDER BY row_no, slot"),
+                "posts.parquet": export("posts.parquet", "SELECT * FROM posts_out ORDER BY row_no"),
+            }
+            summary: dict[str, Any] = {
+                "inventory": inventory,
+                "rows": written,
+                "formats_by_outcome": counts("SELECT outcome, count(*) AS formats FROM format_rows GROUP BY 1 ORDER BY 2 DESC"),
+                "formats_by_size_check": counts(
+                    "SELECT coalesce(size_check, 'no_file') AS size_check, outcome, count(*) AS formats "
+                    "FROM format_rows GROUP BY 1, 2 ORDER BY 3 DESC, 1, 2"
+                ),
+                "formats_by_cause": counts(
+                    "SELECT outcome, cause, fmt, count(*) AS formats FROM format_rows GROUP BY 1,2,3 ORDER BY 4 DESC"
+                ),
+                "positions_by_outcome": counts("SELECT outcome, count(*) AS positions FROM positions_out GROUP BY 1 ORDER BY 2 DESC"),
+                "posts_by_outcome": counts(
+                    "SELECT outcome, count(*) AS posts, count(DISTINCT docket_id) AS dockets FROM posts_out GROUP BY 1 ORDER BY 2 DESC"
+                ),
+                "posts_mixed": counts(
+                    "SELECT count(*) AS posts FROM posts_out WHERE usable_positions>0 AND other_positions>0"
+                )[0]["posts"],
+                "gap_by_agency_and_cause": counts(
+                    "SELECT agency_code, outcome, cause, count(*) AS formats, count(DISTINCT row_no||'/'||slot) AS positions, "
+                    "count(DISTINCT row_no) AS posts FROM format_rows WHERE outcome<>'usable_text' GROUP BY 1,2,3 "
+                    "ORDER BY 4 DESC, 1, 2, 3"
+                ),
+                "distinct_files": counts(
+                    "SELECT count(*) AS files, coalesce(sum(retained=1), 0) AS retained, "
+                    "coalesce(sum(retained=0), 0) AS digest_only, "
+                    "coalesce(sum(CASE WHEN retained=1 THEN byte_size END), 0) AS retained_bytes, "
+                    "coalesce(sum(CASE WHEN retained=0 THEN byte_size END), 0) AS digest_only_bytes, "
+                    "(SELECT coalesce(sum(reused=1), 0) FROM format_rows WHERE sha256 IS NOT NULL) AS formats_reused_from_archive "
+                    "FROM (SELECT sha256, max(retained) AS retained, max(byte_size) AS byte_size "
+                    "FROM format_rows WHERE sha256 IS NOT NULL GROUP BY sha256)"
+                )[0],
+                "identical_bytes": counts(
+                    "SELECT count(*) AS shared_files, coalesce(sum(n), 0) AS formats FROM (SELECT sha256, count(*) AS n FROM format_rows "
+                    "WHERE sha256 IS NOT NULL GROUP BY 1 HAVING n>1)"
+                )[0],
+                "pages": counts(
+                    "SELECT coalesce(sum(pages), 0) AS pages, coalesce(sum(pages_native), 0) AS native, "
+                    "coalesce(sum(pages_ocr), 0) AS ocr, coalesce(sum(pages_ocr_skipped), 0) AS ocr_skipped, "
+                    "coalesce(sum(pages_failed), 0) AS failed FROM objects"
+                )[0],
+                "superseded_page_rows_removed": superseded,
+                "reported_at": _now(),
+            }
+            for key, unit, expected in (
+                ("formats_by_outcome", "formats", inventory["formats"]),
+                ("positions_by_outcome", "positions", inventory["positions"]),
+                ("posts_by_outcome", "posts", inventory["posts"]),
+            ):
+                total = sum(row[unit] for row in summary[key])
+                if total != expected or any(row["outcome"] not in OUTCOMES for row in summary[key]):
+                    raise AssertionError(f"{unit} do not reconcile with the inventory: {total} of {expected}")
+            with (work / "gap-by-agency.csv").open("w") as stream:
+                stream.write("agency_code,outcome,cause,formats,positions,posts\n")
+                for row in summary["gap_by_agency_and_cause"]:
+                    stream.write(",".join(str(row[name]) for name in ("agency_code", "outcome", "cause", "formats", "positions", "posts")) + "\n")
+            (work / "summary.json").write_text(json.dumps(summary, indent=2, sort_keys=True) + "\n")
+            return summary
+        finally:
+            db.close()
 
 
 # --------------------------------------------------------------------------- CLI
