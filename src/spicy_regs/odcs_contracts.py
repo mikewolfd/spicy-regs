@@ -299,6 +299,7 @@ FAMILY_TABLES: dict[str, tuple[str, ...]] = {
         "irs527_related_entities",
         "irs527_transmissions",
     ),
+    "irs-eo-bmf": ("irs_eo_bmf", "irs_eo_bmf_region_files"),
     "irs-form990": ("irs990_filings", "irs990_grants", "irs990_officers"),
     "laws": ("law_code_sections", "law_sections", "laws", "laws_document_file_outcomes", "table3_records"),
     "lobbying-filings": (
@@ -490,6 +491,7 @@ FAMILY_DOMAIN_ASSIGNMENTS: dict[str, tuple[str, tuple[str, ...]]] = {
     "gsa-iolp": ("spicygov", ()),
     "hospital-cost-reports": ("spicygov", ("SpicyEntities",)),
     "irs-527": ("spicygov", ("SpicyEntities",)),
+    "irs-eo-bmf": ("spicygov", ("SpicyEntities",)),
     "irs-form990": ("spicygov", ("SpicyEntities",)),
     "lobbying-filings": ("spicygov", ("SpicyEntities",)),
     "lobbying-quarterly-profiles": ("spicygov", ("SpicyEntities",)),

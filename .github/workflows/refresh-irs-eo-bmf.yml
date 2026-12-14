@@ -1,0 +1,336 @@
+name: Refresh — irs_eo_bmf
+# Weekly refresh workflow for the irs-eo-bmf family (ss-wwzr).
+# Polls the IRS EO BMF directory page and four regional CSVs weekly (Sundays 08:19 UTC),
+# exits green without writing to R2 when all digests match the published generation, and
+# refuses fail-closed before publishing when any region is missing, refused, empty, stale,
+# or inconsistent — preserving the previous valid family on R2.
+# irs-eo-bmf stays in LOCAL_FAMILIES and publishes receipts-free through
+# publish-local-generation. Manual workflow_dispatch defaults to skip_upload=true.
+on:
+  schedule:
+    - cron: '19 8 * * 0'
+  workflow_dispatch:
+    inputs:
+      expect_prior:
+        description: 'Optional prior irs-eo-bmf digest (8-64 lowercase hex chars, optional sha256: prefix) checked before acquisition and again before publishing'
+        required: false
+        default: ''
+        type: string
+      skip_upload:
+        description: 'Build, validate, and dry-run candidate generation without publishing to R2'
+        required: false
+        default: true
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: refresh-irs-eo-bmf
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          filter: blob:none
+
+      - name: Free preinstalled toolchains on Linux runners
+        if: runner.os == 'Linux'
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h /
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v4
+        with:
+          enable-cache: true
+
+      - name: Install pinned dependencies
+        run: uv sync --frozen
+
+      - name: Retain invocation scope
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          WORKFLOW_INPUTS: ${{ toJSON(inputs) }}
+        run: |
+          set -euo pipefail
+          mkdir -p output
+          python3 - <<'PY'
+          import datetime
+          import json
+          import os
+          import subprocess
+          from pathlib import Path
+
+          receipt = {
+              "started_at": datetime.datetime.now(datetime.UTC).isoformat(),
+              "family": "irs-eo-bmf",
+              "event_name": os.environ["EVENT_NAME"],
+              "code_revision": subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip(),
+              "workflow_revision": os.environ["GITHUB_SHA"],
+              "run_id": os.environ["GITHUB_RUN_ID"],
+              "run_attempt": os.environ["GITHUB_RUN_ATTEMPT"],
+              "inputs": json.loads(os.environ.get("WORKFLOW_INPUTS") or "{}"),
+          }
+          Path("output/invocation.json").write_text(json.dumps(receipt, indent=2) + "\n", encoding="utf-8")
+          PY
+
+      - name: Validate inputs
+        id: validate
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          EXPECT_PRIOR: ${{ inputs.expect_prior }}
+          SKIP_UPLOAD_INPUT: ${{ inputs.skip_upload }}
+        run: |
+          set -euo pipefail
+          export TMPDIR="$RUNNER_TEMP"
+          unset R2_ALLOW_SHRINK R2_MIN_SIZE_RATIO ZYTE_TOKEN FIRECRAWL_API_KEY
+          WORK_DIR="$RUNNER_TEMP/irs-eo-bmf"
+          rm -rf "$WORK_DIR"
+          mkdir -p "$WORK_DIR"
+          uv run --frozen python - <<'PY'
+          import os
+          import re
+          from pathlib import Path
+
+          event_name = os.environ["EVENT_NAME"]
+          if event_name == "workflow_dispatch":
+              raw_skip = os.environ.get("SKIP_UPLOAD_INPUT", "true").strip().lower()
+              if raw_skip not in {"true", "false"}:
+                  raise SystemExit(f"Invalid skip_upload value: {raw_skip!r}")
+              effective_skip = raw_skip
+          else:
+              effective_skip = "false"
+
+          expect_prior = os.environ.get("EXPECT_PRIOR", "").strip()
+          if expect_prior and not re.fullmatch(r"(sha256:)?[0-9a-f]{8,64}", expect_prior):
+              raise SystemExit("expect_prior must be 8-64 lowercase hex chars (optional sha256: prefix)")
+
+          work_dir = Path(os.environ["RUNNER_TEMP"]) / "irs-eo-bmf"
+          with Path(os.environ["GITHUB_OUTPUT"]).open("a", encoding="utf-8") as out:
+              out.write(f"work_dir={work_dir}\n")
+              out.write(f"effective_skip_upload={effective_skip}\n")
+          PY
+
+      - name: Read live publication index and published roster state
+        id: live
+        env:
+          WORK_DIR: ${{ steps.validate.outputs.work_dir }}
+          EXPECT_PRIOR: ${{ inputs.expect_prior }}
+          R2_PUBLIC_URL: ${{ secrets.R2_PUBLIC_URL || format('https://data.{0}', vars.SPICYREGS_DOMAIN || 'spicygov.ai') }}
+          WORKFLOW_USER_AGENT: 'SpicyGov/1.0 (https://spicygov.ai; refresh-irs-eo-bmf)'
+        run: |
+          set -euo pipefail
+          export TMPDIR="$RUNNER_TEMP"
+          unset R2_ALLOW_SHRINK R2_MIN_SIZE_RATIO ZYTE_TOKEN FIRECRAWL_API_KEY
+          INDEX_URL="${R2_PUBLIC_URL%/}/publication.v2.json"
+          curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
+            --retry 3 --connect-timeout 30 --max-time 60 \
+            -H "User-Agent: $WORKFLOW_USER_AGENT" \
+            -H "Cache-Control: no-cache" \
+            --output "$WORK_DIR/live-publication.v2.json" "$INDEX_URL"
+          STATE_ARGS=(
+            --live-index "$WORK_DIR/live-publication.v2.json"
+            --base-url "$R2_PUBLIC_URL"
+            --prior-mirror-dir "$WORK_DIR/prior-mirror"
+            --user-agent "$WORKFLOW_USER_AGENT"
+            --out "$WORK_DIR/prior-state.json"
+          )
+          if [ -n "$EXPECT_PRIOR" ]; then
+            STATE_ARGS+=(--expect-prior "$EXPECT_PRIOR")
+          fi
+          uv run --frozen python -m spicy_regs.pipelines.irs_eo_bmf published-state "${STATE_ARGS[@]}" > /dev/null
+          mkdir -p output
+          cp "$WORK_DIR/prior-state.json" output/prior-state.json
+          uv run --frozen python - "$WORK_DIR/prior-state.json" <<'PY'
+          import json
+          import os
+          import sys
+          from pathlib import Path
+
+          state = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+          prior_digest = (state.get("artifact_digest") or "").removeprefix("sha256:")
+          read_index = state.get("read_index") or ""
+          with Path(os.environ["GITHUB_OUTPUT"]).open("a", encoding="utf-8") as out:
+              out.write(f"prior_digest={prior_digest}\n")
+              out.write(f"read_index={read_index}\n")
+          PY
+
+      - name: Acquire regional extracts and assess refresh
+        id: acquire
+        env:
+          WORK_DIR: ${{ steps.validate.outputs.work_dir }}
+          EFFECTIVE_SKIP_UPLOAD: ${{ steps.validate.outputs.effective_skip_upload }}
+        run: |
+          set -euo pipefail
+          export TMPDIR="$RUNNER_TEMP"
+          unset R2_ALLOW_SHRINK R2_MIN_SIZE_RATIO ZYTE_TOKEN FIRECRAWL_API_KEY
+          if [ "$EFFECTIVE_SKIP_UPLOAD" = "true" ]; then
+            export SPICYGOV_RAW_ROOT="$WORK_DIR/raw-archive"
+          else
+            unset SPICYGOV_RAW_ROOT
+          fi
+          uv run --frozen python -m spicy_regs.pipelines.irs_eo_bmf acquire \
+            --output-dir "$WORK_DIR/acquire" \
+            --captures-out "$WORK_DIR/captures.json" > /dev/null
+          mkdir -p output
+          cp "$WORK_DIR/captures.json" output/captures.json
+          uv run --frozen python -m spicy_regs.pipelines.irs_eo_bmf assess-refresh \
+            --captures "$WORK_DIR/captures.json" \
+            --prior "$WORK_DIR/prior-state.json" \
+            --out "$WORK_DIR/refresh-plan.json" > /dev/null
+          cp "$WORK_DIR/refresh-plan.json" output/refresh-plan.json
+          ACTION=$(uv run --frozen python - "$WORK_DIR/refresh-plan.json" <<'PY'
+          import json
+          import sys
+          from pathlib import Path
+
+          print(json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))["action"])
+          PY
+          )
+          echo "action=$ACTION" >> "$GITHUB_OUTPUT"
+
+      - name: Build, validate, and dry-run candidate generation
+        id: build
+        if: steps.acquire.outputs.action == 'publish'
+        env:
+          WORK_DIR: ${{ steps.validate.outputs.work_dir }}
+          READ_INDEX: ${{ steps.live.outputs.read_index }}
+          PRIOR_DIGEST: ${{ steps.live.outputs.prior_digest }}
+          EFFECTIVE_SKIP_UPLOAD: ${{ steps.validate.outputs.effective_skip_upload }}
+        run: |
+          set -euo pipefail
+          export TMPDIR="$RUNNER_TEMP"
+          unset R2_ALLOW_SHRINK R2_MIN_SIZE_RATIO ZYTE_TOKEN FIRECRAWL_API_KEY
+          BUILD_ARGS=(
+            --captures "$WORK_DIR/captures.json"
+            --output-dir "$WORK_DIR/build"
+          )
+          if [ "$EFFECTIVE_SKIP_UPLOAD" = "true" ]; then
+            export SPICYGOV_RAW_ROOT="$WORK_DIR/raw-archive"
+            BUILD_ARGS+=(--archive-root "$WORK_DIR/raw-archive")
+          else
+            unset SPICYGOV_RAW_ROOT
+          fi
+          if [ -n "$READ_INDEX" ]; then
+            BUILD_ARGS+=(--read-index "$READ_INDEX")
+          fi
+          uv run --frozen python -m spicy_regs.pipelines.irs_eo_bmf build "${BUILD_ARGS[@]}" \
+            | tee "$WORK_DIR/build-result.json"
+          uv run --frozen python - "$WORK_DIR/build-result.json" <<'PY'
+          import json
+          import os
+          import sys
+          from pathlib import Path
+
+          result = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+          with Path(os.environ["GITHUB_OUTPUT"]).open("a", encoding="utf-8") as out:
+              out.write(f"generation_dir={result['generation']}\n")
+              out.write(f"evidence_dir={result['evidence']}\n")
+          PY
+          GENERATION_DIR=$(uv run --frozen python -c 'import json, sys; print(json.load(open(sys.argv[1]))["generation"])' "$WORK_DIR/build-result.json")
+          EVIDENCE_DIR=$(uv run --frozen python -c 'import json, sys; print(json.load(open(sys.argv[1]))["evidence"])' "$WORK_DIR/build-result.json")
+          uv run --frozen python -m spicy_regs.pipelines.irs_eo_bmf select \
+            --generation "$GENERATION_DIR" \
+            --selection "$WORK_DIR/selection.json" > /dev/null
+          mkdir -p output
+          cp "$WORK_DIR/selection.json" output/selection.json
+          if [ "$EFFECTIVE_SKIP_UPLOAD" = "true" ]; then
+            DRY_ARGS=(
+              --generation "$GENERATION_DIR"
+              --family irs-eo-bmf
+              --evidence "$EVIDENCE_DIR"
+              --output "$WORK_DIR/dry-run-receipt"
+              --dry-run
+              --scratch-raw
+              --live-index "$WORK_DIR/live-publication.v2.json"
+            )
+            if [ -n "$PRIOR_DIGEST" ]; then
+              DRY_ARGS+=(--expect-prior "$PRIOR_DIGEST")
+            fi
+            uv run --frozen publish-local-generation "${DRY_ARGS[@]}"
+            mkdir -p output/dry-run-receipt
+            cp "$WORK_DIR/dry-run-receipt/dry-run.json" output/dry-run-receipt/dry-run.json
+          fi
+
+      - name: Publish candidate generation
+        if: steps.validate.outputs.effective_skip_upload == 'false' && steps.acquire.outputs.action == 'publish'
+        env:
+          WORK_DIR: ${{ steps.validate.outputs.work_dir }}
+          GENERATION_DIR: ${{ steps.build.outputs.generation_dir }}
+          EVIDENCE_DIR: ${{ steps.build.outputs.evidence_dir }}
+          EXPECT_PRIOR: ${{ inputs.expect_prior }}
+          R2_PUBLIC_URL: ${{ secrets.R2_PUBLIC_URL || format('https://data.{0}', vars.SPICYREGS_DOMAIN || 'spicygov.ai') }}
+          WORKFLOW_USER_AGENT: 'SpicyGov/1.0 (https://spicygov.ai; refresh-irs-eo-bmf)'
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_BUCKET_NAME: ${{ secrets.R2_BUCKET_NAME }}
+          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ZONE_ID: ${{ secrets.CLOUDFLARE_ZONE_ID }}
+        run: |
+          set -euo pipefail
+          export TMPDIR="$RUNNER_TEMP"
+          unset SPICYGOV_RAW_ROOT R2_ALLOW_SHRINK R2_MIN_SIZE_RATIO ZYTE_TOKEN FIRECRAWL_API_KEY
+          INDEX_URL="${R2_PUBLIC_URL%/}/publication.v2.json"
+          curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
+            --retry 3 --connect-timeout 30 --max-time 60 \
+            -H "User-Agent: $WORKFLOW_USER_AGENT" \
+            -H "Cache-Control: no-cache" \
+            --output "$WORK_DIR/live-before-publish.v2.json" "$INDEX_URL"
+          LIVE_PRIOR=$(uv run --frozen python - "$WORK_DIR/live-before-publish.v2.json" <<'PY'
+          import os
+          import sys
+          from pathlib import Path
+          from spicy_regs.sources import publication
+
+          index = publication.parse_index(Path(sys.argv[1]).read_bytes())
+          live = index["families"].get("irs-eo-bmf")
+          expected = os.environ.get("EXPECT_PRIOR", "").strip().removeprefix("sha256:")
+          held = live["artifactDigest"].removeprefix("sha256:") if live else ""
+          if expected and (not held or not held.startswith(expected)):
+              raise SystemExit(
+                  f"Live irs-eo-bmf digest {held or 'absent'} does not match expect_prior {expected}"
+              )
+          print(held)
+          PY
+          )
+          PUBLISH_ARGS=(
+            --generation "$GENERATION_DIR"
+            --family irs-eo-bmf
+            --evidence "$EVIDENCE_DIR"
+            --output "$WORK_DIR/publish-receipt"
+          )
+          if [ -n "$LIVE_PRIOR" ]; then
+            PUBLISH_ARGS+=(--expect-prior "$LIVE_PRIOR")
+          fi
+          uv run --frozen publish-local-generation "${PUBLISH_ARGS[@]}"
+          mkdir -p output/publish-receipt
+          cp "$WORK_DIR/publish-receipt/receipt.json" output/publish-receipt/receipt.json
+
+      - name: Retain invocation and audit receipts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: refresh-irs-eo-bmf-audit-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            output/invocation.json
+            output/prior-state.json
+            output/captures.json
+            output/refresh-plan.json
+            output/selection.json
+            output/dry-run-receipt/
+            output/publish-receipt/
+          if-no-files-found: ignore
+          retention-days: 30

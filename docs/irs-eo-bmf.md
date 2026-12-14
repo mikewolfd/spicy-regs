@@ -55,8 +55,67 @@ when:
 
 `select` rechecks a built generation from its own files and writes the selection
 file last, through a rename. A generation that fails the recheck leaves the
-previous selection untouched. Publication is a separate step and is not part of
-this pipeline.
+previous selection untouched.
+
+## Weekly publication, refresh guards, and monitoring (ss-wwzr)
+
+`irs-eo-bmf` is enrolled in `LOCAL_FAMILIES` (`src/spicy_regs/local_publication.py`),
+the data dictionary (`data_dictionary/descriptions.yaml`), ODCS v3.2.0 contracts
+(`data_dictionary/odcs/families/irs-eo-bmf.odcs.json`), MCP queryable tables,
+explorer sources, cross-family joins (`src/spicy_regs/table_joins.py`), and
+freshness monitoring (`scripts/check_rollup_freshness.py`). It publishes
+strictly receipts-free (zero `etl_receipts` files) with automatic `policy="hash_only"`
+for regional CSV inputs above the 50 MiB bulk evidence limit (`eo2.csv`, `eo3.csv`).
+
+- **Guarded R2 publication:** `publish-local-generation --family irs-eo-bmf`
+  enforces Arrow schema parity, ODCS v3.2.0 DataContract parity, shared raw archive
+  verification, the 50 MiB bulk-evidence cap, default shrink guards, and
+  `describe_generation()` completeness (all four expected regions, unique EINs,
+  one snapshot date, reconciled record counts, and consistent regional
+  `Last-Modified` timestamps) before touching R2. An incomplete, stale, or
+  inconsistent candidate refuses fail-closed and preserves the prior valid family.
+  ```sh
+  env -u SPICYGOV_RAW_ROOT -u R2_ALLOW_SHRINK -u R2_MIN_SIZE_RATIO \
+    uv run --frozen publish-local-generation \
+      --generation "$WORK/snapshot/generation" \
+      --family irs-eo-bmf \
+      --evidence "$WORK/snapshot/source-evidence/<run-id>/artifact" \
+      --output "$WORK/publish-receipt"
+  ```
+- **Weekly refresh workflow:** `.github/workflows/refresh-irs-eo-bmf.yml` polls
+  `www.irs.gov` every Sunday at 08:19 UTC (`cron: '19 8 * * 0'`; manual
+  `workflow_dispatch` defaults to `skip_upload=true` for dry-run rehearsal). It
+  reads live published state via `irs_eo_bmf published-state`, acquires all four
+  regions, and runs `irs_eo_bmf assess-refresh`:
+  - **Unchanged no-op:** when the directory page SHA-256 and all four regional
+    CSV SHA-256 digests match the live generation, the run exits green without
+    building or writing to R2.
+  - **Stale / inconsistent refusal:** refuses before build or publish when any
+    region is missing (HTTP 404/410), refused (HTTP 401/403), empty, failed, or
+    absent; when regional `Last-Modified` timestamps span more than 7 days or
+    drift more than 14 days from `posting_date`; when `posting_date` regresses
+    below the live `snapshot_date`; or when `posting_date` advances while all
+    four regional CSV digests remain unchanged.
+  - **Recovery after incomplete input:** once all four regions return consistent
+    captures on a subsequent run, `assess-refresh` permits the build and
+    `publish-local-generation --expect-prior` atomically advances the pointer.
+- **Freshness monitoring:** `scripts/check_rollup_freshness.py` checks
+  `snapshot_date` on both `irs_eo_bmf` and `irs_eo_bmf_region_files` (50-day
+  budget covering a 35-day observed monthly posting interval plus 7-day weekly
+  polling plus 8 days grace, gated on `managed_only=True` until first live
+  publish) alongside `FAMILY_CADENCE["irs-eo-bmf"]` (`months=1`, `release_lag=1`,
+  `grace=27`).
+- **Cross-family joins (ss-u6av):** `table_joins.json` links `irs_eo_bmf` to
+  `irs_eo_bmf_region_files` on `source_region`, and cross-family by normalized
+  nine-digit `ein` (`hyphenless_ein`) to `irs990_filings.ein`,
+  `irs990_grants.recipient_ein`, and `irs527_form8871.ein`. Once live on R2,
+  record exact live baselines with `scripts/check_table_joins.py --record`.
+- **Consumer handoff (SpicyEntities):** `spicyentities` pins the verified
+  snapshot via `bundles/irs-eo-bmf.pin.json` (default root
+  `../artifacts/spicyentities-irs-eo-bmf`, verified with
+  `python -m spicyentities.irs_roster verify`) and excludes `in_care_of_name`
+  and `sort_name` from its entity seed import while keeping the source table's
+  verbatim IRS fields intact in SpicyRegs for traceability.
 
 ## What comes out
 
@@ -85,8 +144,9 @@ Read the organization table with these rules:
 - **International records.** Where `state` is NULL the IRS puts the country name
   in `city`, the foreign locality in `street` and `00000-0000` in `zip_code`.
 - **Personal details.** `in_care_of_name` and, for trusts, `sort_name` often
-  name a person. They are public IRS values kept for traceability; decide how to
-  present them before any public release.
+  name a person. They are public IRS EO BMF values retained verbatim in this
+  source table for traceability and excluded from the downstream SpicyEntities
+  import.
 - **Original locator.** `source_url`, `source_sha256` and `source_row_number`
   name the regional file, its digest and the physical line of the record (the
   header is line 1).
@@ -136,7 +196,7 @@ this repository, because many lines carry an in-care-of person's name.
 | `RULING` is `000000` on 11,531 records; codes such as affiliation, deductibility and foundation print `0`/`00` for "not applicable". | Literal values retained and documented. |
 | Amount fields are empty on 455,547 records and `0` on others; 1,849 revenue and 109 income amounts are negative. One large university shows equal asset and income amounts with zero revenue. | Empty stays NULL and zero stays zero. Amounts are master-file summary values, valid as printed and not audited here. |
 | `STREET` is the placeholder `LOCAL` on 351 records. | Valid as printed; documented. |
-| `ICO` and trust `SORT_NAME` values name individuals. | Kept in this source table; excluded from the SpicyEntities import. Presentation is a publication decision. |
+| `ICO` and trust `SORT_NAME` values name individuals. | Retained verbatim as public IRS fields in this source table for traceability; excluded from the SpicyEntities import. |
 
 **Sample limits.** The images cover 181 of 1,990,063 physical lines. The
 machine checks above (header, field count, EIN shape, region membership,

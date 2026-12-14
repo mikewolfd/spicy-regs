@@ -583,3 +583,67 @@ def test_comments_pointer_freshness_catches_stagnant_live_pointer_and_preserves_
     saved = json.loads(state_file.read_text())
     assert saved["usaspending_recipients"] == {"count": 101, "last_changed": "2026-11-26"}
     assert saved["comments_coverage"]["agencies"] == {"EPA": 1000}
+
+
+def test_irs_eo_bmf_freshness_date_checks_and_monthly_weekly_cadence(tmp_path, monkeypatch):
+    from contextlib import nullcontext
+
+    checks = {c.table: c for c in freshness.DATE_CHECKS if c.table in {"irs_eo_bmf", "irs_eo_bmf_region_files"}}
+    assert set(checks) == {"irs_eo_bmf", "irs_eo_bmf_region_files"}
+    for check in checks.values():
+        assert check.column == "snapshot_date"
+        assert check.budget_days == 50
+        assert check.managed_only is True
+
+    # 35d monthly posting interval + 7d weekly polling = 42d passes; 51d fails.
+    fresh_rows = [
+        ("irs_eo_bmf", "snapshot date", "2026-12-08", 1_990_059),
+        ("irs_eo_bmf_region_files", "snapshot date", "2026-12-08", 4),
+    ]
+    assert evaluate_date_rows(fresh_rows, date(2027, 1, 19)) == []
+    stale_failures = evaluate_date_rows(fresh_rows, date(2027, 1, 28))
+    assert len(stale_failures) == 2
+    assert any("irs_eo_bmf (snapshot date) is 51d old (budget 50d)" in msg for msg in stale_failures)
+    assert any("irs_eo_bmf_region_files (snapshot date) is 51d old (budget 50d)" in msg for msg in stale_failures)
+
+    # Family cadence: published Dec 14 passes through Jan 27, flags stale on Jan 28 if January posting was missed.
+    cadence = freshness.FAMILY_CADENCE["irs-eo-bmf"]
+    assert (cadence.months, cadence.release_lag, cadence.grace) == (1, 1, 27)
+    families = {"irs-eo-bmf": _family("2026-12-14T08:19:00Z", "irs_eo_bmf", "irs_eo_bmf_region_files")}
+    assert freshness.evaluate_family_ages(families, [], date(2026, 12, 28)) == []
+    assert freshness.evaluate_family_ages(families, [], date(2027, 1, 27)) == []
+    assert freshness.evaluate_family_ages(families, [], date(2027, 1, 28))
+
+    # managed_only tables do not cause 404 failures in default runs before first live publication,
+    # and are scanned automatically once present in publication.v2.json.
+    monkeypatch.setattr(
+        freshness,
+        "DATE_CHECKS",
+        (freshness.DateCheck("irs_eo_bmf_region_files", "snapshot_date", 50, "snapshot date", managed_only=True),),
+    )
+    monkeypatch.setattr(freshness, "ROW_CHANGE_BUDGETS", {})
+    empty_idx = publication.empty_index()
+    monkeypatch.setattr(publication, "snapshot", lambda _: nullcontext(empty_idx))
+    assert freshness.read_freshness_rows(str(tmp_path)) == []
+
+    member = tmp_path / "generations" / "irs-eo-bmf" / "abc" / "irs_eo_bmf_region_files.parquet"
+    member.parent.mkdir(parents=True)
+    pq.write_table(pa.table({"snapshot_date": pa.array([date(2026, 12, 8)], type=pa.date32())}), member)
+    live_idx = publication.empty_index()
+    live_idx["families"]["irs-eo-bmf"] = {
+        "prefix": "generations/irs-eo-bmf/abc",
+        "logicalId": "urn:test:irs-eo-bmf",
+        "artifactDigest": "sha256:" + "a" * 64,
+        "tables": {
+            "irs_eo_bmf_region_files.parquet": {
+                "sha256": "sha256:" + "b" * 64,
+                "byteSize": member.stat().st_size,
+                "rows": 1,
+                "columns": [["snapshot_date", "DATE"]],
+            }
+        },
+    }
+    monkeypatch.setattr(publication, "snapshot", lambda _: nullcontext(live_idx))
+    assert freshness.read_freshness_rows(str(tmp_path)) == [
+        ("irs_eo_bmf_region_files", "snapshot date", "2026-12-08 00:00:00", 1)
+    ]
