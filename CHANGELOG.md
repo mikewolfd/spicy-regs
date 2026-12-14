@@ -145,6 +145,16 @@ Entries link to the pull request that introduced the change.
 
 ### Added
 
+- **IRS exempt organization roster as a local source family** (ss-c56x).
+  `spicy_regs.pipelines.irs_eo_bmf` retains the IRS EO BMF directory page and
+  its four regional files in the raw archive, records each region's outcome
+  separately (captured, missing, refused, empty, failed), and builds
+  `irs_eo_bmf` (one row per EIN with its source line) and
+  `irs_eo_bmf_region_files` only from a complete, reconciled snapshot. `select`
+  keeps the previous local selection when a candidate fails its recheck. The
+  family is not yet enrolled in the data dictionary or published; weekly
+  release is ss-wwzr. See [docs/irs-eo-bmf.md](docs/irs-eo-bmf.md).
+
 - **`committee_report_cbo_letters`: every CBO letter a committee report
   reprints, one row per letter** (ss-uep5; owner answers 2026-10-31, Q1-Q4).
   - **Rows.** Keyed `(package_id, part_id, letter_seq)` and joined to
