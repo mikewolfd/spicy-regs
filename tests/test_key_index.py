@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 import hashlib
+import http.server
 import json
+import threading
 import warnings
 from pathlib import Path
 
 import pyarrow as pa
 import pyarrow.parquet as pq
+import pytest
 
 from spicy_regs import key_index, parquet_layout
 
@@ -280,4 +283,159 @@ def test_manifest_builder_resolves_external_member_manifest(tmp_path: Path):
     # Sorted by objectKey => part-000000 (rows 0,1: r-2,r-0) then part-000001 (rows 2,3: r-3,r-1).
     idx = pq.read_table(tmp_path / "out" / manifest["tables"]["fec_receipts"]["key"]).to_pydict()
     assert idx == {"record_id": ["r-0", "r-1", "r-2", "r-3"], "__row_pos": [1, 3, 0, 2]}
+
+
+def test_partial_manifest_preserves_untouched_tables_and_rejects_typos(tmp_path: Path):
+    prefix = "generations/demo/" + "c" * 64
+    (tmp_path / prefix).mkdir(parents=True)
+    m_a = _write_member(tmp_path / prefix / "alpha.parquet", pa.table({"id": ["a2", "a1"]}))
+    m_b = _write_member(tmp_path / prefix / "beta.parquet", pa.table({"id": ["b2", "b1"]}))
+    pub = {
+        "families": {
+            "demo": {
+                "prefix": prefix,
+                "tables": {
+                    "alpha.parquet": {"sha256": m_a.sha256, "rows": m_a.rows, "byteSize": m_a.byte_size},
+                    "beta.parquet": {"sha256": m_b.sha256, "rows": m_b.rows, "byteSize": m_b.byte_size},
+                },
+            }
+        }
+    }
+    meta = {
+        "tables": {
+            "alpha": {"recordIdentity": {"columns": ["id"]}},
+            "beta": {"recordIdentity": {"columns": ["id"]}},
+        }
+    }
+    out_dir = tmp_path / "out"
+    m1, _ = key_index.build_manifest_for_publication(pub, meta, out_dir, tables=["alpha", "beta"], local_root=tmp_path)
+    assert set(m1["tables"]) == {"alpha", "beta"}
+
+    # Partial update for only "alpha" keeps "beta" intact.
+    m2, _ = key_index.build_manifest_for_publication(
+        pub, meta, out_dir, tables=["alpha"], local_root=tmp_path, prior_manifest=m1
+    )
+    assert set(m2["tables"]) == {"alpha", "beta"}
+    assert m2["tables"]["beta"] == m1["tables"]["beta"]
+
+    # Explicit replace_manifest=True drops untouched tables.
+    m3, _ = key_index.build_manifest_for_publication(
+        pub, meta, out_dir, tables=["alpha"], local_root=tmp_path, prior_manifest=m1, replace_manifest=True
+    )
+    assert set(m3["tables"]) == {"alpha"}
+
+    # Unknown / typo'd table name raises rather than silently succeeding.
+    with pytest.raises(ValueError, match="not found in publication"):
+        key_index.build_manifest_for_publication(pub, meta, out_dir, tables=["does_not_exist"], local_root=tmp_path)
+
+
+def test_local_sha_mismatch_and_special_types_and_multi_rg_duckdb(tmp_path: Path):
+    # Local SHA-256 mismatch is refused.
+    m = _write_member(tmp_path / "m.parquet", pa.table({"id": ["b", "a"]}))
+    bad = key_index.KeyIndexMember(source=m.source, sha256="sha256:" + "f" * 64, rows=m.rows, byte_size=m.byte_size)
+    with pytest.raises(ValueError, match="sha256"):
+        key_index.build_key_index([bad], tmp_path / "bad.parquet", table="m", identity=["id"])
+
+    # Float identity is rejected.
+    m_flt = _write_member(tmp_path / "flt.parquet", pa.table({"x": pa.array([1.5, -0.0], type=pa.float64())}))
+    with pytest.raises(ValueError, match="Floating-point"):
+        key_index.build_key_index([m_flt], tmp_path / "flt.idx.parquet", table="flt", identity=["x"])
+
+    # Dictionary-encoded identity + nullability difference across members.
+    dict_arr = pa.array(["z", "a", "m", "a"]).dictionary_encode()
+    m_d0 = _write_member(tmp_path / "d0.parquet", pa.table([dict_arr], schema=pa.schema([pa.field("id", dict_arr.type, nullable=False)])))
+    m_d1 = _write_member(tmp_path / "d1.parquet", pa.table({"id": pa.array(["b", None], type=pa.string())}))
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        r_dict = key_index.build_key_index([m_d0, m_d1], tmp_path / "dict.idx.parquet", table="d", identity=["id"])
+    assert r_dict.rows == 6
+    assert r_dict.null_keys == 1
+    assert r_dict.duplicate_keys == 1
+    assert pq.read_table(tmp_path / "dict.idx.parquet").column("id").to_pylist() == ["a", "a", "b", "m", "z", None]
+
+    # timestamp[ns] identity works cleanly on both Arrow and DuckDB paths.
+    ts_vals = pa.array([1_700_000_002_000_000_000, 1_700_000_001_000_000_000, None], type=pa.timestamp("ns"))
+    m_ts = _write_member(tmp_path / "ts.parquet", pa.table({"ts": ts_vals}))
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        r_ts_a = key_index.build_key_index([m_ts], tmp_path / "ts_a.idx.parquet", table="ts", identity=["ts"], out_of_core_threshold_rows=100)
+        r_ts_d = key_index.build_key_index([m_ts], tmp_path / "ts_d.idx.parquet", table="ts", identity=["ts"], out_of_core_threshold_rows=0)
+    assert r_ts_a.null_keys == 1 and r_ts_d.null_keys == 1
+    assert pq.read_table(tmp_path / "ts_a.idx.parquet").equals(pq.read_table(tmp_path / "ts_d.idx.parquet"))
+
+    # Multi-row-group composite DuckDB path preserves footer metadata across early flushes.
+    n = 120
+    m_comp = _write_member(
+        tmp_path / "comp_duck.parquet",
+        pa.table({"g": ["g1" if i % 2 == 0 else "g0" for i in range(n)], "k": pa.array(list(reversed(range(n))), type=pa.int32())}),
+    )
+    r_cd = key_index.build_key_index(
+        [m_comp],
+        tmp_path / "comp_duck.idx.parquet",
+        table="comp_duck",
+        identity=["g", "k"],
+        row_group_rows=30,
+        max_rows_per_page=10,
+        out_of_core_threshold_rows=0,
+    )
+    assert r_cd.row_groups == 4
+    pf = pq.ParquetFile(tmp_path / "comp_duck.idx.parquet")
+    assert key_index.KEY_INDEX_FOOTER_KEY in pf.metadata.metadata
+
+
+def test_remote_http_member_sends_custom_user_agent_and_verifies_size(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setenv("NO_PROXY", "127.0.0.1,localhost")
+    monkeypatch.setenv("no_proxy", "127.0.0.1,localhost")
+    m = _write_member(tmp_path / "remote.parquet", pa.table({"id": ["r-3", "r-1", "r-2"]}))
+    data = Path(m.source).read_bytes()
+    seen_ua: list[str] = []
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def log_message(self, format, *args):
+            pass
+
+        def do_HEAD(self):
+            seen_ua.append(self.headers.get("User-Agent", ""))
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(data)))
+            self.send_header("ETag", '"r-v1"')
+            self.send_header("Accept-Ranges", "bytes")
+            self.end_headers()
+
+        def do_GET(self):
+            seen_ua.append(self.headers.get("User-Agent", ""))
+            rng = self.headers.get("Range")
+            if rng and rng.startswith("bytes="):
+                s, e = rng[6:].split("-")
+                start = int(s)
+                end = int(e) if e else len(data) - 1
+                chunk = data[start : end + 1]
+                self.send_response(206)
+                self.send_header("Content-Range", f"bytes {start}-{end}/{len(data)}")
+                self.send_header("Content-Length", str(len(chunk)))
+                self.send_header("ETag", '"r-v1"')
+                self.end_headers()
+                self.wfile.write(chunk)
+            else:
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(data)))
+                self.send_header("ETag", '"r-v1"')
+                self.end_headers()
+                self.wfile.write(data)
+
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    t = threading.Thread(target=srv.serve_forever, daemon=True)
+    t.start()
+    try:
+        url = f"http://127.0.0.1:{srv.server_address[1]}/remote.parquet"
+        rm = key_index.KeyIndexMember(source=url, sha256=m.sha256, rows=m.rows, byte_size=m.byte_size)
+        out = tmp_path / "remote.idx.parquet"
+        receipt = key_index.build_key_index([rm], out, table="remote", identity=["id"], user_agent="test-key-index-ua/1.0")
+        assert receipt.rows == 3
+        assert pq.read_table(out).to_pydict() == {"id": ["r-1", "r-2", "r-3"], "__row_pos": [1, 2, 0]}
+        assert seen_ua and all("test-key-index-ua/1.0" in ua for ua in seen_ua), f"Unexpected UAs: {seen_ua}"
+    finally:
+        srv.shutdown()
+        srv.server_close()
+
 
