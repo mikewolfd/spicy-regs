@@ -23,6 +23,7 @@ from pathlib import Path
 import boto3
 from boto3.exceptions import S3UploadFailedError
 from botocore.config import Config
+from botocore.handlers import add_expect_header
 import httpx
 from loguru import logger
 
@@ -176,7 +177,7 @@ UPLOAD_ATTEMPTS = 3
 
 def get_r2_client():
     """Create a boto3 client configured for R2."""
-    return boto3.client(
+    client = boto3.client(
         "s3",
         endpoint_url=getenv("R2_ENDPOINT"),
         aws_access_key_id=getenv("R2_ACCESS_KEY_ID"),
@@ -184,6 +185,11 @@ def get_r2_client():
         region_name="auto",
         config=Config(max_pool_connections=16),
     )
+    # Disable Expect: 100-continue on S3 writes: over TLS 1.3 (OpenSSL 3), a post-handshake
+    # NewSessionTicket makes wait_for_read() return True before any HTTP response arrives,
+    # causing botocore's _handle_expect_response() to block until read_timeout on fresh sockets.
+    client.meta.events.unregister("before-call.s3", add_expect_header)
+    return client
 
 
 #: The one deployment an operator publish command may write, and where its readers fetch it.

@@ -440,3 +440,29 @@ def test_empty_discovery_signals_bypasses_shrink_guard_on_r2_upload_without_weak
     assert "shrink" in str(other_exc.value.__cause__)
     with pytest.raises(RuntimeError, match="shrink"):
         r2.upload_file(other_empty)
+
+
+def test_get_r2_client_disables_expect_100_continue(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Prevent TLS 1.3 NewSessionTicket + Expect: 100-continue deadlocks on fresh R2 write sockets."""
+    monkeypatch.setenv("R2_ENDPOINT", "https://example.invalid")
+    monkeypatch.setenv("R2_ACCESS_KEY_ID", "test-key")
+    monkeypatch.setenv("R2_SECRET_ACCESS_KEY", "test-secret")
+    client = r2.get_r2_client()
+    for op, event_op, kwargs in (
+        ("put_object", "PutObject", {"Bucket": "b", "Key": "k", "Body": b"x" * 16}),
+        ("upload_part", "UploadPart", {"Bucket": "b", "Key": "k", "UploadId": "u", "PartNumber": 2, "Body": b"x" * 16}),
+    ):
+        captured: dict = {}
+
+        def _capture(request, **_kw) -> None:
+            captured["headers"] = dict(request.headers)
+            raise RuntimeError("stop-before-send")
+
+        event = f"before-send.s3.{event_op}"
+        client.meta.events.register(event, _capture)
+        try:
+            with pytest.raises(RuntimeError, match="stop-before-send"):
+                getattr(client, op)(**kwargs)
+        finally:
+            client.meta.events.unregister(event, _capture)
+        assert "Expect" not in captured["headers"] and b"Expect" not in captured["headers"]
