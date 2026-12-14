@@ -701,17 +701,31 @@ def assess_refresh(
             name: prior_regions[name].get("source_sha256") or prior_regions[name].get("sha256") for name in REGIONS
         }
         prior_dir_sha = prior.get("directory_sha256")
-        if directory_sha256 == prior_dir_sha and cand_region_digests == prior_region_digests:
+        prior_declared_count = prior.get("declared_record_count")
+        cand_declared_count = directory.get("record_count", directory.get("declared_record_count"))
+        if (
+            cand_date == prior_date
+            and cand_declared_count == prior_declared_count
+            and cand_region_digests == prior_region_digests
+        ):
+            dir_changed = prior_dir_sha is not None and directory_sha256 != prior_dir_sha
             return {
                 "format": REFRESH_PLAN_FORMAT,
                 "family": FAMILY,
                 "action": "unchanged",
                 "snapshot_date": posting_date,
                 "directory_sha256": directory_sha256,
+                "prior_directory_sha256": prior_dir_sha,
+                "directory_page_changed": dir_changed,
                 "prior_snapshot_date": prior_snapshot_date,
                 "prior_artifact_digest": prior.get("artifact_digest"),
                 "changed_regions": [],
-                "reason": "Directory page and all four regional CSV digests match the published generation.",
+                "reason": (
+                    "Posting date, declared count, and all four regional CSV digests match the published generation "
+                    "(directory page HTML bytes changed cosmetically)."
+                    if dir_changed
+                    else "Directory page and all four regional CSV digests match the published generation."
+                ),
             }
         if cand_date > prior_date and cand_region_digests == prior_region_digests:
             raise RosterError(

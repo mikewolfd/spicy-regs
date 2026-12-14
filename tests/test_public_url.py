@@ -67,18 +67,30 @@ def test_freshness_uses_publisher_url_and_explicit_argument(tmp_path, monkeypatc
     snapshots = []
     monkeypatch.setattr(publication, "load_index", lambda base: snapshots.append(base) or publication.empty_index())
     connection = MagicMock()
+    connection.__enter__.return_value = connection
     connection.execute.return_value.fetchall.return_value = []
-    monkeypatch.setattr(check_rollup_freshness.duckdb, "connect", lambda: connection)
+    connect_configs = []
+
+    def fake_connect(*_args, **kwargs):
+        connect_configs.append(kwargs.get("config"))
+        return connection
+
+    monkeypatch.setattr(check_rollup_freshness.duckdb, "connect", fake_connect)
     args = ["check", "--state-file", str(tmp_path / "state.json")]
     for extra, expected in (
         ([], "https://fork.example"),
         (["--base-url", "https://explicit.example"], "https://explicit.example"),
     ):
+        connection.execute.reset_mock()
         monkeypatch.setattr(sys, "argv", args + extra)
         assert check_rollup_freshness.main() == 0
-        query = connection.execute.call_args.args[0]
-        assert expected in query and DEFAULT_R2_BASE_URL not in query
+        select_queries = [
+            call.args[0] for call in connection.execute.call_args_list if call.args[0].lstrip().startswith("SELECT")
+        ]
+        assert select_queries
+        assert all(expected in query and DEFAULT_R2_BASE_URL not in query for query in select_queries)
         assert snapshots[-1] == expected
+        assert connect_configs[-1] == {"custom_user_agent": "spicy-regs-freshness-check/1"}
     assert len(snapshots) == 2
 
 

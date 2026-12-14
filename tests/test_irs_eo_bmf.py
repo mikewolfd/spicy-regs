@@ -493,9 +493,24 @@ def test_weekly_refresh_lifecycle_unchanged_refusals_and_recovery_after_incomple
     finally:
         store.objects[tampered_key] = original_regions
 
-    # 2. Unchanged weekly poll returns action="unchanged" (zero writes).
+    # 2. Unchanged weekly poll returns action="unchanged" (zero writes), including when IRS makes
+    # a cosmetic HTML edit to the directory page while posting_date, declared count, and all 4 CSVs stay identical.
     unchanged_plan = pipeline.assess_refresh(dec_captures, prior=state)
     assert unchanged_plan["action"] == "unchanged" and unchanged_plan["changed_regions"] == []
+    assert unchanged_plan["directory_page_changed"] is False
+
+    cosmetic_captures = json.loads(json.dumps(dec_captures))
+    cosmetic_captures["directory"]["sha256"] = "sha256:" + ("a" * 64)
+    cosmetic_plan = pipeline.assess_refresh(cosmetic_captures, prior=state)
+    assert cosmetic_plan["action"] == "unchanged"
+    assert cosmetic_plan["changed_regions"] == []
+    assert cosmetic_plan["directory_page_changed"] is True
+    assert cosmetic_plan["prior_directory_sha256"] == state["directory_sha256"]
+
+    # If the IRS fixes the declared count on the same posting date, assess_refresh triggers a metadata refresh.
+    count_fixed = json.loads(json.dumps(dec_captures))
+    count_fixed["directory"]["record_count"] = int(state["declared_record_count"]) + 1
+    assert pipeline.assess_refresh(count_fixed, prior=state)["action"] == "publish"
 
     # 3. Stale posting date regression (Nov < Dec) refuses, leaving live index untouched.
     lm_nov = {name: "Mon, 09 Nov 2026 05:11:52 GMT" for name in REGIONS}
