@@ -61,6 +61,10 @@ class RosterError(ValueError):
     """The directory page or a regional file does not match the reviewed EO BMF shape."""
 
 
+class EmptyRegion(RosterError):
+    """A regional file has no bytes (cannot supply even the header)."""
+
+
 def official_url(url: str) -> str:
     """Admit only the directory page and the expected regional files on www.irs.gov."""
     if url == DIRECTORY_URL or url in {region_url(name) for name in REGIONS}:
@@ -126,7 +130,7 @@ def read_region(stream: IO[bytes]) -> Iterator[tuple[int, dict[str, str]]]:
     rows = csv.reader(io.TextIOWrapper(stream, encoding="utf-8", newline=""))
     header = next(rows, None)
     if header is None:
-        raise RosterError("EO BMF regional file is empty")
+        raise EmptyRegion("EO BMF regional file is empty")
     if tuple(header) != HEADER:
         raise RosterError("EO BMF regional file header differs from the reviewed layout")
     for record in rows:

@@ -1,5 +1,6 @@
 """IRS exempt organization roster: complete region list, separate outcomes, reconciliation and safe selection."""
 
+import io
 import json
 
 import duckdb
@@ -7,7 +8,16 @@ import httpx
 import pytest
 
 from spicy_regs.pipelines import irs_eo_bmf as pipeline
-from spicy_regs.sources.irs_eo_bmf import DIRECTORY_URL, HEADER, REGIONS, RosterError, read_directory, region_url
+from spicy_regs.sources.irs_eo_bmf import (
+    DIRECTORY_URL,
+    HEADER,
+    REGIONS,
+    EmptyRegion,
+    RosterError,
+    read_directory,
+    read_region,
+    region_url,
+)
 from spicy_regs.transforms.build_irs_eo_bmf import ORGANIZATIONS, REGION_FILES
 
 STATED = {
@@ -163,6 +173,73 @@ def test_zero_byte_region_is_empty(tmp_path):
     assert selection["regions"]["eo2"]["status"] == "empty"
 
 
+def test_chunked_zero_byte_region_without_content_length_is_empty_and_empty_error_text_is_failed(tmp_path):
+    class EmptyStream(httpx.SyncByteStream):
+        def __iter__(self):
+            return iter(())
+
+    def handler(request):
+        url = str(request.url)
+        if url == DIRECTORY_URL:
+            return httpx.Response(200, content=page(6), headers={"content-type": "text/html"})
+        name = next(name for name in REGIONS if url == region_url(name))
+        if name == "eo2":
+            return httpx.Response(200, stream=EmptyStream(), headers={"content-type": "text/csv"})
+        return httpx.Response(200, content=FILES[name], headers={"content-type": "text/csv"})
+
+    selection = pipeline.acquire(tmp_path / "acquire", transport=httpx.MockTransport(handler))
+    assert selection["regions"]["eo2"]["status"] == "empty"
+    # A non-empty HTTP 200 whose error message happens to contain "empty" must be classified as failed, not empty.
+    assert pipeline._failed_outcome((200, "128", 128), RosterError("empty column value"))["status"] == "failed"
+    assert pipeline._failed_outcome((200, "128", 128), EmptyRegion("no header"))["status"] == "empty"
+
+
+def test_region_reader_refuses_empty_header_mismatch_and_field_count_mismatch():
+    with pytest.raises(EmptyRegion):
+        list(read_region(io.BytesIO(b"")))
+    with pytest.raises(RosterError, match="header differs"):
+        list(read_region(io.BytesIO(b"EIN,WRONG\r\n010000001,FOO\r\n")))
+    bad_fields = (",".join(HEADER) + "\r\n010000001,ONLY_TWO\r\n").encode()
+    with pytest.raises(RosterError, match="has 2 fields; expected 28"):
+        list(read_region(io.BytesIO(bad_fields)))
+
+
+def test_http_401_410_500_and_malformed_csv_outcomes_stay_separate_and_refuse_build(tmp_path):
+    bad_header = b"EIN,WRONG\r\n010000001,FOO\r\n"
+    bad_fields = (",".join(HEADER) + "\r\n040000001,ONLY_TWO\r\n").encode()
+    selection = pipeline.acquire(
+        tmp_path / "acquire-status",
+        transport=serve({**FILES, "eo4": bad_fields}, statuses={"eo1": 401, "eo2": 410, "eo3": 500}),
+    )
+    assert {name: entry["status"] for name, entry in selection["regions"].items()} == {
+        "eo1": "refused",
+        "eo2": "missing",
+        "eo3": "failed",
+        "eo4": "failed",
+    }
+    assert (selection["regions"]["eo1"]["http_status"], selection["regions"]["eo2"]["http_status"]) == (401, 410)
+    assert selection["regions"]["eo3"]["http_status"] == 500
+    assert selection["regions"]["eo4"]["error_type"] == "RosterError"
+    with pytest.raises(RosterError, match="failed: eo3, eo4; missing: eo2; refused: eo1"):
+        pipeline.build(selection, tmp_path / "build-status")
+    assert not (tmp_path / "build-status").exists()
+
+    selection_header = pipeline.acquire(tmp_path / "acquire-header", transport=serve({**FILES, "eo1": bad_header}))
+    assert selection_header["regions"]["eo1"]["status"] == "failed"
+    assert selection_header["regions"]["eo1"]["error_type"] == "RosterError"
+    with pytest.raises(RosterError, match="failed: eo1"):
+        pipeline.build(selection_header, tmp_path / "build-header")
+    assert not (tmp_path / "build-header").exists()
+
+
+def test_absent_selection_region_is_reported_distinct_from_http_missing(tmp_path):
+    selection = pipeline.acquire(tmp_path / "acquire", transport=serve(statuses={"eo2": 404}))
+    selection["regions"].pop("eo4")
+    with pytest.raises(RosterError, match="absent: eo4; captured: eo1, eo3; missing: eo2"):
+        pipeline.build(selection, tmp_path / "build")
+    assert not (tmp_path / "build").exists()
+
+
 @pytest.mark.parametrize(
     ("files", "count", "message"),
     [
@@ -171,6 +248,8 @@ def test_zero_byte_region_is_empty(tmp_path):
         ({**FILES, "eo1": region_csv(record("010000001", "FIRST", "OH"))}, 5, "outside the region's stated list"),
         ({**FILES, "eo4": region_csv(record("040000001", "FIFTH", "NY"))}, 5, "outside the region's stated list"),
         ({**FILES, "eo3": region_csv(record("03000001", "SHORT EIN", "AZ"))}, 6, "nine-digit EIN"),
+        ({**FILES, "eo3": region_csv(record("030000001", "   ", "AZ"))}, 6, "nine-digit EIN or a name"),
+        ({**FILES, "eo3": region_csv(record("030000001", "FOURTH", "AZ", ASSET_AMT="12.50"))}, 6, "whole-dollar amount"),
     ],
 )
 def test_unreconciled_snapshots_refuse(tmp_path, files, count, message):
@@ -180,13 +259,59 @@ def test_unreconciled_snapshots_refuse(tmp_path, files, count, message):
     assert not (tmp_path / "build" / "generation").exists()
 
 
-def test_reviewed_count_difference_applies_only_to_its_exact_page_and_totals():
+@pytest.mark.parametrize(("field", "tampered"), [("record_count", 7), ("posting_date", "2026-12-09")])
+def test_page_drift_between_selection_and_retained_page_refuses(tmp_path, field, tampered):
+    selection = pipeline.acquire(tmp_path / "acquire", transport=serve())
+    selection["directory"][field] = tampered
+    with pytest.raises(RosterError, match="differs from its selected posting date or record count"):
+        pipeline.build(selection, tmp_path / "build")
+    assert not (tmp_path / "build" / "generation").exists()
+
+
+def test_reviewed_count_difference_applies_only_to_its_exact_page_regions_and_totals(tmp_path, monkeypatch):
     digest, reviewed = next(iter(pipeline.REVIEWED_RECORD_COUNTS.items()))
-    assert "typo" in pipeline.reconcile_record_count(digest, reviewed["declared"], reviewed["observed"])
+    regions = reviewed["regions"]
+    assert set(regions) == set(REGIONS)
+    assert "typo" in pipeline.reconcile_record_count(digest, reviewed["declared"], reviewed["observed"], regions)
     with pytest.raises(RosterError):
-        pipeline.reconcile_record_count(digest, reviewed["declared"], reviewed["observed"] - 1)
+        pipeline.reconcile_record_count(digest, reviewed["declared"], reviewed["observed"] - 1, regions)
     with pytest.raises(RosterError):
-        pipeline.reconcile_record_count("sha256:" + "0" * 64, reviewed["declared"], reviewed["observed"])
+        pipeline.reconcile_record_count("sha256:" + "0" * 64, reviewed["declared"], reviewed["observed"], regions)
+    with pytest.raises(RosterError):
+        pipeline.reconcile_record_count(
+            digest, reviewed["declared"], reviewed["observed"], {**regions, "eo4": "sha256:" + "0" * 64}
+        )
+
+    # End-to-end check: build & describe_generation enforce the four regional digests on a reviewed exception.
+    selection = pipeline.acquire(tmp_path / "acquire", transport=serve(FILES, count=5))
+    synthetic_regions = {name: selection["regions"][name]["sha256"] for name in REGIONS}
+    monkeypatch.setitem(
+        pipeline.REVIEWED_RECORD_COUNTS,
+        selection["directory"]["sha256"],
+        {
+            "declared": 5,
+            "observed": 6,
+            "regions": synthetic_regions,
+            "determination": "Synthetic reviewed count difference.",
+        },
+    )
+    generation = built(tmp_path, selection, name="reviewed-build")
+    described = pipeline.describe_generation(generation)
+    assert described["record_count_determination"] == "Synthetic reviewed count difference."
+
+    # Replacing a regional digest in the reviewed table causes describe_generation to refuse.
+    monkeypatch.setitem(
+        pipeline.REVIEWED_RECORD_COUNTS,
+        selection["directory"]["sha256"],
+        {
+            "declared": 5,
+            "observed": 6,
+            "regions": {**synthetic_regions, "eo4": "sha256:" + "0" * 64},
+            "determination": "Synthetic reviewed count difference.",
+        },
+    )
+    with pytest.raises(RosterError):
+        pipeline.describe_generation(generation)
 
 
 def test_failed_selection_keeps_the_previous_selection(tmp_path):

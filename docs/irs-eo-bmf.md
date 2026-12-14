@@ -50,7 +50,8 @@ when:
   that is not nine digits, an empty name, or a state outside its region's list;
 - two records share an EIN;
 - the record total differs from the count the page declares, unless that exact
-  page and total are listed in `REVIEWED_RECORD_COUNTS` with the evidence.
+  page digest, regional file digests and totals are listed in
+  `REVIEWED_RECORD_COUNTS` with the evidence.
 
 `select` rechecks a built generation from its own files and writes the selection
 file last, through a rename. A generation that fails the recheck leaves the
@@ -127,7 +128,7 @@ this repository, because many lines carry an in-care-of person's name.
 
 | Finding | Disposition |
 | --- | --- |
-| The page declares 1,980,059 records; the four files hold 1,990,059. | Determined a publisher typo. The 53 per-state files hold the same 1,990,059 EINs with identical field values, and archived copies of the page show 1,964,958 (9/8), 1,975,975 (10/13) and 1,984,891 (11/10). Both numbers are kept in `irs_eo_bmf_region_files`; the exception is bound to this page digest and these totals in `REVIEWED_RECORD_COUNTS`. |
+| The page declares 1,980,059 records; the four files hold 1,990,059. | Determined a publisher typo. The 53 per-state files hold the same 1,990,059 EINs with identical field values, and archived copies of the page show 1,964,958 (9/8), 1,975,975 (10/13) and 1,984,891 (11/10). Both numbers are kept in `irs_eo_bmf_region_files`; the exception is bound to this page digest, the four regional file digests and these totals in `REVIEWED_RECORD_COUNTS`. |
 | Line 1 of every file is the same 28-column header; lines end in CRLF; text is ASCII; records are sorted by EIN. | Header and field count are enforced. |
 | 60 lines quote a field that contains a comma (names in `eo1`–`eo3`, foreign addresses in `eo4`). | Standard CSV quoting; the reader keeps the comma inside the value. A test covers it. |
 | Many adjacent rows repeat one name with different EINs, a group number and a local unit in `SORT_NAME`. | Valid source values at EIN level. Documented above; the group and affiliation fields are kept so consumers do not treat a shared name as one organization. |

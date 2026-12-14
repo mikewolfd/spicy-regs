@@ -14,6 +14,7 @@ import argparse
 import hashlib
 import json
 import os
+from collections.abc import Mapping
 from datetime import UTC, date, datetime
 from pathlib import Path
 
@@ -26,6 +27,7 @@ from spicy_regs.sources.irs_eo_bmf import (
     MAX_DIRECTORY_BYTES,
     MAX_REGION_BYTES,
     REGIONS,
+    EmptyRegion,
     RosterError,
     official_url,
     read_directory,
@@ -47,11 +49,18 @@ SELECTION_FORMAT = "irs-eo-bmf-selection-v1"
 DIRECTORY_STAGE = "irs-eo-bmf-directory"
 REGION_STAGE = "irs-eo-bmf-region"
 #: Reviewed cases where the page's hand-entered record count differs from the files it links, keyed by the exact
-#: page digest. Any other difference refuses the snapshot. Evidence: docs/irs-eo-bmf.md, "Raw visual review".
+#: page digest and bound to the four regional file digests and totals. Any other difference refuses the snapshot.
+#: Evidence: docs/irs-eo-bmf.md, "Raw visual review".
 REVIEWED_RECORD_COUNTS = {
     "sha256:3d7cfebe572ebdd879077232621f1aef9c869fc35b859edb73ec50d2b8616af2": {
         "declared": 1_980_059,
         "observed": 1_990_059,
+        "regions": {
+            "eo1": "sha256:940690f5a66f4620e835ba71be0f4fc2c56ad19f549d6b4e22c1767cfe526162",
+            "eo2": "sha256:d97e07b3c8ffb152b21a0e496a84865b4751c4e82c26b3fb80394b13a087d62e",
+            "eo3": "sha256:04968a21fd88623ced3150fd3c438c36beb8b5b3d35b5936c2404bd22395df15",
+            "eo4": "sha256:3da1655ccc347cdaa8b81b773a474d7588aeec573df680f9d7409a2bfcdfa007",
+        },
         "determination": (
             "Publisher count typo (ss-c56x review, 2026-12-13): the page states 1,980,059; the four regional files "
             "and the 53 per-state files each hold the same 1,990,059 distinct EINs, and the three prior monthly "
@@ -62,18 +71,42 @@ REVIEWED_RECORD_COUNTS = {
 
 
 def _status_notes(inner):
-    """Wrap ``inner`` so a failed request can be classified by the HTTP status the publisher answered."""
+    """Wrap ``inner`` so a failed request can be classified by HTTP status and complete zero-byte body."""
     import httpx
 
     class StatusNotes(httpx.BaseTransport):
         def __init__(self):
             self.inner = inner or httpx.HTTPTransport(retries=0)
-            self.seen: dict[str, tuple[int, str | None]] = {}
+            self.seen: dict[str, tuple[int, str | None, int | None]] = {}
 
         def handle_request(self, request):
             response = self.inner.handle_request(request)
-            self.seen[str(request.url)] = (response.status_code, response.headers.get("content-length"))
-            return response
+            url = str(request.url)
+            status = response.status_code
+            length = response.headers.get("content-length")
+            seen = self.seen
+            seen[url] = (status, length, None)
+
+            class CountingStream(httpx.SyncByteStream):
+                def __init__(self, stream):
+                    self.stream = stream
+
+                def __iter__(self):
+                    total = 0
+                    for chunk in self.stream:
+                        total += len(chunk)
+                        yield chunk
+                    seen[url] = (status, length, total)
+
+                def close(self):
+                    self.stream.close()
+
+            return httpx.Response(
+                status,
+                headers=response.headers,
+                stream=CountingStream(response.stream),
+                extensions=dict(response.extensions),
+            )
 
         def close(self):
             self.inner.close()
@@ -81,13 +114,13 @@ def _status_notes(inner):
     return StatusNotes()
 
 
-def _failed_outcome(seen: tuple[int, str | None] | None, error: BaseException) -> dict:
-    status, length = seen or (None, None)
+def _failed_outcome(seen: tuple[int, str | None, int | None] | None, error: BaseException) -> dict:
+    status, length, received = seen or (None, None, None)
     if status in (401, 403):
         outcome = "refused"
     elif status in (404, 410):
         outcome = "missing"
-    elif status == 200 and (length == "0" or "empty" in str(error)):
+    elif status == 200 and (length == "0" or received == 0 or isinstance(error, EmptyRegion)):
         outcome = "empty"
     else:
         outcome = "failed"
@@ -163,7 +196,7 @@ def _complete_regions(selection: dict) -> dict:
     regions = selection["regions"]
     outcomes: dict[str, list[str]] = {}
     for name in REGIONS:
-        outcomes.setdefault(regions.get(name, {}).get("status", "missing"), []).append(name)
+        outcomes.setdefault(regions.get(name, {}).get("status") or "absent", []).append(name)
     unexpected = sorted(set(regions) - set(REGIONS))
     if unexpected or set(outcomes) != {"captured"}:
         detail = "; ".join(f"{status}: {', '.join(names)}" for status, names in sorted(outcomes.items()))
@@ -171,12 +204,21 @@ def _complete_regions(selection: dict) -> dict:
     return regions
 
 
-def reconcile_record_count(directory_sha256: str, declared: int, observed: int) -> str:
+def reconcile_record_count(
+    directory_sha256: str,
+    declared: int,
+    observed: int,
+    region_sha256s: Mapping[str, str],
+) -> str:
     """Return how the declared and observed totals agree, refusing any difference that was not reviewed."""
     if declared == observed:
         return "Declared and observed record counts agree."
     reviewed = REVIEWED_RECORD_COUNTS.get(directory_sha256)
-    if reviewed and (reviewed["declared"], reviewed["observed"]) == (declared, observed):
+    if (
+        reviewed
+        and (reviewed["declared"], reviewed["observed"]) == (declared, observed)
+        and dict(region_sha256s) == reviewed["regions"]
+    ):
         return reviewed["determination"]
     raise RosterError(f"EO BMF regional files hold {observed:,} records; the directory page declares {declared:,}")
 
@@ -248,7 +290,9 @@ def build(selection: dict, output_dir: Path, *, archive_root: Path | None = None
         empty = sorted(name for name in REGIONS if not counted.get(name))
         if empty:
             raise RosterError(f"Incomplete EO BMF snapshot (empty: {', '.join(empty)})")
-        determination = reconcile_record_count(page["sha256"], page["record_count"], total)
+        determination = reconcile_record_count(
+            page["sha256"], page["record_count"], total, {name: regions[name]["sha256"] for name in REGIONS}
+        )
         region_files = write_region_files(
             [
                 {
@@ -343,7 +387,11 @@ def describe_generation(generation: Path) -> dict:
         or any(row[5:10] != inventory[0][5:10] for row in inventory)
     ):
         raise RosterError("EO BMF generation is not one complete snapshot with unique EINs")
-    reconcile_record_count(directory_sha256, declared, total)
+    expected_determination = reconcile_record_count(
+        directory_sha256, declared, total, {row[0]: row[2] for row in inventory}
+    )
+    if determination != expected_determination:
+        raise RosterError("EO BMF generation record_count_determination disagrees with reconciled counts")
     return {
         "format": SELECTION_FORMAT,
         "family": FAMILY,
