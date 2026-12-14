@@ -1,0 +1,441 @@
+"""Tests for sorted key-locator Parquet indexes (spicy_regs.key_index, ss-ejyi)."""
+
+from __future__ import annotations
+
+import hashlib
+import http.server
+import json
+import threading
+import warnings
+from pathlib import Path
+
+import pyarrow as pa
+import pyarrow.parquet as pq
+import pytest
+
+from spicy_regs import key_index, parquet_layout
+
+
+def _write_member(path: Path, table: pa.Table, *, row_group_size: int = 256) -> key_index.KeyIndexMember:
+    with parquet_layout.ParquetWriter(path, table.schema, compression="zstd") as writer:
+        writer.write_table(table, row_group_size=row_group_size)
+    digest = "sha256:" + hashlib.sha256(path.read_bytes()).hexdigest()
+    return key_index.KeyIndexMember(
+        source=str(path),
+        sha256=digest,
+        rows=table.num_rows,
+        byte_size=path.stat().st_size,
+    )
+
+
+def test_identity_columns_resolves_congress_bills():
+    assert key_index.identity_columns("congress_bills", ["bill_id", "title"]) == ("bill_id",)
+    assert key_index.identity_columns("congress_bills", ["title"]) == ()
+
+
+def test_single_column_key_index_maps_every_row_and_forces_payload_named_stats(tmp_path: Path):
+    # Payload-named identity column ("url") is normally omitted from statistics by parquet_layout._statistics.
+    rows = [(f"https://example.gov/doc/{999 - i:04d}", f"body-{i}") for i in range(600)]
+    src_tbl = pa.table({"url": [r[0] for r in rows], "body": [r[1] for r in rows]})
+    member = _write_member(tmp_path / "gao_decisions.parquet", src_tbl, row_group_size=200)
+
+    out = tmp_path / "gao_decisions.key_index.parquet"
+    receipt = key_index.build_key_index(
+        [member],
+        out,
+        table="gao_decisions",
+        identity=["url"],
+        row_group_rows=200,
+        max_rows_per_page=64,
+    )
+
+    assert receipt.rows == 600
+    assert receipt.null_keys == 0
+    assert receipt.duplicate_keys == 0
+    assert receipt.disjoint_leading is True
+    assert receipt.row_groups == 3
+
+    idx_tbl = pq.read_table(out)
+    assert idx_tbl.column_names == ["url", "__row_pos"]
+    # Every __row_pos points directly to the exact original row in the untouched source file.
+    for url, pos in zip(idx_tbl.column("url").to_pylist(), idx_tbl.column("__row_pos").to_pylist(), strict=True):
+        assert rows[pos][0] == url
+
+    # Footer metadata binds exact target member sha256, rows, and byteSize, and stats exist on "url".
+    pf = pq.ParquetFile(out)
+    meta = json.loads(pf.metadata.metadata[key_index.KEY_INDEX_FOOTER_KEY].decode("utf-8"))
+    assert meta["version"] == 1
+    assert meta["table"] == "gao_decisions"
+    assert meta["identity"] == ["url"]
+    assert meta["members"] == [member.binding_dict()]
+    for g in range(pf.metadata.num_row_groups):
+        assert pf.metadata.row_group(g).column(0).statistics.has_min_max is True
+
+
+def test_arrow_and_duckdb_out_of_core_paths_match_on_utf8_nulls_and_duplicates(tmp_path: Path):
+    keys = ["b", "a", None, "é", "z", "a", "😀", "\ufffd", "a", None]
+    tbl = pa.table({"id": keys, "payload": [f"p{i}" for i in range(len(keys))]})
+    member = _write_member(tmp_path / "utf8.parquet", tbl, row_group_size=4)
+
+    with warnings.catch_warnings(record=True) as arrow_warns:
+        warnings.simplefilter("always")
+        r_arrow = key_index.build_key_index(
+            [member],
+            tmp_path / "arrow.key_index.parquet",
+            table="utf8_test",
+            identity=["id"],
+            row_group_rows=4,
+            max_rows_per_page=2,
+            out_of_core_threshold_rows=100,
+        )
+
+    with warnings.catch_warnings(record=True) as duck_warns:
+        warnings.simplefilter("always")
+        r_duck = key_index.build_key_index(
+            [member],
+            tmp_path / "duckdb.key_index.parquet",
+            table="utf8_test",
+            identity=["id"],
+            row_group_rows=4,
+            max_rows_per_page=2,
+            out_of_core_threshold_rows=0,
+        )
+
+    assert r_arrow.null_keys == 2
+    assert r_arrow.duplicate_keys == 2  # three "a" rows => 2 adjacent duplicates
+    assert r_duck.null_keys == r_arrow.null_keys
+    assert r_duck.duplicate_keys == r_arrow.duplicate_keys
+    assert any("duplicate-key" in str(w.message) for w in arrow_warns)
+    assert any("duplicate-key" in str(w.message) for w in duck_warns)
+
+    t_arrow = pq.read_table(tmp_path / "arrow.key_index.parquet")
+    t_duck = pq.read_table(tmp_path / "duckdb.key_index.parquet")
+    assert t_arrow.equals(t_duck), f"Arrow vs DuckDB mismatch:\n{t_arrow.to_pydict()}\nvs\n{t_duck.to_pydict()}"
+    assert t_arrow.column("id").to_pylist() == ["a", "a", "a", "b", "z", "é", "\ufffd", "😀", None, None]
+
+
+def test_multipart_with_empty_member_and_cross_member_duplicate(tmp_path: Path):
+    m0_tbl = pa.table({"id": ["k-3", "k-1", "dup"], "val": ["a", "b", "c"]})
+    empty_tbl = pa.table({"id": pa.array([], type=pa.string()), "val": pa.array([], type=pa.string())})
+    m2_tbl = pa.table({"id": ["k-2", "dup", "k-0"], "val": ["d", "e", "f"]})
+
+    m0 = _write_member(tmp_path / "part-0.parquet", m0_tbl)
+    m1 = _write_member(tmp_path / "part-1.parquet", empty_tbl)
+    m2 = _write_member(tmp_path / "part-2.parquet", m2_tbl)
+
+    # Exercise both Arrow and DuckDB on multipart input including an empty middle member.
+    for threshold, name in [(100, "arrow"), (0, "duck")]:
+        out = tmp_path / f"multi-{name}.key_index.parquet"
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            receipt = key_index.build_key_index(
+                [m0, m1, m2],
+                out,
+                table="multi",
+                identity=["id"],
+                out_of_core_threshold_rows=threshold,
+            )
+        assert receipt.rows == 6
+        assert receipt.duplicate_keys == 1
+        idx = pq.read_table(out).to_pydict()
+        # Global positions: m0 is [0,1,2], m1 is empty, m2 is [3,4,5].
+        flat = ["k-3", "k-1", "dup", "k-2", "dup", "k-0"]
+        assert idx["id"] == ["dup", "dup", "k-0", "k-1", "k-2", "k-3"]
+        for k, pos in zip(idx["id"], idx["__row_pos"], strict=True):
+            assert flat[pos] == k
+
+
+def test_composite_constant_leading_column_and_empty_and_single_row(tmp_path: Path):
+    comp_tbl = pa.table({
+        "source_sha": ["sha-const"] * 10,
+        "line_num": pa.array(list(reversed(range(10))), type=pa.int32()),
+        "text": [f"t-{i}" for i in range(10)],
+    })
+    m_comp = _write_member(tmp_path / "comp.parquet", comp_tbl)
+    r_comp = key_index.build_key_index(
+        [m_comp],
+        tmp_path / "comp.key_index.parquet",
+        table="comp",
+        identity=["source_sha", "line_num"],
+        row_group_rows=5,
+        max_rows_per_page=2,
+    )
+    assert r_comp.rows == 10
+    assert r_comp.duplicate_keys == 0
+    out_comp = pq.read_table(tmp_path / "comp.key_index.parquet")
+    assert out_comp.column("line_num").to_pylist() == list(range(10))
+    assert out_comp.column("__row_pos").to_pylist() == list(reversed(range(10)))
+
+    # Empty and single-row tables
+    for n, tag in [(0, "zero"), (1, "one")]:
+        t = pa.table({"id": pa.array([f"id-{i}" for i in range(n)], type=pa.string())})
+        m = _write_member(tmp_path / f"{tag}.parquet", t)
+        r = key_index.build_key_index([m], tmp_path / f"{tag}.key_index.parquet", table=tag, identity=["id"])
+        assert r.rows == n
+
+
+def test_manifest_builder_carries_forward_unchanged_and_rebuilds_changed(tmp_path: Path):
+    prefix = "generations/bill-family/" + "a" * 64
+    (tmp_path / prefix).mkdir(parents=True)
+    tbl = pa.table({"bill_id": ["119-hr-2", "119-hr-1"], "title": ["B", "A"]})
+    m = _write_member(tmp_path / prefix / "congress_bills.parquet", tbl)
+
+    pub = {
+        "families": {
+            "bill-family": {
+                "prefix": prefix,
+                "tables": {
+                    "congress_bills.parquet": {
+                        "sha256": m.sha256,
+                        "rows": m.rows,
+                        "byteSize": m.byte_size,
+                    }
+                },
+            }
+        }
+    }
+    meta = {"tables": {"congress_bills": {"recordIdentity": {"columns": ["bill_id"]}}}}
+
+    out_dir = tmp_path / "out"
+    manifest1, receipts1 = key_index.build_manifest_for_publication(
+        pub, meta, out_dir, tables=["congress_bills"], local_root=tmp_path
+    )
+    assert len(receipts1) == 1
+    assert "congress_bills" in manifest1["tables"]
+    assert (out_dir / manifest1["tables"]["congress_bills"]["key"]).exists()
+
+    # Unchanged publication carries forward with 0 rebuilds.
+    manifest2, receipts2 = key_index.build_manifest_for_publication(
+        pub, meta, out_dir, tables=["congress_bills"], local_root=tmp_path, prior_manifest=manifest1
+    )
+    assert receipts2 == []
+    assert manifest2["tables"]["congress_bills"] == manifest1["tables"]["congress_bills"]
+
+    # Changed table bytes trigger a rebuild.
+    tbl2 = pa.table({"bill_id": ["119-hr-3", "119-hr-2", "119-hr-1"], "title": ["C", "B", "A"]})
+    m2 = _write_member(tmp_path / prefix / "congress_bills.parquet", tbl2)
+    pub["families"]["bill-family"]["tables"]["congress_bills.parquet"] = {
+        "sha256": m2.sha256,
+        "rows": m2.rows,
+        "byteSize": m2.byte_size,
+    }
+    manifest3, receipts3 = key_index.build_manifest_for_publication(
+        pub, meta, out_dir, tables=["congress_bills"], local_root=tmp_path, prior_manifest=manifest2
+    )
+    assert len(receipts3) == 1
+    assert manifest3["tables"]["congress_bills"]["rows"] == 3
+    assert manifest3["tables"]["congress_bills"]["sha256"] != manifest1["tables"]["congress_bills"]["sha256"]
+
+
+def test_statistics_columns_preserves_defaults_and_adds_required():
+    schema = pa.schema([("url", pa.string()), ("title", pa.string()), ("raw_json", pa.string())])
+    default = parquet_layout._statistics(schema)
+    assert "url" not in default
+    assert "title" in default
+    with_req = parquet_layout.statistics_columns(schema, required=["url", "title"])
+    assert "url" in with_req
+    assert with_req.count("title") == 1
+
+
+def test_manifest_builder_resolves_external_member_manifest(tmp_path: Path):
+    prefix = "generations/fec-query/" + "b" * 64
+    pdir = tmp_path / prefix / "fec_receipts" / "cycle=2026"
+    pdir.mkdir(parents=True)
+    m0 = _write_member(pdir / "part-000000.parquet", pa.table({"record_id": ["r-2", "r-0"]}))
+    m1 = _write_member(pdir / "part-000001.parquet", pa.table({"record_id": ["r-3", "r-1"]}))
+    mm_doc = {
+        "format": "spicy-artifact-members",
+        "formatVersion": "1.0",
+        "members": [
+            {"role": "table", "objectKey": "fec_receipts/cycle=2026/part-000001.parquet", "sha256": m1.sha256, "byteSize": m1.byte_size, "recordCount": 2},
+            {"role": "table", "objectKey": "fec_receipts/cycle=2026/part-000000.parquet", "sha256": m0.sha256, "byteSize": m0.byte_size, "recordCount": 2},
+            {"role": "checkpoint", "objectKey": "fec_receipts/checkpoint.parquet", "sha256": "sha256:" + "0" * 64, "byteSize": 10, "recordCount": 2},
+        ],
+    }
+    mm_bytes = json.dumps(mm_doc).encode("utf-8")
+    mm_path = tmp_path / prefix / "members.json"
+    mm_path.write_bytes(mm_bytes)
+    pub = {
+        "families": {
+            "fec-query": {
+                "prefix": prefix,
+                "tables": {
+                    "fec_receipts.parquet": {
+                        "rows": 4,
+                        "byteSize": m0.byte_size + m1.byte_size,
+                        "memberCount": 2,
+                        "memberManifest": {
+                            "key": "members.json",
+                            "sha256": "sha256:" + hashlib.sha256(mm_bytes).hexdigest(),
+                            "byteSize": len(mm_bytes),
+                        },
+                    }
+                },
+            }
+        }
+    }
+    meta = {"tables": {"fec_receipts": {"recordIdentity": {"columns": ["record_id"]}}}}
+    manifest, receipts = key_index.build_manifest_for_publication(
+        pub, meta, tmp_path / "out", tables=["fec_receipts"], local_root=tmp_path
+    )
+    assert len(receipts) == 1
+    assert receipts[0].rows == 4
+    # Sorted by objectKey => part-000000 (rows 0,1: r-2,r-0) then part-000001 (rows 2,3: r-3,r-1).
+    idx = pq.read_table(tmp_path / "out" / manifest["tables"]["fec_receipts"]["key"]).to_pydict()
+    assert idx == {"record_id": ["r-0", "r-1", "r-2", "r-3"], "__row_pos": [1, 3, 0, 2]}
+
+
+def test_partial_manifest_preserves_untouched_tables_and_rejects_typos(tmp_path: Path):
+    prefix = "generations/demo/" + "c" * 64
+    (tmp_path / prefix).mkdir(parents=True)
+    m_a = _write_member(tmp_path / prefix / "alpha.parquet", pa.table({"id": ["a2", "a1"]}))
+    m_b = _write_member(tmp_path / prefix / "beta.parquet", pa.table({"id": ["b2", "b1"]}))
+    pub = {
+        "families": {
+            "demo": {
+                "prefix": prefix,
+                "tables": {
+                    "alpha.parquet": {"sha256": m_a.sha256, "rows": m_a.rows, "byteSize": m_a.byte_size},
+                    "beta.parquet": {"sha256": m_b.sha256, "rows": m_b.rows, "byteSize": m_b.byte_size},
+                },
+            }
+        }
+    }
+    meta = {
+        "tables": {
+            "alpha": {"recordIdentity": {"columns": ["id"]}},
+            "beta": {"recordIdentity": {"columns": ["id"]}},
+        }
+    }
+    out_dir = tmp_path / "out"
+    m1, _ = key_index.build_manifest_for_publication(pub, meta, out_dir, tables=["alpha", "beta"], local_root=tmp_path)
+    assert set(m1["tables"]) == {"alpha", "beta"}
+
+    # Partial update for only "alpha" keeps "beta" intact.
+    m2, _ = key_index.build_manifest_for_publication(
+        pub, meta, out_dir, tables=["alpha"], local_root=tmp_path, prior_manifest=m1
+    )
+    assert set(m2["tables"]) == {"alpha", "beta"}
+    assert m2["tables"]["beta"] == m1["tables"]["beta"]
+
+    # Explicit replace_manifest=True drops untouched tables.
+    m3, _ = key_index.build_manifest_for_publication(
+        pub, meta, out_dir, tables=["alpha"], local_root=tmp_path, prior_manifest=m1, replace_manifest=True
+    )
+    assert set(m3["tables"]) == {"alpha"}
+
+    # Unknown / typo'd table name raises rather than silently succeeding.
+    with pytest.raises(ValueError, match="not found in publication"):
+        key_index.build_manifest_for_publication(pub, meta, out_dir, tables=["does_not_exist"], local_root=tmp_path)
+
+
+def test_local_sha_mismatch_and_special_types_and_multi_rg_duckdb(tmp_path: Path):
+    # Local SHA-256 mismatch is refused.
+    m = _write_member(tmp_path / "m.parquet", pa.table({"id": ["b", "a"]}))
+    bad = key_index.KeyIndexMember(source=m.source, sha256="sha256:" + "f" * 64, rows=m.rows, byte_size=m.byte_size)
+    with pytest.raises(ValueError, match="sha256"):
+        key_index.build_key_index([bad], tmp_path / "bad.parquet", table="m", identity=["id"])
+
+    # Float identity is rejected.
+    m_flt = _write_member(tmp_path / "flt.parquet", pa.table({"x": pa.array([1.5, -0.0], type=pa.float64())}))
+    with pytest.raises(ValueError, match="Floating-point"):
+        key_index.build_key_index([m_flt], tmp_path / "flt.idx.parquet", table="flt", identity=["x"])
+
+    # Dictionary-encoded identity + nullability difference across members.
+    dict_arr = pa.array(["z", "a", "m", "a"]).dictionary_encode()
+    m_d0 = _write_member(tmp_path / "d0.parquet", pa.table([dict_arr], schema=pa.schema([pa.field("id", dict_arr.type, nullable=False)])))
+    m_d1 = _write_member(tmp_path / "d1.parquet", pa.table({"id": pa.array(["b", None], type=pa.string())}))
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        r_dict = key_index.build_key_index([m_d0, m_d1], tmp_path / "dict.idx.parquet", table="d", identity=["id"])
+    assert r_dict.rows == 6
+    assert r_dict.null_keys == 1
+    assert r_dict.duplicate_keys == 1
+    assert pq.read_table(tmp_path / "dict.idx.parquet").column("id").to_pylist() == ["a", "a", "b", "m", "z", None]
+
+    # timestamp[ns] identity works cleanly on both Arrow and DuckDB paths.
+    ts_vals = pa.array([1_700_000_002_000_000_000, 1_700_000_001_000_000_000, None], type=pa.timestamp("ns"))
+    m_ts = _write_member(tmp_path / "ts.parquet", pa.table({"ts": ts_vals}))
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        r_ts_a = key_index.build_key_index([m_ts], tmp_path / "ts_a.idx.parquet", table="ts", identity=["ts"], out_of_core_threshold_rows=100)
+        r_ts_d = key_index.build_key_index([m_ts], tmp_path / "ts_d.idx.parquet", table="ts", identity=["ts"], out_of_core_threshold_rows=0)
+    assert r_ts_a.null_keys == 1 and r_ts_d.null_keys == 1
+    assert pq.read_table(tmp_path / "ts_a.idx.parquet").equals(pq.read_table(tmp_path / "ts_d.idx.parquet"))
+
+    # Multi-row-group composite DuckDB path preserves footer metadata across early flushes.
+    n = 120
+    m_comp = _write_member(
+        tmp_path / "comp_duck.parquet",
+        pa.table({"g": ["g1" if i % 2 == 0 else "g0" for i in range(n)], "k": pa.array(list(reversed(range(n))), type=pa.int32())}),
+    )
+    r_cd = key_index.build_key_index(
+        [m_comp],
+        tmp_path / "comp_duck.idx.parquet",
+        table="comp_duck",
+        identity=["g", "k"],
+        row_group_rows=30,
+        max_rows_per_page=10,
+        out_of_core_threshold_rows=0,
+    )
+    assert r_cd.row_groups == 4
+    pf = pq.ParquetFile(tmp_path / "comp_duck.idx.parquet")
+    assert key_index.KEY_INDEX_FOOTER_KEY in pf.metadata.metadata
+
+
+def test_remote_http_member_sends_custom_user_agent_and_verifies_size(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setenv("NO_PROXY", "127.0.0.1,localhost")
+    monkeypatch.setenv("no_proxy", "127.0.0.1,localhost")
+    m = _write_member(tmp_path / "remote.parquet", pa.table({"id": ["r-3", "r-1", "r-2"]}))
+    data = Path(m.source).read_bytes()
+    seen_ua: list[str] = []
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def log_message(self, format, *args):
+            pass
+
+        def do_HEAD(self):
+            seen_ua.append(self.headers.get("User-Agent", ""))
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(data)))
+            self.send_header("ETag", '"r-v1"')
+            self.send_header("Accept-Ranges", "bytes")
+            self.end_headers()
+
+        def do_GET(self):
+            seen_ua.append(self.headers.get("User-Agent", ""))
+            rng = self.headers.get("Range")
+            if rng and rng.startswith("bytes="):
+                s, e = rng[6:].split("-")
+                start = int(s)
+                end = int(e) if e else len(data) - 1
+                chunk = data[start : end + 1]
+                self.send_response(206)
+                self.send_header("Content-Range", f"bytes {start}-{end}/{len(data)}")
+                self.send_header("Content-Length", str(len(chunk)))
+                self.send_header("ETag", '"r-v1"')
+                self.end_headers()
+                self.wfile.write(chunk)
+            else:
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(data)))
+                self.send_header("ETag", '"r-v1"')
+                self.end_headers()
+                self.wfile.write(data)
+
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    t = threading.Thread(target=srv.serve_forever, daemon=True)
+    t.start()
+    try:
+        url = f"http://127.0.0.1:{srv.server_address[1]}/remote.parquet"
+        rm = key_index.KeyIndexMember(source=url, sha256=m.sha256, rows=m.rows, byte_size=m.byte_size)
+        out = tmp_path / "remote.idx.parquet"
+        receipt = key_index.build_key_index([rm], out, table="remote", identity=["id"], user_agent="test-key-index-ua/1.0")
+        assert receipt.rows == 3
+        assert pq.read_table(out).to_pydict() == {"id": ["r-1", "r-2", "r-3"], "__row_pos": [1, 2, 0]}
+        assert seen_ua and all("test-key-index-ua/1.0" in ua for ua in seen_ua), f"Unexpected UAs: {seen_ua}"
+    finally:
+        srv.shutdown()
+        srv.server_close()
+
+
