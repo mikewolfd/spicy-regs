@@ -1,0 +1,402 @@
+"""Build and publish content-addressed sorted key-locator Parquet indexes (key-indexes.v1.json) to R2.
+
+Carries forward unchanged table entries whose ordered member SHA-256 digests still match the
+live publication, rebuilds only changed/missing tables, uploads each immutable index file to R2,
+and checkpoints ``key-indexes.v1.json`` with Cloudflare cache purge.
+"""
+
+from __future__ import annotations
+
+import argparse
+import concurrent.futures
+import json
+import os
+import sys
+import tempfile
+import threading
+import time
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT / "src") not in sys.path:
+    sys.path.insert(0, str(ROOT / "src"))
+
+from botocore.exceptions import ClientError  # noqa: E402
+
+from spicy_regs import key_index  # noqa: E402
+from spicy_regs.public_url import resolve_r2_base_url  # noqa: E402
+from spicy_regs.sources.publication import INDEX_LIMIT, INDEX_V2_KEY  # noqa: E402
+
+MANIFEST_KEY = "key-indexes.v1.json"
+EXPLORER_METADATA_KEY = "explorer-metadata.v1.json"
+METADATA_LIMIT = 64 * 1024 * 1024
+UNSUPPORTED_TYPES = {"FLOAT", "DOUBLE", "REAL"}
+USER_AGENT = "spicygov-key-index-publisher/1.0"
+
+
+def _get_public(url: str, limit: int) -> bytes:
+    import httpx
+
+    with httpx.stream("GET", url, timeout=60, headers={"User-Agent": USER_AGENT}) as response:
+        response.raise_for_status()
+        chunks, size = [], 0
+        for chunk in response.iter_bytes():
+            size += len(chunk)
+            if size > limit:
+                raise ValueError(f"Public input {url} exceeds {limit} bytes")
+            chunks.append(chunk)
+    return b"".join(chunks)
+
+
+def _get_optional_public(url: str, limit: int) -> bytes | None:
+    import httpx
+
+    try:
+        return _get_public(url, limit)
+    except httpx.HTTPStatusError as exc:
+        if exc.response.status_code == 404:
+            return None
+        raise
+
+
+def _read_r2_object(client: Any, bucket: str, key: str, limit: int, *, optional: bool = False) -> bytes | None:
+    try:
+        obj = client.get_object(Bucket=bucket, Key=key)
+    except ClientError as exc:
+        if optional and exc.response["Error"]["Code"] in ("NoSuchKey", "404"):
+            return None
+        raise
+    try:
+        raw = obj["Body"].read(limit + 1)
+    finally:
+        obj["Body"].close()
+    if len(raw) > limit:
+        raise ValueError(f"R2 object {key} exceeds {limit} bytes")
+    return raw
+
+
+def _r2_object_exists(client: Any, bucket: str, key: str, expected_bytes: int) -> bool:
+    try:
+        resp = client.head_object(Bucket=bucket, Key=key)
+    except ClientError as exc:
+        if exc.response["Error"]["Code"] in ("NoSuchKey", "404", "400"):
+            return False
+        raise
+    return int(resp.get("ContentLength", -1)) == expected_bytes
+
+
+def _drop_expect(request: Any, **kwargs: Any) -> None:
+    request.headers.pop("Expect", None)
+
+
+def _upload_immutable(client: Any, bucket: str, local_path: Path, object_key: str, byte_size: int) -> bool:
+    if _r2_object_exists(client, bucket, object_key, byte_size):
+        return False
+    client.upload_file(
+        str(local_path),
+        bucket,
+        object_key,
+        ExtraArgs={
+            "ContentType": "application/vnd.apache.parquet",
+            "CacheControl": "public,max-age=31536000,immutable",
+        },
+    )
+    return True
+
+
+def _publish_manifest(client: Any, bucket: str, manifest: dict[str, Any], *, base_url: str, purge: bool) -> None:
+    encoded = (json.dumps(manifest, indent=2, sort_keys=False) + "\n").encode("utf-8")
+    client.put_object(
+        Bucket=bucket,
+        Key=MANIFEST_KEY,
+        Body=encoded,
+        ContentType="application/json; charset=utf-8",
+        CacheControl="public, max-age=60, must-revalidate",
+    )
+    if _read_r2_object(client, bucket, MANIFEST_KEY, METADATA_LIMIT) != encoded:
+        raise ValueError("R2 key-indexes manifest readback differs from published bytes")
+    if purge:
+        try:
+            from spicy_regs.sources.cloudflare import purge_urls
+
+            purge_urls([base_url.rstrip("/") + "/" + MANIFEST_KEY])
+        except Exception as exc:  # noqa: BLE001
+            print(f"warning: cloudflare purge failed: {exc}", file=sys.stderr)
+
+
+def _select_eligible_tables(
+    publication: dict[str, Any],
+    explorer_metadata: dict[str, Any],
+    *,
+    requested: list[str] | None,
+    min_rows: int,
+    max_rows: int | None,
+) -> list[dict[str, Any]]:
+    meta_tables = explorer_metadata.get("tables") or {}
+    wanted = set(requested) if requested else None
+    found: set[str] = set()
+    candidates: list[dict[str, Any]] = []
+
+    for family_name, family_entry in (publication.get("families") or {}).items():
+        for table_key, table_entry in (family_entry.get("tables") or {}).items():
+            table_id = table_key.removesuffix(".parquet")
+            if wanted is not None and table_id not in wanted:
+                continue
+            found.add(table_id)
+            ident_block = (meta_tables.get(table_id) or {}).get("recordIdentity")
+            identity = (
+                tuple(ident_block["columns"])
+                if isinstance(ident_block, dict) and ident_block.get("columns")
+                else ()
+            )
+            if not identity:
+                if wanted is not None:
+                    raise ValueError(f"{table_id}: missing recordIdentity in explorer metadata")
+                continue
+            rows = int(table_entry.get("rows") or 0)
+            if rows <= 0:
+                continue
+            member_count = int(table_entry.get("memberCount") or len(table_entry.get("members") or []) or 1)
+            if wanted is None and member_count == 1 and rows < min_rows:
+                continue
+            if max_rows is not None and rows > max_rows:
+                continue
+            col_types = dict(table_entry.get("columns") or [])
+            id_types = [str(col_types.get(c, "")).upper() for c in identity]
+            if any(t in UNSUPPORTED_TYPES or t.endswith("[]") or not t for t in id_types):
+                continue
+            candidates.append(
+                {
+                    "table": table_id,
+                    "family": family_name,
+                    "family_entry": family_entry,
+                    "table_key": table_key,
+                    "table_entry": table_entry,
+                    "identity": identity,
+                    "rows": rows,
+                    "member_count": member_count,
+                }
+            )
+
+    if wanted is not None:
+        missing = sorted(wanted - found)
+        if missing:
+            raise ValueError(f"Requested tables not found in publication: {missing}")
+
+    # Process smallest tables first so quick wins land immediately and checkpoints advance rapidly.
+    candidates.sort(key=lambda item: (item["rows"], item["table"]))
+    return candidates
+
+
+def _is_unchanged(
+    prior_entry: dict[str, Any] | None,
+    identity: tuple[str, ...],
+    members: tuple[key_index.KeyIndexMember, ...],
+) -> bool:
+    if not isinstance(prior_entry, dict):
+        return False
+    return (
+        prior_entry.get("identity") == list(identity)
+        and prior_entry.get("rows") == sum(m.rows for m in members)
+        and prior_entry.get("members") == [m.binding_dict() for m in members]
+    )
+
+
+def _make_manifest(tables_map: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "format": key_index.KEY_INDEX_FORMAT,
+        "version": key_index.KEY_INDEX_VERSION,
+        "generatedAt": datetime.now(UTC).replace(microsecond=0).isoformat().replace("+00:00", "Z"),
+        "tables": dict(sorted(tables_map.items())),
+    }
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--publish", action="store_true", help="Upload immutable index objects and key-indexes.v1.json to R2")
+    parser.add_argument("--tables", nargs="*", help="Explicit list of table IDs to index (defaults to all eligible multi-group/multi-member tables)")
+    parser.add_argument("--table-list", type=Path, help="JSON file of eligible tables (list of strings or objects with 'table')")
+    parser.add_argument("--min-rows", type=int, default=1, help="Skip single-member tables below this row count when --tables is omitted")
+    parser.add_argument("--max-rows", type=int, default=None, help="Skip tables above this row count")
+    parser.add_argument("--base-url", default=resolve_r2_base_url(), help="Public data base URL (e.g. https://data.spicygov.ai)")
+    parser.add_argument("--workers", type=int, default=4, help="Parallel workers for tables <= 2M rows")
+    parser.add_argument("--large-threshold", type=int, default=2_000_000, help="Run tables above this row count serially to bound RAM")
+    parser.add_argument("--memory-limit", default="3GB", help="DuckDB memory limit per index build")
+    parser.add_argument("--checkpoint-every", type=int, default=10, help="Publish intermediate key-indexes.v1.json to R2 every N newly built tables")
+    parser.add_argument("--output", type=Path, default=Path("output") / MANIFEST_KEY, help="Local path to save the resulting manifest")
+    parser.add_argument("--continue-on-error", action="store_true", help="Continue remaining tables on individual failure and exit non-zero at end")
+    parser.add_argument("--no-purge", action="store_true", help="Skip Cloudflare cache purge after publishing manifest")
+    args = parser.parse_args(argv)
+
+    base_url = args.base_url.rstrip("/")
+    user_agent = USER_AGENT
+
+    client = None
+    bucket = None
+    if args.publish:
+        from spicy_regs.sources.r2 import get_r2_client, require_credentials
+
+        require_credentials("publish key indexes")
+        client = get_r2_client()
+        client.meta.events.register("before-send.s3.*", _drop_expect)
+        bucket = os.environ["R2_BUCKET_NAME"]
+        pub_raw = _read_r2_object(client, bucket, INDEX_V2_KEY, INDEX_LIMIT)
+        meta_raw = _read_r2_object(client, bucket, EXPLORER_METADATA_KEY, METADATA_LIMIT)
+        prior_raw = _read_r2_object(client, bucket, MANIFEST_KEY, METADATA_LIMIT, optional=True)
+    else:
+        pub_raw = _get_public(f"{base_url}/{INDEX_V2_KEY}", INDEX_LIMIT)
+        meta_raw = _get_public(f"{base_url}/{EXPLORER_METADATA_KEY}", METADATA_LIMIT)
+        prior_raw = _get_optional_public(f"{base_url}/{MANIFEST_KEY}", METADATA_LIMIT)
+
+    assert pub_raw is not None and meta_raw is not None
+    publication = json.loads(pub_raw.decode("utf-8"))
+    explorer_metadata = json.loads(meta_raw.decode("utf-8"))
+    prior_manifest = json.loads(prior_raw.decode("utf-8")) if prior_raw else None
+    prior_tables: dict[str, Any] = (
+        dict(prior_manifest.get("tables") or {})
+        if isinstance(prior_manifest, dict) and prior_manifest.get("format") == key_index.KEY_INDEX_FORMAT
+        else {}
+    )
+
+    requested: list[str] | None = None
+    if args.tables:
+        requested = list(args.tables)
+    elif args.table_list:
+        raw_list = json.loads(args.table_list.read_text(encoding="utf-8"))
+        requested = [item["table"] if isinstance(item, dict) else str(item) for item in raw_list]
+
+    candidates = _select_eligible_tables(
+        publication,
+        explorer_metadata,
+        requested=requested,
+        min_rows=args.min_rows,
+        max_rows=args.max_rows,
+    )
+
+    # Resolve members and split into carried-forward vs needs-build.
+    manifest_tables: dict[str, Any] = dict(prior_tables)
+    to_build_small: list[dict[str, Any]] = []
+    to_build_large: list[dict[str, Any]] = []
+    carried = 0
+
+    for item in candidates:
+        members = key_index._table_members_from_publication(
+            item["family_entry"],
+            item["table_key"],
+            item["table_entry"],
+            data_base=base_url,
+            local_root=None,
+            user_agent=user_agent,
+        )
+        if not members:
+            continue
+        item["members"] = members
+        if _is_unchanged(prior_tables.get(item["table"]), item["identity"], members):
+            carried += 1
+            continue
+        if item["rows"] > args.large_threshold:
+            to_build_large.append(item)
+        else:
+            to_build_small.append(item)
+
+    total_todo = len(to_build_small) + len(to_build_large)
+    print(
+        f"Key indexes: {len(candidates)} selected, {carried} unchanged (carried forward), "
+        f"{len(to_build_small)} small/medium + {len(to_build_large)} large to build.",
+        flush=True,
+    )
+    if total_todo == 0:
+        args.output.parent.mkdir(parents=True, exist_ok=True)
+        args.output.write_text(json.dumps(_make_manifest(manifest_tables), indent=2) + "\n", encoding="utf-8")
+        print(json.dumps({"action": "unchanged", "tables": len(manifest_tables), "carried": carried}))
+        return 0
+
+    lock = threading.Lock()
+    built_count = 0
+    uploaded_bytes = 0
+    failures: list[dict[str, str]] = []
+    since_checkpoint = 0
+
+    def process_one(item: dict[str, Any], work_dir: Path) -> None:
+        nonlocal built_count, uploaded_bytes, since_checkpoint
+        tid = item["table"]
+        t0 = time.monotonic()
+        tmp_path = work_dir / f"{tid}.key_index.parquet"
+        try:
+            receipt = key_index.build_key_index(
+                item["members"],
+                tmp_path,
+                table=tid,
+                identity=item["identity"],
+                duckdb_memory_limit=args.memory_limit,
+                user_agent=user_agent,
+            )
+            digest_hex = receipt.sha256.removeprefix("sha256:")
+            obj_key = f"key-indexes/v1/{digest_hex}.parquet"
+            uploaded = False
+            if client is not None and bucket is not None:
+                uploaded = _upload_immutable(client, bucket, tmp_path, obj_key, receipt.byte_size)
+            entry = receipt.manifest_entry(obj_key)
+            elapsed = time.monotonic() - t0
+            with lock:
+                manifest_tables[tid] = entry
+                built_count += 1
+                if uploaded:
+                    uploaded_bytes += receipt.byte_size
+                since_checkpoint += 1
+                print(
+                    f"  [{built_count}/{total_todo}] {tid}: {receipt.rows:,} rows -> "
+                    f"{receipt.byte_size:,} B ({receipt.row_groups} rg, dup={receipt.duplicate_keys}) "
+                    f"in {elapsed:.1f}s {'[uploaded]' if uploaded else '[exists/dry]'}",
+                    flush=True,
+                )
+                if (
+                    client is not None
+                    and bucket is not None
+                    and args.checkpoint_every > 0
+                    and since_checkpoint >= args.checkpoint_every
+                ):
+                    _publish_manifest(client, bucket, _make_manifest(manifest_tables), base_url=base_url, purge=False)
+                    since_checkpoint = 0
+        except Exception as exc:  # noqa: BLE001
+            with lock:
+                failures.append({"table": tid, "error": f"{type(exc).__name__}: {exc}"})
+                print(f"  [ERROR] {tid}: {type(exc).__name__}: {exc}", file=sys.stderr, flush=True)
+            if not args.continue_on_error:
+                raise
+        finally:
+            tmp_path.unlink(missing_ok=True)
+
+    with tempfile.TemporaryDirectory(prefix="spicy-key-index-pub-") as tmp_root:
+        work_dir = Path(tmp_root)
+        if to_build_small:
+            with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, args.workers)) as pool:
+                futs = [pool.submit(process_one, item, work_dir) for item in to_build_small]
+                for fut in concurrent.futures.as_completed(futs):
+                    fut.result()
+        for item in to_build_large:
+            process_one(item, work_dir)
+
+    final_manifest = _make_manifest(manifest_tables)
+    args.output.parent.mkdir(parents=True, exist_ok=True)
+    args.output.write_text(json.dumps(final_manifest, indent=2) + "\n", encoding="utf-8")
+
+    if client is not None and bucket is not None and built_count > 0:
+        _publish_manifest(client, bucket, final_manifest, base_url=base_url, purge=not args.no_purge)
+
+    summary = {
+        "action": "published" if (args.publish and built_count > 0) else "dry-run",
+        "manifest_tables": len(final_manifest["tables"]),
+        "carried": carried,
+        "built": built_count,
+        "uploaded_bytes": uploaded_bytes,
+        "failures": failures,
+    }
+    print(json.dumps(summary, indent=2), flush=True)
+    return 1 if failures else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

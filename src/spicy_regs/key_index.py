@@ -15,6 +15,8 @@ import json
 import os
 import re
 import tempfile
+import time
+import urllib.error
 import urllib.request
 import warnings
 from collections.abc import Iterable, Sequence
@@ -213,17 +215,33 @@ def _dictionary_setting(identity: Sequence[str]) -> bool | list[str]:
     return list(identity[:-1]) if len(identity) > 1 else False
 
 
-def _head_remote_member(member: KeyIndexMember, *, user_agent: str) -> str | None:
+def _head_remote_member(member: KeyIndexMember, *, user_agent: str, retries: int = 5) -> str | None:
     """Verify remote member exists and matches expected byteSize; return strong ETag if served."""
-    req = urllib.request.Request(member.source, method="HEAD", headers={"User-Agent": user_agent})
-    with urllib.request.urlopen(req, timeout=60) as resp:
-        if resp.status != 200:
-            raise ValueError(f"{member.source}: HEAD returned HTTP {resp.status}")
-        cl = resp.headers.get("Content-Length")
-        if cl is not None and int(cl) != member.byte_size:
-            raise ValueError(f"{member.source}: Content-Length {cl} != expected {member.byte_size}")
-        etag = resp.headers.get("ETag")
-        return etag if etag and not etag.startswith("W/") else None
+    delay = 0.5
+    for attempt in range(retries):
+        req = urllib.request.Request(member.source, method="HEAD", headers={"User-Agent": user_agent})
+        try:
+            with urllib.request.urlopen(req, timeout=60) as resp:
+                if resp.status != 200:
+                    raise ValueError(f"{member.source}: HEAD returned HTTP {resp.status}")
+                cl = resp.headers.get("Content-Length")
+                if cl is not None and int(cl) != member.byte_size:
+                    raise ValueError(f"{member.source}: Content-Length {cl} != expected {member.byte_size}")
+                etag = resp.headers.get("ETag")
+                return etag if etag and not etag.startswith("W/") else None
+        except urllib.error.HTTPError as exc:
+            if exc.code in (429, 500, 502, 503, 504) and attempt + 1 < retries:
+                time.sleep(delay)
+                delay = min(delay * 2, 16.0)
+                continue
+            raise
+        except urllib.error.URLError:
+            if attempt + 1 < retries:
+                time.sleep(delay)
+                delay = min(delay * 2, 16.0)
+                continue
+            raise
+    return None
 
 
 def _validate_members_and_schema(
@@ -760,6 +778,15 @@ def build_manifest_for_publication(
     out = Path(output_dir)
     obj_dir = out / "key-indexes" / "v1"
     obj_dir.mkdir(parents=True, exist_ok=True)
+    if prior_manifest is None and not replace_manifest:
+        existing_path = out / "key-indexes.v1.json"
+        if existing_path.is_file():
+            try:
+                loaded = json.loads(existing_path.read_text(encoding="utf-8"))
+                if isinstance(loaded, dict) and loaded.get("format") == KEY_INDEX_FORMAT:
+                    prior_manifest = loaded
+            except (OSError, ValueError):
+                pass
     prior_tables = (prior_manifest or {}).get("tables") or {}
     meta_tables = explorer_metadata.get("tables") or {}
 

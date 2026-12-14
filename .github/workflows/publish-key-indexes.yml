@@ -1,0 +1,104 @@
+name: Publish key indexes
+on:
+  workflow_dispatch:
+    inputs:
+      tables:
+        description: 'Optional space-separated table IDs to refresh (leave blank for all eligible tables)'
+        required: false
+        default: ''
+      max_rows:
+        description: 'Optional max row count cap (leave blank for unlimited)'
+        required: false
+        default: ''
+  # Run daily shortly after the 02:00 UTC nightly rollups. Tables whose ordered member
+  # SHA-256 digests are unchanged carry forward in O(1); unchanged runs exit in seconds.
+  schedule:
+    - cron: '27 3 * * *'
+permissions:
+  contents: read
+concurrency:
+  group: key-indexes
+  cancel-in-progress: false
+jobs:
+  preflight:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      sha: ${{ steps.ci.outputs.sha }}
+      publish: ${{ steps.ci.outputs.publish }}
+    steps:
+      - name: Require successful CI for the exact main revision
+        id: ci
+        uses: actions/github-script@v7
+        with:
+          script: |
+            core.setOutput('publish', 'false');
+            const { owner, repo } = context.repo;
+            const { data: ref } = await github.rest.git.getRef({ owner, repo, ref: 'heads/main' });
+            const sha = ref.object.sha;
+            core.setOutput('sha', sha);
+            const { data } = await github.rest.actions.listWorkflowRuns({
+              owner, repo, workflow_id: 'ci.yml', branch: 'main', event: 'push', head_sha: sha, per_page: 100
+            });
+            const runs = data.workflow_runs
+              .filter(run => run.head_sha === sha && run.head_branch === 'main' && run.event === 'push')
+              .sort((a, b) => b.run_number - a.run_number || b.run_attempt - a.run_attempt);
+            const latest = runs[0];
+            if (!latest || latest.status !== 'completed' || latest.conclusion !== 'success') {
+              const state = latest ? `${latest.status}/${latest.conclusion ?? 'pending'}` : 'no push CI run yet';
+              core.notice(`Skipping key-index publication for ${sha}: CI is ${state}.`);
+              return;
+            }
+            core.setOutput('publish', 'true');
+            core.info(`Publishing key indexes from revision ${sha}, verified by CI run ${latest.id}.`);
+  publish:
+    needs: preflight
+    if: needs.preflight.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.preflight.outputs.sha }}
+          filter: blob:none
+      - uses: astral-sh/setup-uv@v4
+        with:
+          enable-cache: true
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install locked dependencies
+        run: uv sync --frozen --group source-readers --group dev
+      - name: Verify key index builder tests
+        env:
+          PYTHONPATH: src
+        run: uv run --frozen --no-sync pytest --noconftest tests/test_key_index.py -q
+      - name: Build and publish changed key indexes to R2
+        env:
+          PYTHONPATH: src
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+          R2_BUCKET_NAME: ${{ secrets.R2_BUCKET_NAME }}
+          R2_PUBLIC_URL: ${{ secrets.R2_PUBLIC_URL || format('https://data.{0}', vars.SPICYREGS_DOMAIN || 'spicy-regs.dev') }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ZONE_ID: ${{ secrets.CLOUDFLARE_ZONE_ID }}
+        run: |
+          args=(--publish --workers 4 --memory-limit 3GB --checkpoint-every 10 --continue-on-error)
+          if [ -n "${{ inputs.tables }}" ]; then
+            read -r -a table_args <<< "${{ inputs.tables }}"
+            args+=(--tables "${table_args[@]}")
+          fi
+          if [ -n "${{ inputs.max_rows }}" ]; then
+            args+=(--max-rows "${{ inputs.max_rows }}")
+          fi
+          uv run --frozen --no-sync python scripts/publish_key_indexes.py "${args[@]}"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: key-indexes-manifest
+          path: output/key-indexes.v1.json
+          retention-days: 7
