@@ -38,6 +38,10 @@ KEY_INDEX_VERSION = 1
 KEY_INDEX_FOOTER_KEY = parquet_layout.KEY_INDEX_META_KEY
 ROW_POS_COLUMN = "__row_pos"
 DEFAULT_ROW_GROUP_ROWS = 16_384
+LARGE_ROW_GROUP_ROWS = 65_536
+LARGE_ROW_GROUP_THRESHOLD_ROWS = 10_000_000
+TWO_PHASE_MEMBER_THRESHOLD = 4
+INGEST_BATCH_MEMBERS = 4
 DEFAULT_MAX_ROWS_PER_PAGE = 1_024
 OUT_OF_CORE_THRESHOLD_ROWS = 2_000_000
 MAX_MEMBER_MANIFEST_BYTES = 32 * 1024 * 1024
@@ -311,12 +315,16 @@ def _open_duckdb(
     temp_dir: Path | None,
     user_agent: str,
     load_http: bool,
+    database: str = ":memory:",
+    threads: int | None = None,
 ) -> duckdb.DuckDBPyConnection:
     config: dict[str, Any] = {}
     if user_agent:
         config["custom_user_agent"] = user_agent
-    con = duckdb.connect(":memory:", config=config)
+    con = duckdb.connect(database, config=config)
     con.execute(f"SET memory_limit = {_quote_lit(memory_limit)}")
+    if threads is not None:
+        con.execute(f"SET threads = {int(threads)}")
     con.execute("SET preserve_insertion_order = false")
     if temp_dir is not None:
         con.execute(f"SET temp_directory = {_quote_lit(str(temp_dir))}")
@@ -413,17 +421,48 @@ def _write_out_of_core_duckdb(
 
     order_sql = ", ".join(f"{_quote_ident(c)} ASC NULLS LAST" for c in identity)
     order_sql += f", {_quote_ident(ROW_POS_COLUMN)} ASC"
-    query = f"SELECT * FROM ({' UNION ALL '.join(select_parts)}) ORDER BY {order_sql}"
+    use_two_phase = len(select_parts) > TWO_PHASE_MEMBER_THRESHOLD or total_rows > LARGE_ROW_GROUP_THRESHOLD_ROWS
 
     with tempfile.TemporaryDirectory(prefix="spicy-key-index-") as spill:
-        con = _open_duckdb(
-            memory_limit=memory_limit,
-            temp_dir=temp_dir or Path(spill),
-            user_agent=user_agent,
-            load_http=load_http,
-        )
+        spill_path = Path(spill)
+        if use_two_phase:
+            tmp_dir = temp_dir or (spill_path / "tmp")
+            tmp_dir.mkdir(parents=True, exist_ok=True)
+            db_path = spill_path / "work.duckdb"
+            con = _open_duckdb(
+                memory_limit=memory_limit,
+                temp_dir=tmp_dir,
+                user_agent=user_agent,
+                load_http=load_http,
+                database=str(db_path),
+                threads=min(8, os.cpu_count() or 4),
+            )
+        else:
+            con = _open_duckdb(
+                memory_limit=memory_limit,
+                temp_dir=temp_dir or spill_path,
+                user_agent=user_agent,
+                load_http=load_http,
+                threads=min(4, os.cpu_count() or 4),
+            )
         try:
-            reader = con.execute(query).to_arrow_reader(batch_size=row_group_rows)
+            if use_two_phase:
+                created = False
+                for start in range(0, len(select_parts), INGEST_BATCH_MEMBERS):
+                    union = " UNION ALL ".join(select_parts[start : start + INGEST_BATCH_MEMBERS])
+                    if not created:
+                        con.execute(f"CREATE TABLE _keys AS {union}")
+                        created = True
+                    else:
+                        con.execute(f"INSERT INTO _keys {union}")
+                con.execute("CHECKPOINT")
+                con.execute("SET threads = 2")
+                reader = con.execute(f"SELECT * FROM _keys ORDER BY {order_sql}").to_arrow_reader(
+                    batch_size=row_group_rows
+                )
+            else:
+                query = f"SELECT * FROM ({' UNION ALL '.join(select_parts)}) ORDER BY {order_sql}"
+                reader = con.execute(query).to_arrow_reader(batch_size=row_group_rows)
             null_keys = 0
             dup_keys = 0
             prev_last: pa.Table | None = None
@@ -574,7 +613,7 @@ def build_key_index(
     *,
     table: str,
     identity: Sequence[str],
-    row_group_rows: int = DEFAULT_ROW_GROUP_ROWS,
+    row_group_rows: int | None = None,
     max_rows_per_page: int = DEFAULT_MAX_ROWS_PER_PAGE,
     out_of_core_threshold_rows: int = OUT_OF_CORE_THRESHOLD_ROWS,
     duckdb_memory_limit: str = "2GB",
@@ -590,6 +629,11 @@ def build_key_index(
         members_tuple, identity_tuple, user_agent=user_agent
     )
     total_rows = sum(m.rows for m in members_tuple)
+    effective_rg_rows = (
+        row_group_rows
+        if row_group_rows is not None
+        else (LARGE_ROW_GROUP_ROWS if total_rows > LARGE_ROW_GROUP_THRESHOLD_ROWS else DEFAULT_ROW_GROUP_ROWS)
+    )
     has_remote = any(_is_remote(m.source) for m in members_tuple)
     use_duckdb = total_rows > out_of_core_threshold_rows or has_remote
 
@@ -602,7 +646,7 @@ def build_key_index(
                 staged,
                 table=table,
                 total_rows=total_rows,
-                row_group_rows=row_group_rows,
+                row_group_rows=effective_rg_rows,
                 max_rows_per_page=max_rows_per_page,
                 memory_limit=duckdb_memory_limit,
                 temp_dir=duckdb_temp_dir,
@@ -637,7 +681,7 @@ def build_key_index(
                         )
                     }
                 )
-                writer.write_table(ordered, row_group_size=row_group_rows)
+                writer.write_table(ordered, row_group_size=effective_rg_rows)
 
     if null_keys or dup_keys:
         warnings.warn(
