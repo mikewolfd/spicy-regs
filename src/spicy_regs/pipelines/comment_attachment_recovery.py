@@ -108,7 +108,14 @@ CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT NOT NULL);
 _OUTCOME_VIEW = """
 CREATE TEMP VIEW format_outcomes AS
 SELECT f.*, x.state AS fetch_state, x.http_status, x.sha256, x.byte_size, x.content_type, x.etag, x.observed_at,
-       x.retained, x.reused, x.receipt_key, o.state AS object_state, o.kind, o.pages, o.pages_native, o.pages_ocr,
+       CASE WHEN x.state='ok' AND x.sha256 IS NOT NULL
+            THEN coalesce((SELECT max(r.retained) FROM fetches r WHERE r.sha256=x.sha256 AND r.state='ok'), x.retained)
+            ELSE x.retained END AS retained,
+       x.reused,
+       CASE WHEN x.state='ok' AND x.sha256 IS NOT NULL
+            THEN coalesce(x.receipt_key, (SELECT min(r.receipt_key) FROM fetches r WHERE r.sha256=x.sha256 AND r.state='ok' AND r.retained=1))
+            ELSE x.receipt_key END AS receipt_key,
+       o.state AS object_state, o.kind, o.pages, o.pages_native, o.pages_ocr,
        o.pages_ocr_skipped, o.pages_failed, o.chars, o.extractor, o.part,
   CASE WHEN x.state='ok' AND coalesce(f.declared_size,0)<=0 THEN 'undeclared'
        WHEN x.state='ok' AND x.byte_size=f.declared_size THEN 'matched'
@@ -763,6 +770,17 @@ def retain(
 
     wanted = None if digests is None else set(digests)
     db = connect(work)
+    # Sync any digest-only URL rows whose bytes are already held under a sibling URL (e.g. mid-run disk-floor crossing).
+    with db:
+        db.execute(
+            "UPDATE fetches SET retained=1, "
+            "receipt_key=coalesce(receipt_key, (SELECT min(r.receipt_key) FROM fetches r "
+            "WHERE r.sha256=fetches.sha256 AND r.state='ok' AND r.retained=1)), "
+            "evidence_run=coalesce(evidence_run, (SELECT min(r.evidence_run) FROM fetches r "
+            "WHERE r.sha256=fetches.sha256 AND r.state='ok' AND r.retained=1)) "
+            "WHERE state='ok' AND retained=0 AND sha256 IS NOT NULL "
+            "AND EXISTS (SELECT 1 FROM fetches r WHERE r.sha256=fetches.sha256 AND r.state='ok' AND r.retained=1)"
+        )
     rows = db.execute(
         "SELECT x.sha256, x.url, x.byte_size, min(f.comment_id) AS comment_id, min(f.modify_date) AS modify_date, "
         "min(f.slot) AS slot, min(f.rendition) AS rendition FROM fetches x JOIN formats f USING(url) "

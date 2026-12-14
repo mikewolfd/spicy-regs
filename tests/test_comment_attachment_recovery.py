@@ -849,3 +849,33 @@ def test_a_scanned_signature_is_read_by_tesseract() -> None:
 def test_recognition_must_work_before_a_run_starts(tmp_path: Path) -> None:
     with pytest.raises(RuntimeError, match="recognition is unavailable"):
         recovery.check_recognizer(recovery.ExtractSettings(tessdata_dir=str(tmp_path)))
+
+
+def test_mixed_retention_across_sibling_urls_marks_all_urls_retained(inputs: dict) -> None:
+    """Post-merge W1: a mid-run disk-floor crossing never leaves sibling URLs for a held digest marked retained=0."""
+    build(inputs)
+    run(inputs, Source(), retain_floor=0)
+    letter_sha = hashlib.sha256(LETTER).hexdigest()
+    db = recovery.connect(inputs["work"])
+    urls = [row[0] for row in db.execute("SELECT url FROM fetches WHERE sha256=? ORDER BY url", [letter_sha])]
+    assert len(urls) >= 2
+    # Simulate a mid-run disk-floor crossing where URL 0 was retained=1 and URL 1 was recorded retained=0.
+    with db:
+        db.execute("UPDATE fetches SET retained=0, receipt_key=NULL WHERE url=?", [urls[1]])
+    db.close()
+
+    # report() computes retained per digest so formats.parquet marks every URL for the held digest retained=1.
+    recovery.report(inputs["work"])
+    formats = outcomes(inputs, "formats")
+    letter_formats = [row for row in formats.values() if row["sha256"] == letter_sha]
+    assert len(letter_formats) >= 2 and all(row["retained"] == 1 and row["receipt_key"] for row in letter_formats)
+
+    # retain() also syncs the stale retained=0 sibling row in work.sqlite without re-fetching over the network.
+    source = Source()
+    res = recovery.retain(
+        inputs["work"], raw_root=inputs["raw_root"], digests=[letter_sha], stop_floor=0, transport=source, sleep=lambda s: None
+    )
+    assert res["wanted"] == 0 and source.requests == []
+    db = recovery.connect(inputs["work"])
+    assert [row[0] for row in db.execute("SELECT retained FROM fetches WHERE sha256=?", [letter_sha])] == [1] * len(urls)
+    db.close()
