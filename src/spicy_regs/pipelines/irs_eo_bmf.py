@@ -219,7 +219,7 @@ def reconcile_record_count(
         and (reviewed["declared"], reviewed["observed"]) == (declared, observed)
         and dict(region_sha256s) == reviewed["regions"]
     ):
-        return reviewed["determination"]
+        return str(reviewed["determination"])
     raise RosterError(f"EO BMF regional files hold {observed:,} records; the directory page declares {declared:,}")
 
 
@@ -282,9 +282,11 @@ def build(selection: dict, output_dir: Path, *, archive_root: Path | None = None
                     "SELECT source_region, count(*) FROM read_parquet(?) GROUP BY 1", [str(organizations)]
                 ).fetchall()
             )
-            total, distinct = con.execute(
+            counts_row = con.execute(
                 "SELECT count(*), count(DISTINCT ein) FROM read_parquet(?)", [str(organizations)]
             ).fetchone()
+            assert counts_row is not None
+            total, distinct = counts_row
         if total != distinct:
             raise RosterError(f"EO BMF snapshot repeats {total - distinct:,} EINs across its regional files")
         empty = sorted(name for name in REGIONS if not counted.get(name))
@@ -373,10 +375,12 @@ def describe_generation(generation: Path) -> dict:
                 "SELECT source_region, count(*) FROM read_parquet(?) GROUP BY 1", [str(organizations)]
             ).fetchall()
         )
-        total, distinct, dates = con.execute(
+        summary_row = con.execute(
             "SELECT count(*), count(DISTINCT ein), count(DISTINCT snapshot_date) FROM read_parquet(?)",
             [str(organizations)],
         ).fetchone()
+        assert summary_row is not None
+        total, distinct, dates = summary_row
     if [row[0] for row in inventory] != list(REGIONS) or counted != {row[0]: row[4] for row in inventory}:
         raise RosterError("EO BMF generation does not hold exactly the expected regions and their counted records")
     snapshot, declared, stated_total, determination, directory_sha256 = inventory[0][5:10]

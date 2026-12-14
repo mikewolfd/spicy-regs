@@ -11,7 +11,7 @@ import re
 from collections.abc import Iterator
 from datetime import date
 from pathlib import Path
-from typing import IO
+from typing import IO, Any
 
 import pyarrow as pa
 
@@ -102,7 +102,7 @@ def region_rows(stream: IO[bytes], region: str, capture: dict, snapshot_date: da
         state = fields["STATE"]
         if (state not in stated) if stated is not None else (state in _STATED):
             raise RosterError(f"{region} line {line} carries state {state!r} outside the region's stated list")
-        row = {name: fields[header] or None for name, header in TEXT_FIELDS.items()}
+        row: dict[str, Any] = {name: fields[header] or None for name, header in TEXT_FIELDS.items()}
         for name, header in AMOUNT_FIELDS.items():
             raw = fields[header]
             if raw and not _AMOUNT.match(raw):

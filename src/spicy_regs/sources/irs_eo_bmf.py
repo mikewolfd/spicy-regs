@@ -22,8 +22,8 @@ FILE_ROOT = "https://www.irs.gov/pub/irs-soi/"
 MAX_DIRECTORY_BYTES = 4 * 1024 * 1024
 MAX_REGION_BYTES = 1024 * 1024 * 1024
 
-_STATES = dict(
-    pair.split("=")
+_STATES = {
+    name: abbr
     for pair in (
         "Alabama=AL,Alaska=AK,Arizona=AZ,Arkansas=AR,California=CA,Colorado=CO,Connecticut=CT,Delaware=DE,"
         "District of Columbia=DC,Florida=FL,Georgia=GA,Hawaii=HI,Idaho=ID,Illinois=IL,Indiana=IN,Iowa=IA,Kansas=KS,"
@@ -33,7 +33,8 @@ _STATES = dict(
         "South Carolina=SC,South Dakota=SD,Tennessee=TN,Texas=TX,Utah=UT,Vermont=VT,Virginia=VA,Washington=WA,"
         "West Virginia=WV,Wisconsin=WI,Wyoming=WY"
     ).split(",")
-)
+    for name, abbr in [pair.split("=")]
+}
 #: The complete expected region list: file stem to the states the IRS says it includes. ``None`` is the
 #: residual file ("International and all others"), which holds every record outside the three stated lists.
 REGIONS: dict[str, tuple[str, ...] | None] = {
