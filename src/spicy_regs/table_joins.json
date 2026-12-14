@@ -6995,6 +6995,102 @@
       "measurement": null
     },
     {
+      "child": "irs_eo_bmf",
+      "child_columns": [
+        "source_region"
+      ],
+      "parent": "irs_eo_bmf_region_files",
+      "parent_columns": [
+        "source_region"
+      ],
+      "kind": "unmeasured",
+      "reason": "Each IRS exempt organization roster row links 1:1 to its regional source file inventory record (ss-wwzr: locally verified 4 of 4 regions across 1,990,059 rows in the 2026-12-08 snapshot; awaiting first live publication).",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
+      "child": "irs_eo_bmf",
+      "child_columns": [
+        "ein"
+      ],
+      "parent": "irs990_filings",
+      "parent_columns": [
+        "ein"
+      ],
+      "kind": "unmeasured",
+      "reason": "Current IRS exempt organizations linked to their Form 990 filings by nine-digit EIN (ss-wwzr: locally verified 403,805 of 1,990,059 roster EINs and 91.38% of live Form 990 filer EINs on the 2026-12-08 snapshot; Form 990-EZ, 990-PF, 990-N, and non-filing exempt entities stay unjoined; hyphenless_ein normalization keeps raw columns untouched; awaiting first live publication).",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "many",
+      "measurement": null,
+      "normalization": {
+        "child_transforms": [
+          "hyphenless_ein"
+        ],
+        "parent_transforms": [
+          "hyphenless_ein"
+        ]
+      }
+    },
+    {
+      "child": "irs_eo_bmf",
+      "child_columns": [
+        "ein"
+      ],
+      "parent": "irs990_grants",
+      "parent_columns": [
+        "recipient_ein"
+      ],
+      "kind": "unmeasured",
+      "reason": "Current IRS exempt organizations linked to Form 990 Schedule I domestic grant receipts by EIN (ss-wwzr: locally verified 392,443 of 1,990,059 roster EINs and 59.51% of Schedule I grant recipient EINs on the 2026-12-08 snapshot; hyphenless_ein normalization keeps raw columns untouched; awaiting first live publication).",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "many",
+      "measurement": null,
+      "normalization": {
+        "child_transforms": [
+          "hyphenless_ein"
+        ],
+        "parent_transforms": [
+          "hyphenless_ein"
+        ]
+      }
+    },
+    {
+      "child": "irs_eo_bmf",
+      "child_columns": [
+        "ein"
+      ],
+      "parent": "irs527_form8871",
+      "parent_columns": [
+        "ein"
+      ],
+      "kind": "unmeasured",
+      "reason": "Current IRS exempt organizations that also registered as Section 527 political organizations on Form 8871 (ss-wwzr: locally verified 260 of 1,990,059 roster EINs on the 2026-12-08 snapshot; hyphenless_ein normalization keeps raw columns untouched; awaiting first live publication).",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "many",
+      "measurement": null,
+      "normalization": {
+        "child_transforms": [
+          "hyphenless_ein"
+        ],
+        "parent_transforms": [
+          "hyphenless_ein"
+        ]
+      }
+    },
+    {
       "child": "irs527_form8871",
       "child_columns": [
         "ein"
@@ -16704,6 +16800,44 @@
         "parent_table": "hospital_cost_reports",
         "parent_columns": [
           "report_id"
+        ]
+      }
+    ],
+    "irs_eo_bmf": [
+      {
+        "child_columns": [
+          "source_region"
+        ],
+        "parent_table": "irs_eo_bmf_region_files",
+        "parent_columns": [
+          "source_region"
+        ]
+      },
+      {
+        "child_columns": [
+          "ein"
+        ],
+        "parent_table": "irs990_filings",
+        "parent_columns": [
+          "ein"
+        ]
+      },
+      {
+        "child_columns": [
+          "ein"
+        ],
+        "parent_table": "irs990_grants",
+        "parent_columns": [
+          "recipient_ein"
+        ]
+      },
+      {
+        "child_columns": [
+          "ein"
+        ],
+        "parent_table": "irs527_form8871",
+        "parent_columns": [
+          "ein"
         ]
       }
     ],

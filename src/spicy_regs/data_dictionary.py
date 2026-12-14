@@ -644,6 +644,8 @@ TABLES: tuple[str, ...] = (
     "irs990_filings",
     "irs990_officers",
     "irs990_grants",
+    "irs_eo_bmf",
+    "irs_eo_bmf_region_files",
     "irs527_transmissions",
     "irs527_form8871",
     "irs527_form8872",
@@ -843,6 +845,8 @@ MCP_QUERYABLE: frozenset[str] = frozenset(
         "irs990_filings",
         "irs990_officers",
         "irs990_grants",
+        "irs_eo_bmf",
+        "irs_eo_bmf_region_files",
         "irs527_transmissions",
         "irs527_form8871",
         "irs527_form8872",
@@ -1152,6 +1156,7 @@ def expected_schemas(*, native: bool = True) -> dict[str, list[tuple[str, str]]]
     from spicy_regs.transforms.build_ofac import SCHEMAS as OFAC_SCHEMAS
     from spicy_regs.transforms.build_historical_vetoes import SCHEMAS as HISTORICAL_VETO_SCHEMAS
     from spicy_regs.transforms.build_irs_form990 import SCHEMAS as IRS990_SCHEMAS
+    from spicy_regs.transforms.build_irs_eo_bmf import SCHEMAS as IRS_EO_BMF_SCHEMAS
     from spicy_regs.transforms.build_irs_527 import SCHEMAS as IRS527_SCHEMAS
     from spicy_regs.transforms.build_fjc import SCHEMAS as FJC_SCHEMAS
     from spicy_regs.pipelines.house_disclosures import SCHEMAS as HOUSE_DISCLOSURE_SCHEMAS
@@ -1301,6 +1306,7 @@ def expected_schemas(*, native: bool = True) -> dict[str, list[tuple[str, str]]]
         **OFAC_SCHEMAS,
         **HISTORICAL_VETO_SCHEMAS,
         **IRS990_SCHEMAS,
+        **IRS_EO_BMF_SCHEMAS,
         **IRS527_SCHEMAS,
         **SEC_SCHEMAS,
         **FJC_SCHEMAS,

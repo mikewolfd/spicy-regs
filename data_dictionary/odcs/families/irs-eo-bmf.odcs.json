@@ -1,0 +1,1018 @@
+{
+  "apiVersion": "v3.2.0",
+  "kind": "DataContract",
+  "id": "urn:spicy-regs:odcs:family:irs-eo-bmf",
+  "version": "1.0.0",
+  "name": "spicy-regs irs-eo-bmf",
+  "status": "active",
+  "domain": "spicygov",
+  "dataProduct": "spicygov",
+  "description": {
+    "purpose": "Deterministic ODCS v3.2.0 DataContract for spicy-regs publication family 'irs-eo-bmf' (2 table(s)), targeting DDK domain 'spicygov'.",
+    "usage": "Verify Parquet Arrow schema parity before publishing or consuming generations."
+  },
+  "tags": [
+    "ddk-domain:spicygov",
+    "ddk-secondary-domain:SpicyEntities",
+    "family:irs-eo-bmf",
+    "subject:reference"
+  ],
+  "schema": [
+    {
+      "id": "irs_eo_bmf",
+      "name": "irs_eo_bmf",
+      "physicalName": "irs_eo_bmf.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "IRS exempt organizations roster (EO BMF)",
+      "description": "Current IRS-recognized tax-exempt organizations from the four regional Exempt Organizations Business Master File CSV extracts, one row per EIN with literal codes and source-line locators.",
+      "properties": [
+        {
+          "name": "snapshot_date",
+          "logicalType": "date",
+          "logicalTypeOptions": {
+            "format": "yyyy-MM-dd"
+          },
+          "physicalType": "Date32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DATE"
+            }
+          ],
+          "description": "IRS EO BMF directory posting date (DATE) for this snapshot."
+        },
+        {
+          "name": "ein",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:entity"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:entity:concept:ein"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Employer Identification Number assigned by the Internal Revenue Service."
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "Nine-digit Employer Identification Number as text with leading zeros preserved; unique within the snapshot.",
+          "logicalTypeOptions": {
+            "pattern": "^[0-9]{9}$"
+          }
+        },
+        {
+          "name": "name",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal primary organization name (CSV NAME) as listed on the IRS master file on snapshot_date. Chapters under a group exemption frequently repeat the central organization's name."
+        },
+        {
+          "name": "in_care_of_name",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal in-care-of line (CSV ICO); often names an individual officer or trustee. NULL when empty."
+        },
+        {
+          "name": "street",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal street address line (CSV STREET), including placeholder LOCAL where printed by the IRS and foreign locality text on stateless records. NULL when empty."
+        },
+        {
+          "name": "city",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal city name (CSV CITY), or country name when state is NULL on international records. Do not treat city as location evidence when state is NULL."
+        },
+        {
+          "name": "state",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Two-letter US state, territory, or military post-office abbreviation (CSV STATE); NULL on international/stateless records in eo4."
+        },
+        {
+          "name": "zip_code",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal ZIP or ZIP+4 code (CSV ZIP); printed as 00000-0000 on international records. NULL when empty."
+        },
+        {
+          "name": "group_exemption_number",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal four-digit group exemption number (CSV GROUP) linking central and subordinate chapters; 0000 indicates not part of a group ruling. NULL when empty."
+        },
+        {
+          "name": "subsection_code",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal two-digit IRC Section 501(c) or related subsection code (CSV SUBSECTION) with leading zeros preserved (for example 03 for 501(c)(3))."
+        },
+        {
+          "name": "affiliation_code",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal one-digit affiliation code (CSV AFFILIATION) distinguishing independent, central, and subordinate group-ruling entities."
+        },
+        {
+          "name": "classification_codes",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal four-digit classification code string (CSV CLASSIFICATION) retaining leading zeros."
+        },
+        {
+          "name": "ruling_month",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal ruling date in YYYYMM format (CSV RULING); 000000 where the IRS holds no ruling date. NULL when empty."
+        },
+        {
+          "name": "deductibility_code",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal deductibility status code (CSV DEDUCTIBILITY) indicating whether contributions are deductible."
+        },
+        {
+          "name": "foundation_code",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal two-digit foundation classification code (CSV FOUNDATION) distinguishing private foundations from public charities."
+        },
+        {
+          "name": "activity_codes",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal nine-digit activity code string (CSV ACTIVITY) of up to three three-digit IRS activity codes."
+        },
+        {
+          "name": "organization_code",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal organization legal-form code (CSV ORGANIZATION), such as corporation, trust, or association."
+        },
+        {
+          "name": "exempt_status_code",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal two-digit exempt organization status code (CSV STATUS) as printed on the IRS master file (for example 01 for unconditional exemption)."
+        },
+        {
+          "name": "tax_period",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal most recent return tax period in YYYYMM format (CSV TAX_PERIOD). NULL when no return tax period is posted."
+        },
+        {
+          "name": "asset_code",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal IRS asset-size bracket code (CSV ASSET_CD)."
+        },
+        {
+          "name": "income_code",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal IRS income-size bracket code (CSV INCOME_CD)."
+        },
+        {
+          "name": "filing_requirement_code",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal two-digit primary return filing requirement code (CSV FILING_REQ_CD)."
+        },
+        {
+          "name": "pf_filing_requirement_code",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal private foundation return filing requirement code (CSV PF_FILING_REQ_CD)."
+        },
+        {
+          "name": "accounting_period_month",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal two-digit accounting period ending month (CSV ACCT_PD, 01–12) with leading zeros preserved."
+        },
+        {
+          "name": "ntee_code",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal National Taxonomy of Exempt Entities classification code (CSV NTEE_CD). NULL when unassigned."
+        },
+        {
+          "name": "sort_name",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal secondary or sort name (CSV SORT_NAME) often naming a local chapter unit or, for trusts, an individual. NULL when empty."
+        },
+        {
+          "name": "asset_amount",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "Master-file total assets in whole US dollars (CSV ASSET_AMT) from the most recent posted return; NULL when empty and 0 when printed as zero."
+        },
+        {
+          "name": "income_amount",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "Master-file total income in whole US dollars (CSV INCOME_AMT) from the most recent posted return; may be negative; NULL when empty."
+        },
+        {
+          "name": "revenue_amount",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "Master-file total revenue in whole US dollars (CSV REVENUE_AMT) from the most recent posted return; may be negative; NULL when empty."
+        },
+        {
+          "name": "source_region",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Regional IRS EO BMF extract identifier (eo1, eo2, eo3, or eo4) from which this record was read."
+        },
+        {
+          "name": "source_row_number",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "Physical one-based line number in the regional CSV original (line 1 is the header)."
+        },
+        {
+          "name": "source_url",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Official IRS regional CSV URL from which this record was acquired."
+        },
+        {
+          "name": "source_sha256",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "SHA-256 digest (sha256:...) of the exact retained regional CSV bytes."
+        }
+      ],
+      "dataGranularityDescription": "One IRS-recognized exempt organization EIN per dated EO BMF snapshot.",
+      "tags": [
+        "subject:reference",
+        "coverage:not_a_range"
+      ],
+      "relationships": [
+        {
+          "id": "fk-irs_eo_bmf-ein-to-irs527_form8871-ein",
+          "type": "foreignKey",
+          "from": "irs_eo_bmf.ein",
+          "to": "irs527_form8871.ein",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "unmeasured"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "many"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "irs-527"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "keyNormalization",
+              "value": {
+                "child_transforms": [
+                  "hyphenless_ein"
+                ],
+                "parent_transforms": [
+                  "hyphenless_ein"
+                ]
+              }
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Current IRS exempt organizations that also registered as Section 527 political organizations on Form 8871 (ss-wwzr: locally verified 260 of 1,990,059 roster EINs on the 2026-12-08 snapshot; hyphenless_ein normalization keeps raw columns untouched; awaiting first live publication)."
+            }
+          ]
+        },
+        {
+          "id": "fk-irs_eo_bmf-ein-to-irs990_filings-ein",
+          "type": "foreignKey",
+          "from": "irs_eo_bmf.ein",
+          "to": "irs990_filings.ein",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "unmeasured"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "many"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "irs-form990"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "keyNormalization",
+              "value": {
+                "child_transforms": [
+                  "hyphenless_ein"
+                ],
+                "parent_transforms": [
+                  "hyphenless_ein"
+                ]
+              }
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Current IRS exempt organizations linked to their Form 990 filings by nine-digit EIN (ss-wwzr: locally verified 403,805 of 1,990,059 roster EINs and 91.38% of live Form 990 filer EINs on the 2026-12-08 snapshot; Form 990-EZ, 990-PF, 990-N, and non-filing exempt entities stay unjoined; hyphenless_ein normalization keeps raw columns untouched; awaiting first live publication)."
+            }
+          ]
+        },
+        {
+          "id": "fk-irs_eo_bmf-ein-to-irs990_grants-recipient_ein",
+          "type": "foreignKey",
+          "from": "irs_eo_bmf.ein",
+          "to": "irs990_grants.recipient_ein",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "unmeasured"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "many"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "irs-form990"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "keyNormalization",
+              "value": {
+                "child_transforms": [
+                  "hyphenless_ein"
+                ],
+                "parent_transforms": [
+                  "hyphenless_ein"
+                ]
+              }
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Current IRS exempt organizations linked to Form 990 Schedule I domestic grant receipts by EIN (ss-wwzr: locally verified 392,443 of 1,990,059 roster EINs and 59.51% of Schedule I grant recipient EINs on the 2026-12-08 snapshot; hyphenless_ein normalization keeps raw columns untouched; awaiting first live publication)."
+            }
+          ]
+        },
+        {
+          "id": "fk-irs_eo_bmf-source_region-to-irs_eo_bmf_region_files-source_region",
+          "type": "foreignKey",
+          "from": "irs_eo_bmf.source_region",
+          "to": "irs_eo_bmf_region_files.source_region",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "unmeasured"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "irs-eo-bmf"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Each IRS exempt organization roster row links 1:1 to its regional source file inventory record (ss-wwzr: locally verified 4 of 4 regions across 1,990,059 rows in the 2026-12-08 snapshot; awaiting first live publication)."
+            }
+          ]
+        }
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "1c3816f42bae591966d8455f856dc47aa22a564d7f53738e4b4b487586664af2"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "ein"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "irs_eo_bmf_region_files",
+      "name": "irs_eo_bmf_region_files",
+      "physicalName": "irs_eo_bmf_region_files.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "IRS EO BMF regional file inventory",
+      "description": "Per-region source file inventory, HTTP observation metadata, SHA-256 digests, and declared-versus-observed record-count reconciliation for the active IRS EO BMF snapshot.",
+      "properties": [
+        {
+          "name": "snapshot_date",
+          "logicalType": "date",
+          "logicalTypeOptions": {
+            "format": "yyyy-MM-dd"
+          },
+          "physicalType": "Date32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DATE"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "IRS EO BMF directory posting date (DATE) for this snapshot."
+        },
+        {
+          "name": "source_region",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 2,
+          "description": "Expected IRS EO BMF regional extract identifier (eo1, eo2, eo3, or eo4)."
+        },
+        {
+          "name": "region_label",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "IRS directory page heading label for this regional extract."
+        },
+        {
+          "name": "stated_states",
+          "logicalType": "array",
+          "items": {
+            "logicalType": "string",
+            "physicalType": "Utf8"
+          },
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR[]"
+            }
+          ],
+          "description": "List of two-letter US state abbreviations declared by the IRS directory page for this region; NULL for residual/international region eo4."
+        },
+        {
+          "name": "source_url",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Official IRS regional CSV download URL."
+        },
+        {
+          "name": "source_sha256",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "SHA-256 digest (sha256:...) of the retained regional CSV bytes."
+        },
+        {
+          "name": "byte_size",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "Exact byte length of the retained regional CSV original."
+        },
+        {
+          "name": "observed_at",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "UTC ISO-8601 timestamp when the regional CSV was captured."
+        },
+        {
+          "name": "last_modified",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal HTTP Last-Modified header returned by www.irs.gov for this regional CSV, checked for cross-region consistency and freshness. NULL when absent."
+        },
+        {
+          "name": "records",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "Observed organization record count parsed from this regional CSV (excluding the header line)."
+        },
+        {
+          "name": "directory_url",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Official IRS EO BMF directory page URL parsed for this snapshot."
+        },
+        {
+          "name": "directory_sha256",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "SHA-256 digest (sha256:...) of the retained IRS directory page HTML bytes."
+        },
+        {
+          "name": "declared_record_count",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "Total record count printed on the IRS EO BMF directory page for this snapshot."
+        },
+        {
+          "name": "snapshot_record_count",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "Observed sum of records across all four regional CSV files (equal to distinct EINs in irs_eo_bmf)."
+        },
+        {
+          "name": "record_count_determination",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Exact reconciliation statement explaining agreement between declared_record_count and snapshot_record_count, or citing the digest-pinned reviewed exception when the publisher page contains a verified count typo."
+        }
+      ],
+      "dataGranularityDescription": "One expected IRS EO BMF regional extract file (eo1–eo4) in the active snapshot.",
+      "tags": [
+        "subject:reference",
+        "coverage:not_a_range"
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "a7a40c432b38e215ae37386a8263d1b5ffb92788a707de365c043a2d7aa5e8ae"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "snapshot_date",
+            "source_region"
+          ]
+        }
+      ]
+    }
+  ],
+  "customProperties": [
+    {
+      "vendor": "ddk",
+      "property": "targetDomain",
+      "value": "spicygov"
+    },
+    {
+      "vendor": "ddk",
+      "property": "secondaryDomains",
+      "value": [
+        "SpicyEntities"
+      ]
+    },
+    {
+      "vendor": "ddk",
+      "property": "arrowSchemaProfile",
+      "value": "urn:ddk:odcs:arrow-declaration:3"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "family",
+      "value": "irs-eo-bmf"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "pilotWave",
+      "value": false
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "tableMetadataSha256",
+      "value": "d476ade5a7a44dbb34a9f368637ac5074245eff8dc64e6b82ebc73a87f29b981"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "tableJoinsSha256",
+      "value": "9b31a7e01cf38d891a576db6967349778cbb8e1797a4ba7630eb2717ec186864"
+    }
+  ]
+}

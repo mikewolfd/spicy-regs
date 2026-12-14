@@ -55,6 +55,7 @@ nav:
   - ACS county comparisons: census-acs.md
   - Statute compilations: statute-compilations.md
   - CourtListener reference & SCDB: courtlistener-reference-and-scdb.md
+  - IRS exempt organizations roster: irs-eo-bmf.md
   - FEC:
       - FEC tables and child rows: fec-query-views.md
       - Integration: fec-integration.md
@@ -157,6 +158,8 @@ nav:
       - court_financial_disclosure_spousal_income: tables/court_financial_disclosure_spousal_income.md
       - scdb_cases: tables/scdb_cases.md
       - scdb_justice_votes: tables/scdb_justice_votes.md
+      - irs_eo_bmf: tables/irs_eo_bmf.md
+      - irs_eo_bmf_region_files: tables/irs_eo_bmf_region_files.md
       - usaspending_recipients: tables/usaspending_recipients.md
       - fcc_proceedings: tables/fcc_proceedings.md
       - fcc_filings: tables/fcc_filings.md

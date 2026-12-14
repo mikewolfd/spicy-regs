@@ -12,11 +12,15 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import io
 import json
 import os
-from collections.abc import Mapping
-from datetime import UTC, date, datetime
+import re
+from collections.abc import Mapping, Sequence
+from datetime import UTC, date, datetime, timedelta
+from email.utils import parsedate_to_datetime
 from pathlib import Path
+from typing import Any
 
 from spicy_regs.generations import build_generation
 from spicy_regs.native_types import described_schema
@@ -46,12 +50,20 @@ from spicy_regs.transforms.build_irs_eo_bmf import (
 
 FORMAT = "irs-eo-bmf-captures-v1"
 SELECTION_FORMAT = "irs-eo-bmf-selection-v1"
+PUBLISHED_STATE_FORMAT = "irs-eo-bmf-published-state-v1"
+REFRESH_PLAN_FORMAT = "irs-eo-bmf-refresh-plan-v1"
 DIRECTORY_STAGE = "irs-eo-bmf-directory"
 REGION_STAGE = "irs-eo-bmf-region"
+#: Maximum calendar-day spread allowed between regional HTTP Last-Modified headers within one snapshot.
+MAX_REGION_LAST_MODIFIED_SPREAD_DAYS = 7
+#: Maximum calendar-day drift allowed between a regional HTTP Last-Modified date and the directory posting date.
+MAX_POSTING_LAST_MODIFIED_DRIFT_DAYS = 14
+DEFAULT_USER_AGENT = "SpicyGov/1.0 (https://spicygov.ai; refresh-irs-eo-bmf)"
+_HEX_PREFIX = re.compile(r"^[0-9a-f]{8,64}\Z")
 #: Reviewed cases where the page's hand-entered record count differs from the files it links, keyed by the exact
 #: page digest and bound to the four regional file digests and totals. Any other difference refuses the snapshot.
 #: Evidence: docs/irs-eo-bmf.md, "Raw visual review".
-REVIEWED_RECORD_COUNTS = {
+REVIEWED_RECORD_COUNTS: dict[str, dict[str, Any]] = {
     "sha256:3d7cfebe572ebdd879077232621f1aef9c869fc35b859edb73ec50d2b8616af2": {
         "declared": 1_980_059,
         "observed": 1_990_059,
@@ -189,14 +201,73 @@ def acquire(output_dir: Path, *, transport=None) -> dict:
         }
 
 
-def _complete_regions(selection: dict) -> dict:
+def _parse_last_modified(raw: str, region: str) -> datetime:
+    """Parse an HTTP Last-Modified timestamp into UTC, refusing malformed headers."""
+    try:
+        parsed = parsedate_to_datetime(raw)
+    except (TypeError, ValueError) as exc:
+        raise RosterError(f"EO BMF region {region} carries an unreadable Last-Modified header: {raw!r}") from exc
+    if parsed is None:
+        raise RosterError(f"EO BMF region {region} carries an unreadable Last-Modified header: {raw!r}")
+    return parsed.replace(tzinfo=UTC) if parsed.tzinfo is None else parsed.astimezone(UTC)
+
+
+def validate_region_last_modified(
+    posting_date: str,
+    last_modified_by_region: Mapping[str, str | None],
+    *,
+    max_spread_days: int = MAX_REGION_LAST_MODIFIED_SPREAD_DAYS,
+    max_posting_drift_days: int = MAX_POSTING_LAST_MODIFIED_DRIFT_DAYS,
+) -> dict[str, str]:
+    """Refuse regional files whose HTTP Last-Modified timestamps diverge or lag the declared posting date.
+
+    Synthetic fixtures without any Last-Modified header pass; partial headers, unparseable headers, a spread
+    wider than ``max_spread_days``, or any region more than ``max_posting_drift_days`` from ``posting_date``
+    refuse so a half-rolled IRS monthly upload or stale CDN object cannot overwrite the prior valid family.
+    """
+    try:
+        posting = date.fromisoformat(posting_date)
+    except ValueError as exc:
+        raise RosterError(f"EO BMF posting date is not ISO YYYY-MM-DD: {posting_date!r}") from exc
+    present = {
+        name: value.strip()
+        for name in REGIONS
+        if isinstance((value := last_modified_by_region.get(name)), str) and value.strip()
+    }
+    if not present:
+        return {}
+    if len(present) != len(REGIONS):
+        missing = sorted(set(REGIONS) - set(present))
+        raise RosterError(f"EO BMF snapshot mixes regions with and without Last-Modified headers (missing: {', '.join(missing)})")
+    parsed = {name: _parse_last_modified(raw, name) for name, raw in present.items()}
+    oldest = min(parsed.values())
+    newest = max(parsed.values())
+    spread = newest - oldest
+    if spread > timedelta(days=max_spread_days):
+        raise RosterError(
+            f"EO BMF regional Last-Modified timestamps span {spread.days}d ({oldest.date().isoformat()} to "
+            f"{newest.date().isoformat()}, max {max_spread_days}d): inconsistent regional posting"
+        )
+    for name, dt in parsed.items():
+        drift_days = abs((posting - dt.date()).days)
+        if drift_days > max_posting_drift_days:
+            raise RosterError(
+                f"EO BMF region {name} Last-Modified {dt.date().isoformat()} is {drift_days}d from posting date "
+                f"{posting_date} (max {max_posting_drift_days}d): stale or inconsistent region"
+            )
+    return {name: dt.isoformat() for name, dt in parsed.items()}
+
+
+def _complete_regions(selection: Mapping) -> Mapping:
     """The selection's regions when every expected one was captured; otherwise refuse, naming each outcome."""
-    if selection.get("format") != FORMAT or not isinstance(selection.get("regions"), dict):
+    if selection.get("format") != FORMAT or not isinstance(selection.get("regions"), Mapping):
         raise ValueError("Unsupported IRS EO BMF capture selection")
     regions = selection["regions"]
     outcomes: dict[str, list[str]] = {}
     for name in REGIONS:
-        outcomes.setdefault(regions.get(name, {}).get("status") or "absent", []).append(name)
+        entry = regions.get(name)
+        status = entry.get("status") if isinstance(entry, Mapping) else None
+        outcomes.setdefault(status or "absent", []).append(name)
     unexpected = sorted(set(regions) - set(REGIONS))
     if unexpected or set(outcomes) != {"captured"}:
         detail = "; ".join(f"{status}: {', '.join(names)}" for status, names in sorted(outcomes.items()))
@@ -264,6 +335,7 @@ def build(selection: dict, output_dir: Path, *, archive_root: Path | None = None
         directory = read_directory(original(page, MAX_DIRECTORY_BYTES, "directory", snapshot).read_bytes())
         if (directory["posting_date"], directory["record_count"]) != (snapshot, page["record_count"]):
             raise RosterError("Retained EO BMF page differs from its selected posting date or record count")
+        validate_region_last_modified(snapshot, {name: regions[name].get("last_modified") for name in REGIONS})
         snapshot_date = date.fromisoformat(snapshot)
         tables = output_dir / "tables"
 
@@ -366,7 +438,8 @@ def describe_generation(generation: Path) -> dict:
     with duckdb.connect() as con:
         inventory = con.execute(
             "SELECT source_region, source_url, source_sha256, byte_size, records, CAST(snapshot_date AS VARCHAR), "
-            "declared_record_count, snapshot_record_count, record_count_determination, directory_sha256, observed_at "
+            "declared_record_count, snapshot_record_count, record_count_determination, directory_sha256, observed_at, "
+            "last_modified "
             "FROM read_parquet(?) ORDER BY 1",
             [str(region_files)],
         ).fetchall()
@@ -391,6 +464,7 @@ def describe_generation(generation: Path) -> dict:
         or any(row[5:10] != inventory[0][5:10] for row in inventory)
     ):
         raise RosterError("EO BMF generation is not one complete snapshot with unique EINs")
+    validate_region_last_modified(snapshot, {row[0]: row[11] for row in inventory})
     expected_determination = reconcile_record_count(
         directory_sha256, declared, total, {row[0]: row[2] for row in inventory}
     )
@@ -420,9 +494,253 @@ def describe_generation(generation: Path) -> dict:
                 "byte_size": row[3],
                 "records": row[4],
                 "observed_at": row[10],
+                **({"last_modified": row[11]} if row[11] is not None else {}),
             }
             for row in inventory
         },
+    }
+
+
+def _fetch_verified_bytes(
+    path: str,
+    *,
+    base_url: str | None = None,
+    local_root: Path | None = None,
+    user_agent: str = DEFAULT_USER_AGENT,
+    transport=None,
+) -> bytes:
+    if local_root is not None:
+        return (Path(local_root) / path).read_bytes()
+    if not base_url:
+        raise ValueError("Pass --base-url or --local-root to read published irs-eo-bmf files")
+    import httpx
+
+    url = f"{base_url.rstrip('/')}/{path.lstrip('/')}"
+    with httpx.Client(
+        headers={"User-Agent": user_agent, "Cache-Control": "no-cache"},
+        timeout=60.0,
+        follow_redirects=False,
+        transport=transport,
+    ) as client:
+        response = client.get(url)
+        response.raise_for_status()
+        return response.content
+
+
+def read_published_state(
+    index_bytes: bytes,
+    *,
+    base_url: str | None = None,
+    local_root: Path | None = None,
+    prior_mirror_dir: Path | None = None,
+    expect_prior: str | None = None,
+    user_agent: str = DEFAULT_USER_AGENT,
+    transport=None,
+) -> dict:
+    """Read the currently published ``irs-eo-bmf`` regional inventory and pin metadata from ``publication.v2.json``.
+
+    Verifies the downloaded ``irs_eo_bmf_region_files.parquet`` bytes against their pinned SHA-256 and byte
+    size in the index. When ``prior_mirror_dir`` is given and the family is live, also verifies and writes the
+    index snapshot and family ``artifact.json`` into the mirror layout that ``build --read-index`` expects.
+    """
+    import pyarrow.parquet as pq
+
+    from spicy_regs.sources import publication
+
+    index = publication.parse_index(index_bytes)
+    live = index["families"].get(FAMILY)
+    expected = (expect_prior or "").strip().removeprefix(f"generations/{FAMILY}/").removeprefix("sha256:")
+    if expected and not _HEX_PREFIX.fullmatch(expected):
+        raise ValueError("expect_prior must be 8-64 lowercase hex characters (optional sha256: prefix)")
+    if live is None:
+        if expected:
+            raise RosterError(f"No published {FAMILY} generation matches expect_prior {expected}")
+        return {
+            "format": PUBLISHED_STATE_FORMAT,
+            "present": False,
+            "family": FAMILY,
+            "artifact_digest": None,
+            "prefix": None,
+            "published_at": None,
+            "snapshot_date": None,
+            "directory_sha256": None,
+            "declared_record_count": None,
+            "snapshot_record_count": None,
+            "regions": {},
+            "read_index": None,
+        }
+    held_hex = live["artifactDigest"].removeprefix("sha256:")
+    if expected and not held_hex.startswith(expected):
+        raise RosterError(f"Published {FAMILY} digest {live['artifactDigest']} does not match expect_prior {expected}")
+
+    table_key = f"{REGION_FILES}.parquet"
+    descriptor = publication.table_descriptor(index, table_key)
+    members = publication.table_members(index, table_key)
+    if descriptor is None or len(members) != 1:
+        raise RosterError(f"Published {FAMILY} entry is missing a pinned {table_key} descriptor")
+    member = members[0]
+    raw_regions = _fetch_verified_bytes(
+        member.path, base_url=base_url, local_root=local_root, user_agent=user_agent, transport=transport
+    )
+    if len(raw_regions) != member.byte_size:
+        raise RosterError(f"Published {table_key} byte size {len(raw_regions)} differs from pinned {member.byte_size}")
+    actual_sha = "sha256:" + hashlib.sha256(raw_regions).hexdigest()
+    if actual_sha != member.sha256:
+        raise RosterError(f"Published {table_key} sha256 {actual_sha} differs from pinned {member.sha256}")
+
+    rows = pq.read_table(io.BytesIO(raw_regions)).to_pylist()
+    rows.sort(key=lambda row: str(row.get("source_region") or ""))
+    if [row.get("source_region") for row in rows] != list(REGIONS):
+        raise RosterError("Published EO BMF region inventory does not match the expected four regions")
+    first = rows[0]
+    snapshot_val = first["snapshot_date"]
+    snapshot_str = snapshot_val.isoformat() if isinstance(snapshot_val, date) else str(snapshot_val)
+    if any(
+        (
+            row["snapshot_date"].isoformat() if isinstance(row["snapshot_date"], date) else str(row["snapshot_date"]),
+            row["directory_sha256"],
+            row["declared_record_count"],
+            row["snapshot_record_count"],
+        )
+        != (
+            snapshot_str,
+            first["directory_sha256"],
+            first["declared_record_count"],
+            first["snapshot_record_count"],
+        )
+        for row in rows
+    ):
+        raise RosterError("Published EO BMF region inventory disagrees across regions")
+
+    read_index_path: str | None = None
+    if prior_mirror_dir is not None:
+        mirror = Path(prior_mirror_dir)
+        artifact_path = f"{live['prefix']}/artifact.json"
+        artifact_bytes = _fetch_verified_bytes(
+            artifact_path, base_url=base_url, local_root=local_root, user_agent=user_agent, transport=transport
+        )
+        publication.family_root(artifact_bytes, live)
+        snapshot_sha = hashlib.sha256(index_bytes).hexdigest()
+        snapshot_file = mirror / publication.SNAPSHOT_DIRECTORY / f"{snapshot_sha}.json"
+        snapshot_file.parent.mkdir(parents=True, exist_ok=True)
+        snapshot_file.write_bytes(index_bytes)
+        artifact_file = mirror / artifact_path
+        artifact_file.parent.mkdir(parents=True, exist_ok=True)
+        artifact_file.write_bytes(artifact_bytes)
+        read_index_path = str(snapshot_file)
+
+    return {
+        "format": PUBLISHED_STATE_FORMAT,
+        "present": True,
+        "family": FAMILY,
+        "artifact_digest": live["artifactDigest"],
+        "prefix": live["prefix"],
+        "published_at": live.get("publishedAt"),
+        "snapshot_date": snapshot_str,
+        "directory_sha256": first["directory_sha256"],
+        "declared_record_count": int(first["declared_record_count"]),
+        "snapshot_record_count": int(first["snapshot_record_count"]),
+        "regions": {
+            row["source_region"]: {
+                "source_url": row["source_url"],
+                "source_sha256": row["source_sha256"],
+                "records": int(row["records"]),
+                **({"last_modified": row["last_modified"]} if row.get("last_modified") is not None else {}),
+            }
+            for row in rows
+        },
+        "read_index": read_index_path,
+    }
+
+
+def assess_refresh(
+    captures: Mapping,
+    *,
+    prior: Mapping | None = None,
+    max_spread_days: int = MAX_REGION_LAST_MODIFIED_SPREAD_DAYS,
+    max_posting_drift_days: int = MAX_POSTING_LAST_MODIFIED_DRIFT_DAYS,
+) -> dict:
+    """Decide whether a captured EO BMF snapshot should publish, no-op as unchanged, or refuse fail-closed.
+
+    Refuses before build or publication when any expected region is missing, refused, empty, failed, or stale,
+    when regional ``Last-Modified`` timestamps diverge or lag the posting date, when the posting date regresses
+    below the published snapshot date, or when the posting date advances while all four regional CSV digests
+    remain identical to the prior snapshot.
+    """
+    regions = _complete_regions(captures)
+    directory = captures.get("directory")
+    if not isinstance(directory, Mapping):
+        raise RosterError("EO BMF capture selection lacks directory metadata")
+    posting_date = directory.get("posting_date")
+    directory_sha256 = directory.get("sha256")
+    if not isinstance(posting_date, str) or not isinstance(directory_sha256, str):
+        raise RosterError("EO BMF directory metadata lacks posting_date or sha256")
+    validate_region_last_modified(
+        posting_date,
+        {name: regions[name].get("last_modified") for name in REGIONS},
+        max_spread_days=max_spread_days,
+        max_posting_drift_days=max_posting_drift_days,
+    )
+    cand_date = date.fromisoformat(posting_date)
+    cand_region_digests = {name: regions[name]["sha256"] for name in REGIONS}
+
+    has_prior = bool(prior and prior.get("present", True) and prior.get("snapshot_date"))
+    if has_prior:
+        assert prior is not None
+        prior_snapshot_date = str(prior["snapshot_date"])
+        prior_date = date.fromisoformat(prior_snapshot_date)
+        if cand_date < prior_date:
+            raise RosterError(
+                f"Stale EO BMF snapshot: directory posting date {posting_date} predates published snapshot "
+                f"{prior_snapshot_date}"
+            )
+        prior_regions = prior.get("regions")
+        if not isinstance(prior_regions, Mapping) or set(prior_regions) != set(REGIONS):
+            raise RosterError("Prior EO BMF state lacks the expected four regions")
+        prior_region_digests = {
+            name: prior_regions[name].get("source_sha256") or prior_regions[name].get("sha256") for name in REGIONS
+        }
+        prior_dir_sha = prior.get("directory_sha256")
+        if directory_sha256 == prior_dir_sha and cand_region_digests == prior_region_digests:
+            return {
+                "format": REFRESH_PLAN_FORMAT,
+                "family": FAMILY,
+                "action": "unchanged",
+                "snapshot_date": posting_date,
+                "directory_sha256": directory_sha256,
+                "prior_snapshot_date": prior_snapshot_date,
+                "prior_artifact_digest": prior.get("artifact_digest"),
+                "changed_regions": [],
+                "reason": "Directory page and all four regional CSV digests match the published generation.",
+            }
+        if cand_date > prior_date and cand_region_digests == prior_region_digests:
+            raise RosterError(
+                f"Inconsistent EO BMF rollover: directory posting date advanced {prior_snapshot_date} -> "
+                f"{posting_date} while all four regional CSV digests stayed unchanged"
+            )
+        changed = [name for name in REGIONS if cand_region_digests[name] != prior_region_digests.get(name)]
+        return {
+            "format": REFRESH_PLAN_FORMAT,
+            "family": FAMILY,
+            "action": "publish",
+            "snapshot_date": posting_date,
+            "directory_sha256": directory_sha256,
+            "prior_snapshot_date": prior_snapshot_date,
+            "prior_artifact_digest": prior.get("artifact_digest"),
+            "changed_regions": changed,
+            "reason": "New or updated complete EO BMF snapshot ready for build and publication.",
+        }
+
+    return {
+        "format": REFRESH_PLAN_FORMAT,
+        "family": FAMILY,
+        "action": "publish",
+        "snapshot_date": posting_date,
+        "directory_sha256": directory_sha256,
+        "prior_snapshot_date": None,
+        "prior_artifact_digest": None,
+        "changed_regions": list(REGIONS),
+        "reason": "Initial complete EO BMF snapshot ready for build and publication.",
     }
 
 
@@ -438,7 +756,7 @@ def select(generation: Path, selection_path: Path) -> dict:
     return selected
 
 
-def main():
+def main(argv: Sequence[str] | None = None):
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     acquisition = commands.add_parser("acquire", help="Retain the directory page and the regional files")
@@ -452,7 +770,25 @@ def main():
     selection = commands.add_parser("select", help="Record a rechecked generation as the local selection")
     selection.add_argument("--generation", required=True, type=Path)
     selection.add_argument("--selection", required=True, type=Path)
-    args = parser.parse_args()
+    published_state = commands.add_parser(
+        "published-state",
+        help="Read the currently published irs-eo-bmf state from publication.v2.json and its pinned region table",
+    )
+    published_state.add_argument("--live-index", required=True, type=Path)
+    published_state.add_argument("--base-url")
+    published_state.add_argument("--local-root", type=Path)
+    published_state.add_argument("--prior-mirror-dir", type=Path)
+    published_state.add_argument("--expect-prior")
+    published_state.add_argument("--user-agent", default=DEFAULT_USER_AGENT)
+    published_state.add_argument("--out", type=Path)
+    refresh = commands.add_parser(
+        "assess-refresh",
+        help="Validate completeness, freshness, and consistency against prior published state",
+    )
+    refresh.add_argument("--captures", required=True, type=Path)
+    refresh.add_argument("--prior", type=Path)
+    refresh.add_argument("--out", type=Path)
+    args = parser.parse_args(argv)
     if args.command == "acquire":
         captures = acquire(args.output_dir)
         args.captures_out.parent.mkdir(parents=True, exist_ok=True)
@@ -475,8 +811,28 @@ def main():
                 sort_keys=True,
             )
         )
-    else:
+    elif args.command == "select":
         print(json.dumps(select(args.generation, args.selection), sort_keys=True))
+    elif args.command == "published-state":
+        state = read_published_state(
+            args.live_index.read_bytes(),
+            base_url=args.base_url,
+            local_root=args.local_root,
+            prior_mirror_dir=args.prior_mirror_dir,
+            expect_prior=args.expect_prior,
+            user_agent=args.user_agent,
+        )
+        if args.out is not None:
+            args.out.parent.mkdir(parents=True, exist_ok=True)
+            args.out.write_text(json.dumps(state, indent=2, sort_keys=True) + "\n")
+        print(json.dumps(state, sort_keys=True))
+    else:
+        prior = json.loads(args.prior.read_bytes()) if args.prior is not None else None
+        plan = assess_refresh(json.loads(args.captures.read_bytes()), prior=prior)
+        if args.out is not None:
+            args.out.parent.mkdir(parents=True, exist_ok=True)
+            args.out.write_text(json.dumps(plan, indent=2, sort_keys=True) + "\n")
+        print(json.dumps(plan, sort_keys=True))
 
 
 if __name__ == "__main__":

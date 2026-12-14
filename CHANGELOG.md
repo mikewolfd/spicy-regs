@@ -145,6 +145,22 @@ Entries link to the pull request that introduced the change.
 
 ### Added
 
+- **Weekly publication, monitoring, and cross-family enrollment for the IRS
+  exempt organization roster (`irs-eo-bmf`)** (ss-wwzr, ss-u6av). Enrolled
+  `irs_eo_bmf` and `irs_eo_bmf_region_files` in `LOCAL_FAMILIES`
+  (`publish-local-generation` with fail-closed completeness and regional
+  `Last-Modified` consistency checks), the data dictionary, ODCS v3.2.0
+  contracts (`data_dictionary/odcs/families/irs-eo-bmf.odcs.json`), MCP server,
+  explorer metadata, cross-family EIN joins (`table_joins.json` linking
+  `irs_eo_bmf` to `irs_eo_bmf_region_files`, `irs990_filings`, `irs990_grants`,
+  and `irs527_form8871`), and `scripts/check_rollup_freshness.py` (50-day
+  `snapshot_date` checks plus monthly/weekly `FAMILY_CADENCE`). Added
+  `published-state` and `assess-refresh` commands to
+  `spicy_regs.pipelines.irs_eo_bmf` and the weekly Sunday 08:19 UTC workflow
+  `.github/workflows/refresh-irs-eo-bmf.yml` (unchanged no-op skip; refuses
+  missing, refused, empty, stale, or inconsistent regions while preserving the
+  prior valid family). See [docs/irs-eo-bmf.md](docs/irs-eo-bmf.md).
+
 - **IRS exempt organization roster as a local source family** (ss-c56x).
   `spicy_regs.pipelines.irs_eo_bmf` retains the IRS EO BMF directory page and
   its four regional files in the raw archive, records each region's outcome

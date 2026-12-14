@@ -52,6 +52,9 @@ class DateCheck:
     label: str | None = None
     #: A SQL predicate narrowing the watermark (never the row count) to one slice, e.g. one chamber.
     where: str | None = None
+    #: When True, only check during default full runs once the table is published in ``publication.v2.json``
+    #: (explicit ``--table`` still checks it unconditionally). Prevents false 404s before a new family's first publish.
+    managed_only: bool = False
 
 
 # Base tables published by the daily ETL (etl-new-pipeline.yml). They are not
@@ -107,6 +110,11 @@ EXTERNAL_DATE_CHECKS = (
     # between stamped filing dates is 3 days (measured 2026-12-03); 14 days rides out a weekly
     # cadence plus federal holidays, while excluding future-dated DOJ stamps (`date_after_capture`).
     DateCheck("fara_filings", "stamped_date", 14, "stamped date", where="NOT COALESCE(date_after_capture, FALSE)"),
+    # Monthly IRS EO BMF regional extract polled weekly (refresh-irs-eo-bmf.yml, Sundays 08:19 UTC).
+    # Observed 2026 IRS posting dates: 09/08, 10/13 (35d), 11/10 (28d), 12/08 (28d). A 50-day budget
+    # covers a 35-day monthly interval plus 7-day weekly polling plus 8 days holiday/posting grace.
+    DateCheck("irs_eo_bmf", "snapshot_date", 50, "snapshot date", managed_only=True),
+    DateCheck("irs_eo_bmf_region_files", "snapshot_date", 50, "snapshot date", managed_only=True),
 )
 
 DATE_CHECKS = BASE_TABLE_CHECKS + EXTERNAL_DATE_CHECKS
@@ -222,6 +230,15 @@ FAMILY_CADENCE: dict[str, Cadence] = {
         release_lag=270,
         grace=90,
     ),
+    # IRS EO BMF updates roughly once a month (2026 postings: 09/08, 10/13, 11/10, 12/08) and is polled weekly
+    # by refresh-irs-eo-bmf.yml (Sundays 08:19 UTC). Unchanged weekly runs publish nothing; snapshot_date checks
+    # above also guard against republishing an older extract.
+    "irs-eo-bmf": Cadence(
+        "monthly IRS EO BMF regional extract polled weekly (refresh-irs-eo-bmf.yml, Sundays 08:19 UTC; docs/irs-eo-bmf.md)",
+        months=1,
+        release_lag=1,
+        grace=27,
+    ),
 }
 
 
@@ -283,9 +300,8 @@ def _query(sources: Mapping[str, list[str]]) -> str:
 
 def read_freshness_rows(base_url: str, selected_tables: Sequence[str] | None = None) -> list[FreshnessRow]:
     """Measure selected members; a broken managed target never falls back."""
-    tables = dict.fromkeys(
-        selected_tables if selected_tables is not None else [check.table for check in DATE_CHECKS] + list(ROW_CHANGE_BUDGETS)
-    )
+    default_tables = [check.table for check in DATE_CHECKS if not check.managed_only] + list(ROW_CHANGE_BUDGETS)
+    tables = dict.fromkeys(selected_tables if selected_tables is not None else default_tables)
     rows: list[FreshnessRow] = []
     with publication.snapshot(base_url) as index:
         if selected_tables is None:

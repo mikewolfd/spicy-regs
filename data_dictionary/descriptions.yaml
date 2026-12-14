@@ -14597,6 +14597,152 @@ tables:
       noncash_usd: Schedule I Part II noncash assistance in reported whole US dollars
         as exact decimal(38,0); no scaling, currency conversion or invented zero.
 
+  irs_eo_bmf:
+    label: IRS exempt organizations roster (EO BMF)
+    subject: reference
+    summary: Current IRS-recognized tax-exempt organizations from the four regional
+      Exempt Organizations Business Master File CSV extracts, one row per EIN with
+      literal codes and source-line locators.
+    coverage: Not a range. Complete single-snapshot roster of organizations currently
+      recognized by the IRS as tax-exempt across all four regional EO BMF extracts
+      (eo1 through eo4), polled weekly and replaced atomically when a complete
+      reconciled monthly posting arrives. Earlier snapshots live in earlier generations
+      rather than as historical rows here; use dated returns in irs990_filings for
+      historical names and return-level finances. Excludes organizations not currently
+      listed on the active EO BMF extract.
+    measured_on: '2026-12-13'
+    grain: One IRS-recognized exempt organization EIN per dated EO BMF snapshot.
+    identity_columns:
+    - ein
+    data_quality: >-
+      Reviewed on the 2026-12-08 IRS posting (2026-12-13 raw visual review,
+      docs/irs-eo-bmf.md): one row is one EIN, not one organization family—chapters
+      under group exemptions often share the central organization's name, so
+      group_exemption_number, affiliation_code, and sort_name separate units. Empty
+      fields stay NULL and printed zero stays 0; asset_amount, income_amount, and
+      revenue_amount are whole-dollar master-file summaries (not audited return-level
+      totals) and may be negative. Where state is NULL (international records), city
+      holds a country name and zip_code is 00000-0000; on 110 of 1,380 stateless rows
+      in the 2026-12-08 snapshot, street ends in a US state and ZIP, so do not use
+      city as location evidence when state is NULL. in_care_of_name and trust
+      sort_name values frequently name individuals (public IRS fields kept for
+      traceability).
+    columns:
+      snapshot_date: IRS EO BMF directory posting date (DATE) for this snapshot.
+      ein: Nine-digit Employer Identification Number as text with leading zeros
+        preserved; unique within the snapshot.
+      name: Literal primary organization name (CSV NAME) as listed on the IRS master
+        file on snapshot_date. Chapters under a group exemption frequently repeat
+        the central organization's name.
+      in_care_of_name: Literal in-care-of line (CSV ICO); often names an individual
+        officer or trustee. NULL when empty.
+      street: Literal street address line (CSV STREET), including placeholder LOCAL
+        where printed by the IRS and foreign locality text on stateless records.
+        NULL when empty.
+      city: Literal city name (CSV CITY), or country name when state is NULL on
+        international records. Do not treat city as location evidence when state is NULL.
+      state: Two-letter US state, territory, or military post-office abbreviation
+        (CSV STATE); NULL on international/stateless records in eo4.
+      zip_code: Literal ZIP or ZIP+4 code (CSV ZIP); printed as 00000-0000 on
+        international records. NULL when empty.
+      group_exemption_number: Literal four-digit group exemption number (CSV GROUP)
+        linking central and subordinate chapters; 0000 indicates not part of a group
+        ruling. NULL when empty.
+      subsection_code: Literal two-digit IRC Section 501(c) or related subsection code
+        (CSV SUBSECTION) with leading zeros preserved (for example 03 for 501(c)(3)).
+      affiliation_code: Literal one-digit affiliation code (CSV AFFILIATION)
+        distinguishing independent, central, and subordinate group-ruling entities.
+      classification_codes: Literal four-digit classification code string
+        (CSV CLASSIFICATION) retaining leading zeros.
+      ruling_month: Literal ruling date in YYYYMM format (CSV RULING); 000000 where
+        the IRS holds no ruling date. NULL when empty.
+      deductibility_code: Literal deductibility status code (CSV DEDUCTIBILITY)
+        indicating whether contributions are deductible.
+      foundation_code: Literal two-digit foundation classification code
+        (CSV FOUNDATION) distinguishing private foundations from public charities.
+      activity_codes: Literal nine-digit activity code string (CSV ACTIVITY) of up to
+        three three-digit IRS activity codes.
+      organization_code: Literal organization legal-form code (CSV ORGANIZATION), such
+        as corporation, trust, or association.
+      exempt_status_code: Literal two-digit exempt organization status code
+        (CSV STATUS) as printed on the IRS master file (for example 01 for
+        unconditional exemption).
+      tax_period: Literal most recent return tax period in YYYYMM format
+        (CSV TAX_PERIOD). NULL when no return tax period is posted.
+      asset_code: Literal IRS asset-size bracket code (CSV ASSET_CD).
+      income_code: Literal IRS income-size bracket code (CSV INCOME_CD).
+      filing_requirement_code: Literal two-digit primary return filing requirement
+        code (CSV FILING_REQ_CD).
+      pf_filing_requirement_code: Literal private foundation return filing requirement
+        code (CSV PF_FILING_REQ_CD).
+      accounting_period_month: Literal two-digit accounting period ending month
+        (CSV ACCT_PD, 01–12) with leading zeros preserved.
+      ntee_code: Literal National Taxonomy of Exempt Entities classification code
+        (CSV NTEE_CD). NULL when unassigned.
+      sort_name: Literal secondary or sort name (CSV SORT_NAME) often naming a local
+        chapter unit or, for trusts, an individual. NULL when empty.
+      asset_amount: Master-file total assets in whole US dollars (CSV ASSET_AMT) from
+        the most recent posted return; NULL when empty and 0 when printed as zero.
+      income_amount: Master-file total income in whole US dollars (CSV INCOME_AMT)
+        from the most recent posted return; may be negative; NULL when empty.
+      revenue_amount: Master-file total revenue in whole US dollars (CSV REVENUE_AMT)
+        from the most recent posted return; may be negative; NULL when empty.
+      source_region: Regional IRS EO BMF extract identifier (eo1, eo2, eo3, or eo4)
+        from which this record was read.
+      source_row_number: Physical one-based line number in the regional CSV original
+        (line 1 is the header).
+      source_url: Official IRS regional CSV URL from which this record was acquired.
+      source_sha256: SHA-256 digest (sha256:...) of the exact retained regional CSV
+        bytes.
+
+  irs_eo_bmf_region_files:
+    label: IRS EO BMF regional file inventory
+    subject: reference
+    summary: Per-region source file inventory, HTTP observation metadata, SHA-256
+      digests, and declared-versus-observed record-count reconciliation for the active
+      IRS EO BMF snapshot.
+    coverage: Not a range. One row per expected IRS EO BMF regional CSV file (eo1
+      through eo4) for the active dated snapshot. Refuses incomplete, missing,
+      refused, empty, stale, or inconsistent regional captures before generation
+      admission so the prior valid family remains intact.
+    measured_on: '2026-12-13'
+    grain: One expected IRS EO BMF regional extract file (eo1–eo4) in the active
+      snapshot.
+    identity_columns:
+    - snapshot_date
+    - source_region
+    data_quality: On the 2026-12-08 IRS posting (reviewed 2026-12-13), the directory
+      page declared 1,980,059 records while the four regional files and 53 per-state
+      files each held the same 1,990,059 distinct EINs; both declared_record_count
+      and snapshot_record_count are retained alongside record_count_determination.
+    columns:
+      snapshot_date: IRS EO BMF directory posting date (DATE) for this snapshot.
+      source_region: Expected IRS EO BMF regional extract identifier (eo1, eo2, eo3,
+        or eo4).
+      region_label: IRS directory page heading label for this regional extract.
+      stated_states: List of two-letter US state abbreviations declared by the IRS
+        directory page for this region; NULL for residual/international region eo4.
+      source_url: Official IRS regional CSV download URL.
+      source_sha256: SHA-256 digest (sha256:...) of the retained regional CSV bytes.
+      byte_size: Exact byte length of the retained regional CSV original.
+      observed_at: UTC ISO-8601 timestamp when the regional CSV was captured.
+      last_modified: Literal HTTP Last-Modified header returned by www.irs.gov for
+        this regional CSV, checked for cross-region consistency and freshness. NULL
+        when absent.
+      records: Observed organization record count parsed from this regional CSV
+        (excluding the header line).
+      directory_url: Official IRS EO BMF directory page URL parsed for this snapshot.
+      directory_sha256: SHA-256 digest (sha256:...) of the retained IRS directory
+        page HTML bytes.
+      declared_record_count: Total record count printed on the IRS EO BMF directory
+        page for this snapshot.
+      snapshot_record_count: Observed sum of records across all four regional CSV
+        files (equal to distinct EINs in irs_eo_bmf).
+      record_count_determination: Exact reconciliation statement explaining agreement
+        between declared_record_count and snapshot_record_count, or citing the
+        digest-pinned reviewed exception when the publisher page contains a verified
+        count typo.
+
   sec_issuer_sources:
     label: SEC issuer source captures
     subject: reference

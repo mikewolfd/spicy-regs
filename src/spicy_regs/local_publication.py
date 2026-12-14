@@ -73,6 +73,7 @@ LOCAL_FAMILIES = frozenset({
     "house-disclosures",
     "fjc-judicial-careers",
     "irs-527",
+    "irs-eo-bmf",
     "irs-form990",
     "sam-exclusions",
     "sam-opportunities",
@@ -171,6 +172,9 @@ def _family_schemas(family: str) -> dict | None:
         return SCHEMAS
     if family == "irs-527":
         from spicy_regs.transforms.build_irs_527 import SCHEMAS
+        return SCHEMAS
+    if family == "irs-eo-bmf":
+        from spicy_regs.transforms.build_irs_eo_bmf import SCHEMAS
         return SCHEMAS
     if family == "irs-form990":
         from spicy_regs.transforms.build_irs_form990 import SCHEMAS
@@ -394,6 +398,15 @@ def _verify_family_schemas(
         verify_family_reader_parity(family, declared_schemas=declared)
     except ConsumerParityError as exc:
         raise PublicationError(f"{family} reader parity check failed: {exc}") from exc
+
+    if family == "irs-eo-bmf":
+        from spicy_regs.pipelines.irs_eo_bmf import describe_generation
+        from spicy_regs.sources.irs_eo_bmf import RosterError
+
+        try:
+            describe_generation(directory)
+        except (RosterError, KeyError, OSError, ValueError) as exc:
+            raise PublicationError(f"{family} completeness check failed: {exc}") from exc
 
     if resolved_odcs is None:
         return None

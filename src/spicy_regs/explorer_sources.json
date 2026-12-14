@@ -331,6 +331,13 @@
       "kind": "government",
       "note": "Multi-year streaming IRS TEOS annual index and bulk XML Form 990 population (qualified 2016v3.*–2025v4.* cohorts), partitioned by submission_year. Covers Form 990 finances, Part VII personnel/corporate trustees, and Schedule I domestic organization grants; excludes 990-EZ, 990-PF, 990-T, 990-N, and Section 527 (irs-527)."
     },
+    "irs-eo-bmf": {
+      "id": "irs-eo-bmf",
+      "name": "Internal Revenue Service Exempt Organizations Business Master File (EO BMF)",
+      "url": "https://www.irs.gov/charities-non-profits/exempt-organizations-business-master-file-extract-eo-bmf",
+      "kind": "government",
+      "note": "Complete four-region IRS EO BMF extract (eo1.csv through eo4.csv) of organizations currently recognized as tax-exempt, reconciled against the directory page posting date and record count and polled weekly as an independent family."
+    },
     "sec-edgar": {
       "id": "sec-edgar",
       "url": "https://www.sec.gov/search-filings/edgar-application-programming-interfaces",
@@ -897,6 +904,11 @@
     "irs-form990": {
       "sources": [
         "irs-form990"
+      ]
+    },
+    "irs-eo-bmf": {
+      "sources": [
+        "irs-eo-bmf"
       ]
     },
     "sec-edgar": {
@@ -1610,6 +1622,16 @@
     "irs527_transmissions": {
       "sources": [
         "irs-527"
+      ]
+    },
+    "irs_eo_bmf": {
+      "sources": [
+        "irs-eo-bmf"
+      ]
+    },
+    "irs_eo_bmf_region_files": {
+      "sources": [
+        "irs-eo-bmf"
       ]
     },
     "irs527_form8871": {
