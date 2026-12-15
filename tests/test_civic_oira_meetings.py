@@ -18,11 +18,12 @@ MONDAY = date(2024, 3, 4)
 REPORT = "XMLReportList.html"
 AGENCIES = "AGY_AGENCY_LIST.xml"
 FILE = "EO_12866_Meeting_Data_First_Half_2024.xml"
+SECOND = "EO_12866_Meeting_Data_Second_Half_2024.xml"
 URL = "https://www.reginfo.gov/public/do/viewEO12866Meeting?viewRule=true&rin=2060-AV50&meetingId=42"
 ROW = b"""<ROW><RIN>2060-AV50</RIN><TITLE>Air</TITLE>
 <AGENCYSUBAGENCYACRONYM>2060-EPA/OAR</AGENCYSUBAGENCYACRONYM>
 <MEETINGDATETIME>12-FEB-24</MEETINGDATETIME>
-<REQUESTOR>Clean Air</REQUESTOR><REQUESTOR_NAME>Jane</REQUESTOR_NAME></ROW>"""
+<REQUESTOR>Clean Air</REQUESTOR>"""
 
 
 def _digest(path: Path) -> str:
@@ -31,15 +32,25 @@ def _digest(path: Path) -> str:
 
 @pytest.fixture
 def inputs(tmp_path):
+    return _inputs(tmp_path)
+
+
+def _inputs(tmp_path, *, contact="Jane", second_count=None):
+    name_tag = f"<REQUESTOR_NAME>{contact}</REQUESTOR_NAME>".encode() if contact is not None else b""
+    meeting = ROW + name_tag + b"</ROW>"
     files = {
         REPORT: f'<a href="XMLViewFileAction?f={FILE}">Meetings</a>'.encode(),
         AGENCIES: b"""<OIRA_DATA><AGENCY><AGENCY_CODE>2060</AGENCY_CODE>
             <ACRONYM>EPA</ACRONYM><NAME>Environmental Protection Agency</NAME></AGENCY></OIRA_DATA>""",
         FILE: b"<RESULTS><ROW><TITLE>No RIN</TITLE></ROW>"
-        + ROW * 2
-        + ROW.replace(b"Jane", b"Jim").replace(b"</ROW>", b"<MEETING_ID>42</MEETING_ID></ROW>")
+        + meeting * 2
+        + ROW
+        + b"<REQUESTOR_NAME>Jim</REQUESTOR_NAME><MEETING_ID>42</MEETING_ID></ROW>"
         + b"</RESULTS>",
     }
+    if second_count is not None:
+        files[REPORT] += f'<a href="XMLViewFileAction?f={SECOND}">Meetings</a>'.encode()
+        files[SECOND] = b"<RESULTS>" + meeting * second_count + b"</RESULTS>"
     manifest = []
     for name, data in files.items():
         path = tmp_path / name
@@ -52,16 +63,21 @@ def inputs(tmp_path):
         "agency_name": "Environmental Protection Agency",
         "meeting_date": "2024-02-12",
         "title": "Air",
-        "requestor_name": "Jane",
+        "requestor_name": contact,
         "requestor_organization": "Clean Air",
         "source_file": FILE,
         "source_sha256": "sha256:" + _digest(tmp_path / FILE),
     }
     other = dict(row, meeting_id="42", url=URL, requestor_name="Jim")
+    extra = []
+    if second_count is not None:
+        extra = [dict(row, source_file=SECOND, source_sha256="sha256:" + _digest(tmp_path / SECOND))] * second_count
     bridge = tmp_path / "bridge.parquet"
     baseline = tmp_path / "fork.parquet"
-    pq.write_table(pa.Table.from_pylist([other, row, row], schema=MEETING_SCHEMA).drop(["source_sha256"]), bridge)
-    pq.write_table(pa.Table.from_pylist([row, other, row], schema=MEETING_SCHEMA), baseline)
+    pq.write_table(
+        pa.Table.from_pylist([other, row, row, *extra], schema=MEETING_SCHEMA).drop(["source_sha256"]), bridge
+    )
+    pq.write_table(pa.Table.from_pylist([row, other, row, *extra], schema=MEETING_SCHEMA), baseline)
     return dict(
         bridge=bridge,
         baseline=baseline,
@@ -148,16 +164,20 @@ def test_changed_or_missing_rows_fail_even_with_updated_file_hash(inputs, side, 
         verify_meetings(**inputs)
 
 
-def test_only_a_successful_check_in_the_requested_week_can_reuse_identical_bytes(inputs):
-    digests = {o["file"]: o["sha256"] for o in inputs["originals"]}
-    check = SourceCheck(
+def _source_check(inputs):
+    return SourceCheck(
         run_id="run-1",
         scheduled_monday=MONDAY,
         checked_at=datetime(2024, 3, 4, 20, 46, tzinfo=UTC),
         success=True,
-        original_sha256=digests,
+        original_sha256={o["file"]: o["sha256"] for o in inputs["originals"]},
         bridge_sha256=inputs["bridge_sha256"],
     )
+
+
+def test_only_a_successful_check_in_the_requested_week_can_reuse_identical_bytes(inputs):
+    check = _source_check(inputs)
+    digests = check.original_sha256
     assert verify_meetings(**inputs, source_check=check)["freshness"] == "verified"
     week = timedelta(weeks=1)
     inputs["expected_monday"] += week
@@ -177,3 +197,51 @@ def test_only_a_successful_check_in_the_requested_week_can_reuse_identical_bytes
         result = verify_meetings(**inputs, source_check=invalid)
         assert result["structural_match"] and result["freshness"] == "failed"
     assert verify_meetings(**inputs, source_check=next_run)["freshness"] == "verified"
+
+
+def test_missing_contact_round_trips_as_null(tmp_path):
+    report = verify_meetings(**_inputs(tmp_path, contact=None))
+    assert report["occurrences"][0]["search_key"] == "2060-AV50@2024-02-12@Clean Air@"
+
+
+def test_ambiguous_contact_still_fails(tmp_path):
+    with pytest.raises(ValueError, match="Cannot decode search key"):
+        verify_meetings(**_inputs(tmp_path, contact="Jane@Work"))
+
+
+@pytest.mark.parametrize("remaining", [None, 0, 1])
+def test_prior_count_check_detects_loss_even_when_both_outputs_and_receipt_match(tmp_path, remaining):
+    prior = verify_meetings(**_inputs(tmp_path, second_count=2))
+    assert prior["source_row_counts"] == {FILE: 3, SECOND: 2}
+    current = _inputs(tmp_path, second_count=remaining)
+    report = verify_meetings(**current, source_check=_source_check(current), prior_counts=prior["source_row_counts"])
+    assert report["structural_match"] and report["freshness"] == "verified"
+    assert report["prior_count_check"] == "decreased"
+    assert report["prior_count_losses"] == {SECOND: {"prior": 2, "current": remaining}}
+
+
+@pytest.mark.parametrize("prior", [None, {}])
+def test_missing_prior_evidence_is_unknown(inputs, prior):
+    report = verify_meetings(**inputs, prior_counts=prior)
+    assert report["prior_count_check"] == "unknown"
+    assert report["prior_count_losses"] == {}
+
+
+@pytest.mark.parametrize("count", [2, 3])
+def test_matching_or_growing_counts_do_not_establish_freshness(inputs, count):
+    report = verify_meetings(**inputs, prior_counts={FILE: count})
+    assert report["prior_count_check"] == "no_decrease"
+    assert report["prior_count_losses"] == {}
+    assert report["freshness"] == "unknown"
+
+
+def test_growth_in_another_file_cannot_hide_a_loss(tmp_path):
+    report = verify_meetings(**_inputs(tmp_path, second_count=1), prior_counts={FILE: 2, SECOND: 2})
+    assert report["prior_count_check"] == "decreased"
+    assert report["prior_count_losses"] == {SECOND: {"prior": 2, "current": 1}}
+
+
+@pytest.mark.parametrize("count", [-1, True, "3"])
+def test_invalid_prior_count_fails(inputs, count):
+    with pytest.raises(ValueError, match="Invalid prior meeting count"):
+        verify_meetings(**inputs, prior_counts={FILE: count})

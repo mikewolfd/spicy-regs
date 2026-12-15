@@ -18,7 +18,7 @@ from typing import Any
 import pyarrow as pa
 import pyarrow.parquet as pq
 
-from spicy_regs.transforms.build_oira import MEETING_COLUMNS, _shape_meeting
+from spicy_regs.transforms.build_oira import MEETING_COLUMNS, MEETING_SCHEMA, _shape_meeting
 
 _REPORT_LIST = "XMLReportList.html"
 _BRIDGE_COLUMNS = tuple(name for name in MEETING_COLUMNS if name != "source_sha256")
@@ -70,7 +70,9 @@ def _read(path: Path, digest: str, label: str) -> bytes:
     return data
 
 
-def _replay(originals: Sequence[Mapping[str, str]]) -> tuple[list[tuple[int, dict]], dict[str, str]]:
+def _replay(
+    originals: Sequence[Mapping[str, str]],
+) -> tuple[list[tuple[int, dict]], dict[str, str], dict[str, int]]:
     from spicy_docs.sources.oira import list_report_files, parse_agency_list, parse_meetings_xml
 
     files = {}
@@ -92,15 +94,33 @@ def _replay(originals: Sequence[Mapping[str, str]]) -> tuple[list[tuple[int, dic
     index = list_report_files(read(_REPORT_LIST))
     agencies = parse_agency_list(read(index.agency_list))
     rows = []
+    counts = {}
     for name in index.meeting_files:
+        counts[name] = 0
         records = parse_meetings_xml(read(name), source_file=name)
         for ordinal, doc in enumerate(records, start=1):
             # The published transform filters rows without a RIN, then sorts.
             if doc.get("rin"):
                 rows.append((ordinal, _shape_meeting(doc, agencies)))
+                counts[name] += 1
     if not rows:
         raise ValueError("No meeting rows with a RIN in the listed originals")
-    return rows, digests
+    return rows, digests, counts
+
+
+def _compare_counts(
+    counts: Mapping[str, int], prior_counts: Mapping[str, int] | None
+) -> tuple[str, dict[str, dict[str, int | None]]]:
+    if not prior_counts:
+        return "unknown", {}
+    losses = {}
+    for name, prior in prior_counts.items():
+        if type(prior) is not int or prior < 0:
+            raise ValueError(f"Invalid prior meeting count for {name}")
+        current = counts.get(name)
+        if current is None or current < prior:
+            losses[name] = {"prior": prior, "current": current}
+    return ("decreased" if losses else "no_decrease"), losses
 
 
 def _match(path: Path, digest: str, label: str, columns: tuple[str, ...], rows: list[tuple[int, dict]]) -> list[int]:
@@ -131,17 +151,24 @@ def verify_meetings(
     baseline_sha256: str,
     expected_monday: date,
     source_check: SourceCheck | None = None,
+    prior_counts: Mapping[str, int] | None = None,
 ) -> dict[str, Any]:
     """Verify two local Parquets against a retained manifest of file, path and sha256.
 
     Row numbers are one-based in each file. Structural mismatches raise ValueError.
     Search keys can repeat, so they never determine which XML occurrences survive.
+
+    Pass source_row_counts from a previously accepted run to flag losses after
+    the RIN filter. A missing file has current=None, a listed empty file has 0.
+    With no prior counts the check is unknown. Stable counts cannot establish
+    completeness, freshness or whether collection can stop.
     """
     from ddk.serenedb_policy import decode_member_key
 
     from spicy_regs.ddk_bridge import SEARCH_SOURCES_BY_ID
 
-    rows, digests = _replay(originals)
+    rows, digests, counts = _replay(originals)
+    count_check, losses = _compare_counts(counts, prior_counts)
     bridge_rows = _match(bridge, bridge_sha256, "bridge", _BRIDGE_COLUMNS, rows)
     baseline_rows = _match(baseline, baseline_sha256, "baseline", MEETING_COLUMNS, rows)
 
@@ -149,11 +176,12 @@ def verify_meetings(
     if mapping.key_encoding != "at" or mapping.source_url_field != "url":
         raise ValueError("Unexpected OIRA meeting search mapping")
     fields: list[tuple[str, str | None]] = [(name, "string") for name in mapping.key_fields]
+    nullable_fields = {name for name in mapping.key_fields if MEETING_SCHEMA.field(name).nullable}
     occurrences = []
     for (ordinal, row), candidate, published in zip(rows, bridge_rows, baseline_rows, strict=True):
         parts = {name: row[name] for name in mapping.key_fields}
         key = "@".join(value or "" for value in parts.values())
-        if decode_member_key(key, fields, mapping.key_encoding) != parts:
+        if decode_member_key(key, fields, mapping.key_encoding, nullable_fields=nullable_fields) != parts:
             raise ValueError(f"Cannot decode search key for {row['source_file']} row {ordinal}")
         occurrences.append(
             {
@@ -180,6 +208,9 @@ def verify_meetings(
         "bridge_sha256": bridge_sha256,
         "baseline_sha256": baseline_sha256.removeprefix("sha256:"),
         "row_count": len(rows),
+        "source_row_counts": counts,
+        "prior_count_check": count_check,
+        "prior_count_losses": losses,
         "distinct_search_keys": len({item["search_key"] for item in occurrences}),
         "missing_meeting_ids": sum(row["meeting_id"] is None for _, row in rows),
         "urls_present": sum(item["url"] is not None for item in occurrences),
