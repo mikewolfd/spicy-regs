@@ -34,7 +34,7 @@ def _receipt(**changes):
         "comments_index.parquet": {"etag": '"i"', "bytes": 5, "rows": 3, "sha256": SHA},
         "comments/agency/agency_code=EPA/part-0.parquet": {"etag": '"e"', "bytes": 7, "rows": 2_000_000, "sha256": SHA},
     }
-    return {"format_version": 1, "source": SOURCE, "files": files, "generation": FAMILY, **changes}
+    return {"format_version": 1, "source": SOURCE, "files": files, "generation": FAMILY, "daily_etag": '"d"', **changes}
 
 
 @pytest.fixture

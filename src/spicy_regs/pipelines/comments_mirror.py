@@ -274,6 +274,16 @@ def bind_comments_receipt(
     )
 
 
+def _daily_etag(family: Mapping, base_url: str) -> str:
+    """Bind the generation-only file to the same stored and publicly visible bytes."""
+    key = f"{family['prefix']}/{DAILY_KEY}"
+    stored = r2.object_version(key)
+    if (not stored or not stored.get("etag") or stored["bytes"] != family["tables"][DAILY_KEY]["byteSize"]
+            or publication.public_object_version(f"{base_url.rstrip('/')}/{key}") != stored):
+        raise RuntimeError(f"Missing or inconsistent daily comment file: {key}")
+    return stored["etag"]
+
+
 def _receipt_matches(receipt: Mapping | None, base_url: str, *, record_type: RecordType | None = None) -> bool:
     """A successful receipt plus compaction-only catalog and unchanged storage/public versions permits a no-op.
 
@@ -304,11 +314,8 @@ def _receipt_matches(receipt: Mapping | None, base_url: str, *, record_type: Rec
     if (not prefix or prefix != recorded.get("prefix")
             or daily != recorded.get("tables", {}).get(DAILY_KEY)):
         raise RuntimeError("Daily comment file disagrees with the published receipt")
-    key = f"{prefix}/{DAILY_KEY}"
-    stored = r2.object_version(key)
-    if (stored is None or stored["bytes"] != daily["byteSize"]
-            or publication.public_object_version(f"{base_url.rstrip('/')}/{key}") != stored):
-        raise RuntimeError(f"Missing or inconsistent daily comment file: {key}")
+    if _daily_etag(family, base_url) != (receipt or {}).get("daily_etag"):
+        raise RuntimeError("Daily comment file version changed since publication")
     return True
 
 
@@ -417,8 +424,9 @@ def publish_comments_mirror(output_dir: Path, *, resources: ExportResources | No
         copy_source_etags={key: descriptors[key]["etag"] for key in FIXED_KEYS},
         verify_remote_bytes=verify_bytes,
     )
+    family = published_index["families"]["comments"]
     receipt = {"format_version": FORMAT_VERSION, "source": asdict(snapshot), "files": descriptors,
-               "generation": published_index["families"]["comments"]}
+               "generation": family, "daily_etag": _daily_etag(family, base_url)}
     receipt_path = output_dir / RECEIPT_KEY
     receipt_path.write_text(json.dumps(receipt, indent=2, sort_keys=True) + "\n")
     r2.upload_file(

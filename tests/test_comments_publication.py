@@ -199,6 +199,9 @@ def test_unchanged_comments_check_the_immutable_daily_file(publication):
     stored = state["objects"].pop(key)
     with pytest.raises(RuntimeError, match="Missing or inconsistent"):
         mirror.publish_comments_mirror(root)
+    state["objects"][key] = {**stored, "etag": "same-size-replacement"}
+    with pytest.raises(RuntimeError, match="version changed since publication"):
+        mirror.publish_comments_mirror(root)
     state["objects"][key] = stored
     family["tables"][mirror.DAILY_KEY]["sha256"] = "sha256:" + "a" * 64
     with pytest.raises(RuntimeError, match="disagrees with the published receipt"):
