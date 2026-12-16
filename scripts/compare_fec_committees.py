@@ -23,6 +23,7 @@ from pathlib import Path
 
 import duckdb
 import pyarrow as pa
+import pyarrow.dataset as ds
 import pyarrow.parquet as pq
 
 from spicy_regs import table_joins
@@ -42,6 +43,7 @@ def _verify(entry: dict, base: Path) -> list[str]:
     paths = []
     rows = 0
     seen = set()
+    schema = None
     for item in entry["files"]:
         path = (base / item["path"]).resolve(strict=True)
         with path.open("rb") as file:
@@ -49,7 +51,13 @@ def _verify(entry: dict, base: Path) -> list[str]:
         if digest != item["sha256"].removeprefix("sha256:") or digest in seen:
             raise ValueError(f"Wrong or repeated file digest for {path}")
         seen.add(digest)
-        rows += pq.read_metadata(path).num_rows
+        metadata = pq.read_metadata(path)
+        # Arrow otherwise fills fields missing in later parts with nulls.
+        if schema is None:
+            schema = metadata.schema.to_arrow_schema()
+        elif schema != metadata.schema.to_arrow_schema():
+            raise ValueError(f"Inconsistent part schema for {path}")
+        rows += metadata.num_rows
         paths.append(str(path))
     if not paths or rows != entry["rows"]:
         raise ValueError(f"Incomplete selection: expected {entry['rows']} rows, found {rows}")
@@ -217,8 +225,14 @@ def _matches(child, parent):
     }
 
 
+def _valid_id(value):
+    return isinstance(value, str) and bool(value.strip())
+
+
 def _link_failed(link):
     """Even a partial link needs at least one unambiguous match on each side."""
+    if link.get("invalid_target_keys"):
+        return True
     for side in SIDES:
         stats = link[side]
         if stats["ambiguous"] or stats["missing"] == stats["keys"] or (link["required"] and stats["missing"]):
@@ -235,6 +249,9 @@ def _links(con, present):
         (column,) = join.child_columns
         (target,) = join.parent_columns
         child = _keys(con, join.child, column, join.child_transforms, join.child_filter)
+        # A nullable reference is different from a field that identifies the row itself.
+        if column in REGISTRY.get(join.child, {}).get("identity_fields", ()) and not all(map(_valid_id, child)):
+            raise ValueError(f"Invalid {join.child} identity: missing or invalid {column}")
         parents = {s: _keys(con, s, target, join.parent_transforms) for s in SIDES}
         entry = {s: _matches(child, parents[s]) for s in SIDES}
         entry["lost"] = sorted((parents["fork"].keys() - parents["upstream"].keys()) & child.keys())
@@ -248,9 +265,12 @@ def _links(con, present):
         entry = {s: _matches(children[s], parent) for s in SIDES}
         entry["newly_unmatched"] = sorted(children["upstream"].keys() - children["fork"].keys() - parent.keys())
         entry["required"] = False
+        target_keys = sum(map(_valid_id, parent))
+        if target_keys != len(parent):
+            entry["invalid_target_keys"] = len(parent) - target_keys
         if _link_failed(entry):
             # Distinguish absent FEC targets from populated but disjoint IDs.
-            entry["target_keys"] = sum(1 for key in parent if key is not None and str(key).strip())
+            entry["target_keys"] = target_keys
         results[IDENTIFIERS] = entry
     return results
 
@@ -280,7 +300,8 @@ def compare(manifest: dict, *, base: Path = Path("."), since: date | None = None
         present = required.intersection(manifest)
         for table in sorted(present):
             paths = _verify(manifest[table], base)
-            con.read_parquet(paths, hive_partitioning=False).create_view(table)
+            # Arrow takes a literal file list. DuckDB expands glob characters even in verified paths.
+            con.register(table, ds.dataset(paths, format="parquet"))
         links = _links(con, present)
         history = _history(con, details) if "fec_committee_history" in present else None
     return {

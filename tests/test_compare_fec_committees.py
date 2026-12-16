@@ -53,7 +53,8 @@ def _text(row):
 def _write(root, name, rows, schema=None):
     path = root / (name + ".parquet")
     pq.write_table(pa.Table.from_pylist(rows, schema=schema), path)
-    return {"rows": len(rows), "files": [{"path": path.name, "sha256": hashlib.sha256(path.read_bytes()).hexdigest()}]}
+    file = {"path": str(path.relative_to(root)), "sha256": hashlib.sha256(path.read_bytes()).hexdigest()}
+    return {"rows": len(rows), "files": [file]}
 
 
 def _pair(root, fork, upstream):
@@ -219,6 +220,69 @@ def test_scoped_and_peer_links_allow_partial_but_not_zero_matches(tmp_path):
     assert report["links"]["entity_identifiers"]["fork"]["missing"] == 1
     manifest["fec_filings"] = _write(tmp_path, "filings", filings[:1])
     assert audit.compare(manifest, base=tmp_path)["failed_links"] == ["fec_filings"]
+
+
+@pytest.mark.parametrize("literal", ["links[1]", "links?", "links*", "part[1]/links"])
+def test_unlisted_neighbors_never_affect_pinned_links(tmp_path, literal):
+    manifest = _linked_pair(tmp_path, [_row()])
+    neighbor = "part1/links" if "/" in literal else "links1"
+    for name in (literal, neighbor):
+        (tmp_path / name).parent.mkdir(exist_ok=True)
+    manifest["org_committee_links"] = _write(tmp_path, literal, [{"committee_id": OTHER}])
+    path = tmp_path / "manifest.json"
+    out = tmp_path / "result.json"
+    path.write_text(json.dumps(manifest))
+    for key in (ID, OTHER):
+        _write(tmp_path, neighbor, [{"committee_id": key}])
+        assert audit.main([str(path), "--report", str(out)]) == 1
+        report = json.loads(out.read_text())
+        assert report["failed_links"] == ["org_committee_links"]
+        link = report["links"]["org_committee_links"]["fork"]
+        assert link["rows"] == link["missing"] == 1
+        assert link["missing_examples"] == [OTHER]
+
+
+@pytest.mark.parametrize("table", ["fec_committee_history", "org_committee_links"])
+@pytest.mark.parametrize("invalid", [None, " \t", "\u2003"])
+def test_valid_row_cannot_hide_missing_committee_identity(tmp_path, table, invalid):
+    manifest = _linked_pair(tmp_path, [_row()])
+    rows = [dict(committee_id=key, cycle=2026, organization_type="M", candidate_id=None) for key in (ID, invalid)]
+    manifest[table] = _write(tmp_path, table, rows)
+    with pytest.raises(ValueError, match="identity"):
+        audit.compare(manifest, base=tmp_path)
+
+
+@pytest.mark.parametrize("invalid", [None, " \t"])
+def test_only_in_scope_peer_ids_are_required(tmp_path, invalid):
+    manifest = _linked_pair(tmp_path, [_row()])
+    rows = [ENTITY, ENTITY | {"source_identifier": invalid, "source_system": "other"}]
+    manifest["entity_identifiers"] = _write(tmp_path, "entities", rows)
+    assert audit.compare(manifest, base=tmp_path)["failed_links"] == []
+    rows.append(ENTITY | {"source_identifier": invalid})
+    manifest["entity_identifiers"] = _write(tmp_path, "entities", rows)
+    assert audit.compare(manifest, base=tmp_path)["failed_links"] == ["entity_identifiers"]
+
+
+def test_nullable_references_and_publisher_blanks_stay_visible(tmp_path):
+    manifest = _linked_pair(tmp_path, [_row()])
+    expenditures = [{"reporting_committee_id": key} for key in (ID, None)]
+    summaries = [{"committee_native_id": key} for key in (ID, "", None)]
+    manifest["fec_independent_expenditures"] = _write(tmp_path, "expenditures", expenditures)
+    manifest["fec_reported_financial_summaries"] = _write(tmp_path, "summaries", summaries)
+    report = audit.compare(manifest, base=tmp_path)
+    assert report["failed_links"] == []
+    assert report["links"]["fec_independent_expenditures"]["fork"]["nulls"] == 1
+    stats = report["links"]["fec_reported_financial_summaries"]["fork"]
+    assert stats["nulls"] == 1 and stats["missing_examples"] == [""]
+
+
+def test_missing_column_in_one_part_cannot_pass_as_nullable_values(tmp_path):
+    manifest = _linked_pair(tmp_path, [_row()])
+    entry = manifest["fec_independent_expenditures"]
+    entry["files"].extend(_write(tmp_path, "second", [{"different_field": OTHER}])["files"])
+    entry["rows"] += 1
+    with pytest.raises(ValueError, match="schema"):
+        audit.compare(manifest, base=tmp_path)
 
 
 def test_refuses_replaced_bytes_missing_parts_and_untyped_columns(tmp_path):
