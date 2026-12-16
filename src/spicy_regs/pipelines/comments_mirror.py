@@ -149,10 +149,15 @@ def _generation_digest(entry: Any) -> str | None:
     return digest if isinstance(digest, str) and _GENERATION_DIGEST.fullmatch(digest) else None
 
 
-def public_receipt_drift(files: Mapping[str, Mapping], base_url: str, *, attempts: int = 1) -> list[str]:
+def public_receipt_drift(files: Mapping[str, Mapping], base_url: str, *, attempts: int = 1,
+                         max_age_hours: float | None = None) -> list[str]:
     """Public ETag/size mismatches for every file descriptor in a validated receipt."""
     base = base_url.rstrip("/")
-    return publication.public_version_drift({f"{base}/{key}": item for key, item in files.items()}, attempts=attempts)
+    # An agency file may be unchanged for months. Only the combined download has an age limit.
+    limits = {f"{base}/comments.parquet": max_age_hours} if max_age_hours is not None else None
+    return publication.public_version_drift(
+        {f"{base}/{key}": item for key, item in files.items()}, attempts=attempts, age_limits=limits,
+    )
 
 
 def _storage_version_drift(files: Mapping[str, Mapping]) -> list[str]:

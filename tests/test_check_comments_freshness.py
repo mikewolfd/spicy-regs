@@ -19,6 +19,7 @@ _SPEC.loader.exec_module(freshness)
 
 BASE = "https://data.example"
 _REAL_COMPACTED_SINCE = iceberg.compacted_since
+_REAL_PUBLIC_OBJECT_VERSION = publication.public_object_version
 SHA = "a" * 64
 SOURCE = {"table_uuid": "t", "snapshot_id": 7, "schema_id": 0,
           "receipts": {"table_uuid": "r", "snapshot_id": 9, "schema_id": 0}}
@@ -190,6 +191,58 @@ def test_public_surface_skips_generation_and_catalog(published, monkeypatch):
     monkeypatch.setattr("sys.argv", ["check", "--surface", "public"])
     assert freshness.main() == 0
     assert published["verified"] == []
+
+
+@pytest.mark.parametrize("hours, expected", [(24, 0), (72, 1), (-72, 1), (None, 1), ("invalid", 1)])
+@pytest.mark.parametrize("surface", ["public", "both"])
+def test_full_check_uses_only_the_flat_files_last_modified(monkeypatch, surface, hours, expected, published):
+    from datetime import datetime, timedelta, timezone
+    from email.utils import format_datetime
+
+    import httpx
+
+    monkeypatch.setattr("sys.argv", ["check", "--surface", surface])
+    monkeypatch.setattr(publication, "public_object_version", _REAL_PUBLIC_OBJECT_VERSION)
+    seen = []
+
+    def head(url, **kwargs):
+        version = published["versions"][url]
+        headers = {"etag": version["etag"], "content-length": str(version["bytes"])}
+        if url == f"{BASE}/comments.parquet":
+            seen.append(url)
+            if isinstance(hours, int):
+                headers["last-modified"] = format_datetime(datetime.now(timezone.utc) - timedelta(hours=hours))
+            elif hours is not None:
+                headers["last-modified"] = hours
+        return httpx.Response(200, headers=headers, request=httpx.Request("HEAD", url))
+
+    monkeypatch.setattr(publication.httpx, "head", head)
+    assert freshness.main() == expected
+    assert seen == [f"{BASE}/comments.parquet"]
+    assert published["verified"] == []
+
+
+@pytest.mark.parametrize("args, limit", [(["--agency", "EPA"], None), (["--max-age-hours", "72"], 72)])
+def test_age_override_applies_only_to_the_whole_download(published, monkeypatch, args, limit):
+    checked = {}
+
+    def version(url, **options):
+        checked[url] = options.get("max_age_hours")
+        return published["versions"][url]
+
+    monkeypatch.setattr(publication, "public_object_version", version)
+    monkeypatch.setattr("sys.argv", ["check", *args])
+    assert freshness.main() == 0
+    assert checked.pop(f"{BASE}/comments.parquet") == limit
+    assert all(v is None for v in checked.values())
+
+
+@pytest.mark.parametrize("value", ["nan", "inf", "0", "-1"])
+def test_age_limit_must_be_finite_and_positive(published, monkeypatch, value):
+    monkeypatch.setenv("COMMENTS_MIRROR_MAX_AGE_HOURS", value)
+    with pytest.raises(SystemExit) as exc:
+        freshness.main()
+    assert exc.value.code == 2
 
 
 def test_one_throttled_head_is_retried(monkeypatch):
