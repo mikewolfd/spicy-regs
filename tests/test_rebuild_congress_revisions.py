@@ -561,6 +561,13 @@ def test_amendments_retained_replay_multi_revision_gap_fill_checkpoint_and_5xx_p
     monkeypatch.delenv("AMENDMENTS_SINCE", raising=False)
     monkeypatch.delenv("AMENDMENTS_UNTIL", raising=False)
     empty_reader = _StubLiveReader()
+    # The follow-up is one day after the simulated refusals, independent of the CI clock.
+    class FollowupDate(date):
+        @classmethod
+        def today(cls):
+            return run_today + timedelta(days=1)
+
+    monkeypatch.setattr("spicy_regs.transforms.build_amendments.date", FollowupDate)
     followup_out = build_amendments(followup_dir, reader=empty_reader, max_details=10, download_prior=no_download)
     assert empty_reader.detail_calls == [], "112:samdt:3338 & 3339 stay in cooldown on follow-up run"
     assert pq.read_table(followup_out).num_rows == 5

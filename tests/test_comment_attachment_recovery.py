@@ -8,6 +8,7 @@ import threading
 import time
 from collections.abc import Iterator
 from pathlib import Path
+from typing import Any
 
 import duckdb
 import httpx
@@ -152,7 +153,8 @@ def build(inputs: dict, **changes) -> dict:
 
 
 def fetch(inputs: dict, source: Source, **changes) -> dict:
-    options = {"workers": 2, "batch": 4, "retain_floor": 0, "stop_floor": 0, "sleep": lambda seconds: None} | changes
+    options: dict[str, Any] = {"workers": 2, "batch": 4, "retain_floor": 0, "stop_floor": 0, "sleep": lambda seconds: None}
+    options.update(changes)
     return recovery.fetch(inputs["work"], raw_root=inputs["raw_root"], transport=source, **options)
 
 
@@ -385,7 +387,7 @@ def test_report_drops_page_rows_left_by_an_interrupted_or_retried_reading(inputs
     rows = pq.read_table(part)
     # An interrupted run left a part that no result points to, holding an earlier reading of the same files.
     pq.write_table(rows, text / "part-99999-orphaned.parquet")
-    assert duckdb.sql(f"SELECT count(*) - count(DISTINCT (sha256, page)) FROM '{text}/*.parquet'").fetchone()[0] == rows.num_rows
+    assert duckdb.sql(f"SELECT count(*) - count(DISTINCT (sha256, page)) FROM '{text}/*.parquet'").fetchone() == (rows.num_rows,)
     summary = recovery.report(inputs["work"])
     assert summary["superseded_page_rows_removed"] == rows.num_rows
     assert duckdb.sql(f"SELECT count(*), count(DISTINCT (sha256, page)) FROM '{text}/*.parquet'").fetchone() == (rows.num_rows, rows.num_rows)
