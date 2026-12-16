@@ -17,7 +17,7 @@ installs require zero ``ddk`` runtime dependency.
 from __future__ import annotations
 
 import argparse
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -32,7 +32,7 @@ import re
 import sys
 import tempfile
 from types import MappingProxyType
-from typing import Any, NotRequired, TypedDict, TypeGuard
+from typing import Any, NotRequired, TypedDict, TypeGuard, TypeVar
 import urllib.error
 from urllib.parse import urlsplit
 import urllib.request
@@ -3002,6 +3002,21 @@ class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
         return None
 
 
+_ReadResult = TypeVar("_ReadResult")
+
+
+def _read_with_timeout_retry(method: str, url: str, read: Callable[[], _ReadResult]) -> _ReadResult:
+    """Retry only the timed-out public read, after the first connection has closed."""
+    try:
+        try:
+            return read()
+        except TimeoutError:
+            print(f"{method} timed out for {url}. Retrying once.", file=sys.stderr)
+            return read()
+    except OSError as exc:
+        raise _catalog_error("CATALOG-REMOTE-IO", f"Failed {method} {url}: {exc}") from exc
+
+
 class AnonymousPublicFetcher:
     """No-redirect anonymous HTTPS/HTTP fetcher with explicit ``User-Agent`` propagation.
 
@@ -3062,6 +3077,11 @@ class AnonymousPublicFetcher:
         byte_range: tuple[int, int] | None = None,
     ) -> tuple[bytes, str | None]:
         clean_url = _validate_http_url(url, allow_insecure_http=self.allow_insecure_http, allow_path=True)
+        return _read_with_timeout_retry("GET", clean_url, lambda: self._get_once(clean_url, byte_range))
+
+    def _get_once(
+        self, clean_url: str, byte_range: tuple[int, int] | None,
+    ) -> tuple[bytes, str | None]:
         req = urllib.request.Request(
             clean_url,
             method="GET",
@@ -3100,20 +3120,13 @@ class AnonymousPublicFetcher:
             setattr(err, "http_status", exc.code)
             raise err from exc
         except urllib.error.URLError as exc:
+            if isinstance(exc.reason, TimeoutError):
+                raise exc.reason from exc
             raise _catalog_error("CATALOG-REMOTE-IO", f"Failed to fetch {clean_url}: {exc.reason}") from exc
 
     def head_url(self, url: str) -> dict[str, Any]:
         clean_url = _validate_http_url(url, allow_insecure_http=self.allow_insecure_http, allow_path=True)
-        try:
-            try:
-                return self._head_once(clean_url)
-            except TimeoutError:
-                # A missing response carries no metadata. Retry only this read,
-                # after the first connection has closed, with the same checks.
-                print(f"HEAD timed out for {clean_url}. Retrying once.", file=sys.stderr)
-                return self._head_once(clean_url)
-        except OSError as exc:
-            raise _catalog_error("CATALOG-REMOTE-IO", f"Failed HEAD {clean_url}: {exc}") from exc
+        return _read_with_timeout_retry("HEAD", clean_url, lambda: self._head_once(clean_url))
 
     def _head_once(self, clean_url: str) -> dict[str, Any]:
         parts = urlsplit(clean_url)

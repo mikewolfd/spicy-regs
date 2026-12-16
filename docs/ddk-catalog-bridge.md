@@ -85,7 +85,8 @@ The bridge checks the source index and rulemaking pointer at storage again immed
 before it selects the new DDK release. If either changed, the hosted publisher uses
 `--rebuild-on-input-change` to start one fresh build. It checks every rollup again
 and still requires the same prior DDK release. A second change stops publication.
-A timed-out HTTP HEAD request gets one new connection to check that file again.
+A timed-out public GET or HEAD request gets one new connection. A retried range
+request reads the same bytes and still requires a matching partial response.
 Other failed checks stop the build.
 For a mismatched input, rebuild the affected rollup first. Independently scheduled
 families outside the regulatory refresh keep their own publication cycles.

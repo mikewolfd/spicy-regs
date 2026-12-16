@@ -3007,3 +3007,28 @@ def test_public_head_timeout_retries_once_on_a_new_connection(monkeypatch, failu
             assert getattr(error.value, "code", None) == "CATALOG-REMOTE-IO"
             assert isinstance(error.value.__cause__, TimeoutError)
         assert len(connections) == 2 and connections[0] is not connections[1]
+
+
+@pytest.mark.parametrize("wrapped", [False, True])
+def test_public_get_retries_the_same_range_and_identifies_a_persistent_timeout(monkeypatch, wrapped):
+    with _LoopbackR2Server(require_explicit_ua=True) as srv:
+        srv.seed("body.parquet", b"first-last")
+        fetcher = ddk_bridge.AnonymousPublicFetcher(srv.base_url, allow_insecure_http=True)
+        calls = []
+        open_request = fetcher._opener.open
+
+        def flaky(req, **kwargs):
+            calls.append((req.get_method(), req.get_header("Range"), req.get_header("User-agent")))
+            if len(calls) != 2:
+                error = TimeoutError("The read operation timed out")
+                if wrapped:
+                    raise urllib.error.URLError(error)
+                raise error
+            return open_request(req, **kwargs)
+
+        monkeypatch.setattr(fetcher._opener, "open", flaky)
+        assert fetcher.get_range("body.parquet", 6, 9) == b"last"
+        with pytest.raises(Exception, match="GET .*body.parquet.*timed out") as error:
+            fetcher("body.parquet")
+        assert getattr(error.value, "code", None) == "CATALOG-REMOTE-IO"
+        assert calls == [("GET", "bytes=6-9", fetcher.user_agent)] * 2 + [("GET", None, fetcher.user_agent)] * 2
