@@ -112,6 +112,31 @@ Key mapping guarantees:
 
 ---
 
+## Keep the public federation in sync
+
+The SpicyGov fork calls [Refresh public DDK federation](https://github.com/mikewolfd/spicy-regs/blob/main/.github/workflows/refresh-ddk-federation.yml)
+after a successful catalog publication on `main`. The same workflow runs every six hours to pick up
+other publishers. Manual runs check the candidate by default. Enable `publish` to select it.
+A dry run or verification of the catalog bridge never triggers a federation release.
+
+Run a public check locally with the locked `ddk-bridge` dependency group and a new output directory.
+
+```sh
+uv run --frozen --group ddk-bridge python -m spicy_regs.ddk_federation --output /tmp/ddk-review
+```
+
+The pinned DDK wheel includes the reviewed catalog registrations, joins and example.
+DDK resolves each publisher's selected release, checks the public files, then verifies
+the joins with DuckDB. A changed or missing join requires review. An unchanged release skips
+Parquet reads and storage writes. For a new release the publisher can write only under
+`ddk-catalogs/federation/`. It uploads immutable discovery files and conditionally changes
+`current.json` after rechecking the member pointers and mutable files.
+
+Inspect `resolved.json` for the member locks, `checks.json` for the checked candidate
+and `selection.json` for the final result. A failed refresh leaves the individual catalog
+publications independent. If the final public readback fails, compare the selected pointer with
+the candidate before retrying. A successful refresh needs no RefSpec publication or viewer deployment.
+
 ## 3. Zero-Copy, CAS, Transport & Retention Invariants
 
 1. **Zero Parquet uploads (`Boto3BridgeStorageAdapter`):**

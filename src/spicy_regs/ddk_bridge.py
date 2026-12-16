@@ -49,7 +49,8 @@ BRIDGE_USER_AGENT = "spicy-regs-ddk-bridge/1.0"
 MAX_PARQUET_FOOTER_BYTES = 128 << 20
 
 DEFAULT_PUBLIC_BASE_URL = r2.VERIFIED_PUBLIC_URL
-FEDERATION_URL = f"{DEFAULT_PUBLIC_BASE_URL}/ddk-catalogs/federation/current.json"
+FEDERATION_PREFIX = "ddk-catalogs/federation"
+FEDERATION_URL = f"{DEFAULT_PUBLIC_BASE_URL}/{FEDERATION_PREFIX}/current.json"
 DEFAULT_BUCKET = r2.VERIFIED_BUCKET
 DEFAULT_DATASET = "spicy-regs-pilot"
 DEFAULT_CATALOG_ID = "urn:spicy-regs:catalog:public"
@@ -2757,7 +2758,7 @@ class Boto3BridgeStorageAdapter:
 
     Invariants enforced on every write:
     - Hard-refuses any ``.parquet`` PUT (``CATALOG-ZERO-COPY-VIOLATION``).
-    - Hard-refuses any key outside ``ddk-catalogs/spicy-regs/`` (``CATALOG-WRITE-OUTSIDE-PREFIX``).
+    - Refuses keys outside the configured prefix. Only the federation can stage graph and SQL objects.
     - Sets ``Cache-Control: no-store`` and requires CAS (``IfNoneMatch='*'`` or ``IfMatch=<etag>``)
       on ``ddk-catalogs/spicy-regs/current.json``.
     - Sets ``Cache-Control: public, max-age=31536000, immutable`` and enforces create-only
@@ -2896,7 +2897,11 @@ class Boto3BridgeStorageAdapter:
             cache_control = CACHE_CONTROL_POINTER
         else:
             releases_slash = f"{self.releases_prefix}/"
-            if not safe_key.startswith(releases_slash):
+            federation_object = self.bridge_prefix == FEDERATION_PREFIX and re.fullmatch(
+                rf"{FEDERATION_PREFIX}/objects/[a-f0-9]{{64}}/(record-graph\.json|routes\.sql|traverse\.sql)",
+                safe_key,
+            )
+            if not safe_key.startswith(releases_slash) and not federation_object:
                 raise _catalog_error(
                     "CATALOG-WRITE-OUTSIDE-PREFIX",
                     f"Non-pointer bridge writes must live under {releases_slash!r}: {safe_key!r}",

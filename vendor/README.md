@@ -45,11 +45,11 @@ name, so their digests are recorded here, hashed from the bytes at `000770ea`:
 - **Prior reader provider** `spicy_docs-0.85.0+readers.20261203.5` (paired with `spicy_docs_citations-1.2.3-py3-none-any.whl`, `sha256:c43bff00...`, unchanged from `.4`) is built offline (`sha256:f8521e9b...`) from `spicy-docs` `fork/main` commit `223f0999`. It adds spicy-docs#103 (GPO `BGsddV01` bold minus mapped to hyphen-minus; body-text derivation `007`, with htm/xml/uslm/txt reading as `006`) atop `.4` (`28d74f90`: `spicy-docs-citations==1.2.3` `ss-h2fh`, `ss-paxv`, `ss-balb`, `ss-3u95`). CRPT/CHRG rule versions carry `text=007`, so PDF bodies re-read on their next rollup. Paired RefSpec wheel `refspec-0.1.0.dev31` (`sha256:56d1cf48...`) is built from RefSpec `60983de0`.
 
 - **Optional DDK catalog bridge wheel** `data_design_kit-0.2.0-py3-none-any.whl` was built
-  with `SOURCE_DATE_EPOCH=1700000000` from `data-design-kit` main commit
-  `7c2811c32602f3c07b929340d8b2481f6c53b227` (tree `aeaf84b500b90bde84acd38548e8fa2848de2c57`,
-  `sha256:d9964de45e2f9bfc97c702003cbbc556dc6272fc729d0e303af4f5c1119d2eaf`, 664,249 bytes).
-  It lets the public bridge advertise the federation on its compact pointer.
-  Only the optional `ddk-bridge` extra and dependency group use this package.
+  with `SOURCE_DATE_EPOCH=1700000000` from `data-design-kit` commit
+  `83ed55a6d06670619326369a936015f95e94633b` (tree `9d907771bb2fb53af945abfe52fb275a478b850a`,
+  `sha256:9d6b87b65d2c8c5feb7c7fd7a36e20c865fe843924db53d4a5ac5ab9fc21c762`, 686,401 bytes).
+  It supplies the public catalog bridge and the checked federation refresh, including
+  the reviewed SpicyGov profile. Only the `ddk-bridge` extra and dependency group use it.
 
 - **Selected OGE Integrity 278e & expanded public executive-disclosures reader provider** `spicy_docs-0.85.0+readers.20261128.8` is built from
   `28efde34b85e2366a8423c73f3245ddea098721d` (tree `b3661e1167f3401afa93b43159d58a7c83d000bc`,
