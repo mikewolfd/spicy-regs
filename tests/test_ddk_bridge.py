@@ -2858,16 +2858,18 @@ def test_federation_publication_is_scoped_and_create_only() -> None:
                         (ddk_bridge.BRIDGE_POINTER_KEY, True), (adapter.pointer_key, False)]:
         with pytest.raises(Exception) as exc:
             adapter.put_bytes(bad, b"{}", if_none_match=create)
-        assert exc.value.code in {"CATALOG-REMOTE-CONFLICT", "CATALOG-WRITE-OUTSIDE-PREFIX"}
+        assert getattr(exc.value, "code", None) in {"CATALOG-REMOTE-CONFLICT", "CATALOG-WRITE-OUTSIDE-PREFIX"}
     assert len(srv.put_log) == 1
 
 
 def test_refresh_uses_packaged_profile_and_defaults_to_dry_run(monkeypatch, tmp_path) -> None:
+    from importlib import import_module
     import sys
 
-    from ddk import federation_refresh
     from spicy_regs import ddk_federation
 
+    pytest.importorskip("ddk")
+    federation_refresh = import_module("ddk.federation_refresh")
     calls = []
 
     def record(profile, output, *, storage):

@@ -114,7 +114,7 @@ Key mapping guarantees:
 
 ## Keep the public federation in sync
 
-The SpicyGov fork calls [Refresh public DDK federation](../.github/workflows/refresh-ddk-federation.yml)
+The SpicyGov fork calls [Refresh public DDK federation](https://github.com/mikewolfd/spicy-regs/blob/main/.github/workflows/refresh-ddk-federation.yml)
 after a successful catalog publication on `main`. The same workflow runs every six hours to pick up
 other publishers. Manual runs check the candidate by default. Enable `publish` to select it.
 A dry run or verification of the catalog bridge never triggers a federation release.

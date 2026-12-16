@@ -1,6 +1,7 @@
 """Run the DDK federation refresh against the registered public catalogs."""
 
 import argparse
+from importlib import import_module
 from importlib.resources import files
 import json
 from pathlib import Path
@@ -14,8 +15,8 @@ def main() -> None:
     parser.add_argument("--publish", action="store_true", help="Advance the federation after verification")
     args = parser.parse_args()
 
-    from ddk.documents import parse_json
-    from ddk.federation_refresh import refresh_federation
+    parse_json = import_module("ddk.documents").parse_json
+    refresh_federation = import_module("ddk.federation_refresh").refresh_federation
 
     profile = parse_json(files("ddk").joinpath("resources/deploy/spicygov/federation.json").read_bytes())
     if profile["id"] + "current.json" != FEDERATION_URL:
