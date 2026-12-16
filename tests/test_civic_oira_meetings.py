@@ -245,3 +245,76 @@ def test_growth_in_another_file_cannot_hide_a_loss(tmp_path):
 def test_invalid_prior_count_fails(inputs, count):
     with pytest.raises(ValueError, match="Invalid prior meeting count"):
         verify_meetings(**inputs, prior_counts={FILE: count})
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        None, "no_artifact", "stale_zip", "retry", "wrong_table", "not_scheduled", "missed_week", "failed",
+        "other_commit", "forged_time", "xml", "order", "missing_position", "checksum", "no_prior", "lost", "fallback",
+    ],
+)
+def test_compare_scheduled_run(inputs, tmp_path, monkeypatch, change):
+    import json
+    from zipfile import ZipFile
+
+    from scripts import compare_oira_meetings as cli
+
+    run = {
+        "id": 7, "run_attempt": 1, "head_branch": "main", "event": "schedule", "conclusion": "success",
+        "path": ".github/workflows/rollup-oira-meetings.yml", "head_sha": "a" * 40,
+        "created_at": "2024-03-04T20:46:00Z", "run_started_at": "2024-03-04T20:46:30Z",
+        "updated_at": "2024-03-04T20:48:00Z",
+    }
+    args = {**inputs, "expected_monday": MONDAY.isoformat(), "prior_counts": {FILE: 3}}
+    receipt = {
+        "success": True, "run_id": "7", "run_attempt": "1", "revision": run["head_sha"],
+        "checked_at": "2024-03-04T20:47:30Z", "output": "oira_meetings.parquet", "xml_positions": [4, 2, 3],
+        "original_sha256": {r["file"]: r["sha256"].removeprefix("sha256:") for r in inputs["originals"]},
+        "parquet_sha256": inputs["bridge_sha256"],
+    }
+    if change == "retry":
+        receipt["run_attempt"] = "2"
+    elif change == "wrong_table":
+        run["path"] = ".github/workflows/rollup-oira-reviews.yml"
+    elif change == "not_scheduled":
+        run["event"] = "workflow_dispatch"
+    elif change == "missed_week":
+        args["expected_monday"] = (MONDAY + timedelta(weeks=1)).isoformat()
+    elif change == "failed":
+        run["conclusion"] = "failure"
+    elif change == "other_commit":
+        receipt["revision"] = "b" * 40
+    elif change == "forged_time":
+        receipt["checked_at"] = "2024-03-04T20:46:15Z"
+    elif change == "xml":
+        receipt["original_sha256"][FILE] = "c" * 64
+    elif change == "order":
+        receipt["xml_positions"] = [2, 3, 4]
+    elif change == "missing_position":
+        receipt["xml_positions"] = [4, 2]
+    elif change == "checksum":
+        receipt["parquet_sha256"] = "f" * 64
+    elif change == "no_prior":
+        args["prior_counts"] = {}
+    elif change == "lost":
+        args["prior_counts"] = {FILE: 4}
+    elif change == "fallback":
+        receipt["success"] = False
+
+    archive = tmp_path / "run.zip"
+    with ZipFile(archive, "w") as bundle:
+        bundle.writestr("oira_meetings.source-check.json", json.dumps(receipt))
+    artifact = {"digest": "sha256:" + _digest(archive), "name": "oira-source-check-1", "expired": False}
+    if change == "stale_zip":
+        archive.write_bytes(b"different")
+    url = "https://api.github.com/repos/civictechdc/spicy-regs/actions/runs/7"
+    metadata = {url: run, url + "/artifacts": {"artifacts": [] if change == "no_artifact" else [artifact]}}
+    monkeypatch.setattr(cli, "_metadata", metadata.__getitem__)
+    if change:
+        with pytest.raises(ValueError):
+            cli.compare(args, 7, archive)
+    else:
+        report = cli.compare(args, 7, archive)
+        assert report["freshness"] == "verified"
+        assert report["row_count"] == 3
