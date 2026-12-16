@@ -3104,6 +3104,18 @@ class AnonymousPublicFetcher:
 
     def head_url(self, url: str) -> dict[str, Any]:
         clean_url = _validate_http_url(url, allow_insecure_http=self.allow_insecure_http, allow_path=True)
+        try:
+            try:
+                return self._head_once(clean_url)
+            except TimeoutError:
+                # A missing response carries no metadata. Retry only this read,
+                # after the first connection has closed, with the same checks.
+                print(f"HEAD timed out for {clean_url}. Retrying once.", file=sys.stderr)
+                return self._head_once(clean_url)
+        except OSError as exc:
+            raise _catalog_error("CATALOG-REMOTE-IO", f"Failed HEAD {clean_url}: {exc}") from exc
+
+    def _head_once(self, clean_url: str) -> dict[str, Any]:
         parts = urlsplit(clean_url)
         conn_cls = http.client.HTTPSConnection if parts.scheme == "https" else http.client.HTTPConnection
         conn = conn_cls(parts.hostname or "", parts.port, timeout=self.timeout)
@@ -3136,8 +3148,6 @@ class AnonymousPublicFetcher:
                 "size": size,
                 "contentType": resp.getheader("Content-Type"),
             }
-        except OSError as exc:
-            raise _catalog_error("CATALOG-REMOTE-IO", f"Failed HEAD {clean_url}: {exc}") from exc
         finally:
             conn.close()
 

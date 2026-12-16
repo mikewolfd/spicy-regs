@@ -2978,3 +2978,32 @@ def test_bridge_rebuilds_once_only_for_precommit_input_drift(monkeypatch, tmp_pa
         else:
             assert status == 1 and not writes and not out.exists()
             assert len(observed) == (2 if change == "twice" else 1)
+
+
+@pytest.mark.parametrize("failures", [1, 2])
+def test_public_head_timeout_retries_once_on_a_new_connection(monkeypatch, failures):
+    from http.client import HTTPConnection
+
+    with _LoopbackR2Server(require_explicit_ua=True) as srv:
+        srv.seed("held.parquet", b"held")
+        fetcher = ddk_bridge.AnonymousPublicFetcher(srv.base_url, allow_insecure_http=True)
+        connections = []
+        getresponse = HTTPConnection.getresponse
+
+        def respond(conn, *args, **kwargs):
+            if connections:
+                assert connections[-1].sock is None
+            connections.append(conn)
+            if len(connections) <= failures:
+                raise TimeoutError("The read operation timed out")
+            return getresponse(conn, *args, **kwargs)
+
+        monkeypatch.setattr(HTTPConnection, "getresponse", respond)
+        if failures == 1:
+            assert fetcher.head_key("held.parquet")["size"] == 4
+        else:
+            with pytest.raises(Exception, match="Failed HEAD") as error:
+                fetcher.head_key("held.parquet")
+            assert getattr(error.value, "code", None) == "CATALOG-REMOTE-IO"
+            assert isinstance(error.value.__cause__, TimeoutError)
+        assert len(connections) == 2 and connections[0] is not connections[1]
