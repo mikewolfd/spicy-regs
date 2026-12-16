@@ -160,7 +160,8 @@ def _history(con, details):
         con,
         """
         SELECT count(*) AS rows, count(DISTINCT (committee_id, cycle)) AS keys,
-               count(*) FILTER (WHERE committee_id IS NULL OR cycle IS NULL) AS missing_key,
+               count(*) FILTER (WHERE committee_id IS NULL OR cycle IS NULL
+                                   OR cycle < 1980 OR cycle % 2 <> 0) AS missing_key,
                min(cycle) AS first_cycle, max(cycle) AS last_cycle FROM fec_committee_history
     """,
     )
@@ -249,8 +250,9 @@ def _links(con, present):
         (column,) = join.child_columns
         (target,) = join.parent_columns
         child = _keys(con, join.child, column, join.child_transforms, join.child_filter)
-        # A nullable reference is different from a field that identifies the row itself.
-        if column in REGISTRY.get(join.child, {}).get("identity_fields", ()) and not all(map(_valid_id, child)):
+        # The financial profile producer also requires the selected entity's ID.
+        identity = column in REGISTRY.get(join.child, {}).get("identity_fields", ())
+        if (identity or join.child == "fec_financial_profiles") and not all(map(_valid_id, child)):
             raise ValueError(f"Invalid {join.child} identity: missing or invalid {column}")
         parents = {s: _keys(con, s, target, join.parent_transforms) for s in SIDES}
         entry = {s: _matches(child, parents[s]) for s in SIDES}
@@ -301,7 +303,10 @@ def compare(manifest: dict, *, base: Path = Path("."), since: date | None = None
         for table in sorted(present):
             paths = _verify(manifest[table], base)
             # Arrow takes a literal file list. DuckDB expands glob characters even in verified paths.
-            con.register(table, ds.dataset(paths, format="parquet"))
+            dataset = ds.dataset(paths, format="parquet")
+            if table == "fec_committee_history" and not pa.types.is_integer(dataset.schema.field("cycle").type):
+                raise ValueError("Invalid committee history identity: cycle must be an integer")
+            con.register(table, dataset)
         links = _links(con, present)
         history = _history(con, details) if "fec_committee_history" in present else None
     return {

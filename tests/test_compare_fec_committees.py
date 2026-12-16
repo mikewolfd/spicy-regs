@@ -252,6 +252,26 @@ def test_valid_row_cannot_hide_missing_committee_identity(tmp_path, table, inval
         audit.compare(manifest, base=tmp_path)
 
 
+@pytest.mark.parametrize("cycle", [None, 1978, 2025, 2026.5, 2026.0, "2026"])
+def test_history_requires_an_integer_master_cycle(tmp_path, cycle):
+    manifest = _pair(tmp_path, [_row()], [_text(_row())])
+    history = [dict(committee_id=ID, cycle=cycle, organization_type="M", candidate_id=CANDIDATE)]
+    manifest["fec_committee_history"] = _write(tmp_path, "history", history)
+    with pytest.raises(ValueError, match="history identity"):
+        audit.compare(manifest, base=tmp_path)
+
+
+def test_committee_financial_profiles_require_an_entity_id_after_filtering(tmp_path):
+    manifest = _linked_pair(tmp_path, [_row()])
+    rows = [dict(entity_kind="committee", entity_id=ID), dict(entity_kind="candidate", entity_id=None)]
+    manifest["fec_financial_profiles"] = _write(tmp_path, "profiles", rows)
+    assert audit.compare(manifest, base=tmp_path)["failed_links"] == []
+    rows[1]["entity_kind"] = "committee"
+    manifest["fec_financial_profiles"] = _write(tmp_path, "profiles", rows)
+    with pytest.raises(ValueError, match="fec_financial_profiles identity.*entity_id"):
+        audit.compare(manifest, base=tmp_path)
+
+
 @pytest.mark.parametrize("invalid", [None, " \t"])
 def test_only_in_scope_peer_ids_are_required(tmp_path, invalid):
     manifest = _linked_pair(tmp_path, [_row()])
