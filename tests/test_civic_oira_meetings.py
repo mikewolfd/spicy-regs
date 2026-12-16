@@ -252,14 +252,17 @@ def test_invalid_prior_count_fails(inputs, count):
     [
         None, "no_artifact", "stale_zip", "retry", "wrong_table", "not_scheduled", "missed_week", "failed",
         "other_commit", "forged_time", "xml", "order", "missing_position", "checksum", "no_prior", "lost", "fallback",
+        "missing_history", "partial_history", "new_empty_file", "verified_zero",
     ],
 )
-def test_compare_scheduled_run(inputs, tmp_path, monkeypatch, change):
+def test_compare_scheduled_run(tmp_path, monkeypatch, capsys, change):
     import json
     from zipfile import ZipFile
 
     from scripts import compare_oira_meetings as cli
 
+    second_count = {"partial_history": 1, "new_empty_file": 0, "verified_zero": 1}.get(change)
+    inputs = _inputs(tmp_path, second_count=second_count)
     run = {
         "id": 7, "run_attempt": 1, "head_branch": "main", "event": "schedule", "conclusion": "success",
         "path": ".github/workflows/rollup-oira-meetings.yml", "head_sha": "a" * 40,
@@ -273,7 +276,15 @@ def test_compare_scheduled_run(inputs, tmp_path, monkeypatch, change):
         "original_sha256": {r["file"]: r["sha256"].removeprefix("sha256:") for r in inputs["originals"]},
         "parquet_sha256": inputs["bridge_sha256"],
     }
-    if change == "retry":
+    if second_count:
+        receipt["xml_positions"].append(1)
+    if change == "verified_zero":
+        args["prior_counts"][SECOND] = 0
+        run["run_attempt"] = 2
+        receipt["run_attempt"] = "2"
+    elif change == "missing_history":
+        del args["prior_counts"]
+    elif change == "retry":
         receipt["run_attempt"] = "2"
     elif change == "wrong_table":
         run["path"] = ".github/workflows/rollup-oira-reviews.yml"
@@ -305,16 +316,42 @@ def test_compare_scheduled_run(inputs, tmp_path, monkeypatch, change):
     archive = tmp_path / "run.zip"
     with ZipFile(archive, "w") as bundle:
         bundle.writestr("oira_meetings.source-check.json", json.dumps(receipt))
-    artifact = {"digest": "sha256:" + _digest(archive), "name": "oira-source-check-1", "expired": False}
+    artifact = {
+        "id": 88, "digest": "sha256:" + _digest(archive),
+        "name": f"oira-source-check-{run['run_attempt']}", "expired": False,
+    }
     if change == "stale_zip":
         archive.write_bytes(b"different")
     url = "https://api.github.com/repos/civictechdc/spicy-regs/actions/runs/7"
     metadata = {url: run, url + "/artifacts": {"artifacts": [] if change == "no_artifact" else [artifact]}}
     monkeypatch.setattr(cli, "_metadata", metadata.__getitem__)
-    if change:
+    passed = change in (None, "verified_zero")
+    if not passed:
         with pytest.raises(ValueError):
             cli.compare(args, 7, archive)
-    else:
-        report = cli.compare(args, 7, archive)
+    config = tmp_path / "inputs.json"
+    config.write_text(json.dumps(args, default=str))
+    monkeypatch.setattr("sys.argv", ["compare_oira_meetings.py", str(config), "7", str(archive)])
+    assert cli.main() == (0 if passed else 1)
+    report = json.loads(capsys.readouterr().out)
+    assert report["success"] is passed
+    assert report["run_id"] == "7" and report["run_attempt"] == str(run["run_attempt"])
+    assert report["revision"] == run["head_sha"]
+    assert report["prior_counts"] == args.get("prior_counts")
+    if change == "no_artifact":
+        assert "artifact_id" not in report and "one current source check" in report["reason"]
+    elif change not in ("wrong_table", "not_scheduled", "missed_week", "failed"):
+        assert report["artifact_id"] == 88 and report["artifact_digest"] == artifact["digest"]
+    if passed:
         assert report["freshness"] == "verified"
-        assert report["row_count"] == 3
+        assert report["row_count"] == 3 + (second_count or 0)
+        assert report["missing_prior_files"] == [] and report["prior_count_check"] == "no_decrease"
+    else:
+        assert report["reason"]
+    if change in ("no_prior", "missing_history", "partial_history", "new_empty_file"):
+        missing = FILE if second_count is None else SECOND
+        assert report["prior_count_check"] == "unknown"
+        assert report["missing_prior_files"] == [missing] and missing in report["reason"]
+        assert report["source_row_counts"][missing] == (3 if second_count is None else second_count)
+    elif change == "lost":
+        assert report["prior_count_losses"] == {FILE: {"prior": 4, "current": 3}}
