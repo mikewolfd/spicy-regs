@@ -2,6 +2,8 @@
 name = "spicy-regs"
 version = "0.1.6+crsops.20261114.2"
 description = "Regulations Data Analysis Tools"
+license = "MIT"
+license-files = ["LICENSE"]
 requires-python = ">=3.12,<3.13"
 dependencies = [
     "boto3",
@@ -165,7 +167,7 @@ export-odcs-contracts = "spicy_regs.odcs_contracts:main"
 publish-ddk-bridge = "spicy_regs.ddk_bridge:main"
 
 [build-system]
-requires = ["uv_build"]
+requires = ["uv_build>=0.7.19"]
 build-backend = "uv_build"
 
 [tool.uv.build-backend]
