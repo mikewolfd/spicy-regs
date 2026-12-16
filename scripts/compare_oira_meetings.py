@@ -92,7 +92,7 @@ def compare(inputs: dict, run_id: int, archive: Path, *, evidence: dict | None =
     evidence.update(
         checked_at=report["checked_at"],
         source_row_counts=report["source_row_counts"],
-        prior_count_check="unknown" if missing else report["prior_count_check"],
+        prior_count_check=report["prior_count_check"],
         prior_count_losses=report["prior_count_losses"],
         missing_prior_files=missing,
     )

@@ -121,6 +121,8 @@ def _compare_counts(
         current = counts.get(name)
         if current is None or current < prior:
             losses[name] = {"prior": prior, "current": current}
+    if counts.keys() - prior_counts.keys():
+        return "unknown", losses
     return ("decreased" if losses else "no_decrease"), losses
 
 

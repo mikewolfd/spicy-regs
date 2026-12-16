@@ -235,6 +235,13 @@ def test_matching_or_growing_counts_do_not_establish_freshness(inputs, count):
     assert report["freshness"] == "unknown"
 
 
+@pytest.mark.parametrize("count", [0, 1])
+def test_partial_history_cannot_confirm_coverage(tmp_path, count):
+    report = verify_meetings(**_inputs(tmp_path, second_count=count), prior_counts={FILE: 3})
+    assert report["prior_count_check"] == "unknown"
+    assert report["prior_count_losses"] == {}
+
+
 def test_growth_in_another_file_cannot_hide_a_loss(tmp_path):
     report = verify_meetings(**_inputs(tmp_path, second_count=1), prior_counts={FILE: 2, SECOND: 2})
     assert report["prior_count_check"] == "decreased"
