@@ -1,0 +1,199 @@
+"""Offline review of the committee directory comparison and its refusal cases."""
+
+from __future__ import annotations
+
+from datetime import date
+import hashlib
+import importlib.util
+import json
+from pathlib import Path
+
+import pyarrow as pa
+import pyarrow.parquet as pq
+import pytest
+
+_spec = importlib.util.spec_from_file_location(
+    "compare_fec_committees", Path(__file__).parents[1] / "scripts" / "compare_fec_committees.py"
+)
+assert _spec and _spec.loader
+audit = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(audit)
+
+ID = "C00000001"
+OTHER = "C00000002"
+CANDIDATE = "H8TN02283"
+DATE = date(2026, 12, 6)
+
+
+def _row(key=ID, **values):
+    return (
+        dict(
+            committee_id=key,
+            name="Sample",
+            first_file_date=date(2026, 1, 2),
+            last_file_date=DATE,
+            cycles=[2024, 2026],
+            candidate_ids=[CANDIDATE],
+        )
+        | values
+    )
+
+
+def _text(row):
+    result = dict(row)
+    for field in ("first_file_date", "last_file_date"):
+        if result[field] is not None:
+            result[field] = result[field].isoformat()
+    for field in ("cycles", "candidate_ids"):
+        result[field + "_json"] = json.dumps(result.pop(field))
+    return result
+
+
+def _write(root, name, rows, schema=None):
+    path = root / (name + ".parquet")
+    pq.write_table(pa.Table.from_pylist(rows, schema=schema), path)
+    return {"rows": len(rows), "files": [{"path": path.name, "sha256": hashlib.sha256(path.read_bytes()).hexdigest()}]}
+
+
+def _pair(root, fork, upstream):
+    return {
+        "fork": _write(root, "fork", fork, audit.SUBJECT),
+        "upstream": _write(root, "upstream", upstream, audit.TEXT),
+    }
+
+
+def test_normalizes_dates_and_lists_but_preserves_order_repeats_and_missing(tmp_path):
+    rows = [
+        _row(candidate_ids=[CANDIDATE, None, CANDIDATE]),
+        _row(OTHER, candidate_ids=None, last_file_date=None),
+        _row("C00000003", candidate_ids=[], cycles=None),
+        _row("C00000004", candidate_ids=["NONSTANDARD"]),
+    ]
+    upstream = list(map(_text, rows))
+    upstream[0]["candidate_ids_json"] = f'["{CANDIDATE}", "{CANDIDATE}", null]'
+    upstream[0]["cycles_json"] = "[2024,2026,2026]"
+    upstream[1]["candidate_ids_json"] = "[]"
+    upstream[2]["cycles_json"] = None
+    upstream[2]["candidate_ids_json"] = "null"
+    manifest = _pair(tmp_path, rows, list(reversed(upstream)))
+    report = audit.compare(manifest, base=tmp_path, since=DATE)
+    assert report["identical"] == 1
+    assert report["window"] == {"shared": 3, "identical": 1}
+    assert report["different_by_field"]["cycles"] == 1
+    assert report["different_by_field"]["candidate_ids"] == 3
+    assert report["changed"][0]["fork"]["candidate_ids"] == [CANDIDATE, None, CANDIDATE]
+    assert report["changed"][0]["upstream"]["in_window"] is True
+    assert report["changed"][1]["fork"]["in_window"] is None
+    coverage = report["coverage"]["upstream"]
+    assert coverage["invalid_candidate_identifier_preserved"] == 1
+    assert coverage["candidate_ids_json_null"] == coverage["cycles_sql_null"] == 1
+
+
+@pytest.mark.parametrize(
+    "field,bad",
+    [
+        ("first_file_date", "2026-02-29"),
+        ("last_file_date", "2026-01-01T00:00:00Z"),
+        ("last_file_date", ""),
+        ("cycles_json", "[true]"),
+        ("cycles_json", '["2026"]'),
+        ("candidate_ids_json", "[42]"),
+        ("candidate_ids_json", "['non-JSON']"),
+        ("candidate_ids_json", "{}"),
+    ],
+)
+def test_lossy_conversions_cannot_match_a_null(tmp_path, field, bad):
+    row = _row(first_file_date=None, last_file_date=None, cycles=None, candidate_ids=None)
+    manifest = _pair(tmp_path, [row], [_text(row) | {field: bad}])
+    with pytest.raises(ValueError, match=ID):
+        audit.compare(manifest, base=tmp_path)
+
+
+@pytest.mark.parametrize("invalid", [None, " ", ID])
+@pytest.mark.parametrize("side", ["fork", "upstream"])
+def test_no_ambiguous_directory_identity(tmp_path, side, invalid):
+    rows = [_row(), _row(invalid)]
+    manifest = _pair(
+        tmp_path, rows if side == "fork" else rows[:1], list(map(_text, rows if side == "upstream" else rows[:1]))
+    )
+    with pytest.raises(ValueError, match="unique committee IDs"):
+        audit.compare(manifest, base=tmp_path)
+
+
+def test_distinct_dates_one_sided_ids_and_same_cycle_history(tmp_path):
+    rows = [_row(last_file_date=date(2026, 10, 4)), _row(OTHER)]
+    upstream = [_text(_row()), _text(_row("C00000003"))]
+    manifest = _pair(tmp_path, rows, upstream)
+    history = [
+        dict(committee_id=ID, cycle=2024, organization_type="T", candidate_id=CANDIDATE),
+        dict(committee_id=ID, cycle=2026, organization_type="M", candidate_id=None),
+        dict(committee_id=OTHER, cycle=2024, organization_type="C", candidate_id=None),
+    ]
+    manifest["fec_committee_history"] = _write(tmp_path, "history", history)
+    report = audit.compare(manifest, base=tmp_path, since=DATE)
+    assert report["shared"] == 1 and report["identical"] == 0
+    assert report["changed"][0]["fields"] == ["last_file_date"]
+    assert report["changed"][0]["fork"]["in_window"] is False
+    assert report["only"]["fork"][0]["committee_id"] == OTHER
+    assert report["only"]["upstream"][0]["committee_id"] == "C00000003"
+    assert report["history"]["disputed"][0]["organization_type"] == "M"
+    assert report["history"]["disputed"][1]["matched_cycle"] is None
+    assert report["links"]["fec_committee_history"]["lost"] == [OTHER]
+    manifest["fec_committee_history"] = _write(tmp_path, "duplicates", history + history[:1])
+    with pytest.raises(ValueError, match="history identity"):
+        audit.compare(manifest, base=tmp_path)
+
+
+def test_every_link_uses_its_filters_and_missing_targets_are_visible(tmp_path):
+    manifest = _pair(tmp_path, [_row()], [_text(_row())])
+    for join in audit.JOINS:
+        (column,) = join.child_columns
+        row = {column: " c00000001\t" if join.has_normalization else ID, **dict(join.child_filter)}
+        if join.child == "fec_committee_history":
+            row.update(cycle=2026, organization_type="M", candidate_id=CANDIDATE)
+        rows = [row]
+        if join.child_filter:
+            rows.append({column: OTHER, join.child_filter[0][0]: "outside-scope"})
+        manifest[join.child] = _write(tmp_path, join.child, rows)
+    entity = dict(entity_kind="organization", source_system="fec_committee", source_identifier=ID)
+    manifest["entity_identifiers"] = _write(tmp_path, "entities", [entity, entity | {"source_system": "other"}])
+    path = tmp_path / "manifest.json"
+    out = tmp_path / "result.json"
+    path.write_text(json.dumps(manifest))
+    assert audit.main([str(path), "--report", str(out)]) == 0
+    report = json.loads(out.read_text())
+    assert set(report["links"]) == set(manifest) - {"fork", "upstream"}
+    assert all(link["fork"]["rows"] == 1 and link["fork"]["missing"] == 0 for link in report["links"].values())
+    assert report["history"]["disputed"] == []
+    manifest["entity_identifiers"] = _write(tmp_path, "duplicates", [entity, entity])
+    manifest["org_committee_links"] = _write(tmp_path, "links", [{"committee_id": OTHER}])
+    del manifest["fec_candidate_history"]
+    path.write_text(json.dumps(manifest))
+    assert audit.main([str(path), "--report", str(out)]) == 1
+    report = json.loads(out.read_text())
+    assert report["failed_links"] == ["entity_identifiers", "org_committee_links"]
+    assert report["missing_links"] == ["fec_candidate_history"]
+
+
+def test_refuses_replaced_bytes_missing_parts_and_untyped_columns(tmp_path):
+    manifest = _pair(tmp_path, [_row()], [_text(_row())])
+    manifest["fork"]["rows"] = 2
+    with pytest.raises(ValueError, match="Incomplete selection"):
+        audit.compare(manifest, base=tmp_path)
+    manifest["fork"]["rows"] = 1
+    _write(tmp_path, "fork", [_row(OTHER)], audit.SUBJECT)
+    with pytest.raises(ValueError, match="digest"):
+        audit.compare(manifest, base=tmp_path)
+    manifest["fork"] = _write(tmp_path, "wrong", [{"committee_id": ID}])
+    with pytest.raises(ValueError, match="schema"):
+        audit.compare(manifest, base=tmp_path)
+
+
+def test_refuses_output_over_a_source(tmp_path):
+    manifest = _pair(tmp_path, [_row()], [_text(_row())])
+    path = tmp_path / "manifest.json"
+    path.write_text(json.dumps(manifest))
+    with pytest.raises(SystemExit) as error:
+        audit.main([str(path), "--report", str(tmp_path / "fork.parquet")])
+    assert error.value.code == 2
+    assert audit.compare(manifest, base=tmp_path)["identical"] == 1
