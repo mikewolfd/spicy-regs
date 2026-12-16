@@ -2803,6 +2803,8 @@ def test_scheduled_ddk_waits_for_successful_consumer_refresh() -> None:
     assert job["uses"] == "./.github/workflows/publish-ddk-bridge.yml"
     assert job["with"] == {"mode": "publish"}
     assert bridge[True]["workflow_call"]["inputs"]["mode"]["required"]
+    publish = next(step for step in bridge["jobs"]["publish"]["steps"] if step.get("name") == "Execute DDK catalog bridge")
+    assert "--rebuild-on-input-change" in publish["run"].split("publish)", 1)[1]
     assert etl[True]["workflow_dispatch"]["inputs"]["resume_scheduled_sweep"]["default"] is False
 
 
@@ -2863,7 +2865,7 @@ def test_rulemaking_refuses_stale_input_and_changed_pointer_before_commit() -> N
         with pytest.raises(ddk_bridge.BridgeError, match="rulemaking.*dockets.parquet"):
             collect()
         guarded = ddk_bridge._PointerCommitHookStorage(
-            adapter, pointer_key=ddk_bridge.BRIDGE_POINTER_KEY, collection=collection, purge=False,
+            adapter, pointer_key=ddk_bridge.BRIDGE_POINTER_KEY, collection=collection, purge=False, prior_release_id=None,
         )
         with pytest.raises(ddk_bridge.BridgeError, match="publication.v2.json"):
             guarded.put_bytes(ddk_bridge.BRIDGE_POINTER_KEY, b"candidate", if_none_match=True)
@@ -2931,3 +2933,102 @@ def test_federation_workflow_only_follows_actual_publication() -> None:
     assert refresh["concurrency"]["cancel-in-progress"] is False
     assert refresh[True]["schedule"] and refresh[True]["workflow_dispatch"]["inputs"]["publish"]["default"] is False
     assert "github.repository == 'mikewolfd/spicy-regs'" in refresh["jobs"]["refresh"]["if"]
+
+
+@pytest.mark.parametrize("change", ["once", "twice", "stale-rollup", "competing-publisher", "no-rebuild"])
+def test_bridge_rebuilds_once_only_for_precommit_input_drift(monkeypatch, tmp_path, change):
+    """Exercise the real publisher against a changing index, including its conditional pointer write."""
+    pytest.importorskip("ddk")
+    with _LoopbackR2Server(require_explicit_ua=True) as srv:
+        _seed_pilot_subset_bucket(srv, families=("rulemaking",))
+        storage = ddk_bridge.Boto3BridgeStorageAdapter(srv, bucket="spicy-regs")
+        monkeypatch.setattr(ddk_bridge, "Boto3BridgeStorageAdapter", lambda **kwargs: storage)
+        monkeypatch.setattr(cloudflare, "purge_urls", lambda urls: None)
+        get = storage.get_bytes
+        observed = []
+
+        def drift(key, **kwargs):
+            if key == pub.INDEX_V2_KEY:
+                observed.append(key)
+                if len(observed) == 1 or change == "twice":
+                    raw = srv.objects[key]
+                    if change == "stale-rollup":
+                        index = json.loads(raw)
+                        index["families"]["dockets"]["artifactDigest"] = "sha256:" + "9" * 64
+                        raw = json.dumps(index).encode()
+                    elif change == "competing-publisher":
+                        srv.seed(ddk_bridge.BRIDGE_POINTER_KEY, json.dumps({"release_id": "a" * 64}).encode())
+                    srv.seed(key, raw + b"\n")
+            return get(key, **kwargs)
+
+        monkeypatch.setattr(storage, "get_bytes", drift)
+        out = tmp_path / "receipt.json"
+        status = ddk_bridge.main([
+            "--publish", *([] if change == "no-rebuild" else ["--rebuild-on-input-change"]),
+            "--families", "rulemaking", "--public-base-url", srv.base_url,
+            "--allow-insecure-http", "--output", str(out),
+        ])
+        writes = [w for w in srv.put_log if w["key"] == ddk_bridge.BRIDGE_POINTER_KEY]
+        if change == "once":
+            assert status == 0 and len(observed) == 2
+            [write] = writes
+            assert write["if_none_match"] == "*"
+            selected = json.loads(srv.objects[ddk_bridge.BRIDGE_POINTER_KEY])
+            assert selected["release_id"] == json.loads(out.read_bytes())["release_id"]
+        else:
+            assert status == 1 and not writes and not out.exists()
+            assert len(observed) == (2 if change == "twice" else 1)
+
+
+@pytest.mark.parametrize("failures", [1, 2])
+def test_public_head_timeout_retries_once_on_a_new_connection(monkeypatch, failures):
+    from http.client import HTTPConnection
+
+    with _LoopbackR2Server(require_explicit_ua=True) as srv:
+        srv.seed("held.parquet", b"held")
+        fetcher = ddk_bridge.AnonymousPublicFetcher(srv.base_url, allow_insecure_http=True)
+        connections = []
+        getresponse = HTTPConnection.getresponse
+
+        def respond(conn, *args, **kwargs):
+            if connections:
+                assert connections[-1].sock is None
+            connections.append(conn)
+            if len(connections) <= failures:
+                raise TimeoutError("The read operation timed out")
+            return getresponse(conn, *args, **kwargs)
+
+        monkeypatch.setattr(HTTPConnection, "getresponse", respond)
+        if failures == 1:
+            assert fetcher.head_key("held.parquet")["size"] == 4
+        else:
+            with pytest.raises(Exception, match="Failed HEAD") as error:
+                fetcher.head_key("held.parquet")
+            assert getattr(error.value, "code", None) == "CATALOG-REMOTE-IO"
+            assert isinstance(error.value.__cause__, TimeoutError)
+        assert len(connections) == 2 and connections[0] is not connections[1]
+
+
+@pytest.mark.parametrize("wrapped", [False, True])
+def test_public_get_retries_the_same_range_and_identifies_a_persistent_timeout(monkeypatch, wrapped):
+    with _LoopbackR2Server(require_explicit_ua=True) as srv:
+        srv.seed("body.parquet", b"first-last")
+        fetcher = ddk_bridge.AnonymousPublicFetcher(srv.base_url, allow_insecure_http=True)
+        calls = []
+        open_request = fetcher._opener.open
+
+        def flaky(req, **kwargs):
+            calls.append((req.get_method(), req.get_header("Range"), req.get_header("User-agent")))
+            if len(calls) != 2:
+                error = TimeoutError("The read operation timed out")
+                if wrapped:
+                    raise urllib.error.URLError(error)
+                raise error
+            return open_request(req, **kwargs)
+
+        monkeypatch.setattr(fetcher._opener, "open", flaky)
+        assert fetcher.get_range("body.parquet", 6, 9) == b"last"
+        with pytest.raises(Exception, match="GET .*body.parquet.*timed out") as error:
+            fetcher("body.parquet")
+        assert getattr(error.value, "code", None) == "CATALOG-REMOTE-IO"
+        assert calls == [("GET", "bytes=6-9", fetcher.user_agent)] * 2 + [("GET", None, fetcher.user_agent)] * 2

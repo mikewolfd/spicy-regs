@@ -17,10 +17,11 @@ installs require zero ``ddk`` runtime dependency.
 from __future__ import annotations
 
 import argparse
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import datetime, timezone
+from functools import partial
 from hashlib import sha256
 import http.client
 import importlib
@@ -31,7 +32,7 @@ import re
 import sys
 import tempfile
 from types import MappingProxyType
-from typing import Any, NotRequired, TypedDict, TypeGuard
+from typing import Any, NotRequired, TypedDict, TypeGuard, TypeVar
 import urllib.error
 from urllib.parse import urlsplit
 import urllib.request
@@ -3001,6 +3002,21 @@ class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
         return None
 
 
+_ReadResult = TypeVar("_ReadResult")
+
+
+def _read_with_timeout_retry(method: str, url: str, read: Callable[[], _ReadResult]) -> _ReadResult:
+    """Retry only the timed-out public read, after the first connection has closed."""
+    try:
+        try:
+            return read()
+        except TimeoutError:
+            print(f"{method} timed out for {url}. Retrying once.", file=sys.stderr)
+            return read()
+    except OSError as exc:
+        raise _catalog_error("CATALOG-REMOTE-IO", f"Failed {method} {url}: {exc}") from exc
+
+
 class AnonymousPublicFetcher:
     """No-redirect anonymous HTTPS/HTTP fetcher with explicit ``User-Agent`` propagation.
 
@@ -3061,6 +3077,11 @@ class AnonymousPublicFetcher:
         byte_range: tuple[int, int] | None = None,
     ) -> tuple[bytes, str | None]:
         clean_url = _validate_http_url(url, allow_insecure_http=self.allow_insecure_http, allow_path=True)
+        return _read_with_timeout_retry("GET", clean_url, lambda: self._get_once(clean_url, byte_range))
+
+    def _get_once(
+        self, clean_url: str, byte_range: tuple[int, int] | None,
+    ) -> tuple[bytes, str | None]:
         req = urllib.request.Request(
             clean_url,
             method="GET",
@@ -3099,10 +3120,15 @@ class AnonymousPublicFetcher:
             setattr(err, "http_status", exc.code)
             raise err from exc
         except urllib.error.URLError as exc:
+            if isinstance(exc.reason, TimeoutError):
+                raise exc.reason from exc
             raise _catalog_error("CATALOG-REMOTE-IO", f"Failed to fetch {clean_url}: {exc.reason}") from exc
 
     def head_url(self, url: str) -> dict[str, Any]:
         clean_url = _validate_http_url(url, allow_insecure_http=self.allow_insecure_http, allow_path=True)
+        return _read_with_timeout_retry("HEAD", clean_url, lambda: self._head_once(clean_url))
+
+    def _head_once(self, clean_url: str) -> dict[str, Any]:
         parts = urlsplit(clean_url)
         conn_cls = http.client.HTTPSConnection if parts.scheme == "https" else http.client.HTTPConnection
         conn = conn_cls(parts.hostname or "", parts.port, timeout=self.timeout)
@@ -3135,8 +3161,6 @@ class AnonymousPublicFetcher:
                 "size": size,
                 "contentType": resp.getheader("Content-Type"),
             }
-        except OSError as exc:
-            raise _catalog_error("CATALOG-REMOTE-IO", f"Failed HEAD {clean_url}: {exc}") from exc
         finally:
             conn.close()
 
@@ -4423,11 +4447,22 @@ def dry_run_bridge(
     }
 
 
+class _SourceSelectionChanged(BridgeError):
+    """The origin changed before any write to the public pointer."""
+
+    def __init__(self, path: str, prior_release_id: str | None):
+        super().__init__(f"{path} changed during DDK publication; rebuild before selecting the catalog")
+        self.prior_release_id = prior_release_id
+
+
 class _PointerCommitHookStorage:
     """Recheck the captured selection before the conditional PUT and purge only on success."""
 
-    def __init__(self, inner: Any, *, pointer_key: str, collection: PilotCollection, purge: bool) -> None:
+    def __init__(
+        self, inner: Any, *, pointer_key: str, collection: PilotCollection, purge: bool, prior_release_id: str | None,
+    ) -> None:
         self._inner = inner
+        self._prior_release_id = prior_release_id
         self._pointer_key = pointer_key
         self._collection = collection
         self._purge = purge
@@ -4460,7 +4495,7 @@ class _PointerCommitHookStorage:
                 (pub.SNAPSHOT_POINTER, self._collection.rulemaking_latest_sha256),
             ):
                 if expected is not None and sha256(self._inner.get_bytes(path)).hexdigest() != expected:
-                    raise BridgeError(f"{path} changed during DDK publication; rebuild before selecting the catalog")
+                    raise _SourceSelectionChanged(path, self._prior_release_id)
         result = self._inner.put_bytes(
             key,
             data,
@@ -4544,6 +4579,7 @@ def publish_bridge(
 
     publish_storage = _PointerCommitHookStorage(
         active_storage, pointer_key=pointer_key, collection=collection, purge=purge_pointer_cache,
+        prior_release_id=eff_prior,
     )
 
     table_names = {t.table_name for t in collection.tables}
@@ -4868,6 +4904,11 @@ def build_parser() -> argparse.ArgumentParser:
         ),
     )
     parser.add_argument(
+        "--rebuild-on-input-change",
+        action="store_true",
+        help="Rebuild once if source selection changes before publishing. Requires --publish and temporary staging.",
+    )
+    parser.add_argument(
         "--expect-prior-release-id",
         default="auto",
         help="CAS prior release expectation: 'auto' (re-read live pointer), 'none' (bootstrap), or 64-hex release_id.",
@@ -4938,6 +4979,8 @@ def _json_safe(value: Any) -> Any:
 def main(argv: Sequence[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
+    if args.rebuild_on_input_change and (not args.publish or args.bundle_dir is not None):
+        parser.error("--rebuild-on-input-change requires --publish without --bundle-dir")
     families = _parse_families_arg(args.families)
     try:
         extra_mappings_list: list[SearchSourceMapping] = []
@@ -4963,13 +5006,13 @@ def main(argv: Sequence[str] | None = None) -> int:
                 allow_insecure_http=args.allow_insecure_http,
             )
         elif args.publish:
-            result = publish_bridge(
+            publish = partial(
+                publish_bridge,
                 families=families,
                 public_base_url=args.public_base_url,
                 bridge_prefix=args.bridge_prefix,
                 contracts_dir=args.contracts_dir,
                 bundle_dir=args.bundle_dir,
-                expected_prior_release_id=args.expect_prior_release_id,
                 verify_member_bytes=args.verify_member_bytes,
                 indexed_collections=indexed_collections,
                 extra_search_mappings=extra_mappings,
@@ -4978,6 +5021,15 @@ def main(argv: Sequence[str] | None = None) -> int:
                 user_agent=args.user_agent,
                 allow_insecure_http=args.allow_insecure_http,
             )
+            try:
+                result = publish(expected_prior_release_id=args.expect_prior_release_id)
+            except _SourceSelectionChanged as exc:
+                if not args.rebuild_on_input_change:
+                    raise
+                # Start from new source reads and a new temporary directory. Keep the
+                # original DDK precondition so a concurrent publisher still wins.
+                print(f"{exc}. Rebuilding once.", file=sys.stderr)
+                result = publish(expected_prior_release_id=exc.prior_release_id or "none")
         else:
             result = verify_live_bridge_readback(
                 public_base_url=args.public_base_url,
