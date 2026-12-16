@@ -8,7 +8,7 @@
   "domain": "spicygov",
   "dataProduct": "spicygov",
   "description": {
-    "purpose": "Deterministic ODCS v3.2.0 DataContract for spicy-regs publication family 'comments' (2 table(s)), targeting DDK domain 'spicygov'.",
+    "purpose": "Deterministic ODCS v3.2.0 DataContract for spicy-regs publication family 'comments' (3 table(s)), targeting DDK domain 'spicygov'.",
     "usage": "Verify Parquet Arrow schema parity before publishing or consuming generations."
   },
   "tags": [
@@ -906,6 +906,204 @@
           ]
         }
       ]
+    },
+    {
+      "id": "docket_daily_comment_volume",
+      "name": "docket_daily_comment_volume",
+      "physicalName": "docket_daily_comment_volume.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "Daily comment counts by docket",
+      "description": "One row per docket and UTC day on which Regulations.gov posted at least one comment record. Filter by `docket_id` and order by `day` to chart posting activity. An agency may post comments in batches after receipt. One posted record can represent many submissions.",
+      "properties": [
+        {
+          "name": "docket_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "urn",
+              "value": "urn:rkaf:us:regsgov:"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:administrative-process-stage"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:regulatory:concept:docket-id"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Regulations.gov docket identifier for a collection of related regulatory records."
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "Source docket identifier with surrounding double quotes removed."
+        },
+        {
+          "name": "agency_code",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "urn",
+              "value": "urn:ref:regulations-gov-agency:"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:entity"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:regulatory:concept:agency-code"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Short Regulations.gov agency code used to identify an agency in docket and rulemaking data."
+            },
+            {
+              "vendor": "refspec",
+              "property": "authority",
+              "value": "RefSpec REF-038 Regulations.gov agency projection"
+            }
+          ],
+          "description": "Agency code on the counted records. If codes differ on a docket and day, the first in lexical order represents the group."
+        },
+        {
+          "name": "day",
+          "logicalType": "date",
+          "logicalTypeOptions": {
+            "format": "yyyy-MM-dd"
+          },
+          "physicalType": "Date32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DATE"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 2,
+          "description": "UTC calendar day of `comments.posted_date`, from 1900 through 9999. Dates without an offset keep their stated day."
+        },
+        {
+          "name": "comment_count",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "Posted records for that docket and day, counting each row once regardless of `duplicate_comments`."
+        }
+      ],
+      "dataGranularityDescription": "One row per docket and UTC day on which Regulations.gov posted at least one comment record. Filter by `docket_id` and order by `day` to chart posting activity. An agency may post comments in batches after receipt. One posted record can represent many submissions.",
+      "tags": [
+        "subject:rulemaking",
+        "coverage:derived"
+      ],
+      "relationships": [
+        {
+          "id": "fk-docket_daily_comment_volume-docket_id-to-dockets-docket_id",
+          "type": "foreignKey",
+          "from": "docket_daily_comment_volume.docket_id",
+          "to": "dockets.docket_id",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "unmeasured"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "dockets"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "A posted comment can name a docket absent from the selected dockets. Use a left join to keep those counts."
+            }
+          ]
+        }
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "6b8d5fbc67c953b57e0ad3ed98a25d09daac13b195d88e2134d99c9b60833bfc"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "docket_id",
+            "day"
+          ]
+        }
+      ]
     }
   ],
   "customProperties": [
@@ -937,12 +1135,12 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "d476ade5a7a44dbb34a9f368637ac5074245eff8dc64e6b82ebc73a87f29b981"
+      "value": "6a0ebf0914e9b32453272beb0fce077b026262f72900bf9244344963eeab4765"
     },
     {
       "vendor": "spicy-regs",
       "property": "tableJoinsSha256",
-      "value": "f685512d9365c05a5df5b3ff6f09e5b615ffd5666a36db003a90a04fb9e9b2eb"
+      "value": "3490de9dd9c4d7437844c404afb9b384e4d0036c2842a7487cae9b97181c3b4f"
     }
   ]
 }

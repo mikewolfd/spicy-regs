@@ -1,0 +1,635 @@
+{
+  "apiVersion": "v3.2.0",
+  "kind": "DataContract",
+  "id": "urn:spicy-regs:odcs:family:state-program-approvals",
+  "version": "1.0.0",
+  "name": "spicy-regs state-program-approvals",
+  "status": "active",
+  "domain": "spicygov",
+  "dataProduct": "spicygov",
+  "description": {
+    "purpose": "Deterministic ODCS v3.2.0 DataContract for spicy-regs publication family 'state-program-approvals' (1 table(s)), targeting DDK domain 'spicygov'.",
+    "usage": "Verify Parquet Arrow schema parity before publishing or consuming generations."
+  },
+  "tags": [
+    "ddk-domain:spicygov",
+    "ddk-secondary-domain:RefSpec",
+    "family:state-program-approvals",
+    "subject:rulemaking"
+  ],
+  "schema": [
+    {
+      "id": "state_program_approvals",
+      "name": "state_program_approvals",
+      "physicalName": "state_program_approvals.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "Federal Register actions on state programs",
+      "description": "Find rules and proposed rules about a state's own program, such as a Virginia air plan. Each matching jurisdiction gets a row. Check `document_type` and `action` before interpreting the result. Proposals, disapprovals, corrections and other actions can all match.",
+      "properties": [
+        {
+          "name": "document_number",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "urn",
+              "value": "urn:rkaf:us:frdoc:"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:legal-location"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:regulatory:concept:federal-register-document-number"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Document number assigned to a Federal Register publication."
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "Literal Register number. Pair it with `publication_date` because a number can recur."
+        },
+        {
+          "name": "publication_date",
+          "logicalType": "date",
+          "logicalTypeOptions": {
+            "format": "yyyy-MM-dd"
+          },
+          "physicalType": "Date32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DATE"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 2,
+          "description": "Date the Register published this record. Join to `federal_register` using the ISO date and document number."
+        },
+        {
+          "name": "jurisdiction",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 3,
+          "description": "Postal abbreviation of a state, DC or territory identified in the title."
+        },
+        {
+          "name": "source_record_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Dated Register identity in `document_number@YYYY-MM-DD` form."
+        },
+        {
+          "name": "source_sha256",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Digest of the retained Register listing page, when available."
+        },
+        {
+          "name": "document_type",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Register classification of `Rule` or `Proposed Rule`. A proposal does not establish approval."
+        },
+        {
+          "name": "action",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Publisher's action line when available. Check for corrections, withdrawals, delays and other actions."
+        },
+        {
+          "name": "title",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Register title used to identify the jurisdiction."
+        },
+        {
+          "name": "html_url",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Document page as supplied by the Register."
+        },
+        {
+          "name": "program",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "First qualifying CFR reference in publisher order. The programs are air implementation plans (`sip`), outer continental shelf air rules (`ocs_air`), existing source plans (`state_plan_111d`), operating permits (`title_v`), underground injection (`uic`), municipal landfills (`mswlf`), hazardous waste (`rcra`), underground tanks (`ust`), workplace safety plans (`osha_state_plan`) and surface mining (`smcra`)."
+        },
+        {
+          "name": "cfr_title",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "CFR title number of the selected reference."
+        },
+        {
+          "name": "cfr_part",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "CFR part as written in the selected Register reference."
+        },
+        {
+          "name": "cfr_position",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i32"
+          },
+          "physicalType": "Int32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "INTEGER"
+            }
+          ],
+          "description": "Zero-based position in the dated document's ordered `cfr_references` list."
+        },
+        {
+          "name": "docket_ids",
+          "logicalType": "array",
+          "items": {
+            "logicalType": "string",
+            "physicalType": "Utf8"
+          },
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR[]"
+            },
+            {
+              "vendor": "refspec",
+              "property": "urn",
+              "value": "urn:rkaf:us:regsgov:"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:administrative-process-stage"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:regulatory:concept:docket-id"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Regulations.gov docket identifier for a collection of related regulatory records."
+            }
+          ],
+          "description": "Original Register docket labels in source order, preserving repeats, nulls and empty lists."
+        },
+        {
+          "name": "citation_status",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "`parsed` means the state parser examined the text. `unsupported_jurisdiction` means no parser exists for that jurisdiction. `body_not_held` means the selected collection lacks the dated record. `refused` and `missing_locator` preserve the source collection's outcomes."
+        },
+        {
+          "name": "state_citations",
+          "logicalType": "array",
+          "items": {
+            "logicalType": "string",
+            "physicalType": "Utf8"
+          },
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR[]"
+            }
+          ],
+          "description": "Distinct explicit Virginia or Maryland code references such as `9VAC5-10-20` or `COMAR 26.11.08.10`. An empty list means the parser found none. NULL means no search ran."
+        },
+        {
+          "name": "state_effective_date",
+          "logicalType": "date",
+          "logicalTypeOptions": {
+            "format": "yyyy-MM-dd"
+          },
+          "physicalType": "Date32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DATE"
+            }
+          ],
+          "description": "Latest date from past-tense effective date prose on or before publication, only for a single recognized Virginia or Maryland jurisdiction and an air program. This is a candidate state date. Verify it against the text before use."
+        },
+        {
+          "name": "body_sha256",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Digest of the original rendition behind the parsed text, when parsed."
+        },
+        {
+          "name": "text_sha256",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Digest of the retained text searched for citations, when parsed."
+        },
+        {
+          "name": "body_failure_reason",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Explanation supplied by the body collection for a refusal or missing locator."
+        }
+      ],
+      "dataGranularityDescription": "One dated Federal Register rule or proposed rule per jurisdiction identified in its title.",
+      "tags": [
+        "subject:rulemaking",
+        "coverage:derived"
+      ],
+      "relationships": [
+        {
+          "id": "fk-state_program_approvals-document_number_publication_date-to-federal_register-document_number_publication_date",
+          "type": "foreignKey",
+          "from": [
+            "state_program_approvals.document_number",
+            "state_program_approvals.publication_date"
+          ],
+          "to": [
+            "federal_register.document_number",
+            "federal_register.publication_date"
+          ],
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "unmeasured"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "federal-register"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "keyNormalization",
+              "value": {
+                "child_transforms": [
+                  "identity",
+                  "cast_varchar"
+                ],
+                "parent_transforms": [
+                  "identity",
+                  "cast_varchar"
+                ]
+              }
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Each candidate comes from a dated Register record. A number alone can recur across dates."
+            }
+          ]
+        },
+        {
+          "id": "fk-state_program_approvals-document_number_publication_date_cfr_position_cfr_title_cfr_part-to-federal_register_cfr_references-document_number_publication_date_position_title_part",
+          "type": "foreignKey",
+          "from": [
+            "state_program_approvals.document_number",
+            "state_program_approvals.publication_date",
+            "state_program_approvals.cfr_position",
+            "state_program_approvals.cfr_title",
+            "state_program_approvals.cfr_part"
+          ],
+          "to": [
+            "federal_register_cfr_references.document_number",
+            "federal_register_cfr_references.publication_date",
+            "federal_register_cfr_references.position",
+            "federal_register_cfr_references.title",
+            "federal_register_cfr_references.part"
+          ],
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "unmeasured"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "federal-register-typed"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Match the exact selected reference in publisher order on the same dated record."
+            }
+          ]
+        },
+        {
+          "id": "fk-state_program_approvals-document_number_publication_date-to-federal_register_document_bodies-document_number_publication_date",
+          "type": "foreignKey",
+          "from": [
+            "state_program_approvals.document_number",
+            "state_program_approvals.publication_date"
+          ],
+          "to": [
+            "federal_register_document_bodies.document_number",
+            "federal_register_document_bodies.publication_date"
+          ],
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "unmeasured"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "federal-register-bodies"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "The body collection covers a subset of dated rules and proposals. Use a left join and check citation_status."
+            }
+          ]
+        },
+        {
+          "id": "fk-state_program_approvals-document_number_publication_date-to-federal_register_documents-document_number_publication_date",
+          "type": "foreignKey",
+          "from": [
+            "state_program_approvals.document_number",
+            "state_program_approvals.publication_date"
+          ],
+          "to": [
+            "federal_register_documents.document_number",
+            "federal_register_documents.publication_date"
+          ],
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "unmeasured"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "federal-register-typed"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Use the typed Register record for readers that require DATE on both sides of a relationship."
+            }
+          ]
+        }
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "d876ef9646508087fb4edd87678b08510948166892568233e438550a19fb4901"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "document_number",
+            "publication_date",
+            "jurisdiction"
+          ]
+        }
+      ]
+    }
+  ],
+  "customProperties": [
+    {
+      "vendor": "ddk",
+      "property": "targetDomain",
+      "value": "spicygov"
+    },
+    {
+      "vendor": "ddk",
+      "property": "secondaryDomains",
+      "value": [
+        "RefSpec"
+      ]
+    },
+    {
+      "vendor": "ddk",
+      "property": "arrowSchemaProfile",
+      "value": "urn:ddk:odcs:arrow-declaration:3"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "family",
+      "value": "state-program-approvals"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "pilotWave",
+      "value": false
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "tableMetadataSha256",
+      "value": "6a0ebf0914e9b32453272beb0fce077b026262f72900bf9244344963eeab4765"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "tableJoinsSha256",
+      "value": "3490de9dd9c4d7437844c404afb9b384e4d0036c2842a7487cae9b97181c3b4f"
+    }
+  ]
+}

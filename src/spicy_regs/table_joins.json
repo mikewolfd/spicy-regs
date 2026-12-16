@@ -1545,6 +1545,102 @@
       "measurement": null
     },
     {
+      "child": "state_program_approvals",
+      "child_columns": [
+        "document_number",
+        "publication_date"
+      ],
+      "parent": "federal_register",
+      "parent_columns": [
+        "document_number",
+        "publication_date"
+      ],
+      "kind": "unmeasured",
+      "reason": "Each candidate comes from a dated Register record. A number alone can recur across dates.",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "one",
+      "measurement": null,
+      "normalization": {
+        "child_transforms": [
+          "identity",
+          "cast_varchar"
+        ],
+        "parent_transforms": [
+          "identity",
+          "cast_varchar"
+        ]
+      }
+    },
+    {
+      "child": "state_program_approvals",
+      "child_columns": [
+        "document_number",
+        "publication_date"
+      ],
+      "parent": "federal_register_documents",
+      "parent_columns": [
+        "document_number",
+        "publication_date"
+      ],
+      "kind": "unmeasured",
+      "reason": "Use the typed Register record for readers that require DATE on both sides of a relationship.",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
+      "child": "state_program_approvals",
+      "child_columns": [
+        "document_number",
+        "publication_date"
+      ],
+      "parent": "federal_register_document_bodies",
+      "parent_columns": [
+        "document_number",
+        "publication_date"
+      ],
+      "kind": "unmeasured",
+      "reason": "The body collection covers a subset of dated rules and proposals. Use a left join and check citation_status.",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
+      "child": "state_program_approvals",
+      "child_columns": [
+        "document_number",
+        "publication_date",
+        "cfr_position",
+        "cfr_title",
+        "cfr_part"
+      ],
+      "parent": "federal_register_cfr_references",
+      "parent_columns": [
+        "document_number",
+        "publication_date",
+        "position",
+        "title",
+        "part"
+      ],
+      "kind": "unmeasured",
+      "reason": "Match the exact selected reference in publisher order on the same dated record.",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
       "child": "federal_register_agencies",
       "child_columns": [
         "document_number",
@@ -6044,6 +6140,24 @@
           }
         }
       }
+    },
+    {
+      "child": "docket_daily_comment_volume",
+      "child_columns": [
+        "docket_id"
+      ],
+      "parent": "dockets",
+      "parent_columns": [
+        "docket_id"
+      ],
+      "kind": "unmeasured",
+      "reason": "A posted comment can name a docket absent from the selected dockets. Use a left join to keep those counts.",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "one",
+      "measurement": null
     },
     {
       "child": "comments_index",
@@ -15598,6 +15712,58 @@
         ]
       }
     ],
+    "state_program_approvals": [
+      {
+        "child_columns": [
+          "document_number",
+          "publication_date"
+        ],
+        "parent_table": "federal_register",
+        "parent_columns": [
+          "document_number",
+          "publication_date"
+        ]
+      },
+      {
+        "child_columns": [
+          "document_number",
+          "publication_date"
+        ],
+        "parent_table": "federal_register_documents",
+        "parent_columns": [
+          "document_number",
+          "publication_date"
+        ]
+      },
+      {
+        "child_columns": [
+          "document_number",
+          "publication_date"
+        ],
+        "parent_table": "federal_register_document_bodies",
+        "parent_columns": [
+          "document_number",
+          "publication_date"
+        ]
+      },
+      {
+        "child_columns": [
+          "document_number",
+          "publication_date",
+          "cfr_position",
+          "cfr_title",
+          "cfr_part"
+        ],
+        "parent_table": "federal_register_cfr_references",
+        "parent_columns": [
+          "document_number",
+          "publication_date",
+          "position",
+          "title",
+          "part"
+        ]
+      }
+    ],
     "federal_register_agencies": [
       {
         "child_columns": [
@@ -16641,6 +16807,17 @@
         "parent_table": "agency_stats",
         "parent_columns": [
           "agency_code"
+        ]
+      }
+    ],
+    "docket_daily_comment_volume": [
+      {
+        "child_columns": [
+          "docket_id"
+        ],
+        "parent_table": "dockets",
+        "parent_columns": [
+          "docket_id"
         ]
       }
     ],
