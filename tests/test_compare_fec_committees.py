@@ -242,7 +242,7 @@ def test_unlisted_neighbors_never_affect_pinned_links(tmp_path, literal):
         assert link["missing_examples"] == [OTHER]
 
 
-@pytest.mark.parametrize("table", ["fec_committee_history", "org_committee_links"])
+@pytest.mark.parametrize("table", ["fec_committee_history", "org_committee_links", "fec_committee_relationship_profiles"])
 @pytest.mark.parametrize("invalid", [None, " \t", "\u2003"])
 def test_valid_row_cannot_hide_missing_committee_identity(tmp_path, table, invalid):
     manifest = _linked_pair(tmp_path, [_row()])

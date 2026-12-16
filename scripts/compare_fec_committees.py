@@ -250,9 +250,10 @@ def _links(con, present):
         (column,) = join.child_columns
         (target,) = join.parent_columns
         child = _keys(con, join.child, column, join.child_transforms, join.child_filter)
-        # The financial profile producer also requires the selected entity's ID.
+        # Both profile producers also require an ID for each committee.
         identity = column in REGISTRY.get(join.child, {}).get("identity_fields", ())
-        if (identity or join.child == "fec_financial_profiles") and not all(map(_valid_id, child)):
+        profile = join.child in {"fec_financial_profiles", "fec_committee_relationship_profiles"}
+        if (identity or profile) and not all(map(_valid_id, child)):
             raise ValueError(f"Invalid {join.child} identity: missing or invalid {column}")
         parents = {s: _keys(con, s, target, join.parent_transforms) for s in SIDES}
         entry = {s: _matches(child, parents[s]) for s in SIDES}
