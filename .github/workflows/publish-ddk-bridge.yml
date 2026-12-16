@@ -166,3 +166,13 @@ jobs:
           path: ${{ runner.temp }}/ddk-bridge-result.json
           if-no-files-found: ignore
           retention-days: 14
+
+  refresh-federation:
+    needs: publish
+    if: >-
+      github.repository == 'mikewolfd/spicy-regs' && github.ref == 'refs/heads/main' &&
+      (github.event_name != 'workflow_dispatch' || inputs.mode == 'publish')
+    uses: ./.github/workflows/refresh-ddk-federation.yml
+    with:
+      publish: true
+    secrets: inherit

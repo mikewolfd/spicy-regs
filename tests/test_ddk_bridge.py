@@ -2845,3 +2845,60 @@ def test_rulemaking_refuses_stale_input_and_changed_pointer_before_commit() -> N
         with pytest.raises(ddk_bridge.BridgeError, match="rulemaking/latest.json"):
             guarded.put_bytes(ddk_bridge.BRIDGE_POINTER_KEY, b"candidate", if_none_match=True)
         assert not srv.put_log
+
+
+def test_federation_publication_is_scoped_and_create_only() -> None:
+    srv = _LoopbackR2Server()
+    prefix = ddk_bridge.FEDERATION_PREFIX
+    adapter = ddk_bridge.Boto3BridgeStorageAdapter(srv, bucket="spicy-regs", bridge_prefix=prefix)
+    key = f"{prefix}/objects/{sha256(b'{}').hexdigest()}/record-graph.json"
+    adapter.put_bytes(key, b"{}", if_none_match=True)
+    assert srv.cache_controls[key] == ddk_bridge.CACHE_CONTROL_IMMUTABLE
+    for bad, create in [(key, True), (key, False), (key.replace("record-graph.json", "other"), True),
+                        (ddk_bridge.BRIDGE_POINTER_KEY, True), (adapter.pointer_key, False)]:
+        with pytest.raises(Exception) as exc:
+            adapter.put_bytes(bad, b"{}", if_none_match=create)
+        assert exc.value.code in {"CATALOG-REMOTE-CONFLICT", "CATALOG-WRITE-OUTSIDE-PREFIX"}
+    assert len(srv.put_log) == 1
+
+
+def test_refresh_uses_packaged_profile_and_defaults_to_dry_run(monkeypatch, tmp_path) -> None:
+    import sys
+
+    from ddk import federation_refresh
+    from spicy_regs import ddk_federation
+
+    calls = []
+
+    def record(profile, output, *, storage):
+        assert profile["id"] + "current.json" == ddk_bridge.FEDERATION_URL
+        assert profile["catalogs"]["spicygov"]["id"] == ddk_bridge.DEFAULT_CATALOG_ID
+        assert profile["requiredDiscovery"] == ["spicygov"]
+        calls.append((output, storage))
+        return {"status": "checked"}
+
+    monkeypatch.setattr(federation_refresh, "refresh_federation", record)
+    monkeypatch.setattr(r2, "verified_target_client", lambda: (_LoopbackR2Server(), r2.VERIFIED_BUCKET))
+    args = ["refresh", "--output", str(tmp_path)]
+    monkeypatch.setattr(sys, "argv", args)
+    ddk_federation.main()
+    assert calls == [(tmp_path, None)]
+    monkeypatch.setattr(sys, "argv", [*args, "--publish"])
+    ddk_federation.main()
+    assert calls[-1][1].pointer_key == "ddk-catalogs/federation/current.json"
+
+
+def test_federation_workflow_only_follows_actual_publication() -> None:
+    import yaml
+
+    workflows = Path(__file__).resolve().parents[1] / ".github/workflows"
+    bridge = yaml.safe_load((workflows / "publish-ddk-bridge.yml").read_text())
+    refresh = yaml.safe_load((workflows / "refresh-ddk-federation.yml").read_text())
+    job = bridge["jobs"]["refresh-federation"]
+    assert job["needs"] == "publish" and job["with"]["publish"] is True
+    assert "inputs.mode == 'publish'" in job["if"]
+    assert "github.ref == 'refs/heads/main'" in job["if"]
+    assert job["uses"] == "./.github/workflows/refresh-ddk-federation.yml"
+    assert refresh["concurrency"]["cancel-in-progress"] is False
+    assert refresh[True]["schedule"] and refresh[True]["workflow_dispatch"]["inputs"]["publish"]["default"] is False
+    assert "github.repository == 'mikewolfd/spicy-regs'" in refresh["jobs"]["refresh"]["if"]
