@@ -8,7 +8,7 @@ the current state to that receipt and reads rows only where a binding breaks:
 
 * public: every receipt file must still have its stored version (ETag and size) at its fixed URL;
 * generation: ``publication.v2.json``'s comments family, which the website and MCP server read, must be the
-  receipt's generation;
+  receipt's generation. If the receipt lists daily counts, verify the selected file's version and size;
 * catalog: the comments table must be reachable from the receipt's source through compaction alone, under the
   declared schema. The shared receipt table's identity is recorded beside it but decides nothing: the mirror
   publishes no receipts (ss-juz8), so its "is comments current" and this check's are one rule
@@ -34,7 +34,9 @@ from time import monotonic
 import duckdb
 import httpx
 
-from spicy_regs.pipelines.comments_mirror import FORMAT_VERSION, bind_comments_receipt, public_receipt_drift, receipt_files
+from spicy_regs.pipelines.comments_mirror import (
+    FORMAT_VERSION, bind_comments_receipt, public_receipt_drift, receipt_files, verify_daily_file,
+)
 from spicy_regs.public_url import resolve_r2_base_url
 from spicy_regs.schemas.regulations import RECORD_TYPES
 from spicy_regs.sources import iceberg, publication
@@ -99,6 +101,7 @@ def main() -> int:
             short_circuit=False,
             stage=_stage,
         )
+        verify_daily_file(receipt, binding.family, base, attempts=PUBLIC_ATTEMPTS)
         if binding.is_bound and not (args.agency or args.verify_content):
             family = binding.family
             assert binding.source is not None

@@ -307,3 +307,11 @@ jobs:
     if: ${{ needs.setup.outputs.skip_upload == 'false' }}
     uses: ./.github/workflows/_regulations-refresh.yml
     secrets: inherit
+
+  # Publish only after the nested rollups and their verification have succeeded.
+  # A skipped retry or a manual repair must not select a new public catalog.
+  publish-ddk:
+    needs: refresh-consumers
+    if: ${{ github.event_name == 'schedule' && needs.refresh-consumers.result == 'success' }}
+    uses: ./.github/workflows/publish-ddk-bridge.yml
+    secrets: inherit

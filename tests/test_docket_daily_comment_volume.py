@@ -229,6 +229,12 @@ def test_live_bridge_can_upgrade_but_not_drop_daily_counts(tmp_path):
         assert read["release_id"] == current["release_id"]
         assert name in read["verified_schemas"]
         pointer = server.objects[ddk_bridge.BRIDGE_POINTER_KEY]
+        with pytest.raises(ddk_bridge.BridgeError, match=f"previously published.*{name}"):
+            ddk_bridge.publish_bridge(
+                storage=adapter, expected_prior_release_id=current["release_id"], purge_pointer_cache=False,
+                public_base_url=server.base_url, allow_insecure_http=True, families=("dockets",),
+            )
+        assert server.objects[ddk_bridge.BRIDGE_POINTER_KEY] == pointer
         server.seed(publication.INDEX_V2_KEY, old_index)
         with pytest.raises(ddk_bridge.BridgeError, match="previously published"):
             publish()

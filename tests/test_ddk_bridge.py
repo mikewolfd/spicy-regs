@@ -399,6 +399,14 @@ def _seed_pilot_subset_bucket(
             "tables": tables_entry,
         }
 
+    # A partial catalog still reads the complete publication index.
+    if "rulemaking" in families:
+        for table in ("dockets", "documents", "federal_register", "fr_docket_links", "unified_agenda"):
+            owner = table.replace("_", "-")
+            pub_families.setdefault(owner, {
+                "artifactDigest": "sha256:" + sha256(owner.encode()).hexdigest(),
+                "tables": {table + ".parquet": {"sha256": "sha256:" + "a" * 64, "byteSize": 100}},
+            })
     pub_doc = {"format": "spicy-regs-publication", "version": 2, "families": pub_families}
     pub_bytes = json.dumps(pub_doc, sort_keys=True).encode()
     pub_etag = server.seed(pub.INDEX_V2_KEY, pub_bytes, content_type="application/json", cache_control="no-store")
@@ -440,6 +448,10 @@ def _seed_pilot_subset_bucket(
             "format_version": 2,
             "snapshot_id": snap_id,
             "asserted_at": rulemaking_asserted_at,
+            "inputs": {"native_inputs": {
+                key: {"publication": pub.table_pin(pub_doc, key + ".parquet")}
+                for key in ("dockets", "documents", "federal_register", "fr_docket_links", "unified_agenda")
+            }},
             "artifacts": rm_artifacts,
         }
         rm_manifest_bytes = json.dumps(rm_manifest, sort_keys=True).encode()
@@ -895,6 +907,35 @@ def test_e2e_scope_guidance_and_lookup_keys_published_into_catalog() -> None:
             "scorecard-publishers-directory",
             "published-scorecard-editions",
         } <= preset_ids
+
+
+def test_public_bridge_advertises_federation_without_changing_release(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The scheduled bridge rebuilds current.json. Only that pointer gains discovery."""
+    pytest.importorskip("ddk")
+    with _LoopbackR2Server(require_explicit_ua=True) as srv:
+        families = ("members",)
+        _seed_pilot_subset_bucket(srv, families=families)
+        adapter = ddk_bridge.Boto3BridgeStorageAdapter(srv, bucket="spicy-regs")
+        collection = ddk_bridge.collect_pilot_external_tables(
+            families=families, public_base_url=srv.base_url, allow_insecure_http=True,
+        )
+
+        def build(name: str):
+            return ddk_bridge.build_pilot_bridge_bundle(
+                collection, output_dir=tmp_path / name, storage=adapter, allow_insecure_http=True,
+            )
+
+        preview = build("preview")
+        before = json.loads(preview.plan.pointer_bytes)
+        assert "federation" not in before
+        monkeypatch.setattr(ddk_bridge, "DEFAULT_PUBLIC_BASE_URL", srv.base_url)
+        public = build("public")
+        after = json.loads(public.plan.pointer_bytes)
+        assert after.pop("federation")["url"] == "https://data.spicygov.ai/ddk-catalogs/federation/current.json"
+        assert after == before
+        assert public.lock_sha256 == preview.lock_sha256
+        assert public.plan.manifest_bytes == preview.plan.manifest_bytes
+        assert srv.put_log == []
 
 
 def test_e2e_loopback_pilot_subset_dry_run_publish_full_and_range_readback() -> None:
@@ -2010,19 +2051,23 @@ def test_e2e_search_source_map_single_and_multi_collection_ddk_disclosure() -> N
         assert single_ext["federal_register_bodies"]["searchCollection"] == "federal_register"
 
         # 3. Partial-family build safety: requesting 'legislation' when only 'amendments' is bridged.
+        # Use a separate catalog so the smaller example cannot hide the Register bodies.
+        partial_prefix = "ddk-catalogs/amendments"
         pub_partial = ddk_bridge.publish_bridge(
             families=("amendments",),
             public_base_url=srv.base_url,
-            storage=adapter,
+            bridge_prefix=partial_prefix,
+            storage=ddk_bridge.Boto3BridgeStorageAdapter(srv, bucket="spicy-regs", bridge_prefix=partial_prefix),
             fetcher=fetcher,
-            expected_prior_release_id=pub_single["release_id"],
+            expected_prior_release_id="none",
             indexed_collections=("legislation",),
             verify_member_bytes=False,
             purge_pointer_cache=False,
             allow_insecure_http=True,
         )
         assert pub_partial["search_source_map_count"] == 1
-        cat_partial = _read_catalog_doc(srv, pub_partial["release_id"])
+        cat_partial = json.loads(srv.objects[f"{partial_prefix}/releases/{pub_partial['release_id']}/catalog/catalog.ddk.json"])
+        assert json.loads(srv.objects[ddk_bridge.BRIDGE_POINTER_KEY])["release_id"] == pub_single["release_id"]
         assert list(cat_partial["extensions"][ddk_bridge.SEARCH_SOURCE_MAP_EXT]) == ["amendments"]
 
         # 4. Full multi-collection emission across all 19 non-comment collections (135 datasets),
@@ -2032,7 +2077,7 @@ def test_e2e_search_source_map_single_and_multi_collection_ddk_disclosure() -> N
             public_base_url=srv.base_url,
             storage=adapter,
             fetcher=fetcher,
-            expected_prior_release_id=pub_partial["release_id"],
+            expected_prior_release_id=pub_single["release_id"],
             indexed_collections=ddk_bridge.SEARCH_COLLECTIONS,
             verify_member_bytes=False,
             purge_pointer_cache=False,
@@ -2232,6 +2277,8 @@ def test_e2e_dry_run_cli_and_zero_overlap_search_source_map(tmp_path: Path) -> N
         rc_ok = ddk_bridge.main(
             [
                 "--dry-run",
+                "--bridge-prefix",
+                "ddk-catalogs/preview",
                 "--families",
                 "federal-register-bodies",
                 "--indexed-collections",
@@ -2657,6 +2704,8 @@ def test_e2e_cross_catalog_imports_and_relationships_ss_k8lf(tmp_path: Path) -> 
         rc = ddk_bridge.main(
             [
                 "--dry-run",
+                "--bridge-prefix",
+                "ddk-catalogs/preview",
                 "--families",
                 "members,dockets",
                 "--import-peers",
@@ -2723,3 +2772,84 @@ def test_e2e_cross_catalog_imports_and_relationships_ss_k8lf(tmp_path: Path) -> 
                     fetcher=fetcher,
                     allow_insecure_http=True,
                 )
+
+
+def test_scheduled_ddk_waits_for_successful_consumer_refresh() -> None:
+    import yaml
+
+    workflows = Path(__file__).resolve().parents[1] / ".github/workflows"
+    bridge = yaml.safe_load((workflows / "publish-ddk-bridge.yml").read_text())
+    etl = yaml.safe_load((workflows / "etl-new-pipeline.yml").read_text())
+    assert set(bridge[True]) == {"workflow_call", "workflow_dispatch"}
+    job = etl["jobs"]["publish-ddk"]
+    assert job["needs"] == "refresh-consumers"
+    assert job["uses"] == "./.github/workflows/publish-ddk-bridge.yml"
+    assert job["if"] == "${{ github.event_name == 'schedule' && needs.refresh-consumers.result == 'success' }}"
+
+
+def test_agency_rollup_checks_generation_and_contents_before_publication() -> None:
+    from rulespec_artifacts import canonical_json_bytes, expected_artifact_digest
+
+    with _LoopbackR2Server(require_explicit_ua=True) as srv:
+        families = ("agency-stats",)
+        _seed_pilot_subset_bucket(srv, families=families)
+        index = json.loads(srv.objects[pub.INDEX_V2_KEY])
+        for family, files in {"dockets": ["dockets"], "documents": ["documents"],
+                              "comments": ["comments", "comments_index"]}.items():
+            index["families"][family] = {
+                "artifactDigest": "sha256:" + sha256(family.encode()).hexdigest(),
+                "tables": {key + ".parquet": {"byteSize": 12, "sha256": "sha256:" + "c" * 64} for key in files},
+            }
+        entry = index["families"]["agency-stats"]
+        expected = {k: pub.table_pin(index, k)
+                    for k in ("dockets.parquet", "documents.parquet", "comments.parquet", "comments_index.parquet")}
+
+        def collect(parents):
+            root = {"logicalId": entry["logicalId"], "inputs": [], "spec": {"family": "agency-stats", "parents": parents}}
+            digest = expected_artifact_digest(root)
+            root["artifactDigest"] = entry["artifactDigest"] = digest
+            prefix = "generations/agency-stats/" + digest.split(":")[1]
+            entry["prefix"] = prefix
+            srv.seed(f"{prefix}/artifact.json", canonical_json_bytes(root))
+            srv.seed(pub.INDEX_V2_KEY, json.dumps(index).encode())
+            return ddk_bridge.collect_pilot_external_tables(
+                families=families, public_base_url=srv.base_url, allow_insecure_http=True,
+                verify_artifact_roots=False,
+            )
+
+        for change in ({"artifactDigest": "sha256:" + "d" * 64}, {"sha256": "sha256:" + "e" * 64}, {"byteSize": 11}):
+            with pytest.raises(ddk_bridge.BridgeError, match="agency-stats.*dockets.parquet"):
+                collect({**expected, "dockets.parquet": {**expected["dockets.parquet"], **change}})
+        with pytest.raises(ddk_bridge.BridgeError, match="agency-stats.*comments.parquet"):
+            collect({k: v for k, v in expected.items() if k != "comments.parquet"})
+        assert collect(expected).rollup_inputs == {"agency-stats": expected}
+        assert not srv.put_log
+
+
+def test_rulemaking_refuses_stale_input_and_changed_pointer_before_commit() -> None:
+    with _LoopbackR2Server(require_explicit_ua=True) as srv:
+        _seed_pilot_subset_bucket(srv, families=("rulemaking",))
+        adapter = ddk_bridge.Boto3BridgeStorageAdapter(srv, bucket="spicy-regs")
+
+        def collect():
+            return ddk_bridge.collect_pilot_external_tables(
+                families=("rulemaking",), public_base_url=srv.base_url, allow_insecure_http=True,
+            )
+
+        collection = collect()
+        original = srv.objects[pub.INDEX_V2_KEY]
+        index = json.loads(original)
+        index["families"]["dockets"]["artifactDigest"] = "sha256:" + "9" * 64
+        srv.seed(pub.INDEX_V2_KEY, json.dumps(index).encode())
+        with pytest.raises(ddk_bridge.BridgeError, match="rulemaking.*dockets.parquet"):
+            collect()
+        guarded = ddk_bridge._PointerCommitHookStorage(
+            adapter, pointer_key=ddk_bridge.BRIDGE_POINTER_KEY, collection=collection, purge=False,
+        )
+        with pytest.raises(ddk_bridge.BridgeError, match="publication.v2.json"):
+            guarded.put_bytes(ddk_bridge.BRIDGE_POINTER_KEY, b"candidate", if_none_match=True)
+        srv.seed(pub.INDEX_V2_KEY, original)
+        srv.seed(pub.SNAPSHOT_POINTER, b"{}")
+        with pytest.raises(ddk_bridge.BridgeError, match="rulemaking/latest.json"):
+            guarded.put_bytes(ddk_bridge.BRIDGE_POINTER_KEY, b"candidate", if_none_match=True)
+        assert not srv.put_log

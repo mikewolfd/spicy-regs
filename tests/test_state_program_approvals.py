@@ -281,13 +281,40 @@ def test_generation_pins_both_inputs_and_registers_dated_links(tmp_path):
     assert workflow["jobs"]["run"]["with"]["command"] == command
 
 
-def test_full_ddk_publication_before_and_after_first_approvals_release(monkeypatch):
+@pytest.fixture
+def enrolled_families(monkeypatch):
+    # Rulemaking reads the other four inputs from the same publication index.
+    old = ("dockets", "documents", "federal-register", "federal-register-bodies",
+           "fr-docket-links", "rulemaking", "unified-agenda")
+    enrolled = tuple(sorted((*old, mod.FAMILY)))
+    monkeypatch.setattr(odcs_contracts, "FAMILY_TABLES", {f: odcs_contracts.FAMILY_TABLES[f] for f in enrolled})
+    return old, enrolled
+
+
+def _seed_approvals(server, families):
+    """Give the approvals artifact real parent pins and its own canonical digest."""
+    from rulespec_artifacts import canonical_json_bytes, expected_artifact_digest
+    from tests.test_ddk_bridge import _seed_pilot_subset_bucket
+
+    _seed_pilot_subset_bucket(server, families=families)
+    index = json.loads(server.objects[publication.INDEX_V2_KEY])
+    entry = index["families"][mod.FAMILY]
+    parents = {k: publication.table_pin(index, k) for k in mod.INPUTS}
+    root = {"logicalId": entry["logicalId"], "inputs": [], "spec": {"family": mod.FAMILY, "parents": parents}}
+    digest = expected_artifact_digest(root)
+    root["artifactDigest"] = entry["artifactDigest"] = digest
+    previous = entry["prefix"]
+    prefix = entry["prefix"] = f"generations/{mod.FAMILY}/{digest.split(':')[1]}"
+    server.seed(f"{prefix}/artifact.json", canonical_json_bytes(root))
+    server.seed(f"{prefix}/{mod.OUTPUT}", server.objects[f"{previous}/{mod.OUTPUT}"])
+    server.seed(publication.INDEX_V2_KEY, json.dumps(index).encode())
+
+
+def test_full_ddk_publication_before_and_after_first_approvals_release(enrolled_families):
     from spicy_regs import ddk_bridge as bridge
     from tests.test_ddk_bridge import _LoopbackR2Server, _seed_pilot_subset_bucket
 
-    old = ("federal-register", "rulemaking")
-    enrolled = (*old, mod.FAMILY)
-    monkeypatch.setattr(odcs_contracts, "FAMILY_TABLES", {f: odcs_contracts.FAMILY_TABLES[f] for f in enrolled})
+    old, enrolled = enrolled_families
     auto = bridge._parse_families_arg(["all"])
     with _LoopbackR2Server() as server:
         options: dict[str, Any] = dict(public_base_url=server.base_url, allow_insecure_http=True)
@@ -298,11 +325,20 @@ def test_full_ddk_publication_before_and_after_first_approvals_release(monkeypat
         with pytest.raises(bridge.BridgeError, match="Full cohort"):
             bridge.collect_pilot_external_tables(families=enrolled, **options)
 
-        _seed_pilot_subset_bucket(server, families=enrolled)
+        _seed_approvals(server, enrolled)
         selected = bridge.collect_pilot_external_tables(families=auto, **options)
         assert selected.families == enrolled
         assert mod.TABLE in selected.declared_schemas
         index = json.loads(server.objects[publication.INDEX_V2_KEY])
+        for name in mod.INPUTS:
+            owner = selected.rollup_inputs[mod.FAMILY][name]["family"]
+            table = index["families"][owner]["tables"][name]
+            old_sha = table["sha256"]
+            table["sha256"] = "sha256:" + "f" * 64
+            server.seed(publication.INDEX_V2_KEY, json.dumps(index).encode())
+            with pytest.raises(bridge.BridgeError, match=f"stale or invalid input {name}"):
+                bridge.collect_pilot_external_tables(families=auto, verify_artifact_roots=False, **options)
+            table["sha256"] = old_sha
         index["families"][mod.FAMILY]["tables"] = {}
         server.seed(publication.INDEX_V2_KEY, json.dumps(index).encode())
         with pytest.raises(bridge.BridgeError, match="Full cohort"):
@@ -312,14 +348,12 @@ def test_full_ddk_publication_before_and_after_first_approvals_release(monkeypat
             bridge.collect_pilot_external_tables(families=auto, **options)
 
 
-def test_ddk_readback_uses_pinned_release_after_publication_advances(monkeypatch):
+def test_ddk_readback_uses_pinned_release_after_publication_advances(enrolled_families):
     pytest.importorskip("ddk")
     from spicy_regs import ddk_bridge as bridge
     from tests.test_ddk_bridge import _LoopbackR2Server, _seed_pilot_subset_bucket
 
-    old = ("federal-register", "rulemaking")
-    enrolled = (*old, mod.FAMILY)
-    monkeypatch.setattr(odcs_contracts, "FAMILY_TABLES", {f: odcs_contracts.FAMILY_TABLES[f] for f in enrolled})
+    old, enrolled = enrolled_families
     with _LoopbackR2Server() as server:
         _seed_pilot_subset_bucket(server, families=old)
         options: dict[str, Any] = dict(public_base_url=server.base_url, allow_insecure_http=True, families=("all",))
@@ -327,7 +361,7 @@ def test_ddk_readback_uses_pinned_release_after_publication_advances(monkeypatch
         published = bridge.publish_bridge(
             storage=adapter, expected_prior_release_id="none", purge_pointer_cache=False, **options
         )
-        _seed_pilot_subset_bucket(server, families=enrolled)
+        _seed_approvals(server, enrolled)
         for full in (False, True):
             read = bridge.verify_live_bridge_readback(**options, verify_member_bytes=full)
             assert read["release_id"] == published["release_id"]
@@ -339,6 +373,12 @@ def test_ddk_readback_uses_pinned_release_after_publication_advances(monkeypatch
         assert read["release_id"] == upgraded["release_id"]
         assert mod.TABLE in read["verified_schemas"]
         before = server.objects[bridge.BRIDGE_POINTER_KEY]
+        with pytest.raises(bridge.BridgeError, match="previously published.*state_program_approvals"):
+            bridge.publish_bridge(
+                storage=adapter, purge_pointer_cache=False,
+                public_base_url=server.base_url, allow_insecure_http=True, families=("dockets",),
+            )
+        assert server.objects[bridge.BRIDGE_POINTER_KEY] == before
         current = json.loads(server.objects[publication.INDEX_V2_KEY])
         del current["families"][mod.FAMILY]
         server.seed(publication.INDEX_V2_KEY, json.dumps(current).encode())

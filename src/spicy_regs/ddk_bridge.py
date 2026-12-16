@@ -49,6 +49,7 @@ BRIDGE_USER_AGENT = "spicy-regs-ddk-bridge/1.0"
 MAX_PARQUET_FOOTER_BYTES = 128 << 20
 
 DEFAULT_PUBLIC_BASE_URL = r2.VERIFIED_PUBLIC_URL
+FEDERATION_URL = f"{DEFAULT_PUBLIC_BASE_URL}/ddk-catalogs/federation/current.json"
 DEFAULT_BUCKET = r2.VERIFIED_BUCKET
 DEFAULT_DATASET = "spicy-regs-pilot"
 DEFAULT_CATALOG_ID = "urn:spicy-regs:catalog:public"
@@ -3249,6 +3250,7 @@ class PilotCollection:
     rulemaking_manifest_sha256: str | None
     odcs_manifest_sha256: str
     family_generations: Mapping[str, str]
+    rollup_inputs: dict[str, dict[str, dict]]
 
     @property
     def member_count(self) -> int:
@@ -3514,6 +3516,39 @@ def _build_odps_product(
     }
 
 
+def _regulatory_rollups() -> dict[str, tuple[str, ...]]:
+    """Check the inputs declared by the scheduled producers and any selected approvals."""
+    from spicy_regs.pipelines.rollups.agency_monthly_volume import AgencyMonthlyVolumeRollup
+    from spicy_regs.pipelines.rollups.agency_stats import AgencyStatsRollup
+    from spicy_regs.pipelines.rollups.discovery_signals import DiscoverySignalsRollup
+    from spicy_regs.pipelines.rollups.feed_summary import FeedSummaryRollup
+    from spicy_regs.pipelines.rollups.org_committee_links import OrgCommitteeLinksRollup
+    from spicy_regs.pipelines.rollups.state_program_approvals import StateProgramApprovalsRollup
+
+    producers = (AgencyMonthlyVolumeRollup, AgencyStatsRollup, DiscoverySignalsRollup,
+                 FeedSummaryRollup, OrgCommitteeLinksRollup, StateProgramApprovalsRollup)
+    return {p.name: (*p.inputs, *p.remote_inputs) for p in producers}
+
+
+def _check_rollup_inputs(
+    family: str, index: Mapping, required: Sequence[str], recorded: Any,
+) -> dict[str, dict]:
+    """Check file identity and generation, including remote and partitioned inputs."""
+    if not isinstance(recorded, dict) or recorded.keys() != set(required):
+        keys = set(recorded) if isinstance(recorded, dict) else set()
+        raise BridgeError(f"{family}: unexpected or missing input evidence: {sorted(set(required) ^ keys)}")
+    verified = {}
+    for name in required:
+        try:
+            current = pub.table_pin(index, name)
+        except pub.PublicationError as exc:
+            raise BridgeError(f"{family}: missing selected input {name}") from exc
+        if recorded[name] != current:
+            raise BridgeError(f"{family}: stale or invalid input {name}; rebuild against {current['artifactDigest']}")
+        verified[name] = current
+    return verified
+
+
 def _require_legacy_comments_generation(
     generation_digest: str, fetcher: AnonymousPublicFetcher, *, root_raw: bytes | None = None,
 ) -> None:
@@ -3586,7 +3621,7 @@ def collect_pilot_external_tables(
     pub_v2: Mapping[str, Any] | None = None
     source_index_sha256: str | None = None
     source_index_etag: str | None = None
-    if standard_families:
+    if standard_families or include_rulemaking:
         pub_raw, source_index_etag = active_fetcher(pub.INDEX_V2_KEY)
         source_index_sha256 = sha256(pub_raw).hexdigest()
         pub_v2 = json.loads(pub_raw)
@@ -3611,6 +3646,8 @@ def collect_pilot_external_tables(
     family_generations: dict[str, str] = {}
     upstream_timestamps: list[datetime] = []
 
+    rollups = _regulatory_rollups()
+    rollup_inputs: dict[str, dict[str, dict]] = {}
     for family in standard_families:
         loaded = odcs_contracts.load_enrolled_family_contract(family, contracts_dir=contracts_dir)
         if loaded is None:
@@ -3633,13 +3670,22 @@ def collect_pilot_external_tables(
                 f"Family {family!r} prefix {gen_prefix!r} disagrees with expected {expected_prefix!r}"
             )
         art_raw = None
-        if verify_artifact_roots:
+        if verify_artifact_roots or family in rollups:
             art_raw, _ = active_fetcher(f"{gen_prefix}/artifact.json")
-            art_doc = json.loads(art_raw)
-            if not isinstance(art_doc, Mapping) or art_doc.get("artifactDigest") != artifact_digest:
-                raise BridgeError(
-                    f"Generation root {gen_prefix}/artifact.json digest disagrees with {pub.INDEX_V2_KEY}"
-                )
+            if family in rollups:
+                try:
+                    spec = pub.family_root(art_raw, fam_entry).get("spec")
+                except pub.PublicationError as exc:
+                    raise BridgeError(f"{family}: invalid rollup root") from exc
+                if not isinstance(spec, dict) or spec.get("family") != family:
+                    raise BridgeError(f"{family}: wrong rollup root")
+                rollup_inputs[family] = _check_rollup_inputs(family, pub_v2, rollups[family], spec.get("parents"))
+            else:
+                art_doc = json.loads(art_raw)
+                if not isinstance(art_doc, Mapping) or art_doc.get("artifactDigest") != artifact_digest:
+                    raise BridgeError(
+                        f"Generation root {gen_prefix}/artifact.json digest disagrees with {pub.INDEX_V2_KEY}"
+                    )
 
         if isinstance(fam_entry.get("publishedAt"), str) and fam_entry["publishedAt"].strip():
             upstream_timestamps.append(_parse_utc_timestamp(fam_entry["publishedAt"], label=f"{family}.publishedAt"))
@@ -3865,6 +3911,18 @@ def collect_pilot_external_tables(
         if not isinstance(rm_manifest, Mapping) or rm_manifest.get("snapshot_id") != snapshot_id:
             raise BridgeError(f"Rulemaking manifest snapshot_id disagrees with {pub.SNAPSHOT_POINTER}")
 
+        from spicy_regs.pipelines.rulemaking_dataset import RulemakingDatasetPipeline
+
+        inputs = rm_manifest.get("inputs")
+        native = inputs.get("native_inputs") if isinstance(inputs, dict) else None
+        if not isinstance(native, dict):
+            raise BridgeError("rulemaking: missing native input evidence")
+        assert pub_v2 is not None
+        rollup_inputs["rulemaking"] = _check_rollup_inputs(
+            "rulemaking", pub_v2, RulemakingDatasetPipeline.source_inputs,
+            {f"{k}.parquet": v.get("publication") if isinstance(v, dict) else None for k, v in native.items()},
+        )
+
         for ts_field in ("asserted_at", "published_at"):
             ts_val = rm_manifest.get(ts_field)
             if isinstance(ts_val, str) and ts_val.strip():
@@ -3972,6 +4030,7 @@ def collect_pilot_external_tables(
         rulemaking_manifest_sha256=rulemaking_manifest_sha256,
         odcs_manifest_sha256=odcs_manifest_sha256,
         family_generations=family_generations,
+        rollup_inputs=rollup_inputs,
     )
 
 
@@ -4119,7 +4178,16 @@ def build_pilot_bridge_bundle(
     )
     all_relationships = (*collection.relationships, *cross_rels)
     eff_prior = ... if expected_prior_release_id is _SENTINEL else expected_prior_release_id
+    # Discovery belongs to the public pointer. Never put it in the release identity
+    # or advertise production membership on a preview, test or private catalog.
+    advertise = (
+        audience == "public"
+        and catalog_id == DEFAULT_CATALOG_ID
+        and collection.public_base_url.rstrip("/") == DEFAULT_PUBLIC_BASE_URL
+        and collection.bridge_prefix == BRIDGE_PREFIX
+    )
     return dp.build_external_generation_bundle(
+        federation_url=FEDERATION_URL if advertise else None,
         tables=ddk_tables,
         destination=destination,
         output_dir=output_dir,
@@ -4199,19 +4267,11 @@ def _selected_tables(pointer: Mapping, pointer_key: str, read_bytes) -> dict[str
 
 
 def _bridge_prior(
-    storage: Any, pointer_key: str, expected: Any, collection: PilotCollection, families: Sequence[str] | None
+    storage: Any, pointer_key: str, expected: Any, collection: PilotCollection,
 ) -> str | None:
-    """Permit older publications until each new table first enters the selected DDK release."""
+    """A partial run must never remove tables from a previously selected release."""
     if expected == "none":
         return None  # DDK's conditional create requires an absent pointer.
-    optional = set()
-    if tuple(families or ()) == ("all",):
-        optional.add("state_program_approvals")
-    if "comments" in collection.families:
-        optional.add("docket_daily_comment_volume")
-    omitted = optional.difference(collection.declared_schemas)
-    if expected != "auto" and not omitted:
-        return expected
     try:
         raw = storage.get_bytes(pointer_key)
     except Exception as exc:
@@ -4221,10 +4281,10 @@ def _bridge_prior(
     pointer = json.loads(raw)
     if not isinstance(pointer, Mapping) or not isinstance(pointer.get("release_id"), str):
         raise BridgeError(f"Existing live pointer {pointer_key!r} is missing valid release_id")
-    if omitted:
-        removed = omitted.intersection(_selected_tables(pointer, pointer_key, storage.get_bytes))
-        if removed:
-            raise BridgeError(f"Refusing to remove previously published DDK tables: {sorted(removed)}")
+    previous = _selected_tables(pointer, pointer_key, storage.get_bytes)
+    removed = previous.keys() - collection.declared_schemas.keys()
+    if removed:
+        raise BridgeError(f"Refusing to remove previously published DDK tables: {sorted(removed)}")
     return pointer["release_id"] if expected == "auto" else expected
 
 
@@ -4275,7 +4335,7 @@ def dry_run_bridge(
         allow_insecure_http=allow_insecure_http,
     )
     pointer_key = f"{collection.bridge_prefix}/current.json"
-    eff_prior = _bridge_prior(active_storage, pointer_key, expected_prior_release_id, collection, families)
+    eff_prior = _bridge_prior(active_storage, pointer_key, expected_prior_release_id, collection)
 
     table_names = {t.table_name for t in collection.tables}
     with tempfile.TemporaryDirectory(prefix="spicy-regs-ddk-dryrun-") as tmp_dir:
@@ -4346,6 +4406,7 @@ def dry_run_bridge(
         "catalog_upload_count": len(dry_receipt["catalog_uploads"]),
         "catalog_reused_count": len(dry_receipt["catalog_reused"]),
         "family_generations": dict(collection.family_generations),
+        "rollup_inputs": collection.rollup_inputs,
         "search_source_map_count": len(emitted_search_map),
         "search_collections": list(dict.fromkeys(v["searchCollection"] for v in emitted_search_map.values())),
         **iceberg_check,
@@ -4353,12 +4414,13 @@ def dry_run_bridge(
 
 
 class _PointerCommitHookStorage:
-    """Thin ``ObjectStoragePort`` proxy that fires ``on_pointer_commit`` right after ``pointer_key`` PUT succeeds."""
+    """Recheck the captured selection before the conditional PUT and purge only on success."""
 
-    def __init__(self, inner: Any, *, pointer_key: str, on_pointer_commit: Any) -> None:
+    def __init__(self, inner: Any, *, pointer_key: str, collection: PilotCollection, purge: bool) -> None:
         self._inner = inner
         self._pointer_key = pointer_key
-        self._on_pointer_commit = on_pointer_commit
+        self._collection = collection
+        self._purge = purge
 
     def head_object(self, key: str) -> dict[str, Any]:
         return self._inner.head_object(key)
@@ -4381,6 +4443,14 @@ class _PointerCommitHookStorage:
         if_match: str | None = None,
         if_none_match: bool = False,
     ) -> dict[str, Any]:
+        if key == self._pointer_key and self._collection.rollup_inputs:
+            # Read origin, not the CDN. An old selection can remain cached during the build.
+            for path, expected in (
+                (pub.INDEX_V2_KEY, self._collection.source_index_sha256),
+                (pub.SNAPSHOT_POINTER, self._collection.rulemaking_latest_sha256),
+            ):
+                if expected is not None and sha256(self._inner.get_bytes(path)).hexdigest() != expected:
+                    raise BridgeError(f"{path} changed during DDK publication; rebuild before selecting the catalog")
         result = self._inner.put_bytes(
             key,
             data,
@@ -4388,8 +4458,8 @@ class _PointerCommitHookStorage:
             if_match=if_match,
             if_none_match=if_none_match,
         )
-        if key == self._pointer_key:
-            self._on_pointer_commit(result)
+        if key == self._pointer_key and self._purge:
+            cloudflare.purge_urls([f"{self._collection.public_base_url}/{key}"])
         return result
 
     def delete_object(self, key: str) -> None:
@@ -4460,17 +4530,10 @@ def publish_bridge(
         allow_insecure_http=allow_insecure_http,
     )
     pointer_key = f"{collection.bridge_prefix}/current.json"
-    eff_prior = _bridge_prior(active_storage, pointer_key, expected_prior_release_id, collection, families)
+    eff_prior = _bridge_prior(active_storage, pointer_key, expected_prior_release_id, collection)
 
-    pointer_url = f"{collection.public_base_url}/{pointer_key}"
-    publish_storage: Any = (
-        _PointerCommitHookStorage(
-            active_storage,
-            pointer_key=pointer_key,
-            on_pointer_commit=lambda _res: cloudflare.purge_urls([pointer_url]),
-        )
-        if purge_pointer_cache
-        else active_storage
+    publish_storage = _PointerCommitHookStorage(
+        active_storage, pointer_key=pointer_key, collection=collection, purge=purge_pointer_cache,
     )
 
     table_names = {t.table_name for t in collection.tables}
@@ -4547,6 +4610,7 @@ def publish_bridge(
         "import_count": len(eff_imports),
         "imported_catalogs": sorted(eff_imports),
         "family_generations": dict(collection.family_generations),
+        "rollup_inputs": collection.rollup_inputs,
         "search_source_map_count": len(emitted_search_map),
         "search_collections": list(dict.fromkeys(v["searchCollection"] for v in emitted_search_map.values())),
         **iceberg_check,

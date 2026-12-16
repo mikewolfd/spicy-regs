@@ -274,14 +274,29 @@ def bind_comments_receipt(
     )
 
 
-def _daily_etag(family: Mapping, base_url: str) -> str:
-    """Bind the generation-only file to the same stored and publicly visible bytes."""
+def _daily_etag(family: Mapping, base_url: str, *, check_storage: bool = True, attempts: int = 1) -> str:
+    """Only the publication job needs private storage access."""
     key = f"{family['prefix']}/{DAILY_KEY}"
-    stored = r2.object_version(key)
-    if (not stored or not stored.get("etag") or stored["bytes"] != family["tables"][DAILY_KEY]["byteSize"]
-            or publication.public_object_version(f"{base_url.rstrip('/')}/{key}") != stored):
+    public = publication.public_object_version(f"{base_url.rstrip('/')}/{key}", attempts=attempts)
+    if (not public or not public.get("etag") or public["bytes"] != family["tables"][DAILY_KEY]["byteSize"]
+            or (check_storage and r2.object_version(key) != public)):
         raise RuntimeError(f"Missing or inconsistent daily comment file: {key}")
-    return stored["etag"]
+    return public["etag"]
+
+
+def verify_daily_file(receipt: Mapping, family: Mapping | None, base_url: str, *,
+                      check_storage: bool = False, attempts: int = 1) -> None:
+    """The daily file lives under the selected generation, outside the fixed public URLs."""
+    recorded = receipt.get("generation") or {}
+    current = (family or {}).get("tables", {})
+    prior = recorded.get("tables", {})
+    if DAILY_KEY not in current and DAILY_KEY not in prior and "daily_etag" not in receipt:
+        return  # Both the receipt and the selection predate daily counts.
+    if (not family or not family.get("prefix") or family["prefix"] != recorded.get("prefix")
+            or not isinstance(current.get(DAILY_KEY), Mapping) or current[DAILY_KEY] != prior.get(DAILY_KEY)):
+        raise RuntimeError("Daily comment file disagrees with the published receipt")
+    if _daily_etag(family, base_url, check_storage=check_storage, attempts=attempts) != receipt.get("daily_etag"):
+        raise RuntimeError("Daily comment file version changed since publication")
 
 
 def _receipt_matches(receipt: Mapping | None, base_url: str, *, record_type: RecordType | None = None) -> bool:
@@ -306,16 +321,7 @@ def _receipt_matches(receipt: Mapping | None, base_url: str, *, record_type: Rec
     if not binding.is_bound or family is None or not set(TABLES).issubset(family.get("tables", {})):
         return False
 
-    # The daily table lives only under the generation prefix. The fixed-file
-    # checks above cannot detect its deletion or a changed index descriptor.
-    daily = family["tables"][DAILY_KEY]
-    recorded = (receipt or {}).get("generation", {})
-    prefix = family.get("prefix")
-    if (not prefix or prefix != recorded.get("prefix")
-            or daily != recorded.get("tables", {}).get(DAILY_KEY)):
-        raise RuntimeError("Daily comment file disagrees with the published receipt")
-    if _daily_etag(family, base_url) != (receipt or {}).get("daily_etag"):
-        raise RuntimeError("Daily comment file version changed since publication")
+    verify_daily_file(receipt or {}, family, base_url, check_storage=True)
     return True
 
 

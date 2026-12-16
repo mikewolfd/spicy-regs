@@ -68,13 +68,30 @@ separately published `rulemaking` snapshot. `--families all` checks the full enr
 against the live publication index. Every selected contract must match its live table list
 exactly. `ecfr-snapshots` has a source directory entry and no live table-bearing generation.
 
-The `state-program-approvals` family has a manual producer. Before its first publication,
-`--families all` omits it if the selected index has no entry. Once listed, the family must
-pass the same table and artifact checks as other families. Selecting it by name always
-requires its publication. Standalone readback uses the selected DDK release's own table list
-so an earlier release remains verifiable after the source index advances.
+The scheduled ETL calls `publish-ddk-bridge.yml` only after `refresh-consumers` succeeds.
+A skipped retry, failed rollup, or failed verification leaves the previous DDK selection in place.
+Manual publication remains available through the bridge workflow.
 
-The scheduled workflow and manual GitHub Actions runs default to `all`. Manual runs also accept
+The bridge compares each regulatory rollup's recorded inputs with the selected publication
+index. It uses the producers' declared local and remote inputs, including the rulemaking
+snapshot's native inputs. The comparison covers the generation digest, table digest or
+partition descriptor, and size. See `rollup_inputs` in the dry-run or publish receipt.
+The bridge checks the source index and rulemaking pointer at storage again immediately
+before it selects the new DDK release. If either moved, retry against the new selection.
+For a mismatched input, rebuild the affected rollup first. Independently scheduled
+families outside the regulatory refresh keep their own publication cycles.
+
+Before the first manual publication of `state-program-approvals`, `--families all`
+omits it. After the first publication, rebuild approvals whenever either the
+Federal Register entries or their body text changes, before running the bridge.
+A stale input stops publication and leaves the last complete DDK release selected.
+Standalone readback uses that release's own table list, even if the source index advances.
+
+Publishing a smaller set of families over an existing catalog would hide tables
+from readers. The bridge rejects that change. Use a separate `--bridge-prefix`
+for a smaller catalog.
+
+Scheduled and manual GitHub Actions runs default to `all`. Manual runs also accept
 `pilot` or a comma-separated list of family slugs. The standalone bridge CLI defaults to these
 pilot families.
 

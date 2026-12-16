@@ -6,8 +6,7 @@ name: Publish DDK catalog bridge
 # or duplicating Parquet files.
 
 on:
-  schedule:
-    - cron: '30 7 * * *'
+  workflow_call:
   workflow_dispatch:
     inputs:
       mode:
@@ -77,6 +76,7 @@ jobs:
           CLOUDFLARE_ZONE_ID: ${{ secrets.CLOUDFLARE_ZONE_ID }}
         run: |
           set -euo pipefail
+          unset SPICYGOV_RAW_ROOT R2_ALLOW_SHRINK R2_MIN_SIZE_RATIO
           OUT="$RUNNER_TEMP/ddk-bridge-result.json"
           BASE_URL="${R2_PUBLIC_URL%/}"
           SEARCH_ARGS=()
@@ -147,6 +147,8 @@ jobs:
           if data.get("search_source_map_count") is not None:
               cols = ", ".join(data.get("search_collections") or ()) or "none"
               print(f"- **Search source-map entries:** `{data['search_source_map_count']}` ({cols})")
+          for name, parents in sorted(data.get("rollup_inputs", {}).items()):
+              print(f"- Verified {name} against {len(parents)} selected inputs")
           fams = data.get("family_generations") or {}
           if fams:
               print("")
