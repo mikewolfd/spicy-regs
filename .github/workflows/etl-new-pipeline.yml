@@ -328,13 +328,24 @@ jobs:
     uses: ./.github/workflows/_regulations-refresh.yml
     secrets: inherit
 
-  # Publish only after the nested rollups and their verification have succeeded.
-  # Manual repairs stay separate from an explicit recovery of the scheduled sweep.
-  publish-ddk:
+  # The Register entries and document text refresh independently. Check both
+  # once per scheduled publication, including an explicit sweep recovery.
+  refresh-approvals:
     needs: refresh-consumers
     if: >-
       needs.refresh-consumers.result == 'success' && github.ref == 'refs/heads/main' &&
       (github.event_name == 'schedule' || inputs.resume_scheduled_sweep)
+    uses: ./.github/workflows/_rollup.yml
+    secrets: inherit
+    with:
+      command: run-rollup-state-program-approvals
+      approvals_if_changed: true
+      # Retry against the current inputs even if a failed attempt saved an older build.
+      resume_mode: 'off'
+      timeout_minutes: 30
+
+  publish-ddk:
+    needs: refresh-approvals
     uses: ./.github/workflows/publish-ddk-bridge.yml
     with:
       mode: publish

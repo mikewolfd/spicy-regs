@@ -182,6 +182,11 @@ on:
         required: false
         default: false
         type: boolean
+      approvals_if_changed:
+        description: 'Skip state program approvals when both Federal Register inputs are current'
+        required: false
+        default: false
+        type: boolean
       fr_typed_force_rebuild:
         description: 'federal-register-typed: rebuild all four typed tables from every pinned R2 blob instead of incremental merge'
         required: false
@@ -576,6 +581,7 @@ jobs:
               'resume_run_attempt',
               'resume_mode',
               'fr_request_interval_seconds',
+              'approvals_if_changed',
           }
           prior_scope = {k: v for k, v in prior_inv.get('inputs', {}).items() if k not in operational}
           current_scope = {k: v for k, v in current_inv.get('inputs', {}).items() if k not in operational}
@@ -729,6 +735,7 @@ jobs:
           FR_BODIES_SINCE: ${{ inputs.fr_bodies_since }}
           FR_BODIES_MAX_NEW: ${{ inputs.fr_bodies_max_new }}
           FR_BODIES_RETRY_FAILED: ${{ inputs.fr_bodies_retry_failed }}
+          APPROVALS_IF_CHANGED: ${{ inputs.approvals_if_changed }}
           FR_TYPED_FORCE_REBUILD: ${{ inputs.fr_typed_force_rebuild }}
           USASPENDING_EVERY_FUNDED: ${{ inputs.usaspending_every_funded }}
           LDA_FILING_YEAR: ${{ inputs.lda_filing_year }}
