@@ -7,7 +7,7 @@ current native subject joins; they never reconstruct an older storage format.
 from __future__ import annotations
 
 from collections.abc import Collection, Sequence
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from hashlib import sha256
 from pathlib import Path
 import shutil
@@ -142,9 +142,17 @@ def _copy(con, sql, path, *, resources: ExportResources | None = None, parameter
             con.execute(statement)
         else:
             con.execute(statement, parameters)
-    finally:
+    except BaseException:
         if restore_order:
-            con.execute('SET preserve_insertion_order = true')
+            import duckdb
+
+            # An aborted transaction refuses SET until rollback. Keep the COPY
+            # exception so the caller can classify it and discard the connection.
+            with suppress(duckdb.TransactionException):
+                con.execute('SET preserve_insertion_order = true')
+        raise
+    if restore_order:
+        con.execute('SET preserve_insertion_order = true')
 
 
 def _rows(path, *, columns=None):

@@ -803,3 +803,43 @@ def test_merge_comments_does_not_retry_client_errors(tmp_path, local_catalog, mo
     with pytest.raises(duckdb.HTTPException, match="403"):
         iceberg.merge_comments(staging, COMMENT)
     assert flaky.connects == 1
+
+
+@pytest.mark.parametrize("message", [
+    "IO Error: Timeout was reached error for HTTP PUT to 'object'",
+    "IO Error: Timeout was reached error for HTTP POST to 'commit'",
+    "IO Error: Timeout was reached reading a local file",
+    "IO Error: Permission denied for HTTP GET to 'object'",
+])
+def test_other_io_errors_are_not_retried(message):
+    assert not iceberg._is_transient_catalog_error(duckdb.IOException(message))
+
+
+def test_merge_comments_retries_get_timeout_after_aborted_copy(tmp_path, local_catalog, monkeypatch):
+    """Reproduce the rolling read failure, including DuckDB refusing SET before rollback."""
+    staging = tmp_path / "staging"
+    _write_comment_staging(staging, "EPA", [_comment("EPA-1-0001", "EPA-1", "EPA", "2025-01-01")])
+    local_catalog.execute("SET preserve_insertion_order = true")
+    events = []
+
+    class FirstConnection:
+        def execute(self, sql, *args):
+            if sql.startswith(f"COPY (SELECT * FROM {iceberg._qualified(COMMENT)} WHERE") and "_staged_comments" in sql:
+                with pytest.raises(duckdb.InvalidInputException):
+                    local_catalog.execute("SELECT error('abort the read transaction')")
+                events.append("timeout")
+                raise duckdb.IOException("IO Error: Timeout was reached error for HTTP GET to 'comments/data/1'")
+            result = local_catalog.execute(sql, *args)
+            if sql == "ROLLBACK":
+                events.append("rollback")
+            return result
+
+        def close(self):
+            events.append("close")
+
+    connections = iter([FirstConnection(), _FailFirstCatalogMerges(local_catalog, n=0).connect()])
+    monkeypatch.setattr(iceberg, "_connect", lambda: next(connections))
+    monkeypatch.setattr(iceberg.time, "sleep", events.append)
+    assert iceberg.merge_comments(staging, COMMENT) == 1
+    assert events == ["timeout", "rollback", "close", 2]
+    assert local_catalog.execute(f"SELECT count(*) FROM {iceberg._qualified(COMMENT)}").fetchone() == (1,)

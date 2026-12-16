@@ -169,10 +169,15 @@ _TRANSIENT_HTTP_STATUS = re.compile(r"\bHTTP (?:code )?(?:5\d\d|429)\b")
 
 
 def _is_transient_catalog_error(exc: BaseException) -> bool:
-    """True for a DuckDB HTTP error carrying a 5xx/429 status."""
+    """Retry HTTP 5xx/429 responses and timed-out reads, never ambiguous write timeouts."""
     import duckdb
 
-    return isinstance(exc, duckdb.HTTPException) and bool(_TRANSIENT_HTTP_STATUS.search(str(exc)))
+    if isinstance(exc, duckdb.HTTPException) and _TRANSIENT_HTTP_STATUS.search(str(exc)):
+        return True
+    # httpfs surfaces a request timeout without a response status as IOException.
+    return isinstance(exc, duckdb.IOException) and str(exc).startswith(
+        "IO Error: Timeout was reached error for HTTP GET to "
+    )
 
 
 def _with_catalog_retry(what: str, work: Callable[[Any], _T], *, connect: Callable[[], Any] = _connect) -> _T:
