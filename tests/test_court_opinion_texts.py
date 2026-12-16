@@ -882,7 +882,9 @@ def test_explorer_court_opinion_texts_lineage():
     candidate = explorer_metadata.build_bundle(index, descriptions=descriptions)
     assert [source["id"] for source in candidate["tables"][texts]["sources"]] == ["courts"]
     assert candidate["tables"][texts]["sourceEvidence"].endswith("build_court_opinion_texts.py")
-    assert candidate["tables"][texts]["recordIdentity"]["columns"] == ["opinion_id"]
+    assert candidate["tables"][texts]["recordIdentity"]["columns"] == [
+        "opinion_id", "source_column", "source_text_sha256", "dump_date"
+    ]
 
 
 def test_opinion_markdown_preserves_bodyless_footnotemarks_as_literal_text() -> None:

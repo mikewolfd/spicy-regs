@@ -31,7 +31,7 @@ import re
 import sys
 import tempfile
 from types import MappingProxyType
-from typing import Any, NotRequired, TypedDict
+from typing import Any, NotRequired, TypedDict, TypeGuard
 import urllib.error
 from urllib.parse import urlsplit
 import urllib.request
@@ -1439,21 +1439,24 @@ def load_extra_search_source_mappings(
     if not isinstance(doc, Mapping):
         return ()
 
+    def is_mapping(value: object) -> TypeGuard[Mapping[str, Any]]:
+        # JSON object keys are strings at every nesting level.
+        return isinstance(value, Mapping)
+
+    def mappings(raw: object) -> tuple[SearchSourceMapping, ...]:
+        if not is_mapping(raw):
+            return ()
+        return tuple(
+            search_source_mapping_from_dict(sid, item) for sid, item in sorted(raw.items()) if is_mapping(item)
+        )
+
     raw_by_catalog = doc.get("ddk_source_map_targets")
     if isinstance(raw_by_catalog, Mapping):
-        scoped = raw_by_catalog.get(catalog)
-        if isinstance(scoped, Mapping):
-            for sid, item in sorted(scoped.items()):
-                if isinstance(item, Mapping):
-                    entries.append(search_source_mapping_from_dict(sid, item))
-        return tuple(entries)
+        return mappings(raw_by_catalog.get(catalog))
 
     raw_all = doc.get("ddk_sourcemap_all") or doc.get("ddk_sourcemap")
     if isinstance(raw_all, Mapping):
-        for sid, item in sorted(raw_all.items()):
-            if isinstance(item, Mapping):
-                entries.append(search_source_mapping_from_dict(sid, item))
-        return tuple(entries)
+        return mappings(raw_all)
 
     containers: list[Mapping[str, Any]] = [doc]
     if isinstance(doc.get("collections"), Mapping):
@@ -2494,6 +2497,8 @@ def resolve_peer_catalog_imports(
     items: list[tuple[str, str | Path | None]] = []
     if isinstance(import_peers, Mapping):
         for alias, target in import_peers.items():
+            if target is not None and not isinstance(target, (str, Path)):
+                raise BridgeError(f"Invalid catalog location for peer {alias!r}")
             items.append((str(alias).strip(), target))
     else:
         for raw in import_peers:

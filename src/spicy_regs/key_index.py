@@ -169,18 +169,29 @@ def _row_pos_array(offset: int, count: int) -> pa.Array:
         return pa.array(range(offset, offset + count), type=pa.int64())
 
 
+def _compute(name: str, *args):
+    """Use Arrow's registry for the compute functions generated at import time."""
+    return pc.call_function(name, list(args))
+
+
+def _null_keys(table: pa.Table, identity: Sequence[str]) -> pa.Array:
+    mask = table.column(identity[0]).is_null()
+    for col in identity[1:]:
+        mask = _compute("or", mask, table.column(col).is_null())
+    return mask
+
+
 def _adjacent_equals(table: pa.Table, identity: Sequence[str]) -> pa.Array:
     """Boolean array of length N-1: True at i iff rows i and i+1 are non-null and equal on identity."""
-    any_null = pc.is_null(table.column(identity[0]))
-    for col in identity[1:]:
-        any_null = pc.or_kleene(any_null, pc.is_null(table.column(col)))
-    valid = pc.invert(any_null)
     n = table.num_rows
-    both_valid = pc.and_(valid.slice(0, n - 1), valid.slice(1, n - 1))
-    all_eq = both_valid
-    for col in identity:
+    # A comparison involving a null is null, so it never counts as a duplicate.
+    def equal_pairs(col):
         arr = table.column(col)
-        all_eq = pc.and_(all_eq, pc.fill_null(pc.equal(arr.slice(0, n - 1), arr.slice(1, n - 1)), False))
+        return pc.fill_null(_compute("equal", arr.slice(0, n - 1), arr.slice(1, n - 1)), False)
+
+    all_eq = equal_pairs(identity[0])
+    for col in identity[1:]:
+        all_eq = _compute("and", all_eq, equal_pairs(col))
     return all_eq
 
 
@@ -198,17 +209,14 @@ def _count_nulls_and_dups_in_batch(
         return 0, 0, prev_last
 
     id_table = table.select(list(identity))
-    any_null = pc.is_null(id_table.column(identity[0]))
-    for col in identity[1:]:
-        any_null = pc.or_kleene(any_null, pc.is_null(id_table.column(col)))
-    null_keys = int(pc.sum(any_null).as_py() or 0)
+    null_keys = int(_compute("sum", _null_keys(id_table, identity)).as_py() or 0)
 
     dup_keys = 0
     if prev_last is not None:
         boundary = pa.concat_tables([prev_last, id_table.slice(0, 1)])
-        dup_keys += int(pc.sum(_adjacent_equals(boundary, identity)).as_py() or 0)
+        dup_keys += int(_compute("sum", _adjacent_equals(boundary, identity)).as_py() or 0)
     if n > 1:
-        dup_keys += int(pc.sum(_adjacent_equals(id_table, identity)).as_py() or 0)
+        dup_keys += int(_compute("sum", _adjacent_equals(id_table, identity)).as_py() or 0)
 
     return null_keys, dup_keys, id_table.slice(n - 1, 1)
 
@@ -351,7 +359,7 @@ def _build_in_memory_arrow(
         for col_name in identity:
             col = sub.column(col_name)
             if pa.types.is_dictionary(col.type):
-                col = pc.dictionary_decode(col)
+                col = _compute("dictionary_decode", col)
             decoded_cols.append(col)
         pos = _row_pos_array(offset, sub.num_rows)
         part = pa.table([*decoded_cols, pos], schema=index_schema)
@@ -361,8 +369,7 @@ def _build_in_memory_arrow(
         return index_schema.empty_table(), 0, 0
     combined = pa.concat_tables(parts)
     sort_keys = [(c, "ascending") for c in identity] + [(ROW_POS_COLUMN, "ascending")]
-    order = pc.sort_indices(combined, sort_keys=sort_keys, null_placement="at_end")
-    ordered = combined.take(order)
+    ordered = combined.sort_by(sort_keys, null_placement="at_end")
     null_keys, dup_keys, _ = _count_nulls_and_dups_in_batch(ordered, identity, None)
     return ordered, null_keys, dup_keys
 
@@ -527,21 +534,17 @@ def _check_batch_monotonic(table: pa.Table, identity: Sequence[str]) -> bool:
         arr = table.column(col)
         a = arr.slice(0, n - 1)
         b = arr.slice(1, n - 1)
-        a_null = pc.is_null(a)
-        b_null = pc.is_null(b)
+        a_null = a.is_null()
+        b_null = b.is_null()
         # Nulls must come last: (a is null and b is not null) violates order.
-        bad_null = pc.and_(a_null, pc.invert(b_null))
-        both_val = pc.and_(pc.invert(a_null), pc.invert(b_null))
-        eq = pc.or_(
-            pc.and_(a_null, b_null),
-            pc.and_(both_val, pc.fill_null(pc.equal(a, b), False)),
-        )
-        gt = pc.and_(both_val, pc.fill_null(pc.greater(a, b), False))
-        violation = pc.and_(tie, pc.or_(bad_null, gt))
-        if pc.any(violation).as_py():
+        bad_null = _compute("and", a_null, b.is_valid())
+        gt = pc.fill_null(_compute("greater", a, b), False)
+        violation = _compute("and", tie, _compute("or", bad_null, gt))
+        if _compute("any", violation).as_py():
             return False
-        tie = pc.and_(tie, eq)
-        if not pc.any(tie).as_py():
+        eq = _compute("or", _compute("and", a_null, b_null), pc.fill_null(_compute("equal", a, b), False))
+        tie = _compute("and", tie, eq)
+        if not _compute("any", tie).as_py():
             return True
     return True
 

@@ -35,7 +35,7 @@ def test_selected_enacted_names_use_publisher_date_and_obey_enabled_families(tmp
     text = "Known Act and Early Act."
 
     class Index:
-        def occurrences(self, source, *, source_field, as_of):
+        def occurrences(self, source, *, source_field, as_of, context_title=None):
             assert source == text
             assert source_field == "body" and as_of == "2020"
             return (

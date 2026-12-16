@@ -56,11 +56,13 @@ def test_pinned_citations_wheel_is_zero_dep_and_matches_reader_dependency():
     assert re.fullmatch(r"1\.2\.3(?:\+ss\.kew8\.\d{8}\.\d+)?", cit_version), cit_version
     if "+" in cit_version:
         receipt = json.loads((root / f"vendor/spicy_docs_citations-{cit_version}.json").read_text())
-        assert (receipt["package"], receipt["version"], receipt["filename"]) == (
-            "spicy-docs-citations",
-            cit_version,
-            cit_wheel.name,
-        )
+        assert (receipt["package"], receipt["version"]) == ("spicy-docs-citations", cit_version)
+        assert cit_wheel.name == f"spicy_docs_citations-{cit_version}-py3-none-any.whl"
+        if "filename" in receipt:
+            assert receipt["filename"] == cit_wheel.name
+        with zipfile.ZipFile(cit_wheel) as archive:
+            for name, digest in receipt["reader_sources_sha256"].items():
+                assert hashlib.sha256(archive.read(name)).hexdigest() == digest, name
         assert receipt["byte_size"] == cit_wheel.stat().st_size
         assert hashlib.sha256(cit_wheel.read_bytes()).hexdigest() == receipt["wheel_sha256"]
     with zipfile.ZipFile(cit_wheel) as archive:
@@ -76,7 +78,15 @@ def test_pinned_citations_wheel_is_zero_dep_and_matches_reader_dependency():
         )
     base_version = cit_version.partition("+")[0]
     requires = docs_meta.get_all("Requires-Dist") or []
-    assert f"spicy-docs-citations=={cit_version}" in requires or f"spicy-docs-citations=={base_version}" in requires
+    [requirement] = [r for r in requires if r.startswith("spicy-docs-citations==")]
+    required = requirement.split("==")[1]
+    if required not in {cit_version, base_version}:
+        # The reader pins the first qualified build. A replacement must be an
+        # explicit project override within that same candidate series.
+        assert required.rpartition(".")[0] == cit_version.rpartition(".")[0]
+        assert required.rpartition(".")[2].isdigit()
+        assert int(required.rpartition(".")[2]) < int(cit_version.rpartition(".")[2])
+        assert f"spicy-docs-citations=={cit_version}" in project["tool"]["uv"]["override-dependencies"]
 
 
 @pytest.mark.parametrize("existing", [None, "raw", "gzip"])

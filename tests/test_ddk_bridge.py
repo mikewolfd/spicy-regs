@@ -2784,7 +2784,13 @@ def test_scheduled_ddk_waits_for_successful_consumer_refresh() -> None:
     job = etl["jobs"]["publish-ddk"]
     assert job["needs"] == "refresh-consumers"
     assert job["uses"] == "./.github/workflows/publish-ddk-bridge.yml"
-    assert job["if"] == "${{ github.event_name == 'schedule' && needs.refresh-consumers.result == 'success' }}"
+    assert job["if"] == (
+        "needs.refresh-consumers.result == 'success' && github.ref == 'refs/heads/main' && "
+        "(github.event_name == 'schedule' || inputs.resume_scheduled_sweep)"
+    )
+    assert job["with"] == {"mode": "publish"}
+    assert bridge[True]["workflow_call"]["inputs"]["mode"]["required"]
+    assert etl[True]["workflow_dispatch"]["inputs"]["resume_scheduled_sweep"]["default"] is False
 
 
 def test_agency_rollup_checks_generation_and_contents_before_publication() -> None:

@@ -53,7 +53,7 @@ from itertools import chain
 from multiprocessing import get_context
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from typing import TYPE_CHECKING, Any, Literal, cast
+from typing import Any, Literal, Protocol, cast
 from urllib.parse import urlencode
 
 import pyarrow as pa
@@ -74,7 +74,7 @@ from spicy_docs_citations.engine_evidence import (
     project_passage_citations,
 )
 from spicy_docs_citations.grammars.congressional import find_gao_decision_citations
-from spicy_docs_citations.legislation import code_text_section_occurrences, senate_vote_nomination_occurrences
+from spicy_docs_citations.legislation import bill_citations, code_text_section_occurrences, senate_vote_nomination_occurrences
 
 from spicy_regs.gao_citation_keys import citation_product_id
 from spicy_regs.parquet_layout import ParquetWriter
@@ -113,8 +113,12 @@ from spicy_regs.transforms.search_views import (
     validate_text_storage,
 )
 
-if TYPE_CHECKING:
-    from spicy_docs_citations.enacted_names import EnactedNameIndex
+
+class EnactedNameLookup(Protocol):
+    def occurrences(
+        self, text: str, /, *, source_field: str, as_of: str | None, context_title: str | None = None,
+    ) -> Iterable[Mapping[str, Any]]: ...
+
 
 _DEFAULT_EXTRACT_DOCUMENT_CITATION_EVIDENCE = extract_document_citation_evidence
 
@@ -327,6 +331,7 @@ class SourceDocument:
     source_field_path: str | None = None
     source_role: str | None = None
     field_provenance: Mapping[str, Mapping[str, str]] | None = None
+    unverified_bill_links: frozenset[tuple[int, int, str]] = frozenset()
 
 
 @dataclass(frozen=True, slots=True)
@@ -2142,6 +2147,27 @@ def _selected_enactments(path: Path, *, required: bool) -> dict[str, str | None]
     return result
 
 
+def _unverified_bill_links(text: str, enactments: Mapping[str, str | None]) -> frozenset[tuple[int, int, str]]:
+    """Check the reader's co-citation inference against the selected enactments.
+
+    An explicitly scoped bill elsewhere in the same text remains independent,
+    even if it has the same bill number. Match the exact span and selector.
+    """
+    rejected = set()
+    for bill in bill_citations(text):
+        if bill.target_rule != "bill_number:cocited_public_law" or not bill.target_key:
+            continue
+        law = _attached_law_number(text, bill.span_start, bill.span_end)
+        # The reader also accepts “H.R. 1, now P.L. …” and “(P.L. …; H.R. 1)”.
+        context = text[bill.context_start:bill.context_end].strip()
+        if context.startswith(",") or context.endswith(";"):
+            laws = find_public_law_citations(context)
+            law = laws[0].citation.public_law if len(laws) == 1 else None
+        if not law or enactments.get(law) != bill.target_key:
+            rejected.add((bill.span_start, bill.span_end, "bill_number:" + bill.target_key))
+    return frozenset(rejected)
+
+
 def _bill_proofs(
     cell: CitationCell, index: BillTitleIndex, enactments: Mapping[str, str | None] | None = None,
 ) -> tuple[Mapping[str, Any], ...]:
@@ -2240,14 +2266,14 @@ def iter_native_publication(
     inputs: Mapping[str, Path], *, limit: int | None = None, coverage: LegacyCitationCoverage | None = None,
     bill_titles: BillTitleIndex | None = None,
     bill_enactments: Mapping[str, str | None] | None = None,
-    enacted_names: EnactedNameIndex | None = None, date_parents: Mapping[str, Path] | None = None,
+    enacted_names: EnactedNameLookup | None = None, date_parents: Mapping[str, Path] | None = None,
     catalog: str = "spicygov", oira_provenance: Path | None = None,
 ) -> Iterator[SourceDocument]:
     """Read approved fields as separately searchable exact source values."""
     if bill_titles is None and "congress_bills" in inputs:
         bill_titles = _selected_bill_titles(inputs["congress_bills"])
     if bill_enactments is None and "congress_bills" in inputs:
-        bill_enactments = _selected_enactments(inputs["congress_bills"], required=False)
+        bill_enactments = _selected_enactments(inputs["congress_bills"], required=False) or None
     if bill_enactments and bill_titles is None:
         bill_titles = BillTitleIndex()
     for table, path in inputs.items():
@@ -2324,6 +2350,11 @@ def iter_native_publication(
                 ),
                 extra_occurrences=extras,
                 native_cell=cell,
+                unverified_bill_links=(
+                    _unverified_bill_links(cell.text, bill_enactments)
+                    if bill_enactments is not None and next(bill_spans(cell.text), None)
+                    and find_public_law_citations(cell.text) else frozenset()
+                ),
             )
 
 
@@ -2984,11 +3015,12 @@ def build_engine_citations(
             context_kind, permits = "executive_order:", _state_record_federal_order
         else:
             context_kind, permits = "", None
-        if permits and any(ref.startswith(context_kind) for ref in cited_refs):
+        if doc.unverified_bill_links or (permits and any(ref.startswith(context_kind) for ref in cited_refs)):
             outgoing = [
                 occ for occ in json.loads(occ_json)
-                if not occ["cited_reference"].startswith(context_kind)
-                or permits(occ, prep.fields_map[occ["source_field"]] or "")
+                if (not permits or not occ["cited_reference"].startswith(context_kind)
+                    or permits(occ, prep.fields_map[occ["source_field"]] or ""))
+                and (occ["span_start"], occ["span_end"], occ["cited_reference"]) not in doc.unverified_bill_links
             ]
             if len(outgoing) != occ_count:
                 surviving = {
@@ -4144,8 +4176,8 @@ def main(argv: Sequence[str] | None = None) -> int:
 
         bill_titles.with_registry(BillRegistryIndex.from_manifest(args.bill_purpose_index, parquet_file=pq.ParquetFile))
     bill_digest = bill_titles.digest if bill_titles else None
-    if enactments:
-        proof_inputs = [bill_digest, sorted(enactments.items())]
+    if enactments or args.bill_enactments:
+        proof_inputs = ["verified-enactments-v2", bill_digest, sorted(enactments.items())]
         bill_digest = "sha256:" + hashlib.sha256(_compact_json(proof_inputs).encode()).hexdigest()
     enacted_names = None
     date_parents = {}
@@ -4161,7 +4193,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         enacted_names = EnactedNameIndex.from_manifest(args.citation_enacted_index, parquet_file=pq.ParquetFile)
     native_docs = iter_native_publication(
         inputs, limit=args.max_rows_per_corpus, coverage=coverage,
-        catalog=args.selected_catalog, bill_titles=bill_titles, bill_enactments=enactments, enacted_names=enacted_names, date_parents=date_parents, oira_provenance=args.civic_oira_provenance,
+        catalog=args.selected_catalog, bill_titles=bill_titles,
+        bill_enactments=enactments if enactments or args.bill_enactments else None,
+        enacted_names=enacted_names, date_parents=date_parents, oira_provenance=args.civic_oira_provenance,
     )
     if coverage is not None:
         # The legacy CLI has always refused an inferred Congress on this

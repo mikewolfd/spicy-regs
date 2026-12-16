@@ -7,6 +7,10 @@ name: Publish DDK catalog bridge
 
 on:
   workflow_call:
+    inputs:
+      mode:
+        type: string
+        required: true
   workflow_dispatch:
     inputs:
       mode:
@@ -63,7 +67,7 @@ jobs:
 
       - name: Execute DDK catalog bridge
         env:
-          MODE: ${{ github.event_name == 'workflow_dispatch' && inputs.mode || 'publish' }}
+          MODE: ${{ inputs.mode }}
           FAMILIES: ${{ github.event_name == 'workflow_dispatch' && inputs.families || 'all' }}
           INDEXED_COLLECTIONS: ${{ github.event_name == 'workflow_dispatch' && inputs.indexed_collections || vars.DDK_INDEXED_COLLECTIONS || '' }}
           IMPORT_PEERS: ${{ github.event_name == 'workflow_dispatch' && inputs.import_peers || 'all' }}
@@ -123,7 +127,7 @@ jobs:
       - name: Summarize bridge execution
         if: always()
         env:
-          MODE: ${{ github.event_name == 'workflow_dispatch' && inputs.mode || 'publish' }}
+          MODE: ${{ inputs.mode }}
         run: |
           OUT="$RUNNER_TEMP/ddk-bridge-result.json"
           if [ ! -f "$OUT" ]; then
@@ -171,7 +175,7 @@ jobs:
     needs: publish
     if: >-
       github.repository == 'mikewolfd/spicy-regs' && github.ref == 'refs/heads/main' &&
-      (github.event_name != 'workflow_dispatch' || inputs.mode == 'publish')
+      inputs.mode == 'publish'
     uses: ./.github/workflows/refresh-ddk-federation.yml
     with:
       publish: true

@@ -34,6 +34,9 @@ def test_attached_enactment_requires_matching_measure_unique_law_and_native_type
         'Under Public Law 119-21, EPA discussed an unrelated measure "for monitoring," (H.R. 1 at H1234).',
         'Under Public Law 119-21, EPA was authorized to use money "for monitoring," (S. 1 at S1234).',
         'Under Public Law 119-21, EPA was authorized to use money "for monitoring," (H.R. 1).',
+        "S. 5376, now P.L. 117-169.",
+        "S. 5376 (P.L. 117-169). See S. 5376 (117th Congress).",
+        "H.R. 1, enacted as P.L. 119-21.",
         'Under Public Law 119-21, EPA was authorized to use money "for monitoring," (H.R. 1 at H1234). P.L. 117-169 (H.R. 5376).',
     ]
     pq.write_table(pa.Table.from_pylist([
@@ -56,7 +59,12 @@ def test_attached_enactment_requires_matching_measure_unique_law_and_native_type
         hits=[o for o in json.loads(r['citation_occurrences']) if o['cited_reference'].startswith('bill_number:')]
         if r['body'] == inputs[-1]:
             assert {o['cited_reference'] for o in hits} == {'bill_number:119-hr-1', 'bill_number:117-hr-5376'}
-        elif r['body'] in {inputs[0], inputs[6], inputs[10], inputs[15], inputs[19]}:
+        elif r['body'] == inputs[-3]:
+            [hit] = hits
+            assert hit["cited_reference"] == "bill_number:117-s-5376"
+            assert hit["span_start"] == r["body"].rindex("S. 5376")
+            assert "public_law:117-public-169" in r["cited_reference"]
+        elif r['body'] in {inputs[0], inputs[6], inputs[10], inputs[15], inputs[19], inputs[-2]}:
             h,=hits
             expected = ('H.R. 5376', 'bill_number:117-hr-5376') if r['body'] == inputs[0] else ('H.R.1' if r['body'] == inputs[15] else 'H.R. 1', 'bill_number:119-hr-1')
             assert (h['matched_text'], h['cited_reference']) == expected

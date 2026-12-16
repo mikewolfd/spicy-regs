@@ -22,6 +22,10 @@ on:
     - cron: '25 18 * * *'
   workflow_dispatch:
     inputs:
+      resume_scheduled_sweep:
+        description: 'Recover the scheduled sweep from its checkpoint on main, including rollups and DDK. Requires skip_upload=false and no filters.'
+        type: boolean
+        default: false
       agency:
         description: 'Process only this agency (leave empty for all)'
         required: false
@@ -101,6 +105,11 @@ jobs:
         id: gen
         env:
           EVENT: ${{ github.event_name }}
+          RECOVER: ${{ inputs.resume_scheduled_sweep }}
+          AGENCY: ${{ inputs.agency }}
+          SINCE_YEAR: ${{ inputs.since_year }}
+          FULL_REFRESH: ${{ inputs.full_refresh }}
+          ALLOW_FRESH_START: ${{ inputs.allow_fresh_start }}
           SCHEDULE: ${{ github.event.schedule }}
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -110,6 +119,17 @@ jobs:
         run: |
           set -euo pipefail
           RUN=true
+          # Only a deliberate, unfiltered main recovery can use the production schedule.
+          if [[ "${RECOVER:-}" == true ]]; then
+            if [[ "$EVENT" != workflow_dispatch || "$GITHUB_REF" != refs/heads/main ||
+                  "$SKIP_UPLOAD" != false || -n "$AGENCY$SINCE_YEAR" ||
+                  "$FULL_REFRESH" == true || "$ALLOW_FRESH_START" == true ||
+                  ( -n "$BATCH_NUMBER" && "$BATCH_NUMBER" != all ) ]]; then
+              echo "Scheduled recovery requires main, uploads enabled, no filters and no reset." >&2
+              exit 1
+            fi
+            EVENT=schedule
+          fi
           if [ "$EVENT" = "schedule" ] && [ "${SCHEDULE:-}" = '25 18 * * *' ]; then
             # A sweep that stopped at its time budget succeeds, so its consumers publish, and
             # leaves a sweep-stopped artifact: batches remain, and the retry is still needed.
@@ -309,9 +329,13 @@ jobs:
     secrets: inherit
 
   # Publish only after the nested rollups and their verification have succeeded.
-  # A skipped retry or a manual repair must not select a new public catalog.
+  # Manual repairs stay separate from an explicit recovery of the scheduled sweep.
   publish-ddk:
     needs: refresh-consumers
-    if: ${{ github.event_name == 'schedule' && needs.refresh-consumers.result == 'success' }}
+    if: >-
+      needs.refresh-consumers.result == 'success' && github.ref == 'refs/heads/main' &&
+      (github.event_name == 'schedule' || inputs.resume_scheduled_sweep)
     uses: ./.github/workflows/publish-ddk-bridge.yml
+    with:
+      mode: publish
     secrets: inherit

@@ -244,7 +244,7 @@ def test_cli_passes_the_budget_to_the_sweep_and_refuses_it_elsewhere(monkeypatch
 
 
 def setup_outputs(tmp_path, *, event, schedule="", batch="", timeout="", succeeded=(), stopped=None, latest="",
-                  stopped_before="", artifact_file="sweep-stopped.txt"):
+                  stopped_before="", artifact_file="sweep-stopped.txt", recovery=None, refused=False):
     """Run the setup step's shell as written against a stub ``gh``; its outputs and the calls it made.
 
     ``succeeded``: today's successful scheduled runs, or ``"fail"`` for a list that fails. ``stopped``:
@@ -279,10 +279,35 @@ esac
         "BATCH_NUMBER": batch, "TIMEOUT_MINUTES": timeout, "SKIP_UPLOAD": "false",
         "BATCH_COUNT": str(workflow["env"]["BATCH_COUNT"]), "GITHUB_OUTPUT": str(output),
     }
+    if recovery is not None:
+        env.update(RECOVER="true", GITHUB_REF="refs/heads/main", AGENCY="", SINCE_YEAR="",
+                   FULL_REFRESH="false", ALLOW_FRESH_START="false")
+        env.update(recovery)
     [step] = workflow["jobs"]["setup"]["steps"]
     result = subprocess.run(["bash", "-c", step["run"]], env=env, capture_output=True, text=True)
+    if refused:
+        assert result.returncode != 0 and "Scheduled recovery requires" in result.stderr
+        assert not output.read_text() and not calls.exists()
+        return {}, ""
     assert result.returncode == 0, result.stderr
     return dict(line.split("=", 1) for line in output.read_text().splitlines()), calls.read_text() if calls.exists() else ""
+
+
+def test_explicit_recovery_uses_the_same_checkpoint_budget_and_uploads_as_the_schedule(tmp_path):
+    scheduled = tmp_path / "scheduled"
+    scheduled.mkdir()
+    expected, _ = setup_outputs(scheduled, event="schedule", latest="13", stopped_before="7")
+    recovered, _ = setup_outputs(tmp_path, event="workflow_dispatch", recovery={}, latest="13", stopped_before="7")
+    assert recovered == expected
+    assert recovered["sweep_start_batch"] == "7" and recovered["skip_upload"] == "false"
+
+
+@pytest.mark.parametrize("overrides", [
+    {"GITHUB_REF": "refs/heads/test"}, {"SKIP_UPLOAD": "true"}, {"AGENCY": "EPA"}, {"SINCE_YEAR": "2021"},
+    {"BATCH_NUMBER": "0"}, {"FULL_REFRESH": "true"}, {"ALLOW_FRESH_START": "true"},
+])
+def test_recovery_refuses_a_scoped_or_unsafe_dispatch_before_looking_up_checkpoints(tmp_path, overrides):
+    setup_outputs(tmp_path, event="workflow_dispatch", recovery=overrides, refused=True)
 
 
 def test_only_a_scheduled_sweep_gets_a_budget_and_its_last_batch_may_run_twice_the_floor(tmp_path):
