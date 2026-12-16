@@ -2781,13 +2781,26 @@ def test_scheduled_ddk_waits_for_successful_consumer_refresh() -> None:
     bridge = yaml.safe_load((workflows / "publish-ddk-bridge.yml").read_text())
     etl = yaml.safe_load((workflows / "etl-new-pipeline.yml").read_text())
     assert set(bridge[True]) == {"workflow_call", "workflow_dispatch"}
-    job = etl["jobs"]["publish-ddk"]
-    assert job["needs"] == "refresh-consumers"
-    assert job["uses"] == "./.github/workflows/publish-ddk-bridge.yml"
-    assert job["if"] == (
+    approvals = etl["jobs"]["refresh-approvals"]
+    assert approvals["needs"] == "refresh-consumers"
+    assert approvals["uses"] == "./.github/workflows/_rollup.yml"
+    assert approvals["with"]["command"] == "run-rollup-state-program-approvals"
+    assert approvals["with"]["approvals_if_changed"] is True
+    assert approvals["with"]["resume_mode"] == "off"
+    assert approvals["if"] == (
         "needs.refresh-consumers.result == 'success' && github.ref == 'refs/heads/main' && "
         "(github.event_name == 'schedule' || inputs.resume_scheduled_sweep)"
     )
+    rollup = yaml.safe_load((workflows / "_rollup.yml").read_text())
+    inputs = rollup[True]["workflow_call"]["inputs"]
+    assert inputs["approvals_if_changed"]["default"] is False
+    assert approvals["with"].get("skip_upload", inputs["skip_upload"]["default"]) is False
+    [run] = [s for s in rollup["jobs"]["rollup"]["steps"] if 'uv run --frozen "$COMMAND"' in s.get("run", "")]
+    assert run["env"]["APPROVALS_IF_CHANGED"] == "${{ inputs.approvals_if_changed }}"
+
+    job = etl["jobs"]["publish-ddk"]
+    assert job["needs"] == "refresh-approvals" and "if" not in job  # Default success() blocks failed or skipped jobs.
+    assert job["uses"] == "./.github/workflows/publish-ddk-bridge.yml"
     assert job["with"] == {"mode": "publish"}
     assert bridge[True]["workflow_call"]["inputs"]["mode"]["required"]
     assert etl[True]["workflow_dispatch"]["inputs"]["resume_scheduled_sweep"]["default"] is False
