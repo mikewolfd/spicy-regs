@@ -30,8 +30,9 @@ def build(con, root, resources):
         stage_comment_agencies(con, "SELECT * FROM source", staging, resources=resources)
         partitions = sort_comment_agencies(staging, root, resources=resources)
     flat = assemble_comments(con, partitions, root, con.sql("SELECT * FROM source").columns, resources=resources)
-    index = iceberg._build_comments_index(con, COMMENT, root, source_sql="SELECT * FROM source")
-    return {"comments": flat, "partitions": partitions, "index": index}
+    from spicy_regs.transforms.build_docket_daily_comment_volume import build_comment_counts
+    index, daily = build_comment_counts(con, "SELECT * FROM source", root)
+    return {"comments": flat, "partitions": partitions, "index": index, "daily": daily}
 
 
 def test_partitioning_preserves_values_nulls_schema_and_order(tmp_path):
@@ -114,8 +115,20 @@ def publication(tmp_path, monkeypatch):
     def publish(directory, **kwargs):
         from spicy_regs.generations import verify_generation
         artifact = verify_generation(directory)
+        assert set(artifact.root["spec"]["tables"]) == {
+            "comments.parquet", "comments_index.parquet", "docket_daily_comment_volume.parquet"}
+        assert kwargs["added_tables"] == {"docket_daily_comment_volume.parquet"}
+        assert set(kwargs["copy_source_etags"]) == set(kwargs["copy_sources"]) == {
+            "comments.parquet", "comments_index.parquet"}
         assert "etlReceipts" not in artifact.root["spec"] and "retired_receipt_datasets" not in kwargs
-        entry = {"artifactDigest": artifact.root["artifactDigest"], "tables": artifact.root["spec"]["tables"]}
+        from rulespec_artifacts import LocalMemberSource, iter_member_descriptors
+        entry = mirror.publication.generation_entry(
+            artifact, iter_member_descriptors(artifact, LocalMemberSource(directory))
+        )
+        daily = mirror.DAILY_KEY
+        state["objects"][entry["prefix"] + "/" + daily] = {
+            "etag": entry["tables"][daily]["sha256"], "bytes": (directory / daily).stat().st_size,
+        }
         state["index"] = {**state["index"], "families": {"comments": entry}}
         return state["index"]
     monkeypatch.setattr(mirror.publication, "publish_generation", publish)
@@ -164,6 +177,36 @@ def publication(tmp_path, monkeypatch):
     monkeypatch.setattr(mirror.r2, "verify_public_file", verify)
     monkeypatch.setattr(mirror.r2, "verify_public_file_head", verify)
     return state, tmp_path
+
+
+def test_old_generation_rebuilds_once_without_changing_the_fixed_mirror_inventory(publication):
+    state, root = publication
+    assert mirror.publish_comments_mirror(root)
+    daily = "docket_daily_comment_volume.parquet"
+    assert daily not in state["receipt"]["files"]
+    del state["index"]["families"]["comments"]["tables"][daily]
+    assert mirror.publish_comments_mirror(root)
+    assert daily in state["index"]["families"]["comments"]["tables"]
+    assert not mirror.publish_comments_mirror(root)
+    assert state["builds"] == 2
+
+
+def test_unchanged_comments_check_the_immutable_daily_file(publication):
+    state, root = publication
+    assert mirror.publish_comments_mirror(root)
+    family = state["index"]["families"]["comments"]
+    key = family["prefix"] + "/" + mirror.DAILY_KEY
+    stored = state["objects"].pop(key)
+    with pytest.raises(RuntimeError, match="Missing or inconsistent"):
+        mirror.publish_comments_mirror(root)
+    state["objects"][key] = {**stored, "etag": "same-size-replacement"}
+    with pytest.raises(RuntimeError, match="version changed since publication"):
+        mirror.publish_comments_mirror(root)
+    state["objects"][key] = stored
+    family["tables"][mirror.DAILY_KEY]["sha256"] = "sha256:" + "a" * 64
+    with pytest.raises(RuntimeError, match="disagrees with the published receipt"):
+        mirror.publish_comments_mirror(root)
+    assert state["builds"] == 1
 
 
 def test_exact_retry_uses_metadata_and_text_only_change_rebuilds(publication):
@@ -410,7 +453,8 @@ def test_the_mirror_admits_no_receipt_and_publishes_none(published, monkeypatch)
     generation = max((root / ".comments-generations").iterdir(), key=lambda path: path.stat().st_mtime_ns)
     spec = json.loads((generation / "artifact.json").read_text())["spec"]
     assert "etlReceipts" not in spec and not (generation / "etl_receipts.parquet").exists()
-    assert set(spec["tables"]) == {"comments.parquet", "comments_index.parquet"}
+    assert set(spec["tables"]) == {"comments.parquet", "comments_index.parquet", "docket_daily_comment_volume.parquet"}
+    assert sum(pq.read_table(generation / "docket_daily_comment_volume.parquet")["comment_count"].to_pylist()) == 4
 
 
 def test_a_receipt_whose_agency_rows_do_not_sum_to_the_monolith_is_refused(tmp_path):

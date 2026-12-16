@@ -668,6 +668,21 @@
       ]
     },
     {
+      "table": "docket_daily_comment_volume",
+      "label": "Daily comment counts by docket",
+      "summary": "One row per docket and UTC day on which Regulations.gov posted at least one comment record. Filter by `docket_id` and order by `day` to chart posting activity. An agency may post comments in batches after receipt. One posted record can represent many submissions.",
+      "coverage": "Derived. Counts posted records in the same SpicyGov `comments` generation for dockets with a usable UTC posting date. Local fixtures verify the grouping rules. See the selected generation for actual coverage.",
+      "kind": "derived",
+      "measured_on": "2026-12-15",
+      "data_quality": "The monthly `comments_index` keeps missing docket and date groups and out-of-range dates, including the year-zero sentinel. The daily table omits those rows. An explicit time offset can shift a posting into a different UTC month from the month as written in the index. Both summaries count retained comments on removed postings.",
+      "columns": [
+        "docket_id",
+        "agency_code",
+        "day",
+        "comment_count"
+      ]
+    },
+    {
       "table": "feed_summary",
       "label": "Docket summaries",
       "summary": "A pre-computed rollup with one row per docket, joining docket metadata to comment counts and comment-period dates. Powers feed/timeline views without scanning the full comments dataset. Built by `build_feed_summary`, sorted by `modify_date` descending.",
@@ -7607,6 +7622,37 @@
         "metadata_locator_json",
         "raw_metadata_json",
         "source_sha256"
+      ]
+    },
+    {
+      "table": "state_program_approvals",
+      "label": "Federal Register actions on state programs",
+      "summary": "Find rules and proposed rules about a state's own program, such as a Virginia air plan. Each matching jurisdiction gets a row. Check `document_type` and `action` before interpreting the result. Proposals, disapprovals, corrections and other actions can all match.",
+      "coverage": "Derived from `federal_register` using selected Code of Federal Regulations (CFR) parts and title patterns adapted from Eugene Kim's civictechdc/spicy-regs pull request 230. Excludes notices and titles with no recognized state, district or territory. The coverage date records an offline fixture check. Text searches use only the selected `federal_register_document_bodies` collection, which normally covers significant rules and proposed rules published from 2021 onward.",
+      "kind": "derived",
+      "measured_on": "2026-12-15",
+      "data_quality": "This is a candidate list. Place names can mislead the title matcher. Only Virginia and Maryland have citation parsers. The retained text lacks reliable table cell boundaries, so only explicit references in the text count. A missing citation does not establish that the document cites no state law.",
+      "columns": [
+        "document_number",
+        "publication_date",
+        "jurisdiction",
+        "source_record_id",
+        "source_sha256",
+        "document_type",
+        "action",
+        "title",
+        "html_url",
+        "program",
+        "cfr_title",
+        "cfr_part",
+        "cfr_position",
+        "docket_ids",
+        "citation_status",
+        "state_citations",
+        "state_effective_date",
+        "body_sha256",
+        "text_sha256",
+        "body_failure_reason"
       ]
     },
     {

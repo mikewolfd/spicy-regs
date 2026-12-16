@@ -100,6 +100,7 @@ TABLES = (
     "documents",
     "comments",
     "comments_index",
+    "docket_daily_comment_volume",
     "feed_summary",
     "agency_stats",
     "agency_monthly_volume",
@@ -112,6 +113,7 @@ TABLES = (
     "oira_reviews",
     "oira_meetings",
     "federal_register",
+    "state_program_approvals",
     "federal_register_document_bodies",
     "federal_register_documents",
     "federal_register_agencies",
@@ -1498,6 +1500,7 @@ def _build_connection_inputs(con, publication):
     # These newly declared subjects enter serving only through a managed
     # generation or explicit local/rulemaking selection, never a bare legacy key.
     managed_only = {
+        "docket_daily_comment_volume",
         "usaspending_transactions", "usaspending_awards", "usaspending_archive_members",
         "cms_part_d_drug_spending",
         "cms_medicaid_drug_spending",
@@ -1548,6 +1551,7 @@ def _build_connection_inputs(con, publication):
         "sam_opportunity_observations",
         "sam_opportunity_snapshots",
         "executive_order_observations",
+        "state_program_approvals",
         "federal_register_document_bodies",
         "executive_disclosure_filings",
         "executive_disclosure_facts",

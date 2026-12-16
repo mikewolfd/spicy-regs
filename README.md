@@ -107,7 +107,7 @@ loaded availability and `describe_table` to compare the actual schema.
 | `comments` | Public comments (Hive-partitioned Parquet + an Iceberg table) | ~25.4M rows |
 
 **Rollups** — small, denormalized, meant to be read whole: `feed_summary`,
-`agency_stats`, `agency_monthly_volume`, `comments_index`, `docket_search`,
+`agency_stats`, `agency_monthly_volume`, `comments_index`, `docket_daily_comment_volume`, `docket_search`,
 `discovery_signals`, `fr_docket_links`.
 
 **Rulemaking dataset** — derived tables that publish together as one snapshot

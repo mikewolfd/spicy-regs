@@ -81,6 +81,16 @@ before it selects the new DDK release. If either moved, retry against the new se
 For a mismatched input, rebuild the affected rollup first. Independently scheduled
 families outside the regulatory refresh keep their own publication cycles.
 
+Before the first manual publication of `state-program-approvals`, `--families all`
+omits it. After the first publication, rebuild approvals whenever either the
+Federal Register entries or their body text changes, before running the bridge.
+A stale input stops publication and leaves the last complete DDK release selected.
+Standalone readback uses that release's own table list, even if the source index advances.
+
+Publishing a smaller set of families over an existing catalog would hide tables
+from readers. The bridge rejects that change. Use a separate `--bridge-prefix`
+for a smaller catalog.
+
 Scheduled and manual GitHub Actions runs default to `all`. Manual runs also accept
 `pilot` or a comma-separated list of family slugs. The standalone bridge CLI defaults to these
 pilot families.

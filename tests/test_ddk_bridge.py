@@ -2051,19 +2051,23 @@ def test_e2e_search_source_map_single_and_multi_collection_ddk_disclosure() -> N
         assert single_ext["federal_register_bodies"]["searchCollection"] == "federal_register"
 
         # 3. Partial-family build safety: requesting 'legislation' when only 'amendments' is bridged.
+        # Use a separate catalog so the smaller example cannot hide the Register bodies.
+        partial_prefix = "ddk-catalogs/amendments"
         pub_partial = ddk_bridge.publish_bridge(
             families=("amendments",),
             public_base_url=srv.base_url,
-            storage=adapter,
+            bridge_prefix=partial_prefix,
+            storage=ddk_bridge.Boto3BridgeStorageAdapter(srv, bucket="spicy-regs", bridge_prefix=partial_prefix),
             fetcher=fetcher,
-            expected_prior_release_id=pub_single["release_id"],
+            expected_prior_release_id="none",
             indexed_collections=("legislation",),
             verify_member_bytes=False,
             purge_pointer_cache=False,
             allow_insecure_http=True,
         )
         assert pub_partial["search_source_map_count"] == 1
-        cat_partial = _read_catalog_doc(srv, pub_partial["release_id"])
+        cat_partial = json.loads(srv.objects[f"{partial_prefix}/releases/{pub_partial['release_id']}/catalog/catalog.ddk.json"])
+        assert json.loads(srv.objects[ddk_bridge.BRIDGE_POINTER_KEY])["release_id"] == pub_single["release_id"]
         assert list(cat_partial["extensions"][ddk_bridge.SEARCH_SOURCE_MAP_EXT]) == ["amendments"]
 
         # 4. Full multi-collection emission across all 19 non-comment collections (135 datasets),
@@ -2073,7 +2077,7 @@ def test_e2e_search_source_map_single_and_multi_collection_ddk_disclosure() -> N
             public_base_url=srv.base_url,
             storage=adapter,
             fetcher=fetcher,
-            expected_prior_release_id=pub_partial["release_id"],
+            expected_prior_release_id=pub_single["release_id"],
             indexed_collections=ddk_bridge.SEARCH_COLLECTIONS,
             verify_member_bytes=False,
             purge_pointer_cache=False,
@@ -2273,6 +2277,8 @@ def test_e2e_dry_run_cli_and_zero_overlap_search_source_map(tmp_path: Path) -> N
         rc_ok = ddk_bridge.main(
             [
                 "--dry-run",
+                "--bridge-prefix",
+                "ddk-catalogs/preview",
                 "--families",
                 "federal-register-bodies",
                 "--indexed-collections",
@@ -2698,6 +2704,8 @@ def test_e2e_cross_catalog_imports_and_relationships_ss_k8lf(tmp_path: Path) -> 
         rc = ddk_bridge.main(
             [
                 "--dry-run",
+                "--bridge-prefix",
+                "ddk-catalogs/preview",
                 "--families",
                 "members,dockets",
                 "--import-peers",

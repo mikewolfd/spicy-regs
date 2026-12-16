@@ -22,8 +22,10 @@ _REAL_COMPACTED_SINCE = iceberg.compacted_since
 SHA = "a" * 64
 SOURCE = {"table_uuid": "t", "snapshot_id": 7, "schema_id": 0,
           "receipts": {"table_uuid": "r", "snapshot_id": 9, "schema_id": 0}}
-FAMILY = {"artifactDigest": "sha256:" + "b" * 64, "prefix": "generations/comments/" + "b" * 64,
-          "tables": {"comments_index.parquet": {"rows": 3, "byteSize": 5, "sha256": "sha256:" + SHA}}}
+FAMILY: dict = {"artifactDigest": "sha256:" + "b" * 64, "prefix": "generations/comments/" + "b" * 64,
+          "tables": {"comments.parquet": {"rows": 2_000_000, "byteSize": 10, "sha256": "sha256:" + SHA},
+                     "comments_index.parquet": {"rows": 3, "byteSize": 5, "sha256": "sha256:" + SHA},
+                     "docket_daily_comment_volume.parquet": {"rows": 7, "byteSize": 8, "sha256": "sha256:" + SHA}}}
 
 
 def _receipt(**changes):
@@ -32,7 +34,7 @@ def _receipt(**changes):
         "comments_index.parquet": {"etag": '"i"', "bytes": 5, "rows": 3, "sha256": SHA},
         "comments/agency/agency_code=EPA/part-0.parquet": {"etag": '"e"', "bytes": 7, "rows": 2_000_000, "sha256": SHA},
     }
-    return {"format_version": 1, "source": SOURCE, "files": files, "generation": FAMILY, **changes}
+    return {"format_version": 1, "source": SOURCE, "files": files, "generation": FAMILY, "daily_etag": '"d"', **changes}
 
 
 @pytest.fixture
@@ -41,6 +43,7 @@ def published(monkeypatch):
     receipt = _receipt()
     versions = {f"{BASE}/{key}": {"etag": item["etag"], "bytes": item["bytes"]}
                 for key, item in receipt["files"].items()}
+    versions[f"{BASE}/{FAMILY['prefix']}/docket_daily_comment_volume.parquet"] = {"etag": '"d"', "bytes": 8}
     state: dict = {"receipt": receipt, "versions": versions, "family": FAMILY, "bound": True, "receipts_bound": True,
                    "catalog_errors": [], "verified": []}
     monkeypatch.setenv("SPICY_REGS_R2_URL", BASE)
@@ -112,9 +115,31 @@ def test_generation_is_the_artifact_digest_not_the_whole_entry(published):
     assert published["verified"] == []
 
 
+@pytest.mark.parametrize("actual", [None, {"etag": '"replaced"', "bytes": 8}, {"etag": '"d"', "bytes": 7}])
+def test_nightly_rejects_missing_or_changed_daily_file(published, actual, capsys):
+    url = f"{BASE}/{FAMILY['prefix']}/docket_daily_comment_volume.parquet"
+    published["versions"][url] = actual
+    assert freshness.main() == 1
+    assert "daily comment file" in capsys.readouterr().out.lower()
+    assert published["verified"] == []
+
+
+def test_daily_descriptor_cannot_disappear_or_change_under_the_same_generation(published):
+    tables = FAMILY["tables"].copy()
+    published["family"] = {**FAMILY, "tables": tables}
+    name = "docket_daily_comment_volume.parquet"
+    tables[name] = {**tables[name], "rows": 1}
+    assert freshness.main() == 1
+    del tables[name]
+    assert freshness.main() == 1
+
+
 def test_receipt_without_generation_or_pair_cannot_bind(published, capsys):
     published["receipt"] = _receipt(source={k: v for k, v in SOURCE.items() if k != "receipts"})
     del published["receipt"]["generation"]
+    del published["receipt"]["daily_etag"]
+    published["family"] = {**FAMILY, "tables": {k: v for k, v in FAMILY["tables"].items()
+                                              if k != "docket_daily_comment_volume.parquet"}}
     assert freshness.main() == 0
     out = capsys.readouterr().out
     assert "receipt names no generation" in out and "receipt predates pair snapshots" in out
@@ -222,6 +247,8 @@ def test_publisher_and_freshness_share_one_binding_helper(published, monkeypatch
 
     receipt = published["receipt"]
     storage = {key: {"etag": item["etag"], "bytes": item["bytes"]} for key, item in receipt["files"].items()}
+    daily = f"{FAMILY['prefix']}/{mirror.DAILY_KEY}"
+    storage[daily] = published["versions"][f"{BASE}/{daily}"] = {"etag": '"d"', "bytes": 8}
     monkeypatch.setattr(r2, "object_version", lambda key: storage.get(key))
     monkeypatch.setattr(iceberg, "compacted_since", _REAL_COMPACTED_SINCE)
     monkeypatch.setattr(iceberg, "_connect", duckdb.connect)

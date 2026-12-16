@@ -624,6 +624,43 @@
       }
     ]
   },
+  "docket_daily_comment_volume": {
+    "table": "docket_daily_comment_volume",
+    "label": "Daily comment counts by docket",
+    "summary": "One row per docket and UTC day on which Regulations.gov posted at least one comment record. Filter by `docket_id` and order by `day` to chart posting activity. An agency may post comments in batches after receipt. One posted record can represent many submissions.",
+    "coverage": "Derived. Counts posted records in the same SpicyGov `comments` generation for dockets with a usable UTC posting date. Local fixtures verify the grouping rules. See the selected generation for actual coverage.",
+    "kind": "derived",
+    "measured_on": "2026-12-15",
+    "data_quality": "The monthly `comments_index` keeps missing docket and date groups and out-of-range dates, including the year-zero sentinel. The daily table omits those rows. An explicit time offset can shift a posting into a different UTC month from the month as written in the index. Both summaries count retained comments on removed postings.",
+    "columns": [
+      {
+        "column_name": "docket_id",
+        "column_type": "VARCHAR",
+        "description": "Source docket identifier with surrounding double quotes removed."
+      },
+      {
+        "column_name": "agency_code",
+        "column_type": "VARCHAR",
+        "description": "Agency code on the counted records. If codes differ on a docket and day, the first in lexical order represents the group."
+      },
+      {
+        "column_name": "day",
+        "column_type": "DATE",
+        "description": "UTC calendar day of `comments.posted_date`, from 1900 through 9999. Dates without an offset keep their stated day."
+      },
+      {
+        "column_name": "comment_count",
+        "column_type": "BIGINT",
+        "description": "Posted records for that docket and day, counting each row once regardless of `duplicate_comments`."
+      }
+    ],
+    "subject": "rulemaking",
+    "grain": null,
+    "identity_columns": [
+      "docket_id",
+      "day"
+    ]
+  },
   "feed_summary": {
     "table": "feed_summary",
     "label": "Docket summaries",
@@ -32504,6 +32541,124 @@
     "subject": "reference",
     "grain": "One dated Federal Register document in the admitted source release; EO number is a lookup value, not the sole source identity. History is the publisher's literal notes, not an inferred legal status.",
     "identity_columns": []
+  },
+  "state_program_approvals": {
+    "table": "state_program_approvals",
+    "label": "Federal Register actions on state programs",
+    "summary": "Find rules and proposed rules about a state's own program, such as a Virginia air plan. Each matching jurisdiction gets a row. Check `document_type` and `action` before interpreting the result. Proposals, disapprovals, corrections and other actions can all match.",
+    "coverage": "Derived from `federal_register` using selected Code of Federal Regulations (CFR) parts and title patterns adapted from Eugene Kim's civictechdc/spicy-regs pull request 230. Excludes notices and titles with no recognized state, district or territory. The coverage date records an offline fixture check. Text searches use only the selected `federal_register_document_bodies` collection, which normally covers significant rules and proposed rules published from 2021 onward.",
+    "kind": "derived",
+    "measured_on": "2026-12-15",
+    "data_quality": "This is a candidate list. Place names can mislead the title matcher. Only Virginia and Maryland have citation parsers. The retained text lacks reliable table cell boundaries, so only explicit references in the text count. A missing citation does not establish that the document cites no state law.",
+    "columns": [
+      {
+        "column_name": "document_number",
+        "column_type": "VARCHAR",
+        "description": "Literal Register number. Pair it with `publication_date` because a number can recur."
+      },
+      {
+        "column_name": "publication_date",
+        "column_type": "DATE",
+        "description": "Date the Register published this record. Join to `federal_register` using the ISO date and document number."
+      },
+      {
+        "column_name": "jurisdiction",
+        "column_type": "VARCHAR",
+        "description": "Postal abbreviation of a state, DC or territory identified in the title."
+      },
+      {
+        "column_name": "source_record_id",
+        "column_type": "VARCHAR",
+        "description": "Dated Register identity in `document_number@YYYY-MM-DD` form."
+      },
+      {
+        "column_name": "source_sha256",
+        "column_type": "VARCHAR",
+        "description": "Digest of the retained Register listing page, when available."
+      },
+      {
+        "column_name": "document_type",
+        "column_type": "VARCHAR",
+        "description": "Register classification of `Rule` or `Proposed Rule`. A proposal does not establish approval."
+      },
+      {
+        "column_name": "action",
+        "column_type": "VARCHAR",
+        "description": "Publisher's action line when available. Check for corrections, withdrawals, delays and other actions."
+      },
+      {
+        "column_name": "title",
+        "column_type": "VARCHAR",
+        "description": "Register title used to identify the jurisdiction."
+      },
+      {
+        "column_name": "html_url",
+        "column_type": "VARCHAR",
+        "description": "Document page as supplied by the Register."
+      },
+      {
+        "column_name": "program",
+        "column_type": "VARCHAR",
+        "description": "First qualifying CFR reference in publisher order. The programs are air implementation plans (`sip`), outer continental shelf air rules (`ocs_air`), existing source plans (`state_plan_111d`), operating permits (`title_v`), underground injection (`uic`), municipal landfills (`mswlf`), hazardous waste (`rcra`), underground tanks (`ust`), workplace safety plans (`osha_state_plan`) and surface mining (`smcra`)."
+      },
+      {
+        "column_name": "cfr_title",
+        "column_type": "BIGINT",
+        "description": "CFR title number of the selected reference."
+      },
+      {
+        "column_name": "cfr_part",
+        "column_type": "VARCHAR",
+        "description": "CFR part as written in the selected Register reference."
+      },
+      {
+        "column_name": "cfr_position",
+        "column_type": "INTEGER",
+        "description": "Zero-based position in the dated document's ordered `cfr_references` list."
+      },
+      {
+        "column_name": "docket_ids",
+        "column_type": "VARCHAR[]",
+        "description": "Original Register docket labels in source order, preserving repeats, nulls and empty lists."
+      },
+      {
+        "column_name": "citation_status",
+        "column_type": "VARCHAR",
+        "description": "`parsed` means the state parser examined the text. `unsupported_jurisdiction` means no parser exists for that jurisdiction. `body_not_held` means the selected collection lacks the dated record. `refused` and `missing_locator` preserve the source collection's outcomes."
+      },
+      {
+        "column_name": "state_citations",
+        "column_type": "VARCHAR[]",
+        "description": "Distinct explicit Virginia or Maryland code references such as `9VAC5-10-20` or `COMAR 26.11.08.10`. An empty list means the parser found none. NULL means no search ran."
+      },
+      {
+        "column_name": "state_effective_date",
+        "column_type": "DATE",
+        "description": "Latest date from past-tense effective date prose on or before publication, only for a single recognized Virginia or Maryland jurisdiction and an air program. This is a candidate state date. Verify it against the text before use."
+      },
+      {
+        "column_name": "body_sha256",
+        "column_type": "VARCHAR",
+        "description": "Digest of the original rendition behind the parsed text, when parsed."
+      },
+      {
+        "column_name": "text_sha256",
+        "column_type": "VARCHAR",
+        "description": "Digest of the retained text searched for citations, when parsed."
+      },
+      {
+        "column_name": "body_failure_reason",
+        "column_type": "VARCHAR",
+        "description": "Explanation supplied by the body collection for a refusal or missing locator."
+      }
+    ],
+    "subject": "rulemaking",
+    "grain": "One dated Federal Register rule or proposed rule per jurisdiction identified in its title.",
+    "identity_columns": [
+      "document_number",
+      "publication_date",
+      "jurisdiction"
+    ]
   },
   "federal_register_document_bodies": {
     "table": "federal_register_document_bodies",

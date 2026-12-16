@@ -98,6 +98,7 @@ _LAYER_FAMILIES = {
         "house-mailing-summary", "senate-disbursements", "senate-financial-summary",
     ),
     TableLayerClassification("linked", "derived", "rule"): (
+        "state-program-approvals",
         "court-docket-groups", "fr-docket-links", "member-vote-terms", "org-committee-links",
     ),
     TableLayerClassification("answers", "application", "rule"): (
@@ -146,7 +147,8 @@ _LAYER_TABLES = {
     ),
     TableLayerClassification("linked", "evidence", "human"): ("person_identity_decisions",),
     TableLayerClassification("answers", "application", "rule"): (
-        "agency_lifecycle_stats", "comments_index", "public_activity_events", "scorecard_action_comparisons",
+        "agency_lifecycle_stats", "comments_index", "docket_daily_comment_volume", "public_activity_events",
+        "scorecard_action_comparisons",
     ),
     TableLayerClassification("answers", "application", "model"): ("bill_summaries", "diff_summaries"),
 }
@@ -198,6 +200,12 @@ _DERIVATIONS = (
         "meaning": "Assign labels from the fixed vocabulary to sections of a bill printing.",
     },
     {
+        "upstream": "comments",
+        "downstream": "docket_daily_comment_volume",
+        "label": "Daily docket comment counts",
+        "meaning": "Count posted records for each docket by UTC posting date in the same comments generation.",
+    },
+    {
         "upstream": "comments_index",
         "downstream": "feed_summary",
         "label": "Docket comment counts",
@@ -208,6 +216,18 @@ _DERIVATIONS = (
         "downstream": "fr_docket_links",
         "label": "Register documents with docket IDs",
         "meaning": "Keep each docket identifier found in a Register document and record how the link was found.",
+    },
+    {
+        "upstream": "federal_register",
+        "downstream": "state_program_approvals",
+        "label": "State program candidates",
+        "meaning": "Select rules and proposals by CFR reference and jurisdiction in the title.",
+    },
+    {
+        "upstream": "federal_register_document_bodies",
+        "downstream": "state_program_approvals",
+        "label": "State code citations",
+        "meaning": "Search retained text for Virginia and Maryland citations on the same dated record.",
     },
     # Verified scorecard action comparisons (src/spicy_regs/scorecards/action_comparisons.py)
     {
@@ -804,6 +824,12 @@ _LOOKUP_KEYS: tuple[_LookupKeySpec, ...] = (
         "fields": ["uei"],
         "cardinality": "partial",
         "meaning": "Unique Entity Identifier (UEI) linking recipient rollups to SAM.gov registrations (nullable and may span parent/child levels).",
+    },
+    {
+        "dataset": "docket_daily_comment_volume",
+        "fields": ["docket_id"],
+        "cardinality": "one-to-many",
+        "meaning": "Filter on a docket identifier and sort by day to read its UTC posting history.",
     },
     {
         "dataset": "nominations",
@@ -3496,15 +3522,16 @@ def _build_odps_product(
 
 
 def _regulatory_rollups() -> dict[str, tuple[str, ...]]:
-    """Use the same required inputs as the producers in _regulations-refresh.yml."""
+    """Check the inputs declared by the scheduled producers and any selected approvals."""
     from spicy_regs.pipelines.rollups.agency_monthly_volume import AgencyMonthlyVolumeRollup
     from spicy_regs.pipelines.rollups.agency_stats import AgencyStatsRollup
     from spicy_regs.pipelines.rollups.discovery_signals import DiscoverySignalsRollup
     from spicy_regs.pipelines.rollups.feed_summary import FeedSummaryRollup
     from spicy_regs.pipelines.rollups.org_committee_links import OrgCommitteeLinksRollup
+    from spicy_regs.pipelines.rollups.state_program_approvals import StateProgramApprovalsRollup
 
     producers = (AgencyMonthlyVolumeRollup, AgencyStatsRollup, DiscoverySignalsRollup,
-                 FeedSummaryRollup, OrgCommitteeLinksRollup)
+                 FeedSummaryRollup, OrgCommitteeLinksRollup, StateProgramApprovalsRollup)
     return {p.name: (*p.inputs, *p.remote_inputs) for p in producers}
 
 
@@ -3525,6 +3552,29 @@ def _check_rollup_inputs(
             raise BridgeError(f"{family}: stale or invalid input {name}; rebuild against {current['artifactDigest']}")
         verified[name] = current
     return verified
+
+
+def _require_legacy_comments_generation(
+    generation_digest: str, fetcher: AnonymousPublicFetcher, *, root_raw: bytes | None = None,
+) -> None:
+    """Only a pinned, pre-daily comments generation can omit the daily table."""
+    from rulespec_artifacts import ArtifactVerificationError, expected_artifact_digest, parse_canonical_json
+
+    digest = _strip_sha256_prefix(generation_digest, label="comments.artifactDigest")
+    if root_raw is None:
+        root_raw, _ = fetcher(f"generations/comments/{digest}/artifact.json")
+    try:
+        root = parse_canonical_json(root_raw)
+    except ArtifactVerificationError as exc:
+        raise BridgeError("Invalid historical comments generation") from exc
+    spec = root.get("spec") if isinstance(root, dict) else None
+    if (not isinstance(spec, dict) or spec.get("family") != "comments"
+            or spec.get("publicationStatus") != "complete-family"
+            or not isinstance(spec.get("tables"), dict)
+            or set(spec["tables"]) != {name + ".parquet" for name in pub.COMMENTS_EXPORT_TABLES}
+            or root.get("artifactDigest") != f"sha256:{digest}"
+            or expected_artifact_digest(root) != root["artifactDigest"]):
+        raise BridgeError("Missing daily table without a verified historical comments generation")
 
 
 def collect_pilot_external_tables(
@@ -3559,6 +3609,9 @@ def collect_pilot_external_tables(
     )
 
     selected_families = tuple(dict.fromkeys(families if families is not None else odcs_contracts.PILOT_FAMILIES))
+    all_scope = selected_families == ("all",)
+    if all_scope:
+        selected_families = tuple(sorted(odcs_contracts.FAMILY_TABLES))
     if not selected_families:
         raise BridgeError("collect_pilot_external_tables requires at least one family")
 
@@ -3580,6 +3633,11 @@ def collect_pilot_external_tables(
         if not isinstance(pub_v2, Mapping) or not isinstance(pub_v2.get("families"), Mapping):
             raise BridgeError("publication.v2.json is not a valid publication index object")
         if set(selected_families) == odcs_contracts.FAMILY_TABLES.keys():
+            # The approvals declaration can precede its first publication. Only the automatic
+            # selection can omit the family, and only if there is no entry at all.
+            if all_scope and "state-program-approvals" not in pub_v2["families"]:
+                selected_families = tuple(f for f in selected_families if f != "state-program-approvals")
+                standard_families = [f for f in selected_families if f != "rulemaking"]
             live_families = odcs_contracts.published_family_tables(pub_v2).keys() | {"rulemaking"}
             if live_families != set(selected_families):
                 raise BridgeError(
@@ -3616,6 +3674,7 @@ def collect_pilot_external_tables(
             raise BridgeError(
                 f"Family {family!r} prefix {gen_prefix!r} disagrees with expected {expected_prefix!r}"
             )
+        art_raw = None
         if verify_artifact_roots or family in rollups:
             art_raw, _ = active_fetcher(f"{gen_prefix}/artifact.json")
             if family in rollups:
@@ -3640,7 +3699,13 @@ def collect_pilot_external_tables(
         tables_map = fam_entry.get("tables")
         if not isinstance(tables_map, Mapping):
             raise BridgeError(f"Family {family!r} has invalid 'tables' mapping in {pub.INDEX_V2_KEY}")
-        contract_keys = {f"{schema['name']}.parquet" for schema in contract["schema"]}
+        schemas = contract["schema"]
+        contract_keys = {f"{schema['name']}.parquet" for schema in schemas}
+        daily = "docket_daily_comment_volume.parquet"
+        if family == "comments" and contract_keys - tables_map.keys() == {daily}:
+            _require_legacy_comments_generation(gen_digest, active_fetcher, root_raw=art_raw)
+            schemas = [schema for schema in schemas if schema["name"] != "docket_daily_comment_volume"]
+            contract_keys.remove(daily)
         if contract_keys != tables_map.keys():
             raise BridgeError(
                 f"Family {family!r} ODCS tables disagree with {pub.INDEX_V2_KEY} "
@@ -3650,7 +3715,7 @@ def collect_pilot_external_tables(
 
         members_fallback_doc: Mapping[str, Any] | None = None
         manifest_raw_cache: dict[str, bytes] = {}
-        for schema_obj in contract.get("schema") or ():
+        for schema_obj in schemas:
             table_name = schema_obj["name"]
             table_key = f"{table_name}.parquet"
             table_meta = tables_map.get(table_key)
@@ -4188,33 +4253,44 @@ def _check_iceberg_metadata_locations(bundle: Any, public_base_url: str) -> dict
     return {"iceberg_snapshots": len(snaps), "metadata_location_matches_remote_key": matched}
 
 
-def _resolve_live_prior_release_id(
-    pointer_key: str,
-    *,
-    storage: Any | None = None,
-    fetcher: AnonymousPublicFetcher | None = None,
+def _selected_tables(pointer: Mapping, pointer_key: str, read_bytes) -> dict[str, Any]:
+    """Read only the manifest pinned by this pointer, including older inline manifests."""
+    manifest = pointer
+    if "release_manifest" in pointer:
+        ref = pointer["release_manifest"]
+        key = ref["remote_key"]
+        prefix = pointer_key.removesuffix("/current.json")
+        if key != f"{prefix}/releases/{pointer['release_id']}/catalog/release.manifest.json":
+            raise BridgeError("Unexpected selected DDK release manifest path")
+        raw = read_bytes(key)
+        if sha256(raw).hexdigest() != ref["sha256"]:
+            raise BridgeError("Selected DDK release manifest digest mismatch")
+        manifest = json.loads(raw)
+        if manifest["release_id"] != pointer["release_id"]:
+            raise BridgeError("Selected DDK release ID mismatch")
+    return {item["table_name"]: item for item in manifest["logical_tables"]}
+
+
+def _bridge_prior(
+    storage: Any, pointer_key: str, expected: Any, collection: PilotCollection,
 ) -> str | None:
-    raw: bytes | None = None
-    if storage is not None:
-        try:
-            raw = storage.get_bytes(pointer_key)
-        except Exception as exc:
-            if getattr(exc, "code", None) == "CATALOG-OBJECT-MISSING":
-                return None
-            raise
-    elif fetcher is not None:
-        try:
-            raw, _ = fetcher(pointer_key)
-        except Exception as exc:
-            if getattr(exc, "http_status", None) == 404 or getattr(exc, "code", None) == "CATALOG-OBJECT-MISSING":
-                return None
-            raise
-    if raw is None:
-        return None
-    doc = json.loads(raw)
-    if not isinstance(doc, Mapping) or not isinstance(doc.get("release_id"), str):
+    """A partial run must never remove tables from a previously selected release."""
+    if expected == "none":
+        return None  # DDK's conditional create requires an absent pointer.
+    try:
+        raw = storage.get_bytes(pointer_key)
+    except Exception as exc:
+        if getattr(exc, "code", None) == "CATALOG-OBJECT-MISSING":
+            return None if expected == "auto" else expected
+        raise
+    pointer = json.loads(raw)
+    if not isinstance(pointer, Mapping) or not isinstance(pointer.get("release_id"), str):
         raise BridgeError(f"Existing live pointer {pointer_key!r} is missing valid release_id")
-    return doc["release_id"]
+    previous = _selected_tables(pointer, pointer_key, storage.get_bytes)
+    removed = previous.keys() - collection.declared_schemas.keys()
+    if removed:
+        raise BridgeError(f"Refusing to remove previously published DDK tables: {sorted(removed)}")
+    return pointer["release_id"] if expected == "auto" else expected
 
 
 def dry_run_bridge(
@@ -4264,12 +4340,7 @@ def dry_run_bridge(
         allow_insecure_http=allow_insecure_http,
     )
     pointer_key = f"{collection.bridge_prefix}/current.json"
-    if expected_prior_release_id == "auto":
-        eff_prior = _resolve_live_prior_release_id(pointer_key, storage=active_storage, fetcher=active_fetcher)
-    elif expected_prior_release_id == "none":
-        eff_prior = None
-    else:
-        eff_prior = expected_prior_release_id
+    eff_prior = _bridge_prior(active_storage, pointer_key, expected_prior_release_id, collection)
 
     table_names = {t.table_name for t in collection.tables}
     with tempfile.TemporaryDirectory(prefix="spicy-regs-ddk-dryrun-") as tmp_dir:
@@ -4464,12 +4535,7 @@ def publish_bridge(
         allow_insecure_http=allow_insecure_http,
     )
     pointer_key = f"{collection.bridge_prefix}/current.json"
-    if expected_prior_release_id == "auto":
-        eff_prior = _resolve_live_prior_release_id(pointer_key, storage=active_storage, fetcher=active_fetcher)
-    elif expected_prior_release_id == "none":
-        eff_prior = None
-    else:
-        eff_prior = expected_prior_release_id
+    eff_prior = _bridge_prior(active_storage, pointer_key, expected_prior_release_id, collection)
 
     publish_storage = _PointerCommitHookStorage(
         active_storage, pointer_key=pointer_key, collection=collection, purge=purge_pointer_cache,
@@ -4563,6 +4629,8 @@ def load_pilot_declared_schemas(
 ) -> dict[str, pa.Schema]:
     """Load exact ``pa.Schema`` declarations for enrolled families from committed ODCS contracts."""
     selected = tuple(dict.fromkeys(families if families is not None else odcs_contracts.PILOT_FAMILIES))
+    if selected == ("all",):
+        selected = tuple(sorted(odcs_contracts.FAMILY_TABLES))
     schemas: dict[str, pa.Schema] = {}
     for family in selected:
         loaded = odcs_contracts.load_enrolled_family_contract(family, contracts_dir=contracts_dir)
@@ -4574,6 +4642,26 @@ def load_pilot_declared_schemas(
                 raise BridgeError(f"Duplicate declared schema for table {table_name!r}")
             schemas[table_name] = arrow_schema
     return schemas
+
+
+class _ReadbackSelection:
+    """Use the selected DDK release to choose schemas, then let DDK verify those same bytes."""
+
+    def __init__(self, fetcher: AnonymousPublicFetcher, pointer_key: str) -> None:
+        self._fetcher = fetcher
+        self._pinned = {pointer_key: fetcher(pointer_key)}
+
+        def read_once(key: str) -> bytes:
+            self._pinned[key] = fetcher(key)
+            return self._pinned[key][0]
+
+        self.tables = _selected_tables(json.loads(self._pinned[pointer_key][0]), pointer_key, read_once)
+
+    def __call__(self, key: str) -> tuple[bytes, str | None]:
+        return self._pinned[key] if key in self._pinned else self._fetcher(key)
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._fetcher, name)
 
 
 def verify_live_bridge_readback(
@@ -4616,8 +4704,32 @@ def verify_live_bridge_readback(
         raise ValueError(f"Invalid schema_readback_mode: {schema_readback_mode!r}")
     if not verify_member_bytes and schema_readback_mode == "full":
         raise ValueError("verify_member_bytes=True is required when schema_readback_mode='full'")
+    # A DDK release may predate the first approvals publication even after the
+    # source index moves. Explicit family requests and supplied schemas stay strict.
+    selection = None
+    all_scope = tuple(families or ()) == ("all",)
+    daily = "docket_daily_comment_volume"
+    if declared_schemas is None and (all_scope or daily in eff_schemas):
+        selection = _ReadbackSelection(active_fetcher, destination.pointer_key)
+        if all_scope and "state_program_approvals" not in selection.tables:
+            eff_schemas.pop("state_program_approvals", None)
+        if daily in eff_schemas and daily not in selection.tables:
+            # The prior release must pin the same historical comments generation for both files.
+            digests = set()
+            for name in pub.COMMENTS_EXPORT_TABLES:
+                members = selection.tables.get(name, {}).get("members", [])
+                if len(members) != 1:
+                    raise BridgeError(f"Missing or ambiguous legacy {name} member")
+                match = re.fullmatch(r"generations/comments/([0-9a-f]{64})/" + name + r"\.parquet", members[0]["remote_key"])
+                if not match:
+                    raise BridgeError(f"Invalid historical comments path for {name}")
+                digests.add(match[1])
+            if len(digests) != 1:
+                raise BridgeError("Historical comments members disagree on generation")
+            _require_legacy_comments_generation(digests.pop(), active_fetcher)
+            del eff_schemas[daily]
     readback = dp.verify_http_consumer_readback(
-        active_fetcher,
+        selection or active_fetcher,
         destination,
         expected_release_id=expected_release_id,
         expected_lock_sha256=expected_lock_sha256,
@@ -4676,6 +4788,9 @@ def verify_live_bridge_readback(
 def _parse_families_arg(raw: Sequence[str] | None) -> tuple[str, ...]:
     if not raw:
         return odcs_contracts.PILOT_FAMILIES
+    # Resolve the standalone "all" selector against the publication captured by the operation.
+    if len(raw) == 1 and raw[0].strip() == "all":
+        return ("all",)
     parsed: list[str] = []
     for item in raw:
         for part in item.split(","):

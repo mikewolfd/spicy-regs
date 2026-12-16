@@ -1,4 +1,4 @@
-"""Seal the comments mirror and its aggregate index as one generation.
+"""Seal the comments mirror and both posting summaries as one generation.
 
 :func:`build_comments_generation` is the route: no ETL receipts since ss-juz8. The remote staging and prepared
 publication below belong to the one-shot v1 promotion of 2026-10-10, which published receipts; the mirror refuses
@@ -23,6 +23,8 @@ from spicy_regs.parquet_layout import ParquetWriter
 from spicy_regs.duckdb_settings import ExportResources
 from spicy_regs.etl_receipts import ReceiptContext
 from spicy_regs.generations import build_generation
+from spicy_regs.sources.publication import COMMENTS_EXPORT_TABLES
+from spicy_regs.transforms import build_docket_daily_comment_volume as volume
 from spicy_regs.transforms.regulations_receipts import policy
 
 
@@ -203,10 +205,11 @@ def stage_comments_remote(records, current, *, failures, generation_id, snapshot
     return subject, receipt_upload.stored, index_upload.stored, predecessor
 
 
-#: The comments family's two tables, published together. Whether they carry receipts is not this module's to say:
-#: the "receipts retired" marker on each one's installed policy (``subject_catalog.RECEIPTS_RETIRED``) is the one owner
-#: (ss-ag1j). Admission requires a receipt member to classify every table beside it, so both leave receipts together.
-TABLES = ("comments.parquet", "comments_index.parquet")
+# The daily summary is served only through the generation. The original fixed
+# files and their receipt remain readable across the first such publication.
+FIXED_KEYS = tuple(name + ".parquet" for name in COMMENTS_EXPORT_TABLES)
+ADDED_TABLES = frozenset({volume.OUTPUT})
+TABLES = (*FIXED_KEYS, volume.OUTPUT)
 
 
 def _can_adopt_files(owned_root: Path, files: tuple[Path, ...]) -> tuple[Path, list[Path]] | None:
@@ -238,11 +241,10 @@ def _can_adopt_files(owned_root: Path, files: tuple[Path, ...]) -> tuple[Path, l
 
 
 def build_comments_generation(output_dir, result, *, owned_output_root: Path | None = None):
-    """Seal the exported comments and their index as one family generation, without ETL receipts.
+    """Seal the exported comments and both summaries as one generation, without ETL receipts.
 
-    Each table must have the columns and types its installed policy declares, the check receipt admission made
-    before (ss-juz8). The published index is the export's own file, the one the fixed ``comments_index.parquet``
-    URL serves. ``catalog_comments`` records the digest of the table read, as every comments generation has.
+    The fixed files keep the schemas declared by their installed policies. The daily
+    summary uses its builder's schema. ``catalog_comments`` records the digest of the table read.
 
     When ``owned_output_root`` is supplied and the exported files live as single-link regular files inside it,
     they are moved into the generation directory via ``rename()`` (avoiding a multi-GB copy) and relative
@@ -252,49 +254,41 @@ def build_comments_generation(output_dir, result, *, owned_output_root: Path | N
 
     output_dir = Path(output_dir)
     comments = Path(result["comments"])
-    index = Path(result["index"])
+    files = (comments, Path(result["index"]), Path(result["daily"]))
+    schemas = {name: described_schema(policy(name).subject_schema) for name in COMMENTS_EXPORT_TABLES}
+    schemas[volume.OUTPUT.removesuffix(".parquet")] = described_schema(volume.SCHEMA)
     with comments.open("rb") as stream:
         comments_sha256 = "sha256:" + hashlib.file_digest(stream, "sha256").hexdigest()
     comments_size = comments.stat().st_size
 
     adopt_plan = (
-        _can_adopt_files(Path(owned_output_root), (comments, index))
+        _can_adopt_files(Path(owned_output_root), files)
         if owned_output_root is not None
         else None
     )
     resolved_output = output_dir.resolve()
+    directory = resolved_output / ".comments-generations" / uuid4().hex
+    adopt_root = None
+    sources = list(files)
     existing_output = next(p for p in (resolved_output, *resolved_output.parents) if p.exists())
     if (
         adopt_plan is not None
         and resolved_output.is_relative_to(adopt_plan[0])
         and existing_output.stat().st_dev == adopt_plan[0].stat().st_dev
     ):
-        resolved_root, resolved_files = adopt_plan
-        directory = resolved_output / ".comments-generations" / uuid4().hex
-        build_generation(
-            directory,
-            family="comments",
-            files=resolved_files,
-            expected_keys=TABLES,
-            schemas={name: described_schema(policy(name).subject_schema)
-                     for name in (key.removesuffix(".parquet") for key in TABLES)},
-            parents={"catalog_comments": {"sha256": comments_sha256, "byteSize": comments_size}},
-            owned_output_root=resolved_root,
-        )
-        for original_path, target_name in ((comments, "comments.parquet"), (index, "comments_index.parquet")):
-            target = directory / target_name
-            if not original_path.exists() and not original_path.is_symlink():
-                os.symlink(os.path.relpath(target, original_path.parent.resolve()), original_path)
-        return directory
-
-    directory = output_dir / ".comments-generations" / uuid4().hex
+        adopt_root, sources = adopt_plan
     build_generation(
         directory,
         family="comments",
-        files=[comments, index],
+        files=sources,
         expected_keys=TABLES,
-        schemas={name: described_schema(policy(name).subject_schema)
-                 for name in (key.removesuffix(".parquet") for key in TABLES)},
+        schemas=schemas,
         parents={"catalog_comments": {"sha256": comments_sha256, "byteSize": comments_size}},
+        owned_output_root=adopt_root,
     )
+    if adopt_root is not None:
+        for original_path, target_name in zip(files, TABLES, strict=True):
+            target = directory / target_name
+            if not original_path.exists() and not original_path.is_symlink():
+                os.symlink(os.path.relpath(target, original_path.parent.resolve()), original_path)
     return directory
