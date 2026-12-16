@@ -49,6 +49,7 @@ BRIDGE_USER_AGENT = "spicy-regs-ddk-bridge/1.0"
 MAX_PARQUET_FOOTER_BYTES = 128 << 20
 
 DEFAULT_PUBLIC_BASE_URL = r2.VERIFIED_PUBLIC_URL
+FEDERATION_URL = f"{DEFAULT_PUBLIC_BASE_URL}/ddk-catalogs/federation/current.json"
 DEFAULT_BUCKET = r2.VERIFIED_BUCKET
 DEFAULT_DATASET = "spicy-regs-pilot"
 DEFAULT_CATALOG_ID = "urn:spicy-regs:catalog:public"
@@ -4055,7 +4056,16 @@ def build_pilot_bridge_bundle(
     )
     all_relationships = (*collection.relationships, *cross_rels)
     eff_prior = ... if expected_prior_release_id is _SENTINEL else expected_prior_release_id
+    # Discovery belongs to the public pointer. Never put it in the release identity
+    # or advertise production membership on a preview, test or private catalog.
+    advertise = (
+        audience == "public"
+        and catalog_id == DEFAULT_CATALOG_ID
+        and collection.public_base_url.rstrip("/") == DEFAULT_PUBLIC_BASE_URL
+        and collection.bridge_prefix == BRIDGE_PREFIX
+    )
     return dp.build_external_generation_bundle(
+        federation_url=FEDERATION_URL if advertise else None,
         tables=ddk_tables,
         destination=destination,
         output_dir=output_dir,

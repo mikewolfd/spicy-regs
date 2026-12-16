@@ -897,6 +897,35 @@ def test_e2e_scope_guidance_and_lookup_keys_published_into_catalog() -> None:
         } <= preset_ids
 
 
+def test_public_bridge_advertises_federation_without_changing_release(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The scheduled bridge rebuilds current.json. Only that pointer gains discovery."""
+    pytest.importorskip("ddk")
+    with _LoopbackR2Server(require_explicit_ua=True) as srv:
+        families = ("members",)
+        _seed_pilot_subset_bucket(srv, families=families)
+        adapter = ddk_bridge.Boto3BridgeStorageAdapter(srv, bucket="spicy-regs")
+        collection = ddk_bridge.collect_pilot_external_tables(
+            families=families, public_base_url=srv.base_url, allow_insecure_http=True,
+        )
+
+        def build(name: str):
+            return ddk_bridge.build_pilot_bridge_bundle(
+                collection, output_dir=tmp_path / name, storage=adapter, allow_insecure_http=True,
+            )
+
+        preview = build("preview")
+        before = json.loads(preview.plan.pointer_bytes)
+        assert "federation" not in before
+        monkeypatch.setattr(ddk_bridge, "DEFAULT_PUBLIC_BASE_URL", srv.base_url)
+        public = build("public")
+        after = json.loads(public.plan.pointer_bytes)
+        assert after.pop("federation")["url"] == "https://data.spicygov.ai/ddk-catalogs/federation/current.json"
+        assert after == before
+        assert public.lock_sha256 == preview.lock_sha256
+        assert public.plan.manifest_bytes == preview.plan.manifest_bytes
+        assert srv.put_log == []
+
+
 def test_e2e_loopback_pilot_subset_dry_run_publish_full_and_range_readback() -> None:
     """32-table pilot subset (split bill_sections, list columns, 0-row tables, rulemaking minus etl_receipts)."""
     pytest.importorskip("ddk")
