@@ -375,6 +375,7 @@ FAMILY_TABLES: dict[str, tuple[str, ...]] = {
     "senate-disbursements": tuple(sorted(SENATE_DISBURSEMENT_TABLES)),
     "senate-disclosures": ("senate_disclosure_reports", "senate_disclosure_transactions"),
     "senate-expenditures": ("senate_expenditures", "senate_expenditures_document_file_outcomes"),
+    "state-program-approvals": ("state_program_approvals",),
     "statute-compilations": ("statute_compilation_sections", "statute_compilations"),
     "table3-history": ("table3_historical_records",),
     "treasury-fiscal": (
@@ -503,6 +504,7 @@ FAMILY_DOMAIN_ASSIGNMENTS: dict[str, tuple[str, tuple[str, ...]]] = {
     "scdb-supreme-court": ("spicygov", ()),
     "sec-edgar": ("spicygov", ("SpicyEntities",)),
     "sector-comparisons": ("spicygov", ("SpicyEntities",)),
+    "state-program-approvals": ("spicygov", ("RefSpec",)),
     "treasury-fiscal": ("spicygov", ()),
     "unified-agenda": ("spicygov", ("RefSpec",)),
     "usaspending-awards": ("spicygov", ("SpicyEntities",)),

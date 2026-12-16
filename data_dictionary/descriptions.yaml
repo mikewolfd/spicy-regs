@@ -12151,6 +12151,62 @@ tables:
       metadata_locator_json: Original API response digest and row locator from the admitted source evidence ledger.
       raw_metadata_json: Complete admitted native metadata; preserves missing, null and empty values even where nullable SQL columns collapse them.
       source_sha256: SHA-256 of the retained API listing page the row was read from (`sha256:<hex>`, the locator's evidenceBlobRef); the bytes are `source-evidence/blobs/sha256/<hex>`.
+  state_program_approvals:
+    label: Federal Register actions on state programs
+    subject: rulemaking
+    identity_columns: [document_number, publication_date, jurisdiction]
+    grain: One dated Federal Register rule or proposed rule per jurisdiction identified in its title.
+    summary: >-
+      Find rules and proposed rules about a state's own program, such as a Virginia air plan.
+      Each matching jurisdiction gets a row. Check `document_type` and `action` before interpreting
+      the result. Proposals, disapprovals, corrections and other actions can all match.
+    coverage: >-
+      Derived from `federal_register` using selected Code of Federal Regulations (CFR) parts
+      and title patterns adapted from Eugene Kim's civictechdc/spicy-regs pull request 230.
+      Excludes notices and titles with no recognized state, district or territory.
+      The coverage date records an offline fixture check. Text searches use only the selected
+      `federal_register_document_bodies` collection, which normally covers significant rules
+      and proposed rules published from 2021 onward.
+    measured_on: '2026-12-15'
+    data_quality: >-
+      This is a candidate list. Place names can mislead the title matcher.
+      Only Virginia and Maryland have citation parsers. The retained text lacks reliable table
+      cell boundaries, so only explicit references in the text count. A missing citation
+      does not establish that the document cites no state law.
+    columns:
+      document_number: Literal Register number. Pair it with `publication_date` because a number can recur.
+      publication_date: Date the Register published this record. Join to `federal_register` using the ISO date and document number.
+      jurisdiction: Postal abbreviation of a state, DC or territory identified in the title.
+      source_record_id: Dated Register identity in `document_number@YYYY-MM-DD` form.
+      source_sha256: Digest of the retained Register listing page, when available.
+      document_type: Register classification of `Rule` or `Proposed Rule`. A proposal does not establish approval.
+      action: Publisher's action line when available. Check for corrections, withdrawals, delays and other actions.
+      title: Register title used to identify the jurisdiction.
+      html_url: Document page as supplied by the Register.
+      program: >-
+        First qualifying CFR reference in publisher order. The programs are air implementation
+        plans (`sip`), outer continental shelf air rules (`ocs_air`), existing source plans
+        (`state_plan_111d`), operating permits (`title_v`), underground injection (`uic`),
+        municipal landfills (`mswlf`), hazardous waste (`rcra`), underground tanks (`ust`),
+        workplace safety plans (`osha_state_plan`) and surface mining (`smcra`).
+      cfr_title: CFR title number of the selected reference.
+      cfr_part: CFR part as written in the selected Register reference.
+      cfr_position: Zero-based position in the dated document's ordered `cfr_references` list.
+      docket_ids: Original Register docket labels in source order, preserving repeats, nulls and empty lists.
+      citation_status: >-
+        `parsed` means the state parser examined the text. `unsupported_jurisdiction` means no parser
+        exists for that jurisdiction. `body_not_held` means the selected collection lacks the dated record.
+        `refused` and `missing_locator` preserve the source collection's outcomes.
+      state_citations: >-
+        Distinct explicit Virginia or Maryland code references such as `9VAC5-10-20` or
+        `COMAR 26.11.08.10`. An empty list means the parser found none. NULL means no search ran.
+      state_effective_date: >-
+        Latest date from past-tense effective date prose on or before publication, only for a
+        single recognized Virginia or Maryland jurisdiction and an air program. This is a candidate
+        state date. Verify it against the text before use.
+      body_sha256: Digest of the original rendition behind the parsed text, when parsed.
+      text_sha256: Digest of the retained text searched for citations, when parsed.
+      body_failure_reason: Explanation supplied by the body collection for a refusal or missing locator.
   federal_register_document_bodies:
     label: Federal Register significant rule text
     subject: rulemaking

@@ -664,6 +664,7 @@ TABLES: tuple[str, ...] = (
     "sam_opportunity_observations",
     "sam_opportunity_snapshots",
     "executive_order_observations",
+    "state_program_approvals",
     "federal_register_document_bodies",
     "executive_disclosure_filings",
     "executive_disclosure_facts",
@@ -865,6 +866,7 @@ MCP_QUERYABLE: frozenset[str] = frozenset(
         "sam_opportunity_observations",
         "sam_opportunity_snapshots",
         "executive_order_observations",
+        "state_program_approvals",
         "federal_register_document_bodies",
         "executive_disclosure_filings",
         "executive_disclosure_facts",
@@ -1163,6 +1165,7 @@ def expected_schemas(*, native: bool = True) -> dict[str, list[tuple[str, str]]]
     from spicy_regs.pipelines.white_house import TABLE as WHITE_HOUSE_TABLE, SCHEMA as WHITE_HOUSE_SCHEMA
     from spicy_regs.transforms.build_sam_sources import SCHEMAS as SAM_SOURCE_SCHEMAS
     from spicy_regs.transforms.build_executive_orders import SCHEMA as EXECUTIVE_ORDER_SCHEMA
+    from spicy_regs.transforms.build_state_program_approvals import SCHEMA as STATE_PROGRAM_APPROVALS_SCHEMA
     from spicy_regs.transforms.build_federal_register_bodies import SCHEMA as FEDERAL_REGISTER_BODIES_SCHEMA
     from spicy_regs.transforms.federal_register_layer1 import layer1_schemas as federal_register_layer1_schemas
     from spicy_regs.transforms.build_executive_disclosures import SCHEMAS as EXECUTIVE_DISCLOSURE_SCHEMAS
@@ -1314,6 +1317,7 @@ def expected_schemas(*, native: bool = True) -> dict[str, list[tuple[str, str]]]
         WHITE_HOUSE_TABLE: WHITE_HOUSE_SCHEMA,
         **SAM_SOURCE_SCHEMAS,
         "executive_order_observations": EXECUTIVE_ORDER_SCHEMA,
+        "state_program_approvals": STATE_PROGRAM_APPROVALS_SCHEMA,
         "federal_register_document_bodies": FEDERAL_REGISTER_BODIES_SCHEMA,
         **federal_register_layer1_schemas(),
         **EXECUTIVE_DISCLOSURE_SCHEMAS,

@@ -570,6 +570,18 @@
         "register"
       ]
     },
+    "state-program-approvals": {
+      "sources": [
+        "register",
+        "govinfo-register"
+      ],
+      "inputs": [
+        "federal_register",
+        "federal_register_document_bodies"
+      ],
+      "transformation": "Selects candidate rules and proposals by CFR reference and title, then searches retained Virginia and Maryland text for explicit state code references.",
+      "evidence": "src/spicy_regs/transforms/build_state_program_approvals.py"
+    },
     "federal-register-bodies": {
       "sources": [
         "register",

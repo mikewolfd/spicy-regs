@@ -1,0 +1,23 @@
+name: Rollup — state_program_approvals
+# Snapshot both published Federal Register inputs together. No publisher requests.
+on:
+  workflow_dispatch:
+    inputs:
+      skip_upload:
+        description: 'Skip R2 upload (dry run)'
+        default: true
+        type: boolean
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  run:
+    uses: ./.github/workflows/_rollup.yml
+    secrets: inherit
+    with:
+      command: run-rollup-state-program-approvals
+      producer_ref: main
+      timeout_minutes: 30
+      skip_upload: ${{ inputs.skip_upload }}

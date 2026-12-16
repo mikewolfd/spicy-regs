@@ -68,6 +68,12 @@ separately published `rulemaking` snapshot. `--families all` checks the full enr
 against the live publication index. Every selected contract must match its live table list
 exactly. `ecfr-snapshots` has a source directory entry and no live table-bearing generation.
 
+The `state-program-approvals` family has a manual producer. Before its first publication,
+`--families all` omits it if the selected index has no entry. Once listed, the family must
+pass the same table and artifact checks as other families. Selecting it by name always
+requires its publication. Standalone readback uses the selected DDK release's own table list
+so an earlier release remains verifiable after the source index advances.
+
 The scheduled workflow and manual GitHub Actions runs default to `all`. Manual runs also accept
 `pilot` or a comma-separated list of family slugs. The standalone bridge CLI defaults to these
 pilot families.

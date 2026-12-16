@@ -96,6 +96,7 @@ _LAYER_FAMILIES = {
         "house-mailing-summary", "senate-disbursements", "senate-financial-summary",
     ),
     TableLayerClassification("linked", "derived", "rule"): (
+        "state-program-approvals",
         "court-docket-groups", "fr-docket-links", "member-vote-terms", "org-committee-links",
     ),
     TableLayerClassification("answers", "application", "rule"): (
@@ -206,6 +207,18 @@ _DERIVATIONS = (
         "downstream": "fr_docket_links",
         "label": "Register documents with docket IDs",
         "meaning": "Keep each docket identifier found in a Register document and record how the link was found.",
+    },
+    {
+        "upstream": "federal_register",
+        "downstream": "state_program_approvals",
+        "label": "State program candidates",
+        "meaning": "Select rules and proposals by CFR reference and jurisdiction in the title.",
+    },
+    {
+        "upstream": "federal_register_document_bodies",
+        "downstream": "state_program_approvals",
+        "label": "State code citations",
+        "meaning": "Search retained text for Virginia and Maryland citations on the same dated record.",
     },
     # Verified scorecard action comparisons (src/spicy_regs/scorecards/action_comparisons.py)
     {
@@ -3520,6 +3533,9 @@ def collect_pilot_external_tables(
     )
 
     selected_families = tuple(dict.fromkeys(families if families is not None else odcs_contracts.PILOT_FAMILIES))
+    all_scope = selected_families == ("all",)
+    if all_scope:
+        selected_families = tuple(sorted(odcs_contracts.FAMILY_TABLES))
     if not selected_families:
         raise BridgeError("collect_pilot_external_tables requires at least one family")
 
@@ -3541,6 +3557,11 @@ def collect_pilot_external_tables(
         if not isinstance(pub_v2, Mapping) or not isinstance(pub_v2.get("families"), Mapping):
             raise BridgeError("publication.v2.json is not a valid publication index object")
         if set(selected_families) == odcs_contracts.FAMILY_TABLES.keys():
+            # The approvals declaration can precede its first publication. Only the automatic
+            # selection can omit the family, and only if there is no entry at all.
+            if all_scope and "state-program-approvals" not in pub_v2["families"]:
+                selected_families = tuple(f for f in selected_families if f != "state-program-approvals")
+                standard_families = [f for f in selected_families if f != "rulemaking"]
             live_families = odcs_contracts.published_family_tables(pub_v2).keys() | {"rulemaking"}
             if live_families != set(selected_families):
                 raise BridgeError(
@@ -4487,6 +4508,8 @@ def load_pilot_declared_schemas(
 ) -> dict[str, pa.Schema]:
     """Load exact ``pa.Schema`` declarations for enrolled families from committed ODCS contracts."""
     selected = tuple(dict.fromkeys(families if families is not None else odcs_contracts.PILOT_FAMILIES))
+    if selected == ("all",):
+        selected = tuple(sorted(odcs_contracts.FAMILY_TABLES))
     schemas: dict[str, pa.Schema] = {}
     for family in selected:
         loaded = odcs_contracts.load_enrolled_family_contract(family, contracts_dir=contracts_dir)
@@ -4498,6 +4521,26 @@ def load_pilot_declared_schemas(
                 raise BridgeError(f"Duplicate declared schema for table {table_name!r}")
             schemas[table_name] = arrow_schema
     return schemas
+
+
+class _ReadbackSelection:
+    """Use the selected DDK release to choose schemas, then let DDK verify those same bytes."""
+
+    def __init__(self, fetcher: AnonymousPublicFetcher, pointer_key: str) -> None:
+        self._fetcher = fetcher
+        self._pinned = {pointer_key: fetcher(pointer_key)}
+        manifest = json.loads(self._pinned[pointer_key][0])
+        if "release_manifest" in manifest:
+            key = manifest["release_manifest"]["remote_key"]
+            self._pinned[key] = fetcher(key)
+            manifest = json.loads(self._pinned[key][0])
+        self.tables = {item["table_name"]: item for item in manifest["logical_tables"]}
+
+    def __call__(self, key: str) -> tuple[bytes, str | None]:
+        return self._pinned[key] if key in self._pinned else self._fetcher(key)
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._fetcher, name)
 
 
 def verify_live_bridge_readback(
@@ -4540,8 +4583,15 @@ def verify_live_bridge_readback(
         raise ValueError(f"Invalid schema_readback_mode: {schema_readback_mode!r}")
     if not verify_member_bytes and schema_readback_mode == "full":
         raise ValueError("verify_member_bytes=True is required when schema_readback_mode='full'")
+    # A DDK release may predate the first approvals publication even after the
+    # source index moves. Explicit family requests and supplied schemas stay strict.
+    selection = None
+    if declared_schemas is None and tuple(families or ()) == ("all",):
+        selection = _ReadbackSelection(active_fetcher, destination.pointer_key)
+        if "state_program_approvals" not in selection.tables:
+            eff_schemas.pop("state_program_approvals", None)
     readback = dp.verify_http_consumer_readback(
-        active_fetcher,
+        selection or active_fetcher,
         destination,
         expected_release_id=expected_release_id,
         expected_lock_sha256=expected_lock_sha256,
@@ -4600,6 +4650,9 @@ def verify_live_bridge_readback(
 def _parse_families_arg(raw: Sequence[str] | None) -> tuple[str, ...]:
     if not raw:
         return odcs_contracts.PILOT_FAMILIES
+    # Resolve the standalone "all" selector against the publication captured by the operation.
+    if len(raw) == 1 and raw[0].strip() == "all":
+        return ("all",)
     parsed: list[str] = []
     for item in raw:
         for part in item.split(","):

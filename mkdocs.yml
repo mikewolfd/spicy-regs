@@ -102,6 +102,7 @@ nav:
       - oira_reviews: tables/oira_reviews.md
       - oira_meetings: tables/oira_meetings.md
       - federal_register: tables/federal_register.md
+      - state_program_approvals: tables/state_program_approvals.md
       - federal_register_document_bodies: tables/federal_register_document_bodies.md
       - federal_register_documents: tables/federal_register_documents.md
       - federal_register_agencies: tables/federal_register_agencies.md
