@@ -269,6 +269,7 @@ def test_generation_pins_both_inputs_and_registers_dated_links(tmp_path):
     assert {j.parent for j in joins} == {
         "federal_register",
         "federal_register_document_bodies",
+        "federal_register_documents",
         "federal_register_cfr_references",
     }
     assert all(j.child_columns[:2] == j.parent_columns[:2] == ("document_number", "publication_date") for j in joins)
@@ -337,3 +338,31 @@ def test_ddk_readback_uses_pinned_release_after_publication_advances(monkeypatch
         read = bridge.verify_live_bridge_readback(**options)
         assert read["release_id"] == upgraded["release_id"]
         assert mod.TABLE in read["verified_schemas"]
+        before = server.objects[bridge.BRIDGE_POINTER_KEY]
+        current = json.loads(server.objects[publication.INDEX_V2_KEY])
+        del current["families"][mod.FAMILY]
+        server.seed(publication.INDEX_V2_KEY, json.dumps(current).encode())
+        for prior in ("auto", upgraded["release_id"]):
+            with pytest.raises(bridge.BridgeError, match="previously published"):
+                bridge.publish_bridge(
+                    storage=adapter, expected_prior_release_id=prior, purge_pointer_cache=False, **options
+                )
+        assert server.objects[bridge.BRIDGE_POINTER_KEY] == before
+
+
+def test_remote_approvals_cannot_use_bare_files_or_resume_unmanaged_parents(tmp_path, monkeypatch):
+    from spicy_regs.pipelines.rollups.base import ResumeRefusedError
+
+    monkeypatch.delenv("R2_PUBLIC_URL", raising=False)
+    _inputs(tmp_path, [_document()], [])
+    producer = StateProgramApprovalsRollup(output_dir=tmp_path, skip_upload=True)
+    producer.run()
+    [directory] = (tmp_path / "generations").iterdir()
+    artifact = verify_generation(directory)
+    monkeypatch.setenv("R2_PUBLIC_URL", "https://example.invalid")
+    index = publication.empty_index()
+    index["families"]["federal-register"] = {"tables": {mod.INPUTS[0]: {}}}
+    with pytest.raises(RuntimeError, match="Missing selected federal-register-bodies"):
+        producer._prime(tmp_path, index)
+    with pytest.raises(ResumeRefusedError, match="retained candidate"):
+        producer._validate_resumed_candidate(directory, artifact)

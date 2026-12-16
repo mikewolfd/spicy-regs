@@ -224,6 +224,8 @@ def test_publisher_and_freshness_share_one_binding_helper(published, monkeypatch
 
     receipt = published["receipt"]
     storage = {key: {"etag": item["etag"], "bytes": item["bytes"]} for key, item in receipt["files"].items()}
+    daily = FAMILY["prefix"] + "/" + mirror.DAILY_KEY
+    storage[daily] = published["versions"][f"{BASE}/{daily}"] = {"etag": '"d"', "bytes": 8}
     monkeypatch.setattr(r2, "object_version", lambda key: storage.get(key))
     monkeypatch.setattr(iceberg, "compacted_since", _REAL_COMPACTED_SINCE)
     monkeypatch.setattr(iceberg, "_connect", duckdb.connect)

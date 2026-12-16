@@ -24,6 +24,7 @@ from spicy_regs.schemas import RecordType
 from spicy_regs.schemas.regulations import RECORD_TYPES
 from spicy_regs.sources import iceberg, r2, publication
 from spicy_regs.pipelines.comments_generation import ADDED_TABLES, FIXED_KEYS, TABLES, build_comments_generation
+from spicy_regs.transforms.build_docket_daily_comment_volume import OUTPUT as DAILY_KEY
 from spicy_regs.transforms.partition_comments import agency_comments
 
 FORMAT_VERSION = 1
@@ -291,8 +292,24 @@ def _receipt_matches(receipt: Mapping | None, base_url: str, *, record_type: Rec
     )
     # A matching older receipt still proves mirror freshness. It cannot
     # satisfy the first build that also publishes the daily summary.
-    return (binding.is_bound and binding.family is not None
-            and set(TABLES).issubset(binding.family.get("tables", {})))
+    family = binding.family
+    if not binding.is_bound or family is None or not set(TABLES).issubset(family.get("tables", {})):
+        return False
+
+    # The daily table lives only under the generation prefix. The fixed-file
+    # checks above cannot detect its deletion or a changed index descriptor.
+    daily = family["tables"][DAILY_KEY]
+    recorded = (receipt or {}).get("generation", {})
+    prefix = family.get("prefix")
+    if (not prefix or prefix != recorded.get("prefix")
+            or daily != recorded.get("tables", {}).get(DAILY_KEY)):
+        raise RuntimeError("Daily comment file disagrees with the published receipt")
+    key = f"{prefix}/{DAILY_KEY}"
+    stored = r2.object_version(key)
+    if (stored is None or stored["bytes"] != daily["byteSize"]
+            or publication.public_object_version(f"{base_url.rstrip('/')}/{key}") != stored):
+        raise RuntimeError(f"Missing or inconsistent daily comment file: {key}")
+    return True
 
 
 def publish_comments_mirror(output_dir: Path, *, resources: ExportResources | None = None,

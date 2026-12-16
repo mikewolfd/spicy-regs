@@ -121,7 +121,14 @@ def publication(tmp_path, monkeypatch):
         assert set(kwargs["copy_source_etags"]) == set(kwargs["copy_sources"]) == {
             "comments.parquet", "comments_index.parquet"}
         assert "etlReceipts" not in artifact.root["spec"] and "retired_receipt_datasets" not in kwargs
-        entry = {"artifactDigest": artifact.root["artifactDigest"], "tables": artifact.root["spec"]["tables"]}
+        from rulespec_artifacts import LocalMemberSource, iter_member_descriptors
+        entry = mirror.publication.generation_entry(
+            artifact, iter_member_descriptors(artifact, LocalMemberSource(directory))
+        )
+        daily = mirror.DAILY_KEY
+        state["objects"][entry["prefix"] + "/" + daily] = {
+            "etag": entry["tables"][daily]["sha256"], "bytes": (directory / daily).stat().st_size,
+        }
         state["index"] = {**state["index"], "families": {"comments": entry}}
         return state["index"]
     monkeypatch.setattr(mirror.publication, "publish_generation", publish)
@@ -182,6 +189,21 @@ def test_old_generation_rebuilds_once_without_changing_the_fixed_mirror_inventor
     assert daily in state["index"]["families"]["comments"]["tables"]
     assert not mirror.publish_comments_mirror(root)
     assert state["builds"] == 2
+
+
+def test_unchanged_comments_check_the_immutable_daily_file(publication):
+    state, root = publication
+    assert mirror.publish_comments_mirror(root)
+    family = state["index"]["families"]["comments"]
+    key = family["prefix"] + "/" + mirror.DAILY_KEY
+    stored = state["objects"].pop(key)
+    with pytest.raises(RuntimeError, match="Missing or inconsistent"):
+        mirror.publish_comments_mirror(root)
+    state["objects"][key] = stored
+    family["tables"][mirror.DAILY_KEY]["sha256"] = "sha256:" + "a" * 64
+    with pytest.raises(RuntimeError, match="disagrees with the published receipt"):
+        mirror.publish_comments_mirror(root)
+    assert state["builds"] == 1
 
 
 def test_exact_retry_uses_metadata_and_text_only_change_rebuilds(publication):

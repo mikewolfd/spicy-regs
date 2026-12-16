@@ -4180,33 +4180,52 @@ def _check_iceberg_metadata_locations(bundle: Any, public_base_url: str) -> dict
     return {"iceberg_snapshots": len(snaps), "metadata_location_matches_remote_key": matched}
 
 
-def _resolve_live_prior_release_id(
-    pointer_key: str,
-    *,
-    storage: Any | None = None,
-    fetcher: AnonymousPublicFetcher | None = None,
+def _selected_tables(pointer: Mapping, pointer_key: str, read_bytes) -> dict[str, Any]:
+    """Read only the manifest pinned by this pointer, including older inline manifests."""
+    manifest = pointer
+    if "release_manifest" in pointer:
+        ref = pointer["release_manifest"]
+        key = ref["remote_key"]
+        prefix = pointer_key.removesuffix("/current.json")
+        if key != f"{prefix}/releases/{pointer['release_id']}/catalog/release.manifest.json":
+            raise BridgeError("Unexpected selected DDK release manifest path")
+        raw = read_bytes(key)
+        if sha256(raw).hexdigest() != ref["sha256"]:
+            raise BridgeError("Selected DDK release manifest digest mismatch")
+        manifest = json.loads(raw)
+        if manifest["release_id"] != pointer["release_id"]:
+            raise BridgeError("Selected DDK release ID mismatch")
+    return {item["table_name"]: item for item in manifest["logical_tables"]}
+
+
+def _bridge_prior(
+    storage: Any, pointer_key: str, expected: Any, collection: PilotCollection, families: Sequence[str] | None
 ) -> str | None:
-    raw: bytes | None = None
-    if storage is not None:
-        try:
-            raw = storage.get_bytes(pointer_key)
-        except Exception as exc:
-            if getattr(exc, "code", None) == "CATALOG-OBJECT-MISSING":
-                return None
-            raise
-    elif fetcher is not None:
-        try:
-            raw, _ = fetcher(pointer_key)
-        except Exception as exc:
-            if getattr(exc, "http_status", None) == 404 or getattr(exc, "code", None) == "CATALOG-OBJECT-MISSING":
-                return None
-            raise
-    if raw is None:
-        return None
-    doc = json.loads(raw)
-    if not isinstance(doc, Mapping) or not isinstance(doc.get("release_id"), str):
+    """Permit older publications until each new table first enters the selected DDK release."""
+    if expected == "none":
+        return None  # DDK's conditional create requires an absent pointer.
+    optional = set()
+    if tuple(families or ()) == ("all",):
+        optional.add("state_program_approvals")
+    if "comments" in collection.families:
+        optional.add("docket_daily_comment_volume")
+    omitted = optional.difference(collection.declared_schemas)
+    if expected != "auto" and not omitted:
+        return expected
+    try:
+        raw = storage.get_bytes(pointer_key)
+    except Exception as exc:
+        if getattr(exc, "code", None) == "CATALOG-OBJECT-MISSING":
+            return None if expected == "auto" else expected
+        raise
+    pointer = json.loads(raw)
+    if not isinstance(pointer, Mapping) or not isinstance(pointer.get("release_id"), str):
         raise BridgeError(f"Existing live pointer {pointer_key!r} is missing valid release_id")
-    return doc["release_id"]
+    if omitted:
+        removed = omitted.intersection(_selected_tables(pointer, pointer_key, storage.get_bytes))
+        if removed:
+            raise BridgeError(f"Refusing to remove previously published DDK tables: {sorted(removed)}")
+    return pointer["release_id"] if expected == "auto" else expected
 
 
 def dry_run_bridge(
@@ -4256,12 +4275,7 @@ def dry_run_bridge(
         allow_insecure_http=allow_insecure_http,
     )
     pointer_key = f"{collection.bridge_prefix}/current.json"
-    if expected_prior_release_id == "auto":
-        eff_prior = _resolve_live_prior_release_id(pointer_key, storage=active_storage, fetcher=active_fetcher)
-    elif expected_prior_release_id == "none":
-        eff_prior = None
-    else:
-        eff_prior = expected_prior_release_id
+    eff_prior = _bridge_prior(active_storage, pointer_key, expected_prior_release_id, collection, families)
 
     table_names = {t.table_name for t in collection.tables}
     with tempfile.TemporaryDirectory(prefix="spicy-regs-ddk-dryrun-") as tmp_dir:
@@ -4446,12 +4460,7 @@ def publish_bridge(
         allow_insecure_http=allow_insecure_http,
     )
     pointer_key = f"{collection.bridge_prefix}/current.json"
-    if expected_prior_release_id == "auto":
-        eff_prior = _resolve_live_prior_release_id(pointer_key, storage=active_storage, fetcher=active_fetcher)
-    elif expected_prior_release_id == "none":
-        eff_prior = None
-    else:
-        eff_prior = expected_prior_release_id
+    eff_prior = _bridge_prior(active_storage, pointer_key, expected_prior_release_id, collection, families)
 
     pointer_url = f"{collection.public_base_url}/{pointer_key}"
     publish_storage: Any = (
@@ -4572,12 +4581,12 @@ class _ReadbackSelection:
     def __init__(self, fetcher: AnonymousPublicFetcher, pointer_key: str) -> None:
         self._fetcher = fetcher
         self._pinned = {pointer_key: fetcher(pointer_key)}
-        manifest = json.loads(self._pinned[pointer_key][0])
-        if "release_manifest" in manifest:
-            key = manifest["release_manifest"]["remote_key"]
+
+        def read_once(key: str) -> bytes:
             self._pinned[key] = fetcher(key)
-            manifest = json.loads(self._pinned[key][0])
-        self.tables = {item["table_name"]: item for item in manifest["logical_tables"]}
+            return self._pinned[key][0]
+
+        self.tables = _selected_tables(json.loads(self._pinned[pointer_key][0]), pointer_key, read_once)
 
     def __call__(self, key: str) -> tuple[bytes, str | None]:
         return self._pinned[key] if key in self._pinned else self._fetcher(key)
@@ -4629,10 +4638,27 @@ def verify_live_bridge_readback(
     # A DDK release may predate the first approvals publication even after the
     # source index moves. Explicit family requests and supplied schemas stay strict.
     selection = None
-    if declared_schemas is None and tuple(families or ()) == ("all",):
+    all_scope = tuple(families or ()) == ("all",)
+    daily = "docket_daily_comment_volume"
+    if declared_schemas is None and (all_scope or daily in eff_schemas):
         selection = _ReadbackSelection(active_fetcher, destination.pointer_key)
-        if "state_program_approvals" not in selection.tables:
+        if all_scope and "state_program_approvals" not in selection.tables:
             eff_schemas.pop("state_program_approvals", None)
+        if daily in eff_schemas and daily not in selection.tables:
+            # The prior release must pin the same historical comments generation for both files.
+            digests = set()
+            for name in pub.COMMENTS_EXPORT_TABLES:
+                members = selection.tables.get(name, {}).get("members", [])
+                if len(members) != 1:
+                    raise BridgeError(f"Missing or ambiguous legacy {name} member")
+                match = re.fullmatch(r"generations/comments/([0-9a-f]{64})/" + name + r"\.parquet", members[0]["remote_key"])
+                if not match:
+                    raise BridgeError(f"Invalid historical comments path for {name}")
+                digests.add(match[1])
+            if len(digests) != 1:
+                raise BridgeError("Historical comments members disagree on generation")
+            _require_legacy_comments_generation(digests.pop(), active_fetcher)
+            del eff_schemas[daily]
     readback = dp.verify_http_consumer_readback(
         selection or active_fetcher,
         destination,

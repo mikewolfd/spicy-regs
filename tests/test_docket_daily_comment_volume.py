@@ -1,6 +1,7 @@
 """The daily posting series and the monthly index share the published SpicyGov rows."""
 
 from datetime import date
+from typing import Any
 import json
 
 import duckdb
@@ -188,3 +189,47 @@ def test_mcp_binds_the_selected_daily_file_only(tmp_path, monkeypatch, legacy):
             """).fetchall() == [(date(2025, 2, 1), 1)]
     finally:
         con.close()
+
+
+def test_live_bridge_can_upgrade_but_not_drop_daily_counts(tmp_path):
+    pytest.importorskip("ddk")
+    from tests.test_ddk_bridge import _LoopbackR2Server, _seed_pilot_subset_bucket
+
+    with _LoopbackR2Server(require_explicit_ua=True) as server:
+        _seed_pilot_subset_bucket(server, families=("dockets",))
+        adapter = ddk_bridge.Boto3BridgeStorageAdapter(server, bucket="spicy-regs")
+        options: dict[str, Any] = dict(families=("comments", "dockets"), public_base_url=server.base_url, allow_insecure_http=True)
+
+        def seed(legacy):
+            root = tmp_path / ("old" if legacy else "new")
+            root.mkdir()
+            directory, selected = _published_comments(root, legacy=legacy)
+            entry = selected["families"]["comments"]
+            index = json.loads(server.objects[publication.INDEX_V2_KEY])
+            index["families"]["comments"] = entry
+            server.seed(publication.INDEX_V2_KEY, json.dumps(index).encode())
+            for file in directory.iterdir():
+                if file.is_file():
+                    server.seed(entry["prefix"] + "/" + file.name, file.read_bytes())
+
+        def publish():
+            return ddk_bridge.publish_bridge(storage=adapter, purge_pointer_cache=False, **options)
+
+        seed(True)
+        old_index = server.objects[publication.INDEX_V2_KEY]
+        prior = publish()
+        seed(False)
+        name = volume.OUTPUT.removesuffix(".parquet")
+        for full in (False, True):
+            read = ddk_bridge.verify_live_bridge_readback(**options, verify_member_bytes=full)
+            assert read["release_id"] == prior["release_id"]
+            assert name not in read["verified_schemas"]
+        current = publish()
+        read = ddk_bridge.verify_live_bridge_readback(**options)
+        assert read["release_id"] == current["release_id"]
+        assert name in read["verified_schemas"]
+        pointer = server.objects[ddk_bridge.BRIDGE_POINTER_KEY]
+        server.seed(publication.INDEX_V2_KEY, old_index)
+        with pytest.raises(ddk_bridge.BridgeError, match="previously published"):
+            publish()
+        assert server.objects[ddk_bridge.BRIDGE_POINTER_KEY] == pointer
