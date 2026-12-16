@@ -92,11 +92,14 @@ def _rows(con, sql, params=()):
 
 
 def _coverage(con, side, since):
+    # Include Unicode separators and whitespace controls beyond the join rule's space, tab, CR and LF.
+    value = r"regexp_replace(committee_id, '[\p{Z}\v\f\x1c-\x1f\x85]', ' ', 'g')"
+    nonempty = table_joins.key_expression(value, "nonempty")
     (coverage,) = _rows(
         con,
         f"""
         SELECT count(*) AS rows, count(DISTINCT committee_id) AS ids,
-               count(*) FILTER (WHERE trim(committee_id) = '') AS blank,
+               count(*) FILTER (WHERE {nonempty} IS NULL) AS blank,
                min(first_file_date) AS first_filing, max(last_file_date) AS latest_filing,
                count(*) FILTER (WHERE last_file_date IS NULL) AS undated,
                count(*) FILTER (WHERE last_file_date >= ?) AS in_window
@@ -214,6 +217,15 @@ def _matches(child, parent):
     }
 
 
+def _link_failed(link):
+    """Even a partial link needs at least one unambiguous match on each side."""
+    for side in SIDES:
+        stats = link[side]
+        if stats["ambiguous"] or stats["missing"] == stats["keys"] or (link["required"] and stats["missing"]):
+            return True
+    return False
+
+
 def _links(con, present):
     """Test actual resolution changes by key, including filtered and normalized joins."""
     results = {}
@@ -236,6 +248,9 @@ def _links(con, present):
         entry = {s: _matches(children[s], parent) for s in SIDES}
         entry["newly_unmatched"] = sorted(children["upstream"].keys() - children["fork"].keys() - parent.keys())
         entry["required"] = False
+        if _link_failed(entry):
+            # Distinguish absent FEC targets from populated but disjoint IDs.
+            entry["target_keys"] = sum(1 for key in parent if key is not None and str(key).strip())
         results[IDENTIFIERS] = entry
     return results
 
@@ -278,13 +293,7 @@ def compare(manifest: dict, *, base: Path = Path("."), since: date | None = None
         "history": history,
         "links": links,
         "missing_links": sorted(required - present),
-        "failed_links": sorted(
-            name
-            for name, link in links.items()
-            if any(
-                not link[s]["keys"] or link[s]["ambiguous"] or (link["required"] and link[s]["missing"]) for s in SIDES
-            )
-        ),
+        "failed_links": sorted(name for name, link in links.items() if _link_failed(link)),
     }
 
 
@@ -299,7 +308,9 @@ def main(argv=None):
         inputs = {args.manifest.resolve()} | {
             (args.manifest.parent / f["path"]).resolve() for entry in manifest.values() for f in entry["files"]
         }
-        if args.report.resolve() in inputs:
+        if args.report.resolve() in inputs or (
+            args.report.exists() and any(args.report.samefile(source) for source in inputs)
+        ):
             parser.error("report would overwrite an input")
         report = compare(manifest, base=args.manifest.parent, since=args.since)
     except (ValueError, KeyError, OSError, duckdb.Error) as exc:

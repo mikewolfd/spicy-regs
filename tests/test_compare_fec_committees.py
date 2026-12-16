@@ -23,6 +23,7 @@ ID = "C00000001"
 OTHER = "C00000002"
 CANDIDATE = "H8TN02283"
 DATE = date(2026, 12, 6)
+ENTITY = dict(entity_kind="organization", source_system="fec_committee", source_identifier=ID)
 
 
 def _row(key=ID, **values):
@@ -109,7 +110,7 @@ def test_lossy_conversions_cannot_match_a_null(tmp_path, field, bad):
         audit.compare(manifest, base=tmp_path)
 
 
-@pytest.mark.parametrize("invalid", [None, " ", ID])
+@pytest.mark.parametrize("invalid", [None, "", " ", "\t", "\n", "\r\n\t  ", "\u00a0", "\t\u2003\v\f", ID])
 @pytest.mark.parametrize("side", ["fork", "upstream"])
 def test_no_ambiguous_directory_identity(tmp_path, side, invalid):
     rows = [_row(), _row(invalid)]
@@ -118,6 +119,14 @@ def test_no_ambiguous_directory_identity(tmp_path, side, invalid):
     )
     with pytest.raises(ValueError, match="unique committee IDs"):
         audit.compare(manifest, base=tmp_path)
+
+
+def test_nonblank_ids_are_compared_verbatim(tmp_path):
+    padded = f" {ID}\t"
+    manifest = _pair(tmp_path, [_row(padded)], [_text(_row())])
+    report = audit.compare(manifest, base=tmp_path)
+    assert report["shared"] == 0
+    assert report["only"]["fork"][0]["committee_id"] == padded
 
 
 def test_distinct_dates_one_sided_ids_and_same_cycle_history(tmp_path):
@@ -144,8 +153,8 @@ def test_distinct_dates_one_sided_ids_and_same_cycle_history(tmp_path):
         audit.compare(manifest, base=tmp_path)
 
 
-def test_every_link_uses_its_filters_and_missing_targets_are_visible(tmp_path):
-    manifest = _pair(tmp_path, [_row()], [_text(_row())])
+def _linked_pair(tmp_path, directory):
+    manifest = _pair(tmp_path, directory, list(map(_text, directory)))
     for join in audit.JOINS:
         (column,) = join.child_columns
         row = {column: " c00000001\t" if join.has_normalization else ID, **dict(join.child_filter)}
@@ -155,8 +164,12 @@ def test_every_link_uses_its_filters_and_missing_targets_are_visible(tmp_path):
         if join.child_filter:
             rows.append({column: OTHER, join.child_filter[0][0]: "outside-scope"})
         manifest[join.child] = _write(tmp_path, join.child, rows)
-    entity = dict(entity_kind="organization", source_system="fec_committee", source_identifier=ID)
-    manifest["entity_identifiers"] = _write(tmp_path, "entities", [entity, entity | {"source_system": "other"}])
+    manifest["entity_identifiers"] = _write(tmp_path, "entities", [ENTITY, ENTITY | {"source_system": "other"}])
+    return manifest
+
+
+def test_every_link_uses_its_filters_and_missing_targets_are_visible(tmp_path):
+    manifest = _linked_pair(tmp_path, [_row()])
     path = tmp_path / "manifest.json"
     out = tmp_path / "result.json"
     path.write_text(json.dumps(manifest))
@@ -165,7 +178,7 @@ def test_every_link_uses_its_filters_and_missing_targets_are_visible(tmp_path):
     assert set(report["links"]) == set(manifest) - {"fork", "upstream"}
     assert all(link["fork"]["rows"] == 1 and link["fork"]["missing"] == 0 for link in report["links"].values())
     assert report["history"]["disputed"] == []
-    manifest["entity_identifiers"] = _write(tmp_path, "duplicates", [entity, entity])
+    manifest["entity_identifiers"] = _write(tmp_path, "duplicates", [ENTITY, ENTITY])
     manifest["org_committee_links"] = _write(tmp_path, "links", [{"committee_id": OTHER}])
     del manifest["fec_candidate_history"]
     path.write_text(json.dumps(manifest))
@@ -173,6 +186,39 @@ def test_every_link_uses_its_filters_and_missing_targets_are_visible(tmp_path):
     report = json.loads(out.read_text())
     assert report["failed_links"] == ["entity_identifiers", "org_committee_links"]
     assert report["missing_links"] == ["fec_candidate_history"]
+
+
+@pytest.mark.parametrize(
+    "target,expected_keys",
+    [
+        ({"source_system": "other"}, 0),
+        ({"source_identifier": None}, 0),
+        ({"source_identifier": " \t"}, 0),
+        ({"source_identifier": OTHER}, 1),
+    ],
+)
+def test_no_peer_matches_cannot_pass(tmp_path, target, expected_keys):
+    manifest = _linked_pair(tmp_path, [_row()])
+    manifest["entity_identifiers"] = _write(tmp_path, "entities", [ENTITY | target])
+    path = tmp_path / "manifest.json"
+    out = tmp_path / "result.json"
+    path.write_text(json.dumps(manifest))
+    assert audit.main([str(path), "--report", str(out)]) == 1
+    report = json.loads(out.read_text())
+    assert report["failed_links"] == ["entity_identifiers"]
+    assert report["links"]["entity_identifiers"]["target_keys"] == expected_keys
+
+
+def test_scoped_and_peer_links_allow_partial_but_not_zero_matches(tmp_path):
+    manifest = _linked_pair(tmp_path, [_row(), _row(OTHER)])
+    filings = [{"reporting_committee_id": key} for key in ("C00000003", ID)]
+    manifest["fec_filings"] = _write(tmp_path, "filings", filings)
+    report = audit.compare(manifest, base=tmp_path)
+    assert report["failed_links"] == []
+    assert report["links"]["fec_filings"]["fork"]["missing"] == 1
+    assert report["links"]["entity_identifiers"]["fork"]["missing"] == 1
+    manifest["fec_filings"] = _write(tmp_path, "filings", filings[:1])
+    assert audit.compare(manifest, base=tmp_path)["failed_links"] == ["fec_filings"]
 
 
 def test_refuses_replaced_bytes_missing_parts_and_untyped_columns(tmp_path):
@@ -189,11 +235,21 @@ def test_refuses_replaced_bytes_missing_parts_and_untyped_columns(tmp_path):
         audit.compare(manifest, base=tmp_path)
 
 
-def test_refuses_output_over_a_source(tmp_path):
-    manifest = _pair(tmp_path, [_row()], [_text(_row())])
+@pytest.mark.parametrize("source", ["manifest.json", "fork.parquet", "upstream.parquet", "entities.parquet"])
+@pytest.mark.parametrize("alias", ["direct", "symlink", "hardlink"])
+def test_refuses_output_over_a_source(tmp_path, source, alias):
+    manifest = _linked_pair(tmp_path, [_row()])
     path = tmp_path / "manifest.json"
     path.write_text(json.dumps(manifest))
+    inputs = {p: hashlib.sha256(p.read_bytes()).digest() for p in tmp_path.iterdir()}
+    output = tmp_path / "result.json"
+    if alias == "direct":
+        output = tmp_path / source
+    elif alias == "symlink":
+        output.symlink_to(tmp_path / source)
+    else:
+        output.hardlink_to(tmp_path / source)
     with pytest.raises(SystemExit) as error:
-        audit.main([str(path), "--report", str(tmp_path / "fork.parquet")])
+        audit.main([str(path), "--report", str(output)])
     assert error.value.code == 2
-    assert audit.compare(manifest, base=tmp_path)["identical"] == 1
+    assert all(hashlib.sha256(p.read_bytes()).digest() == digest for p, digest in inputs.items())
