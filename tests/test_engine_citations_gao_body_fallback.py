@@ -59,7 +59,7 @@ def _input_rows(table, schema_kind):
 @pytest.mark.parametrize("rigor", ["strict", "balanced", "permissive"])
 @pytest.mark.parametrize("schema_kind", ["both-columns", "legacy-only"])
 def test_gao_body_column_precedence(tmp_path, rigor, schema_kind):
-    expected = {}
+    expected: dict[tuple[str, str], tuple[str, str, str, str | None]] = {}
     for table, id_column in ID_COLUMNS.items():
         cases = list(_input_rows(table, schema_kind))
         columns = [id_column, "title", "text_content"]
@@ -93,7 +93,7 @@ def test_gao_body_column_precedence(tmp_path, rigor, schema_kind):
         row = docs[identity]
         assert (row["body"] or None) == expected_body
         source = expected_body if role == "body" else ABSTRACT if quote == ABSTRACT_QUOTE else TITLE
-        assert row[role] == source
+        assert source is not None and row[role] == source
         start = source.index(quote)
         end = start + len(quote)
         selector = f"usc_section:{key}"

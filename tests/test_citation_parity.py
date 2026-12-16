@@ -51,7 +51,11 @@ TARGETS = {
                                  "native_identifier": f"/us/usc/t{title}/s{section}"}
                                 for n, (title, section) in enumerate((("5", "553"), ("26", "45Q")))],
     "cfr_sections": [{"cfr_ref": cfr_key(40, 60, 1), "package_id": "CFR-2025-title40-vol7",
-                      "granule_id": "CFR-2025-title40-vol7-sec60-1"}],
+                      "granule_id": "CFR-2025-title40-vol7-sec60-1", "title": "40", "part": "60",
+                      "section": "1", "heading": None, "edition_year": "2025", "part_granule": "false"},
+                     {"cfr_ref": "40-60", "package_id": "CFR-2025-title40-vol7",
+                      "granule_id": "CFR-2025-title40-vol7-part60", "title": "40", "part": "60",
+                      "section": None, "heading": None, "edition_year": "2025", "part_granule": "true"}],
     "federal_register": [{"volume": "88", "start_page": "12345", "document_number": "2023-01234",
                           "publication_date": "2023-02-28"}],
     "unified_agenda": [{"rin": "2060-AV12", "agenda_edition": "202504"}],
@@ -66,11 +70,19 @@ TARGETS = {
 def test_every_route_finds_the_key_spicy_docs_prints():
     findings = find_citations(PRINTED, congress=117,
                               committees=[(canonical_alnum("Committee on the Judiciary"), "hsju00")])
-    assert set(ROUTES) == {finding.kind for finding in findings}, "each routed kind needs a printed example"
+    from spicy_docs_citations.engine_evidence import extract_document_citation_evidence
+
+    # The bulk reader has a distinct part selector. The document writer
+    # continues to express parts through cfr_section.
+    [part] = extract_document_citation_evidence({"body": "40 CFR part 60"}).occurrences
+    kind, key = part["cited_reference"].split(":")
+    assert (kind, key) == ("cfr_part", "40-60")
+    assert set(ROUTES) == {finding.kind for finding in findings} | {kind}
     # A route to a view reads the published table the view is built from.
     assert {route.pinned_by or route.table for route in ROUTES.values()} == set(TARGETS)
     occurrences = [{"cite_kind": finding.kind, "target_key": finding.target_key,
                     "target_resolved": str(finding.target_resolved).lower()} for finding in findings]
+    occurrences.append({"cite_kind": kind, "target_key": key, "target_resolved": "true"})
     with duckdb.connect() as con:
         for table, rows in TARGETS.items():
             con.execute(f'CREATE TABLE "{table}" ({", ".join(f"{column} VARCHAR" for column in rows[0])})')

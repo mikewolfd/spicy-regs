@@ -23,12 +23,16 @@ def test_civic_native_fields_keep_paths_and_separate_repeated_text(tmp_path):
         "lobbying_activities_json": json.dumps([None, {"description": "5 USC 552"}, {"description": "5 USC 552"}]),
     }])
     docs = list(iter_native_publication({"lobbying_filings": path}, catalog="civictechdc"))
-    assert [d.native_cell.field_path for d in docs] == [
+    cells = []
+    for doc in docs:
+        assert doc.native_cell is not None
+        cells.append(doc.native_cell)
+    assert [cell.field_path for cell in cells] == [
         "lobbying_activities_json[1].description", "lobbying_activities_json[2].description",
     ]
     assert len({d.member_key for d in docs}) == 2
     assert all(d.body == "5 USC 552" and d.source_url == "https://example.org/f/x" for d in docs)
-    assert all(json.loads(d.native_cell.record_id) == {"filing_uuid": "x"} for d in docs)
+    assert all(json.loads(cell.record_id) == {"filing_uuid": "x"} for cell in cells)
 
 
 def test_civic_jurisdiction_owns_ids_and_document_role(tmp_path):
@@ -55,6 +59,7 @@ def test_civic_oira_uses_physical_source_and_preserves_held_rows(tmp_path):
     proof.write_text(json.dumps(dict(format=FORMAT, member_sha256=digest, row_count=2,
                                      source_files={"year.xml": "f" * 64}, unmatched_rows=[0])))
     [doc] = iter_native_publication({"oira_reviews": path}, catalog="civictechdc", oira_provenance=proof)
+    assert doc.native_cell is not None
     assert json.loads(doc.native_cell.record_id) == {"member_sha256": digest, "row_ordinal": 1}
     assert {"xx", "2020-01-01", "sha256:" + "f" * 64} <= set(doc.identifiers)
     with pytest.raises(ValueError, match="exact selected member"):

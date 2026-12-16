@@ -259,7 +259,9 @@ def test_part_only_cfr_and_unsupported_source_shapes_are_not_sections(tmp_path):
     files, _ = run(manifest, tmp_path / "output")
     [row] = pq.read_table(files[0]).to_pylist()
     targets = json.loads(row["target_candidates_json"])
-    assert targets and all(t["target_kind"] == "cfr_part" and t["target_status"] == "unsupported" for t in targets)
+    [part] = targets
+    assert (part["target_kind"], part["target_key"]) == ("cfr_part", "3-18")
+    assert (part["target_status"], part["reason"]) == ("not_checked", "target_snapshot_unavailable")
     assert "PARAUTH" in json.loads(pq.read_table(files[1]).to_pylist()[0]["unsupported_shapes_json"])
 
 
