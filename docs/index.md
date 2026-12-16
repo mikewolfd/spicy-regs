@@ -41,6 +41,7 @@ is queryable through the MCP server (`list_sources` / `describe_table` /
 | [`documents`](tables/documents.md) | one row per document | `document_id` |
 | [`comments`](tables/comments.md) | one row per public comment | `comment_id` |
 | [`comments_index`](tables/comments_index.md) | one row per agency, docket and posting month | — |
+| [`docket_daily_comment_volume`](tables/docket_daily_comment_volume.md) | posted comment records by docket and UTC day | — |
 
 ### Rollups (pre-aggregated views of the core tables)
 
@@ -123,7 +124,7 @@ dockets (docket_id)
 
 - `documents.docket_id` and `comments.docket_id` reference `dockets.docket_id`.
 - `agency_code` appears on every table and is the join key for the agency rollups.
-- The rollups (`comments_index`, `feed_summary`, `agency_stats`,
+- The rollups (`comments_index`, `docket_daily_comment_volume`, `feed_summary`, `agency_stats`,
   `agency_monthly_volume`) are pre-aggregated views built from the three core
   tables so consumers don't have to scan the tens-of-millions-of-rows comments
   dataset.

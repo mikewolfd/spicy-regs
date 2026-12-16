@@ -133,7 +133,7 @@ FAMILY_TABLES: dict[str, tuple[str, ...]] = {
     ),
     "cms-part-d": ("cms_part_d_drug_spending",),
     "comment-attributes": ("comment_attributes",),
-    "comments": ("comments", "comments_index"),
+    "comments": ("comments", "comments_index", "docket_daily_comment_volume"),
     "committee-meetings": ("committee_meetings", "committee_meetings_detail_reads"),
     "committee-reports": (
         "committee_report_cbo_letters",

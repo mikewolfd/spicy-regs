@@ -23,7 +23,7 @@ from spicy_regs.public_url import resolve_r2_base_url
 from spicy_regs.schemas import RecordType
 from spicy_regs.schemas.regulations import RECORD_TYPES
 from spicy_regs.sources import iceberg, r2, publication
-from spicy_regs.pipelines.comments_generation import TABLES, build_comments_generation
+from spicy_regs.pipelines.comments_generation import ADDED_TABLES, FIXED_KEYS, TABLES, build_comments_generation
 from spicy_regs.transforms.partition_comments import agency_comments
 
 FORMAT_VERSION = 1
@@ -115,10 +115,10 @@ def receipt_files(receipt: Mapping | None) -> dict[str, dict] | None:
     hold the monolith's rows. A receipt failing these rules binds nothing.
     """
     files = receipt.get("files") if isinstance(receipt, Mapping) else None
-    if not isinstance(files, dict) or not {"comments.parquet", "comments_index.parquet"} < files.keys():
+    if not isinstance(files, dict) or not set(FIXED_KEYS) < files.keys():
         return None
     for key, item in files.items():
-        if key not in {"comments.parquet", "comments_index.parquet"} and not _AGENCY_KEY.fullmatch(key):
+        if key not in FIXED_KEYS and not _AGENCY_KEY.fullmatch(key):
             return None
         if not publication.comments_file_record(item) or item["bytes"] == 0:
             return None
@@ -280,7 +280,7 @@ def _receipt_matches(receipt: Mapping | None, base_url: str, *, record_type: Rec
     receipt files, selected generation ``artifactDigest``, and compaction-only comments-table movement under
     the declared schema (ignoring receipt-table-only commits, ss-juz8), plus storage and public byte identities.
     """
-    return bind_comments_receipt(
+    binding = bind_comments_receipt(
         receipt,
         base_url,
         record_type=record_type,
@@ -288,7 +288,11 @@ def _receipt_matches(receipt: Mapping | None, base_url: str, *, record_type: Rec
         check_storage=True,
         check_public=True,
         short_circuit=True,
-    ).is_bound
+    )
+    # A matching older receipt still proves mirror freshness. It cannot
+    # satisfy the first build that also publishes the daily summary.
+    return (binding.is_bound and binding.family is not None
+            and set(TABLES).issubset(binding.family.get("tables", {})))
 
 
 def publish_comments_mirror(output_dir: Path, *, resources: ExportResources | None = None,
@@ -300,7 +304,7 @@ def publish_comments_mirror(output_dir: Path, *, resources: ExportResources | No
     keys are not an atomic generation. Advance the receipt only after all files
     upload and their public bytes match; any interruption stays retryable.
 
-    The generation carries no ETL receipts (ss-juz8). Both tables' installed policies must be marked receipts
+    The generation carries no ETL receipts (ss-juz8). Both fixed files' policies must mark receipts
     retired (``subject_catalog.RECEIPTS_RETIRED``), the one owner of that (ss-ag1j): admission and publication then
     accept the generation and refuse receipts for it. The marker is asked first, through the registry's own rule,
     so an unmarked or half-marked family refuses in seconds, not after the export.
@@ -390,9 +394,10 @@ def publish_comments_mirror(output_dir: Path, *, resources: ExportResources | No
         client=r2.get_r2_client(),
         bucket=getenv("R2_BUCKET_NAME", "spicy-regs"),
         prior_index=prior_index,
+        added_tables=ADDED_TABLES,
         allow_shrink_tables=frozenset(),
-        copy_sources={key: key for key in TABLES},
-        copy_source_etags={key: descriptors[key]["etag"] for key in TABLES},
+        copy_sources={key: key for key in FIXED_KEYS},
+        copy_source_etags={key: descriptors[key]["etag"] for key in FIXED_KEYS},
         verify_remote_bytes=verify_bytes,
     )
     receipt = {"format_version": FORMAT_VERSION, "source": asdict(snapshot), "files": descriptors,

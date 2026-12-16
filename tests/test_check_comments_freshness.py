@@ -23,7 +23,9 @@ SHA = "a" * 64
 SOURCE = {"table_uuid": "t", "snapshot_id": 7, "schema_id": 0,
           "receipts": {"table_uuid": "r", "snapshot_id": 9, "schema_id": 0}}
 FAMILY = {"artifactDigest": "sha256:" + "b" * 64, "prefix": "generations/comments/" + "b" * 64,
-          "tables": {"comments_index.parquet": {"rows": 3, "byteSize": 5, "sha256": "sha256:" + SHA}}}
+          "tables": {"comments.parquet": {"rows": 2_000_000, "byteSize": 10, "sha256": "sha256:" + SHA},
+                     "comments_index.parquet": {"rows": 3, "byteSize": 5, "sha256": "sha256:" + SHA},
+                     "docket_daily_comment_volume.parquet": {"rows": 7, "byteSize": 8, "sha256": "sha256:" + SHA}}}
 
 
 def _receipt(**changes):

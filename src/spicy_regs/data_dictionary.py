@@ -549,6 +549,7 @@ TABLES: tuple[str, ...] = (
     "documents",
     "comments",
     "comments_index",
+    "docket_daily_comment_volume",
     "feed_summary",
     "agency_stats",
     "agency_monthly_volume",
@@ -752,6 +753,7 @@ MCP_QUERYABLE: frozenset[str] = frozenset(
         "documents",
         "comments",
         "comments_index",
+        "docket_daily_comment_volume",
         "feed_summary",
         "agency_stats",
         "agency_monthly_volume",
@@ -941,7 +943,7 @@ MCP_QUERYABLE = frozenset(subject_tables(MCP_QUERYABLE)) | frozenset(ATTACHMENT_
 
 # Schemas for the derived rollups whose SQL is their only declaration: they mirror
 # src/spicy_regs/transforms/{build_feed_summary,build_agency_rollups,build_fr_docket_links,
-# build_discovery_signals}.py and sources/iceberg.py (_build_comments_index). A table whose
+# build_discovery_signals,build_docket_daily_comment_volume}.py. A table whose
 # transform declares its columns is read from that declaration in expected_schemas(), never
 # restated here. Types are DuckDB type names, matching what a DESCRIBE of the published
 # parquet returns (see `check --source r2`).
@@ -1140,6 +1142,7 @@ def expected_schemas(*, native: bool = True) -> dict[str, list[tuple[str, str]]]
     from spicy_regs.bill_source_pointers import DESCRIPTIONS as BILL_SOURCE_POINTERS, POINTER as BILL_SOURCE_POINTER
     from_fec = fec_typed_schemas()
     from spicy_regs.contract_types import described_schema
+    from spicy_regs.transforms.build_docket_daily_comment_volume import SCHEMA as DAILY_COMMENT_SCHEMA
     from spicy_regs.transforms.build_cms_part_d import SCHEMA as CMS_PART_D_SCHEMA
     from spicy_regs.transforms.build_cms_medicaid import SCHEMA as CMS_MEDICAID_SCHEMA
     from spicy_regs.transforms.build_cms_part_b import SCHEMA as CMS_PART_B_SCHEMA
@@ -1292,6 +1295,7 @@ def expected_schemas(*, native: bool = True) -> dict[str, list[tuple[str, str]]]
     }
     # Writers that type their columns natively (DATE, INTEGER, BOOLEAN), spelled as DuckDB describes the file.
     builder_schemas = {
+        "docket_daily_comment_volume": DAILY_COMMENT_SCHEMA,
         "cms_part_d_drug_spending": CMS_PART_D_SCHEMA,
         "cms_medicaid_drug_spending": CMS_MEDICAID_SCHEMA,
         "cms_part_b_drug_spending": CMS_PART_B_SCHEMA,

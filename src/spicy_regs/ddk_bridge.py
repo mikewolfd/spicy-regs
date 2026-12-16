@@ -145,7 +145,8 @@ _LAYER_TABLES = {
     ),
     TableLayerClassification("linked", "evidence", "human"): ("person_identity_decisions",),
     TableLayerClassification("answers", "application", "rule"): (
-        "agency_lifecycle_stats", "comments_index", "public_activity_events", "scorecard_action_comparisons",
+        "agency_lifecycle_stats", "comments_index", "docket_daily_comment_volume", "public_activity_events",
+        "scorecard_action_comparisons",
     ),
     TableLayerClassification("answers", "application", "model"): ("bill_summaries", "diff_summaries"),
 }
@@ -195,6 +196,12 @@ _DERIVATIONS = (
         "downstream": "section_classifications",
         "label": "Section labels",
         "meaning": "Assign labels from the fixed vocabulary to sections of a bill printing.",
+    },
+    {
+        "upstream": "comments",
+        "downstream": "docket_daily_comment_volume",
+        "label": "Daily docket comment counts",
+        "meaning": "Count posted records for each docket by UTC posting date in the same comments generation.",
     },
     {
         "upstream": "comments_index",
@@ -815,6 +822,12 @@ _LOOKUP_KEYS: tuple[_LookupKeySpec, ...] = (
         "fields": ["uei"],
         "cardinality": "partial",
         "meaning": "Unique Entity Identifier (UEI) linking recipient rollups to SAM.gov registrations (nullable and may span parent/child levels).",
+    },
+    {
+        "dataset": "docket_daily_comment_volume",
+        "fields": ["docket_id"],
+        "cardinality": "one-to-many",
+        "meaning": "Filter on a docket identifier and sort by day to read its UTC posting history.",
     },
     {
         "dataset": "nominations",
@@ -3501,6 +3514,29 @@ def _build_odps_product(
     }
 
 
+def _require_legacy_comments_generation(
+    generation_digest: str, fetcher: AnonymousPublicFetcher, *, root_raw: bytes | None = None,
+) -> None:
+    """Only a pinned, pre-daily comments generation can omit the daily table."""
+    from rulespec_artifacts import ArtifactVerificationError, expected_artifact_digest, parse_canonical_json
+
+    digest = _strip_sha256_prefix(generation_digest, label="comments.artifactDigest")
+    if root_raw is None:
+        root_raw, _ = fetcher(f"generations/comments/{digest}/artifact.json")
+    try:
+        root = parse_canonical_json(root_raw)
+    except ArtifactVerificationError as exc:
+        raise BridgeError("Invalid historical comments generation") from exc
+    spec = root.get("spec") if isinstance(root, dict) else None
+    if (not isinstance(spec, dict) or spec.get("family") != "comments"
+            or spec.get("publicationStatus") != "complete-family"
+            or not isinstance(spec.get("tables"), dict)
+            or set(spec["tables"]) != {name + ".parquet" for name in pub.COMMENTS_EXPORT_TABLES}
+            or root.get("artifactDigest") != f"sha256:{digest}"
+            or expected_artifact_digest(root) != root["artifactDigest"]):
+        raise BridgeError("Missing daily table without a verified historical comments generation")
+
+
 def collect_pilot_external_tables(
     *,
     families: Sequence[str] | None = None,
@@ -3596,6 +3632,7 @@ def collect_pilot_external_tables(
             raise BridgeError(
                 f"Family {family!r} prefix {gen_prefix!r} disagrees with expected {expected_prefix!r}"
             )
+        art_raw = None
         if verify_artifact_roots:
             art_raw, _ = active_fetcher(f"{gen_prefix}/artifact.json")
             art_doc = json.loads(art_raw)
@@ -3611,7 +3648,13 @@ def collect_pilot_external_tables(
         tables_map = fam_entry.get("tables")
         if not isinstance(tables_map, Mapping):
             raise BridgeError(f"Family {family!r} has invalid 'tables' mapping in {pub.INDEX_V2_KEY}")
-        contract_keys = {f"{schema['name']}.parquet" for schema in contract["schema"]}
+        schemas = contract["schema"]
+        contract_keys = {f"{schema['name']}.parquet" for schema in schemas}
+        daily = "docket_daily_comment_volume.parquet"
+        if family == "comments" and contract_keys - tables_map.keys() == {daily}:
+            _require_legacy_comments_generation(gen_digest, active_fetcher, root_raw=art_raw)
+            schemas = [schema for schema in schemas if schema["name"] != "docket_daily_comment_volume"]
+            contract_keys.remove(daily)
         if contract_keys != tables_map.keys():
             raise BridgeError(
                 f"Family {family!r} ODCS tables disagree with {pub.INDEX_V2_KEY} "
@@ -3621,7 +3664,7 @@ def collect_pilot_external_tables(
 
         members_fallback_doc: Mapping[str, Any] | None = None
         manifest_raw_cache: dict[str, bytes] = {}
-        for schema_obj in contract.get("schema") or ():
+        for schema_obj in schemas:
             table_name = schema_obj["name"]
             table_key = f"{table_name}.parquet"
             table_meta = tables_map.get(table_key)

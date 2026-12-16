@@ -378,19 +378,23 @@ def test_build_comments_generation_owned_output_root_moves_without_copy(tmp_path
     """build_comments_generation with owned_output_root renames comments.parquet in O(1) and preserves path via symlink."""
     from spicy_regs.transforms.regulations_receipts import policy
 
+    from spicy_regs.transforms.build_docket_daily_comment_volume import OUTPUT, SCHEMA
+
     comments_schema = policy("comments").subject_schema
     index_schema = policy("comments_index").subject_schema
     comments_path = tmp_path / "comments.parquet"
     index_path = tmp_path / "comments_index.parquet"
     pq.write_table(pa.Table.from_batches([], schema=comments_schema), comments_path)
     pq.write_table(pa.Table.from_batches([], schema=index_schema), index_path)
+    daily_path = tmp_path / OUTPUT
+    pq.write_table(pa.Table.from_batches([], schema=SCHEMA), daily_path)
     before_inode = comments_path.lstat().st_ino
 
     gen_dir = build_comments_generation(
-        tmp_path, {"comments": comments_path, "index": index_path}, owned_output_root=tmp_path
+        tmp_path, {"comments": comments_path, "index": index_path, "daily": daily_path}, owned_output_root=tmp_path
     )
     assert (gen_dir / "comments.parquet").lstat().st_ino == before_inode
-    assert comments_path.is_symlink()
+    assert comments_path.is_symlink() and daily_path.is_symlink()
     assert pq.ParquetFile(comments_path).metadata.num_rows == 0
 
 

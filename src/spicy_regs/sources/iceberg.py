@@ -14,7 +14,7 @@ This module is the "Iceberg load" stage only, mirroring the thin-wrapper style
 of :mod:`spicy_regs.sources.r2`:
 
 * :func:`merge_comments` upserts staged comments without rebuilding public files.
-  :func:`export_public_comments` builds the compatible mirror and index together
+  :func:`export_public_comments` builds the compatible mirror and posting summaries
   at the end of a successful ingestion sweep.
 
 Credentials are read from the environment, alongside the existing ``R2_*`` vars:
@@ -378,40 +378,12 @@ def _export_parquet(con, record_type: RecordType, output_dir: Path) -> Path:
 
 
 def _build_comments_index(con, record_type: RecordType, output_dir: Path, *, source_sql: str | None = None) -> Path:
-    """Rebuild ``comments_index.parquet`` from the catalog comments table.
-
-    The index is the small per-``(agency_code, docket_id, year, month)`` row-count
-    artifact that ``build_feed_summary`` / ``build_agency_rollups`` read instead
-    of scanning the full comments table. This is the published index's only
-    builder: it is derived straight from the table with the schema
-    (agency_code, docket_id, year, month, row_count).
-
-    ``year`` / ``month`` come from ``posted_date``; ``docket_id`` is trimmed of
-    stray quotes. NULL docket IDs and dates retain NULL groups. Written atomically
-    via a temp file so a crashed rebuild can't leave a half-written index in place.
-    """
-    from spicy_regs.transforms.comment_partitions import validate_comment_coordinates
-    from spicy_regs.parquet_layout import write_query
+    """Build the posting summaries and return the monthly index for historical callers."""
+    from spicy_regs.transforms.build_docket_daily_comment_volume import build_comment_counts
 
     source_sql = source_sql or f"SELECT * FROM {_qualified(record_type)}"
-    validate_comment_coordinates(con, source_sql)
-    index_file = output_dir / "comments_index.parquet"
-    tmp_file = index_file.with_suffix(".tmp.parquet")
-    output_dir.mkdir(parents=True, exist_ok=True)
-    write_query(con.execute(
-        f"""
-            SELECT
-                agency_code,
-                TRIM(docket_id, '"') AS docket_id,
-                EXTRACT(YEAR FROM CAST(posted_date AS TIMESTAMP))::BIGINT AS year,
-                EXTRACT(MONTH FROM CAST(posted_date AS TIMESTAMP))::BIGINT AS month,
-                CAST(COUNT(*) AS BIGINT) AS row_count
-            FROM ({source_sql})
-            GROUP BY 1, 2, 3, 4
-        """
-    ), tmp_file)
-    tmp_file.replace(index_file)
-    return index_file
+    index, _ = build_comment_counts(con, source_sql, output_dir)
+    return index
 
 
 _REQUIRED_S3_ENV = ("R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY", "R2_ENDPOINT")
@@ -1080,6 +1052,7 @@ def export_public_comments(
     """
     import duckdb
     import pyarrow.parquet as pq
+    from spicy_regs.transforms.build_docket_daily_comment_volume import build_comment_counts
     from spicy_regs.transforms.partition_comments import assemble_comments, sort_comment_agencies, stage_comment_agencies
     from spicy_regs.transforms.regulations_receipts import policy
     from . import regulatory_catalog as native
@@ -1125,9 +1098,8 @@ def export_public_comments(
             resources.configure(con, work_dir / "spill")
             monolith = assemble_comments(con, partitions, output_dir, columns, resources=resources)
             con.from_parquet(str(monolith)).create_view("comments_export")
-            index_file = _build_comments_index(con, record_type, output_dir,
-                                               source_sql="SELECT * FROM comments_export")
-        return {"comments": monolith, "index": index_file, "partitions": partitions}
+            index_file, daily = build_comment_counts(con, "SELECT * FROM comments_export", output_dir)
+        return {"comments": monolith, "index": index_file, "daily": daily, "partitions": partitions}
 
 
 def check_comments_against_indexes(record_type: RecordType, indexes: Mapping[str, Sequence[str]], *, agency: str | None = None,

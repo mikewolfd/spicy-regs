@@ -1410,6 +1410,13 @@
       ],
       "transformation": "Counts comments by agency, docket and posting month."
     },
+    "docket_daily_comment_volume": {
+      "inputs": [
+        "comments"
+      ],
+      "transformation": "Counts posted comment records by docket and UTC day for usable dates in the same comments generation.",
+      "evidence": "src/spicy_regs/transforms/build_docket_daily_comment_volume.py"
+    },
     "rule_targets": {
       "inputs": [
         "dockets",

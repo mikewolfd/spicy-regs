@@ -100,6 +100,7 @@ TABLES = (
     "documents",
     "comments",
     "comments_index",
+    "docket_daily_comment_volume",
     "feed_summary",
     "agency_stats",
     "agency_monthly_volume",
@@ -1499,6 +1500,7 @@ def _build_connection_inputs(con, publication):
     # These newly declared subjects enter serving only through a managed
     # generation or explicit local/rulemaking selection, never a bare legacy key.
     managed_only = {
+        "docket_daily_comment_volume",
         "usaspending_transactions", "usaspending_awards", "usaspending_archive_members",
         "cms_part_d_drug_spending",
         "cms_medicaid_drug_spending",

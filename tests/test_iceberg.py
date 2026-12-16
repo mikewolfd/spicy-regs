@@ -419,9 +419,10 @@ def test_export_public_comments_rebuilds_mirror(tmp_path, local_catalog, monkeyp
     catalog = con.execute(f"SELECT * FROM {iceberg._qualified(COMMENT)}").pl()
     result = iceberg.export_public_comments(out, COMMENT, **options)
 
-    assert result.keys() == {"comments", "index", "partitions"}  # no receipts beside them (ss-juz8)
+    assert result.keys() == {"comments", "index", "daily", "partitions"}  # no receipts beside them (ss-juz8)
     assert result["comments"] == out / "comments.parquet"
     assert result["index"] == out / "comments_index.parquet"
+    assert result["daily"] == out / "docket_daily_comment_volume.parquet"
     monolith = pl.read_parquet(result["comments"])
     assert monolith.height == 3
     assert set(monolith["agency_code"].to_list()) == {"EPA", "OMB"}

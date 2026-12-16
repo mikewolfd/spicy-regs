@@ -90,6 +90,7 @@ nav:
       - Historical attachment query guide: comment-attachment-sidecar.md
       - Recover attachment text for a pinned inventory: comment-attachment-recovery.md
       - comments_index: tables/comments_index.md
+      - docket_daily_comment_volume: tables/docket_daily_comment_volume.md
       - feed_summary: tables/feed_summary.md
       - agency_stats: tables/agency_stats.md
       - agency_monthly_volume: tables/agency_monthly_volume.md
