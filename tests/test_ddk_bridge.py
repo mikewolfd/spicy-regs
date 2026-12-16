@@ -399,6 +399,14 @@ def _seed_pilot_subset_bucket(
             "tables": tables_entry,
         }
 
+    # A partial catalog still reads the complete publication index.
+    if "rulemaking" in families:
+        for table in ("dockets", "documents", "federal_register", "fr_docket_links", "unified_agenda"):
+            owner = table.replace("_", "-")
+            pub_families.setdefault(owner, {
+                "artifactDigest": "sha256:" + sha256(owner.encode()).hexdigest(),
+                "tables": {table + ".parquet": {"sha256": "sha256:" + "a" * 64, "byteSize": 100}},
+            })
     pub_doc = {"format": "spicy-regs-publication", "version": 2, "families": pub_families}
     pub_bytes = json.dumps(pub_doc, sort_keys=True).encode()
     pub_etag = server.seed(pub.INDEX_V2_KEY, pub_bytes, content_type="application/json", cache_control="no-store")
@@ -440,6 +448,10 @@ def _seed_pilot_subset_bucket(
             "format_version": 2,
             "snapshot_id": snap_id,
             "asserted_at": rulemaking_asserted_at,
+            "inputs": {"native_inputs": {
+                key: {"publication": pub.table_pin(pub_doc, key + ".parquet")}
+                for key in ("dockets", "documents", "federal_register", "fr_docket_links", "unified_agenda")
+            }},
             "artifacts": rm_artifacts,
         }
         rm_manifest_bytes = json.dumps(rm_manifest, sort_keys=True).encode()
@@ -2752,3 +2764,84 @@ def test_e2e_cross_catalog_imports_and_relationships_ss_k8lf(tmp_path: Path) -> 
                     fetcher=fetcher,
                     allow_insecure_http=True,
                 )
+
+
+def test_scheduled_ddk_waits_for_successful_consumer_refresh() -> None:
+    import yaml
+
+    workflows = Path(__file__).resolve().parents[1] / ".github/workflows"
+    bridge = yaml.safe_load((workflows / "publish-ddk-bridge.yml").read_text())
+    etl = yaml.safe_load((workflows / "etl-new-pipeline.yml").read_text())
+    assert set(bridge[True]) == {"workflow_call", "workflow_dispatch"}
+    job = etl["jobs"]["publish-ddk"]
+    assert job["needs"] == "refresh-consumers"
+    assert job["uses"] == "./.github/workflows/publish-ddk-bridge.yml"
+    assert job["if"] == "${{ github.event_name == 'schedule' && needs.refresh-consumers.result == 'success' }}"
+
+
+def test_agency_rollup_checks_generation_and_contents_before_publication() -> None:
+    from rulespec_artifacts import canonical_json_bytes, expected_artifact_digest
+
+    with _LoopbackR2Server(require_explicit_ua=True) as srv:
+        families = ("agency-stats",)
+        _seed_pilot_subset_bucket(srv, families=families)
+        index = json.loads(srv.objects[pub.INDEX_V2_KEY])
+        for family, files in {"dockets": ["dockets"], "documents": ["documents"],
+                              "comments": ["comments", "comments_index"]}.items():
+            index["families"][family] = {
+                "artifactDigest": "sha256:" + sha256(family.encode()).hexdigest(),
+                "tables": {key + ".parquet": {"byteSize": 12, "sha256": "sha256:" + "c" * 64} for key in files},
+            }
+        entry = index["families"]["agency-stats"]
+        expected = {k: pub.table_pin(index, k)
+                    for k in ("dockets.parquet", "documents.parquet", "comments.parquet", "comments_index.parquet")}
+
+        def collect(parents):
+            root = {"logicalId": entry["logicalId"], "inputs": [], "spec": {"family": "agency-stats", "parents": parents}}
+            digest = expected_artifact_digest(root)
+            root["artifactDigest"] = entry["artifactDigest"] = digest
+            prefix = "generations/agency-stats/" + digest.split(":")[1]
+            entry["prefix"] = prefix
+            srv.seed(f"{prefix}/artifact.json", canonical_json_bytes(root))
+            srv.seed(pub.INDEX_V2_KEY, json.dumps(index).encode())
+            return ddk_bridge.collect_pilot_external_tables(
+                families=families, public_base_url=srv.base_url, allow_insecure_http=True,
+                verify_artifact_roots=False,
+            )
+
+        for change in ({"artifactDigest": "sha256:" + "d" * 64}, {"sha256": "sha256:" + "e" * 64}, {"byteSize": 11}):
+            with pytest.raises(ddk_bridge.BridgeError, match="agency-stats.*dockets.parquet"):
+                collect({**expected, "dockets.parquet": {**expected["dockets.parquet"], **change}})
+        with pytest.raises(ddk_bridge.BridgeError, match="agency-stats.*comments.parquet"):
+            collect({k: v for k, v in expected.items() if k != "comments.parquet"})
+        assert collect(expected).rollup_inputs == {"agency-stats": expected}
+        assert not srv.put_log
+
+
+def test_rulemaking_refuses_stale_input_and_changed_pointer_before_commit() -> None:
+    with _LoopbackR2Server(require_explicit_ua=True) as srv:
+        _seed_pilot_subset_bucket(srv, families=("rulemaking",))
+        adapter = ddk_bridge.Boto3BridgeStorageAdapter(srv, bucket="spicy-regs")
+
+        def collect():
+            return ddk_bridge.collect_pilot_external_tables(
+                families=("rulemaking",), public_base_url=srv.base_url, allow_insecure_http=True,
+            )
+
+        collection = collect()
+        original = srv.objects[pub.INDEX_V2_KEY]
+        index = json.loads(original)
+        index["families"]["dockets"]["artifactDigest"] = "sha256:" + "9" * 64
+        srv.seed(pub.INDEX_V2_KEY, json.dumps(index).encode())
+        with pytest.raises(ddk_bridge.BridgeError, match="rulemaking.*dockets.parquet"):
+            collect()
+        guarded = ddk_bridge._PointerCommitHookStorage(
+            adapter, pointer_key=ddk_bridge.BRIDGE_POINTER_KEY, collection=collection, purge=False,
+        )
+        with pytest.raises(ddk_bridge.BridgeError, match="publication.v2.json"):
+            guarded.put_bytes(ddk_bridge.BRIDGE_POINTER_KEY, b"candidate", if_none_match=True)
+        srv.seed(pub.INDEX_V2_KEY, original)
+        srv.seed(pub.SNAPSHOT_POINTER, b"{}")
+        with pytest.raises(ddk_bridge.BridgeError, match="rulemaking/latest.json"):
+            guarded.put_bytes(ddk_bridge.BRIDGE_POINTER_KEY, b"candidate", if_none_match=True)
+        assert not srv.put_log
