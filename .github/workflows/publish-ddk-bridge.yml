@@ -114,7 +114,7 @@ jobs:
                 "${SEARCH_ARGS[@]}" \
                 "${PEER_ARGS[@]}" \
                 --publish \
-                --expect-prior-release-id auto \
+                --rebuild-on-input-change --expect-prior-release-id auto \
                 --public-base-url "$BASE_URL" \
                 --output "$OUT"
               ;;
