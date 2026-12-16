@@ -12,6 +12,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
 from hashlib import sha256
+from importlib import import_module
 from pathlib import Path
 from typing import Any
 
@@ -163,9 +164,14 @@ def verify_meetings(
     With no prior counts the check is unknown. Stable counts cannot establish
     completeness, freshness or whether collection can stop.
     """
-    from ddk.serenedb_policy import decode_member_key
-
     from spicy_regs.ddk_bridge import SEARCH_SOURCES_BY_ID
+
+    try:
+        decode_member_key = import_module("ddk.serenedb_policy").decode_member_key
+    except ImportError as exc:
+        raise ImportError(
+            "Meeting comparisons require the optional ddk-bridge group. Run uv with --group ddk-bridge."
+        ) from exc
 
     rows, digests, counts = _replay(originals)
     count_check, losses = _compare_counts(counts, prior_counts)
