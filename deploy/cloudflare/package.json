@@ -1,5 +1,6 @@
 {
   "name": "spicy-regs-mcp-container",
+  "license": "MIT",
   "private": true,
   "description": "Cloudflare Containers deploy for the Spicy Regs MCP server",
   "scripts": {
