@@ -44,7 +44,40 @@ def test_pinned_rulespec_wheel_matches_its_receipt_and_reader_dependency():
     assert (receipt["byte_size"], receipt["sha256"]) == (wheel.stat().st_size, hashlib.sha256(wheel.read_bytes()).hexdigest())
     with zipfile.ZipFile(root / sources["spicy-docs"]["path"]) as docs:
         metadata = BytesParser().parsebytes(docs.read(next(n for n in docs.namelist() if n.endswith(".dist-info/METADATA"))))
-    assert f"rulespec-artifacts=={version}" in (metadata.get_all("Requires-Dist") or [])
+    requires = metadata.get_all("Requires-Dist") or []
+    [requirement] = [r for r in requires if r.startswith("rulespec-artifacts==")]
+    required = requirement.split("==")[1]
+    if required != version:
+        # Allow an explicit project override advancing the patch release within the same minor series
+        # (for example, replacing pre-license 1.1.3 with license-clean 1.1.4 while spicy-docs stays held).
+        assert required.rpartition(".")[0] == version.rpartition(".")[0]
+        assert int(required.rpartition(".")[2]) < int(version.rpartition(".")[2])
+        assert f"rulespec-artifacts=={version}" in project["tool"]["uv"]["override-dependencies"]
+
+
+def test_vendored_public_wheels_carry_clean_licenses_without_placeholders():
+    root = Path(__file__).parents[1]
+    expected = {
+        "rulespec_artifacts-": ("Apache-2.0 AND CC-BY-4.0", ("LICENSE", "LICENSE-CODE", "LICENSE-SPEC", "NOTICE")),
+        "data_design_kit-": ("Apache-2.0", ("LICENSE", "NOTICE")),
+        "refspec-": ("Apache-2.0 AND MIT", ("LICENSE", "NOTICE")),
+    }
+    for prefix, (expr, files) in expected.items():
+        matches = sorted((root / "vendor").glob(f"{prefix}*.whl"))
+        assert len(matches) == 1, f"Expected 1 wheel matching {prefix}*, found {matches}"
+        with zipfile.ZipFile(matches[0]) as zf:
+            meta_name = next(n for n in zf.namelist() if n.endswith(".dist-info/METADATA"))
+            meta = zf.read(meta_name).decode("utf-8")
+            assert "PLACEHOLDER" not in meta
+            assert "in confidence" not in meta.lower()
+            assert f"License-Expression: {expr}\n" in meta
+            for fname in files:
+                entries = [n for n in zf.namelist() if n.endswith(f".dist-info/licenses/{fname}")]
+                assert len(entries) == 1, f"{matches[0].name} missing {fname}"
+                body = zf.read(entries[0]).decode("utf-8")
+                assert len(body.strip()) > 100
+                assert "PLACEHOLDER" not in body
+                assert "in confidence" not in body.lower()
 
 
 def test_pinned_citations_wheel_is_zero_dep_and_matches_reader_dependency():
