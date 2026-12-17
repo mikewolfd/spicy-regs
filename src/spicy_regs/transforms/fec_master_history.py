@@ -217,7 +217,7 @@ def _rebuild(family: MasterFamily, selection: Path, output_dir: Path) -> tuple[P
             f"FEC {family.label} master selection must name every cycle {expected[0]} through {expected[-1]} once"
         )
     header = value.get("header")
-    blobs = LocalBlobSource(selection.parent / "blobs")
+    blobs = LocalBlobSource(selection.parent / "blobs", verify_on_open=True)
     counts: dict[int, int] = {}
 
     def rows() -> Iterator[dict]:
