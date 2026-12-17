@@ -466,6 +466,8 @@ class _MetadataArtifact:
     root: dict
     pin: object
     manifests: tuple
+    local_member_states: Mapping[str, object] | None = None
+    member_descriptors: tuple | None = None
 
 
 def verify_generation_metadata(directory: Path, *, expected_pin=None):
