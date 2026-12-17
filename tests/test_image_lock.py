@@ -119,3 +119,67 @@ def test_dockerfile_and_lock_pins_match_vendored_citations_wheel():
     assert hashlib.sha256(wheel.read_bytes()).hexdigest() == hash_flag
     dockerfile = DOCKERFILE.read_text(encoding="utf-8")
     assert f"COPY {wheel_rel} /app/vendor/" in dockerfile
+
+
+def test_dockerfile_copies_all_pyproject_license_files_before_install():
+    import tomllib
+
+    project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]
+    assert project["license"] == "MIT"
+    license_files = project.get("license-files") or []
+    assert "LICENSE" in license_files
+
+    dockerfile = DOCKERFILE.read_text(encoding="utf-8")
+    builder_stage = dockerfile.split("FROM python:3.12-slim")[1]
+    install_idx = builder_stage.index("pip install --no-deps .")
+    pre_install = builder_stage[:install_idx]
+    copied_tokens: set[str] = set()
+    for line in pre_install.splitlines():
+        stripped = line.strip()
+        if stripped.startswith("COPY "):
+            parts = stripped.split()[1:]
+            # Exclude flags (--from=...) and the final destination token.
+            sources = [p for p in parts[:-1] if not p.startswith("--")]
+            copied_tokens.update(sources)
+    for rel_path in license_files:
+        assert (ROOT / rel_path).is_file(), f"Missing declared license file: {rel_path}"
+        assert rel_path in copied_tokens, (
+            f"Dockerfile builder stage must COPY {rel_path!r} before `pip install --no-deps .`"
+        )
+
+
+def test_built_wheel_declares_mit_and_includes_license(tmp_path):
+    import shutil
+    import subprocess
+    import zipfile
+
+    uv = shutil.which("uv")
+    assert uv is not None, "uv binary required to verify PEP 639 wheel license metadata"
+    # Mirror the exact build inputs copied by deploy/cloudflare/Dockerfile before `pip install --no-deps .`.
+    ctx = tmp_path / "docker-ctx"
+    ctx.mkdir()
+    for name in ("pyproject.toml", "README.md", "LICENSE"):
+        shutil.copy2(ROOT / name, ctx / name)
+    for dirname in ("src", "packaging"):
+        shutil.copytree(ROOT / dirname, ctx / dirname)
+
+    out_dir = tmp_path / "dist"
+    subprocess.run(
+        [uv, "build", "--wheel", "--no-sources", "--out-dir", str(out_dir), str(ctx)],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    wheels = list(out_dir.glob("spicy_regs-*.whl"))
+    assert len(wheels) == 1
+    with zipfile.ZipFile(wheels[0]) as zf:
+        metadata_names = [n for n in zf.namelist() if n.endswith(".dist-info/METADATA")]
+        assert len(metadata_names) == 1
+        metadata = zf.read(metadata_names[0]).decode("utf-8")
+        assert "License-Expression: MIT\n" in metadata
+        assert "License-File: LICENSE\n" in metadata
+        license_names = [n for n in zf.namelist() if n.endswith(".dist-info/licenses/LICENSE")]
+        assert len(license_names) == 1
+        packaged = zf.read(license_names[0])
+        assert packaged == (ROOT / "LICENSE").read_bytes()
+        assert len(packaged) > 500

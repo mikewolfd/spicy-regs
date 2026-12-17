@@ -531,9 +531,18 @@ the data index. It refreshes independently of website deployments.
 
 [MIT](LICENSE) © Civic Tech DC.
 
-The underlying data is public U.S. federal government information. Mirrulations
-S3 is read with unsigned (anonymous) access, and the published Parquet/Iceberg
-on R2 is openly readable.
+This software license covers code only; datasets retain their own source terms.
+U.S. federal regulatory, legislative, and judicial works are generally in the
+public domain (`17 U.S.C. § 105`), whereas non-federal or third-party tables
+published in the SpicyGov data fork (such as advocacy scorecards, SCDB,
+CourtListener, Voteview, and DIME tables) remain subject to their respective
+publishers' licenses and attribution requirements. Mirrulations S3 is read with
+unsigned (anonymous) access, and the published Parquet/Iceberg on R2 is openly
+readable.
+
+Optional `[source-readers]` installs include `spicy-docs[pdf]`, which pulls
+`PyMuPDF` (dual-licensed under AGPL-3.0 / commercial terms). Base CLI and MCP
+server installs do not include `PyMuPDF`.
 
 ## Contact
 

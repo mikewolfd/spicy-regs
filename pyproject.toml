@@ -167,7 +167,7 @@ export-odcs-contracts = "spicy_regs.odcs_contracts:main"
 publish-ddk-bridge = "spicy_regs.ddk_bridge:main"
 
 [build-system]
-requires = ["uv_build>=0.7.19"]
+requires = ["uv_build>=0.7.19,<0.12"]
 build-backend = "uv_build"
 
 [tool.uv.build-backend]

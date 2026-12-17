@@ -33,7 +33,7 @@ RUN python /app/lock/lock_pins.py constraints /app/lock/uv.lock > /app/lock/cons
 # Install the package code and vendored runtime wheels without ETL deps
 # (boto3/polars/etc stay out of the image). Only site-packages and the uvicorn
 # entrypoint are copied into the runtime stage below — no duplicate /app/src.
-COPY pyproject.toml README.md ./
+COPY pyproject.toml README.md LICENSE ./
 COPY src ./src
 COPY packaging ./packaging
 COPY data_dictionary ./data_dictionary
