@@ -8,7 +8,10 @@ resolution-markers = [
 ]
 
 [manifest]
-overrides = [{ name = "spicy-docs-citations", path = "vendor/spicy_docs_citations-1.2.3+ss.kew8.20261207.43-py3-none-any.whl" }]
+overrides = [
+    { name = "rulespec-artifacts", path = "vendor/rulespec_artifacts-1.1.4-py3-none-any.whl" },
+    { name = "spicy-docs-citations", path = "vendor/spicy_docs_citations-1.2.3+ss.kew8.20261207.43-py3-none-any.whl" },
+]
 
 [[package]]
 name = "annotated-types"
@@ -295,8 +298,8 @@ wheels = [
 
 [[package]]
 name = "data-design-kit"
-version = "0.2.0"
-source = { path = "vendor/data_design_kit-0.2.0-py3-none-any.whl" }
+version = "0.2.2"
+source = { path = "vendor/data_design_kit-0.2.2-py3-none-any.whl" }
 dependencies = [
     { name = "blake3" },
     { name = "jsonschema" },
@@ -306,7 +309,7 @@ dependencies = [
     { name = "referencing" },
 ]
 wheels = [
-    { filename = "data_design_kit-0.2.0-py3-none-any.whl", hash = "sha256:9d6b87b65d2c8c5feb7c7fd7a36e20c865fe843924db53d4a5ac5ab9fc21c762" },
+    { filename = "data_design_kit-0.2.2-py3-none-any.whl", hash = "sha256:197fc585f3b32f9c89cc63607c61be82fcb234fb8cb270a1db89a296786e74d9" },
 ]
 
 [package.metadata]
@@ -1703,10 +1706,10 @@ wheels = [
 
 [[package]]
 name = "rulespec-artifacts"
-version = "1.1.3"
-source = { path = "vendor/rulespec_artifacts-1.1.3-py3-none-any.whl" }
+version = "1.1.4"
+source = { path = "vendor/rulespec_artifacts-1.1.4-py3-none-any.whl" }
 wheels = [
-    { filename = "rulespec_artifacts-1.1.3-py3-none-any.whl", hash = "sha256:c551f489c54ef912fdc33fb056d37e5f079bbeb1a8cb4e6f6e52844aecb333ca" },
+    { filename = "rulespec_artifacts-1.1.4-py3-none-any.whl", hash = "sha256:43c92c680cf6eec5e220fcf82db9046bdf380b934fb77167adea6757902c8e13" },
 ]
 
 [[package]]
@@ -2014,7 +2017,7 @@ source-readers = [
 requires-dist = [
     { name = "boto3" },
     { name = "cyclopts" },
-    { name = "data-design-kit", marker = "extra == 'ddk-bridge'", path = "vendor/data_design_kit-0.2.0-py3-none-any.whl" },
+    { name = "data-design-kit", marker = "extra == 'ddk-bridge'", path = "vendor/data_design_kit-0.2.2-py3-none-any.whl" },
     { name = "deltatrack", marker = "extra == 'source-readers'", path = "vendor/deltatrack-0.1.0-py3-none-any.whl" },
     { name = "duckdb", specifier = ">=1.5.3" },
     { name = "httpx" },
@@ -2031,7 +2034,7 @@ requires-dist = [
     { name = "python-dotenv" },
     { name = "pytz", specifier = ">=2026.4" },
     { name = "pyyaml" },
-    { name = "rulespec-artifacts", marker = "extra == 'source-readers'", path = "vendor/rulespec_artifacts-1.1.3-py3-none-any.whl" },
+    { name = "rulespec-artifacts", marker = "extra == 'source-readers'", path = "vendor/rulespec_artifacts-1.1.4-py3-none-any.whl" },
     { name = "sentence-transformers", marker = "extra == 'embed'" },
     { name = "smart-open", extras = ["s3"], marker = "extra == 'source-readers'", specifier = "==8.0.1" },
     { name = "spicy-docs", extras = ["acquisition", "html", "pdf", "pdf-pypdf", "bill-diff", "courtlistener-local", "word", "yaml"], marker = "extra == 'source-readers'", path = "vendor/spicy_docs-0.85.0+readers.20261207.1-py3-none-any.whl" },
@@ -2042,7 +2045,7 @@ requires-dist = [
 provides-extras = ["operational-runner", "comments-reader", "ddk-bridge", "source-readers", "embed"]
 
 [package.metadata.requires-dev]
-ddk-bridge = [{ name = "data-design-kit", path = "vendor/data_design_kit-0.2.0-py3-none-any.whl" }]
+ddk-bridge = [{ name = "data-design-kit", path = "vendor/data_design_kit-0.2.2-py3-none-any.whl" }]
 dev = [
     { name = "pre-commit" },
     { name = "psutil", specifier = "==7.2.2" },
@@ -2055,7 +2058,7 @@ docs = [{ name = "mkdocs-material" }]
 source-readers = [
     { name = "deltatrack", path = "vendor/deltatrack-0.1.0-py3-none-any.whl" },
     { name = "pypdf", specifier = "==6.14.2" },
-    { name = "rulespec-artifacts", path = "vendor/rulespec_artifacts-1.1.3-py3-none-any.whl" },
+    { name = "rulespec-artifacts", path = "vendor/rulespec_artifacts-1.1.4-py3-none-any.whl" },
     { name = "smart-open", extras = ["s3"], specifier = "==8.0.1" },
     { name = "spicy-docs", extras = ["acquisition", "html", "pdf", "pdf-pypdf", "bill-diff", "courtlistener-local", "word", "yaml"], path = "vendor/spicy_docs-0.85.0+readers.20261207.1-py3-none-any.whl" },
 ]

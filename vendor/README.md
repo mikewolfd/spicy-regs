@@ -44,12 +44,16 @@ name, so their digests are recorded here, hashed from the bytes at `000770ea`:
 
 - **Prior reader provider** `spicy_docs-0.85.0+readers.20261203.5` (paired with `spicy_docs_citations-1.2.3-py3-none-any.whl`, `sha256:c43bff00...`, unchanged from `.4`) is built offline (`sha256:f8521e9b...`) from `spicy-docs` `fork/main` commit `223f0999`. It adds spicy-docs#103 (GPO `BGsddV01` bold minus mapped to hyphen-minus; body-text derivation `007`, with htm/xml/uslm/txt reading as `006`) atop `.4` (`28d74f90`: `spicy-docs-citations==1.2.3` `ss-h2fh`, `ss-paxv`, `ss-balb`, `ss-3u95`). CRPT/CHRG rule versions carry `text=007`, so PDF bodies re-read on their next rollup. Paired RefSpec wheel `refspec-0.1.0.dev31` (`sha256:56d1cf48...`) is built from RefSpec `60983de0`.
 
-- **Optional DDK catalog bridge wheel** `data_design_kit-0.2.0-py3-none-any.whl` was built
-  with `SOURCE_DATE_EPOCH=1700000000` from `data-design-kit` commit
-  `83ed55a6d06670619326369a936015f95e94633b` (tree `9d907771bb2fb53af945abfe52fb275a478b850a`,
-  `sha256:9d6b87b65d2c8c5feb7c7fd7a36e20c865fe843924db53d4a5ac5ab9fc21c762`, 686,401 bytes).
-  It supplies the public catalog bridge and the checked federation refresh, including
-  the reviewed SpicyGov profile. Only the `ddk-bridge` extra and dependency group use it.
+- **Optional DDK catalog bridge wheel** `data_design_kit-0.2.2-py3-none-any.whl` was built
+  from `data-design-kit` commit `6cdbea6b43fbf1e007a7f6590961a5454b4a527d`
+  (`sha256:197fc585f3b32f9c89cc63607c61be82fcb234fb8cb270a1db89a296786e74d9`, 684,032 bytes).
+  It carries PEP 639 Apache-2.0 + `NOTICE` metadata, exposes publisher `terms`/`cautions`
+  in MCP `catalog_browse`, and forwards `urn:ddk:publisher:discovery` in external-generation
+  bundles (superseding `data_design_kit-0.2.0`). Paired RefSpec wheel
+  `refspec-0.1.0.dev32-py3-none-any.whl` (`sha256:1f1ea111...`, 2,530,714 bytes) is built
+  from `Formspec-Labs/RefSpec` `0053f9c8e5003ded2317695cbc85cb77cd95140d` with clean
+  Apache-2.0 + MIT `NOTICE` metadata (superseding `refspec-0.1.0.dev31`).
+  Only the `ddk-bridge` extra and dependency group use `data-design-kit`.
 
 - **Selected OGE Integrity 278e & expanded public executive-disclosures reader provider** `spicy_docs-0.85.0+readers.20261128.8` is built from
   `28efde34b85e2366a8423c73f3245ddea098721d` (tree `b3661e1167f3401afa93b43159d58a7c83d000bc`,
@@ -625,11 +629,14 @@ Base CLI and MCP installs do not require them.
   administration-policy reader's loader). The 0.50.1 wheel (`211bc6a`, `08a0afaa`) and its
   record are at `16b0683`. Vendored adoption only; no package-registry upload is asserted.
 
-- `rulespec_artifacts-1.1.3`: exact dependency of the selected SpicyDocs wheel, built from
-  `5f5c5f1c98d20df79cb5eb27f18247f7382a25cd` (`Formspec-Labs/rulespec#3`). It uses the indexed
-  location key for both SQL admission updates (ss-g5ut). **99,338 bytes**, SHA-256
-  `c551f489c54ef912fdc33fb056d37e5f079bbeb1a8cb4e6f6e52844aecb333ca`;
-  see [the receipt](rulespec_artifacts-1.1.3.json).
+- `rulespec_artifacts-1.1.4`: license-clean patch release (Apache-2.0 AND CC-BY-4.0 with
+  `LICENSE`, `LICENSE-CODE`, `LICENSE-SPEC`, and `NOTICE`, removing the pre-release
+  placeholder license text), built from `Formspec-Labs/rulespec` tag `v0.2.0-pre.20`
+  (`3b906b1035437389dfb58165b3e7b339b6ba2f69`). **120,470 bytes**, SHA-256
+  `43c92c680cf6eec5e220fcf82db9046bdf380b934fb77167adea6757902c8e13`;
+  see [the receipt](rulespec_artifacts-1.1.4.json). Supersedes `rulespec_artifacts-1.1.3`
+  (`5f5c5f1c`, `c551f489...`) via `[tool.uv] override-dependencies` while `spicy-docs`
+  remains held for legal review.
 
 - Prior `rulespec_artifacts-1.1.2`: exact dependency of SpicyDocs 0.39.2, built from Rulespec
   `23d5f2d98973b2a7f1bf7ce4c9c7a786a4f369ab` (`packages/rulespec-artifacts` of a whole-repo
