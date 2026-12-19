@@ -9,6 +9,7 @@ import io
 import json
 from pathlib import Path
 import threading
+from types import SimpleNamespace
 from typing import Any
 import urllib.error
 import urllib.request
@@ -1026,9 +1027,55 @@ def test_key_indexes_are_listed_only_for_the_exact_files_the_release_pins(monkey
         no_entry = {k: v for k, v in second.items() if k != "court_citations.cluster_id"}
         _, report, _ = collect({**manifest, key_index.SECOND_KEYS_SECTION: no_entry})
         assert "court_citations.cluster_id" in report["absent"]
-        del srv.objects[entry["key"]]
-        listed, report, _ = collect(manifest)
-        assert "court-citation-map" not in listed and "court_citation_map.cited_opinion_id" in report["absent"]
+        # A file of another size is not the file the entry describes.
+        for body in (b"short", None):
+            srv.seed(entry["key"], body) if body else srv.objects.pop(entry["key"])
+            listed, report, _ = collect(manifest)
+            assert "court-citation-map" not in listed and "court_citation_map.cited_opinion_id" in report["absent"]
+
+
+def test_only_a_refusal_of_the_key_indexes_builds_the_catalog_again_without_them(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    offered = {"schemaVersion": 1, "indexes": [{"dataset": "a"}, {"dataset": "b"}]}
+    attempts: list[Any] = []
+    collection: Any = None
+
+    def run(*problems: Exception) -> dict[str, Any]:
+        """Build with ``offered``; each attempt raises the next of ``problems`` while any remain."""
+        remaining = list(problems)
+
+        def build(collection: Any, *, key_indexes: Any = None, **options: Any) -> Any:
+            attempts.append(key_indexes)
+            if remaining:
+                raise remaining.pop(0)
+            extensions = {ddk_bridge.KEY_INDEXES_EXT: key_indexes} if key_indexes else {}
+            (tmp_path / "catalog.ddk.json").write_text(json.dumps({"extensions": extensions}))
+            return SimpleNamespace(catalog_dir=tmp_path)
+
+        attempts.clear()
+        monkeypatch.setattr(ddk_bridge, "build_pilot_bridge_bundle", build)
+        report: dict[str, Any] = {}
+        ddk_bridge._build_bundle_with_key_indexes(collection, offered, report)
+        return report
+
+    assert run() == {"listed": 2} and attempts == [offered]
+
+    refused = ddk_bridge._catalog_error("CATALOG-KEY-INDEX", "entry 1 is bad")
+    report = run(refused)
+    assert attempts == [offered, None] and report["listed"] == 0
+    assert report["refused"].startswith("CATALOG-KEY-INDEX: ") and "entry 1 is bad" in report["refused"]
+
+    # Any other error stops the publish at once, even if its message names the extension.
+    for code in ("CATALOG-PUBLICATION", "CATALOG-DISCLOSURE", "CATALOG-REMOTE-IO"):
+        other = ddk_bridge._catalog_error(code, f"stop {ddk_bridge.KEY_INDEXES_EXT}")
+        with pytest.raises(type(other), match="stop"):
+            run(other)
+        assert attempts == [offered]
+    # So does an error in the second build, and there is no third.
+    with pytest.raises(type(refused), match="stop"):
+        run(refused, ddk_bridge._catalog_error("CATALOG-KEY-INDEX", "stop"))
+    assert attempts == [offered, None]
 
 
 def test_catalog_publishes_without_key_indexes_when_the_manifest_is_unusable(tmp_path: Path) -> None:
@@ -1039,10 +1086,13 @@ def test_catalog_publishes_without_key_indexes_when_the_manifest_is_unusable(tmp
         fetcher = ddk_bridge.AnonymousPublicFetcher(srv.base_url, allow_insecure_http=True)
         dp = ddk_bridge._load_ddk_publication()
         offered: list[dict[str, Any]] = []
+        refusal = [ddk_bridge._catalog_error("CATALOG-KEY-INDEX", "entry 1 is bad")]
         build = dp.build_external_generation_bundle
 
         def record(**kwargs: Any) -> Any:
             offered.append(kwargs["extensions"] or {})
+            if refusal and ddk_bridge.KEY_INDEXES_EXT in offered[-1]:
+                raise refusal[0]
             # DDK refuses a loopback index URL, so give it the public origin.
             for index in offered[-1].get(ddk_bridge.KEY_INDEXES_EXT, {}).get("indexes", ()):
                 index["url"] = index["url"].replace(srv.base_url, ddk_bridge.DEFAULT_PUBLIC_BASE_URL)
@@ -1071,6 +1121,13 @@ def test_catalog_publishes_without_key_indexes_when_the_manifest_is_unusable(tmp
             )
             srv.seed(key_index.MANIFEST_KEY, json.dumps(_seed_key_indexes(srv, collection)).encode())
             receipt = publish()
+            assert receipt["status"] in {"committed", "idempotent"}
+            assert receipt["key_indexes"]["refused"].startswith("CATALOG-KEY-INDEX: ")
+            assert (receipt["key_indexes"]["matched"], receipt["key_indexes"]["listed"]) == (3, 0)
+            assert ddk_bridge.KEY_INDEXES_EXT in offered[-2] and ddk_bridge.KEY_INDEXES_EXT not in offered[-1]
+            refusal.clear()
+            receipt = publish()
+            assert "refused" not in receipt["key_indexes"]
         extension = offered[-1][ddk_bridge.KEY_INDEXES_EXT]
         assert set(extension) == {"schemaVersion", "indexes"} and extension["schemaVersion"] == 1
         assert receipt["key_indexes"]["matched"] == len(extension["indexes"]) == 3

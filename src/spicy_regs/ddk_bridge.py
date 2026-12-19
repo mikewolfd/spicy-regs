@@ -585,8 +585,10 @@ SEARCH_SOURCE_MAP_EXT = "urn:ddk:search:source-map"
 KEY_INDEXES_EXT = "urn:ddk:catalog:key-indexes"
 #: A reader scans a smaller dataset quickly enough that naming its identity index is not worth the catalog bytes.
 KEY_INDEX_IDENTITY_MIN_BYTES = 16_000_000
-#: The extension's limit on key columns. DDK refuses the whole catalog if one entry exceeds it.
+#: The extension's limit on key columns. One longer entry would make DDK refuse every index.
 KEY_INDEX_MAX_COLUMNS = 8
+#: The code of every DDK error that concerns only this extension.
+KEY_INDEX_REFUSED = "CATALOG-KEY-INDEX"
 _SEARCH_SOURCE_ID_RE = re.compile(r"^[a-z][a-z0-9_-]{0,63}\Z")
 _SEARCH_COLLECTION_RE = re.compile(r"^[a-z][a-z0-9_-]{0,43}\Z")
 _RESERVED_SEARCH_COLLECTIONS = frozenset({"all", "default"})
@@ -4238,12 +4240,6 @@ def collect_key_indexes(
     return extension, {"manifest": "read", "matched": len(indexes), **left_out}
 
 
-def _listed_key_indexes(bundle: Any) -> int:
-    """Count the key indexes in the catalog DDK built. DDK drops an extension it does not know without an error."""
-    catalog = json.loads((bundle.catalog_dir / "catalog.ddk.json").read_bytes())
-    return len(catalog["extensions"].get(KEY_INDEXES_EXT, {}).get("indexes", ()))
-
-
 def build_pilot_bridge_bundle(
     collection: PilotCollection,
     *,
@@ -4352,6 +4348,24 @@ def build_pilot_bridge_bundle(
         allow_insecure_http=allow_insecure_http,
         user_agent=user_agent,
     )
+
+
+def _build_bundle_with_key_indexes(
+    collection: PilotCollection, key_indexes: Mapping[str, Any] | None, report: dict[str, Any], **options: Any,
+) -> Any:
+    """Build the bundle, once more without the key indexes if DDK refuses them, and complete ``report``."""
+    try:
+        bundle = build_pilot_bridge_bundle(collection, key_indexes=key_indexes, **options)
+    except _catalog_error_cls() as exc:
+        if getattr(exc, "code", None) != KEY_INDEX_REFUSED:
+            raise
+        report["refused"] = f"{KEY_INDEX_REFUSED}: {exc}"
+        print(f"Key indexes left out of the catalog. {report['refused']}", file=sys.stderr)
+        bundle = build_pilot_bridge_bundle(collection, **options)
+    # DDK drops an extension it does not know without an error, so count what the catalog holds.
+    catalog = json.loads((bundle.catalog_dir / "catalog.ddk.json").read_bytes())
+    report["listed"] = len(catalog["extensions"].get(KEY_INDEXES_EXT, {}).get("indexes", ()))
+    return bundle
 
 
 def _check_iceberg_metadata_locations(bundle: Any, public_base_url: str) -> dict[str, int]:
@@ -4484,8 +4498,10 @@ def dry_run_bridge(
             imports=eff_imports or None,
             peer_catalogs=eff_peers or None,
         )
-        bundle = build_pilot_bridge_bundle(
+        bundle = _build_bundle_with_key_indexes(
             collection,
+            key_indexes,
+            key_index_report,
             output_dir=cat_out,
             bundle_dir=bundle_dir,
             bucket=bucket,
@@ -4495,7 +4511,6 @@ def dry_run_bridge(
             synthesize_iceberg=True,
             indexed_collections=validated_collections or None,
             extra_search_mappings=extra_search_mappings,
-            key_indexes=key_indexes,
             imports=eff_imports or None,
             peer_catalogs=eff_peers or None,
             user_agent=user_agent,
@@ -4511,7 +4526,6 @@ def dry_run_bridge(
             allow_insecure_http=allow_insecure_http,
         )
         iceberg_check = _check_iceberg_metadata_locations(bundle, collection.public_base_url)
-        key_index_report["listed"] = _listed_key_indexes(bundle)
 
     emitted_search_map = build_search_source_map(
         indexed_collections=validated_collections or None,
@@ -4699,8 +4713,10 @@ def publish_bridge(
             imports=eff_imports or None,
             peer_catalogs=eff_peers or None,
         )
-        bundle = build_pilot_bridge_bundle(
+        bundle = _build_bundle_with_key_indexes(
             collection,
+            key_indexes,
+            key_index_report,
             output_dir=cat_out,
             bundle_dir=bundle_dir,
             bucket=eff_bucket,
@@ -4710,14 +4726,12 @@ def publish_bridge(
             synthesize_iceberg=True,
             indexed_collections=validated_collections or None,
             extra_search_mappings=extra_search_mappings,
-            key_indexes=key_indexes,
             imports=eff_imports or None,
             peer_catalogs=eff_peers or None,
             user_agent=user_agent,
             allow_insecure_http=allow_insecure_http,
         )
         iceberg_check = _check_iceberg_metadata_locations(bundle, collection.public_base_url)
-        key_index_report["listed"] = _listed_key_indexes(bundle)
         pub_receipt = dp.publish_and_verify_remote_publication(
             bundle,
             storage=publish_storage,
