@@ -303,36 +303,46 @@ source = { path = "vendor/data_design_kit-0.2.2-py3-none-any.whl" }
 dependencies = [
     { name = "blake3" },
     { name = "jsonschema" },
-    { name = "mcp" },
     { name = "pyarrow" },
-    { name = "rdflib" },
     { name = "referencing" },
 ]
 wheels = [
-    { filename = "data_design_kit-0.2.2-py3-none-any.whl", hash = "sha256:197fc585f3b32f9c89cc63607c61be82fcb234fb8cb270a1db89a296786e74d9" },
+    { filename = "data_design_kit-0.2.2-py3-none-any.whl", hash = "sha256:cd942d3774a169b9f946967284d429f80436515d6ff8ce56004850f931f1b78c" },
+]
+
+[package.optional-dependencies]
+rdf = [
+    { name = "rdflib" },
 ]
 
 [package.metadata]
 requires-dist = [
     { name = "blake3", specifier = ">=0.4" },
     { name = "datacontract-cli", marker = "extra == 'quality-cli'", specifier = ">=1.2.9" },
+    { name = "duckdb", marker = "extra == 'all'", specifier = ">=1.1" },
     { name = "duckdb", marker = "extra == 'conformance'", specifier = ">=1.1" },
     { name = "duckdb", marker = "extra == 'federation'", specifier = ">=1.1" },
     { name = "duckdb", marker = "extra == 'quality-cli'", specifier = ">=1.1" },
     { name = "ibis-framework", marker = "extra == 'quality-cli'", specifier = ">=9.0" },
     { name = "jsonschema", specifier = ">=4.23" },
-    { name = "mcp", specifier = ">=1.2" },
+    { name = "mcp", marker = "extra == 'all'", specifier = ">=1.2" },
+    { name = "mcp", marker = "extra == 'conformance'", specifier = ">=1.2" },
+    { name = "mcp", marker = "extra == 'dev'", specifier = ">=1.2" },
+    { name = "mcp", marker = "extra == 'mcp'", specifier = ">=1.2" },
     { name = "open-data-contract-standard", marker = "extra == 'quality-cli'", specifier = ">=3.2.0" },
     { name = "pandas", marker = "extra == 'quality-cli'", specifier = ">=2.2" },
     { name = "pyarrow", specifier = ">=18.0" },
     { name = "pytest", marker = "extra == 'conformance'", specifier = ">=8.0" },
     { name = "pytest", marker = "extra == 'dev'", specifier = ">=8.0" },
-    { name = "rdflib", specifier = ">=7.1" },
+    { name = "rdflib", marker = "extra == 'all'", specifier = ">=7.1" },
+    { name = "rdflib", marker = "extra == 'conformance'", specifier = ">=7.1" },
+    { name = "rdflib", marker = "extra == 'dev'", specifier = ">=7.1" },
+    { name = "rdflib", marker = "extra == 'rdf'", specifier = ">=7.1" },
     { name = "referencing", specifier = ">=0.35" },
     { name = "sqlglot", marker = "extra == 'conformance'", specifier = ">=25.0" },
     { name = "sqlglot", marker = "extra == 'quality-cli'", specifier = ">=25.0" },
 ]
-provides-extras = ["conformance", "dev", "federation", "quality-cli"]
+provides-extras = ["all", "conformance", "dev", "federation", "mcp", "quality-cli", "rdf"]
 
 [[package]]
 name = "deltatrack"
@@ -1973,7 +1983,7 @@ comments-reader = [
     { name = "pyiceberg", extra = ["pyarrow"] },
 ]
 ddk-bridge = [
-    { name = "data-design-kit" },
+    { name = "data-design-kit", extra = ["rdf"] },
 ]
 embed = [
     { name = "sentence-transformers" },
@@ -1992,7 +2002,7 @@ source-readers = [
 
 [package.dev-dependencies]
 ddk-bridge = [
-    { name = "data-design-kit" },
+    { name = "data-design-kit", extra = ["rdf"] },
 ]
 dev = [
     { name = "pre-commit" },
@@ -2017,7 +2027,7 @@ source-readers = [
 requires-dist = [
     { name = "boto3" },
     { name = "cyclopts" },
-    { name = "data-design-kit", marker = "extra == 'ddk-bridge'", path = "vendor/data_design_kit-0.2.2-py3-none-any.whl" },
+    { name = "data-design-kit", extras = ["rdf"], marker = "extra == 'ddk-bridge'", path = "vendor/data_design_kit-0.2.2-py3-none-any.whl" },
     { name = "deltatrack", marker = "extra == 'source-readers'", path = "vendor/deltatrack-0.1.0-py3-none-any.whl" },
     { name = "duckdb", specifier = ">=1.5.3" },
     { name = "httpx" },
@@ -2045,7 +2055,7 @@ requires-dist = [
 provides-extras = ["operational-runner", "comments-reader", "ddk-bridge", "source-readers", "embed"]
 
 [package.metadata.requires-dev]
-ddk-bridge = [{ name = "data-design-kit", path = "vendor/data_design_kit-0.2.2-py3-none-any.whl" }]
+ddk-bridge = [{ name = "data-design-kit", extras = ["rdf"], path = "vendor/data_design_kit-0.2.2-py3-none-any.whl" }]
 dev = [
     { name = "pre-commit" },
     { name = "psutil", specifier = "==7.2.2" },
