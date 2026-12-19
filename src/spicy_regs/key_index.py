@@ -122,9 +122,6 @@ class KeyIndexReceipt:
             "members": [m.binding_dict() for m in self.members],
         }
 
-    def second_key_entry(self, object_key: str) -> dict[str, Any]:
-        return {"table": self.table, **self.manifest_entry(object_key), "unique": self.duplicate_keys == 0}
-
 
 def index_id(table: str, columns: Sequence[str]) -> str:
     """Name one index by table and key, e.g. ``court_opinions.cluster_id``: its ``secondKeys`` manifest key."""

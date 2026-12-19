@@ -236,6 +236,26 @@ def test_manifest_builder_carries_forward_unchanged_and_rebuilds_changed(tmp_pat
     assert manifest3["tables"]["congress_bills"]["sha256"] != manifest1["tables"]["congress_bills"]["sha256"]
 
 
+@pytest.mark.parametrize("parts", [3, key_index.TWO_PHASE_MEMBER_THRESHOLD + 1])
+def test_duckdb_orders_the_rows_of_a_repeated_key_by_position_across_members(tmp_path: Path, parts: int):
+    """Both DuckDB routes, one query and the disk-backed two-phase one. Few keys over many rows make ties the rule."""
+    rows = 40_000
+    keys = [f"k{i * 7 % 5}" for i in range(parts * rows)]
+    members = [
+        _write_member(tmp_path / f"part-{n}.parquet", pa.table({"id": keys[n * rows : (n + 1) * rows]}), row_group_size=3_000)
+        for n in range(parts)
+    ]
+    out = tmp_path / "ties.parquet"
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        receipt = key_index.build_key_index(members, out, table="ties", identity=["id"], out_of_core_threshold_rows=0)
+    assert receipt.duplicate_keys == parts * rows - 5
+    built = pq.read_table(out)
+    expected = sorted(range(parts * rows), key=lambda position: (keys[position], position))
+    assert built.column("__row_pos").to_pylist() == expected
+    assert built.column("id").to_pylist() == [keys[position] for position in expected]
+
+
 def test_statistics_columns_preserves_defaults_and_adds_required():
     schema = pa.schema([("url", pa.string()), ("title", pa.string()), ("raw_json", pa.string())])
     default = parquet_layout._statistics(schema)
@@ -553,9 +573,9 @@ def test_second_keys_get_their_own_section_and_leave_tables_as_it_was(publish):
         assert entry["identity"] == ["id"]
 
     second = manifest["secondKeys"]
-    assert {name: (e["table"], e["identity"], e["rows"], e["unique"]) for name, e in second.items()} == {
-        "alpha.grp": ("alpha", ["grp"], 3, False),
-        "beta.grp": ("beta", ["grp"], 2, True),
+    assert {name: (e["identity"], e["rows"], e["unique"]) for name, e in second.items()} == {
+        "alpha.grp": (["grp"], 3, False),
+        "beta.grp": (["grp"], 2, True),
     }
     assert second["alpha.grp"]["members"] == manifest["tables"]["alpha"]["members"]
     built = pq.read_table(io.BytesIO(bucket.objects[second["alpha.grp"]["key"]]))
@@ -603,6 +623,12 @@ def test_partial_and_failed_runs_keep_the_second_keys_they_did_not_build(publish
     assert code == 1 and [f["table"] for f in summary["failures"]] == ["alpha.grp"]
     assert after["tables"]["alpha"] != first["tables"]["alpha"]
     assert after["secondKeys"] == partial["secondKeys"] and bucket.manifests[-1] == after
+
+
+def test_max_rows_leaves_out_second_keys_of_larger_tables(publish):
+    _, manifest, summary, _ = publish({"alpha": ALPHA, "beta": BETA}, "--max-rows", "2")
+    assert summary["built"] == 2
+    assert (list(manifest["tables"]), list(manifest["secondKeys"])) == (["beta"], ["beta.grp"])
 
 
 def test_a_declared_table_missing_from_the_publication_fails_the_run_after_the_rest_publishes(publish):

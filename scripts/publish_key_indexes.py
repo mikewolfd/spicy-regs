@@ -386,8 +386,9 @@ def main(argv: list[str] | None = None) -> int:
             uploaded = False
             if client is not None and bucket is not None:
                 uploaded = _upload_immutable(client, bucket, tmp_path, obj_key, receipt.byte_size)
-            make_entry = receipt.manifest_entry if item["section"] == "tables" else receipt.second_key_entry
-            entry = make_entry(obj_key)
+            entry = receipt.manifest_entry(obj_key)
+            if item["section"] == key_index.SECOND_KEYS_SECTION:
+                entry["unique"] = receipt.duplicate_keys == 0
             elapsed = time.monotonic() - t0
             with lock:
                 sections[item["section"]][tid] = entry
