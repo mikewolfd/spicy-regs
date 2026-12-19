@@ -45,11 +45,13 @@ name, so their digests are recorded here, hashed from the bytes at `000770ea`:
 - **Prior reader provider** `spicy_docs-0.85.0+readers.20261203.5` (paired with `spicy_docs_citations-1.2.3-py3-none-any.whl`, `sha256:c43bff00...`, unchanged from `.4`) is built offline (`sha256:f8521e9b...`) from `spicy-docs` `fork/main` commit `223f0999`. It adds spicy-docs#103 (GPO `BGsddV01` bold minus mapped to hyphen-minus; body-text derivation `007`, with htm/xml/uslm/txt reading as `006`) atop `.4` (`28d74f90`: `spicy-docs-citations==1.2.3` `ss-h2fh`, `ss-paxv`, `ss-balb`, `ss-3u95`). CRPT/CHRG rule versions carry `text=007`, so PDF bodies re-read on their next rollup. Paired RefSpec wheel `refspec-0.1.0.dev31` (`sha256:56d1cf48...`) is built from RefSpec `60983de0`.
 
 - **Optional DDK catalog bridge wheel** `data_design_kit-0.2.2-py3-none-any.whl` was built
-  from `data-design-kit` commit `6cdbea6b43fbf1e007a7f6590961a5454b4a527d`
-  (`sha256:197fc585f3b32f9c89cc63607c61be82fcb234fb8cb270a1db89a296786e74d9`, 684,032 bytes).
-  It carries PEP 639 Apache-2.0 + `NOTICE` metadata, exposes publisher `terms`/`cautions`
-  in MCP `catalog_browse`, and forwards `urn:ddk:publisher:discovery` in external-generation
-  bundles (superseding `data_design_kit-0.2.0`). Paired RefSpec wheel
+  from `data-design-kit` commit `9f70b42f5174fb3c2add9bd62bcc4faebb11d75a` with
+  `SOURCE_DATE_EPOCH=1700000000`
+  (`sha256:cd942d3774a169b9f946967284d429f80436515d6ff8ce56004850f931f1b78c`, 685,394 bytes).
+  It replaces the `6cdbea6b` build of the same version. Its federation profile registers the
+  Data & Democracy catalog (`eavs-clc`), which the scheduled federation refresh needs. This
+  build makes `rdflib` optional, so `pyproject.toml` asks for the `rdf` extra to keep the DCAT
+  and graph exports. Paired RefSpec wheel
   `refspec-0.1.0.dev32-py3-none-any.whl` (`sha256:1f1ea111...`, 2,530,714 bytes) is built
   from `Formspec-Labs/RefSpec` `0053f9c8e5003ded2317695cbc85cb77cd95140d` with clean
   Apache-2.0 + MIT `NOTICE` metadata (superseding `refspec-0.1.0.dev31`).
