@@ -1,8 +1,9 @@
 """Sorted key-locator Parquet indexes for fast browser exact-record lookups (ss-ejyi).
 
-Each key index is a compact, immutable sidecar Parquet file containing only a table's
-declared identity columns plus ``__row_pos`` (0-based global physical row position across
-ordered members), sorted ascending in UTF-8 byte order with nulls last and 1,024-row pages.
+Each key index is a compact, immutable sidecar Parquet file containing only one key's
+columns (a table's declared identity, or a key listed in ``SECOND_KEYS``) plus ``__row_pos``
+(0-based global physical row position across ordered members), sorted ascending in UTF-8
+byte order with nulls last and 1,024-row pages.
 Target data tables, browse orders, row-aligned checkpoints, positional release checks,
 and dashboard SHA-256 pins remain untouched.
 """
@@ -35,6 +36,8 @@ from spicy_regs import duckdb_settings, parquet_layout
 
 KEY_INDEX_FORMAT = "spicy-regs-key-indexes"
 KEY_INDEX_VERSION = 1
+MANIFEST_KEY = "key-indexes.v1.json"
+OBJECT_PREFIX = "key-indexes/v1"
 KEY_INDEX_FOOTER_KEY = parquet_layout.KEY_INDEX_META_KEY
 ROW_POS_COLUMN = "__row_pos"
 DEFAULT_ROW_GROUP_ROWS = 16_384
@@ -45,6 +48,26 @@ INGEST_BATCH_MEMBERS = 4
 DEFAULT_MAX_ROWS_PER_PAGE = 1_024
 OUT_OF_CORE_THRESHOLD_ROWS = 2_000_000
 MAX_MEMBER_MANIFEST_BYTES = 32 * 1024 * 1024
+#: Manifest section for ``SECOND_KEYS`` indexes. They stay out of ``tables`` because spicygov.ai looks an
+#: entry up there by table name and expects the table's record identity.
+SECOND_KEYS_SECTION = "secondKeys"
+#: Every ``(table, key columns)`` indexed besides record identities: lookups that follow a link into a
+#: large table by a column other than its identity. The index publisher builds these and the DDK bridge
+#: names them in the catalog; a key is added or retired here only.
+SECOND_KEYS: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("court_citation_map", ("cited_opinion_id",)),
+    ("court_citations", ("cluster_id",)),
+    ("court_opinion_clusters", ("cl_docket_id",)),
+    ("court_opinion_texts", ("cluster_id",)),
+    ("court_opinions", ("cluster_id",)),
+    ("court_parentheticals", ("describing_opinion_id",)),
+    ("documents", ("fr_doc_num",)),
+    ("federal_register", ("rin",)),
+    ("irs990_filings", ("ein",)),
+    ("irs990_grants", ("ein",)),
+    ("irs990_grants", ("recipient_ein",)),
+    ("lobbying_activity_lobbyists", ("lobbyist_id",)),
+)
 _SHA256_RE = re.compile(r"^sha256:[a-f0-9]{64}$")
 _SAFE_IDENT_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 _SAFE_MANIFEST_KEY_RE = re.compile(r"^[A-Za-z0-9._-]+(?:/[A-Za-z0-9._-]+)*\.json$")
@@ -98,6 +121,24 @@ class KeyIndexReceipt:
             "identity": list(self.identity),
             "members": [m.binding_dict() for m in self.members],
         }
+
+    def second_key_entry(self, object_key: str) -> dict[str, Any]:
+        return {"table": self.table, **self.manifest_entry(object_key), "unique": self.duplicate_keys == 0}
+
+
+def index_id(table: str, columns: Sequence[str]) -> str:
+    """Name one index by table and key, e.g. ``court_opinions.cluster_id``: its ``secondKeys`` manifest key."""
+    return ".".join((table, *columns))
+
+
+def make_manifest(tables: dict[str, Any], second_keys: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "format": KEY_INDEX_FORMAT,
+        "version": KEY_INDEX_VERSION,
+        "generatedAt": datetime.now(UTC).replace(microsecond=0).isoformat().replace("+00:00", "Z"),
+        "tables": dict(sorted(tables.items())),
+        SECOND_KEYS_SECTION: dict(sorted(second_keys.items())),
+    }
 
 
 def _file_sha256(path: Path) -> str:
@@ -818,15 +859,15 @@ def build_manifest_for_publication(
 ) -> tuple[dict[str, Any], list[KeyIndexReceipt]]:
     """Build or carry forward content-addressed key indexes for selected tables in a publication.
 
-    By default preserves untouched entries from ``prior_manifest`` (partial update). Pass
-    ``replace_manifest=True`` to emit only ``tables``. Raises ``ValueError`` if any requested
+    By default preserves untouched entries from ``prior_manifest`` (partial update), second keys
+    included. Pass ``replace_manifest=True`` to emit only ``tables``. Raises ``ValueError`` if any requested
     table is missing from ``publication`` or has no complete declared identity.
     """
     out = Path(output_dir)
     obj_dir = out / "key-indexes" / "v1"
     obj_dir.mkdir(parents=True, exist_ok=True)
     if prior_manifest is None and not replace_manifest:
-        existing_path = out / "key-indexes.v1.json"
+        existing_path = out / MANIFEST_KEY
         if existing_path.is_file():
             try:
                 loaded = json.loads(existing_path.read_text(encoding="utf-8"))
@@ -911,19 +952,15 @@ def build_manifest_for_publication(
                 members=receipt.members,
             )
             receipts.append(final_receipt)
-            manifest_tables[table_id] = final_receipt.manifest_entry(f"key-indexes/v1/{digest_hex}.parquet")
+            manifest_tables[table_id] = final_receipt.manifest_entry(f"{OBJECT_PREFIX}/{digest_hex}.parquet")
 
     missing = [t for t in selected if t not in handled]
     if missing:
         raise ValueError(f"Selected tables not found in publication: {missing}")
 
-    manifest = {
-        "format": KEY_INDEX_FORMAT,
-        "version": KEY_INDEX_VERSION,
-        "generatedAt": datetime.now(UTC).replace(microsecond=0).isoformat().replace("+00:00", "Z"),
-        "tables": dict(sorted(manifest_tables.items())),
-    }
-    manifest_path = out / "key-indexes.v1.json"
+    prior_second_keys = {} if replace_manifest else (prior_manifest or {}).get(SECOND_KEYS_SECTION) or {}
+    manifest = make_manifest(manifest_tables, prior_second_keys)
+    manifest_path = out / MANIFEST_KEY
     staged_manifest = out / ".key-indexes.v1.json.partial"
     staged_manifest.write_text(json.dumps(manifest, indent=2, sort_keys=False) + "\n", encoding="utf-8")
     staged_manifest.replace(manifest_path)
