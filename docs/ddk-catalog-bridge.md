@@ -158,9 +158,13 @@ retention never deletes them, so an old release keeps working.
 - `unlistable`: more than eight columns, or a column the public contract does not disclose.
 
 An index only speeds up a lookup, so no index problem stops the catalog. If the manifest is missing or
-unreadable, the release has no extension and `manifest` says why. If the index job fails or is
-skipped, the catalog still publishes, and the sweep's run ends in failure. That also makes the 18:25
-retry run a full sweep, because it looks for a successful run.
+unreadable, the release has no extension and `manifest` says why. If DDK refuses an entry, the bridge
+builds the catalog again without the extension and `refused` says why. If the index job fails or is
+skipped, the catalog still publishes, and the sweep's run ends in failure.
+
+That failure does not repeat the sweep. The 18:25 retry exits if a scheduled run today finished its
+`publish-ddk / publish` job and did not stop at its time budget. It sweeps again after anything that
+kept the catalog from publishing, and whenever GitHub does not answer.
 
 ## Keep the public federation in sync
 

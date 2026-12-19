@@ -1,4 +1,7 @@
-"""Publication uses a pinned main revision only after its complete push CI passes."""
+"""Publication uses a pinned main revision only after its complete push CI passes.
+
+The daily key-index run has the same gate, but fails where explorer metadata skips.
+"""
 
 import json
 import shutil
@@ -9,11 +12,12 @@ import pytest
 import yaml
 
 WORKFLOW = Path(__file__).resolve().parents[1] / ".github/workflows/publish-explorer-metadata.yml"
+KEY_INDEXES = WORKFLOW.with_name("publish-key-indexes.yml")
 MAIN_SHA = "a" * 40
 
 
-def _workflow():
-    return yaml.safe_load(WORKFLOW.read_text())
+def _workflow(path=WORKFLOW):
+    return yaml.safe_load(path.read_text())
 
 
 def _run(*, sha=MAIN_SHA, status="completed", conclusion="success", number=1, event="push", branch="main"):
@@ -29,17 +33,18 @@ def _run(*, sha=MAIN_SHA, status="completed", conclusion="success", number=1, ev
     }
 
 
-def _preflight(runs):
+def _preflight(runs, path=WORKFLOW):
     node = shutil.which("node")
     if node is None:
         pytest.skip("Node.js is required to execute the GitHub Actions preflight script")
-    script = _workflow()["jobs"]["preflight"]["steps"][0]["with"]["script"]
+    script = _workflow(path)["jobs"]["preflight"]["steps"][0]["with"]["script"]
     # Run the actual workflow script with a small API adapter; nothing contacts GitHub.
     harness = r"""
 const payload = JSON.parse(require('fs').readFileSync(0, 'utf8'));
-const outputs = {}, messages = [], requests = [];
-const context = {repo: {owner: 'example', repo: 'spicy-regs'}};
+const outputs = {}, messages = [], requests = [], failures = [];
+const context = {repo: {owner: 'example', repo: 'spicy-regs'}, sha: payload.sha};
 const core = {
+  setFailed: message => failures.push(message),
   setOutput: (key, value) => { outputs[key] = value; },
   notice: message => messages.push(message),
   info: message => messages.push(message)
@@ -56,7 +61,7 @@ const github = {rest: {
 }};
 const AsyncFunction = Object.getPrototypeOf(async function() {}).constructor;
 new AsyncFunction('github', 'context', 'core', payload.script)(github, context, core)
-  .then(() => process.stdout.write(JSON.stringify({outputs, messages, requests})))
+  .then(() => process.stdout.write(JSON.stringify({outputs, messages, requests, failures})))
   .catch(error => { process.stderr.write(String(error)); process.exitCode = 1; });
 """
     result = subprocess.run(
@@ -69,7 +74,7 @@ new AsyncFunction('github', 'context', 'core', payload.script)(github, context, 
     return json.loads(result.stdout)
 
 
-@pytest.mark.parametrize("runs", [
+NOT_VERIFIED = [
     [],
     [_run(status="queued", conclusion=None)],
     [_run(status="in_progress", conclusion=None)],
@@ -80,11 +85,28 @@ new AsyncFunction('github', 'context', 'core', payload.script)(github, context, 
     [_run(branch="feature")],
     [_run(number=1), _run(number=2, conclusion="failure")],
     [_run(number=1), _run(number=2, status="in_progress", conclusion=None)],
-])
+]
+
+
+@pytest.mark.parametrize("runs", NOT_VERIFIED)
 def test_publication_waits_for_successful_push_ci_for_exact_main(runs):
     result = _preflight(runs)
     assert result["outputs"] == {"sha": MAIN_SHA, "publish": "false"}
     assert "Skipping publication" in result["messages"][0]
+
+
+@pytest.mark.parametrize("runs", NOT_VERIFIED)
+def test_key_indexes_fail_without_successful_push_ci_for_their_revision(runs):
+    """Two skipped nights showed as success (2026-12-15 and 16)."""
+    result = _preflight(runs, KEY_INDEXES)
+    [failure] = result["failures"]
+    assert failure.startswith(f"Key indexes were not refreshed: main CI for {MAIN_SHA} is ")
+
+
+def test_key_indexes_publish_the_verified_revision_they_started_from():
+    result = _preflight([_run(number=2), _run(number=1, conclusion="failure")], KEY_INDEXES)
+    assert result["failures"] == []
+    assert [request["head_sha"] for request in result["requests"]] == [MAIN_SHA]
 
 
 def test_success_publishes_the_exact_verified_main_revision():

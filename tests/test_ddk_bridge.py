@@ -3049,8 +3049,10 @@ def test_key_index_job_runs_before_the_catalog_and_cannot_skip_silently() -> Non
     etl = yaml.safe_load((workflows / "etl-new-pipeline.yml").read_text())
     alerts = yaml.safe_load((workflows / "ci-alerts.yml").read_text())
     assert etl["jobs"]["key-indexes"] == {
-        "needs": "refresh-approvals", "uses": "./.github/workflows/publish-key-indexes.yml", "secrets": "inherit",
+        "needs": "refresh-approvals", "uses": "./.github/workflows/publish-key-indexes.yml",
+        "with": {"skip_ci_gate": True}, "secrets": "inherit",
     }
+    assert indexes[True]["workflow_call"]["inputs"]["skip_ci_gate"]["default"] is False
     assert {"workflow_call", "schedule", "workflow_dispatch"} == set(indexes[True])
     # Two callers share the group: neither is cancelled, and it differs from the group the ETL run holds.
     assert indexes["concurrency"] == {"group": "key-indexes", "cancel-in-progress": False, "queue": "max"}
@@ -3060,9 +3062,14 @@ def test_key_index_job_runs_before_the_catalog_and_cannot_skip_silently() -> Non
         assert job.get("permissions", indexes["permissions"]).items() <= etl["permissions"].items()
 
     preflight, publish = indexes["jobs"]["preflight"], indexes["jobs"]["publish"]
+    # The gate is a step: skipping it for the nightly call leaves the job green, so publish still runs.
+    # tests/test_explorer_metadata_workflow.py runs its script.
     [gate] = preflight["steps"]
-    assert "core.setFailed(" in gate["with"]["script"] and "const sha = context.sha;" in gate["with"]["script"]
+    assert gate["if"] == "${{ !inputs.skip_ci_gate }}" and "if" not in preflight
     assert publish["needs"] == "preflight" and "if" not in publish
+    # A slow build must fail as a step. The job limit would cancel it, which nothing reports.
+    [build] = [step for step in publish["steps"] if "publish_key_indexes.py" in step.get("run", "")]
+    assert build["timeout-minutes"] <= publish["timeout-minutes"] / 2
     assert indexes["name"] in alerts[True]["workflow_run"]["workflows"]
 
 
