@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from hashlib import sha256
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import io
@@ -17,7 +18,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
-from spicy_regs import ddk_bridge, generation_retention as retention, odcs_contracts
+from spicy_regs import ddk_bridge, generation_retention as retention, key_index, odcs_contracts
 from spicy_regs.sources import cloudflare, publication as pub, r2
 
 
@@ -825,6 +826,16 @@ def test_derivations_and_read_presets_reference_known_tables_and_columns() -> No
         assert set(lk["fields"]) <= set(schema.names), lk
         assert lk["cardinality"] in {"one-to-many", "partial", "many-to-many"}
 
+    for table, key_columns in key_index.SECOND_KEYS:
+        family = odcs_contracts.family_for_table(table)
+        assert family is not None
+        loaded = odcs_contracts.load_enrolled_family_contract(family)
+        assert loaded is not None
+        schema = odcs_contracts.contract_declared_schemas(loaded[0])[table]
+        for column in key_columns:
+            key_index._unwrap_identity_type(schema.field(column).type, column)  # raises unless indexable
+    assert len(set(key_index.SECOND_KEYS)) == len(key_index.SECOND_KEYS)
+
     for table, guidance in ddk_bridge._TABLE_SCOPE_GUIDANCE.items():
         assert table in ddk_bridge.TABLE_LAYERS
         assert guidance.get("purpose")
@@ -907,6 +918,169 @@ def test_e2e_scope_guidance_and_lookup_keys_published_into_catalog() -> None:
             "scorecard-publishers-directory",
             "published-scorecard-editions",
         } <= preset_ids
+
+
+KEY_INDEX_FAMILIES = ("bill-family", "court-citations")
+
+
+def _seed_key_indexes(srv: _LoopbackR2Server, collection: ddk_bridge.PilotCollection) -> dict[str, Any]:
+    """Publish an index file and manifest entry for each second key and primary-key identity of ``collection``."""
+    sections: dict[str, dict[str, Any]] = {"tables": {}, key_index.SECOND_KEYS_SECTION: {}}
+
+    def add(section: str, name: str, table: ddk_bridge.CollectedTable, columns: list[str], **extra: Any) -> None:
+        body = f"index of {name} by {columns}".encode()
+        digest = sha256(body).hexdigest()
+        srv.seed(f"key-indexes/v1/{digest}.parquet", body)
+        sections[section][name] = {
+            "key": f"key-indexes/v1/{digest}.parquet",
+            "sha256": f"sha256:{digest}",
+            "byteSize": len(body),
+            "rows": sum(m.rows for m in table.members),
+            "identity": columns,
+            "members": [{"sha256": f"sha256:{m.sha256}", "rows": m.rows, "byteSize": m.size} for m in table.members],
+            **extra,
+        }
+
+    tables = {table.table_name: table for table in collection.tables}
+    for name in ("bill_sections", "court_citations"):
+        add("tables", name, tables[name], [tables[name].arrow_schema.names[0]])
+    for name, columns in key_index.SECOND_KEYS:
+        if name in tables:
+            add(key_index.SECOND_KEYS_SECTION, key_index.index_id(name, columns), tables[name], list(columns), unique=False)
+    return key_index.make_manifest(sections["tables"], sections[key_index.SECOND_KEYS_SECTION])
+
+
+def test_key_indexes_are_listed_only_for_the_exact_files_the_release_pins(monkeypatch: pytest.MonkeyPatch) -> None:
+    with _LoopbackR2Server(require_explicit_ua=True) as srv:
+        _seed_pilot_subset_bucket(srv, families=KEY_INDEX_FAMILIES)
+        fetcher = ddk_bridge.AnonymousPublicFetcher(srv.base_url, allow_insecure_http=True)
+        collection = ddk_bridge.collect_pilot_external_tables(
+            families=KEY_INDEX_FAMILIES, public_base_url=srv.base_url, fetcher=fetcher, allow_insecure_http=True,
+        )
+        # The seeded bill_sections parts hold identical bytes. Tell them apart, or their order could not matter.
+        collection = replace(collection, tables=tuple(
+            replace(t, members=(replace(t.members[0], sha256="1" * 64), *t.members[1:]))
+            if t.table_name == "bill_sections" else t for t in collection.tables
+        ))
+        sizes = {t.table_name: sum(m.size for m in t.members) for t in collection.tables}
+        manifest = _seed_key_indexes(srv, collection)
+        second = manifest[key_index.SECOND_KEYS_SECTION]
+        everything = {
+            "bill-sections": [manifest["tables"]["bill_sections"]["identity"]],
+            "court-citations": sorted([manifest["tables"]["court_citations"]["identity"], ["cluster_id"]]),
+            "court-citation-map": [["cited_opinion_id"]],
+            "court-parentheticals": [["describing_opinion_id"]],
+        }
+        # Only these two identities are large enough to list here.
+        monkeypatch.setattr(
+            ddk_bridge, "KEY_INDEX_IDENTITY_MIN_BYTES", min(sizes["bill_sections"], sizes["court_citations"])
+        )
+        large = {name for name, size in sizes.items() if size >= ddk_bridge.KEY_INDEX_IDENTITY_MIN_BYTES}
+        unindexed = sorted(large - {"bill_sections", "court_citations"})
+
+        def collect(changed: dict[str, Any]) -> tuple[dict[str, list], dict[str, Any], list[dict[str, Any]]]:
+            srv.seed(key_index.MANIFEST_KEY, json.dumps(changed).encode())
+            extension, report = ddk_bridge.collect_key_indexes(collection, fetcher)
+            indexes = extension["indexes"] if extension else []
+            listed: dict[str, list] = {}
+            for index in indexes:
+                listed.setdefault(index["dataset"], []).append(index["columns"])
+            assert report["matched"] == len(indexes)
+            return {name: sorted(keys) for name, keys in listed.items()}, report, indexes
+
+        listed, report, indexes = collect(manifest)
+        assert listed == everything
+        assert report == {
+            "manifest": "read", "matched": 5, "mismatched": [], "absent": unindexed, "unlistable": [],
+        }
+        entry = second["court_citation_map.cited_opinion_id"]
+        assert [i for i in indexes if i["dataset"] == "court-citation-map"] == [{
+            "dataset": "court-citation-map",
+            "columns": ["cited_opinion_id"],
+            "url": f"{srv.base_url}/{entry['key']}",
+            "sha256": entry["sha256"].removeprefix("sha256:"),
+            "byteSize": entry["byteSize"],
+            "rows": entry["rows"],
+            "unique": False,
+        }]
+        assert [i["unique"] for i in indexes if i["dataset"] == "bill-sections"] == [True]
+
+        def changed_entry(section: str, name: str, **change: Any) -> dict[str, Any]:
+            return {**manifest, section: {**manifest[section], name: {**manifest[section][name], **change}}}
+
+        # The same files in another order put every row position in the wrong place.
+        members = manifest["tables"]["bill_sections"]["members"]
+        for bad in (members[::-1], members[:1], [{**members[0], "rows": 4}, members[1]],
+                    [{**members[0], "byteSize": 1}, members[1]], [{**members[0], "sha256": "sha256:" + "0" * 64}, members[1]]):
+            listed, report, _ = collect(changed_entry("tables", "bill_sections", members=bad))
+            assert listed == {k: v for k, v in everything.items() if k != "bill-sections"}
+            assert len(report["mismatched"]) == 1 and report["mismatched"][0].startswith("bill_sections.")
+
+        # A column the public contract lacks, and more columns than the extension allows.
+        for columns in (["cited_opinion_id", "internal_note"], [f"c{i}" for i in range(9)]):
+            listed, report, _ = collect(changed_entry("tables", "court_citations", identity=columns))
+            assert listed["court-citations"] == [["cluster_id"]]
+            assert report["unlistable"] == [".".join(["court_citations", *columns])]
+
+        # No entry, and an entry whose file is gone.
+        no_entry = {k: v for k, v in second.items() if k != "court_citations.cluster_id"}
+        _, report, _ = collect({**manifest, key_index.SECOND_KEYS_SECTION: no_entry})
+        assert "court_citations.cluster_id" in report["absent"]
+        del srv.objects[entry["key"]]
+        listed, report, _ = collect(manifest)
+        assert "court-citation-map" not in listed and "court_citation_map.cited_opinion_id" in report["absent"]
+
+
+def test_catalog_publishes_without_key_indexes_when_the_manifest_is_unusable(tmp_path: Path) -> None:
+    """Every state of the index manifest ends in a published catalog; the receipt says which indexes it names."""
+    pytest.importorskip("ddk")
+    with _LoopbackR2Server(require_explicit_ua=True) as srv:
+        _seed_pilot_subset_bucket(srv, families=KEY_INDEX_FAMILIES)
+        fetcher = ddk_bridge.AnonymousPublicFetcher(srv.base_url, allow_insecure_http=True)
+        dp = ddk_bridge._load_ddk_publication()
+        offered: list[dict[str, Any]] = []
+        build = dp.build_external_generation_bundle
+
+        def record(**kwargs: Any) -> Any:
+            offered.append(kwargs["extensions"] or {})
+            # DDK refuses a loopback index URL, so give it the public origin.
+            for index in offered[-1].get(ddk_bridge.KEY_INDEXES_EXT, {}).get("indexes", ()):
+                index["url"] = index["url"].replace(srv.base_url, ddk_bridge.DEFAULT_PUBLIC_BASE_URL)
+            return build(**kwargs)
+
+        def publish() -> dict[str, Any]:
+            return ddk_bridge.publish_bridge(
+                families=KEY_INDEX_FAMILIES, public_base_url=srv.base_url,
+                storage=ddk_bridge.Boto3BridgeStorageAdapter(srv, bucket="spicy-regs"), fetcher=fetcher,
+                purge_pointer_cache=False, allow_insecure_http=True,
+            )
+
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setattr(dp, "build_external_generation_bundle", record)
+            for body in (None, b"<html>not found</html>", b"[]", b'{"format": "spicy-regs-key-indexes", "version": 2}'):
+                if body is not None:
+                    srv.seed(key_index.MANIFEST_KEY, body)
+                receipt = publish()
+                assert receipt["status"] in {"committed", "idempotent"}, receipt["status"]
+                assert receipt["key_indexes"]["manifest"].startswith("unavailable (")
+                assert receipt["key_indexes"]["matched"] == receipt["key_indexes"]["listed"] == 0
+                assert ddk_bridge.KEY_INDEXES_EXT not in offered[-1]
+
+            collection = ddk_bridge.collect_pilot_external_tables(
+                families=KEY_INDEX_FAMILIES, public_base_url=srv.base_url, fetcher=fetcher, allow_insecure_http=True,
+            )
+            srv.seed(key_index.MANIFEST_KEY, json.dumps(_seed_key_indexes(srv, collection)).encode())
+            receipt = publish()
+        extension = offered[-1][ddk_bridge.KEY_INDEXES_EXT]
+        assert set(extension) == {"schemaVersion", "indexes"} and extension["schemaVersion"] == 1
+        assert receipt["key_indexes"]["matched"] == len(extension["indexes"]) == 3
+        pointer = json.loads(srv.objects[ddk_bridge.BRIDGE_POINTER_KEY])
+        catalog = json.loads(srv.objects[f"{ddk_bridge.BRIDGE_RELEASES_PREFIX}/{pointer['release_id']}/catalog/catalog.ddk.json"])
+        published = catalog["extensions"].get(ddk_bridge.KEY_INDEXES_EXT, {"indexes": []})["indexes"]
+        # The DDK wheel vendored on 2026-12-19 drops the extension without an error; a later one keeps it.
+        # The receipt must say which happened.
+        assert receipt["key_indexes"]["listed"] == len(published)
+        assert published in ([], extension["indexes"])
 
 
 def test_public_bridge_advertises_federation_without_changing_release(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

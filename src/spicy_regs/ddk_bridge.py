@@ -40,7 +40,7 @@ import urllib.request
 import pyarrow as pa
 import pyarrow.parquet as pq
 
-from spicy_regs import odcs_contracts
+from spicy_regs import key_index, odcs_contracts
 from spicy_regs.sources import cloudflare, publication as pub, r2
 
 BRIDGE_PREFIX = "ddk-catalogs/spicy-regs"
@@ -582,6 +582,11 @@ class _TableScopeGuidance(TypedDict, total=False):
 
 _LOOKUP_KEYS_EXT = "urn:ddk:catalog:lookup-keys"
 SEARCH_SOURCE_MAP_EXT = "urn:ddk:search:source-map"
+KEY_INDEXES_EXT = "urn:ddk:catalog:key-indexes"
+#: A reader scans a smaller dataset quickly enough that naming its identity index is not worth the catalog bytes.
+KEY_INDEX_IDENTITY_MIN_BYTES = 16_000_000
+#: The extension's limit on key columns. DDK refuses the whole catalog if one entry exceeds it.
+KEY_INDEX_MAX_COLUMNS = 8
 _SEARCH_SOURCE_ID_RE = re.compile(r"^[a-z][a-z0-9_-]{0,63}\Z")
 _SEARCH_COLLECTION_RE = re.compile(r"^[a-z][a-z0-9_-]{0,43}\Z")
 _RESERVED_SEARCH_COLLECTIONS = frozenset({"all", "default"})
@@ -4153,6 +4158,92 @@ def _to_ddk_external_tables(
     return tuple(result)
 
 
+def _select_key_indexes(
+    collection: PilotCollection, manifest: Mapping[str, Any], fetcher: AnonymousPublicFetcher,
+) -> tuple[list[dict[str, Any]], dict[str, list[str]]]:
+    """Return extension entries for the usable indexes, and the names of the wanted ones left out by reason."""
+    if manifest.get("format") != key_index.KEY_INDEX_FORMAT or manifest.get("version") != key_index.KEY_INDEX_VERSION:
+        raise BridgeError(f"unsupported {key_index.MANIFEST_KEY} format")
+    tables = {table.table_name: table for table in collection.tables}
+    second_keys = manifest.get(key_index.SECOND_KEYS_SECTION) or {}
+    # Keyed by the index, because the extension allows one entry per (dataset, columns).
+    wanted: dict[str, tuple[CollectedTable, Mapping[str, Any] | None]] = {}
+    for name, table in tables.items():
+        if sum(member.size for member in table.members) >= KEY_INDEX_IDENTITY_MIN_BYTES:
+            entry = manifest["tables"].get(name)
+            wanted[key_index.index_id(name, entry["identity"]) if entry else name] = (table, entry)
+    for name, columns in key_index.SECOND_KEYS:
+        if name in tables:
+            key_id = key_index.index_id(name, columns)
+            wanted.setdefault(key_id, (tables[name], second_keys.get(key_id)))
+
+    indexes: dict[str, dict[str, Any]] = {}
+    left_out: dict[str, list[str]] = {"mismatched": [], "absent": [], "unlistable": []}
+    for key_id, (table, entry) in sorted(wanted.items()):
+        if entry is None:
+            left_out["absent"].append(key_id)
+        elif entry["members"] != [
+            {"sha256": f"sha256:{member.sha256}", "rows": member.rows, "byteSize": member.size}
+            for member in table.members
+        ]:
+            left_out["mismatched"].append(key_id)
+        elif len(entry["identity"]) > KEY_INDEX_MAX_COLUMNS or not set(entry["identity"]) <= set(table.arrow_schema.names):
+            # Too many columns, or one the public contract does not disclose.
+            left_out["unlistable"].append(key_id)
+        else:
+            digest = _strip_sha256_prefix(entry["sha256"], label=f"{key_id} index sha256")
+            indexes[key_id] = {
+                "dataset": _normalize_dataset_alias(table.table_name),
+                "columns": entry["identity"],
+                "url": fetcher.url_for_key(f"{key_index.OBJECT_PREFIX}/{digest}.parquet"),
+                "sha256": digest,
+                "byteSize": entry["byteSize"],
+                "rows": entry["rows"],
+                # ``tables`` entries record no count; a record identity is declared unique.
+                "unique": entry.get("unique", True),
+            }
+
+    # The release is immutable, so name only files that are there. Retention never deletes index objects.
+    def is_published(index: dict[str, Any]) -> bool:
+        try:
+            return fetcher.head_url(index["url"])["size"] == index["byteSize"]
+        except Exception:
+            return False
+
+    with ThreadPoolExecutor(max_workers=8) as executor:
+        for key_id, published in zip(list(indexes), executor.map(is_published, indexes.values()), strict=True):
+            if not published:
+                left_out["absent"].append(key_id)
+                del indexes[key_id]
+    return list(indexes.values()), left_out
+
+
+def collect_key_indexes(
+    collection: PilotCollection, fetcher: AnonymousPublicFetcher,
+) -> tuple[dict[str, Any] | None, dict[str, Any]]:
+    """Build the key-index extension for exactly the files this release pins, and a report for the receipt.
+
+    An index stores row positions, so it answers only for the same files in the same order. Any other
+    index is left out, never listed as stale. Readers scan without one, so no index problem may stop
+    the catalog: an unusable manifest yields no extension and says why.
+    """
+    try:
+        raw, _ = fetcher(key_index.MANIFEST_KEY)
+        indexes, left_out = _select_key_indexes(collection, json.loads(raw), fetcher)
+    except Exception as exc:
+        reason = f"{type(exc).__name__}: {exc}"
+        print(f"Key indexes left out of the catalog: {reason}", file=sys.stderr)
+        return None, {"manifest": f"unavailable ({reason})", "matched": 0}
+    extension = {"schemaVersion": 1, "indexes": indexes} if indexes else None
+    return extension, {"manifest": "read", "matched": len(indexes), **left_out}
+
+
+def _listed_key_indexes(bundle: Any) -> int:
+    """Count the key indexes in the catalog DDK built. DDK drops an extension it does not know without an error."""
+    catalog = json.loads((bundle.catalog_dir / "catalog.ddk.json").read_bytes())
+    return len(catalog["extensions"].get(KEY_INDEXES_EXT, {}).get("indexes", ()))
+
+
 def build_pilot_bridge_bundle(
     collection: PilotCollection,
     *,
@@ -4174,6 +4265,7 @@ def build_pilot_bridge_bundle(
     synthesize_iceberg: bool = True,
     indexed_collections: Sequence[str] | None = None,
     extra_search_mappings: Sequence[SearchSourceMapping] | None = None,
+    key_indexes: Mapping[str, Any] | None = None,
     imports: Mapping[str, Mapping[str, Any]] | None = None,
     peer_catalogs: Mapping[str, Any] | None = None,
     user_agent: str = BRIDGE_USER_AGENT,
@@ -4204,6 +4296,8 @@ def build_pilot_bridge_bundle(
         extensions_dict[_LOOKUP_KEYS_EXT] = lookup_keys
     if search_source_map:
         extensions_dict[SEARCH_SOURCE_MAP_EXT] = search_source_map
+    if key_indexes:
+        extensions_dict[KEY_INDEXES_EXT] = key_indexes
     extensions = extensions_dict or None
     cross_rels = _extract_cross_catalog_relationships(
         table_names,
@@ -4370,6 +4464,7 @@ def dry_run_bridge(
     )
     pointer_key = f"{collection.bridge_prefix}/current.json"
     eff_prior = _bridge_prior(active_storage, pointer_key, expected_prior_release_id, collection)
+    key_indexes, key_index_report = collect_key_indexes(collection, active_fetcher)
 
     table_names = {t.table_name for t in collection.tables}
     with tempfile.TemporaryDirectory(prefix="spicy-regs-ddk-dryrun-") as tmp_dir:
@@ -4400,6 +4495,7 @@ def dry_run_bridge(
             synthesize_iceberg=True,
             indexed_collections=validated_collections or None,
             extra_search_mappings=extra_search_mappings,
+            key_indexes=key_indexes,
             imports=eff_imports or None,
             peer_catalogs=eff_peers or None,
             user_agent=user_agent,
@@ -4415,6 +4511,7 @@ def dry_run_bridge(
             allow_insecure_http=allow_insecure_http,
         )
         iceberg_check = _check_iceberg_metadata_locations(bundle, collection.public_base_url)
+        key_index_report["listed"] = _listed_key_indexes(bundle)
 
     emitted_search_map = build_search_source_map(
         indexed_collections=validated_collections or None,
@@ -4443,6 +4540,7 @@ def dry_run_bridge(
         "rollup_inputs": collection.rollup_inputs,
         "search_source_map_count": len(emitted_search_map),
         "search_collections": list(dict.fromkeys(v["searchCollection"] for v in emitted_search_map.values())),
+        "key_indexes": key_index_report,
         **iceberg_check,
     }
 
@@ -4576,6 +4674,7 @@ def publish_bridge(
     )
     pointer_key = f"{collection.bridge_prefix}/current.json"
     eff_prior = _bridge_prior(active_storage, pointer_key, expected_prior_release_id, collection)
+    key_indexes, key_index_report = collect_key_indexes(collection, active_fetcher)
 
     publish_storage = _PointerCommitHookStorage(
         active_storage, pointer_key=pointer_key, collection=collection, purge=purge_pointer_cache,
@@ -4611,12 +4710,14 @@ def publish_bridge(
             synthesize_iceberg=True,
             indexed_collections=validated_collections or None,
             extra_search_mappings=extra_search_mappings,
+            key_indexes=key_indexes,
             imports=eff_imports or None,
             peer_catalogs=eff_peers or None,
             user_agent=user_agent,
             allow_insecure_http=allow_insecure_http,
         )
         iceberg_check = _check_iceberg_metadata_locations(bundle, collection.public_base_url)
+        key_index_report["listed"] = _listed_key_indexes(bundle)
         pub_receipt = dp.publish_and_verify_remote_publication(
             bundle,
             storage=publish_storage,
@@ -4659,6 +4760,7 @@ def publish_bridge(
         "rollup_inputs": collection.rollup_inputs,
         "search_source_map_count": len(emitted_search_map),
         "search_collections": list(dict.fromkeys(v["searchCollection"] for v in emitted_search_map.values())),
+        "key_indexes": key_index_report,
         **iceberg_check,
     }
 
