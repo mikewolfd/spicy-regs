@@ -2973,13 +2973,40 @@ def test_scheduled_ddk_waits_for_successful_consumer_refresh() -> None:
     assert run["env"]["APPROVALS_IF_CHANGED"] == "${{ inputs.approvals_if_changed }}"
 
     job = etl["jobs"]["publish-ddk"]
-    assert job["needs"] == "refresh-approvals" and "if" not in job  # Default success() blocks failed or skipped jobs.
+    # The approvals refresh must succeed. The index job may fail or be skipped: indexes only speed up reads.
+    assert job["needs"] == ["refresh-approvals", "key-indexes"]
+    assert job["if"] == "${{ !cancelled() && needs.refresh-approvals.result == 'success' }}"
     assert job["uses"] == "./.github/workflows/publish-ddk-bridge.yml"
     assert job["with"] == {"mode": "publish"}
     assert bridge[True]["workflow_call"]["inputs"]["mode"]["required"]
     publish = next(step for step in bridge["jobs"]["publish"]["steps"] if step.get("name") == "Execute DDK catalog bridge")
     assert "--rebuild-on-input-change" in publish["run"].split("publish)", 1)[1]
     assert etl[True]["workflow_dispatch"]["inputs"]["resume_scheduled_sweep"]["default"] is False
+
+
+def test_key_index_job_runs_before_the_catalog_and_cannot_skip_silently() -> None:
+    import yaml
+
+    workflows = Path(__file__).resolve().parents[1] / ".github/workflows"
+    indexes = yaml.safe_load((workflows / "publish-key-indexes.yml").read_text())
+    etl = yaml.safe_load((workflows / "etl-new-pipeline.yml").read_text())
+    alerts = yaml.safe_load((workflows / "ci-alerts.yml").read_text())
+    assert etl["jobs"]["key-indexes"] == {
+        "needs": "refresh-approvals", "uses": "./.github/workflows/publish-key-indexes.yml", "secrets": "inherit",
+    }
+    assert {"workflow_call", "schedule", "workflow_dispatch"} == set(indexes[True])
+    # Two callers share the group: neither is cancelled, and it differs from the group the ETL run holds.
+    assert indexes["concurrency"] == {"group": "key-indexes", "cancel-in-progress": False, "queue": "max"}
+    assert indexes["concurrency"]["group"] != etl["concurrency"]["group"]
+    # A called job cannot hold more than its caller grants.
+    for job in indexes["jobs"].values():
+        assert job.get("permissions", indexes["permissions"]).items() <= etl["permissions"].items()
+
+    preflight, publish = indexes["jobs"]["preflight"], indexes["jobs"]["publish"]
+    [gate] = preflight["steps"]
+    assert "core.setFailed(" in gate["with"]["script"] and "const sha = context.sha;" in gate["with"]["script"]
+    assert publish["needs"] == "preflight" and "if" not in publish
+    assert indexes["name"] in alerts[True]["workflow_run"]["workflows"]
 
 
 def test_agency_rollup_checks_generation_and_contents_before_publication() -> None:

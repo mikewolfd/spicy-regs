@@ -151,6 +151,11 @@ jobs:
           if data.get("search_source_map_count") is not None:
               cols = ", ".join(data.get("search_collections") or ()) or "none"
               print(f"- **Search source-map entries:** `{data['search_source_map_count']}` ({cols})")
+          if keys := data.get("key_indexes"):
+              print(f"- **Key indexes:** `{keys['listed']}` listed, manifest {keys['manifest']}")
+              for reason in ("mismatched", "absent", "unlistable"):
+                  if names := keys.get(reason):
+                      print(f"  - {len(names)} {reason}: {', '.join(names)}")
           for name, parents in sorted(data.get("rollup_inputs", {}).items()):
               print(f"- Verified {name} against {len(parents)} selected inputs")
           fams = data.get("family_generations") or {}

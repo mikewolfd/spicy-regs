@@ -344,8 +344,19 @@ jobs:
       resume_mode: 'off'
       timeout_minutes: 30
 
-  publish-ddk:
+  # Every table this run publishes is final here: index them, so the catalog below can name
+  # indexes of the files it pins. The index job has its own concurrency group, which no run
+  # holds while waiting for this one's.
+  key-indexes:
     needs: refresh-approvals
+    uses: ./.github/workflows/publish-key-indexes.yml
+    secrets: inherit
+
+  # An index only speeds up a lookup, so a failed or skipped index job does not hold back the
+  # catalog: the bridge leaves out indexes that do not match. The run still ends in failure.
+  publish-ddk:
+    needs: [refresh-approvals, key-indexes]
+    if: ${{ !cancelled() && needs.refresh-approvals.result == 'success' }}
     uses: ./.github/workflows/publish-ddk-bridge.yml
     with:
       mode: publish
