@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import replace
 from hashlib import sha256
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from importlib.util import find_spec
 import io
 import json
 from pathlib import Path
@@ -487,6 +488,7 @@ def test_lazy_import_missing_ddk_gives_clear_import_error_hint(monkeypatch: pyte
 
     monkeypatch.setattr(ddk_bridge.importlib, "import_module", _missing_ddk)
     assert ddk_bridge.ddk_bridge_available() is False
+    assert ddk_bridge._ddk_accepts_key_index_footer_sha256() is False
     with pytest.raises(ImportError, match="ddk-bridge"):
         ddk_bridge._load_ddk_publication()
 
@@ -1017,7 +1019,7 @@ def test_key_indexes_are_listed_only_for_the_exact_files_the_release_pins(monkey
             "byteSize": entry["byteSize"],
             "rows": entry["rows"],
             "unique": False,
-            "footerSha256": entry["footerSha256"],
+            **({"footerSha256": entry["footerSha256"]} if find_spec("ddk") is not None else {}),
         }]
         assert [i["unique"] for i in indexes if i["dataset"] == "bill-sections"] == [True]
 
@@ -1197,23 +1199,28 @@ def test_key_indexes_isolate_malformed_entries_truthful_unique_and_footer_gating
             ]
             assert len(cc_primary) == 1 and cc_primary[0]["unique"] is False
 
-        # 3. footerSha256 is gated on DDK schema acceptance (forwarded on DDK 0.3.2+, omitted on older DDK).
+        # 3. The bridge release installs DDK 0.3.2. Core CI intentionally omits this optional dependency.
         srv.seed(key_index.MANIFEST_KEY, json.dumps(base_manifest).encode())
-        ext_032, _ = ddk_bridge.collect_key_indexes(collection, fetcher)
-        assert ext_032 is not None
-        sk_entries = [i for i in ext_032["indexes"] if i["dataset"] == "court-citation-map"]
-        assert sk_entries[0]["footerSha256"] == valid_sk["footerSha256"]
-
-        dp = ddk_bridge._load_ddk_publication()
+        current, _ = ddk_bridge.collect_key_indexes(collection, fetcher)
+        assert current is not None
+        sk_entry, = [i for i in current["indexes"] if i["dataset"] == "court-citation-map"]
+        if find_spec("ddk") is not None:
+            assert sk_entry["footerSha256"] == valid_sk["footerSha256"]
+        else:
+            assert all("footerSha256" not in idx for idx in current["indexes"])
 
         def _reject_footer(raw: Any) -> Any:
             raise ValueError("footerSha256 unsupported")
 
         with monkeypatch.context() as mp:
-            mp.setattr(dp, "_validate_key_indexes", _reject_footer)
+            legacy = SimpleNamespace(_validate_key_indexes=_reject_footer)
+            mp.setattr(ddk_bridge, "_load_ddk_publication", lambda: legacy)
             ext_legacy, _ = ddk_bridge.collect_key_indexes(collection, fetcher)
             assert ext_legacy is not None
-            assert all("footerSha256" not in idx for idx in ext_legacy["indexes"])
+            assert ext_legacy["indexes"] == [
+                {key: value for key, value in idx.items() if key != "footerSha256"}
+                for idx in current["indexes"]
+            ]
 
         # 4. Poisoned tables entry cannot shadow valid secondKeys entry on the same (dataset, columns).
         valid_cc_sk = base_manifest[key_index.SECOND_KEYS_SECTION]["court_citations.cluster_id"]
