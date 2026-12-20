@@ -150,8 +150,8 @@ retention never deletes them, so an old release keeps working.
 `key_indexes` in the receipt reports the result:
 
 - `matched`: indexes the bridge offered to DDK.
-- `listed`: indexes in the catalog DDK built. The DDK wheel vendored on 2026-12-19 drops this
-  extension without an error, so `listed` stays 0 until that wheel is replaced.
+- `listed`: indexes in the catalog DDK built. It equals `matched` unless DDK refused the extension.
+  DDK before 0.3.0 drops the extension without an error, and `listed` is then 0.
 - `mismatched`: built from other files, usually because the table changed after its index.
 - `absent`: no index, or no file behind its entry. `fec_record_evidence` (every column is its
   identity) and `grants_opportunity_observations` (no identity) never have one.

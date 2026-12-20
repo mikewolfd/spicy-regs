@@ -1134,10 +1134,9 @@ def test_catalog_publishes_without_key_indexes_when_the_manifest_is_unusable(tmp
         pointer = json.loads(srv.objects[ddk_bridge.BRIDGE_POINTER_KEY])
         catalog = json.loads(srv.objects[f"{ddk_bridge.BRIDGE_RELEASES_PREFIX}/{pointer['release_id']}/catalog/catalog.ddk.json"])
         published = catalog["extensions"].get(ddk_bridge.KEY_INDEXES_EXT, {"indexes": []})["indexes"]
-        # The DDK wheel vendored on 2026-12-19 drops the extension without an error; a later one keeps it.
         # The receipt must say which happened.
         assert receipt["key_indexes"]["listed"] == len(published)
-        assert published in ([], extension["indexes"])
+        assert published == extension["indexes"]
 
 
 def test_public_bridge_advertises_federation_without_changing_release(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
