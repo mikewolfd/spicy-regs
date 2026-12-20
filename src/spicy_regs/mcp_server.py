@@ -4189,8 +4189,9 @@ def _tools() -> list[Tool]:
         Pass entity_id ('person:...' or 'org:...') for standing edges involving that canonical entity
         (redirects followed automatically), optionally filtered by relationship_type, direction
         ('both', 'outgoing', 'incoming'), counterparty_name, or current_only. Or omit entity_id and
-        filter by relationship_type and/or counterparty_name (e.g. everyone who testified_representing
-        an organization). Returns counterparty names, roles/org_kind, date spans, role_detail, type
+        filter by relationship_type and/or counterparty_name. testified_representing records a listed
+        hearing affiliation. Check the hearing record before claiming the witness actually testified.
+        Returns counterparty names, roles/org_kind, date spans, role_detail, type
         counts, and SHA-256 provenance. judge_of links a judge to a court. appointed_by links a judge
         to the appointing president. Only exact_day supports day precision. Legacy rows omit precision.
         Ranges can span gaps. Check episodes for individual intervals and evidence. is_current reflects
