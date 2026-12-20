@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import hashlib
 import http.server
+import importlib.util
+import io
 import json
 import threading
 import warnings
@@ -14,6 +16,13 @@ import pyarrow.parquet as pq
 import pytest
 
 from spicy_regs import key_index, parquet_layout
+
+_spec = importlib.util.spec_from_file_location(
+    "publish_key_indexes", Path(__file__).parents[1] / "scripts/publish_key_indexes.py"
+)
+assert _spec and _spec.loader
+publisher = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(publisher)
 
 
 def _write_member(path: Path, table: pa.Table, *, row_group_size: int = 256) -> key_index.KeyIndexMember:
@@ -225,6 +234,26 @@ def test_manifest_builder_carries_forward_unchanged_and_rebuilds_changed(tmp_pat
     assert len(receipts3) == 1
     assert manifest3["tables"]["congress_bills"]["rows"] == 3
     assert manifest3["tables"]["congress_bills"]["sha256"] != manifest1["tables"]["congress_bills"]["sha256"]
+
+
+@pytest.mark.parametrize("parts", [3, key_index.TWO_PHASE_MEMBER_THRESHOLD + 1])
+def test_duckdb_orders_the_rows_of_a_repeated_key_by_position_across_members(tmp_path: Path, parts: int):
+    """Both DuckDB routes, one query and the disk-backed two-phase one. Few keys over many rows make ties the rule."""
+    rows = 40_000
+    keys = [f"k{i * 7 % 5}" for i in range(parts * rows)]
+    members = [
+        _write_member(tmp_path / f"part-{n}.parquet", pa.table({"id": keys[n * rows : (n + 1) * rows]}), row_group_size=3_000)
+        for n in range(parts)
+    ]
+    out = tmp_path / "ties.parquet"
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        receipt = key_index.build_key_index(members, out, table="ties", identity=["id"], out_of_core_threshold_rows=0)
+    assert receipt.duplicate_keys == parts * rows - 5
+    built = pq.read_table(out)
+    expected = sorted(range(parts * rows), key=lambda position: (keys[position], position))
+    assert built.column("__row_pos").to_pylist() == expected
+    assert built.column("id").to_pylist() == [keys[position] for position in expected]
 
 
 def test_statistics_columns_preserves_defaults_and_adds_required():
@@ -455,4 +484,170 @@ def test_two_phase_disk_backed_duckdb_matches_arrow(tmp_path: Path):
     assert pq.read_table(out_arrow).equals(pq.read_table(out_duck))
 
 
+class _Bucket:
+    """The R2 calls the publisher makes, over a dict. ``manifests`` keeps every published manifest in order."""
 
+    def __init__(self) -> None:
+        self.objects: dict[str, bytes] = {}
+        self.manifests: list[dict] = []
+        self.meta = self.events = self
+
+    def register(self, *args) -> None:
+        pass
+
+    def get_object(self, *, Bucket, Key):
+        if Key not in self.objects:
+            raise publisher.ClientError({"Error": {"Code": "NoSuchKey"}}, "GetObject")
+        return {"Body": io.BytesIO(self.objects[Key])}
+
+    def head_object(self, *, Bucket, Key):
+        if Key not in self.objects:
+            raise publisher.ClientError({"Error": {"Code": "404"}}, "HeadObject")
+        return {"ContentLength": len(self.objects[Key])}
+
+    def put_object(self, *, Bucket, Key, Body, **kwargs) -> None:
+        self.objects[Key] = Body
+        self.manifests.append(json.loads(Body))
+
+    def upload_file(self, path, bucket, key, ExtraArgs) -> None:
+        self.objects[key] = Path(path).read_bytes()
+
+
+@pytest.fixture
+def publish(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]):
+    """Run the real publisher against a dict bucket: ``publish(tables, *args)`` -> exit code, manifest, summary, bucket.
+
+    ``tables`` maps a table to its rows. Alpha and beta have the identity ``id`` and the second key ``grp``.
+    """
+    from spicy_regs.sources import r2
+
+    bucket = _Bucket()
+    members = key_index._table_members_from_publication
+    monkeypatch.setattr(key_index, "SECOND_KEYS", (("alpha", ("grp",)), ("beta", ("grp",))))
+    monkeypatch.setattr(
+        key_index, "_table_members_from_publication",
+        lambda *args, local_root, **kwargs: members(*args, local_root=tmp_path, **kwargs),
+    )
+    monkeypatch.setattr(r2, "get_r2_client", lambda: bucket)
+    monkeypatch.setattr(r2, "require_credentials", lambda purpose: None)
+    monkeypatch.setenv("R2_BUCKET_NAME", "bucket")
+
+    def run(tables: dict[str, dict[str, list]], *args: str):
+        entries = {}
+        (tmp_path / "gen").mkdir(exist_ok=True)
+        for name, columns in tables.items():
+            m = _write_member(tmp_path / "gen" / f"{name}.parquet", pa.table(columns))
+            entries[f"{name}.parquet"] = {
+                "sha256": m.sha256, "rows": m.rows, "byteSize": m.byte_size,
+                "columns": [[column, "VARCHAR"] for column in columns],
+            }
+        identities = {name: {"recordIdentity": {"columns": ["id"]}} for name in tables}
+        bucket.objects[publisher.INDEX_V2_KEY] = json.dumps(
+            {"families": {"demo": {"prefix": "gen", "tables": entries}}}
+        ).encode()
+        bucket.objects[publisher.EXPLORER_METADATA_KEY] = json.dumps({"tables": identities}).encode()
+        out = tmp_path / "out.json"
+        capsys.readouterr()
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")  # a repeated key warns
+            code = publisher.main(["--publish", "--no-purge", "--workers", "1", "--output", str(out), *args])
+        printed = capsys.readouterr().out
+        return code, json.loads(out.read_text()), json.loads(printed[printed.index("\n{") :]), bucket
+
+    return run
+
+
+ALPHA = {"id": ["a1", "a2", "a3"], "grp": ["g2", "g1", "g2"]}
+BETA = {"id": ["b1", "b2"], "grp": ["h1", "h2"]}
+
+
+def test_second_keys_get_their_own_section_and_leave_tables_as_it_was(publish):
+    code, manifest, summary, bucket = publish({"alpha": ALPHA, "beta": BETA})
+    assert code == 0 and summary["built"] == 4
+    assert bucket.manifests[-1] == manifest
+    # spicygov.ai reads ``tables``: same entries, fields and field order as before second keys existed.
+    assert list(manifest) == ["format", "version", "generatedAt", "tables", "secondKeys"]
+    assert list(manifest["tables"]) == ["alpha", "beta"]
+    for entry in manifest["tables"].values():
+        assert list(entry) == ["key", "sha256", "byteSize", "rows", "identity", "members"]
+        assert entry["identity"] == ["id"]
+
+    second = manifest["secondKeys"]
+    assert {name: (e["identity"], e["rows"], e["unique"]) for name, e in second.items()} == {
+        "alpha.grp": (["grp"], 3, False),
+        "beta.grp": (["grp"], 2, True),
+    }
+    assert second["alpha.grp"]["members"] == manifest["tables"]["alpha"]["members"]
+    built = pq.read_table(io.BytesIO(bucket.objects[second["alpha.grp"]["key"]]))
+    assert built.to_pydict() == {"grp": ["g1", "g2", "g2"], "__row_pos": [1, 0, 2]}
+
+
+def test_second_keys_carry_forward_and_only_a_changed_table_rebuilds(publish):
+    _, first, _, bucket = publish({"alpha": ALPHA, "beta": BETA})
+    published = len(bucket.manifests)
+    code, same, summary, _ = publish({"alpha": ALPHA, "beta": BETA})
+    assert (code, summary["action"], summary["carried"], summary["built"]) == (0, "unchanged", 4, 0)
+    assert len(bucket.manifests) == published
+    assert {**same, "generatedAt": None} == {**first, "generatedAt": None}
+
+    # The first checkpoint follows the first build. Every entry not yet rebuilt is still in it.
+    _, changed, summary, _ = publish(
+        {"alpha": {"id": ["a1"], "grp": ["g9"]}, "beta": BETA}, "--checkpoint-every", "1"
+    )
+    assert summary["built"] == 2
+    checkpoint = bucket.manifests[published]
+    assert checkpoint["tables"]["alpha"] == changed["tables"]["alpha"] != first["tables"]["alpha"]
+    assert checkpoint["secondKeys"] == first["secondKeys"]
+    assert changed["secondKeys"]["alpha.grp"] != first["secondKeys"]["alpha.grp"]
+    assert changed["secondKeys"]["beta.grp"] == first["secondKeys"]["beta.grp"]
+
+
+def test_partial_and_failed_runs_keep_the_second_keys_they_did_not_build(publish, monkeypatch):
+    _, first, _, _ = publish({"alpha": ALPHA, "beta": BETA})
+    changed = {"alpha": {"id": ["a7"], "grp": ["g7"]}, "beta": {"id": ["b7"], "grp": ["h7"]}}
+    _, partial, summary, _ = publish(changed, "--tables", "beta")
+    assert summary["built"] == 2
+    for section, name in (("tables", "alpha"), ("secondKeys", "alpha.grp")):
+        assert partial[section][name] == first[section][name]
+    assert partial["secondKeys"]["beta.grp"] != first["secondKeys"]["beta.grp"]
+
+    build = key_index.build_key_index
+
+    def fail_on_second_key(members, output, *, identity, **kwargs):
+        if tuple(identity) == ("grp",):
+            raise OSError("connection reset")
+        return build(members, output, identity=identity, **kwargs)
+
+    monkeypatch.setattr(key_index, "build_key_index", fail_on_second_key)
+    code, after, summary, bucket = publish(changed, "--continue-on-error")
+    assert code == 1 and [f["table"] for f in summary["failures"]] == ["alpha.grp"]
+    assert after["tables"]["alpha"] != first["tables"]["alpha"]
+    assert after["secondKeys"] == partial["secondKeys"] and bucket.manifests[-1] == after
+
+
+def test_max_rows_leaves_out_second_keys_of_larger_tables(publish):
+    _, manifest, summary, _ = publish({"alpha": ALPHA, "beta": BETA}, "--max-rows", "2")
+    assert summary["built"] == 2
+    assert (list(manifest["tables"]), list(manifest["secondKeys"])) == (["beta"], ["beta.grp"])
+
+
+def test_a_declared_table_missing_from_the_publication_fails_the_run_after_the_rest_publishes(publish):
+    code, manifest, summary, bucket = publish({"beta": BETA})
+    assert code == 1 and [f["table"] for f in summary["failures"]] == ["alpha.grp"]
+    assert set(manifest["tables"]) == {"beta"} and set(manifest["secondKeys"]) == {"beta.grp"}
+    assert bucket.manifests[-1] == manifest
+
+
+def test_manifest_builder_keeps_prior_second_keys(tmp_path: Path):
+    (tmp_path / "gen").mkdir()
+    m = _write_member(tmp_path / "gen" / "alpha.parquet", pa.table(ALPHA))
+    table = {"sha256": m.sha256, "rows": m.rows, "byteSize": m.byte_size}
+    pub = {"families": {"demo": {"prefix": "gen", "tables": {"alpha.parquet": table}}}}
+    meta = {"tables": {"alpha": {"recordIdentity": {"columns": ["id"]}}}}
+    prior = key_index.make_manifest({}, {"alpha.grp": {"kept": True}})
+    for replace, expected in ((False, {"alpha.grp": {"kept": True}}), (True, {})):
+        manifest, _ = key_index.build_manifest_for_publication(
+            pub, meta, tmp_path / "out", tables=["alpha"], local_root=tmp_path, prior_manifest=prior,
+            replace_manifest=replace,
+        )
+        assert manifest[key_index.SECOND_KEYS_SECTION] == expected

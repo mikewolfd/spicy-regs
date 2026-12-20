@@ -68,8 +68,9 @@ separately published `rulemaking` snapshot. `--families all` checks the full enr
 against the live publication index. Every selected contract must match its live table list
 exactly. `ecfr-snapshots` has a source directory entry and no live table-bearing generation.
 
-After `refresh-consumers` succeeds, the scheduled sweep checks state program approvals
-before calling `publish-ddk-bridge.yml`. Resuming a scheduled sweep runs the same check.
+After `refresh-consumers` succeeds, the scheduled sweep checks state program approvals,
+refreshes the [key indexes](#name-the-key-indexes-that-match), then calls
+`publish-ddk-bridge.yml`. Resuming a scheduled sweep runs the same steps.
 
 The approvals job compares the versions of `federal_register.parquet` and
 `federal_register_document_bodies.parquet` with the versions used to build
@@ -131,6 +132,39 @@ Key mapping guarantees:
   over unchanged upstream inputs produce the exact same `release_id`.
 
 ---
+
+## Name the key indexes that match
+
+`scripts/publish_key_indexes.py` publishes small sorted files that map a key to row positions,
+listed in `key-indexes.v1.json`. Its `tables` section holds one index per record identity, for
+spicygov.ai. Its `secondKeys` section holds the other keys people follow into large tables, such
+as `court_opinions.cluster_id`. `SECOND_KEYS` in `src/spicy_regs/key_index.py` is the only place to
+add or retire one.
+
+The bridge lists every second key, and the identity index of each dataset of 16 MB or more, under
+`extensions["urn:ddk:catalog:key-indexes"]`. An index stores row positions, so the bridge lists one
+only if its recorded files equal the files this release pins: same digests, row counts and sizes, in
+the same order. It also checks that the index file is there. Index files are named by digest and
+retention never deletes them, so an old release keeps working.
+
+`key_indexes` in the receipt reports the result:
+
+- `matched`: indexes the bridge offered to DDK.
+- `listed`: indexes in the catalog DDK built. It equals `matched` unless DDK refused the extension.
+  DDK before 0.3.0 drops the extension without an error, and `listed` is then 0.
+- `mismatched`: built from other files, usually because the table changed after its index.
+- `absent`: no index, or no file behind its entry. `fec_record_evidence` (every column is its
+  identity) and `grants_opportunity_observations` (no identity) never have one.
+- `unlistable`: more than eight columns, or a column the public contract does not disclose.
+
+An index only speeds up a lookup, so no index problem stops the catalog. If the manifest is missing or
+unreadable, the release has no extension and `manifest` says why. If DDK refuses an entry, the bridge
+builds the catalog again without the extension and `refused` says why. If the index job fails or is
+skipped, the catalog still publishes, and the sweep's run ends in failure.
+
+That failure does not repeat the sweep. The 18:25 retry exits if a scheduled run today finished its
+`publish-ddk / publish` job and did not stop at its time budget. It sweeps again after anything that
+kept the catalog from publishing, and whenever GitHub does not answer.
 
 ## Keep the public federation in sync
 

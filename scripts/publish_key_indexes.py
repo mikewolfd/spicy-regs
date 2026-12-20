@@ -1,8 +1,9 @@
 """Build and publish content-addressed sorted key-locator Parquet indexes (key-indexes.v1.json) to R2.
 
-Carries forward unchanged table entries whose ordered member SHA-256 digests still match the
-live publication, rebuilds only changed/missing tables, uploads each immutable index file to R2,
-and checkpoints ``key-indexes.v1.json`` with Cloudflare cache purge.
+Indexes each table's record identity (manifest section ``tables``) and the keys declared in
+``key_index.SECOND_KEYS`` (section ``secondKeys``). Carries forward unchanged entries whose ordered
+member SHA-256 digests still match the live publication, rebuilds only changed/missing ones, uploads
+each immutable index file to R2, and checkpoints ``key-indexes.v1.json`` with Cloudflare cache purge.
 """
 
 from __future__ import annotations
@@ -15,7 +16,6 @@ import sys
 import tempfile
 import threading
 import time
-from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -29,7 +29,7 @@ from spicy_regs import key_index  # noqa: E402
 from spicy_regs.public_url import resolve_r2_base_url  # noqa: E402
 from spicy_regs.sources.publication import INDEX_LIMIT, INDEX_V2_KEY  # noqa: E402
 
-MANIFEST_KEY = "key-indexes.v1.json"
+MANIFEST_KEY = key_index.MANIFEST_KEY
 EXPLORER_METADATA_KEY = "explorer-metadata.v1.json"
 METADATA_LIMIT = 64 * 1024 * 1024
 UNSUPPORTED_TYPES = {"FLOAT", "DOUBLE", "REAL"}
@@ -177,6 +177,8 @@ def _select_eligible_tables(
                 continue
             candidates.append(
                 {
+                    "section": "tables",
+                    "id": table_id,
                     "table": table_id,
                     "family": family_name,
                     "family_entry": family_entry,
@@ -198,6 +200,47 @@ def _select_eligible_tables(
     return candidates
 
 
+def _select_second_keys(
+    publication: dict[str, Any],
+    *,
+    requested: list[str] | None,
+    max_rows: int | None,
+) -> tuple[list[dict[str, Any]], list[str]]:
+    """Return the declared second keys to consider, and those whose table the publication lacks."""
+    published = {
+        table_key.removesuffix(".parquet"): (family_entry, table_key, table_entry)
+        for family_entry in (publication.get("families") or {}).values()
+        for table_key, table_entry in (family_entry.get("tables") or {}).items()
+    }
+    items: list[dict[str, Any]] = []
+    missing: list[str] = []
+    for table, columns in key_index.SECOND_KEYS:
+        if requested and table not in requested:
+            continue
+        entry_id = key_index.index_id(table, columns)
+        if table not in published:
+            missing.append(entry_id)
+            continue
+        family_entry, table_key, table_entry = published[table]
+        rows = int(table_entry.get("rows") or 0)
+        if rows <= 0 or (max_rows is not None and rows > max_rows):
+            continue
+        items.append(
+            {
+                "section": key_index.SECOND_KEYS_SECTION,
+                "id": entry_id,
+                "table": table,
+                "family_entry": family_entry,
+                "table_key": table_key,
+                "table_entry": table_entry,
+                "identity": columns,
+                "rows": rows,
+            }
+        )
+    items.sort(key=lambda item: (item["rows"], item["id"]))
+    return items, missing
+
+
 def _is_unchanged(
     prior_entry: dict[str, Any] | None,
     identity: tuple[str, ...],
@@ -212,19 +255,10 @@ def _is_unchanged(
     )
 
 
-def _make_manifest(tables_map: dict[str, Any]) -> dict[str, Any]:
-    return {
-        "format": key_index.KEY_INDEX_FORMAT,
-        "version": key_index.KEY_INDEX_VERSION,
-        "generatedAt": datetime.now(UTC).replace(microsecond=0).isoformat().replace("+00:00", "Z"),
-        "tables": dict(sorted(tables_map.items())),
-    }
-
-
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--publish", action="store_true", help="Upload immutable index objects and key-indexes.v1.json to R2")
-    parser.add_argument("--tables", nargs="*", help="Explicit list of table IDs to index (defaults to all eligible multi-group/multi-member tables)")
+    parser.add_argument("--tables", nargs="*", help="Explicit list of table IDs to index, with their second keys (defaults to all eligible multi-group/multi-member tables)")
     parser.add_argument("--table-list", type=Path, help="JSON file of eligible tables (list of strings or objects with 'table')")
     parser.add_argument("--min-rows", type=int, default=1, help="Skip single-member tables below this row count when --tables is omitted")
     parser.add_argument("--max-rows", type=int, default=None, help="Skip tables above this row count")
@@ -262,11 +296,15 @@ def main(argv: list[str] | None = None) -> int:
     publication = json.loads(pub_raw.decode("utf-8"))
     explorer_metadata = json.loads(meta_raw.decode("utf-8"))
     prior_manifest = json.loads(prior_raw.decode("utf-8")) if prior_raw else None
-    prior_tables: dict[str, Any] = (
-        dict(prior_manifest.get("tables") or {})
-        if isinstance(prior_manifest, dict) and prior_manifest.get("format") == key_index.KEY_INDEX_FORMAT
-        else {}
-    )
+    if not isinstance(prior_manifest, dict) or prior_manifest.get("format") != key_index.KEY_INDEX_FORMAT:
+        prior_manifest = {}
+    # Every entry starts as published, so a checkpoint, a partial run or a failed build keeps it.
+    sections: dict[str, dict[str, Any]] = {
+        name: dict(prior_manifest.get(name) or {}) for name in ("tables", key_index.SECOND_KEYS_SECTION)
+    }
+
+    def current_manifest() -> dict[str, Any]:
+        return key_index.make_manifest(sections["tables"], sections[key_index.SECOND_KEYS_SECTION])
 
     requested: list[str] | None = None
     if args.tables:
@@ -282,26 +320,34 @@ def main(argv: list[str] | None = None) -> int:
         min_rows=args.min_rows,
         max_rows=args.max_rows,
     )
+    second_keys, missing = _select_second_keys(publication, requested=requested, max_rows=args.max_rows)
+    failures: list[dict[str, str]] = [
+        {"table": entry_id, "error": "declared table is not in the publication"} for entry_id in missing
+    ]
+    # Identity indexes come first: spicygov.ai depends on them, and large builds run in this order.
+    candidates += second_keys
 
     # Resolve members and split into carried-forward vs needs-build.
-    manifest_tables: dict[str, Any] = dict(prior_tables)
+    members_by_table: dict[str, tuple[key_index.KeyIndexMember, ...] | None] = {}
     to_build_small: list[dict[str, Any]] = []
     to_build_large: list[dict[str, Any]] = []
     carried = 0
 
     for item in candidates:
-        members = key_index._table_members_from_publication(
-            item["family_entry"],
-            item["table_key"],
-            item["table_entry"],
-            data_base=base_url,
-            local_root=None,
-            user_agent=user_agent,
-        )
+        if item["table"] not in members_by_table:
+            members_by_table[item["table"]] = key_index._table_members_from_publication(
+                item["family_entry"],
+                item["table_key"],
+                item["table_entry"],
+                data_base=base_url,
+                local_root=None,
+                user_agent=user_agent,
+            )
+        members = members_by_table[item["table"]]
         if not members:
             continue
         item["members"] = members
-        if _is_unchanged(prior_tables.get(item["table"]), item["identity"], members):
+        if _is_unchanged(sections[item["section"]].get(item["id"]), item["identity"], members):
             carried += 1
             continue
         if item["rows"] > args.large_threshold:
@@ -315,41 +361,37 @@ def main(argv: list[str] | None = None) -> int:
         f"{len(to_build_small)} small/medium + {len(to_build_large)} large to build.",
         flush=True,
     )
-    if total_todo == 0:
-        args.output.parent.mkdir(parents=True, exist_ok=True)
-        args.output.write_text(json.dumps(_make_manifest(manifest_tables), indent=2) + "\n", encoding="utf-8")
-        print(json.dumps({"action": "unchanged", "tables": len(manifest_tables), "carried": carried}))
-        return 0
 
     lock = threading.Lock()
     built_count = 0
     uploaded_bytes = 0
-    failures: list[dict[str, str]] = []
     since_checkpoint = 0
 
     def process_one(item: dict[str, Any], work_dir: Path) -> None:
         nonlocal built_count, uploaded_bytes, since_checkpoint
-        tid = item["table"]
+        tid = item["id"]
         t0 = time.monotonic()
         tmp_path = work_dir / f"{tid}.key_index.parquet"
         try:
             receipt = key_index.build_key_index(
                 item["members"],
                 tmp_path,
-                table=tid,
+                table=item["table"],
                 identity=item["identity"],
                 duckdb_memory_limit=args.memory_limit,
                 user_agent=user_agent,
             )
             digest_hex = receipt.sha256.removeprefix("sha256:")
-            obj_key = f"key-indexes/v1/{digest_hex}.parquet"
+            obj_key = f"{key_index.OBJECT_PREFIX}/{digest_hex}.parquet"
             uploaded = False
             if client is not None and bucket is not None:
                 uploaded = _upload_immutable(client, bucket, tmp_path, obj_key, receipt.byte_size)
             entry = receipt.manifest_entry(obj_key)
+            if item["section"] == key_index.SECOND_KEYS_SECTION:
+                entry["unique"] = receipt.duplicate_keys == 0
             elapsed = time.monotonic() - t0
             with lock:
-                manifest_tables[tid] = entry
+                sections[item["section"]][tid] = entry
                 built_count += 1
                 if uploaded:
                     uploaded_bytes += receipt.byte_size
@@ -366,7 +408,7 @@ def main(argv: list[str] | None = None) -> int:
                     and args.checkpoint_every > 0
                     and since_checkpoint >= args.checkpoint_every
                 ):
-                    _publish_manifest(client, bucket, _make_manifest(manifest_tables), base_url=base_url, purge=False)
+                    _publish_manifest(client, bucket, current_manifest(), base_url=base_url, purge=False)
                     since_checkpoint = 0
         except Exception as exc:  # noqa: BLE001
             with lock:
@@ -387,7 +429,7 @@ def main(argv: list[str] | None = None) -> int:
         for item in to_build_large:
             process_one(item, work_dir)
 
-    final_manifest = _make_manifest(manifest_tables)
+    final_manifest = current_manifest()
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(final_manifest, indent=2) + "\n", encoding="utf-8")
 
@@ -395,8 +437,9 @@ def main(argv: list[str] | None = None) -> int:
         _publish_manifest(client, bucket, final_manifest, base_url=base_url, purge=not args.no_purge)
 
     summary = {
-        "action": "published" if (args.publish and built_count > 0) else "dry-run",
+        "action": "unchanged" if not total_todo else "published" if args.publish and built_count else "dry-run",
         "manifest_tables": len(final_manifest["tables"]),
+        "manifest_second_keys": len(final_manifest[key_index.SECOND_KEYS_SECTION]),
         "carried": carried,
         "built": built_count,
         "uploaded_bytes": uploaded_bytes,

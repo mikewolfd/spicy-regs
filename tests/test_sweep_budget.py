@@ -243,15 +243,17 @@ def test_cli_passes_the_budget_to_the_sweep_and_refuses_it_elsewhere(monkeypatch
     assert "ran" not in seen
 
 
-def setup_outputs(tmp_path, *, event, schedule="", batch="", timeout="", succeeded=(), stopped=None, latest="",
+def setup_outputs(tmp_path, *, event, schedule="", batch="", timeout="", today=None, stopped=None, latest="",
                   stopped_before="", artifact_file="sweep-stopped.txt", recovery=None, refused=False):
     """Run the setup step's shell as written against a stub ``gh``; its outputs and the calls it made.
 
-    ``succeeded``: today's successful scheduled runs, or ``"fail"`` for a list that fails. ``stopped``:
-    sweep-stopped artifacts per run id, or ``"fail"`` for a question ``gh`` cannot answer. ``latest``: the latest
+    ``today``: job conclusions of each scheduled run completed today, which the step's own jq filter reads.
+    ``stopped``: sweep-stopped artifacts per run id. Either is ``"fail"`` for a question ``gh`` cannot answer,
+    and so is ``today`` for a list that fails. ``latest``: the latest
     completed scheduled run, or ``"fail"`` for a list that fails. Its sweep-stopped artifact holds
     ``artifact_file`` naming batch ``stopped_before``; with none, the download exits 1 as ``gh`` does.
     """
+    import json
     import subprocess
 
     workflow = yaml.safe_load(WORKFLOW.read_text())
@@ -259,13 +261,23 @@ def setup_outputs(tmp_path, *, event, schedule="", batch="", timeout="", succeed
     bin_dir.mkdir()
     artifacts = " ".join(f"*runs/{run_id}/artifacts*) {'exit 1' if count == 'fail' else f'echo {count}'};;"
                          for run_id, count in (stopped or {}).items())
-    listed = ("echo partial; exit 1" if succeeded == "fail"
-              else 'printf "' + "".join(f"{run_id}\\n" for run_id in succeeded) + '"')
+    listed = ("echo partial; exit 1" if today == "fail"
+              else 'printf "' + "".join(f"{run_id}\\n" for run_id in today or ()) + '"')
+    jobs = ""
+    for run_id, conclusions in (today.items() if isinstance(today, dict) else ()):
+        if conclusions == "fail":
+            jobs += f"*runs/{run_id}/jobs*) exit 1;;\n"
+            continue
+        answer = tmp_path / f"jobs-{run_id}.json"
+        answer.write_text(json.dumps({"jobs": [{"name": n, "conclusion": c} for n, c in conclusions.items()]}))
+        # The filter is gh's last argument.
+        jobs += f'*runs/{run_id}/jobs*) for filter; do :; done; jq "$filter" "{answer}";;\n'
     (bin_dir / "gh").write_text(f"""#!/bin/sh
 echo "$*" >> "{calls}"
 case "$*" in
-  *"--status success"*) {listed};;
+  *"--created"*) {listed};;
   *"--status completed"*) {'echo partial; exit 1' if latest == "fail" else f'echo "{latest}"'};;
+  {jobs}
   {artifacts}
   "run download"*) [ -n "{stopped_before}" ] || exit 1
     while [ "$1" != "--dir" ]; do shift; done; echo "{stopped_before}" > "$2/{artifact_file}";;
@@ -386,41 +398,67 @@ def test_a_stopped_sweep_is_a_warning_on_the_run_page(tmp_path, stopped_before, 
         assert ("this run's consumers publish them" in result.stdout) is (status == 0)
 
 
+#: Job names and conclusions as ``gh`` gives them: a called job is ``caller / job``, a skipped call only ``caller``.
+PUBLISHED = {"etl-new": "success", "refresh-approvals / rollup": "success", "key-indexes / publish": "success",
+             "publish-ddk / publish": "success", "publish-ddk / refresh-federation / refresh": "success"}
+NOT_PUBLISHED = {"etl-new": "success", "publish-ddk": "skipped"}
+
+
 @pytest.mark.parametrize(
-    ("schedule", "succeeded", "stopped", "run"),
+    ("schedule", "today", "stopped", "run"),
     [
-        ("25 6 * * *", [11], {11: 0}, "true"),  # the daily sweep never asks
-        ("25 18 * * *", [], {}, "true"),  # no scheduled sweep succeeded today
-        ("25 18 * * *", [11], {11: 0}, "false"),  # one covered every batch
-        ("25 18 * * *", [11], {11: 1}, "true"),  # the only success stopped at its budget: batches remain
-        ("25 18 * * *", [11, 12], {11: 1, 12: 0}, "false"),
-        ("25 18 * * *", [11], {11: "fail"}, "true"),  # an unanswered question does not cancel the retry
+        ("25 6 * * *", {11: PUBLISHED}, {11: 0}, "true"),  # the daily sweep never asks
+        ("25 18 * * *", {}, {}, "true"),  # no scheduled sweep completed today
+        ("25 18 * * *", {11: PUBLISHED}, {11: 0}, "false"),  # one covered every batch
+        ("25 18 * * *", {11: PUBLISHED}, {11: 1}, "true"),  # the only one stopped at its budget: batches remain
+        ("25 18 * * *", {11: PUBLISHED, 12: PUBLISHED}, {11: 1, 12: 0}, "false"),
+        ("25 18 * * *", {11: PUBLISHED}, {11: "fail"}, "true"),  # an unanswered question does not cancel the retry
+        ("25 18 * * *", {11: "fail"}, {11: 0}, "true"),
+        # The catalog is out, so nothing that failed beside or after it repeats the sweep.
+        ("25 18 * * *", {11: {**PUBLISHED, "key-indexes / publish": "failure"}}, {11: 0}, "false"),
+        ("25 18 * * *", {11: {**PUBLISHED, "key-indexes / publish": "cancelled"}}, {11: 0}, "false"),
+        ("25 18 * * *", {11: {**PUBLISHED, "publish-ddk / refresh-federation / refresh": "failure"}}, {11: 0}, "false"),
+        # Anything that kept the catalog from publishing does, in the sweep, a consumer or the publish job.
+        ("25 18 * * *", {11: {"etl-new": "failure", "publish-ddk": "skipped"}}, {11: 0}, "true"),
+        ("25 18 * * *", {11: {"etl-new": "cancelled"}}, {11: 0}, "true"),
+        ("25 18 * * *", {11: {**NOT_PUBLISHED, "refresh-consumers / verify": "failure"}}, {11: 0}, "true"),
+        ("25 18 * * *", {11: {**PUBLISHED, "publish-ddk / publish": "failure"}}, {11: 0}, "true"),
+        ("25 18 * * *", {11: {**PUBLISHED, "publish-ddk / publish": "cancelled"}}, {11: 0}, "true"),
+        ("25 18 * * *", {11: NOT_PUBLISHED, 12: PUBLISHED}, {11: 0, 12: 0}, "false"),
     ],
 )
-def test_retry_sweep_is_skipped_only_after_a_sweep_that_covered_every_batch(
-    tmp_path, schedule, succeeded, stopped, run
+def test_retry_sweep_is_skipped_only_after_a_sweep_that_covered_every_batch_and_published(
+    tmp_path, schedule, today, stopped, run
 ):
-    """The 18:25 sweep re-lists everything, so it exits once a scheduled sweep has covered every batch today."""
+    """The 18:25 sweep re-lists everything, so it exits once a scheduled sweep has covered every batch today
+    and published the catalog, whatever else in that run failed."""
     workflow = yaml.safe_load(WORKFLOW.read_text())
     assert workflow["jobs"]["etl-new"]["if"] == "${{ needs.setup.outputs.run == 'true' }}"
     assert workflow["jobs"]["setup"]["permissions"] == {"actions": "read"}
-    outputs, calls = setup_outputs(tmp_path, event="schedule", schedule=schedule, succeeded=succeeded, stopped=stopped)
+    # The filter names the job as GitHub does: the calling job, then the called workflow's.
+    bridge = yaml.safe_load((WORKFLOW.parent / "publish-ddk-bridge.yml").read_text())
+    assert workflow["jobs"]["publish-ddk"]["uses"].endswith("/publish-ddk-bridge.yml")
+    assert "name" not in workflow["jobs"]["publish-ddk"] and "name" not in bridge["jobs"]["publish"]
+    outputs, calls = setup_outputs(tmp_path, event="schedule", schedule=schedule, today=today, stopped=stopped)
     assert outputs["run"] == run
     if schedule == "25 6 * * *":
-        assert "--status success" not in calls
+        assert "--created" not in calls
         return
-    assert "--event schedule --status success" in calls
-    covered = next((index for index, run_id in enumerate(succeeded) if stopped[run_id] == 0), len(succeeded))
+    assert "--event schedule --status completed --created" in calls
     assert outputs["sweep_start_batch"] == ("0" if run == "true" else "")
-    asked = [run_id for run_id in succeeded if f"repos/owner/repo/actions/runs/{run_id}/artifacts" in calls]
-    assert asked == succeeded[: covered + 1]  # each success is asked until one covered every batch
+    # Only a run that published is asked whether it stopped, until one covered every batch.
+    published = [run_id for run_id, jobs in today.items()
+                 if jobs != "fail" and jobs.get("publish-ddk / publish") == "success"]
+    covered = next((index for index, run_id in enumerate(published) if stopped[run_id] == 0), len(published))
+    asked = [run_id for run_id in today if f"repos/owner/repo/actions/runs/{run_id}/artifacts" in calls]
+    assert asked == published[: covered + 1]
 
 
 def test_a_failed_list_of_todays_sweeps_does_not_cancel_the_retry(tmp_path):
     """An API error on the list exited the setup step, so the 18:25 retry never started (ss-ag8i)."""
-    outputs, calls = setup_outputs(tmp_path, event="schedule", schedule="25 18 * * *", succeeded="fail")
+    outputs, calls = setup_outputs(tmp_path, event="schedule", schedule="25 18 * * *", today="fail")
     assert (outputs["run"], outputs["sweep_start_batch"]) == ("true", "0")
-    assert "--event schedule --status success" in calls
+    assert "--event schedule --status completed --created" in calls
 
 
 def test_base_families_refresh_runs_only_documents_with_thirty_minute_budget():
@@ -474,9 +512,9 @@ def test_a_scheduled_sweep_begins_where_the_latest_one_stopped_and_no_lookup_fai
 
 
 def test_a_skipped_retry_asks_for_no_start_batch(tmp_path):
-    outputs, calls = setup_outputs(tmp_path, event="schedule", schedule="25 18 * * *", succeeded=[11], stopped={11: 0})
+    outputs, calls = setup_outputs(tmp_path, event="schedule", schedule="25 18 * * *", today={11: PUBLISHED}, stopped={11: 0})
     assert (outputs["run"], outputs["sweep_start_batch"]) == ("false", "")
-    assert "--status completed" not in calls
+    assert "--limit 1" not in calls  # the lookup of the latest sweep
 
 
 @pytest.fixture

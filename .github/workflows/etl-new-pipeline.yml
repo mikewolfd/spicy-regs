@@ -18,7 +18,7 @@ on:
     - cron: '25 6 * * *'   # daily sweep
     # Retry only: every sweep re-lists all of Mirrulations (29M record files on
     # 2026-09-25) however little is new, so this exits once a scheduled sweep
-    # has succeeded today without stopping at its time budget.
+    # has published the catalog today without stopping at its time budget.
     - cron: '25 18 * * *'
   workflow_dispatch:
     inputs:
@@ -133,13 +133,18 @@ jobs:
           if [ "$EVENT" = "schedule" ] && [ "${SCHEDULE:-}" = '25 18 * * *' ]; then
             # A sweep that stopped at its time budget succeeds, so its consumers publish, and
             # leaves a sweep-stopped artifact: batches remain, and the retry is still needed.
-            SUCCEEDED=$(gh run list --workflow etl-new-pipeline.yml --event schedule --status success \
+            COMPLETED=$(gh run list --workflow etl-new-pipeline.yml --event schedule --status completed \
               --created ">=$(date -u +%F)" --json databaseId --jq '.[].databaseId' || true)
-            for RUN_ID in $SUCCEEDED; do
-              # An unanswered question, this one or the list above, counts as "stopped": the retry runs.
+            for RUN_ID in $COMPLETED; do
+              # Ask whether the run published the catalog, not whether every job passed:
+              # a failed index job or federation refresh is no reason to sweep again.
+              PUBLISHED=$(gh api "repos/$GH_REPO/actions/runs/$RUN_ID/jobs?per_page=100" \
+                --jq '[.jobs[] | select(.name == "publish-ddk / publish" and .conclusion == "success")] | length' || true)
+              [ "$PUBLISHED" = "1" ] || continue
+              # An unanswered question, here or above, counts as "not covered": the retry runs.
               STOPPED=$(gh api "repos/$GH_REPO/actions/runs/$RUN_ID/artifacts?name=sweep-stopped" --jq .total_count || true)
               if [ "$STOPPED" = "0" ]; then
-                echo "Scheduled sweep $RUN_ID covered every batch today; the retry sweep is not needed."
+                echo "Scheduled sweep $RUN_ID covered every batch and published today; the retry sweep is not needed."
                 RUN=false
                 break
               fi
@@ -344,8 +349,23 @@ jobs:
       resume_mode: 'off'
       timeout_minutes: 30
 
-  publish-ddk:
+  # Every table this run publishes is final here: index them, so the catalog below can name
+  # indexes of the files it pins. The index job has its own concurrency group, which no run
+  # holds while waiting for this one's.
+  key-indexes:
     needs: refresh-approvals
+    uses: ./.github/workflows/publish-key-indexes.yml
+    with:
+      # This run already publishes from its own revision without waiting for that revision's CI.
+      skip_ci_gate: true
+    secrets: inherit
+
+  # An index only speeds up a lookup, so a failed or skipped index job does not hold back the
+  # catalog: the bridge leaves out indexes that do not match. The run still ends in failure, but
+  # the 18:25 retry asks only about the publish job below, so no sweep repeats for it.
+  publish-ddk:
+    needs: [refresh-approvals, key-indexes]
+    if: ${{ !cancelled() && needs.refresh-approvals.result == 'success' }}
     uses: ./.github/workflows/publish-ddk-bridge.yml
     with:
       mode: publish

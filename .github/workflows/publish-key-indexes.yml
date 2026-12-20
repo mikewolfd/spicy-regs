@@ -10,8 +10,16 @@ on:
         description: 'Optional max row count cap (leave blank for unlimited)'
         required: false
         default: ''
-  # Run daily shortly after the 02:00 UTC nightly rollups. Tables whose ordered member
-  # SHA-256 digests are unchanged carry forward in O(1); unchanged runs exit in seconds.
+  # etl-new-pipeline.yml calls this just before it publishes the DDK catalog, so that
+  # release can name indexes built from the files it pins.
+  workflow_call:
+    inputs:
+      skip_ci_gate:
+        description: 'For a caller that already runs this revision without waiting for its CI'
+        type: boolean
+        default: false
+  # The daily run serves spicygov.ai: shortly after the 02:00 UTC nightly rollups. Indexes whose
+  # ordered member SHA-256 digests are unchanged carry forward in O(1); unchanged runs exit in seconds.
   schedule:
     - cron: '27 3 * * *'
 permissions:
@@ -19,6 +27,8 @@ permissions:
 concurrency:
   group: key-indexes
   cancel-in-progress: false
+  # A third run waits too. The default would cancel the one already waiting, such as the nightly call.
+  queue: max
 jobs:
   preflight:
     runs-on: ubuntu-latest
@@ -26,20 +36,17 @@ jobs:
     permissions:
       contents: read
       actions: read
-    outputs:
-      sha: ${{ steps.ci.outputs.sha }}
-      publish: ${{ steps.ci.outputs.publish }}
     steps:
-      - name: Require successful CI for the exact main revision
-        id: ci
+      # Fail, never skip: a skipped run concludes success, and nobody saw two nights without
+      # indexes (2026-12-15 and 16). Checks the revision this run started from, which is the one
+      # checked out below.
+      - name: Require successful main CI for this revision
+        if: ${{ !inputs.skip_ci_gate }}
         uses: actions/github-script@v7
         with:
           script: |
-            core.setOutput('publish', 'false');
             const { owner, repo } = context.repo;
-            const { data: ref } = await github.rest.git.getRef({ owner, repo, ref: 'heads/main' });
-            const sha = ref.object.sha;
-            core.setOutput('sha', sha);
+            const sha = context.sha;
             const { data } = await github.rest.actions.listWorkflowRuns({
               owner, repo, workflow_id: 'ci.yml', branch: 'main', event: 'push', head_sha: sha, per_page: 100
             });
@@ -49,20 +56,17 @@ jobs:
             const latest = runs[0];
             if (!latest || latest.status !== 'completed' || latest.conclusion !== 'success') {
               const state = latest ? `${latest.status}/${latest.conclusion ?? 'pending'}` : 'no push CI run yet';
-              core.notice(`Skipping key-index publication for ${sha}: CI is ${state}.`);
+              core.setFailed(`Key indexes were not refreshed: main CI for ${sha} is ${state}.`);
               return;
             }
-            core.setOutput('publish', 'true');
             core.info(`Publishing key indexes from revision ${sha}, verified by CI run ${latest.id}.`);
   publish:
     needs: preflight
-    if: needs.preflight.outputs.publish == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ needs.preflight.outputs.sha }}
           filter: blob:none
       - uses: astral-sh/setup-uv@v4
         with:
@@ -76,7 +80,10 @@ jobs:
         env:
           PYTHONPATH: src
         run: uv run --frozen --no-sync pytest --noconftest tests/test_key_index.py -q
+      # A step that times out fails. A job that does is cancelled, which CI alerts ignores and which
+      # could hold back the nightly catalog. A rerun resumes from the last checkpoint.
       - name: Build and publish changed key indexes to R2
+        timeout-minutes: 45
         env:
           PYTHONPATH: src
           R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
@@ -101,4 +108,6 @@ jobs:
         with:
           name: key-indexes-manifest
           path: output/key-indexes.v1.json
+          # A re-run of the job would otherwise fail on the name its first attempt used.
+          overwrite: true
           retention-days: 7
