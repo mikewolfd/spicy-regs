@@ -241,6 +241,18 @@ def _select_second_keys(
     return items, missing
 
 
+def _group_by_table(items: list[dict[str, Any]]) -> list[list[dict[str, Any]]]:
+    groups: dict[str, list[dict[str, Any]]] = {}
+    for item in items:
+        groups.setdefault(item["table"], []).append(item)
+    ordered: list[list[dict[str, Any]]] = []
+    for group in groups.values():
+        group.sort(key=lambda it: (0 if it["section"] == "tables" else 1, it["id"]))
+        ordered.append(group)
+    ordered.sort(key=lambda grp: (grp[0]["rows"], 0 if grp[0]["section"] == "tables" else 1, grp[0]["table"]))
+    return ordered
+
+
 def _is_unchanged(
     prior_entry: dict[str, Any] | None,
     identity: tuple[str, ...],
@@ -313,6 +325,32 @@ def main(argv: list[str] | None = None) -> int:
         raw_list = json.loads(args.table_list.read_text(encoding="utf-8"))
         requested = [item["table"] if isinstance(item, dict) else str(item) for item in raw_list]
 
+    pruned_count = 0
+    if requested is None and args.max_rows is None:
+        declared_second_key_ids = {
+            key_index.index_id(table, columns) for table, columns in key_index.SECOND_KEYS
+        }
+        declared_table_by_id = {
+            key_index.index_id(table, columns): table for table, columns in key_index.SECOND_KEYS
+        }
+        published_rows = {
+            table_key.removesuffix(".parquet"): int(table_entry.get("rows") or 0)
+            for family_entry in (publication.get("families") or {}).values()
+            for table_key, table_entry in (family_entry.get("tables") or {}).items()
+        }
+        for entry_id in list(sections[key_index.SECOND_KEYS_SECTION]):
+            entry = sections[key_index.SECOND_KEYS_SECTION][entry_id]
+            entry_rows = entry.get("rows") if isinstance(entry, dict) else None
+            table_name = declared_table_by_id.get(entry_id)
+            if (
+                entry_id not in declared_second_key_ids
+                or type(entry_rows) is not int
+                or entry_rows <= 0
+                or (table_name is not None and published_rows.get(table_name, 1) <= 0)
+            ):
+                del sections[key_index.SECOND_KEYS_SECTION][entry_id]
+                pruned_count += 1
+
     candidates = _select_eligible_tables(
         publication,
         explorer_metadata,
@@ -355,10 +393,15 @@ def main(argv: list[str] | None = None) -> int:
         else:
             to_build_small.append(item)
 
+    small_groups = _group_by_table(to_build_small)
+    large_groups = _group_by_table(to_build_large)
+
     total_todo = len(to_build_small) + len(to_build_large)
     print(
         f"Key indexes: {len(candidates)} selected, {carried} unchanged (carried forward), "
-        f"{len(to_build_small)} small/medium + {len(to_build_large)} large to build.",
+        f"{len(to_build_small)} small/medium + {len(to_build_large)} large to build"
+        + (f", {pruned_count} pruned" if pruned_count else "")
+        + ".",
         flush=True,
     )
 
@@ -367,81 +410,133 @@ def main(argv: list[str] | None = None) -> int:
     uploaded_bytes = 0
     since_checkpoint = 0
 
-    def process_one(item: dict[str, Any], work_dir: Path) -> None:
+    def process_group(group: list[dict[str, Any]], work_dir: Path) -> None:
         nonlocal built_count, uploaded_bytes, since_checkpoint
-        tid = item["id"]
-        t0 = time.monotonic()
-        tmp_path = work_dir / f"{tid}.key_index.parquet"
-        try:
-            receipt = key_index.build_key_index(
-                item["members"],
-                tmp_path,
-                table=item["table"],
-                identity=item["identity"],
-                duckdb_memory_limit=args.memory_limit,
-                user_agent=user_agent,
-            )
+        table_name = group[0]["table"]
+        members = group[0]["members"]
+        by_identity = {
+            tuple(it["identity"]): (it, work_dir / f"{it['id']}.key_index.parquet") for it in group
+        }
+        handled_ids: set[str] = set()
+        t_phase = time.monotonic()
+
+        def record_receipt(receipt: key_index.KeyIndexReceipt) -> None:
+            nonlocal built_count, uploaded_bytes, since_checkpoint, t_phase
+            item, tmp_path = by_identity[tuple(receipt.identity)]
+            tid = item["id"]
+            elapsed = time.monotonic() - t_phase
+            t_phase = time.monotonic()
             digest_hex = receipt.sha256.removeprefix("sha256:")
             obj_key = f"{key_index.OBJECT_PREFIX}/{digest_hex}.parquet"
             uploaded = False
             if client is not None and bucket is not None:
                 uploaded = _upload_immutable(client, bucket, tmp_path, obj_key, receipt.byte_size)
             entry = receipt.manifest_entry(obj_key)
-            if item["section"] == key_index.SECOND_KEYS_SECTION:
-                entry["unique"] = receipt.duplicate_keys == 0
-            elapsed = time.monotonic() - t0
+            tmp_path.unlink(missing_ok=True)
             with lock:
                 sections[item["section"]][tid] = entry
                 built_count += 1
                 if uploaded:
                     uploaded_bytes += receipt.byte_size
                 since_checkpoint += 1
+                handled_ids.add(tid)
                 print(
                     f"  [{built_count}/{total_todo}] {tid}: {receipt.rows:,} rows -> "
                     f"{receipt.byte_size:,} B ({receipt.row_groups} rg, dup={receipt.duplicate_keys}) "
                     f"in {elapsed:.1f}s {'[uploaded]' if uploaded else '[exists/dry]'}",
                     flush=True,
                 )
+                is_large = item["rows"] > args.large_threshold or elapsed > 60.0
                 if (
                     client is not None
                     and bucket is not None
                     and args.checkpoint_every > 0
-                    and since_checkpoint >= args.checkpoint_every
+                    and (since_checkpoint >= args.checkpoint_every or is_large)
                 ):
                     _publish_manifest(client, bucket, current_manifest(), base_url=base_url, purge=False)
                     since_checkpoint = 0
+
+        def record_error(ident_tuple: tuple[str, ...], exc: Exception) -> None:
+            item, tmp_path = by_identity[ident_tuple]
+            tid = item["id"]
+            tmp_path.unlink(missing_ok=True)
+            with lock:
+                if tid not in handled_ids:
+                    handled_ids.add(tid)
+                    failures.append({"table": tid, "error": f"{type(exc).__name__}: {exc}"})
+                    print(f"  [ERROR] {tid}: {type(exc).__name__}: {exc}", file=sys.stderr, flush=True)
+            if not args.continue_on_error:
+                raise exc
+
+        try:
+            if len(group) == 1:
+                item = group[0]
+                tmp_path = by_identity[tuple(item["identity"])][1]
+                receipt = key_index.build_key_index(
+                    members,
+                    tmp_path,
+                    table=table_name,
+                    identity=item["identity"],
+                    duckdb_memory_limit=args.memory_limit,
+                    user_agent=user_agent,
+                )
+                record_receipt(receipt)
+            else:
+                targets = [(it["identity"], by_identity[tuple(it["identity"])][1]) for it in group]
+                key_index.build_key_indexes(
+                    members,
+                    targets,
+                    table=table_name,
+                    duckdb_memory_limit=args.memory_limit,
+                    user_agent=user_agent,
+                    on_receipt=record_receipt,
+                    on_error=record_error,
+                )
         except Exception as exc:  # noqa: BLE001
             with lock:
-                failures.append({"table": tid, "error": f"{type(exc).__name__}: {exc}"})
-                print(f"  [ERROR] {tid}: {type(exc).__name__}: {exc}", file=sys.stderr, flush=True)
+                for item in group:
+                    tid = item["id"]
+                    if tid not in handled_ids:
+                        handled_ids.add(tid)
+                        failures.append({"table": tid, "error": f"{type(exc).__name__}: {exc}"})
+                        print(f"  [ERROR] {tid}: {type(exc).__name__}: {exc}", file=sys.stderr, flush=True)
             if not args.continue_on_error:
                 raise
         finally:
-            tmp_path.unlink(missing_ok=True)
+            for _, tmp_path in by_identity.values():
+                tmp_path.unlink(missing_ok=True)
 
     with tempfile.TemporaryDirectory(prefix="spicy-key-index-pub-") as tmp_root:
         work_dir = Path(tmp_root)
-        if to_build_small:
+        if small_groups:
             with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, args.workers)) as pool:
-                futs = [pool.submit(process_one, item, work_dir) for item in to_build_small]
+                futs = [pool.submit(process_group, grp, work_dir) for grp in small_groups]
                 for fut in concurrent.futures.as_completed(futs):
                     fut.result()
-        for item in to_build_large:
-            process_one(item, work_dir)
+        for grp in large_groups:
+            process_group(grp, work_dir)
 
     final_manifest = current_manifest()
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(final_manifest, indent=2) + "\n", encoding="utf-8")
 
-    if client is not None and bucket is not None and built_count > 0:
+    if client is not None and bucket is not None and (built_count > 0 or pruned_count > 0):
         _publish_manifest(client, bucket, final_manifest, base_url=base_url, purge=not args.no_purge)
 
+    if not total_todo and pruned_count == 0:
+        action = "unchanged"
+    elif args.publish and (built_count > 0 or pruned_count > 0):
+        action = "published"
+    else:
+        action = "dry-run"
+
     summary = {
-        "action": "unchanged" if not total_todo else "published" if args.publish and built_count else "dry-run",
+        "action": action,
         "manifest_tables": len(final_manifest["tables"]),
         "manifest_second_keys": len(final_manifest[key_index.SECOND_KEYS_SECTION]),
         "carried": carried,
         "built": built_count,
+        "pruned": pruned_count,
         "uploaded_bytes": uploaded_bytes,
         "failures": failures,
     }

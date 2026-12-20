@@ -565,12 +565,14 @@ def test_second_keys_get_their_own_section_and_leave_tables_as_it_was(publish):
     code, manifest, summary, bucket = publish({"alpha": ALPHA, "beta": BETA})
     assert code == 0 and summary["built"] == 4
     assert bucket.manifests[-1] == manifest
-    # spicygov.ai reads ``tables``: same entries, fields and field order as before second keys existed.
+    # spicygov.ai reads ``tables``: original fields stay first in order, followed by truthful unique & footerSha256.
     assert list(manifest) == ["format", "version", "generatedAt", "tables", "secondKeys"]
     assert list(manifest["tables"]) == ["alpha", "beta"]
     for entry in manifest["tables"].values():
-        assert list(entry) == ["key", "sha256", "byteSize", "rows", "identity", "members"]
+        assert list(entry) == ["key", "sha256", "byteSize", "rows", "identity", "members", "unique", "footerSha256"]
         assert entry["identity"] == ["id"]
+        assert entry["unique"] is True
+        assert len(entry["footerSha256"]) == 64
 
     second = manifest["secondKeys"]
     assert {name: (e["identity"], e["rows"], e["unique"]) for name, e in second.items()} == {
@@ -611,14 +613,21 @@ def test_partial_and_failed_runs_keep_the_second_keys_they_did_not_build(publish
         assert partial[section][name] == first[section][name]
     assert partial["secondKeys"]["beta.grp"] != first["secondKeys"]["beta.grp"]
 
-    build = key_index.build_key_index
+    build_multi = key_index.build_key_indexes
 
-    def fail_on_second_key(members, output, *, identity, **kwargs):
-        if tuple(identity) == ("grp",):
-            raise OSError("connection reset")
-        return build(members, output, identity=identity, **kwargs)
+    def fail_on_second_key(members, targets, *, on_receipt=None, on_error=None, **kwargs):
+        kept = [(cols, out) for cols, out in targets if tuple(cols) != ("grp",)]
+        receipts = build_multi(members, kept, on_receipt=on_receipt, on_error=on_error, **kwargs) if kept else []
+        for cols, _ in targets:
+            if tuple(cols) == ("grp",):
+                err = OSError("connection reset")
+                if on_error is not None:
+                    on_error(("grp",), err)
+                else:
+                    raise err
+        return receipts
 
-    monkeypatch.setattr(key_index, "build_key_index", fail_on_second_key)
+    monkeypatch.setattr(key_index, "build_key_indexes", fail_on_second_key)
     code, after, summary, bucket = publish(changed, "--continue-on-error")
     assert code == 1 and [f["table"] for f in summary["failures"]] == ["alpha.grp"]
     assert after["tables"]["alpha"] != first["tables"]["alpha"]
@@ -651,3 +660,290 @@ def test_manifest_builder_keeps_prior_second_keys(tmp_path: Path):
             replace_manifest=replace,
         )
         assert manifest[key_index.SECOND_KEYS_SECTION] == expected
+
+
+def test_dual_ddk_footer_and_footer_sha256_match_ddk(tmp_path: Path):
+    ddk_cq = pytest.importorskip("ddk.catalog_query")
+    tbl = pa.table({"id": ["a", "b", "a", None], "grp": ["g2", "g1", "g1", "g3"]})
+    m = _write_member(tmp_path / "dual.parquet", tbl)
+
+    for threshold, tag in ((100, "arrow"), (0, "duck")):
+        out = tmp_path / f"dual-{tag}.parquet"
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            receipt = key_index.build_key_index(
+                [m], out, table="dual", identity=["id"], out_of_core_threshold_rows=threshold
+            )
+        assert receipt.footer_sha256 == ddk_cq.compute_parquet_footer_sha256(out)
+        assert receipt.manifest_entry("key-indexes/v1/x.parquet")["footerSha256"] == receipt.footer_sha256
+
+        pf = pq.ParquetFile(out)
+        spicy_meta = json.loads(pf.metadata.metadata[key_index.KEY_INDEX_FOOTER_KEY].decode("utf-8"))
+        ddk_meta = json.loads(pf.metadata.metadata[key_index.DDK_KEY_INDEX_FOOTER_KEY].decode("utf-8"))
+        assert spicy_meta == {
+            "version": 1,
+            "table": "dual",
+            "identity": ["id"],
+            "rows": 4,
+            "null_keys": 1,
+            "duplicate_keys": 1,
+            "members": [m.binding_dict()],
+        }
+        assert ddk_meta == {
+            "version": 1,
+            "table": "dual",
+            "columns": ["id"],
+            "rows": 4,
+            "nulls": 1,
+            "duplicate_keys": 1,
+            "unique": False,
+            "members": [{"sha256": m.sha256.removeprefix("sha256:"), "rows": m.rows, "byteSize": m.byte_size}],
+        }
+
+
+def test_multi_key_single_remote_scan_coalescing(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setenv("NO_PROXY", "127.0.0.1,localhost")
+    monkeypatch.setenv("no_proxy", "127.0.0.1,localhost")
+    m0 = _write_member(
+        tmp_path / "p0.parquet",
+        pa.table({"id": ["id-2", "id-0"], "cluster_id": ["c-2", "c-1"], "payload": ["x", "y"]}),
+        row_group_size=1,
+    )
+    m1 = _write_member(
+        tmp_path / "p1.parquet",
+        pa.table({"id": ["id-1", "id-3"], "cluster_id": ["c-1", "c-0"], "payload": ["z", "w"]}),
+        row_group_size=1,
+    )
+    files = {"/p0.parquet": Path(m0.source).read_bytes(), "/p1.parquet": Path(m1.source).read_bytes()}
+    body_gets: list[str] = []
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def log_message(self, format, *args):
+            pass
+
+        def do_HEAD(self):
+            data = files[self.path]
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(data)))
+            self.send_header("ETag", f'"etag-{self.path}"')
+            self.send_header("Accept-Ranges", "bytes")
+            self.end_headers()
+
+        def do_GET(self):
+            data = files[self.path]
+            rng = self.headers.get("Range")
+            if rng and rng.startswith("bytes="):
+                s, e = rng[6:].split("-")
+                start, end = int(s), int(e) if e else len(data) - 1
+                # Count range reads touching bytes outside the Parquet footer tail as data-scan reads.
+                if start < max(0, len(data) - 512):
+                    body_gets.append(f"{self.path}:{start}-{end}")
+                chunk = data[start : end + 1]
+                self.send_response(206)
+                self.send_header("Content-Range", f"bytes {start}-{end}/{len(data)}")
+                self.send_header("Content-Length", str(len(chunk)))
+                self.send_header("ETag", f'"etag-{self.path}"')
+                self.end_headers()
+                self.wfile.write(chunk)
+            else:
+                body_gets.append(self.path)
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    t = threading.Thread(target=srv.serve_forever, daemon=True)
+    t.start()
+    try:
+        base = f"http://127.0.0.1:{srv.server_address[1]}"
+        rm0 = key_index.KeyIndexMember(f"{base}/p0.parquet", m0.sha256, m0.rows, m0.byte_size)
+        rm1 = key_index.KeyIndexMember(f"{base}/p1.parquet", m1.sha256, m1.rows, m1.byte_size)
+
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            coalesced = key_index.build_key_indexes(
+                [rm0, rm1],
+                [(["id"], tmp_path / "c_id.parquet"), (["cluster_id"], tmp_path / "c_cluster.parquet")],
+                table="opinions",
+            )
+        coalesced_gets = len(body_gets)
+        body_gets.clear()
+
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            s0 = key_index.build_key_index([rm0, rm1], tmp_path / "s_id.parquet", table="opinions", identity=["id"])
+            s1 = key_index.build_key_index(
+                [rm0, rm1], tmp_path / "s_cluster.parquet", table="opinions", identity=["cluster_id"]
+            )
+        separate_gets = len(body_gets)
+
+        assert coalesced_gets < separate_gets
+        assert pq.read_table(coalesced[0].output_path).equals(pq.read_table(s0.output_path))
+        assert pq.read_table(coalesced[1].output_path).equals(pq.read_table(s1.output_path))
+        assert coalesced[0].duplicate_keys == 0 and coalesced[1].duplicate_keys == 1
+    finally:
+        srv.shutdown()
+        srv.server_close()
+
+
+def test_retired_second_keys_and_zero_row_pruning_publishes_when_built_zero(publish, monkeypatch: pytest.MonkeyPatch):
+    _, first, _, bucket = publish({"alpha": ALPHA, "beta": BETA})
+    published = len(bucket.manifests)
+    assert set(first["secondKeys"]) == {"alpha.grp", "beta.grp"}
+
+    # Retire alpha.grp from SECOND_KEYS and keep a zero-row stale secondKey in the prior manifest.
+    monkeypatch.setattr(key_index, "SECOND_KEYS", (("beta", ("grp",)),))
+    prior = json.loads(bucket.objects[publisher.MANIFEST_KEY])
+    prior["secondKeys"]["stale_zero.grp"] = {"rows": 0, "identity": ["grp"], "unique": True}
+    bucket.objects[publisher.MANIFEST_KEY] = json.dumps(prior).encode()
+
+    # Partial (--tables) or capped (--max-rows) runs must NOT prune untouched secondKeys.
+    _, partial_manifest, partial_summary, _ = publish({"alpha": ALPHA, "beta": BETA}, "--tables", "beta")
+    assert partial_summary["pruned"] == 0
+    assert "alpha.grp" in partial_manifest["secondKeys"]
+
+    _, capped_manifest, capped_summary, _ = publish({"alpha": ALPHA, "beta": BETA}, "--max-rows", "10")
+    assert capped_summary["pruned"] == 0
+    assert "alpha.grp" in capped_manifest["secondKeys"]
+
+    # Full run with unchanged tables (built == 0) still prunes and publishes updated manifest.
+    published_before = len(bucket.manifests)
+    code, manifest, summary, _ = publish({"alpha": ALPHA, "beta": BETA})
+    assert code == 0
+    assert summary["built"] == 0
+    assert summary["pruned"] == 2
+    assert summary["action"] == "published"
+    assert set(manifest["secondKeys"]) == {"beta.grp"}
+    assert len(bucket.manifests) == published_before + 1
+    assert bucket.manifests[-1] == manifest
+    assert published < len(bucket.manifests)
+
+
+def test_large_table_checkpoints_after_every_large_build(publish, monkeypatch: pytest.MonkeyPatch):
+    _, _, summary, bucket = publish({"alpha": ALPHA, "beta": BETA}, "--large-threshold", "1", "--checkpoint-every", "10")
+    assert summary["built"] == 4
+    # Both alpha (3 rows) and beta (2 rows) exceed large_threshold=1, so every one of the 4 builds
+    # triggers an intermediate checkpoint plus the final manifest publish.
+    assert len(bucket.manifests) == 5
+
+    # Duration > 60s also checkpoints immediately even when rows <= large_threshold.
+    bucket.manifests.clear()
+    bucket.objects.pop(publisher.MANIFEST_KEY, None)
+    ticks = iter([0.0, 65.0, 66.0, 67.0, 68.0, 69.0, 70.0, 71.0, 72.0])
+    monkeypatch.setattr(publisher.time, "monotonic", lambda: next(ticks, 100.0))
+    _, _, summary_slow, bucket = publish(
+        {"alpha": ALPHA, "beta": BETA}, "--large-threshold", "1000000", "--checkpoint-every", "10"
+    )
+    assert summary_slow["built"] == 4
+    assert len(bucket.manifests) >= 2
+
+
+def test_remote_multimember_validation_catches_row_count_and_schema_drift(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setenv("NO_PROXY", "127.0.0.1,localhost")
+    monkeypatch.setenv("no_proxy", "127.0.0.1,localhost")
+    m0 = _write_member(tmp_path / "p0.parquet", pa.table({"id": ["a", "b"]}))
+    m1_rows = _write_member(tmp_path / "p1_rows.parquet", pa.table({"id": ["c", "d", "e"]}))
+    m1_type = _write_member(tmp_path / "p1_type.parquet", pa.table({"id": pa.array([1, 2], type=pa.int64())}))
+    m1_missing = _write_member(tmp_path / "p1_missing.parquet", pa.table({"other": ["c", "d"]}))
+    files = {
+        "/p0.parquet": Path(m0.source).read_bytes(),
+        "/p1_rows.parquet": Path(m1_rows.source).read_bytes(),
+        "/p1_type.parquet": Path(m1_type.source).read_bytes(),
+        "/p1_missing.parquet": Path(m1_missing.source).read_bytes(),
+    }
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def log_message(self, format, *args):
+            pass
+
+        def do_HEAD(self):
+            data = files[self.path]
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(data)))
+            self.send_header("ETag", f'"e-{self.path}"')
+            self.send_header("Accept-Ranges", "bytes")
+            self.end_headers()
+
+        def do_GET(self):
+            data = files[self.path]
+            rng = self.headers.get("Range")
+            if rng and rng.startswith("bytes="):
+                s, e = rng[6:].split("-")
+                start, end = int(s), int(e) if e else len(data) - 1
+                chunk = data[start : end + 1]
+                self.send_response(206)
+                self.send_header("Content-Range", f"bytes {start}-{end}/{len(data)}")
+                self.send_header("Content-Length", str(len(chunk)))
+                self.end_headers()
+                self.wfile.write(chunk)
+            else:
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    t = threading.Thread(target=srv.serve_forever, daemon=True)
+    t.start()
+    try:
+        base = f"http://127.0.0.1:{srv.server_address[1]}"
+        rm0 = key_index.KeyIndexMember(f"{base}/p0.parquet", m0.sha256, m0.rows, m0.byte_size)
+        # Claim member 1 has 2 rows even though footer has 3 rows -> caught by parquet_file_metadata.
+        bad_rows = key_index.KeyIndexMember(f"{base}/p1_rows.parquet", m1_rows.sha256, 2, m1_rows.byte_size)
+        with pytest.raises(ValueError, match="rows 3 != expected 2"):
+            key_index.build_key_index([rm0, bad_rows], tmp_path / "r.parquet", table="t", identity=["id"])
+
+        bad_type = key_index.KeyIndexMember(f"{base}/p1_type.parquet", m1_type.sha256, m1_type.rows, m1_type.byte_size)
+        with pytest.raises(ValueError, match="identity schema types differ"):
+            key_index.build_key_index([rm0, bad_type], tmp_path / "t.parquet", table="t", identity=["id"])
+
+        bad_col = key_index.KeyIndexMember(
+            f"{base}/p1_missing.parquet", m1_missing.sha256, m1_missing.rows, m1_missing.byte_size
+        )
+        with pytest.raises(ValueError, match="missing identity columns"):
+            key_index.build_key_index([rm0, bad_col], tmp_path / "m.parquet", table="t", identity=["id"])
+    finally:
+        srv.shutdown()
+        srv.server_close()
+
+
+def test_publish_key_indexes_workflow_validates_inputs_and_allows_branch_skip(tmp_path: Path):
+    import subprocess
+    import yaml
+
+    wf = yaml.safe_load((Path(__file__).parents[1] / ".github/workflows/publish-key-indexes.yml").read_text())
+    assert wf[True]["workflow_dispatch"]["inputs"]["skip_ci_gate"]["default"] is False
+    step = next(s for s in wf["jobs"]["publish"]["steps"] if "publish_key_indexes.py" in s.get("run", ""))
+    assert "${{ inputs." not in step["run"]
+    assert step["env"]["TABLES"] == "${{ inputs.tables }}"
+    assert step["env"]["MAX_ROWS"] == "${{ inputs.max_rows }}"
+
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    captured = tmp_path / "args.txt"
+    (bin_dir / "uv").write_text(f'#!/bin/sh\nprintf "%s\\n" "$@" > "{captured}"\n')
+    (bin_dir / "uv").chmod(0o755)
+    base_env = {"PATH": f"{bin_dir}:/usr/bin:/bin"}
+
+    ok = subprocess.run(
+        ["bash", "-c", step["run"]],
+        env={**base_env, "TABLES": "court_opinions documents", "MAX_ROWS": "5000"},
+        capture_output=True,
+        text=True,
+    )
+    assert ok.returncode == 0, ok.stderr
+    assert "--tables\ncourt_opinions\ndocuments\n--max-rows\n5000\n" in captured.read_text()
+
+    pwned = tmp_path / "pwned"
+    for bad_env in (
+        {"TABLES": f"$(touch {pwned})", "MAX_ROWS": ""},
+        {"TABLES": "alpha;id", "MAX_ROWS": ""},
+        {"TABLES": "", "MAX_ROWS": "10;id"},
+        {"TABLES": "", "MAX_ROWS": "0"},
+    ):
+        res = subprocess.run(["bash", "-c", step["run"]], env={**base_env, **bad_env}, capture_output=True, text=True)
+        assert res.returncode != 0
+        assert not pwned.exists()

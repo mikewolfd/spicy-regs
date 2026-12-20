@@ -192,10 +192,18 @@ def consecutive_failures(workflow: str, branch: str, current_run: dict) -> int:
             }
         )
     seen.extend(runs)
+    required = RECOVERY_REQUIRED_JOBS.get(workflow)
     streak = 0
     for item in seen:
         conclusion = item.get("conclusion")
+        if conclusion == "skipped":
+            continue
         if conclusion in PASSED or conclusion == "cancelled":
+            if required is not None and conclusion == "success" and item.get("databaseId") is not None:
+                jobs = run_jobs(item["databaseId"], item.get("attempt"))
+                ok, _ = _jobs_succeeded(jobs, required)
+                if not ok:
+                    continue
             break
         streak += 1
     return max(streak, 1)

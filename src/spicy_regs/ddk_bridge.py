@@ -4160,50 +4160,239 @@ def _to_ddk_external_tables(
     return tuple(result)
 
 
-def _select_key_indexes(
+def _odcs_column_kind(field: Mapping[str, Any], arrow_type: pa.DataType) -> str:
+    try:
+        cq = importlib.import_module("ddk.catalog_query")
+        return str(cq.defined_column_kind(field))
+    except ModuleNotFoundError:
+        pass
+    if pa.types.is_nested(arrow_type):
+        return "composite"
+    physical = str(field.get("physicalType") or "").strip()
+    logical = field.get("logicalType")
+    if re.match(r"(?i)^(?:struct|object|map|jsonb?)\b", physical) or logical == "object" or "properties" in field:
+        return "composite"
+    if (
+        physical.endswith("[]")
+        or re.match(r"(?i)^(?:list|array)\b", physical)
+        or logical == "array"
+        or "items" in field
+    ):
+        return "scalar-list"
+    if logical in {"string", "integer", "number", "boolean", "date", "timestamp", "time", "binary"} or re.match(
+        r"(?i)^(?:fixed\[|(?:fixed_size_)?binary\b)", physical
+    ):
+        return "scalar"
+    return "unknown"
+
+
+def _ddk_accepts_key_index_footer_sha256() -> bool:
+    try:
+        dp = _load_ddk_publication()
+    except ImportError:
+        return False
+    validator = getattr(dp, "_validate_key_indexes", None)
+    if validator is None:
+        return False
+    try:
+        validator(
+            {
+                "schemaVersion": 1,
+                "indexes": [
+                    {
+                        "dataset": "probe",
+                        "columns": ["id"],
+                        "url": "https://data.spicygov.ai/key-indexes/v1/" + "0" * 64 + ".parquet",
+                        "sha256": "0" * 64,
+                        "byteSize": 1,
+                        "rows": 1,
+                        "unique": True,
+                        "footerSha256": "0" * 64,
+                    }
+                ],
+            }
+        )
+        return True
+    except Exception:
+        return False
+
+
+def _safe_index_id(table_name: str, entry: Any) -> str:
+    if isinstance(entry, Mapping):
+        ident = entry.get("identity")
+        if isinstance(ident, (list, tuple)) and ident and all(isinstance(c, str) and c for c in ident):
+            return key_index.index_id(table_name, ident)
+    return table_name
+
+
+def _validate_manifest_entry(
+    section: str,
+    key_id: str,
+    table: CollectedTable,
+    entry: Any,
+    expected_columns: tuple[str, ...] | None,
+    fetcher: AnonymousPublicFetcher,
+    emit_footer_sha: bool,
+) -> tuple[str, dict[str, Any] | None, str | None]:
+    if entry is None:
+        return "absent", None, None
+    try:
+        if not isinstance(entry, Mapping):
+            raise ValueError("manifest entry must be an object")
+
+        columns = entry.get("identity")
+        if (
+            not isinstance(columns, (list, tuple))
+            or not (1 <= len(columns) <= KEY_INDEX_MAX_COLUMNS)
+            or not all(isinstance(c, str) and c for c in columns)
+            or len(set(columns)) != len(columns)
+        ):
+            raise ValueError(f"identity must list 1 to {KEY_INDEX_MAX_COLUMNS} distinct column names")
+        if expected_columns is not None and list(columns) != list(expected_columns):
+            raise ValueError(f"identity {list(columns)!r} disagrees with declared {list(expected_columns)!r}")
+
+        raw_members = entry.get("members")
+        if not isinstance(raw_members, list):
+            raise ValueError("members must be a list")
+        for m in raw_members:
+            if (
+                not isinstance(m, Mapping)
+                or set(m) != {"sha256", "rows", "byteSize"}
+                or not isinstance(m["sha256"], str)
+                or not m["sha256"].startswith("sha256:")
+                or not _HEX64_RE.fullmatch(m["sha256"].removeprefix("sha256:"))
+                or type(m["rows"]) is not int
+                or m["rows"] < 0
+                or type(m["byteSize"]) is not int
+                or m["byteSize"] <= 0
+            ):
+                raise ValueError("malformed member binding")
+        expected_members = [
+            {"sha256": f"sha256:{member.sha256}", "rows": member.rows, "byteSize": member.size}
+            for member in table.members
+        ]
+        if raw_members != expected_members:
+            return "mismatched", None, None
+
+        arrow_names = set(table.arrow_schema.names)
+        props_by_name = {
+            p["name"]: p
+            for p in (table.schema_obj.get("properties") or ())
+            if isinstance(p, Mapping) and isinstance(p.get("name"), str)
+        }
+        for col in columns:
+            if col not in arrow_names or (props_by_name and col not in props_by_name):
+                raise ValueError(f"column {col!r} is not disclosed on {table.table_name!r}")
+            prop = props_by_name.get(col) or {}
+            if _odcs_column_kind(prop, table.arrow_schema.field(col).type) != "scalar":
+                raise ValueError(f"column {col!r} on {table.table_name!r} is not scalar")
+
+        rows = entry.get("rows")
+        expected_rows = sum(member.rows for member in table.members)
+        if type(rows) is not int or rows <= 0 or rows != expected_rows:
+            raise ValueError(f"rows {rows!r} != expected {expected_rows}")
+
+        byte_size = entry.get("byteSize")
+        if type(byte_size) is not int or byte_size <= 0:
+            raise ValueError(f"byteSize {byte_size!r} must be a positive integer")
+
+        digest = _strip_sha256_prefix(entry.get("sha256"), label=f"{key_id} index sha256")
+        expected_obj_key = f"{key_index.OBJECT_PREFIX}/{digest}.parquet"
+        if "key" in entry and entry["key"] != expected_obj_key:
+            raise ValueError(f"key {entry['key']!r} disagrees with {expected_obj_key!r}")
+
+        if section == key_index.SECOND_KEYS_SECTION:
+            if "unique" not in entry or type(entry["unique"]) is not bool:
+                raise ValueError("unique must be a boolean on secondKeys entries")
+            unique_val = entry["unique"]
+        else:
+            if "unique" in entry:
+                if type(entry["unique"]) is not bool:
+                    raise ValueError("unique must be a boolean when provided")
+                unique_val = entry["unique"]
+            else:
+                unique_val = bool(entry.get("unique"))
+
+        footer_sha = entry.get("footerSha256")
+        if footer_sha is not None and (not isinstance(footer_sha, str) or not _HEX64_RE.fullmatch(footer_sha)):
+            raise ValueError(f"footerSha256 must be 64-hex lowercase, got {footer_sha!r}")
+
+        built: dict[str, Any] = {
+            "dataset": _normalize_dataset_alias(table.table_name),
+            "columns": list(columns),
+            "url": fetcher.url_for_key(expected_obj_key),
+            "sha256": digest,
+            "byteSize": byte_size,
+            "rows": rows,
+            "unique": unique_val,
+        }
+        if footer_sha is not None and emit_footer_sha:
+            built["footerSha256"] = footer_sha
+        return "matched", built, None
+    except Exception as exc:
+        return "unlistable", None, f"{type(exc).__name__}: {exc}"
+
+
+def _select_key_indexes_with_reasons(
     collection: PilotCollection, manifest: Mapping[str, Any], fetcher: AnonymousPublicFetcher,
-) -> tuple[list[dict[str, Any]], dict[str, list[str]]]:
-    """Return extension entries for the usable indexes, and the names of the wanted ones left out by reason."""
-    if manifest.get("format") != key_index.KEY_INDEX_FORMAT or manifest.get("version") != key_index.KEY_INDEX_VERSION:
+) -> tuple[list[dict[str, Any]], dict[str, list[str]], dict[str, str]]:
+    """Return extension entries for the usable indexes, left-out buckets, and unlistable reasons."""
+    if (
+        not isinstance(manifest, Mapping)
+        or manifest.get("format") != key_index.KEY_INDEX_FORMAT
+        or manifest.get("version") != key_index.KEY_INDEX_VERSION
+    ):
         raise BridgeError(f"unsupported {key_index.MANIFEST_KEY} format")
+    tables_section = manifest.get("tables")
+    if tables_section is None:
+        tables_section = {}
+    if not isinstance(tables_section, Mapping):
+        raise BridgeError(f"invalid tables section in {key_index.MANIFEST_KEY}")
+    second_keys = manifest.get(key_index.SECOND_KEYS_SECTION)
+    if second_keys is None:
+        second_keys = {}
+    if not isinstance(second_keys, Mapping):
+        raise BridgeError(f"invalid {key_index.SECOND_KEYS_SECTION} section in {key_index.MANIFEST_KEY}")
+
     tables = {table.table_name: table for table in collection.tables}
-    second_keys = manifest.get(key_index.SECOND_KEYS_SECTION) or {}
     # Keyed by the index, because the extension allows one entry per (dataset, columns).
-    wanted: dict[str, tuple[CollectedTable, Mapping[str, Any] | None]] = {}
+    wanted: dict[str, tuple[str, CollectedTable, Any, tuple[str, ...] | None]] = {}
     for name, table in tables.items():
         if sum(member.size for member in table.members) >= KEY_INDEX_IDENTITY_MIN_BYTES:
-            entry = manifest["tables"].get(name)
-            wanted[key_index.index_id(name, entry["identity"]) if entry else name] = (table, entry)
+            entry = tables_section.get(name)
+            key_id = name if entry is None else _safe_index_id(name, entry)
+            wanted[key_id] = ("tables", table, entry, None)
     for name, columns in key_index.SECOND_KEYS:
         if name in tables:
             key_id = key_index.index_id(name, columns)
-            wanted.setdefault(key_id, (tables[name], second_keys.get(key_id)))
+            wanted.setdefault(key_id, (key_index.SECOND_KEYS_SECTION, tables[name], second_keys.get(key_id), columns))
 
+    emit_footer_sha = _ddk_accepts_key_index_footer_sha256()
     indexes: dict[str, dict[str, Any]] = {}
     left_out: dict[str, list[str]] = {"mismatched": [], "absent": [], "unlistable": []}
-    for key_id, (table, entry) in sorted(wanted.items()):
-        if entry is None:
-            left_out["absent"].append(key_id)
-        elif entry["members"] != [
-            {"sha256": f"sha256:{member.sha256}", "rows": member.rows, "byteSize": member.size}
-            for member in table.members
-        ]:
-            left_out["mismatched"].append(key_id)
-        elif len(entry["identity"]) > KEY_INDEX_MAX_COLUMNS or not set(entry["identity"]) <= set(table.arrow_schema.names):
-            # Too many columns, or one the public contract does not disclose.
-            left_out["unlistable"].append(key_id)
+    unlistable_reasons: dict[str, str] = {}
+    seen_dataset_cols: set[tuple[str, tuple[str, ...]]] = set()
+
+    for key_id, (section, table, entry, expected_columns) in sorted(wanted.items()):
+        bucket_name, built, reason = _validate_manifest_entry(
+            section, key_id, table, entry, expected_columns, fetcher, emit_footer_sha
+        )
+        if bucket_name == "matched":
+            assert built is not None
+            ds_cols = (built["dataset"], tuple(built["columns"]))
+            if ds_cols in seen_dataset_cols:
+                left_out["unlistable"].append(key_id)
+                dup_reason = f"duplicate index on {ds_cols!r}"
+                unlistable_reasons[key_id] = dup_reason
+                print(f"Key index {key_id} left out ({dup_reason})", file=sys.stderr)
+                continue
+            seen_dataset_cols.add(ds_cols)
+            indexes[key_id] = built
         else:
-            digest = _strip_sha256_prefix(entry["sha256"], label=f"{key_id} index sha256")
-            indexes[key_id] = {
-                "dataset": _normalize_dataset_alias(table.table_name),
-                "columns": entry["identity"],
-                "url": fetcher.url_for_key(f"{key_index.OBJECT_PREFIX}/{digest}.parquet"),
-                "sha256": digest,
-                "byteSize": entry["byteSize"],
-                "rows": entry["rows"],
-                # ``tables`` entries record no count; a record identity is declared unique.
-                "unique": entry.get("unique", True),
-            }
+            left_out[bucket_name].append(key_id)
+            if bucket_name == "unlistable" and reason is not None:
+                unlistable_reasons[key_id] = reason
+                print(f"Key index {key_id} left out ({reason})", file=sys.stderr)
 
     # The release is immutable, so name only files that are there. Retention never deletes index objects.
     def is_published(index: dict[str, Any]) -> bool:
@@ -4217,11 +4406,22 @@ def _select_key_indexes(
             if not published:
                 left_out["absent"].append(key_id)
                 del indexes[key_id]
-    return list(indexes.values()), left_out
+    return list(indexes.values()), left_out, unlistable_reasons
+
+
+def _select_key_indexes(
+    collection: PilotCollection, manifest: Mapping[str, Any], fetcher: AnonymousPublicFetcher,
+) -> tuple[list[dict[str, Any]], dict[str, list[str]]]:
+    """Return extension entries for the usable indexes, and the names of the wanted ones left out by reason."""
+    indexes, left_out, _ = _select_key_indexes_with_reasons(collection, manifest, fetcher)
+    return indexes, left_out
 
 
 def collect_key_indexes(
-    collection: PilotCollection, fetcher: AnonymousPublicFetcher,
+    collection: PilotCollection,
+    fetcher: AnonymousPublicFetcher,
+    *,
+    storage: Any | None = None,
 ) -> tuple[dict[str, Any] | None, dict[str, Any]]:
     """Build the key-index extension for exactly the files this release pins, and a report for the receipt.
 
@@ -4230,14 +4430,19 @@ def collect_key_indexes(
     the catalog: an unusable manifest yields no extension and says why.
     """
     try:
-        raw, _ = fetcher(key_index.MANIFEST_KEY)
-        indexes, left_out = _select_key_indexes(collection, json.loads(raw), fetcher)
+        raw = storage.get_bytes(key_index.MANIFEST_KEY) if storage is not None else fetcher(key_index.MANIFEST_KEY)[0]
+        indexes, left_out, unlistable_reasons = _select_key_indexes_with_reasons(
+            collection, json.loads(raw), fetcher
+        )
     except Exception as exc:
         reason = f"{type(exc).__name__}: {exc}"
         print(f"Key indexes left out of the catalog: {reason}", file=sys.stderr)
         return None, {"manifest": f"unavailable ({reason})", "matched": 0}
     extension = {"schemaVersion": 1, "indexes": indexes} if indexes else None
-    return extension, {"manifest": "read", "matched": len(indexes), **left_out}
+    report: dict[str, Any] = {"manifest": "read", "matched": len(indexes), **left_out}
+    if unlistable_reasons:
+        report["unlistable_reasons"] = unlistable_reasons
+    return extension, report
 
 
 def build_pilot_bridge_bundle(
@@ -4364,7 +4569,8 @@ def _build_bundle_with_key_indexes(
         bundle = build_pilot_bridge_bundle(collection, **options)
     # DDK drops an extension it does not know without an error, so count what the catalog holds.
     catalog = json.loads((bundle.catalog_dir / "catalog.ddk.json").read_bytes())
-    report["listed"] = len(catalog["extensions"].get(KEY_INDEXES_EXT, {}).get("indexes", ()))
+    extensions = catalog.get("extensions") or {}
+    report["listed"] = len((extensions.get(KEY_INDEXES_EXT) or {}).get("indexes", ()))
     return bundle
 
 
@@ -4688,7 +4894,7 @@ def publish_bridge(
     )
     pointer_key = f"{collection.bridge_prefix}/current.json"
     eff_prior = _bridge_prior(active_storage, pointer_key, expected_prior_release_id, collection)
-    key_indexes, key_index_report = collect_key_indexes(collection, active_fetcher)
+    key_indexes, key_index_report = collect_key_indexes(collection, active_fetcher, storage=active_storage)
 
     publish_storage = _PointerCommitHookStorage(
         active_storage, pointer_key=pointer_key, collection=collection, purge=purge_pointer_cache,

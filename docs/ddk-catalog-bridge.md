@@ -136,16 +136,26 @@ Key mapping guarantees:
 ## Name the key indexes that match
 
 `scripts/publish_key_indexes.py` publishes small sorted files that map a key to row positions,
-listed in `key-indexes.v1.json`. Its `tables` section holds one index per record identity, for
-spicygov.ai. Its `secondKeys` section holds the other keys people follow into large tables, such
-as `court_opinions.cluster_id`. `SECOND_KEYS` in `src/spicy_regs/key_index.py` is the only place to
-add or retire one.
+listed in `key-indexes.v1.json` (each entry records `unique` and `footerSha256`, and each Parquet
+footer carries both `spicy_regs.key_index.v1` and vendor-neutral `ddk.key_index.v1`). Its `tables`
+section holds one index per record identity, for spicygov.ai. Its `secondKeys` section holds the
+other keys people follow into large tables, such as `court_opinions.cluster_id`. `SECOND_KEYS` in
+`src/spicy_regs/key_index.py` is the only place to add or retire one.
+
+When a table needs multiple indexes rebuilt (its primary identity plus one or more `secondKeys`),
+the publisher coalesces them via `key_index.build_key_indexes` into a single remote scan that
+projects all needed key columns once, writing each sorted index Parquet from that scan. Full runs
+(with `--tables` and `--max-rows` omitted) also prune retired `SECOND_KEYS` entries and zero-row
+entries from `secondKeys`, and checkpoint `key-indexes.v1.json` immediately after every large build
+(`rows > large_threshold` or duration > 60s).
 
 The bridge lists every second key, and the identity index of each dataset of 16 MB or more, under
-`extensions["urn:ddk:catalog:key-indexes"]`. An index stores row positions, so the bridge lists one
-only if its recorded files equal the files this release pins: same digests, row counts and sizes, in
-the same order. It also checks that the index file is there. Index files are named by digest and
-retention never deletes them, so an old release keeps working.
+`extensions["urn:ddk:catalog:key-indexes"]`. During `publish_bridge`, the bridge reads
+`key-indexes.v1.json` directly from R2 origin storage to avoid CDN cache lag right after
+`key-indexes` completes. An index stores row positions, so the bridge lists one only if its recorded
+files equal the files this release pins: same digests, row counts and sizes, in the same order, and
+passing full DDK schema validation. It also checks that the index file is there. Index files are
+named by digest and retention never deletes them, so an old release keeps working.
 
 `key_indexes` in the receipt reports the result:
 
@@ -153,9 +163,13 @@ retention never deletes them, so an old release keeps working.
 - `listed`: indexes in the catalog DDK built. It equals `matched` unless DDK refused the extension.
   DDK before 0.3.0 drops the extension without an error, and `listed` is then 0.
 - `mismatched`: built from other files, usually because the table changed after its index.
-- `absent`: no index, or no file behind its entry. `fec_record_evidence` (every column is its
-  identity) and `grants_opportunity_observations` (no identity) never have one.
-- `unlistable`: more than eight columns, or a column the public contract does not disclose.
+- `absent`: no index, or no file behind its entry. Five datasets in the full catalog lack an index:
+  `fec_record_evidence` (every column is its identity), `grants_opportunity_observations` (no
+  identity), and the three `rulemaking` snapshot tables of 16 MB or more (because
+  `scripts/publish_key_indexes.py` reads `publication.v2.json` rather than
+  `materialized/rulemaking/latest.json`).
+- `unlistable`: more than eight columns, a column the public contract does not disclose or is not
+  scalar, or an entry whose manifest fields fail per-entry DDK validation.
 
 An index only speeds up a lookup, so no index problem stops the catalog. If the manifest is missing or
 unreadable, the release has no extension and `manifest` says why. If DDK refuses an entry, the bridge

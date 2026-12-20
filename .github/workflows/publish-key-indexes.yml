@@ -10,6 +10,11 @@ on:
         description: 'Optional max row count cap (leave blank for unlimited)'
         required: false
         default: ''
+      skip_ci_gate:
+        description: 'Skip the main push CI gate (e.g. manual testing on a branch)'
+        type: boolean
+        required: false
+        default: false
   # etl-new-pipeline.yml calls this just before it publishes the DDK catalog, so that
   # release can name indexes built from the files it pins.
   workflow_call:
@@ -86,6 +91,8 @@ jobs:
         timeout-minutes: 45
         env:
           PYTHONPATH: src
+          TABLES: ${{ inputs.tables }}
+          MAX_ROWS: ${{ inputs.max_rows }}
           R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
           R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
           R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
@@ -94,13 +101,26 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ZONE_ID: ${{ secrets.CLOUDFLARE_ZONE_ID }}
         run: |
+          set -euo pipefail
           args=(--publish --workers 4 --memory-limit 3GB --checkpoint-every 10 --continue-on-error)
-          if [ -n "${{ inputs.tables }}" ]; then
-            read -r -a table_args <<< "${{ inputs.tables }}"
-            args+=(--tables "${table_args[@]}")
+          if [ -n "${TABLES:-}" ]; then
+            read -r -a table_args <<< "$TABLES"
+            if [ "${#table_args[@]}" -gt 0 ]; then
+              for tbl in "${table_args[@]}"; do
+                if ! printf '%s' "$tbl" | grep -Eq '^[A-Za-z_][A-Za-z0-9_]*$'; then
+                  echo "tables entries must match [A-Za-z_][A-Za-z0-9_]*, got: $tbl" >&2
+                  exit 1
+                fi
+              done
+              args+=(--tables "${table_args[@]}")
+            fi
           fi
-          if [ -n "${{ inputs.max_rows }}" ]; then
-            args+=(--max-rows "${{ inputs.max_rows }}")
+          if [ -n "${MAX_ROWS:-}" ]; then
+            if ! printf '%s' "$MAX_ROWS" | grep -Eq '^[1-9][0-9]*$'; then
+              echo "max_rows must be a positive integer, got: $MAX_ROWS" >&2
+              exit 1
+            fi
+            args+=(--max-rows "$MAX_ROWS")
           fi
           uv run --frozen --no-sync python scripts/publish_key_indexes.py "${args[@]}"
       - uses: actions/upload-artifact@v4

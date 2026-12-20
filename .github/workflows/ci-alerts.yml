@@ -13,6 +13,7 @@ on:
       - ETL (new pipeline)
       - Materialize — rulemaking join surface
       - Plan generation retention
+      - Publish DDK catalog bridge
       - Publish comments mirror
       - Publish explorer metadata
       - Publish key indexes

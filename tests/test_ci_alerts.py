@@ -133,6 +133,7 @@ def test_ci_alerts_workflow_references_exact_existing_workflow_names() -> None:
     ci_alerts_doc = yaml.safe_load((WORKFLOW_DIR / "ci-alerts.yml").read_text())
     on_block = ci_alerts_doc[True] if True in ci_alerts_doc else ci_alerts_doc["on"]
     watched = on_block["workflow_run"]["workflows"]
+    assert "Publish DDK catalog bridge" in watched
     assert len(watched) == len(set(watched))
     assert len(watched) <= 50
 
@@ -486,3 +487,47 @@ def test_gh_disabled_issues_fails_loudly_with_error_annotation(
     assert "::error title=CI alerts delivery failed::" in captured.out
     assert "GitHub Issues are disabled on mikewolfd/spicy-regs" in captured.out
     assert "has disabled issues" in captured.err
+
+
+def test_consecutive_failures_preserves_streak_across_skipped_etl_retry(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fake = _FakeGH(
+        issues=[{"number": 42, "title": "ETL (new pipeline)", "state": "open", "comments": ["initial"]}],
+        jobs_by_run={
+            204: [{"name": "key-indexes / publish", "conclusion": "failure", "steps": []}],
+            203: _skipped_etl_retry_jobs(),
+            202: [{"name": "key-indexes / publish", "conclusion": "failure", "steps": []}],
+            201: _skipped_etl_retry_jobs(),
+            200: _full_etl_publish_jobs(),
+            304: [{"name": "publish", "conclusion": "failure", "steps": []}],
+            303: [{"name": "preflight", "conclusion": "success"}, {"name": "publish", "conclusion": "skipped"}],
+            302: [{"name": "publish", "conclusion": "failure", "steps": []}],
+            301: [{"name": "preflight", "conclusion": "success"}, {"name": "publish", "conclusion": "success"}],
+        },
+        run_history={
+            "ETL (new pipeline)": [
+                {"databaseId": 204, "conclusion": "failure", "attempt": 1},
+                {"databaseId": 203, "conclusion": "success", "attempt": 1},
+                {"databaseId": 202, "conclusion": "failure", "attempt": 1},
+                {"databaseId": 201, "conclusion": "success", "attempt": 1},
+                {"databaseId": 200, "conclusion": "success", "attempt": 1},
+            ],
+            "Publish explorer metadata": [
+                {"databaseId": 304, "conclusion": "failure", "attempt": 1},
+                {"databaseId": 303, "conclusion": "success", "attempt": 1},
+                {"databaseId": 302, "conclusion": "failure", "attempt": 1},
+                {"databaseId": 301, "conclusion": "success", "attempt": 1},
+            ],
+        },
+    )
+    monkeypatch.setattr(ci_alerts, "gh", fake)
+
+    etl_ev = _workflow_event(tmp_path, name="ETL (new pipeline)", run_id=204, conclusion="failure")
+    ci_alerts.main(["failure"], env={"GH_REPO": "mikewolfd/spicy-regs", "GITHUB_EVENT_PATH": str(etl_ev)})
+    assert "(consecutive failures: 2)" in fake.issues[0]["comments"][-1]
+
+    exp_ev = _workflow_event(tmp_path, name="Publish explorer metadata", run_id=304, conclusion="failure")
+    ci_alerts.main(["failure"], env={"GH_REPO": "mikewolfd/spicy-regs", "GITHUB_EVENT_PATH": str(exp_ev)})
+    assert fake.issues[1]["title"] == "Publish explorer metadata"
+    assert "(consecutive failures: 2)" in fake.issues[1]["comments"][0]
