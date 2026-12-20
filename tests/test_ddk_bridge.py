@@ -1017,6 +1017,7 @@ def test_key_indexes_are_listed_only_for_the_exact_files_the_release_pins(monkey
             "byteSize": entry["byteSize"],
             "rows": entry["rows"],
             "unique": False,
+            "footerSha256": entry["footerSha256"],
         }]
         assert [i["unique"] for i in indexes if i["dataset"] == "bill-sections"] == [True]
 
@@ -1196,18 +1197,22 @@ def test_key_indexes_isolate_malformed_entries_truthful_unique_and_footer_gating
             ]
             assert len(cc_primary) == 1 and cc_primary[0]["unique"] is False
 
-        # 3. footerSha256 is gated on DDK schema acceptance (omitted on DDK 0.3.0, forwarded once accepted).
+        # 3. footerSha256 is gated on DDK schema acceptance (forwarded on DDK 0.3.2+, omitted on older DDK).
         srv.seed(key_index.MANIFEST_KEY, json.dumps(base_manifest).encode())
-        ext_030, _ = ddk_bridge.collect_key_indexes(collection, fetcher)
-        assert ext_030 is not None
-        assert all("footerSha256" not in idx for idx in ext_030["indexes"])
+        ext_032, _ = ddk_bridge.collect_key_indexes(collection, fetcher)
+        assert ext_032 is not None
+        sk_entries = [i for i in ext_032["indexes"] if i["dataset"] == "court-citation-map"]
+        assert sk_entries[0]["footerSha256"] == valid_sk["footerSha256"]
 
         dp = ddk_bridge._load_ddk_publication()
-        monkeypatch.setattr(dp, "_validate_key_indexes", lambda raw: raw)
-        ext_wave2, _ = ddk_bridge.collect_key_indexes(collection, fetcher)
-        assert ext_wave2 is not None
-        sk_entries = [i for i in ext_wave2["indexes"] if i["dataset"] == "court-citation-map"]
-        assert sk_entries[0]["footerSha256"] == valid_sk["footerSha256"]
+
+        def _reject_footer(raw: Any) -> Any:
+            raise ValueError("footerSha256 unsupported")
+
+        monkeypatch.setattr(dp, "_validate_key_indexes", _reject_footer)
+        ext_legacy, _ = ddk_bridge.collect_key_indexes(collection, fetcher)
+        assert ext_legacy is not None
+        assert all("footerSha256" not in idx for idx in ext_legacy["indexes"])
 
         # 4. Poisoned tables entry cannot shadow valid secondKeys entry on the same (dataset, columns).
         valid_cc_sk = base_manifest[key_index.SECOND_KEYS_SECTION]["court_citations.cluster_id"]
