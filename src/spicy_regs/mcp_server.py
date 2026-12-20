@@ -4101,21 +4101,19 @@ def _tools() -> list[Tool]:
         role: Annotated[str, Field(min_length=1, max_length=64)] | None = None,
         as_of_date: Annotated[str, Field(min_length=10, max_length=10)] | None = None,
     ) -> dict[str, Any]:
-        """Resolve a person or organization across federal datasets using the pinned SpicyEntities catalog.
+        """Resolve a person, organization or government unit with SpicyEntities.
 
-        Pass system='name' to search by canonical name or historical label, system='entity_id' for an
-        opaque SpicyEntities ID (person:... or org:...), system='witness_key' or 'lda_lobbyist' for
-        reviewed witness-lobbyist links (REF-085), or any native scheme (bioguide, uei, cik, ein,
-        fec_candidate, fec_committee, fr_agency, regulations_gov_agency, wikidata, ror, lei, fjc).
-        Returns canonical identity, agency succession walks, cross-system IDs with resolver URLs,
-        standing relationships, and cross-stack links while enforcing publishable visibility by default.
+        On the public server, set mode='candidate'. Use system='name' with identifier set to the name,
+        or pass an exact source system and ID. Returns MATCH, AMBIGUOUS, ABSTAIN or status='unavailable'
+        while the pack is absent, loading or refused. Optional state, role (primary role or organization
+        kind) and as_of_date (snapshot date only) apply to this mode. Use entity_kind='gov_unit' for
+        states, counties and state courts. Preserve leading zeros for system='census_county_fips'.
 
-        For a public snapshot verdict use mode='candidate' with system='name' and identifier set to
-        the query text, or an exact source system and ID. Returns MATCH, AMBIGUOUS, ABSTAIN or
-        status='unavailable' while the pack is absent, loading or refused. Optional state, role (primary role
-        or organization kind), and as_of_date (the pack date only) apply to this mode.
-        In candidate mode, set entity_kind='gov_unit' for state, county and state court names.
-        For a county code use system='census_county_fips' and preserve leading zeros.
+        The default mode='catalog' requires a locally mounted catalog. It supports system='name',
+        'entity_id' (person:... or org:...), 'witness_key', 'lda_lobbyist' or native schemes such as
+        bioguide, uei, cik, ein, fec_candidate, fec_committee, fr_agency, regulations_gov_agency,
+        wikidata, ror, lei or fjc. Results can include canonical identities, historical labels,
+        agency succession, cross-system IDs and relationships. The default audience is publishable.
         """
         from spicy_regs.spicyentities_client import (
             SpicyEntitiesCatalog,
@@ -4184,24 +4182,17 @@ def _tools() -> list[Tool]:
         current_only: bool = False,
         limit: Annotated[int, Field(strict=True, ge=1, le=100)] = 25,
     ) -> dict[str, Any]:
-        """Query publishable SpicyEntities standing relationships across people and organizations.
+        """Find SpicyEntities relationships for a person:... or org:... ID, type or counterparty name.
 
-        Pass entity_id ('person:...' or 'org:...') for standing edges involving that canonical entity
-        (redirects followed automatically), optionally filtered by relationship_type, direction
-        ('both', 'outgoing', 'incoming'), counterparty_name, or current_only. Or omit entity_id and
-        filter by relationship_type and/or counterparty_name. testified_representing records a listed
-        hearing affiliation. Check the hearing record before claiming the witness actually testified.
-        Returns counterparty names, roles/org_kind, date spans, role_detail, type
-        counts, and SHA-256 provenance. judge_of links a judge to a court. appointed_by links a judge
-        to the appointing president. Only exact_day supports day precision. Legacy rows omit precision.
-        Ranges can span gaps. Check episodes for individual intervals and evidence. is_current reflects
-        the publication flag (source_is_current), qualified by assumed_open and conflict. Unknown-date
-        testimony has null is_current and is excluded from current_only. Confirmation (appointed_to)
-        alone cannot establish current tenure.
+        Follows redirects. Filter by direction or current_only. Returns roles, counts, dates, episode
+        evidence and release hashes. Only exact_day supports a specific day. Spans may include gaps.
+        Check assumed_open and conflict before relying on is_current. Undated hearing listings have
+        null current status and are excluded from current_only. A testified_representing listing
+        alone cannot prove testimony. An appointed_to confirmation cannot prove current employment.
+        judge_of identifies the court and appointed_by identifies the appointing president.
 
-        Privacy: strictly audience='publishable' from https://data.spicygov.ai/spicyentities/publication.v1.json
-        (zero private individuals or contribution/financial-disclosure edges). Also queryable via
-        query_sql on spicyentities_projected_relationships. Degrades gracefully if unreachable.
+        Only audience='publishable' rows are eligible. Excludes private individuals, contributions
+        and financial disclosures. Use query_sql on spicyentities_projected_relationships for raw rows.
         """
         from spicy_regs.spicyentities_remote_client import (
             DEFAULT_STATUTORY_NOTICE,
