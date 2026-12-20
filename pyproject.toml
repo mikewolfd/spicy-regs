@@ -27,7 +27,7 @@ dependencies = [
 [project.optional-dependencies]
 operational-runner = ["psutil==7.2.2"] # Birth-checked process cleanup; already in the locked dev runtime.
 comments-reader = ["pyiceberg[pyarrow]==0.12.0"]
-ddk-bridge = ["data-design-kit[rdf]==0.3.0"] # Optional zero-copy DDK + Iceberg v2 catalog bridge (vendored wheel)
+ddk-bridge = ["data-design-kit[rdf]==0.3.2"] # Optional zero-copy DDK + Iceberg v2 catalog bridge (vendored wheel)
 source-readers = [
     "smart-open[s3]==8.0.1", # Conditional seekable S3 streams for remote generation staging
     "spicy-docs[acquisition,html,pdf,pdf-pypdf,bill-diff,courtlistener-local,word,yaml]==0.85.0+readers.20261207.1",
@@ -51,7 +51,7 @@ source-readers = [
     "deltatrack==0.1.0", # spicy-docs' bill-diff extra; git-sourced upstream, so declared here to bind the vendored wheel
 ]
 ddk-bridge = [
-    "data-design-kit[rdf]==0.3.0",
+    "data-design-kit[rdf]==0.3.2",
 ]
 dev = [
     "pre-commit",
@@ -181,7 +181,7 @@ spicy-docs-citations = { path = "vendor/spicy_docs_citations-1.2.3+ss.kew8.20261
 spicy-docs = { path = "vendor/spicy_docs-0.85.0+readers.20261207.1-py3-none-any.whl" }
 rulespec-artifacts = { path = "vendor/rulespec_artifacts-1.1.4-py3-none-any.whl" }
 deltatrack = { path = "vendor/deltatrack-0.1.0-py3-none-any.whl" }
-data-design-kit = { path = "vendor/data_design_kit-0.3.0-py3-none-any.whl" }
+data-design-kit = { path = "vendor/data_design_kit-0.3.2-py3-none-any.whl" }
 
 [tool.uv]
 default-groups = ["source-readers"]
