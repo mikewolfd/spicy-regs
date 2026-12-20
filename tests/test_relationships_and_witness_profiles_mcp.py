@@ -825,7 +825,7 @@ def test_hardened_duckdb_sandbox_and_symlink_cache_rejection(tmp_path, monkeypat
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("precision", ["year", "unknown"])
+@pytest.mark.parametrize("precision", ["year", "unknown", "exact_day"])
 def test_entity_relationships_preserve_evidence_without_inventing_dates(tmp_path, monkeypatch, precision):
     monkeypatch.setenv("SPICYENTITIES_ALLOW_LOOPBACK_HTTP", "1")
     root = tmp_path / "srv"
@@ -837,17 +837,43 @@ def test_entity_relationships_preserve_evidence_without_inventing_dates(tmp_path
         args = {"relationship_type": "testified_representing"}
         [row] = _call_mcp_dict(mcp, "entity_relationships", args)["relationships"]
         assert row["role_detail"] == "President and CEO"
-        assert row["date_precision"] == precision
+        # The first year of a Congress and a year in a page URL are not hearing dates.
+        exact = precision == "exact_day"
+        assert row["date_precision"] == ("exact_day" if exact else "unknown")
+        assert all(e["date_precision"] == row["date_precision"] for e in row["episodes"])
         assert row["source_is_current"] is True
         assert [e["evidence_locator"] for e in row["episodes"]] == ["ct:first", "ct:last"]
-        expected = ["2025", "2026"] if precision == "year" else [None, None]
+        expected = ["2025-01-01", "2026-01-01"] if exact else [None, None]
         assert [row["valid_from"], row["valid_through"]] == expected
         assert [e["valid_from"] for e in row["episodes"]] == expected
         assert [e["valid_through"] for e in row["episodes"]] == expected
-        assert row["is_current"] is (True if precision == "year" else None)
+        assert row["is_current"] is (True if exact else None)
         current = _call_mcp_dict(mcp, "entity_relationships", {**args, "current_only": True})
-        assert current["count"] == current["total_matching_relationships"] == int(precision == "year")
-        assert current["relationships"] == ([row] if precision == "year" else [])
+        assert current["count"] == current["total_matching_relationships"] == int(exact)
+        assert current["relationships"] == ([row] if exact else [])
+
+
+def test_current_filter_distinguishes_observations_from_active_roles():
+    # Only the dated confirmation itself is supported. A filing about a prior role
+    # does not establish that the person still holds it. Keep other open roles.
+    rows = """(SELECT * FROM (VALUES
+        ('appointed_to', 'congress:nominations', DATE '2026-11-22', NULL, 'exact_day'),
+        ('appointed_to', 'congress:nominations', DATE '2003-08-01', NULL, 'exact_day'),
+        ('former_official_of', 'lda:covered-position', DATE '2025-01-01', DATE '2026-11-22', 'year'),
+        ('judge_of', 'fjc:service', DATE '2020-06-15', NULL, 'exact_day')
+    ) AS t(relationship_type, asserted_by, valid_from, valid_through, date_precision))"""
+    scan = f"(SELECT *, TRUE AS is_current, DATE '2026-11-22' AS as_of FROM {rows})"
+    with duckdb.connect() as con:
+        result = con.execute(
+            f"SELECT relationship_type, valid_from::VARCHAR, effective_current FROM {se_mod._qualified_relationships(scan)} "
+            "ORDER BY relationship_type, valid_from"
+        ).fetchall()
+    assert result == [
+        ("appointed_to", "2003-08-01", None),
+        ("appointed_to", "2026-11-22", True),
+        ("former_official_of", "2025-01-01", None),
+        ("judge_of", "2020-06-15", True),
+    ]
 
 
 def test_relationship_dates_and_episode_integrity():
@@ -931,8 +957,11 @@ def test_entity_relationships_queries_redirects_caching_and_sql_safety(tmp_path,
         bob_cur = query_entity_relationships(
             entity_id="person:2222222222222222", current_only=True, pointer_url=pointer_url, cache_dir=cache_dir
         )
-        assert bob_cur["count"] == 1
-        assert bob_cur["relationships"][0]["relationship_type"] == "appointed_to"
+        confirmation = next(r for r in bob_all["relationships"] if r["relationship_type"] == "appointed_to")
+        assert confirmation["source_is_current"] is True and confirmation["is_current"] is None
+        assert confirmation["valid_from"] == "2019-01-01"
+        assert bob_cur["count"] == bob_cur["total_matching_relationships"] == 0
+        assert bob_cur["relationships"] == []
 
         apex_in = query_entity_relationships(
             entity_id="org:cccc3333cccc3333",

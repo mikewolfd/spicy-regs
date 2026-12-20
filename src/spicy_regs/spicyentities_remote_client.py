@@ -118,13 +118,13 @@ PROJECTED_RELATIONSHIPS_COLUMNS: tuple[dict[str, Any], ...] = (
     {"column_name": "role_detail", "column_type": "VARCHAR", "description": "Observed title or role detail for the standing relationship."},
     {"column_name": "valid_from", "column_type": "DATE", "description": "Start bound. Check date_precision before treating it as an exact day."},
     {"column_name": "valid_through", "column_type": "DATE", "description": "End bound, null if open. Bounds can span gaps."},
-    {"column_name": "is_current", "column_type": "BOOLEAN", "description": "Publication flag. Unknown testimony dates cannot establish current status."},
+    {"column_name": "is_current", "column_type": "BOOLEAN", "description": "Source interval flag. Confirmations and prior-role filings cannot establish ongoing employment."},
     {"column_name": "assumed_open", "column_type": "BOOLEAN", "description": "Whether current status is assumed open without explicit end date."},
     {"column_name": "asserted_by", "column_type": "VARCHAR", "description": "Source dataset/assertion provenance for the relationship."},
     {"column_name": "episode_count", "column_type": "BIGINT", "description": "Count of corroborating episodes supporting this standing edge."},
     {
         "column_name": "date_precision", "column_type": "VARCHAR",
-        "description": "Only exact_day establishes day precision. Null for legacy releases.",
+        "description": "Only exact_day establishes day precision. Hearing years can be Congress or URL proxies. Null for legacy releases.",
     },
     {
         "column_name": "episode_evidence", "column_type": "VARCHAR",
@@ -996,6 +996,23 @@ def _relationship_scan(path: Path) -> str:
     )
 
 
+def _qualified_relationships(scan: str) -> str:
+    """Qualify the publication flag before counting, filtering, ranking and display."""
+    return f"""(SELECT *, CASE
+        WHEN relationship_type = 'testified_representing' AND date_precision IN ('unknown', 'year') THEN NULL
+        WHEN is_current AND relationship_type = 'appointed_to' AND asserted_by = 'congress:nominations'
+             AND valid_through IS NULL AND valid_from < as_of THEN NULL
+        WHEN is_current AND relationship_type = 'former_official_of' THEN NULL
+        ELSE is_current END AS effective_current
+        FROM {scan})"""
+
+
+def _supported_precision(precision: str | None, *, hearing: bool) -> str | None:
+    # The legacy publisher supplied the first year of a Congress or a URL year
+    # when no hearing day was available. Neither is a dated appearance.
+    return "unknown" if hearing and precision == "year" else precision
+
+
 def _relationship_date(value: str | None, precision: str | None) -> str | None:
     """Render only supported precision. Preserve legacy bounds without claiming a precision."""
     if not value:
@@ -1009,7 +1026,9 @@ def _relationship_date(value: str | None, precision: str | None) -> str | None:
     return None
 
 
-def _relationship_episodes(evidence: str | None, count: int) -> list[dict[str, str | None]]:
+def _relationship_episodes(
+    evidence: str | None, count: int, *, hearing: bool = False,
+) -> list[dict[str, str | None]]:
     if evidence is None:
         return []
     episodes = []
@@ -1017,7 +1036,8 @@ def _relationship_episodes(evidence: str | None, count: int) -> list[dict[str, s
         fields = record.split("\x1f")
         if len(fields) != 6:
             raise SpicyEntitiesIntegrityError("Malformed public relationship episode.")
-        start, end, precision, basis, source, locator = fields
+        start, end, recorded, basis, source, locator = fields
+        precision = _supported_precision(recorded, hearing=hearing)
         episodes.append({
             "valid_from": _relationship_date(start, precision),
             "valid_through": _relationship_date(end, precision),
@@ -1117,12 +1137,7 @@ def query_entity_relationships(
         res_path = ensure_spicyentities_table_cached(pub, "entity_resolution", cache_dir=cache_dir)
         allowed_paths.append(res_path)
 
-    # Unknown testimony dates can use the publication day as a placeholder.
-    # Apply the same qualification before ranking, filtering, counting and display.
-    rel_scan = (
-        "(SELECT *, CASE WHEN relationship_type = 'testified_representing' AND date_precision = 'unknown' "
-        f"THEN NULL ELSE is_current END AS effective_current FROM {_relationship_scan(rel_path)})"
-    )
+    rel_scan = _qualified_relationships(_relationship_scan(rel_path))
     people_scan = _sql_parquet(people_path)
     orgs_scan = _sql_parquet(orgs_path)
 
@@ -1360,6 +1375,8 @@ def query_entity_relationships(
             edge_dir = "edge"
             counterparty = None
 
+        hearing = rel_type == "testified_representing"
+        date_precision = _supported_precision(date_precision, hearing=hearing)
         edge_payload: dict[str, Any] = {
             "relationship_key": rel_key,
             "relationship_type": rel_type,
@@ -1370,7 +1387,7 @@ def query_entity_relationships(
             "valid_from": _relationship_date(valid_from, date_precision),
             "valid_through": _relationship_date(valid_through, date_precision),
             "date_precision": date_precision,
-            "episodes": _relationship_episodes(episode_evidence, episode_count),
+            "episodes": _relationship_episodes(episode_evidence, episode_count, hearing=hearing),
             "is_current": is_current,
             "source_is_current": source_is_current,
             "assumed_open": bool(assumed_open) if assumed_open is not None else False,

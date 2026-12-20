@@ -4186,9 +4186,11 @@ def _tools() -> list[Tool]:
 
         Follows redirects. Filter by direction or current_only. Returns roles, counts, dates, episode
         evidence and release hashes. Only exact_day supports a specific day. Spans may include gaps.
-        Check assumed_open and conflict before relying on is_current. Undated hearing listings have
-        null current status and are excluded from current_only. A testified_representing listing
-        alone cannot prove testimony. An appointed_to confirmation cannot prove current employment.
+        Check assumed_open and conflict. source_is_current is the raw interval flag. current_only
+        excludes undated hearings, prior-role filings and confirmations carried forward without
+        an end. A testified_representing listing alone cannot prove testimony. Its year can be a
+        Congress or URL estimate, returned as unknown. An appointed_to confirmation cannot prove
+        current employment. former_official_of dates refer to filings, not employment dates.
         judge_of identifies the court and appointed_by identifies the appointing president.
 
         Only audience='publishable' rows are eligible. Excludes private individuals, contributions
