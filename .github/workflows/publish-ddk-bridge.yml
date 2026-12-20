@@ -124,6 +124,10 @@ jobs:
               ;;
           esac
 
+      - name: Mark DDK catalog publish
+        if: inputs.mode == 'publish'
+        run: echo "Published DDK catalog release"
+
       - name: Summarize bridge execution
         if: always()
         env:

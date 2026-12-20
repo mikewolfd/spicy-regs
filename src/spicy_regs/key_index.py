@@ -2,8 +2,9 @@
 
 Each key index is a compact, immutable sidecar Parquet file containing only one key's
 columns (a table's declared identity, or a key listed in ``SECOND_KEYS``) plus ``__row_pos``
-(0-based global physical row position across ordered members), sorted ascending in UTF-8
-byte order with nulls last and 1,024-row pages.
+(0-based global physical row position across ordered members), sorted ascending
+(UTF-8 byte order for string keys, natural ascending order for non-string scalar keys,
+with ties broken by ascending ``__row_pos``), with nulls last and 1,024-row pages.
 Target data tables, browse orders, row-aligned checkpoints, positional release checks,
 and dashboard SHA-256 pins remain untouched.
 """
@@ -11,6 +12,7 @@ and dashboard SHA-256 pins remain untouched.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import hashlib
 import json
 import os
@@ -20,8 +22,8 @@ import time
 import urllib.error
 import urllib.request
 import warnings
-from collections.abc import Iterable, Sequence
-from dataclasses import dataclass
+from collections.abc import Callable, Iterable, Sequence
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from functools import lru_cache
 from pathlib import Path
@@ -39,6 +41,7 @@ KEY_INDEX_VERSION = 1
 MANIFEST_KEY = "key-indexes.v1.json"
 OBJECT_PREFIX = "key-indexes/v1"
 KEY_INDEX_FOOTER_KEY = parquet_layout.KEY_INDEX_META_KEY
+DDK_KEY_INDEX_FOOTER_KEY = b"ddk.key_index.v1"
 ROW_POS_COLUMN = "__row_pos"
 DEFAULT_ROW_GROUP_ROWS = 16_384
 LARGE_ROW_GROUP_ROWS = 65_536
@@ -111,16 +114,21 @@ class KeyIndexReceipt:
     duplicate_keys: int
     disjoint_leading: bool
     members: tuple[KeyIndexMember, ...]
+    footer_sha256: str = ""
 
     def manifest_entry(self, object_key: str) -> dict[str, Any]:
-        return {
+        entry: dict[str, Any] = {
             "key": object_key,
             "sha256": self.sha256,
             "byteSize": self.byte_size,
             "rows": self.rows,
             "identity": list(self.identity),
             "members": [m.binding_dict() for m in self.members],
+            "unique": self.duplicate_keys == 0,
         }
+        if self.footer_sha256:
+            entry["footerSha256"] = self.footer_sha256
+        return entry
 
 
 def index_id(table: str, columns: Sequence[str]) -> str:
@@ -144,6 +152,28 @@ def _file_sha256(path: Path) -> str:
         for chunk in iter(lambda: fh.read(1024 * 1024), b""):
             h.update(chunk)
     return "sha256:" + h.hexdigest()
+
+
+def _parquet_footer_sha256(path: Path) -> str:
+    """Compute SHA-256 of the Parquet FileMetaData footer bytes (matching DDK)."""
+    size = path.stat().st_size
+    if size < 12:
+        raise ValueError(f"{path}: Parquet file too small ({size} bytes)")
+    with path.open("rb") as fh:
+        if fh.read(4) != b"PAR1":
+            raise ValueError(f"{path}: missing Parquet header magic")
+        fh.seek(size - 8)
+        tail = fh.read(8)
+        if len(tail) != 8 or tail[4:] != b"PAR1":
+            raise ValueError(f"{path}: missing Parquet footer magic")
+        footer_len = int.from_bytes(tail[:4], "little")
+        if not 0 < footer_len <= size - 12:
+            raise ValueError(f"{path}: invalid Parquet footer length {footer_len}")
+        fh.seek(size - 8 - footer_len)
+        footer_bytes = fh.read(footer_len)
+        if len(footer_bytes) != footer_len:
+            raise ValueError(f"{path}: truncated Parquet footer bytes")
+    return hashlib.sha256(footer_bytes).hexdigest()
 
 
 def _is_remote(source: str) -> bool:
@@ -294,30 +324,55 @@ def _head_remote_member(member: KeyIndexMember, *, user_agent: str, retries: int
     return None
 
 
-def _validate_members_and_schema(
+def _extract_top_level_parquet_columns(
+    schema_rows: Sequence[tuple[Any, ...]],
+) -> dict[str, dict[str, tuple[str | None, int | None]]]:
+    """Parse DuckDB ``parquet_schema()`` pre-order rows into top-level columns per file."""
+    by_file: dict[str, dict[str, tuple[str | None, int | None]]] = {}
+    stack: list[int] = []
+    cur_file: str | None = None
+    for file_name, name, duckdb_type, num_children in schema_rows:
+        while stack and stack[-1] == 0:
+            stack.pop()
+        file_key = str(file_name)
+        # Anchor on each file's root node regardless of writer name (pyarrow/DuckDB/Polars).
+        if file_key != cur_file or not stack:
+            cur_file = file_key
+            by_file.setdefault(cur_file, {})
+            stack = [int(num_children)] if num_children is not None and int(num_children) > 0 else []
+            continue
+        is_top_level = len(stack) == 1
+        stack[-1] -= 1
+        if is_top_level:
+            by_file[file_key][str(name)] = (
+                str(duckdb_type) if duckdb_type is not None else None,
+                int(num_children) if num_children is not None else None,
+            )
+        if num_children is not None and int(num_children) > 0:
+            stack.append(int(num_children))
+    return by_file
+
+
+def _inspect_member_schemas_and_rows(
     members: Sequence[KeyIndexMember],
-    identity: Sequence[str],
     *,
+    requested_columns: Sequence[str],
     user_agent: str,
-) -> tuple[pa.Schema, dict[str, str | None]]:
-    """Validate member byte size, row count, SHA-256 (local) or HEAD size/ETag (remote), and schema.
-
-    Note on remote members: DuckDB range-reads only the projected identity columns rather than
-    downloading multi-GB payloads. Remote validation pins Content-Length and pre/post strong ETag
-    against immutable content-addressed generation URLs; full byte-hash verification runs on local files.
-    """
-    if not members:
-        raise ValueError("key index requires at least one member")
-    if not identity or len(set(identity)) != len(identity):
-        raise ValueError(f"invalid identity columns: {identity!r}")
-    if ROW_POS_COLUMN in identity:
-        raise ValueError(f"identity cannot contain reserved column {ROW_POS_COLUMN!r}")
-
-    schema_types: list[tuple[str, pa.DataType]] | None = None
+    con: duckdb.DuckDBPyConnection | None = None,
+) -> tuple[
+    list[tuple[str, dict[str, pa.DataType]]],
+    list[tuple[str, dict[str, tuple[str | None, int | None]], pa.Schema]],
+    dict[str, str | None],
+]:
+    """Verify per-member byte size/SHA/rows and collect available column types once."""
+    local_members_info: list[tuple[str, dict[str, pa.DataType]]] = []
+    remote_members: list[KeyIndexMember] = []
     remote_etags: dict[str, str | None] = {}
+
     for member in members:
         if _is_remote(member.source):
             remote_etags[member.source] = _head_remote_member(member, user_agent=user_agent)
+            remote_members.append(member)
             continue
         p = Path(member.source)
         actual_size = p.stat().st_size
@@ -329,30 +384,140 @@ def _validate_members_and_schema(
         pf = pq.ParquetFile(p)
         if pf.metadata.num_rows != member.rows:
             raise ValueError(f"{p}: rows {pf.metadata.num_rows} != expected {member.rows}")
-        missing = [c for c in identity if c not in pf.schema_arrow.names]
+        col_map = {field.name: field.type for field in pf.schema_arrow}
+        local_members_info.append((str(p), col_map))
+
+    remote_members_info: list[tuple[str, dict[str, tuple[str | None, int | None]], pa.Schema]] = []
+    if remote_members:
+        remote_sources = list(dict.fromkeys(m.source for m in remote_members))
+        owns_con = con is None
+        if owns_con:
+            con = _open_duckdb(memory_limit="512MB", temp_dir=None, user_agent=user_agent, load_http=True)
+        assert con is not None
+        try:
+            if len(remote_sources) == 1:
+                src0 = remote_sources[0]
+                arrow_schema = con.sql(
+                    f"SELECT * FROM read_parquet({_quote_lit(src0)}, hive_partitioning=false) LIMIT 0"
+                ).to_arrow_table().schema
+                top_cols: dict[str, tuple[str | None, int | None]] = {
+                    field.name: (str(field.type), 1 if pa.types.is_nested(field.type) else None)
+                    for field in arrow_schema
+                }
+                remote_members_info.append((src0, top_cols, arrow_schema))
+            else:
+                sources_sql = "[" + ", ".join(_quote_lit(src) for src in remote_sources) + "]"
+                meta_rows = con.sql(
+                    f"SELECT file_name, num_rows FROM parquet_file_metadata({sources_sql})"
+                ).fetchall()
+                rows_by_source = {str(fname): int(nrows) for fname, nrows in meta_rows}
+                for member in remote_members:
+                    if member.source not in rows_by_source:
+                        raise ValueError(f"{member.source}: missing from remote parquet_file_metadata")
+                    if rows_by_source[member.source] != member.rows:
+                        raise ValueError(
+                            f"{member.source}: rows {rows_by_source[member.source]} != expected {member.rows}"
+                        )
+                schema_rows = con.sql(
+                    f"SELECT file_name, name, duckdb_type, num_children FROM parquet_schema({sources_sql})"
+                ).fetchall()
+                top_by_source = _extract_top_level_parquet_columns(schema_rows)
+                src0_cols = top_by_source.get(remote_sources[0], {})
+                proj_cols = [c for c in dict.fromkeys(requested_columns) if c in src0_cols]
+                if proj_cols:
+                    cols_sql = ", ".join(_quote_ident(c) for c in proj_cols)
+                    arrow_schema = con.sql(
+                        f"SELECT {cols_sql} FROM read_parquet({_quote_lit(remote_sources[0])}, hive_partitioning=false) LIMIT 0"
+                    ).to_arrow_table().schema
+                else:
+                    arrow_schema = pa.schema([])
+                for src in remote_sources:
+                    if src not in top_by_source:
+                        raise ValueError(f"{src}: missing from remote parquet_schema")
+                    remote_members_info.append((src, top_by_source[src], arrow_schema))
+        finally:
+            if owns_con:
+                con.close()
+
+    return local_members_info, remote_members_info, remote_etags
+
+
+def _resolve_target_schema(
+    identity: Sequence[str],
+    local_members_info: Sequence[tuple[str, dict[str, pa.DataType]]],
+    remote_members_info: Sequence[tuple[str, dict[str, tuple[str | None, int | None]], pa.Schema]],
+) -> pa.Schema:
+    """Validate and resolve the Arrow schema for one key-index target from pre-read member metadata."""
+    if not identity or len(set(identity)) != len(identity):
+        raise ValueError(f"invalid identity columns: {identity!r}")
+    if ROW_POS_COLUMN in identity:
+        raise ValueError(f"identity cannot contain reserved column {ROW_POS_COLUMN!r}")
+
+    schema_types: list[tuple[str, pa.DataType]] | None = None
+    for src, col_map in local_members_info:
+        missing = [c for c in identity if c not in col_map]
         if missing:
-            raise ValueError(f"{p}: missing identity columns {missing}")
-        cur_types = [(c, _unwrap_identity_type(pf.schema_arrow.field(c).type, c)) for c in identity]
+            raise ValueError(f"{src}: missing identity columns {missing}")
+        cur_types = [(c, _unwrap_identity_type(col_map[c], c)) for c in identity]
         if schema_types is None:
             schema_types = cur_types
         elif cur_types != schema_types:
-            raise ValueError(f"{p}: identity schema types differ across members")
+            raise ValueError(f"{src}: identity schema types differ across members")
 
-    if schema_types is not None:
-        fields = [pa.field(name, dtype, nullable=True) for name, dtype in schema_types]
-        return pa.schema([*fields, pa.field(ROW_POS_COLUMN, pa.int64(), nullable=False)]), remote_etags
-
-    con = _open_duckdb(memory_limit="512MB", temp_dir=None, user_agent=user_agent, load_http=True)
-    try:
-        cols_sql = ", ".join(_quote_ident(c) for c in identity)
-        rel = con.sql(f"SELECT {cols_sql} FROM read_parquet({_quote_lit(members[0].source)}) LIMIT 0")
-        arrow_schema = rel.to_arrow_table().schema
-        fields = [
-            pa.field(c, _unwrap_identity_type(arrow_schema.field(c).type, c), nullable=True) for c in identity
+    if remote_members_info:
+        baseline_duck_types: list[tuple[str, str | None]] | None = None
+        first_arrow_schema = remote_members_info[0][2]
+        for src, top_cols, _ in remote_members_info:
+            missing = [c for c in identity if c not in top_cols]
+            if missing:
+                raise ValueError(f"{src}: missing identity columns {missing}")
+            cur_duck: list[tuple[str, str | None]] = []
+            for c in identity:
+                dtype_str, num_children = top_cols[c]
+                if num_children is not None and num_children > 0:
+                    raise ValueError(f"Nested identity column {c!r} is unsupported")
+                cur_duck.append((c, dtype_str))
+            if baseline_duck_types is None:
+                baseline_duck_types = cur_duck
+            elif cur_duck != baseline_duck_types:
+                raise ValueError(f"{src}: identity schema types differ across members")
+        remote_types = [
+            (c, _unwrap_identity_type(first_arrow_schema.field(c).type, c)) for c in identity
         ]
-        return pa.schema([*fields, pa.field(ROW_POS_COLUMN, pa.int64(), nullable=False)]), remote_etags
-    finally:
-        con.close()
+        if schema_types is None:
+            schema_types = remote_types
+        elif remote_types != schema_types:
+            raise ValueError("remote and local identity schema types differ across members")
+
+    assert schema_types is not None
+    fields = [pa.field(name, dtype, nullable=True) for name, dtype in schema_types]
+    return pa.schema([*fields, pa.field(ROW_POS_COLUMN, pa.int64(), nullable=False)])
+
+
+def _validate_members_and_schema(
+    members: Sequence[KeyIndexMember],
+    identity: Sequence[str],
+    *,
+    user_agent: str,
+) -> tuple[pa.Schema, dict[str, str | None]]:
+    """Validate member byte size, row count, SHA-256 (local) or HEAD/footer (remote), and schema.
+
+    Note on remote members: DuckDB range-reads only Parquet footers and projected key columns rather
+    than downloading multi-GB payloads. Remote validation checks Content-Length, per-member footer row
+    counts and schema agreement, and pre/post strong ETags against immutable generation URLs.
+    """
+    if not members:
+        raise ValueError("key index requires at least one member")
+    if not identity or len(set(identity)) != len(identity):
+        raise ValueError(f"invalid identity columns: {identity!r}")
+    if ROW_POS_COLUMN in identity:
+        raise ValueError(f"identity cannot contain reserved column {ROW_POS_COLUMN!r}")
+
+    local_info, remote_info, remote_etags = _inspect_member_schemas_and_rows(
+        members, requested_columns=identity, user_agent=user_agent
+    )
+    index_schema = _resolve_target_schema(identity, local_info, remote_info)
+    return index_schema, remote_etags
 
 
 def _open_duckdb(
@@ -382,163 +547,340 @@ def _open_duckdb(
     return con
 
 
-def _build_in_memory_arrow(
+def _read_arrow_columns_with_row_pos(
     members: Sequence[KeyIndexMember],
-    identity: Sequence[str],
-    index_schema: pa.Schema,
-) -> tuple[pa.Table, int, int]:
+    columns: Sequence[str],
+    combined_schema: pa.Schema,
+) -> pa.Table:
     parts: list[pa.Table] = []
     offset = 0
     for member in members:
         if member.rows == 0:
             continue
-        sub = pq.ParquetFile(member.source).read(columns=list(identity))
+        sub = pq.ParquetFile(member.source).read(columns=list(columns))
         decoded_cols = []
-        for col_name in identity:
+        for col_name in columns:
             col = sub.column(col_name)
             if pa.types.is_dictionary(col.type):
                 col = _compute("dictionary_decode", col)
             decoded_cols.append(col)
         pos = _row_pos_array(offset, sub.num_rows)
-        part = pa.table([*decoded_cols, pos], schema=index_schema)
+        part = pa.table([*decoded_cols, pos], schema=combined_schema)
         parts.append(part)
         offset += sub.num_rows
     if not parts:
-        return index_schema.empty_table(), 0, 0
-    combined = pa.concat_tables(parts)
-    sort_keys = [(c, "ascending") for c in identity] + [(ROW_POS_COLUMN, "ascending")]
-    ordered = combined.sort_by(sort_keys, null_placement="at_end")
-    null_keys, dup_keys, _ = _count_nulls_and_dups_in_batch(ordered, identity, None)
-    return ordered, null_keys, dup_keys
+        return combined_schema.empty_table()
+    return pa.concat_tables(parts)
 
 
-def _write_out_of_core_duckdb(
+def _write_arrow_table_index(
+    ordered: pa.Table,
+    index_schema: pa.Schema,
+    staged_path: Path,
+    *,
+    table: str,
+    identity: Sequence[str],
+    total_rows: int,
+    null_keys: int,
+    dup_keys: int,
     members: Sequence[KeyIndexMember],
+    row_group_rows: int,
+    max_rows_per_page: int,
+) -> None:
+    sorting = pq.SortingColumn.from_ordering(
+        index_schema, [(c, "ascending") for c in identity], null_placement="at_end"
+    )
+    with parquet_layout.ParquetWriter(
+        staged_path,
+        index_schema,
+        compression="zstd",
+        compression_level=3,
+        max_rows_per_page=max_rows_per_page,
+        write_statistics=list(identity),
+        sorting_columns=sorting,
+        use_dictionary=_dictionary_setting(identity),
+    ) as writer:
+        writer.add_key_value_metadata(
+            _footer_metadata_entries(table, identity, total_rows, null_keys, dup_keys, members)
+        )
+        writer.write_table(ordered, row_group_size=row_group_rows)
+
+
+def _stream_duckdb_reader_to_parquet(
+    reader: Any,
     identity: Sequence[str],
     index_schema: pa.Schema,
     staged_path: Path,
     *,
     table: str,
     total_rows: int,
+    members: Sequence[KeyIndexMember],
     row_group_rows: int,
     max_rows_per_page: int,
-    memory_limit: str,
-    temp_dir: Path | None,
-    user_agent: str,
-    load_http: bool,
 ) -> tuple[int, int]:
-    """Stream sorted identity + global __row_pos from DuckDB into BufferedParquetWriter.
+    sorting = pq.SortingColumn.from_ordering(
+        index_schema, [(c, "ascending") for c in identity], null_placement="at_end"
+    )
+    null_keys = 0
+    dup_keys = 0
+    prev_last: pa.Table | None = None
+    written_rows = 0
+    with parquet_layout.BufferedParquetWriter(
+        staged_path,
+        index_schema,
+        compression="zstd",
+        compression_level=3,
+        max_rows_per_page=max_rows_per_page,
+        write_statistics=list(identity),
+        sorting_columns=sorting,
+        use_dictionary=_dictionary_setting(identity),
+    ) as writer:
+        for batch in reader:
+            if batch.num_rows == 0:
+                continue
+            cast_batch = pa.Table.from_batches([batch]).cast(index_schema)
+            nk, dk, prev_last = _count_nulls_and_dups_in_batch(cast_batch, identity, prev_last)
+            null_keys += nk
+            dup_keys += dk
+            written_rows += cast_batch.num_rows
+            writer.write_table(cast_batch, row_group_size=row_group_rows)
+        if written_rows != total_rows:
+            raise ValueError(f"{table}: DuckDB key index streamed {written_rows} rows, expected {total_rows}")
+        writer.add_key_value_metadata(
+            _footer_metadata_entries(table, identity, total_rows, null_keys, dup_keys, members)
+        )
+    return null_keys, dup_keys
 
-    Uses DuckDB's ``file_row_number=true`` so each member's 0-based physical row index
-    is exact even when DuckDB reads row groups in parallel.
-    """
+
+def _verify_remote_etags(
+    members: Sequence[KeyIndexMember],
+    remote_etags: dict[str, str | None],
+    *,
+    user_agent: str,
+) -> None:
+    """Re-verify remote strong ETags after reading to catch mid-build replacements."""
+    for member in members:
+        if _is_remote(member.source):
+            after_etag = _head_remote_member(member, user_agent=user_agent)
+            if remote_etags.get(member.source) != after_etag:
+                raise ValueError(f"{member.source}: remote ETag changed during key index build")
+
+
+def _duckdb_select_parts(members: Sequence[KeyIndexMember], columns: Sequence[str]) -> list[str]:
     select_parts: list[str] = []
     offset = 0
-    cols_sql = ", ".join(_quote_ident(c) for c in identity)
+    cols_sql = ", ".join(_quote_ident(c) for c in columns)
     for member in members:
         if member.rows > 0:
             select_parts.append(
                 f"SELECT {cols_sql}, CAST({offset} + file_row_number AS BIGINT) AS {_quote_ident(ROW_POS_COLUMN)} "
-                f"FROM read_parquet({_quote_lit(member.source)}, file_row_number=true)"
+                f"FROM read_parquet({_quote_lit(member.source)}, file_row_number=true, hive_partitioning=false)"
             )
             offset += member.rows
+    return select_parts
 
-    sorting = pq.SortingColumn.from_ordering(
-        index_schema, [(c, "ascending") for c in identity], null_placement="at_end"
+
+def _duckdb_order_sql(identity: Sequence[str]) -> str:
+    return (
+        ", ".join(f"{_quote_ident(c)} ASC NULLS LAST" for c in identity)
+        + f", {_quote_ident(ROW_POS_COLUMN)} ASC"
     )
-    use_dict = _dictionary_setting(identity)
 
-    if not select_parts:
-        footer_payload = _footer_metadata(table, identity, 0, 0, 0, members)
-        with parquet_layout.ParquetWriter(
-            staged_path,
-            index_schema,
-            compression="zstd",
-            compression_level=3,
-            max_rows_per_page=max_rows_per_page,
-            write_statistics=list(identity),
-            sorting_columns=sorting,
-            use_dictionary=use_dict,
-        ) as writer:
-            writer.add_key_value_metadata({KEY_INDEX_FOOTER_KEY: footer_payload})
-            writer.write_table(index_schema.empty_table())
-        return 0, 0
 
-    order_sql = ", ".join(f"{_quote_ident(c)} ASC NULLS LAST" for c in identity)
-    order_sql += f", {_quote_ident(ROW_POS_COLUMN)} ASC"
-    use_two_phase = len(select_parts) > TWO_PHASE_MEMBER_THRESHOLD or total_rows > LARGE_ROW_GROUP_THRESHOLD_ROWS
+def _run_target_step(
+    ident_tuple: tuple[str, ...],
+    build_fn: Callable[[], KeyIndexReceipt],
+    receipts: list[KeyIndexReceipt],
+    on_receipt: Callable[[KeyIndexReceipt], None] | None,
+    on_error: Callable[[tuple[str, ...], Exception], None] | None,
+) -> None:
+    try:
+        receipt = build_fn()
+        receipts.append(receipt)
+        if on_receipt is not None:
+            on_receipt(receipt)
+    except Exception as exc:
+        if on_error is not None:
+            on_error(ident_tuple, exc)
+            return
+        raise
 
-    with tempfile.TemporaryDirectory(prefix="spicy-key-index-") as spill:
-        spill_path = Path(spill)
-        if use_two_phase:
-            tmp_dir = temp_dir or (spill_path / "tmp")
-            tmp_dir.mkdir(parents=True, exist_ok=True)
-            db_path = spill_path / "work.duckdb"
-            con = _open_duckdb(
-                memory_limit=memory_limit,
-                temp_dir=tmp_dir,
-                user_agent=user_agent,
-                load_http=load_http,
-                database=str(db_path),
-                threads=min(8, os.cpu_count() or 4),
-            )
-        else:
-            con = _open_duckdb(
-                memory_limit=memory_limit,
-                temp_dir=temp_dir or spill_path,
-                user_agent=user_agent,
-                load_http=load_http,
-                threads=min(4, os.cpu_count() or 4),
-            )
-        try:
-            if use_two_phase:
-                created = False
-                for start in range(0, len(select_parts), INGEST_BATCH_MEMBERS):
-                    union = " UNION ALL ".join(select_parts[start : start + INGEST_BATCH_MEMBERS])
-                    if not created:
-                        con.execute(f"CREATE TABLE _keys AS {union}")
-                        created = True
-                    else:
-                        con.execute(f"INSERT INTO _keys {union}")
-                con.execute("CHECKPOINT")
-                con.execute("SET threads = 2")
-                reader = con.execute(f"SELECT * FROM _keys ORDER BY {order_sql}").to_arrow_reader(
-                    batch_size=row_group_rows
-                )
+
+def _build_arrow_indexes(
+    members: tuple[KeyIndexMember, ...],
+    valid_targets: Sequence[tuple[tuple[str, ...], Path, pa.Schema]],
+    *,
+    table: str,
+    total_rows: int,
+    row_group_rows: int,
+    max_rows_per_page: int,
+    receipts: list[KeyIndexReceipt],
+    on_receipt: Callable[[KeyIndexReceipt], None] | None,
+    on_error: Callable[[tuple[str, ...], Exception], None] | None,
+) -> None:
+    all_columns = tuple(dict.fromkeys(col for ident, _, _ in valid_targets for col in ident))
+    field_by_name = {f.name: f for _, _, sch in valid_targets for f in sch}
+    full_schema = pa.schema(
+        [field_by_name[c] for c in all_columns] + [pa.field(ROW_POS_COLUMN, pa.int64(), nullable=False)]
+    )
+    combined = _read_arrow_columns_with_row_pos(members, all_columns, full_schema)
+    for ident_tuple, target, index_schema in valid_targets:
+        def _build(
+            ident: tuple[str, ...] = ident_tuple,
+            out: Path = target,
+            schema: pa.Schema = index_schema,
+        ) -> KeyIndexReceipt:
+            if combined.num_rows == 0:
+                ordered, null_keys, dup_keys = schema.empty_table(), 0, 0
             else:
-                query = f"SELECT * FROM ({' UNION ALL '.join(select_parts)}) ORDER BY {order_sql}"
-                reader = con.execute(query).to_arrow_reader(batch_size=row_group_rows)
-            null_keys = 0
-            dup_keys = 0
-            prev_last: pa.Table | None = None
-            written_rows = 0
-            with parquet_layout.BufferedParquetWriter(
-                staged_path,
-                index_schema,
-                compression="zstd",
-                compression_level=3,
-                max_rows_per_page=max_rows_per_page,
-                write_statistics=list(identity),
-                sorting_columns=sorting,
-                use_dictionary=use_dict,
-            ) as writer:
-                for batch in reader:
-                    if batch.num_rows == 0:
-                        continue
-                    cast_batch = pa.Table.from_batches([batch]).cast(index_schema)
-                    nk, dk, prev_last = _count_nulls_and_dups_in_batch(cast_batch, identity, prev_last)
-                    null_keys += nk
-                    dup_keys += dk
-                    written_rows += cast_batch.num_rows
-                    writer.write_table(cast_batch, row_group_size=row_group_rows)
-                if written_rows != total_rows:
-                    raise ValueError(f"{table}: DuckDB key index streamed {written_rows} rows, expected {total_rows}")
-                writer.add_key_value_metadata(
-                    {KEY_INDEX_FOOTER_KEY: _footer_metadata(table, identity, total_rows, null_keys, dup_keys, members)}
+                sub_tbl = combined.select([*ident, ROW_POS_COLUMN])
+                sort_keys = [(c, "ascending") for c in ident] + [(ROW_POS_COLUMN, "ascending")]
+                ordered = sub_tbl.sort_by(sort_keys, null_placement="at_end")
+                null_keys, dup_keys, _ = _count_nulls_and_dups_in_batch(ordered, ident, None)
+            with parquet_layout._destination(out) as staged:
+                _write_arrow_table_index(
+                    ordered,
+                    schema,
+                    staged,
+                    table=table,
+                    identity=ident,
+                    total_rows=total_rows,
+                    null_keys=null_keys,
+                    dup_keys=dup_keys,
+                    members=members,
+                    row_group_rows=row_group_rows,
+                    max_rows_per_page=max_rows_per_page,
                 )
-            return null_keys, dup_keys
-        finally:
-            con.close()
+            return _finalize_key_index(
+                out,
+                table=table,
+                identity=ident,
+                total_rows=total_rows,
+                null_keys=null_keys,
+                dup_keys=dup_keys,
+                members=members,
+            )
+
+        _run_target_step(ident_tuple, _build, receipts, on_receipt, on_error)
+
+
+def _build_duckdb_indexes(
+    members: tuple[KeyIndexMember, ...],
+    valid_targets: Sequence[tuple[tuple[str, ...], Path, pa.Schema]],
+    remote_etags: dict[str, str | None],
+    *,
+    con: duckdb.DuckDBPyConnection,
+    close_duckdb: Callable[[], None],
+    materialize: bool,
+    table: str,
+    total_rows: int,
+    row_group_rows: int,
+    max_rows_per_page: int,
+    user_agent: str,
+    has_remote: bool,
+    duckdb_threads: int | None,
+    receipts: list[KeyIndexReceipt],
+    on_receipt: Callable[[KeyIndexReceipt], None] | None,
+    on_error: Callable[[tuple[str, ...], Exception], None] | None,
+) -> None:
+    if total_rows == 0:
+        close_duckdb()
+        for ident_tuple, target, index_schema in valid_targets:
+            def _build_empty(
+                ident: tuple[str, ...] = ident_tuple,
+                out: Path = target,
+                schema: pa.Schema = index_schema,
+            ) -> KeyIndexReceipt:
+                with parquet_layout._destination(out) as staged:
+                    _write_arrow_table_index(
+                        schema.empty_table(),
+                        schema,
+                        staged,
+                        table=table,
+                        identity=ident,
+                        total_rows=0,
+                        null_keys=0,
+                        dup_keys=0,
+                        members=members,
+                        row_group_rows=row_group_rows,
+                        max_rows_per_page=max_rows_per_page,
+                    )
+                return _finalize_key_index(
+                    out, table=table, identity=ident, total_rows=0, null_keys=0, dup_keys=0, members=members
+                )
+
+            _run_target_step(ident_tuple, _build_empty, receipts, on_receipt, on_error)
+        return
+
+    all_columns = tuple(dict.fromkeys(col for ident, _, _ in valid_targets for col in ident))
+    select_parts = _duckdb_select_parts(members, all_columns)
+    try:
+        if materialize:
+            created = False
+            for start in range(0, len(select_parts), INGEST_BATCH_MEMBERS):
+                union = " UNION ALL ".join(select_parts[start : start + INGEST_BATCH_MEMBERS])
+                if not created:
+                    con.execute(f"CREATE TABLE _keys AS {union}")
+                    created = True
+                else:
+                    con.execute(f"INSERT INTO _keys {union}")
+            if has_remote:
+                _verify_remote_etags(members, remote_etags, user_agent=user_agent)
+            con.execute("CHECKPOINT")
+            sort_threads = min(2, duckdb_threads) if duckdb_threads is not None else 2
+            con.execute(f"SET threads = {max(1, int(sort_threads))}")
+
+        last_idx = len(valid_targets) - 1
+        for idx, (ident_tuple, target, index_schema) in enumerate(valid_targets):
+            is_last = idx == last_idx
+
+            def _build_duck(
+                ident: tuple[str, ...] = ident_tuple,
+                out: Path = target,
+                schema: pa.Schema = index_schema,
+                release_duckdb: bool = is_last,
+            ) -> KeyIndexReceipt:
+                try:
+                    order_sql = _duckdb_order_sql(ident)
+                    if materialize:
+                        proj_sql = ", ".join(_quote_ident(c) for c in (*ident, ROW_POS_COLUMN))
+                        query = f"SELECT {proj_sql} FROM _keys ORDER BY {order_sql}"
+                    else:
+                        query = f"SELECT * FROM ({' UNION ALL '.join(select_parts)}) ORDER BY {order_sql}"
+                    reader = con.execute(query).to_arrow_reader(batch_size=row_group_rows)
+                    try:
+                        with parquet_layout._destination(out) as staged:
+                            null_keys, dup_keys = _stream_duckdb_reader_to_parquet(
+                                reader,
+                                ident,
+                                schema,
+                                staged,
+                                table=table,
+                                total_rows=total_rows,
+                                members=members,
+                                row_group_rows=row_group_rows,
+                                max_rows_per_page=max_rows_per_page,
+                            )
+                            if not materialize and has_remote:
+                                _verify_remote_etags(members, remote_etags, user_agent=user_agent)
+                    finally:
+                        reader.close()
+                finally:
+                    if release_duckdb:
+                        close_duckdb()
+                return _finalize_key_index(
+                    out,
+                    table=table,
+                    identity=ident,
+                    total_rows=total_rows,
+                    null_keys=null_keys,
+                    dup_keys=dup_keys,
+                    members=members,
+                )
+
+            _run_target_step(ident_tuple, _build_duck, receipts, on_receipt, on_error)
+    finally:
+        close_duckdb()
 
 
 def _footer_metadata(
@@ -559,6 +901,48 @@ def _footer_metadata(
         "members": [m.binding_dict() for m in members],
     }
     return json.dumps(payload, separators=(",", ":"), allow_nan=False).encode("utf-8")
+
+
+def _ddk_footer_metadata(
+    table: str,
+    columns: Sequence[str],
+    rows: int,
+    null_keys: int,
+    duplicate_keys: int,
+    members: Sequence[KeyIndexMember],
+) -> bytes:
+    payload = {
+        "version": KEY_INDEX_VERSION,
+        "table": table,
+        "columns": list(columns),
+        "rows": rows,
+        "nulls": null_keys,
+        "duplicate_keys": duplicate_keys,
+        "unique": duplicate_keys == 0,
+        "members": [
+            {
+                "sha256": m.sha256.removeprefix("sha256:"),
+                "rows": m.rows,
+                "byteSize": m.byte_size,
+            }
+            for m in members
+        ],
+    }
+    return json.dumps(payload, separators=(",", ":"), allow_nan=False).encode("utf-8")
+
+
+def _footer_metadata_entries(
+    table: str,
+    identity: Sequence[str],
+    rows: int,
+    null_keys: int,
+    duplicate_keys: int,
+    members: Sequence[KeyIndexMember],
+) -> dict[bytes, bytes]:
+    return {
+        KEY_INDEX_FOOTER_KEY: _footer_metadata(table, identity, rows, null_keys, duplicate_keys, members),
+        DDK_KEY_INDEX_FOOTER_KEY: _ddk_footer_metadata(table, identity, rows, null_keys, duplicate_keys, members),
+    }
 
 
 def _check_batch_monotonic(table: pa.Table, identity: Sequence[str]) -> bool:
@@ -606,6 +990,19 @@ def _verify_written_index(
     if footer_doc.get("rows") != expected_rows or footer_doc.get("identity") != list(identity):
         raise ValueError(f"{path}: footer metadata disagrees with expected rows/identity")
 
+    raw_ddk_meta = (md.metadata or {}).get(DDK_KEY_INDEX_FOOTER_KEY)
+    if not raw_ddk_meta:
+        raise ValueError(f"{path}: missing {DDK_KEY_INDEX_FOOTER_KEY!r} footer metadata")
+    ddk_doc = json.loads(raw_ddk_meta.decode("utf-8"))
+    if (
+        ddk_doc.get("version") != KEY_INDEX_VERSION
+        or ddk_doc.get("table") != table
+        or ddk_doc.get("columns") != list(identity)
+        or ddk_doc.get("rows") != expected_rows
+        or type(ddk_doc.get("unique")) is not bool
+    ):
+        raise ValueError(f"{path}: {DDK_KEY_INDEX_FOOTER_KEY.decode()} footer metadata disagrees with expected index")
+
     expected_sorting = pq.SortingColumn.from_ordering(
         pf.schema_arrow, [(c, "ascending") for c in identity], null_placement="at_end"
     )
@@ -648,6 +1045,173 @@ def _verify_written_index(
     return md.num_row_groups, disjoint
 
 
+def _finalize_key_index(
+    target: Path,
+    *,
+    table: str,
+    identity: tuple[str, ...],
+    total_rows: int,
+    null_keys: int,
+    dup_keys: int,
+    members: tuple[KeyIndexMember, ...],
+) -> KeyIndexReceipt:
+    if null_keys or dup_keys:
+        warnings.warn(
+            f"{table}: key index recorded {null_keys} null-key rows and {dup_keys} duplicate-key rows",
+            stacklevel=3,
+        )
+    row_groups, disjoint_leading = _verify_written_index(
+        target, table=table, identity=identity, expected_rows=total_rows
+    )
+    return KeyIndexReceipt(
+        table=table,
+        identity=identity,
+        output_path=target,
+        sha256=_file_sha256(target),
+        byte_size=target.stat().st_size,
+        rows=total_rows,
+        row_groups=row_groups,
+        null_keys=null_keys,
+        duplicate_keys=dup_keys,
+        disjoint_leading=disjoint_leading,
+        members=members,
+        footer_sha256=_parquet_footer_sha256(target),
+    )
+
+
+def build_key_indexes(
+    members: Sequence[KeyIndexMember],
+    targets: Sequence[tuple[Sequence[str], str | Path]],
+    *,
+    table: str,
+    row_group_rows: int | None = None,
+    max_rows_per_page: int = DEFAULT_MAX_ROWS_PER_PAGE,
+    out_of_core_threshold_rows: int = OUT_OF_CORE_THRESHOLD_ROWS,
+    duckdb_memory_limit: str = "2GB",
+    duckdb_temp_dir: Path | None = None,
+    duckdb_threads: int | None = None,
+    user_agent: str = "spicygov-key-index/1.0",
+    on_receipt: Callable[[KeyIndexReceipt], None] | None = None,
+    on_error: Callable[[tuple[str, ...], Exception], None] | None = None,
+) -> list[KeyIndexReceipt]:
+    """Build and verify one or more sorted key-locator indexes from a single table scan."""
+    if not targets:
+        return []
+    members_tuple = tuple(members)
+    if not members_tuple:
+        raise ValueError("key index requires at least one member")
+
+    normalized_targets: list[tuple[tuple[str, ...], Path]] = []
+    for cols, out_path in targets:
+        ident_tuple = tuple(cols)
+        if not ident_tuple or len(set(ident_tuple)) != len(ident_tuple):
+            raise ValueError(f"invalid identity columns: {cols!r}")
+        if ROW_POS_COLUMN in ident_tuple:
+            raise ValueError(f"identity cannot contain reserved column {ROW_POS_COLUMN!r}")
+        target = Path(out_path)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        normalized_targets.append((ident_tuple, target))
+
+    all_requested = tuple(dict.fromkeys(c for ident, _ in normalized_targets for c in ident))
+    total_rows = sum(m.rows for m in members_tuple)
+    effective_rg_rows = (
+        row_group_rows
+        if row_group_rows is not None
+        else (LARGE_ROW_GROUP_ROWS if total_rows > LARGE_ROW_GROUP_THRESHOLD_ROWS else DEFAULT_ROW_GROUP_ROWS)
+    )
+    has_remote = any(_is_remote(m.source) for m in members_tuple)
+    use_duckdb = total_rows > out_of_core_threshold_rows or has_remote
+    non_empty_members = sum(1 for m in members_tuple if m.rows > 0)
+    materialize = total_rows > 0 and (
+        non_empty_members > TWO_PHASE_MEMBER_THRESHOLD
+        or total_rows > LARGE_ROW_GROUP_THRESHOLD_ROWS
+        or len(normalized_targets) > 1
+    )
+
+    with contextlib.ExitStack() as duckdb_stack:
+        con: duckdb.DuckDBPyConnection | None = None
+        if use_duckdb:
+            spill_path = Path(duckdb_stack.enter_context(tempfile.TemporaryDirectory(prefix="spicy-key-index-")))
+            threads = (
+                max(1, int(duckdb_threads))
+                if duckdb_threads is not None
+                else min(8 if materialize else 4, os.cpu_count() or 4)
+            )
+            if materialize:
+                tmp_dir = duckdb_temp_dir or (spill_path / "tmp")
+                tmp_dir.mkdir(parents=True, exist_ok=True)
+                con = _open_duckdb(
+                    memory_limit=duckdb_memory_limit,
+                    temp_dir=tmp_dir,
+                    user_agent=user_agent,
+                    load_http=has_remote,
+                    database=str(spill_path / "work.duckdb"),
+                    threads=threads,
+                )
+            else:
+                con = _open_duckdb(
+                    memory_limit=duckdb_memory_limit,
+                    temp_dir=duckdb_temp_dir or spill_path,
+                    user_agent=user_agent,
+                    load_http=has_remote,
+                    threads=threads,
+                )
+            duckdb_stack.callback(con.close)
+
+        local_info, remote_info, remote_etags = _inspect_member_schemas_and_rows(
+            members_tuple, requested_columns=all_requested, user_agent=user_agent, con=con
+        )
+
+        valid_targets: list[tuple[tuple[str, ...], Path, pa.Schema]] = []
+        for ident_tuple, target in normalized_targets:
+            try:
+                index_schema = _resolve_target_schema(ident_tuple, local_info, remote_info)
+            except Exception as exc:
+                if on_error is not None:
+                    on_error(ident_tuple, exc)
+                    continue
+                raise
+            valid_targets.append((ident_tuple, target, index_schema))
+
+        if not valid_targets:
+            return []
+
+        receipts: list[KeyIndexReceipt] = []
+        if use_duckdb:
+            assert con is not None
+            _build_duckdb_indexes(
+                members_tuple,
+                valid_targets,
+                remote_etags,
+                con=con,
+                close_duckdb=duckdb_stack.close,
+                materialize=materialize and len(valid_targets) > 0,
+                table=table,
+                total_rows=total_rows,
+                row_group_rows=effective_rg_rows,
+                max_rows_per_page=max_rows_per_page,
+                user_agent=user_agent,
+                has_remote=has_remote,
+                duckdb_threads=duckdb_threads,
+                receipts=receipts,
+                on_receipt=on_receipt,
+                on_error=on_error,
+            )
+        else:
+            _build_arrow_indexes(
+                members_tuple,
+                valid_targets,
+                table=table,
+                total_rows=total_rows,
+                row_group_rows=effective_rg_rows,
+                max_rows_per_page=max_rows_per_page,
+                receipts=receipts,
+                on_receipt=on_receipt,
+                on_error=on_error,
+            )
+        return receipts
+
+
 def build_key_index(
     members: Sequence[KeyIndexMember],
     output_path: str | Path,
@@ -659,93 +1223,22 @@ def build_key_index(
     out_of_core_threshold_rows: int = OUT_OF_CORE_THRESHOLD_ROWS,
     duckdb_memory_limit: str = "2GB",
     duckdb_temp_dir: Path | None = None,
+    duckdb_threads: int | None = None,
     user_agent: str = "spicygov-key-index/1.0",
 ) -> KeyIndexReceipt:
     """Build and verify a sorted key-locator Parquet index for one published table."""
-    identity_tuple = tuple(identity)
-    members_tuple = tuple(members)
-    target = Path(output_path)
-    target.parent.mkdir(parents=True, exist_ok=True)
-    index_schema, remote_etags = _validate_members_and_schema(
-        members_tuple, identity_tuple, user_agent=user_agent
-    )
-    total_rows = sum(m.rows for m in members_tuple)
-    effective_rg_rows = (
-        row_group_rows
-        if row_group_rows is not None
-        else (LARGE_ROW_GROUP_ROWS if total_rows > LARGE_ROW_GROUP_THRESHOLD_ROWS else DEFAULT_ROW_GROUP_ROWS)
-    )
-    has_remote = any(_is_remote(m.source) for m in members_tuple)
-    use_duckdb = total_rows > out_of_core_threshold_rows or has_remote
-
-    with parquet_layout._destination(target) as staged:
-        if use_duckdb:
-            null_keys, dup_keys = _write_out_of_core_duckdb(
-                members_tuple,
-                identity_tuple,
-                index_schema,
-                staged,
-                table=table,
-                total_rows=total_rows,
-                row_group_rows=effective_rg_rows,
-                max_rows_per_page=max_rows_per_page,
-                memory_limit=duckdb_memory_limit,
-                temp_dir=duckdb_temp_dir,
-                user_agent=user_agent,
-                load_http=has_remote,
-            )
-            # Re-verify remote strong ETags after reading to catch mid-build replacements.
-            for member in members_tuple:
-                if _is_remote(member.source):
-                    after_etag = _head_remote_member(member, user_agent=user_agent)
-                    if remote_etags.get(member.source) != after_etag:
-                        raise ValueError(f"{member.source}: remote ETag changed during key index build")
-        else:
-            ordered, null_keys, dup_keys = _build_in_memory_arrow(members_tuple, identity_tuple, index_schema)
-            sorting = pq.SortingColumn.from_ordering(
-                index_schema, [(c, "ascending") for c in identity_tuple], null_placement="at_end"
-            )
-            with parquet_layout.ParquetWriter(
-                staged,
-                index_schema,
-                compression="zstd",
-                compression_level=3,
-                max_rows_per_page=max_rows_per_page,
-                write_statistics=list(identity_tuple),
-                sorting_columns=sorting,
-                use_dictionary=_dictionary_setting(identity_tuple),
-            ) as writer:
-                writer.add_key_value_metadata(
-                    {
-                        KEY_INDEX_FOOTER_KEY: _footer_metadata(
-                            table, identity_tuple, total_rows, null_keys, dup_keys, members_tuple
-                        )
-                    }
-                )
-                writer.write_table(ordered, row_group_size=effective_rg_rows)
-
-    if null_keys or dup_keys:
-        warnings.warn(
-            f"{table}: key index recorded {null_keys} null-key rows and {dup_keys} duplicate-key rows",
-            stacklevel=2,
-        )
-
-    row_groups, disjoint_leading = _verify_written_index(
-        target, table=table, identity=identity_tuple, expected_rows=total_rows
-    )
-    return KeyIndexReceipt(
+    return build_key_indexes(
+        members,
+        [(identity, output_path)],
         table=table,
-        identity=identity_tuple,
-        output_path=target,
-        sha256=_file_sha256(target),
-        byte_size=target.stat().st_size,
-        rows=total_rows,
-        row_groups=row_groups,
-        null_keys=null_keys,
-        duplicate_keys=dup_keys,
-        disjoint_leading=disjoint_leading,
-        members=members_tuple,
-    )
+        row_group_rows=row_group_rows,
+        max_rows_per_page=max_rows_per_page,
+        out_of_core_threshold_rows=out_of_core_threshold_rows,
+        duckdb_memory_limit=duckdb_memory_limit,
+        duckdb_temp_dir=duckdb_temp_dir,
+        duckdb_threads=duckdb_threads,
+        user_agent=user_agent,
+    )[0]
 
 
 def _read_member_manifest(
@@ -935,19 +1428,7 @@ def build_manifest_for_publication(
             digest_hex = receipt.sha256.removeprefix("sha256:")
             final_path = obj_dir / f"{digest_hex}.parquet"
             tmp_target.replace(final_path)
-            final_receipt = KeyIndexReceipt(
-                table=receipt.table,
-                identity=receipt.identity,
-                output_path=final_path,
-                sha256=receipt.sha256,
-                byte_size=receipt.byte_size,
-                rows=receipt.rows,
-                row_groups=receipt.row_groups,
-                null_keys=receipt.null_keys,
-                duplicate_keys=receipt.duplicate_keys,
-                disjoint_leading=receipt.disjoint_leading,
-                members=receipt.members,
-            )
+            final_receipt = replace(receipt, output_path=final_path)
             receipts.append(final_receipt)
             manifest_tables[table_id] = final_receipt.manifest_entry(f"{OBJECT_PREFIX}/{digest_hex}.parquet")
 

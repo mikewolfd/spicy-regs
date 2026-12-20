@@ -136,16 +136,30 @@ Key mapping guarantees:
 ## Name the key indexes that match
 
 `scripts/publish_key_indexes.py` publishes small sorted files that map a key to row positions,
-listed in `key-indexes.v1.json`. Its `tables` section holds one index per record identity, for
-spicygov.ai. Its `secondKeys` section holds the other keys people follow into large tables, such
-as `court_opinions.cluster_id`. `SECOND_KEYS` in `src/spicy_regs/key_index.py` is the only place to
+listed in `key-indexes.v1.json`. Newly built or rebuilt entries record `unique` and `footerSha256`,
+and each newly built Parquet footer carries both `spicy_regs.key_index.v1` and vendor-neutral
+`ddk.key_index.v1`; carried-forward legacy `tables` entries omit `footerSha256` and report
+`unique: false` in the bridge extension until naturally refreshed or backfilled in controlled batches
+with `--upgrade-metadata`. Its `tables` section holds one index per record identity, for spicygov.ai.
+Its `secondKeys` section holds the other keys people follow into large tables, such as
+`court_opinions.cluster_id`. `SECOND_KEYS` in `src/spicy_regs/key_index.py` is the only place to
 add or retire one.
 
+When a table needs multiple indexes rebuilt (its primary identity plus one or more `secondKeys`),
+the publisher coalesces them via `key_index.build_key_indexes` into a single remote scan that
+projects all needed key columns once, writing each sorted index Parquet from that scan. Full uncapped
+runs (with `--tables` and `--max-rows` omitted) also prune retired `SECOND_KEYS` entries and
+zero-row entries from `secondKeys` (and zero-row entries from `tables` when `--min-rows <= 1`), and
+checkpoint `key-indexes.v1.json` immediately after every large build (`rows > large_threshold` or
+duration > 60s).
+
 The bridge lists every second key, and the identity index of each dataset of 16 MB or more, under
-`extensions["urn:ddk:catalog:key-indexes"]`. An index stores row positions, so the bridge lists one
-only if its recorded files equal the files this release pins: same digests, row counts and sizes, in
-the same order. It also checks that the index file is there. Index files are named by digest and
-retention never deletes them, so an old release keeps working.
+`extensions["urn:ddk:catalog:key-indexes"]`. During `publish_bridge`, the bridge reads
+`key-indexes.v1.json` directly from R2 origin storage to avoid CDN cache lag right after
+`key-indexes` completes. An index stores row positions, so the bridge lists one only if its recorded
+files equal the files this release pins: same digests, row counts and sizes, in the same order, and
+passing full DDK schema validation. It also checks that the index file is there. Index files are
+named by digest and retention never deletes them, so an old release keeps working.
 
 `key_indexes` in the receipt reports the result:
 
@@ -153,9 +167,14 @@ retention never deletes them, so an old release keeps working.
 - `listed`: indexes in the catalog DDK built. It equals `matched` unless DDK refused the extension.
   DDK before 0.3.0 drops the extension without an error, and `listed` is then 0.
 - `mismatched`: built from other files, usually because the table changed after its index.
-- `absent`: no index, or no file behind its entry. `fec_record_evidence` (every column is its
-  identity) and `grants_opportunity_observations` (no identity) never have one.
-- `unlistable`: more than eight columns, or a column the public contract does not disclose.
+- `absent`: no index, or no file behind its entry (detailed in `absent_reasons`): datasets without a
+  compact indexable identity (such as `fec_record_evidence` whose declared identity exceeds eight
+  columns, and `grants_opportunity_observations` with no declared identity), large `rulemaking`
+  snapshot tables (such as `rulemaking_dockets`, `rulemaking_documents`, and
+  `rulemaking_lifecycles`, because `scripts/publish_key_indexes.py` reads `publication.v2.json`
+  rather than `materialized/rulemaking/latest.json`), or a missing manifest/R2 object.
+- `unlistable`: more than eight columns, a column the public contract does not disclose or is not
+  scalar, or an entry whose manifest fields fail per-entry DDK validation.
 
 An index only speeds up a lookup, so no index problem stops the catalog. If the manifest is missing or
 unreadable, the release has no extension and `manifest` says why. If DDK refuses an entry, the bridge

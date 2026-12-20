@@ -944,10 +944,17 @@ def _seed_key_indexes(srv: _LoopbackR2Server, collection: ddk_bridge.PilotCollec
 
     tables = {table.table_name: table for table in collection.tables}
     for name in ("bill_sections", "court_citations"):
-        add("tables", name, tables[name], [tables[name].arrow_schema.names[0]])
+        add("tables", name, tables[name], [tables[name].arrow_schema.names[0]], unique=True)
     for name, columns in key_index.SECOND_KEYS:
         if name in tables:
-            add(key_index.SECOND_KEYS_SECTION, key_index.index_id(name, columns), tables[name], list(columns), unique=False)
+            add(
+                key_index.SECOND_KEYS_SECTION,
+                key_index.index_id(name, columns),
+                tables[name],
+                list(columns),
+                unique=False,
+                footerSha256=sha256(f"footer:{name}:{columns}".encode()).hexdigest(),
+            )
     return key_index.make_manifest(sections["tables"], sections[key_index.SECOND_KEYS_SECTION])
 
 
@@ -991,8 +998,15 @@ def test_key_indexes_are_listed_only_for_the_exact_files_the_release_pins(monkey
 
         listed, report, indexes = collect(manifest)
         assert listed == everything
+        assert set(report["absent_reasons"]) == set(unindexed)
+        assert set(report["absent_reasons"].values()) <= {"missing_manifest_entry", "no_declared_identity"}
         assert report == {
-            "manifest": "read", "matched": 5, "mismatched": [], "absent": unindexed, "unlistable": [],
+            "manifest": "read",
+            "matched": 5,
+            "mismatched": [],
+            "absent": unindexed,
+            "unlistable": [],
+            "absent_reasons": report["absent_reasons"],
         }
         entry = second["court_citation_map.cited_opinion_id"]
         assert [i for i in indexes if i["dataset"] == "court-citation-map"] == [{
@@ -1076,6 +1090,261 @@ def test_only_a_refusal_of_the_key_indexes_builds_the_catalog_again_without_them
     with pytest.raises(type(refused), match="stop"):
         run(refused, ddk_bridge._catalog_error("CATALOG-KEY-INDEX", "stop"))
     assert attempts == [offered, None]
+
+    # Missing or null extensions block in catalog.ddk.json does not raise KeyError/AttributeError.
+    def build_no_ext(collection: Any, *, key_indexes: Any = None, **options: Any) -> Any:
+        (tmp_path / "catalog.ddk.json").write_text(json.dumps({"extensions": None}))
+        return SimpleNamespace(catalog_dir=tmp_path)
+
+    monkeypatch.setattr(ddk_bridge, "build_pilot_bridge_bundle", build_no_ext)
+    no_ext_report: dict[str, Any] = {}
+    ddk_bridge._build_bundle_with_key_indexes(collection, None, no_ext_report)
+    assert no_ext_report == {"listed": 0}
+
+
+def test_key_indexes_isolate_malformed_entries_truthful_unique_and_footer_gating(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    with _LoopbackR2Server(require_explicit_ua=True) as srv:
+        _seed_pilot_subset_bucket(srv, families=KEY_INDEX_FAMILIES)
+        fetcher = ddk_bridge.AnonymousPublicFetcher(srv.base_url, allow_insecure_http=True)
+        collection = ddk_bridge.collect_pilot_external_tables(
+            families=KEY_INDEX_FAMILIES, public_base_url=srv.base_url, fetcher=fetcher, allow_insecure_http=True,
+        )
+        sizes = {t.table_name: sum(m.size for m in t.members) for t in collection.tables}
+        monkeypatch.setattr(
+            ddk_bridge, "KEY_INDEX_IDENTITY_MIN_BYTES", min(sizes["bill_sections"], sizes["court_citations"])
+        )
+        base_manifest = _seed_key_indexes(srv, collection)
+        valid_cc = dict(base_manifest["tables"]["court_citations"])
+        valid_sk = dict(base_manifest[key_index.SECOND_KEYS_SECTION]["court_citation_map.cited_opinion_id"])
+
+        # 1. Per-entry isolation: ANY malformed entry on one key routes only itself into unlistable;
+        #    every remaining valid index still loads without throwing KeyError/TypeError.
+        malformed_tables_cases: list[Any] = [
+            "corrupted-string",
+            {},
+            {**valid_cc, "identity": "id"},
+            {**valid_cc, "identity": [123]},
+            {**valid_cc, "identity": []},
+            {**valid_cc, "identity": ["citation_id", "citation_id"]},
+            {**valid_cc, "members": "not-a-list"},
+            {**valid_cc, "members": [{"rows": 2}]},
+            {**valid_cc, "rows": 0},
+            {**valid_cc, "rows": True},
+            {**valid_cc, "rows": valid_cc["rows"] + 1},
+            {**valid_cc, "byteSize": 0},
+            {**valid_cc, "byteSize": True},
+            {**valid_cc, "sha256": "not-hex"},
+            {k: v for k, v in valid_cc.items() if k != "key"},
+            {**valid_cc, "key": "key-indexes/v1/" + "0" * 64 + ".parquet"},
+            {**valid_cc, "unique": "yes"},
+            {**valid_cc, "footerSha256": "bad-digest"},
+        ]
+        for bad_entry in malformed_tables_cases:
+            mutated = {
+                **base_manifest,
+                "tables": {**base_manifest["tables"], "court_citations": bad_entry},
+            }
+            srv.seed(key_index.MANIFEST_KEY, json.dumps(mutated).encode())
+            ext, report = ddk_bridge.collect_key_indexes(collection, fetcher)
+            assert ext is not None
+            assert report["matched"] == 4, (bad_entry, report)
+            assert len(report["unlistable"]) == 1, (bad_entry, report)
+            assert set(report["unlistable_reasons"]) == set(report["unlistable"])
+
+        # Nested (non-scalar) column on bill_sections (match_path) is caught as unlistable.
+        bs_valid = base_manifest["tables"]["bill_sections"]
+        nested_mutated = {
+            **base_manifest,
+            "tables": {**base_manifest["tables"], "bill_sections": {**bs_valid, "identity": ["match_path"]}},
+        }
+        srv.seed(key_index.MANIFEST_KEY, json.dumps(nested_mutated).encode())
+        ext, report = ddk_bridge.collect_key_indexes(collection, fetcher)
+        assert ext is not None and report["matched"] == 4
+        assert report["unlistable"] == ["bill_sections.match_path"]
+        assert "not scalar" in report["unlistable_reasons"]["bill_sections.match_path"]
+
+        # secondKeys malformed cases: identity != declared columns, missing unique, non-bool unique, non-object.
+        for bad_sk in (
+            "not-an-object",
+            {**valid_sk, "identity": ["citing_opinion_id"]},
+            {k: v for k, v in valid_sk.items() if k != "unique"},
+            {**valid_sk, "unique": 1},
+        ):
+            mutated = {
+                **base_manifest,
+                key_index.SECOND_KEYS_SECTION: {
+                    **base_manifest[key_index.SECOND_KEYS_SECTION],
+                    "court_citation_map.cited_opinion_id": bad_sk,
+                },
+            }
+            srv.seed(key_index.MANIFEST_KEY, json.dumps(mutated).encode())
+            ext, report = ddk_bridge.collect_key_indexes(collection, fetcher)
+            assert ext is not None and report["matched"] == 4
+            assert report["unlistable"] == ["court_citation_map.cited_opinion_id"]
+
+        # 2. Truthful unique on tables entries: False stays False, omitted becomes False (not True).
+        for table_entry in ({**valid_cc, "unique": False}, {k: v for k, v in valid_cc.items() if k != "unique"}):
+            mutated = {**base_manifest, "tables": {**base_manifest["tables"], "court_citations": table_entry}}
+            srv.seed(key_index.MANIFEST_KEY, json.dumps(mutated).encode())
+            ext, report = ddk_bridge.collect_key_indexes(collection, fetcher)
+            assert ext is not None and report["matched"] == 5
+            cc_primary = [
+                i for i in ext["indexes"]
+                if i["dataset"] == "court-citations" and i["columns"] == valid_cc["identity"]
+            ]
+            assert len(cc_primary) == 1 and cc_primary[0]["unique"] is False
+
+        # 3. footerSha256 is gated on DDK schema acceptance (omitted on DDK 0.3.0, forwarded once accepted).
+        srv.seed(key_index.MANIFEST_KEY, json.dumps(base_manifest).encode())
+        ext_030, _ = ddk_bridge.collect_key_indexes(collection, fetcher)
+        assert ext_030 is not None
+        assert all("footerSha256" not in idx for idx in ext_030["indexes"])
+
+        dp = ddk_bridge._load_ddk_publication()
+        monkeypatch.setattr(dp, "_validate_key_indexes", lambda raw: raw)
+        ext_wave2, _ = ddk_bridge.collect_key_indexes(collection, fetcher)
+        assert ext_wave2 is not None
+        sk_entries = [i for i in ext_wave2["indexes"] if i["dataset"] == "court-citation-map"]
+        assert sk_entries[0]["footerSha256"] == valid_sk["footerSha256"]
+
+        # 4. Poisoned tables entry cannot shadow valid secondKeys entry on the same (dataset, columns).
+        valid_cc_sk = base_manifest[key_index.SECOND_KEYS_SECTION]["court_citations.cluster_id"]
+        poisoned_shadow = {
+            **base_manifest,
+            "tables": {
+                **base_manifest["tables"],
+                "court_citations": {**valid_cc_sk, "byteSize": -1},
+            },
+        }
+        srv.seed(key_index.MANIFEST_KEY, json.dumps(poisoned_shadow).encode())
+        ext_shadow, rep_shadow = ddk_bridge.collect_key_indexes(collection, fetcher)
+        assert ext_shadow is not None
+        assert rep_shadow["matched"] == 4
+        assert any(
+            i["dataset"] == "court-citations" and i["columns"] == ["cluster_id"]
+            for i in ext_shadow["indexes"]
+        )
+        assert "court_citations.cluster_id" in rep_shadow["unlistable"]
+
+        # 5. Machine-readable absent_reasons distinguish schema exclusions, rulemaking snapshots,
+        #    missing manifest entries, and missing R2 objects.
+        bill_table = next(t for t in collection.tables if t.table_name == "bill_sections")
+        fec_cols = key_index._load_table_metadata()["fec_record_evidence"]["identity_columns"]
+        synthetic_cols = [
+            replace(
+                bill_table,
+                members=(replace(bill_table.members[0], size=100),),
+            ),
+            replace(
+                bill_table,
+                table_name="grants_opportunity_observations",
+                family="grants-opportunities",
+                members=(replace(bill_table.members[0], size=100),),
+            ),
+            replace(
+                bill_table,
+                table_name="fec_record_evidence",
+                family="fec",
+                arrow_schema=pa.schema([pa.field(c, pa.string()) for c in fec_cols]),
+                schema_obj={"properties": [{"name": c} for c in fec_cols]},
+                members=(replace(bill_table.members[0], size=100),),
+            ),
+            replace(
+                bill_table,
+                table_name="rulemaking_dockets",
+                family="rulemaking",
+                members=(replace(bill_table.members[0], size=100),),
+            ),
+        ]
+        synth_collection = replace(collection, tables=tuple(synthetic_cols))
+        monkeypatch.setattr(ddk_bridge, "KEY_INDEX_IDENTITY_MIN_BYTES", 10)
+        srv.seed(
+            key_index.MANIFEST_KEY,
+            json.dumps(
+                {
+                    **base_manifest,
+                    "tables": {},
+                    key_index.SECOND_KEYS_SECTION: {"court_citation_map.cited_opinion_id": valid_sk},
+                }
+            ).encode(),
+        )
+        _, synth_rep = ddk_bridge.collect_key_indexes(synth_collection, fetcher)
+        assert synth_rep["absent_reasons"]["bill_sections"] == "missing_manifest_entry"
+        assert synth_rep["absent_reasons"]["grants_opportunity_observations"] == "no_declared_identity"
+        assert synth_rep["absent_reasons"]["fec_record_evidence"] == "identity_exceeds_max_columns"
+        assert synth_rep["absent_reasons"]["rulemaking_dockets"] == "rulemaking_snapshot_not_in_publication_v2"
+        srv.objects.pop(valid_sk["key"])
+        srv.seed(key_index.MANIFEST_KEY, json.dumps(base_manifest).encode())
+        _, r2_miss_rep = ddk_bridge.collect_key_indexes(collection, fetcher)
+        assert r2_miss_rep["absent_reasons"]["court_citation_map.cited_opinion_id"] == "missing_r2_object"
+
+
+def test_publish_bridge_reads_key_indexes_from_origin_while_dry_run_uses_fetcher(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    pytest.importorskip("ddk")
+    with _LoopbackR2Server(require_explicit_ua=True) as srv:
+        _seed_pilot_subset_bucket(srv, families=KEY_INDEX_FAMILIES)
+        fetcher = ddk_bridge.AnonymousPublicFetcher(srv.base_url, allow_insecure_http=True)
+        collection = ddk_bridge.collect_pilot_external_tables(
+            families=KEY_INDEX_FAMILIES, public_base_url=srv.base_url, fetcher=fetcher, allow_insecure_http=True,
+        )
+        fresh_manifest = _seed_key_indexes(srv, collection)
+        # Re-point index URLs to public origin so DDK allows them inside publish/dry-run.
+        adapter = ddk_bridge.Boto3BridgeStorageAdapter(srv, bucket="spicy-regs")
+        # Origin has fresh_manifest; simulate stale 60s CDN cache on fetcher returning empty/404 for MANIFEST_KEY.
+        origin_bytes = json.dumps(fresh_manifest).encode()
+        srv.seed(key_index.MANIFEST_KEY, origin_bytes)
+
+        orig_get = adapter.get_bytes
+
+        def origin_get_bytes(key: str, **kwargs: Any) -> bytes:
+            if key == key_index.MANIFEST_KEY:
+                return origin_bytes
+            return orig_get(key, **kwargs)
+
+        monkeypatch.setattr(adapter, "get_bytes", origin_get_bytes)
+        # Make HTTP fetcher return stale 404/empty manifest so CDN race would miss all indexes!
+        srv.objects.pop(key_index.MANIFEST_KEY)
+
+        dry = ddk_bridge.dry_run_bridge(
+            families=KEY_INDEX_FAMILIES,
+            public_base_url=srv.base_url,
+            storage=adapter,
+            fetcher=fetcher,
+            expected_prior_release_id="none",
+            allow_insecure_http=True,
+        )
+        assert dry["key_indexes"]["manifest"].startswith("unavailable (")
+        assert dry["key_indexes"]["matched"] == 0
+
+        dp = ddk_bridge._load_ddk_publication()
+        orig_build = dp.build_external_generation_bundle
+
+        def rewrite_index_urls(**kwargs: Any) -> Any:
+            ext = (kwargs.get("extensions") or {}).get(ddk_bridge.KEY_INDEXES_EXT)
+            if ext:
+                for entry in ext.get("indexes", ()):
+                    entry["url"] = entry["url"].replace(srv.base_url, ddk_bridge.DEFAULT_PUBLIC_BASE_URL)
+            return orig_build(**kwargs)
+
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setattr(dp, "build_external_generation_bundle", rewrite_index_urls)
+            receipt = ddk_bridge.publish_bridge(
+                families=KEY_INDEX_FAMILIES,
+                public_base_url=srv.base_url,
+                storage=adapter,
+                fetcher=fetcher,
+                expected_prior_release_id="none",
+                purge_pointer_cache=False,
+                allow_insecure_http=True,
+            )
+        assert receipt["status"] == "committed"
+        assert receipt["key_indexes"]["manifest"] == "read"
+        assert receipt["key_indexes"]["matched"] == 3
+        assert receipt["key_indexes"]["listed"] == 3
 
 
 def test_catalog_publishes_without_key_indexes_when_the_manifest_is_unusable(tmp_path: Path) -> None:
