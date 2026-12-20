@@ -1209,10 +1209,11 @@ def test_key_indexes_isolate_malformed_entries_truthful_unique_and_footer_gating
         def _reject_footer(raw: Any) -> Any:
             raise ValueError("footerSha256 unsupported")
 
-        monkeypatch.setattr(dp, "_validate_key_indexes", _reject_footer)
-        ext_legacy, _ = ddk_bridge.collect_key_indexes(collection, fetcher)
-        assert ext_legacy is not None
-        assert all("footerSha256" not in idx for idx in ext_legacy["indexes"])
+        with monkeypatch.context() as mp:
+            mp.setattr(dp, "_validate_key_indexes", _reject_footer)
+            ext_legacy, _ = ddk_bridge.collect_key_indexes(collection, fetcher)
+            assert ext_legacy is not None
+            assert all("footerSha256" not in idx for idx in ext_legacy["indexes"])
 
         # 4. Poisoned tables entry cannot shadow valid secondKeys entry on the same (dataset, columns).
         valid_cc_sk = base_manifest[key_index.SECOND_KEYS_SECTION]["court_citations.cluster_id"]
@@ -3418,15 +3419,25 @@ def test_federation_publication_is_scoped_and_create_only() -> None:
     srv = _LoopbackR2Server()
     prefix = ddk_bridge.FEDERATION_PREFIX
     adapter = ddk_bridge.Boto3BridgeStorageAdapter(srv, bucket="spicy-regs", bridge_prefix=prefix)
-    key = f"{prefix}/objects/{sha256(b'{}').hexdigest()}/record-graph.json"
-    adapter.put_bytes(key, b"{}", if_none_match=True)
-    assert srv.cache_controls[key] == ddk_bridge.CACHE_CONTROL_IMMUTABLE
-    for bad, create in [(key, True), (key, False), (key.replace("record-graph.json", "other"), True),
-                        (ddk_bridge.BRIDGE_POINTER_KEY, True), (adapter.pointer_key, False)]:
+    digest = sha256(b"{}").hexdigest()
+    allowed_names = ("record-graph.json", "ontology-index.json", "ontology-concepts-000.json")
+    for name in allowed_names:
+        key = f"{prefix}/objects/{digest}/{name}"
+        adapter.put_bytes(key, b"{}", if_none_match=True)
+        assert srv.cache_controls[key] == ddk_bridge.CACHE_CONTROL_IMMUTABLE
+    key = f"{prefix}/objects/{digest}/record-graph.json"
+    for bad, create in [
+        (key, True),
+        (key, False),
+        (f"{prefix}/objects/{digest}/other", True),
+        (f"{prefix}/objects/{digest}/ontology-concepts-0.json", True),
+        (ddk_bridge.BRIDGE_POINTER_KEY, True),
+        (adapter.pointer_key, False),
+    ]:
         with pytest.raises(Exception) as exc:
             adapter.put_bytes(bad, b"{}", if_none_match=create)
         assert getattr(exc.value, "code", None) in {"CATALOG-REMOTE-CONFLICT", "CATALOG-WRITE-OUTSIDE-PREFIX"}
-    assert len(srv.put_log) == 1
+    assert len(srv.put_log) == len(allowed_names)
 
 
 def test_refresh_uses_packaged_profile_and_defaults_to_dry_run(monkeypatch, tmp_path) -> None:
