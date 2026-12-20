@@ -4298,20 +4298,19 @@ def _validate_manifest_entry(
 
         digest = _strip_sha256_prefix(entry.get("sha256"), label=f"{key_id} index sha256")
         expected_obj_key = f"{key_index.OBJECT_PREFIX}/{digest}.parquet"
-        if "key" in entry and entry["key"] != expected_obj_key:
-            raise ValueError(f"key {entry['key']!r} disagrees with {expected_obj_key!r}")
+        if "key" not in entry or entry["key"] != expected_obj_key:
+            raise ValueError(f"key {entry.get('key')!r} disagrees with {expected_obj_key!r}")
 
         if section == key_index.SECOND_KEYS_SECTION:
             if "unique" not in entry or type(entry["unique"]) is not bool:
                 raise ValueError("unique must be a boolean on secondKeys entries")
             unique_val = entry["unique"]
+        elif "unique" in entry:
+            if type(entry["unique"]) is not bool:
+                raise ValueError("unique must be a boolean when provided")
+            unique_val = entry["unique"]
         else:
-            if "unique" in entry:
-                if type(entry["unique"]) is not bool:
-                    raise ValueError("unique must be a boolean when provided")
-                unique_val = entry["unique"]
-            else:
-                unique_val = bool(entry.get("unique"))
+            unique_val = False
 
         footer_sha = entry.get("footerSha256")
         if footer_sha is not None and (not isinstance(footer_sha, str) or not _HEX64_RE.fullmatch(footer_sha)):
@@ -4333,10 +4332,36 @@ def _validate_manifest_entry(
         return "unlistable", None, f"{type(exc).__name__}: {exc}"
 
 
+def _classify_absent_reason(section: str, table: CollectedTable) -> str:
+    """Return a machine-readable reason why an expected table/key index is absent."""
+    if table.family == "rulemaking":
+        return "rulemaking_snapshot_not_in_publication_v2"
+    if section == key_index.SECOND_KEYS_SECTION:
+        return "missing_manifest_entry"
+    ident = key_index.identity_columns(table.table_name, table.arrow_schema.names)
+    if not ident:
+        return "no_declared_identity"
+    if len(ident) > KEY_INDEX_MAX_COLUMNS:
+        return "identity_exceeds_max_columns"
+    total_bytes = sum(member.size for member in table.members)
+    if len(ident) >= len(table.arrow_schema.names) and total_bytes > 1_000_000_000:
+        return "all_column_identity_over_1gb"
+    props_by_name = {
+        p["name"]: p
+        for p in (table.schema_obj.get("properties") or ())
+        if isinstance(p, Mapping) and isinstance(p.get("name"), str)
+    }
+    for col in ident:
+        field_type = table.arrow_schema.field(col).type
+        if pa.types.is_floating(field_type) or _odcs_column_kind(props_by_name.get(col) or {}, field_type) != "scalar":
+            return "unsupported_identity_type"
+    return "missing_manifest_entry"
+
+
 def _select_key_indexes_with_reasons(
     collection: PilotCollection, manifest: Mapping[str, Any], fetcher: AnonymousPublicFetcher,
-) -> tuple[list[dict[str, Any]], dict[str, list[str]], dict[str, str]]:
-    """Return extension entries for the usable indexes, left-out buckets, and unlistable reasons."""
+) -> tuple[list[dict[str, Any]], dict[str, list[str]], dict[str, str], dict[str, str]]:
+    """Return extension entries for usable indexes, left-out buckets, unlistable reasons, and absent reasons."""
     if (
         not isinstance(manifest, Mapping)
         or manifest.get("format") != key_index.KEY_INDEX_FORMAT
@@ -4355,25 +4380,33 @@ def _select_key_indexes_with_reasons(
         raise BridgeError(f"invalid {key_index.SECOND_KEYS_SECTION} section in {key_index.MANIFEST_KEY}")
 
     tables = {table.table_name: table for table in collection.tables}
-    # Keyed by the index, because the extension allows one entry per (dataset, columns).
-    wanted: dict[str, tuple[str, CollectedTable, Any, tuple[str, ...] | None]] = {}
+    # Keyed by (section, manifest_key) so a corrupted tables entry can never shadow secondKeys.
+    wanted: dict[tuple[str, str], tuple[CollectedTable, Any, tuple[str, ...] | None]] = {}
     for name, table in tables.items():
         if sum(member.size for member in table.members) >= KEY_INDEX_IDENTITY_MIN_BYTES:
-            entry = tables_section.get(name)
-            key_id = name if entry is None else _safe_index_id(name, entry)
-            wanted[key_id] = ("tables", table, entry, None)
+            wanted[("tables", name)] = (table, tables_section.get(name), None)
     for name, columns in key_index.SECOND_KEYS:
         if name in tables:
-            key_id = key_index.index_id(name, columns)
-            wanted.setdefault(key_id, (key_index.SECOND_KEYS_SECTION, tables[name], second_keys.get(key_id), columns))
+            sec_key_id = key_index.index_id(name, columns)
+            wanted[(key_index.SECOND_KEYS_SECTION, sec_key_id)] = (
+                tables[name],
+                second_keys.get(sec_key_id),
+                columns,
+            )
 
     emit_footer_sha = _ddk_accepts_key_index_footer_sha256()
-    indexes: dict[str, dict[str, Any]] = {}
+    indexes: dict[tuple[str, str], tuple[str, dict[str, Any]]] = {}
     left_out: dict[str, list[str]] = {"mismatched": [], "absent": [], "unlistable": []}
     unlistable_reasons: dict[str, str] = {}
+    absent_reasons: dict[str, str] = {}
     seen_dataset_cols: set[tuple[str, tuple[str, ...]]] = set()
 
-    for key_id, (section, table, entry, expected_columns) in sorted(wanted.items()):
+    ordered_wanted = sorted(
+        wanted.items(),
+        key=lambda kv: (0 if kv[0][0] == "tables" else 1, kv[0][1]),
+    )
+    for (section, raw_key), (table, entry, expected_columns) in ordered_wanted:
+        key_id = _safe_index_id(raw_key, entry) if section == "tables" else raw_key
         bucket_name, built, reason = _validate_manifest_entry(
             section, key_id, table, entry, expected_columns, fetcher, emit_footer_sha
         )
@@ -4387,12 +4420,14 @@ def _select_key_indexes_with_reasons(
                 print(f"Key index {key_id} left out ({dup_reason})", file=sys.stderr)
                 continue
             seen_dataset_cols.add(ds_cols)
-            indexes[key_id] = built
+            indexes[(section, raw_key)] = (key_id, built)
         else:
             left_out[bucket_name].append(key_id)
             if bucket_name == "unlistable" and reason is not None:
                 unlistable_reasons[key_id] = reason
                 print(f"Key index {key_id} left out ({reason})", file=sys.stderr)
+            elif bucket_name == "absent":
+                absent_reasons[key_id] = _classify_absent_reason(section, table)
 
     # The release is immutable, so name only files that are there. Retention never deletes index objects.
     def is_published(index: dict[str, Any]) -> bool:
@@ -4402,18 +4437,23 @@ def _select_key_indexes_with_reasons(
             return False
 
     with ThreadPoolExecutor(max_workers=8) as executor:
-        for key_id, published in zip(list(indexes), executor.map(is_published, indexes.values()), strict=True):
+        for item_key, published in zip(
+            list(indexes),
+            executor.map(lambda pair: is_published(pair[1]), indexes.values()),
+            strict=True,
+        ):
             if not published:
+                key_id, _ = indexes.pop(item_key)
                 left_out["absent"].append(key_id)
-                del indexes[key_id]
-    return list(indexes.values()), left_out, unlistable_reasons
+                absent_reasons[key_id] = "missing_r2_object"
+    return [built for _, built in indexes.values()], left_out, unlistable_reasons, absent_reasons
 
 
 def _select_key_indexes(
     collection: PilotCollection, manifest: Mapping[str, Any], fetcher: AnonymousPublicFetcher,
 ) -> tuple[list[dict[str, Any]], dict[str, list[str]]]:
     """Return extension entries for the usable indexes, and the names of the wanted ones left out by reason."""
-    indexes, left_out, _ = _select_key_indexes_with_reasons(collection, manifest, fetcher)
+    indexes, left_out, _, _ = _select_key_indexes_with_reasons(collection, manifest, fetcher)
     return indexes, left_out
 
 
@@ -4431,7 +4471,7 @@ def collect_key_indexes(
     """
     try:
         raw = storage.get_bytes(key_index.MANIFEST_KEY) if storage is not None else fetcher(key_index.MANIFEST_KEY)[0]
-        indexes, left_out, unlistable_reasons = _select_key_indexes_with_reasons(
+        indexes, left_out, unlistable_reasons, absent_reasons = _select_key_indexes_with_reasons(
             collection, json.loads(raw), fetcher
         )
     except Exception as exc:
@@ -4440,6 +4480,8 @@ def collect_key_indexes(
         return None, {"manifest": f"unavailable ({reason})", "matched": 0}
     extension = {"schemaVersion": 1, "indexes": indexes} if indexes else None
     report: dict[str, Any] = {"manifest": "read", "matched": len(indexes), **left_out}
+    if absent_reasons:
+        report["absent_reasons"] = absent_reasons
     if unlistable_reasons:
         report["unlistable_reasons"] = unlistable_reasons
     return extension, report

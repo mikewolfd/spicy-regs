@@ -998,8 +998,15 @@ def test_key_indexes_are_listed_only_for_the_exact_files_the_release_pins(monkey
 
         listed, report, indexes = collect(manifest)
         assert listed == everything
+        assert set(report["absent_reasons"]) == set(unindexed)
+        assert set(report["absent_reasons"].values()) <= {"missing_manifest_entry", "no_declared_identity"}
         assert report == {
-            "manifest": "read", "matched": 5, "mismatched": [], "absent": unindexed, "unlistable": [],
+            "manifest": "read",
+            "matched": 5,
+            "mismatched": [],
+            "absent": unindexed,
+            "unlistable": [],
+            "absent_reasons": report["absent_reasons"],
         }
         entry = second["court_citation_map.cited_opinion_id"]
         assert [i for i in indexes if i["dataset"] == "court-citation-map"] == [{
@@ -1129,6 +1136,7 @@ def test_key_indexes_isolate_malformed_entries_truthful_unique_and_footer_gating
             {**valid_cc, "byteSize": 0},
             {**valid_cc, "byteSize": True},
             {**valid_cc, "sha256": "not-hex"},
+            {k: v for k, v in valid_cc.items() if k != "key"},
             {**valid_cc, "key": "key-indexes/v1/" + "0" * 64 + ".parquet"},
             {**valid_cc, "unique": "yes"},
             {**valid_cc, "footerSha256": "bad-digest"},
@@ -1200,6 +1208,77 @@ def test_key_indexes_isolate_malformed_entries_truthful_unique_and_footer_gating
         assert ext_wave2 is not None
         sk_entries = [i for i in ext_wave2["indexes"] if i["dataset"] == "court-citation-map"]
         assert sk_entries[0]["footerSha256"] == valid_sk["footerSha256"]
+
+        # 4. Poisoned tables entry cannot shadow valid secondKeys entry on the same (dataset, columns).
+        valid_cc_sk = base_manifest[key_index.SECOND_KEYS_SECTION]["court_citations.cluster_id"]
+        poisoned_shadow = {
+            **base_manifest,
+            "tables": {
+                **base_manifest["tables"],
+                "court_citations": {**valid_cc_sk, "byteSize": -1},
+            },
+        }
+        srv.seed(key_index.MANIFEST_KEY, json.dumps(poisoned_shadow).encode())
+        ext_shadow, rep_shadow = ddk_bridge.collect_key_indexes(collection, fetcher)
+        assert ext_shadow is not None
+        assert rep_shadow["matched"] == 4
+        assert any(
+            i["dataset"] == "court-citations" and i["columns"] == ["cluster_id"]
+            for i in ext_shadow["indexes"]
+        )
+        assert "court_citations.cluster_id" in rep_shadow["unlistable"]
+
+        # 5. Machine-readable absent_reasons distinguish schema exclusions, rulemaking snapshots,
+        #    missing manifest entries, and missing R2 objects.
+        bill_table = next(t for t in collection.tables if t.table_name == "bill_sections")
+        fec_cols = key_index._load_table_metadata()["fec_record_evidence"]["identity_columns"]
+        synthetic_cols = [
+            replace(
+                bill_table,
+                members=(replace(bill_table.members[0], size=100),),
+            ),
+            replace(
+                bill_table,
+                table_name="grants_opportunity_observations",
+                family="grants-opportunities",
+                members=(replace(bill_table.members[0], size=100),),
+            ),
+            replace(
+                bill_table,
+                table_name="fec_record_evidence",
+                family="fec",
+                arrow_schema=pa.schema([pa.field(c, pa.string()) for c in fec_cols]),
+                schema_obj={"properties": [{"name": c} for c in fec_cols]},
+                members=(replace(bill_table.members[0], size=100),),
+            ),
+            replace(
+                bill_table,
+                table_name="rulemaking_dockets",
+                family="rulemaking",
+                members=(replace(bill_table.members[0], size=100),),
+            ),
+        ]
+        synth_collection = replace(collection, tables=tuple(synthetic_cols))
+        monkeypatch.setattr(ddk_bridge, "KEY_INDEX_IDENTITY_MIN_BYTES", 10)
+        srv.seed(
+            key_index.MANIFEST_KEY,
+            json.dumps(
+                {
+                    **base_manifest,
+                    "tables": {},
+                    key_index.SECOND_KEYS_SECTION: {"court_citation_map.cited_opinion_id": valid_sk},
+                }
+            ).encode(),
+        )
+        _, synth_rep = ddk_bridge.collect_key_indexes(synth_collection, fetcher)
+        assert synth_rep["absent_reasons"]["bill_sections"] == "missing_manifest_entry"
+        assert synth_rep["absent_reasons"]["grants_opportunity_observations"] == "no_declared_identity"
+        assert synth_rep["absent_reasons"]["fec_record_evidence"] == "identity_exceeds_max_columns"
+        assert synth_rep["absent_reasons"]["rulemaking_dockets"] == "rulemaking_snapshot_not_in_publication_v2"
+        srv.objects.pop(valid_sk["key"])
+        srv.seed(key_index.MANIFEST_KEY, json.dumps(base_manifest).encode())
+        _, r2_miss_rep = ddk_bridge.collect_key_indexes(collection, fetcher)
+        assert r2_miss_rep["absent_reasons"]["court_citation_map.cited_opinion_id"] == "missing_r2_object"
 
 
 def test_publish_bridge_reads_key_indexes_from_origin_while_dry_run_uses_fetcher(

@@ -273,6 +273,11 @@ def _full_etl_publish_jobs() -> list[dict]:
         {"name": "refresh-consumers / mirror / publish", "conclusion": "success"},
         {"name": "refresh-consumers / rulemaking / materialize", "conclusion": "success"},
         {"name": "refresh-consumers / verify", "conclusion": "success"},
+        {
+            "name": "publish-ddk / publish",
+            "conclusion": "success",
+            "steps": [{"name": "Mark DDK catalog publish", "conclusion": "success"}],
+        },
     ]
 
 
@@ -531,3 +536,99 @@ def test_consecutive_failures_preserves_streak_across_skipped_etl_retry(
     ci_alerts.main(["failure"], env={"GH_REPO": "mikewolfd/spicy-regs", "GITHUB_EVENT_PATH": str(exp_ev)})
     assert fake.issues[1]["title"] == "Publish explorer metadata"
     assert "(consecutive failures: 2)" in fake.issues[1]["comments"][0]
+
+
+def test_cancelled_partial_etl_and_bridge_preview_do_not_break_streaks_or_close_alerts(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    partial_etl_jobs = [
+        {"name": "setup", "conclusion": "success"},
+        {"name": "etl-new", "conclusion": "success"},
+        {"name": "refresh-consumers / verify", "conclusion": "success"},
+        {"name": "publish-ddk / publish", "conclusion": "skipped"},
+    ]
+    bridge_dry_run_jobs = [
+        {
+            "name": "publish",
+            "conclusion": "success",
+            "steps": [
+                {"name": "Execute DDK catalog bridge", "conclusion": "success"},
+                {"name": "Mark DDK catalog publish", "conclusion": "skipped"},
+            ],
+        }
+    ]
+    bridge_publish_jobs = [
+        {
+            "name": "publish",
+            "conclusion": "success",
+            "steps": [
+                {"name": "Execute DDK catalog bridge", "conclusion": "success"},
+                {"name": "Mark DDK catalog publish", "conclusion": "success"},
+            ],
+        }
+    ]
+    fake = _FakeGH(
+        issues=[
+            {"number": 70, "title": "ETL (new pipeline)", "state": "open", "comments": ["initial"]},
+            {"number": 71, "title": "Publish DDK catalog bridge", "state": "open", "comments": ["initial"]},
+        ],
+        jobs_by_run={
+            7004: [{"name": "etl-new", "conclusion": "failure", "steps": []}],
+            7002: partial_etl_jobs,
+            7001: _full_etl_publish_jobs(),
+            8004: [{"name": "publish", "conclusion": "failure", "steps": []}],
+            8002: bridge_dry_run_jobs,
+            8001: bridge_publish_jobs,
+        },
+        run_history={
+            "ETL (new pipeline)": [
+                {"databaseId": 7004, "conclusion": "failure", "attempt": 1},
+                {"databaseId": 7003, "conclusion": "cancelled", "attempt": 1},
+                {"databaseId": 7002, "conclusion": "success", "attempt": 1},
+                {"databaseId": 7001, "conclusion": "success", "attempt": 1},
+            ],
+            "Publish DDK catalog bridge": [
+                {"databaseId": 8004, "conclusion": "failure", "attempt": 1},
+                {"databaseId": 8003, "conclusion": "cancelled", "attempt": 1},
+                {"databaseId": 8002, "conclusion": "success", "attempt": 1},
+                {"databaseId": 8001, "conclusion": "success", "attempt": 1},
+            ],
+        },
+    )
+    monkeypatch.setattr(ci_alerts, "gh", fake)
+
+    # Partial ETL (skipped publish-ddk) must NOT close #70.
+    ci_alerts.main(
+        ["recovered"],
+        env={"GH_REPO": "mikewolfd/spicy-regs", "GITHUB_EVENT_PATH": str(_workflow_event(tmp_path, name="ETL (new pipeline)", run_id=7002, conclusion="success"))},
+    )
+    assert fake.issues[0]["state"] == "open"
+    assert "publish-ddk / publish=skipped" in capsys.readouterr().out
+
+    # Cancelled run + partial ETL run do NOT reset failure streak for ETL.
+    ci_alerts.main(
+        ["failure"],
+        env={"GH_REPO": "mikewolfd/spicy-regs", "GITHUB_EVENT_PATH": str(_workflow_event(tmp_path, name="ETL (new pipeline)", run_id=7005, conclusion="failure"))},
+    )
+    assert "(consecutive failures: 2)" in fake.issues[0]["comments"][-1]
+
+    # Dry-run / verify-live Publish DDK catalog bridge must NOT close #71, and failure preserves streak across cancelled + dry-run.
+    ci_alerts.main(
+        ["recovered"],
+        env={"GH_REPO": "mikewolfd/spicy-regs", "GITHUB_EVENT_PATH": str(_workflow_event(tmp_path, name="Publish DDK catalog bridge", run_id=8002, conclusion="success"))},
+    )
+    assert fake.issues[1]["state"] == "open"
+    assert "Mark DDK catalog publish=skipped" in capsys.readouterr().out
+
+    ci_alerts.main(
+        ["failure"],
+        env={"GH_REPO": "mikewolfd/spicy-regs", "GITHUB_EVENT_PATH": str(_workflow_event(tmp_path, name="Publish DDK catalog bridge", run_id=8005, conclusion="failure"))},
+    )
+    assert "(consecutive failures: 2)" in fake.issues[1]["comments"][-1]
+
+    # True publish-mode run DOES close #71.
+    ci_alerts.main(
+        ["recovered"],
+        env={"GH_REPO": "mikewolfd/spicy-regs", "GITHUB_EVENT_PATH": str(_workflow_event(tmp_path, name="Publish DDK catalog bridge", run_id=8001, conclusion="success"))},
+    )
+    assert fake.issues[1]["state"] == "closed"

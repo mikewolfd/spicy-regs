@@ -12,6 +12,7 @@ import argparse
 import concurrent.futures
 import json
 import os
+import re
 import sys
 import tempfile
 import threading
@@ -257,14 +258,52 @@ def _is_unchanged(
     prior_entry: dict[str, Any] | None,
     identity: tuple[str, ...],
     members: tuple[key_index.KeyIndexMember, ...],
+    *,
+    upgrade_metadata: bool = False,
 ) -> bool:
     if not isinstance(prior_entry, dict):
         return False
-    return (
+    if not (
         prior_entry.get("identity") == list(identity)
         and prior_entry.get("rows") == sum(m.rows for m in members)
         and prior_entry.get("members") == [m.binding_dict() for m in members]
-    )
+    ):
+        return False
+    if upgrade_metadata:
+        footer_sha = prior_entry.get("footerSha256")
+        if type(prior_entry.get("unique")) is not bool or not (
+            isinstance(footer_sha, str) and len(footer_sha) == 64
+        ):
+            return False
+    return True
+
+
+_MEM_LIMIT_RE = re.compile(r"^\s*(\d+(?:\.\d+)?)\s*([KMGT]?I?B)\s*$", re.IGNORECASE)
+_MEM_UNITS_MB: dict[str, float] = {
+    "B": 1 / 1_000_000,
+    "KB": 1 / 1_000,
+    "KIB": 1.024 / 1_000,
+    "MB": 1.0,
+    "MIB": 1.048576,
+    "GB": 1_000.0,
+    "GIB": 1_073.741824,
+    "TB": 1_000_000.0,
+    "TIB": 1_099_511.627776,
+}
+
+
+def _split_memory_limit(memory_limit: str, workers: int) -> str:
+    """Divide a DuckDB memory limit evenly across concurrent worker processes."""
+    if workers <= 1:
+        return memory_limit
+    match = _MEM_LIMIT_RE.fullmatch(memory_limit)
+    if not match:
+        return memory_limit
+    total_mb = int(float(match.group(1)) * _MEM_UNITS_MB[match.group(2).upper()])
+    if total_mb <= 0:
+        return memory_limit
+    per_worker_mb = max(min(512, total_mb), total_mb // workers)
+    return f"{per_worker_mb}MB"
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -282,6 +321,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--output", type=Path, default=Path("output") / MANIFEST_KEY, help="Local path to save the resulting manifest")
     parser.add_argument("--continue-on-error", action="store_true", help="Continue remaining tables on individual failure and exit non-zero at end")
     parser.add_argument("--no-purge", action="store_true", help="Skip Cloudflare cache purge after publishing manifest")
+    parser.add_argument(
+        "--upgrade-metadata",
+        action="store_true",
+        help="Rebuild carried-forward entries missing unique or footerSha256 metadata",
+    )
     args = parser.parse_args(argv)
 
     base_url = args.base_url.rstrip("/")
@@ -333,11 +377,13 @@ def main(argv: list[str] | None = None) -> int:
         declared_table_by_id = {
             key_index.index_id(table, columns): table for table, columns in key_index.SECOND_KEYS
         }
-        published_rows = {
-            table_key.removesuffix(".parquet"): int(table_entry.get("rows") or 0)
-            for family_entry in (publication.get("families") or {}).values()
-            for table_key, table_entry in (family_entry.get("tables") or {}).items()
-        }
+        published_rows: dict[str, int] = {}
+        for family_entry in (publication.get("families") or {}).values():
+            for table_key, table_entry in (family_entry.get("tables") or {}).items():
+                raw_rows = table_entry.get("rows")
+                published_rows[table_key.removesuffix(".parquet")] = (
+                    raw_rows if type(raw_rows) is int else 0
+                )
         for entry_id in list(sections[key_index.SECOND_KEYS_SECTION]):
             entry = sections[key_index.SECOND_KEYS_SECTION][entry_id]
             entry_rows = entry.get("rows") if isinstance(entry, dict) else None
@@ -350,6 +396,17 @@ def main(argv: list[str] | None = None) -> int:
             ):
                 del sections[key_index.SECOND_KEYS_SECTION][entry_id]
                 pruned_count += 1
+        if args.min_rows <= 1:
+            for entry_id in list(sections["tables"]):
+                entry = sections["tables"][entry_id]
+                entry_rows = entry.get("rows") if isinstance(entry, dict) else None
+                if (
+                    type(entry_rows) is not int
+                    or entry_rows <= 0
+                    or published_rows.get(entry_id, 1) <= 0
+                ):
+                    del sections["tables"][entry_id]
+                    pruned_count += 1
 
     candidates = _select_eligible_tables(
         publication,
@@ -385,7 +442,12 @@ def main(argv: list[str] | None = None) -> int:
         if not members:
             continue
         item["members"] = members
-        if _is_unchanged(sections[item["section"]].get(item["id"]), item["identity"], members):
+        if _is_unchanged(
+            sections[item["section"]].get(item["id"]),
+            item["identity"],
+            members,
+            upgrade_metadata=args.upgrade_metadata,
+        ):
             carried += 1
             continue
         if item["rows"] > args.large_threshold:
@@ -406,24 +468,37 @@ def main(argv: list[str] | None = None) -> int:
     )
 
     lock = threading.Lock()
+    publish_lock = threading.Lock()
     built_count = 0
     uploaded_bytes = 0
     since_checkpoint = 0
 
-    def process_group(group: list[dict[str, Any]], work_dir: Path) -> None:
+    def process_group(
+        group: list[dict[str, Any]],
+        work_dir: Path,
+        *,
+        memory_limit: str,
+        threads: int | None,
+    ) -> None:
         nonlocal built_count, uploaded_bytes, since_checkpoint
         table_name = group[0]["table"]
         members = group[0]["members"]
-        by_identity = {
-            tuple(it["identity"]): (it, work_dir / f"{it['id']}.key_index.parquet") for it in group
-        }
-        handled_ids: set[str] = set()
+        by_identity: dict[tuple[str, ...], list[dict[str, Any]]] = {}
+        path_by_identity: dict[tuple[str, ...], Path] = {}
+        for it in group:
+            ident_tuple = tuple(it["identity"])
+            by_identity.setdefault(ident_tuple, []).append(it)
+            path_by_identity.setdefault(
+                ident_tuple, work_dir / f"{it['section']}.{it['id']}.key_index.parquet"
+            )
+        handled_keys: set[tuple[str, str]] = set()
         t_phase = time.monotonic()
 
         def record_receipt(receipt: key_index.KeyIndexReceipt) -> None:
             nonlocal built_count, uploaded_bytes, since_checkpoint, t_phase
-            item, tmp_path = by_identity[tuple(receipt.identity)]
-            tid = item["id"]
+            ident_tuple = tuple(receipt.identity)
+            items = by_identity[ident_tuple]
+            tmp_path = path_by_identity[ident_tuple]
             elapsed = time.monotonic() - t_phase
             t_phase = time.monotonic()
             digest_hex = receipt.sha256.removeprefix("sha256:")
@@ -433,61 +508,81 @@ def main(argv: list[str] | None = None) -> int:
                 uploaded = _upload_immutable(client, bucket, tmp_path, obj_key, receipt.byte_size)
             entry = receipt.manifest_entry(obj_key)
             tmp_path.unlink(missing_ok=True)
+            is_large = any(it["rows"] > args.large_threshold for it in items) or elapsed > 60.0
+            should_checkpoint = False
             with lock:
-                sections[item["section"]][tid] = entry
-                built_count += 1
+                for it in items:
+                    sections[it["section"]][it["id"]] = entry
+                built_count += len(items)
                 if uploaded:
                     uploaded_bytes += receipt.byte_size
-                since_checkpoint += 1
-                handled_ids.add(tid)
+                since_checkpoint += len(items)
+                ids_label = ", ".join(it["id"] for it in items)
                 print(
-                    f"  [{built_count}/{total_todo}] {tid}: {receipt.rows:,} rows -> "
+                    f"  [{built_count}/{total_todo}] {ids_label}: {receipt.rows:,} rows -> "
                     f"{receipt.byte_size:,} B ({receipt.row_groups} rg, dup={receipt.duplicate_keys}) "
                     f"in {elapsed:.1f}s {'[uploaded]' if uploaded else '[exists/dry]'}",
                     flush=True,
                 )
-                is_large = item["rows"] > args.large_threshold or elapsed > 60.0
-                if (
+                should_checkpoint = (
                     client is not None
                     and bucket is not None
                     and args.checkpoint_every > 0
                     and (since_checkpoint >= args.checkpoint_every or is_large)
-                ):
-                    _publish_manifest(client, bucket, current_manifest(), base_url=base_url, purge=False)
-                    since_checkpoint = 0
+                )
+            if should_checkpoint:
+                with publish_lock:
+                    with lock:
+                        manifest_to_checkpoint = current_manifest() if since_checkpoint > 0 else None
+                        checkpoint_batch = since_checkpoint
+                        since_checkpoint = 0
+                    if manifest_to_checkpoint is not None:
+                        assert client is not None and bucket is not None
+                        try:
+                            _publish_manifest(
+                                client, bucket, manifest_to_checkpoint, base_url=base_url, purge=False
+                            )
+                        except Exception:
+                            with lock:
+                                since_checkpoint += checkpoint_batch
+                            raise
+            for it in items:
+                handled_keys.add((it["section"], it["id"]))
 
         def record_error(ident_tuple: tuple[str, ...], exc: Exception) -> None:
-            item, tmp_path = by_identity[ident_tuple]
-            tid = item["id"]
-            tmp_path.unlink(missing_ok=True)
+            items = by_identity[ident_tuple]
+            path_by_identity[ident_tuple].unlink(missing_ok=True)
             with lock:
-                if tid not in handled_ids:
-                    handled_ids.add(tid)
-                    failures.append({"table": tid, "error": f"{type(exc).__name__}: {exc}"})
-                    print(f"  [ERROR] {tid}: {type(exc).__name__}: {exc}", file=sys.stderr, flush=True)
+                for it in items:
+                    key = (it["section"], it["id"])
+                    if key not in handled_keys:
+                        handled_keys.add(key)
+                        failures.append({"table": it["id"], "error": f"{type(exc).__name__}: {exc}"})
+                        print(f"  [ERROR] {it['id']}: {type(exc).__name__}: {exc}", file=sys.stderr, flush=True)
             if not args.continue_on_error:
                 raise exc
 
         try:
-            if len(group) == 1:
-                item = group[0]
-                tmp_path = by_identity[tuple(item["identity"])][1]
+            targets = [(ident_tuple, path_by_identity[ident_tuple]) for ident_tuple in by_identity]
+            if len(targets) == 1:
+                ident_tuple, tmp_path = targets[0]
                 receipt = key_index.build_key_index(
                     members,
                     tmp_path,
                     table=table_name,
-                    identity=item["identity"],
-                    duckdb_memory_limit=args.memory_limit,
+                    identity=ident_tuple,
+                    duckdb_memory_limit=memory_limit,
+                    duckdb_threads=threads,
                     user_agent=user_agent,
                 )
                 record_receipt(receipt)
             else:
-                targets = [(it["identity"], by_identity[tuple(it["identity"])][1]) for it in group]
                 key_index.build_key_indexes(
                     members,
                     targets,
                     table=table_name,
-                    duckdb_memory_limit=args.memory_limit,
+                    duckdb_memory_limit=memory_limit,
+                    duckdb_threads=threads,
                     user_agent=user_agent,
                     on_receipt=record_receipt,
                     on_error=record_error,
@@ -495,26 +590,38 @@ def main(argv: list[str] | None = None) -> int:
         except Exception as exc:  # noqa: BLE001
             with lock:
                 for item in group:
-                    tid = item["id"]
-                    if tid not in handled_ids:
-                        handled_ids.add(tid)
-                        failures.append({"table": tid, "error": f"{type(exc).__name__}: {exc}"})
-                        print(f"  [ERROR] {tid}: {type(exc).__name__}: {exc}", file=sys.stderr, flush=True)
+                    key = (item["section"], item["id"])
+                    if key not in handled_keys:
+                        handled_keys.add(key)
+                        failures.append({"table": item["id"], "error": f"{type(exc).__name__}: {exc}"})
+                        print(f"  [ERROR] {item['id']}: {type(exc).__name__}: {exc}", file=sys.stderr, flush=True)
             if not args.continue_on_error:
                 raise
         finally:
-            for _, tmp_path in by_identity.values():
+            for tmp_path in path_by_identity.values():
                 tmp_path.unlink(missing_ok=True)
 
     with tempfile.TemporaryDirectory(prefix="spicy-key-index-pub-") as tmp_root:
         work_dir = Path(tmp_root)
         if small_groups:
-            with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, args.workers)) as pool:
-                futs = [pool.submit(process_group, grp, work_dir) for grp in small_groups]
+            small_workers = min(max(1, args.workers), len(small_groups))
+            small_memory_limit = _split_memory_limit(args.memory_limit, small_workers)
+            small_threads = max(1, (os.cpu_count() or 4) // small_workers) if small_workers > 1 else None
+            with concurrent.futures.ThreadPoolExecutor(max_workers=small_workers) as pool:
+                futs = [
+                    pool.submit(
+                        process_group,
+                        grp,
+                        work_dir,
+                        memory_limit=small_memory_limit,
+                        threads=small_threads,
+                    )
+                    for grp in small_groups
+                ]
                 for fut in concurrent.futures.as_completed(futs):
                     fut.result()
         for grp in large_groups:
-            process_group(grp, work_dir)
+            process_group(grp, work_dir, memory_limit=args.memory_limit, threads=None)
 
     final_manifest = current_manifest()
     args.output.parent.mkdir(parents=True, exist_ok=True)

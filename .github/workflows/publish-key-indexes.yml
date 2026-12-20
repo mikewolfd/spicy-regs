@@ -15,6 +15,11 @@ on:
         type: boolean
         required: false
         default: false
+      dry_run:
+        description: 'Dry run without uploading to R2 (always enforced off main)'
+        type: boolean
+        required: false
+        default: false
   # etl-new-pipeline.yml calls this just before it publishes the DDK catalog, so that
   # release can name indexes built from the files it pins.
   workflow_call:
@@ -89,8 +94,11 @@ jobs:
       # could hold back the nightly catalog. A rerun resumes from the last checkpoint.
       - name: Build and publish changed key indexes to R2
         timeout-minutes: 45
+        shell: bash
         env:
           PYTHONPATH: src
+          GITHUB_REF: ${{ github.ref }}
+          DRY_RUN: ${{ inputs.dry_run }}
           TABLES: ${{ inputs.tables }}
           MAX_ROWS: ${{ inputs.max_rows }}
           R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
@@ -102,12 +110,25 @@ jobs:
           CLOUDFLARE_ZONE_ID: ${{ secrets.CLOUDFLARE_ZONE_ID }}
         run: |
           set -euo pipefail
-          args=(--publish --workers 4 --memory-limit 3GB --checkpoint-every 10 --continue-on-error)
+          args=(--workers 4 --memory-limit 3GB --checkpoint-every 10 --continue-on-error)
+          if [[ "${GITHUB_REF:-}" == "refs/heads/main" && "${DRY_RUN:-false}" != "true" ]]; then
+            args=(--publish "${args[@]}")
+          else
+            echo "Dry-run mode active (ref=${GITHUB_REF:-unknown}, dry_run=${DRY_RUN:-false}); omitting --publish."
+          fi
+          if [[ "${TABLES:-}" == *$'\n'* || "${TABLES:-}" == *$'\r'* ]]; then
+            echo "tables must not contain newlines" >&2
+            exit 1
+          fi
+          if [[ "${MAX_ROWS:-}" == *$'\n'* || "${MAX_ROWS:-}" == *$'\r'* ]]; then
+            echo "max_rows must not contain newlines" >&2
+            exit 1
+          fi
           if [ -n "${TABLES:-}" ]; then
             read -r -a table_args <<< "$TABLES"
             if [ "${#table_args[@]}" -gt 0 ]; then
               for tbl in "${table_args[@]}"; do
-                if ! printf '%s' "$tbl" | grep -Eq '^[A-Za-z_][A-Za-z0-9_]*$'; then
+                if [[ ! "$tbl" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]]; then
                   echo "tables entries must match [A-Za-z_][A-Za-z0-9_]*, got: $tbl" >&2
                   exit 1
                 fi
@@ -116,7 +137,7 @@ jobs:
             fi
           fi
           if [ -n "${MAX_ROWS:-}" ]; then
-            if ! printf '%s' "$MAX_ROWS" | grep -Eq '^[1-9][0-9]*$'; then
+            if [[ ! "$MAX_ROWS" =~ ^[1-9][0-9]*$ ]]; then
               echo "max_rows must be a positive integer, got: $MAX_ROWS" >&2
               exit 1
             fi
