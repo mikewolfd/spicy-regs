@@ -298,8 +298,8 @@ wheels = [
 
 [[package]]
 name = "data-design-kit"
-version = "0.3.0"
-source = { path = "vendor/data_design_kit-0.3.0-py3-none-any.whl" }
+version = "0.3.2"
+source = { path = "vendor/data_design_kit-0.3.2-py3-none-any.whl" }
 dependencies = [
     { name = "blake3" },
     { name = "jsonschema" },
@@ -307,7 +307,7 @@ dependencies = [
     { name = "referencing" },
 ]
 wheels = [
-    { filename = "data_design_kit-0.3.0-py3-none-any.whl", hash = "sha256:cd73cbf1304f403a735d2436ea30572db440d2ee197175b9b572d1398adfaa20" },
+    { filename = "data_design_kit-0.3.2-py3-none-any.whl", hash = "sha256:bfe8fcf87c64cd83b65b81aaea01017041c9a0f3f286ac647c48973b864ffbf1" },
 ]
 
 [package.optional-dependencies]
@@ -318,6 +318,8 @@ rdf = [
 [package.metadata]
 requires-dist = [
     { name = "blake3", specifier = ">=0.4" },
+    { name = "boto3", marker = "extra == 'all'", specifier = ">=1.36" },
+    { name = "boto3", marker = "extra == 's3'", specifier = ">=1.36" },
     { name = "datacontract-cli", marker = "extra == 'quality-cli'", specifier = ">=1.2.9" },
     { name = "duckdb", marker = "extra == 'all'", specifier = ">=1.1" },
     { name = "duckdb", marker = "extra == 'conformance'", specifier = ">=1.1" },
@@ -342,7 +344,7 @@ requires-dist = [
     { name = "sqlglot", marker = "extra == 'conformance'", specifier = ">=25.0" },
     { name = "sqlglot", marker = "extra == 'quality-cli'", specifier = ">=25.0" },
 ]
-provides-extras = ["all", "conformance", "dev", "federation", "mcp", "quality-cli", "rdf"]
+provides-extras = ["all", "conformance", "dev", "federation", "mcp", "quality-cli", "rdf", "s3"]
 
 [[package]]
 name = "deltatrack"
@@ -2027,7 +2029,7 @@ source-readers = [
 requires-dist = [
     { name = "boto3" },
     { name = "cyclopts" },
-    { name = "data-design-kit", extras = ["rdf"], marker = "extra == 'ddk-bridge'", path = "vendor/data_design_kit-0.3.0-py3-none-any.whl" },
+    { name = "data-design-kit", extras = ["rdf"], marker = "extra == 'ddk-bridge'", path = "vendor/data_design_kit-0.3.2-py3-none-any.whl" },
     { name = "deltatrack", marker = "extra == 'source-readers'", path = "vendor/deltatrack-0.1.0-py3-none-any.whl" },
     { name = "duckdb", specifier = ">=1.5.3" },
     { name = "httpx" },
@@ -2055,7 +2057,7 @@ requires-dist = [
 provides-extras = ["operational-runner", "comments-reader", "ddk-bridge", "source-readers", "embed"]
 
 [package.metadata.requires-dev]
-ddk-bridge = [{ name = "data-design-kit", extras = ["rdf"], path = "vendor/data_design_kit-0.3.0-py3-none-any.whl" }]
+ddk-bridge = [{ name = "data-design-kit", extras = ["rdf"], path = "vendor/data_design_kit-0.3.2-py3-none-any.whl" }]
 dev = [
     { name = "pre-commit" },
     { name = "psutil", specifier = "==7.2.2" },

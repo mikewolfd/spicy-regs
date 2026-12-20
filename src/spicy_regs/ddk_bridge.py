@@ -2937,7 +2937,8 @@ class Boto3BridgeStorageAdapter:
         else:
             releases_slash = f"{self.releases_prefix}/"
             federation_object = self.bridge_prefix == FEDERATION_PREFIX and re.fullmatch(
-                rf"{FEDERATION_PREFIX}/objects/[a-f0-9]{{64}}/(record-graph\.json|routes\.sql|traverse\.sql)",
+                rf"{FEDERATION_PREFIX}/objects/[a-f0-9]{{64}}/"
+                r"(record-graph\.json|routes\.sql|traverse\.sql|ontology-index\.json|ontology-concepts-[0-9]{3,}\.json)",
                 safe_key,
             )
             if not safe_key.startswith(releases_slash) and not federation_object:
