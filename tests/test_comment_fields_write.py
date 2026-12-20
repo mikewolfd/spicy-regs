@@ -1618,7 +1618,7 @@ def test_partitioned_duplicate_id_guard_refuses_null_and_bucket_duplicates(tmp_p
 
 
 def test_prepare_stays_spill_free_on_large_catalog_under_tight_budget(tmp_path, monkeypatch):
-    """Reproduce the correlated-EXISTS spill OOM on a 500K-row catalog and verify new prepare() runs spill-free."""
+    """The correlated counts exhaust the budget on this catalog. Partitioned prepare must finish spill-free."""
     from spicy_regs.duckdb_settings import ExportResources
     from spicy_regs.sources import regulatory_catalog as native
 
@@ -1677,13 +1677,27 @@ def test_prepare_stays_spill_free_on_large_catalog_under_tight_budget(tmp_path, 
             ) TO {cfw._sql(reads_src)} (FORMAT PARQUET, COMPRESSION ZSTD)
         """)
 
-    # 1. Confirm the old correlated-EXISTS counts query hits the 32MB spill cap on this exact 500K catalog.
+    # Check both connections directly. Let DuckDB format its decimal byte limits.
+    def check_budget(con):
+        assert con.execute("""
+            SELECT current_setting('memory_limit') = format_bytes(64000000),
+                   current_setting('max_temp_directory_size') = format_bytes(32000000),
+                   current_setting('threads')
+        """).fetchone() == (True, True, 2)
+
+    # Either allocation or offloading can fail first in the old correlated counts.
+    budget_error = (
+        r"^Out of Memory Error: failed to (?:"
+        r"allocate data of size [^\n]+ used\)"
+        r"|offload data block of size [^\n]+\n[^\n]*'max_temp_directory_size')"
+    )
     legacy_spill = tmp_path / "legacy-spill"
     legacy_spill.mkdir()
     with duckdb.connect() as con:
         ExportResources(memory="64MB", threads=2).configure(con, legacy_spill)
         con.execute("SET max_temp_directory_size='32MB'")
-        with pytest.raises(duckdb.OutOfMemoryException, match="max_temp_directory_size"):
+        check_budget(con)
+        with pytest.raises(duckdb.OutOfMemoryException, match=budget_error):
             con.execute(f"""
                 SELECT count(*),
                        count(*) FILTER (WHERE NOT EXISTS (
@@ -1698,7 +1712,7 @@ def test_prepare_stays_spill_free_on_large_catalog_under_tight_budget(tmp_path, 
                 FROM read_parquet({cfw._sql(index_src)}) c
             """).fetchall()
 
-    # 2. Run new prepare() end-to-end under the EXACT same 64MB RAM / 32MB spill cap.
+    # Run prepare() end-to-end under the same 64 MB RAM and 32 MB spill caps.
     snap = iceberg.CatalogSnapshot("stress", 8949044782115210564, 1)
     monkeypatch.setattr(iceberg, "_selected_catalog_namespace", lambda con, rt: "default_native")
     monkeypatch.setattr(iceberg, "_read_snapshot", lambda con, rt, namespace=None: snap)
@@ -1733,6 +1747,7 @@ def test_prepare_stays_spill_free_on_large_catalog_under_tight_budget(tmp_path, 
             con=con,
             resources=ExportResources(memory="64MB", threads=2),
         )
+        check_budget(con)
         spill_files = list((workdir / "fill" / "spill").glob("*"))
         assert spill_files == []
 
