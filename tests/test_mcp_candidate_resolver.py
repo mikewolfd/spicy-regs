@@ -28,6 +28,9 @@ def test_candidate_mode_disabled_by_default(monkeypatch):
     assert "verdict" not in reply.structured_content
     with pytest.raises(ToolError, match="require mode"):
         call(server, mode="catalog", state="TX")
+    with pytest.raises(ToolError, match="require mode"):
+        call(server, mode="catalog", entity_kind="gov_unit")
+    assert call(server, entity_kind="gov_unit").structured_content["status"] == "unavailable"
     monkeypatch.setenv(DIRECTORY, "/fake")
     with pytest.raises(ValueError, match="Set both"):
         mcp_server.build_server()
@@ -103,3 +106,22 @@ def test_catalog_remains_the_default(monkeypatch):
         "entity_kind": None,
         "limit": 5,
     }
+
+
+@pytest.mark.skipif(not os.getenv("TEST_SPICYENTITIES_V59_PACK"), reason="v59 pack omitted")
+def test_government_names_and_codes_need_the_correct_kind(monkeypatch):
+    monkeypatch.setenv(DIRECTORY, os.environ["TEST_SPICYENTITIES_V59_PACK"])
+    monkeypatch.setenv(PIN, os.environ["TEST_SPICYENTITIES_V59_SEAL"])
+    server = mcp_server.build_server()
+    for name, unit, expected in (
+        ("Vermont", "state", "gov_unit:c48830b9e1cd64e1"),
+        ("Supreme Court of Vermont", "state_court", "gov_unit:cd7a478228f8ec13"),
+    ):
+        answer = call(server, entity_kind="gov_unit", identifier=name).structured_content
+        assert (answer["verdict"], answer["unit_kind"], answer["entity_id"]) == ("MATCH", unit, expected)
+    params = {"system": "census_county_fips", "identifier": "46102"}
+    county = call(server, entity_kind="gov_unit", **params).structured_content
+    assert county["entity_id"] == "gov_unit:d99e7a355bc87763"
+    assert call(server, entity_kind="person", **params).structured_content["verdict"] == "ABSTAIN"
+    with pytest.raises(ToolError, match="require mode"):
+        call(server, mode="catalog", entity_kind="gov_unit", **params)

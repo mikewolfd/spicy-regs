@@ -4086,7 +4086,7 @@ def _tools() -> list[Tool]:
     def resolve_entity(
         system: Annotated[str, Field(min_length=1, max_length=64)],
         identifier: Annotated[str, Field(min_length=1, max_length=256)],
-        entity_kind: Literal["person", "organization"] | None = None,
+        entity_kind: Literal["person", "organization", "gov_unit"] | None = None,
         limit: Annotated[int, Field(strict=True, ge=1, le=25)] = 5,
         mode: Literal["catalog", "candidate"] = "catalog",
         state: Annotated[str, Field(min_length=2, max_length=2)] | None = None,
@@ -4106,6 +4106,8 @@ def _tools() -> list[Tool]:
         the query text, or an exact source system and ID. Returns MATCH, AMBIGUOUS, ABSTAIN or
         status='unavailable' when no sealed pack is configured. Optional state, role (primary role
         or organization kind), and as_of_date (the pack date only) apply to this mode.
+        In candidate mode, set entity_kind='gov_unit' for state, county and state court names.
+        For a county code use system='census_county_fips' and preserve leading zeros.
         """
         from spicy_regs.spicyentities_client import (
             SpicyEntitiesCatalog,
@@ -4131,6 +4133,8 @@ def _tools() -> list[Tool]:
                 timeout=remaining_timeout(1.0),
             )
             return {"status": "ok", **answer}
+        if entity_kind == "gov_unit":
+            raise ValueError("Government units require mode='candidate'")
         if any(x is not None for x in (state, role, as_of_date)):
             raise ValueError("state, role and as_of_date require mode='candidate'")
 

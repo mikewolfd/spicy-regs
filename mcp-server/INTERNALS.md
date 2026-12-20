@@ -1042,7 +1042,10 @@ The existing `resolve_entity` tool uses the catalog by default. A host with the
 SpicyEntities resolver installed can mount an immutable public pack from the
 same approved release. Set `SPICYENTITIES_RESOLVER_DIR` to that directory and
 `SPICYENTITIES_RESOLVER_SEAL_SHA256` to the independently approved digest of
-its `resolver.json`. Restart the host for a new pack. Keep both variables
+its `resolver.json`. The public release receipt supplies `resolver.prefix` and
+`resolver.sealSha256`. Copy both `resolver.sqlite3` and `resolver.json` from
+that prefix. Check that the approved manifest digest matches
+`publicationSha256` in the seal. Restart the host for a new pack. Keep both variables
 unset on hosts without this capability. Neither clients nor SQL supply a path.
 
 The server verifies the pack at startup. Partial configuration, a missing
@@ -1062,6 +1065,16 @@ list only. Pass `state` for an organization's two-letter state, `role` for a
 primary person role or organization kind, and `as_of_date` only for the
 effective date of the mounted snapshot.
 
-For the opt-in acceptance test, set `TEST_SPICYENTITIES_V42_PACK` and
-`TEST_SPICYENTITIES_V42_SEAL` to the reviewed v42 pack directory and pin, then
+Use `entity_kind="gov_unit"` in candidate mode for government names such as
+`Supreme Court of Vermont`. Preserve leading zeros in Census county codes.
+The catalog mode cannot look up this kind.
+
+```json
+{"mode":"candidate","system":"census_county_fips","identifier":"46102","entity_kind":"gov_unit"}
+```
+
+For the opt-in acceptance tests, set `TEST_SPICYENTITIES_V42_PACK` and
+`TEST_SPICYENTITIES_V42_SEAL` to the reviewed v42 pack directory and pin.
+For the government cases, set the corresponding `TEST_SPICYENTITIES_V59_PACK`
+and `TEST_SPICYENTITIES_V59_SEAL` for the approved local candidate. Then
 run `pytest -q tests/test_mcp_candidate_resolver.py`.
