@@ -4071,12 +4071,27 @@ def _tools() -> list[Tool]:
         tools.append(_StrictTool.strict(call, inspect.cleandoc(fn.__doc__ or "")))
         return call
 
+    # Verify once at server startup. No hosted pack, network fallback or optional import by default.
+    resolver_directory = os.environ.get("SPICYENTITIES_RESOLVER_DIR")
+    resolver_pin = os.environ.get("SPICYENTITIES_RESOLVER_SEAL_SHA256")
+    resolver = None
+    if resolver_directory or resolver_pin:
+        if not resolver_directory or not resolver_pin:
+            raise ValueError("Set both SPICYENTITIES_RESOLVER_DIR and SPICYENTITIES_RESOLVER_SEAL_SHA256")
+        from spicyentities.resolver import Resolver
+
+        resolver = Resolver(Path(resolver_directory), seal_sha256=resolver_pin)
+
     @tool
     def resolve_entity(
         system: Annotated[str, Field(min_length=1, max_length=64)],
         identifier: Annotated[str, Field(min_length=1, max_length=256)],
         entity_kind: Literal["person", "organization"] | None = None,
         limit: Annotated[int, Field(strict=True, ge=1, le=25)] = 5,
+        mode: Literal["catalog", "candidate"] = "catalog",
+        state: Annotated[str, Field(min_length=2, max_length=2)] | None = None,
+        role: Annotated[str, Field(min_length=1, max_length=64)] | None = None,
+        as_of_date: Annotated[str, Field(min_length=10, max_length=10)] | None = None,
     ) -> dict[str, Any]:
         """Resolve a person or organization across federal datasets using the pinned SpicyEntities catalog.
 
@@ -4086,12 +4101,38 @@ def _tools() -> list[Tool]:
         fec_candidate, fec_committee, fr_agency, regulations_gov_agency, wikidata, ror, lei, fjc).
         Returns canonical identity, agency succession walks, cross-system IDs with resolver URLs,
         standing relationships, and cross-stack links while enforcing publishable visibility by default.
+
+        For a public snapshot verdict use mode='candidate' with system='name' and identifier set to
+        the query text, or an exact source system and ID. Returns MATCH, AMBIGUOUS, ABSTAIN or
+        status='unavailable' when no sealed pack is configured. Optional state, role (primary role
+        or organization kind), and as_of_date (the pack date only) apply to this mode.
         """
         from spicy_regs.spicyentities_client import (
             SpicyEntitiesCatalog,
             SpicyEntitiesCatalogError,
             normalize_scheme,
         )
+
+        if mode == "candidate":
+            from spicy_regs.runtime_bounds import remaining_timeout
+
+            if resolver is None:
+                return {"status": "unavailable", "reason": "Public resolver pack is not configured"}
+            scheme = normalize_scheme(system)
+            answer = resolver.resolve(
+                query_text=identifier if scheme == "name" else None,
+                source_system=None if scheme == "name" else scheme,
+                source_identifier=None if scheme == "name" else identifier,
+                entity_kind=entity_kind,
+                state=state,
+                role=role,
+                as_of_date=as_of_date,
+                limit=limit,
+                timeout=remaining_timeout(1.0),
+            )
+            return {"status": "ok", **answer}
+        if any(x is not None for x in (state, role, as_of_date)):
+            raise ValueError("state, role and as_of_date require mode='candidate'")
 
         audience = os.environ.get("SPICYENTITIES_MCP_AUDIENCE", "publishable").strip() or "publishable"
         if audience not in {"publishable", "local"}:
