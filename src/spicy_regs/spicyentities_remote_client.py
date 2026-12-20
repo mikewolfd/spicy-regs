@@ -42,7 +42,7 @@ import stat
 import tempfile
 import threading
 from time import monotonic
-from typing import Any, Literal
+from typing import Any, Literal, get_args
 from urllib.parse import urljoin, urlsplit
 
 import duckdb
@@ -85,6 +85,8 @@ RelationshipType = Literal[
     "former_official_of",
     "committee_member",
     "appointed_to",
+    "judge_of",
+    "appointed_by",
     "connected_organization",
     "ten_percent_owner_of",
     "authorized_committee",
@@ -96,22 +98,7 @@ RelationshipType = Literal[
     "officer_of",
 ]
 
-STANDING_RELATIONSHIP_TYPES: tuple[RelationshipType, ...] = (
-    "testified_representing",
-    "principal_campaign_committee",
-    "former_official_of",
-    "committee_member",
-    "appointed_to",
-    "connected_organization",
-    "ten_percent_owner_of",
-    "authorized_committee",
-    "ultimate_parent",
-    "joint_fundraising_participant",
-    "linked_candidate_committee",
-    "director_of",
-    "leadership_pac_sponsor",
-    "officer_of",
-)
+STANDING_RELATIONSHIP_TYPES: tuple[RelationshipType, ...] = get_args(RelationshipType)
 
 Direction = Literal["both", "outgoing", "incoming"]
 VALID_DIRECTIONS: frozenset[str] = frozenset({"both", "outgoing", "incoming"})
@@ -129,12 +116,21 @@ PROJECTED_RELATIONSHIPS_COLUMNS: tuple[dict[str, Any], ...] = (
     {"column_name": "object_identifier", "column_type": "VARCHAR", "description": "Native source identifier for object."},
     {"column_name": "object_entity_id", "column_type": "VARCHAR", "description": "Canonical SpicyEntities ID of object (org:... or person:...)."},
     {"column_name": "role_detail", "column_type": "VARCHAR", "description": "Observed title or role detail for the standing relationship."},
-    {"column_name": "valid_from", "column_type": "DATE", "description": "Observed start date of relationship span."},
-    {"column_name": "valid_through", "column_type": "DATE", "description": "Observed end date of relationship span (null if open)."},
-    {"column_name": "is_current", "column_type": "BOOLEAN", "description": "Whether the relationship is active as of the snapshot date."},
+    {"column_name": "valid_from", "column_type": "DATE", "description": "Start bound. Check date_precision before treating it as an exact day."},
+    {"column_name": "valid_through", "column_type": "DATE", "description": "End bound, null if open. Bounds can span gaps."},
+    {"column_name": "is_current", "column_type": "BOOLEAN", "description": "Publication flag. Unknown testimony dates cannot establish current status."},
     {"column_name": "assumed_open", "column_type": "BOOLEAN", "description": "Whether current status is assumed open without explicit end date."},
     {"column_name": "asserted_by", "column_type": "VARCHAR", "description": "Source dataset/assertion provenance for the relationship."},
     {"column_name": "episode_count", "column_type": "BIGINT", "description": "Count of corroborating episodes supporting this standing edge."},
+    {
+        "column_name": "date_precision", "column_type": "VARCHAR",
+        "description": "Only exact_day establishes day precision. Null for legacy releases.",
+    },
+    {
+        "column_name": "episode_evidence", "column_type": "VARCHAR",
+        "description": "Public intervals split by chr(30). Fields split by chr(31) are start and end bounds, "
+                       "precision, basis, source and evidence locator. Null for legacy releases.",
+    },
     {"column_name": "conflict", "column_type": "BOOLEAN", "description": "Whether conflicting assertions were recorded for this edge."},
     {"column_name": "audience", "column_type": "VARCHAR", "description": "Visibility audience (strictly 'publishable')."},
 )
@@ -992,9 +988,52 @@ def ensure_spicyentities_table_cached(
     return _download_verified_parquet(pin, dest)
 
 
+def _relationship_scan(path: Path) -> str:
+    # Pre-v54 publications lack both columns. Add only their types, never a synthetic row.
+    return (
+        f"(SELECT * FROM {_sql_parquet(path)} UNION ALL BY NAME "
+        "SELECT NULL::VARCHAR AS date_precision, NULL::VARCHAR AS episode_evidence WHERE FALSE)"
+    )
+
+
+def _relationship_date(value: str | None, precision: str | None) -> str | None:
+    """Render only supported precision. Preserve legacy bounds without claiming a precision."""
+    if not value:
+        return None
+    if precision in (None, "exact_day"):
+        return value
+    if precision == "month":
+        return value[:7]
+    if precision in ("year", "congress"):
+        return value[:4]
+    return None
+
+
+def _relationship_episodes(evidence: str | None, count: int) -> list[dict[str, str | None]]:
+    if evidence is None:
+        return []
+    episodes = []
+    for record in evidence.split("\x1e"):
+        fields = record.split("\x1f")
+        if len(fields) != 6:
+            raise SpicyEntitiesIntegrityError("Malformed public relationship episode.")
+        start, end, precision, basis, source, locator = fields
+        episodes.append({
+            "valid_from": _relationship_date(start, precision),
+            "valid_through": _relationship_date(end, precision),
+            "date_precision": precision,
+            "validity_basis": basis,
+            "asserted_by": source,
+            "evidence_locator": locator,
+        })
+    if len(episodes) != count:
+        raise SpicyEntitiesIntegrityError("Public relationship episode count mismatch.")
+    return episodes
+
+
 def view_sql_for_projected_relationships(path: Path) -> str:
     """Build a read-only DuckDB SELECT body projecting declared columns with ``audience = 'publishable'``."""
-    scan = _sql_parquet(path)
+    scan = _relationship_scan(path)
     projected = ", ".join('"' + col["column_name"].replace('"', '""') + '"' for col in PROJECTED_RELATIONSHIPS_COLUMNS)
     return f"SELECT {projected} FROM {scan} WHERE audience = 'publishable'"
 
@@ -1078,7 +1117,12 @@ def query_entity_relationships(
         res_path = ensure_spicyentities_table_cached(pub, "entity_resolution", cache_dir=cache_dir)
         allowed_paths.append(res_path)
 
-    rel_scan = _sql_parquet(rel_path)
+    # Unknown testimony dates can use the publication day as a placeholder.
+    # Apply the same qualification before ranking, filtering, counting and display.
+    rel_scan = (
+        "(SELECT *, CASE WHEN relationship_type = 'testified_representing' AND date_precision = 'unknown' "
+        f"THEN NULL ELSE is_current END AS effective_current FROM {_relationship_scan(rel_path)})"
+    )
     people_scan = _sql_parquet(people_path)
     orgs_scan = _sql_parquet(orgs_path)
 
@@ -1166,7 +1210,7 @@ def query_entity_relationships(
             params.append(normalized_rel_type)
 
         if current_only:
-            where_clauses.append("COALESCE(r.is_current, FALSE) = TRUE")
+            where_clauses.append("COALESCE(r.effective_current, FALSE) = TRUE")
 
         if cleaned_counterparty is not None:
             pattern = f"%{_escape_like(cleaned_counterparty)}%"
@@ -1229,16 +1273,16 @@ def query_entity_relationships(
             "  r.role_detail, "
             "  CAST(r.valid_from AS VARCHAR) AS valid_from, "
             "  CAST(r.valid_through AS VARCHAR) AS valid_through, "
-            "  r.is_current, "
+            "  r.effective_current, r.is_current, "
             "  r.assumed_open, "
             "  r.asserted_by, "
-            "  r.episode_count, "
+            "  r.episode_count, r.date_precision, r.episode_evidence, "
             "  r.conflict, "
             "  CAST(r.as_of AS VARCHAR) AS as_of, "
             "  r.audience "
             f"{joins_sql} "
             f"WHERE {where_sql} "
-            "ORDER BY COALESCE(r.is_current, FALSE) DESC, r.valid_from DESC NULLS LAST, "
+            "ORDER BY COALESCE(r.effective_current, FALSE) DESC, r.valid_from DESC NULLS LAST, "
             "         COALESCE(r.episode_count, 1) DESC, r.relationship_type ASC, r.relationship_key ASC "
             "LIMIT ?",
             [*params, limit],
@@ -1270,9 +1314,12 @@ def query_entity_relationships(
             valid_from,
             valid_through,
             is_current,
+            source_is_current,
             assumed_open,
             asserted_by,
             episode_count,
+            date_precision,
+            episode_evidence,
             conflict,
             as_of,
             audience,
@@ -1320,9 +1367,12 @@ def query_entity_relationships(
             "subject": subject_obj,
             "object": object_obj,
             "role_detail": role_detail,
-            "valid_from": valid_from,
-            "valid_through": valid_through,
-            "is_current": bool(is_current) if is_current is not None else False,
+            "valid_from": _relationship_date(valid_from, date_precision),
+            "valid_through": _relationship_date(valid_through, date_precision),
+            "date_precision": date_precision,
+            "episodes": _relationship_episodes(episode_evidence, episode_count),
+            "is_current": is_current,
+            "source_is_current": source_is_current,
             "assumed_open": bool(assumed_open) if assumed_open is not None else False,
             "asserted_by": asserted_by,
             "episode_count": int(episode_count) if episode_count is not None else 1,

@@ -9,6 +9,7 @@ reading either the public R2 bucket or an explicitly configured local directory
 from __future__ import annotations
 
 from spicy_regs.subject_catalog import subject_tables
+from spicy_regs.spicyentities_remote_client import RelationshipType
 from spicy_regs.disbursement_summary_tables import TABLES as DISBURSEMENT_SUMMARY_TABLES
 from spicy_regs.fec_query_catalog import FEC_INSIGHTS_PUBLIC_TABLES
 from spicy_regs.fec_research_tables import TABLES as FEC_RESEARCH_TABLES
@@ -4177,22 +4178,7 @@ def _tools() -> list[Tool]:
     @tool
     def entity_relationships(
         entity_id: Annotated[str | None, Field(min_length=1, max_length=128)] = None,
-        relationship_type: Literal[
-            "testified_representing",
-            "principal_campaign_committee",
-            "former_official_of",
-            "committee_member",
-            "appointed_to",
-            "connected_organization",
-            "ten_percent_owner_of",
-            "authorized_committee",
-            "ultimate_parent",
-            "joint_fundraising_participant",
-            "linked_candidate_committee",
-            "director_of",
-            "leadership_pac_sponsor",
-            "officer_of",
-        ] | None = None,
+        relationship_type: RelationshipType | None = None,
         direction: Literal["both", "outgoing", "incoming"] = "both",
         counterparty_name: Annotated[str | None, Field(min_length=1, max_length=200)] = None,
         current_only: bool = False,
@@ -4205,7 +4191,12 @@ def _tools() -> list[Tool]:
         ('both', 'outgoing', 'incoming'), counterparty_name, or current_only. Or omit entity_id and
         filter by relationship_type and/or counterparty_name (e.g. everyone who testified_representing
         an organization). Returns counterparty names, roles/org_kind, date spans, role_detail, type
-        counts, and SHA-256 provenance.
+        counts, and SHA-256 provenance. judge_of links a judge to a court. appointed_by links a judge
+        to the appointing president. Only exact_day supports day precision. Legacy rows omit precision.
+        Ranges can span gaps. Check episodes for individual intervals and evidence. is_current reflects
+        the publication flag (source_is_current), qualified by assumed_open and conflict. Unknown-date
+        testimony has null is_current and is excluded from current_only. Confirmation (appointed_to)
+        alone cannot establish current tenure.
 
         Privacy: strictly audience='publishable' from https://data.spicygov.ai/spicyentities/publication.v1.json
         (zero private individuals or contribution/financial-disclosure edges). Also queryable via

@@ -65,6 +65,7 @@ def _write_synthetic_spicyentities_publication(
     release_slug: str = "seed-v40-test",
     privacy_audit_passed: bool = True,
     table_audience: str = "publishable",
+    witness_precision: str | None = None,
     row_audience: str = "publishable",
     tamper_parquet: str | None = None,
     override_base_url: str | None = None,
@@ -198,6 +199,24 @@ def _write_synthetic_spicyentities_publication(
             ) TO '{rels_path}' (FORMAT PARQUET)
             """
         )
+
+        if witness_precision:
+            # v54 added precision and per-episode evidence. Keep legacy fixtures unchanged.
+            con.execute(f"CREATE TEMP TABLE rels AS SELECT * FROM read_parquet('{rels_path}')")
+            con.execute("ALTER TABLE rels ADD COLUMN date_precision VARCHAR")
+            con.execute("ALTER TABLE rels ADD COLUMN episode_evidence VARCHAR")
+            con.execute(
+                """
+                UPDATE rels SET date_precision = ?, is_current = TRUE,
+                    valid_from = DATE '2025-01-01', valid_through = DATE '2026-01-01',
+                    episode_evidence = concat_ws(chr(30),
+                        concat_ws(chr(31), '2025-01-01', '2025-01-01', ?, 'observed_span', asserted_by, 'ct:first'),
+                        concat_ws(chr(31), '2026-01-01', '2026-01-01', ?, 'observed_span', asserted_by, 'ct:last'))
+                WHERE relationship_type = 'testified_representing'
+                """,
+                [witness_precision] * 3,
+            )
+            con.execute(f"COPY rels TO '{rels_path}' (FORMAT PARQUET)")
 
     files_info = {
         "people": (people_path, 3),
@@ -806,6 +825,45 @@ def test_hardened_duckdb_sandbox_and_symlink_cache_rejection(tmp_path, monkeypat
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.parametrize("precision", ["year", "unknown"])
+def test_entity_relationships_preserve_evidence_without_inventing_dates(tmp_path, monkeypatch, precision):
+    monkeypatch.setenv("SPICYENTITIES_ALLOW_LOOPBACK_HTTP", "1")
+    root = tmp_path / "srv"
+    with _serve_root(root) as (origin, _):
+        _write_synthetic_spicyentities_publication(root, base_url=origin, witness_precision=precision)
+        monkeypatch.setenv("SPICYENTITIES_PUBLICATION_URL", f"{origin}/spicyentities/publication.v1.json")
+        monkeypatch.setenv("SPICYENTITIES_CACHE_DIR", str(tmp_path / "cache"))
+        mcp = server.build_server()
+        args = {"relationship_type": "testified_representing"}
+        [row] = _call_mcp_dict(mcp, "entity_relationships", args)["relationships"]
+        assert row["role_detail"] == "President and CEO"
+        assert row["date_precision"] == precision
+        assert row["source_is_current"] is True
+        assert [e["evidence_locator"] for e in row["episodes"]] == ["ct:first", "ct:last"]
+        expected = ["2025", "2026"] if precision == "year" else [None, None]
+        assert [row["valid_from"], row["valid_through"]] == expected
+        assert [e["valid_from"] for e in row["episodes"]] == expected
+        assert [e["valid_through"] for e in row["episodes"]] == expected
+        assert row["is_current"] is (True if precision == "year" else None)
+        current = _call_mcp_dict(mcp, "entity_relationships", {**args, "current_only": True})
+        assert current["count"] == current["total_matching_relationships"] == int(precision == "year")
+        assert current["relationships"] == ([row] if precision == "year" else [])
+
+
+def test_relationship_dates_and_episode_integrity():
+    assert se_mod._relationship_date("2021-01-03", "congress") == "2021"
+    assert se_mod._relationship_date("2021-02-01", "month") == "2021-02"
+    assert se_mod._relationship_date("2021-02-01", "mixed") is None
+    record = "\x1f".join(["2021-02-01", "", "exact_day", "stated", "fjc:service", "fjc:judges"])
+    [episode] = se_mod._relationship_episodes(record, 1)
+    assert episode["valid_from"] == "2021-02-01"
+    assert episode["valid_through"] is None
+    with pytest.raises(SpicyEntitiesIntegrityError, match="count"):
+        se_mod._relationship_episodes(record, 2)
+    with pytest.raises(SpicyEntitiesIntegrityError, match="Malformed"):
+        se_mod._relationship_episodes("invalid", 1)
+
+
 def test_entity_relationships_queries_redirects_caching_and_sql_safety(tmp_path, monkeypatch):
     monkeypatch.setenv("SPICYENTITIES_ALLOW_LOOPBACK_HTTP", "1")
     srv_root = tmp_path / "srv"
@@ -837,6 +895,8 @@ def test_entity_relationships_queries_redirects_caching_and_sql_safety(tmp_path,
         assert rel["valid_from"] == "2023-05-11"
         assert rel["valid_through"] == "2024-03-14"
         assert rel["episode_count"] == 2
+        assert rel["date_precision"] is None
+        assert rel["episodes"] == []
         assert acc["privacy"]["audience"] == "publishable"
         assert acc["provenance"]["lock_sha256"] == lock_sha
 
@@ -1119,6 +1179,11 @@ def test_mcp_tools_invocation_hints_and_graceful_503_degradation(tmp_path, monke
             assert isinstance(rel_res.structured_content, dict)
             assert rel_res.structured_content["count"] == 1
             assert rel_res.structured_content["relationships"][0]["counterparty"]["canonical_name"] == "Alice Witness"
+
+            for judicial_type in ("judge_of", "appointed_by"):
+                result = await client.call_tool("entity_relationships", {"relationship_type": judicial_type})
+                assert not result.is_error
+                assert result.structured_content["count"] == 0
 
             # Misspelled relationship_type -> self-correcting mcp_hints
             bad_rel = await client.call_tool(
