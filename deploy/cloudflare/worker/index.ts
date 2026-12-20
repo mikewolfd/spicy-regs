@@ -163,7 +163,11 @@ export default {
       pathname === "/" ||
       pathname === "/icon.png"
     ) {
-      return getContainer(env.MCP_CONTAINER).fetch(request);
+      // The Python reader loads one resolver at startup. A data-only release
+      // can reuse the image, but must never route to the previous process.
+      const publication = env.SPICYENTITIES_RESOLVER_PUBLICATION_SHA256 || "off";
+      const seal = env.SPICYENTITIES_RESOLVER_SEAL_SHA256 || "off";
+      return getContainer(env.MCP_CONTAINER, `reader-${publication}-${seal}`).fetch(request);
     }
     return new Response("Not found", { status: 404 });
   },

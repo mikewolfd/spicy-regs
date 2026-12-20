@@ -2,8 +2,10 @@ import assert from "node:assert/strict";
 import { mock, test } from "node:test";
 import "./python-text.mjs";
 const forwarded = [];
+const names = [];
 mock.module("@cloudflare/containers", {
-  namedExports: { Container: class {}, getContainer: () => ({ fetch(request) {
+  namedExports: { Container: class {}, getContainer: (_binding, name) => ({ fetch(request) {
+    names.push(name);
     forwarded.push(request);
     return new Response("container response");
   } }) },
@@ -42,4 +44,21 @@ test("protocol requests still fail clearly when data is unavailable", async () =
 test("unknown routes are not redirected", async () => {
   const response = await worker.fetch(new Request("https://mcp.example.org/nope"), env);
   assert.equal(response.status, 404);
+});
+
+test("a new resolver release uses a fresh reader even with the same image", async () => {
+  const pins = {
+    ...env,
+    SPICYENTITIES_RESOLVER_PUBLICATION_SHA256: "a".repeat(64),
+    SPICYENTITIES_RESOLVER_SEAL_SHA256: "b".repeat(64),
+  };
+  const route = async (settings, path = "/mcp") => {
+    await worker.fetch(new Request("https://mcp.example.org" + path), settings);
+    return names.at(-1);
+  };
+  const original = await route(pins);
+  assert.equal(await route(pins, "/mcp/session"), original);
+  assert.notEqual(await route({ ...pins, SPICYENTITIES_RESOLVER_PUBLICATION_SHA256: "c".repeat(64) }), original);
+  assert.notEqual(await route({ ...pins, SPICYENTITIES_RESOLVER_SEAL_SHA256: "d".repeat(64) }), original);
+  assert.notEqual(await route(env), original);
 });

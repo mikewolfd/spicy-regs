@@ -298,9 +298,10 @@ entry and restart the reader.
 `instance_type`, `sleepAfter` (idle → scale to zero), `SPICY_REGS_MEMORY_LIMIT`
 (keep under the instance RAM so heavy queries spill to disk rather than being
 killed) and `SPICY_REGS_TOOL_CONCURRENCY` (tool calls run at once, on worker
-threads) are the knobs. `max_instances` is not a concurrency knob: the Worker
-calls `getContainer` without a name, so every request reaches one container.
-More instances would each run their own cold build against the bucket.
+threads) are the knobs. All requests for a pair of resolver digests share a
+single reader. Changing either digest starts a fresh reader on the first request,
+even when the image stays the same. The previous process can finish requests and
+expire after its idle timeout. Allow capacity for both during the switch.
 Re-measure after changes.
 
 `list_sources` and `describe_table` have a 15-second request budget, including
