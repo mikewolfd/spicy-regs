@@ -48,7 +48,7 @@ from urllib.parse import urljoin, urlsplit
 import duckdb
 import httpx
 
-from spicy_regs.runtime_bounds import bounded_connection, checkpoint, remaining_timeout
+from spicy_regs.runtime_bounds import RequestBound, bounded_connection, checkpoint, remaining_timeout
 
 logger = logging.getLogger(__name__)
 
@@ -142,6 +142,7 @@ PROJECTED_RELATIONSHIPS_COLUMNS: tuple[dict[str, Any], ...] = (
 USER_AGENT = "spicy-regs-spicyentities/1.0 (+https://spicygov.ai)"
 MAX_CONTROL_BYTES = 16 * 1024 * 1024
 MAX_PARQUET_BYTES = 128 * 1024 * 1024
+MAX_RESOLVER_BYTES = 384 * 1024 * 1024
 DEFAULT_CONTROL_TIMEOUT_SECONDS = 10.0
 DEFAULT_PARQUET_TIMEOUT_SECONDS = 45.0
 DEFAULT_POINTER_TTL_SECONDS = 300.0
@@ -510,10 +511,10 @@ def _client_trust_env(url: str) -> bool:
     return host not in _LOOPBACK_HOSTS
 
 
-def _fetch_bytes(url: str, *, max_bytes: int, timeout: float = DEFAULT_CONTROL_TIMEOUT_SECONDS) -> bytes:
+def _stream_bytes(url: str, *, max_bytes: int, timeout: float) -> Iterator[bytes]:
     checkpoint()
     headers = {"User-Agent": USER_AGENT, "Accept-Encoding": "identity"}
-    buf = bytearray()
+    received = 0
     try:
         with (
             httpx.Client(
@@ -532,13 +533,20 @@ def _fetch_bytes(url: str, *, max_bytes: int, timeout: float = DEFAULT_CONTROL_T
                 checkpoint()
                 if not chunk:
                     continue
-                if len(buf) + len(chunk) > max_bytes:
+                received += len(chunk)
+                if received > max_bytes:
                     raise SpicyEntitiesIntegrityError(f"Resource exceeds {max_bytes}-byte safety cap: {url}")
-                buf.extend(chunk)
+                yield chunk
     except (SpicyEntitiesRemoteError, TimeoutError):
         raise
     except (httpx.HTTPError, httpx.InvalidURL, OSError) as exc:
         raise SpicyEntitiesUnavailableError(f"Could not fetch public SpicyEntities resource {url}: {exc}") from exc
+
+
+def _fetch_bytes(url: str, *, max_bytes: int, timeout: float = DEFAULT_CONTROL_TIMEOUT_SECONDS) -> bytes:
+    buf = bytearray()
+    for chunk in _stream_bytes(url, max_bytes=max_bytes, timeout=timeout):
+        buf.extend(chunk)
     return bytes(buf)
 
 
@@ -552,11 +560,13 @@ def _parse_json_bytes(raw: bytes, label: str) -> dict[str, Any]:
     return parsed
 
 
-def _parse_and_verify_publication(pointer_url: str) -> SpicyEntitiesPublication:
+def _parse_and_verify_publication(pointer_url: str, *, expected_sha256: str | None = None) -> SpicyEntitiesPublication:
     pointer_base_url = pointer_url.rsplit("/", 1)[0]
     pointer_parsed = urlsplit(pointer_url)
 
     raw = _fetch_bytes(pointer_url, max_bytes=MAX_CONTROL_BYTES)
+    if expected_sha256 is not None and hashlib.sha256(raw).hexdigest() != expected_sha256:
+        raise SpicyEntitiesIntegrityError("Selected SpicyEntities publication differs from the approved snapshot")
     doc = _parse_json_bytes(raw, "publication.v1.json")
 
     if doc.get("schemaVersion") != EXPECTED_SCHEMA_VERSION:
@@ -660,6 +670,76 @@ def _parse_and_verify_publication(pointer_url: str) -> SpicyEntitiesPublication:
         tables=tables,
         fetched_at=monotonic(),
     )
+
+
+def _install_resolver(directory: Path, publication_sha256: str, seal_sha256: str):
+    """Admit one approved pack in a new, process-private directory, outside the SQL cache."""
+    # Supplied by the image or by the host when this optional feature is enabled.
+    from spicyentities.resolver import DATABASE, FORMAT, RUNTIME, SEAL, Resolver  # ty: ignore[unresolved-import]
+
+    pointer = resolve_spicyentities_publication_url(allow_loopback_http=False)
+    pub = _parse_and_verify_publication(pointer, expected_sha256=publication_sha256)
+    base = _join_same_origin(pub.base_url, f"{pub.prefix}/resolver/{seal_sha256}", label="resolver")
+    raw = _fetch_bytes(f"{base}/{SEAL}", max_bytes=64 * 1024)
+    if hashlib.sha256(raw).hexdigest() != seal_sha256:
+        raise SpicyEntitiesIntegrityError("Unexpected resolver seal")
+    seal = _parse_json_bytes(raw, SEAL)
+    size = _validate_non_negative_int(seal.get("bytes"), "resolver.bytes")
+    if not 0 < size <= MAX_RESOLVER_BYTES or (
+        seal.get("format") != FORMAT or seal.get("runtime") != RUNTIME
+        or seal.get("privacy") != REQUIRED_AUDIENCE or seal.get("releaseId") != pub.release_id
+        or seal.get("publicationSha256") != publication_sha256
+    ):
+        raise SpicyEntitiesIntegrityError("Resolver seal does not match the approved public release or reader")
+
+    with (directory / SEAL).open("xb") as file:
+        file.write(raw)
+        os.fchmod(file.fileno(), 0o400)
+    with (directory / DATABASE).open("xb") as file:
+        for chunk in _stream_bytes(f"{base}/{DATABASE}", max_bytes=size, timeout=15):
+            file.write(chunk)
+        os.fchmod(file.fileno(), 0o400)
+    # The owner verifies the final file size, digest, SQLite snapshot and runtime. A
+    # pointer change during download must not install the previous generation.
+    _parse_and_verify_publication(pointer, expected_sha256=publication_sha256)
+    return Resolver(directory, seal_sha256=seal_sha256)
+
+
+class HostedResolver:
+    """Prepare once off the request path. No tool invocation starts a download or waits for one."""
+
+    def __init__(self, publication_sha256: str, seal_sha256: str):
+        self.publication_sha256 = _validate_hex64(publication_sha256, "publication digest")
+        self.seal_sha256 = _validate_hex64(seal_sha256, "resolver seal digest")
+        self._storage: tempfile.TemporaryDirectory[str] | None = None
+        self._state = (None, "Preparing the approved public resolver pack")
+        self._worker = threading.Thread(target=self._prepare, name="spicyentities-resolver", daemon=True)
+        self._worker.start()
+
+    def _prepare(self):
+        # This process also serves qualified FEC views. A failed pack must disable
+        # candidate lookups without blocking port readiness or those unrelated tools.
+        try:
+            with RequestBound(120, "Resolver preparation deadline").scope():
+                self._storage = tempfile.TemporaryDirectory(prefix="spicyentities-resolver-")
+                reader = _install_resolver(Path(self._storage.name), self.publication_sha256, self.seal_sha256)
+        except Exception as exc:
+            self._state = (None, "Public resolver pack verification failed")
+            logger.warning("Public resolver unavailable (%s)", type(exc).__name__)
+            if self._storage is not None:
+                self._storage.cleanup()
+            return
+        self._state = (reader, None)
+
+    def resolve(self, **kwargs):
+        reader, reason = self._state
+        if reader is None:
+            return {"status": "unavailable", "reason": reason}
+        return {
+            **reader.resolve(**kwargs),
+            "publication_sha256": self.publication_sha256,
+            "seal_sha256": self.seal_sha256,
+        }
 
 
 def load_spicyentities_publication(

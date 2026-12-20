@@ -4071,14 +4071,21 @@ def _tools() -> list[Tool]:
         tools.append(_StrictTool.strict(call, inspect.cleandoc(fn.__doc__ or "")))
         return call
 
-    # Verify once at server startup. No hosted pack, network fallback or optional import by default.
+    # Only a host operator can opt in to a specific local or published snapshot.
     resolver_directory = os.environ.get("SPICYENTITIES_RESOLVER_DIR")
     resolver_pin = os.environ.get("SPICYENTITIES_RESOLVER_SEAL_SHA256")
+    publication_pin = os.environ.get("SPICYENTITIES_RESOLVER_PUBLICATION_SHA256")
     resolver = None
-    if resolver_directory or resolver_pin:
+    if publication_pin:
+        if resolver_directory or not resolver_pin:
+            raise ValueError("Hosted resolver requires the approved seal digest and no local directory")
+        from spicy_regs.spicyentities_remote_client import HostedResolver
+
+        resolver = HostedResolver(publication_pin, resolver_pin)
+    elif resolver_directory or resolver_pin:
         if not resolver_directory or not resolver_pin:
             raise ValueError("Set both SPICYENTITIES_RESOLVER_DIR and SPICYENTITIES_RESOLVER_SEAL_SHA256")
-        from spicyentities.resolver import Resolver
+        from spicyentities.resolver import Resolver  # ty: ignore[unresolved-import]  # optional host installation
 
         resolver = Resolver(Path(resolver_directory), seal_sha256=resolver_pin)
 
@@ -4104,7 +4111,7 @@ def _tools() -> list[Tool]:
 
         For a public snapshot verdict use mode='candidate' with system='name' and identifier set to
         the query text, or an exact source system and ID. Returns MATCH, AMBIGUOUS, ABSTAIN or
-        status='unavailable' when no sealed pack is configured. Optional state, role (primary role
+        status='unavailable' while the pack is absent, loading or refused. Optional state, role (primary role
         or organization kind), and as_of_date (the pack date only) apply to this mode.
         In candidate mode, set entity_kind='gov_unit' for state, county and state court names.
         For a county code use system='census_county_fips' and preserve leading zeros.

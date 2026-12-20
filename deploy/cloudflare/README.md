@@ -9,6 +9,39 @@ and checks the deployment configuration. The selected container image is
 pinned by registry digest. Image qualification and live MCP checks are separate
 steps; a Worker dry run does not establish either.
 
+### Optional public entity lookup
+
+The image includes the SpicyEntities read-only resolver, its license and notice,
+and the matching person-name library. The Dockerfile verifies each source file
+against a fixed commit and SHA-256. The build checks the library version,
+nickname data and SQLite full-text search. The public database stays outside
+the image. A new reader image still needs [FEC qualification](#qualified-fec-views).
+
+To enable [candidate lookup](../../mcp-server/INTERNALS.md#optional-public-entity-resolver)
+on a qualified image, set these together before rendering the Worker configuration.
+Use 64 lowercase hex digits for each.
+
+* `SPICYENTITIES_RESOLVER_PUBLICATION_SHA256` holds the approved SHA-256 of
+  the public `publication.v1.json` bytes.
+* `SPICYENTITIES_RESOLVER_SEAL_SHA256` holds `resolver.sealSha256` from that
+  release's approved receipt.
+
+With both unset, the server skips the download. With both set, the server
+checks the public pointer, streams the named pack into private temporary
+storage, checks the pointer again and verifies the pack before serving a verdict.
+The download runs once per process with a 384 MiB database cap and a cooperative
+120-second deadline. It runs independently of FEC startup and user requests.
+Missing, pending or rejected packs return `status="unavailable"` in candidate
+mode. An admitted pack stays pinned until process replacement.
+
+Test the exact qualified image with both pairs of pins in isolation. While it
+loads, check ordinary discovery and the protected FEC query. Once ready, check
+the returned release, both digests, snapshot date and representative `MATCH`,
+`AMBIGUOUS` and `ABSTAIN` answers. Repeat after the actual replacement. A new
+pack requires updating both resolver pins and replacing the process. To disable
+candidate lookup, clear both resolver pins and replace the process. Preserve the
+qualified image and FEC pins together.
+
 ## Why Containers (vs Cloud Run / Vercel)
 
 Heavy analytics wants memory **and** room to spill. Cloudflare's `standard-4`

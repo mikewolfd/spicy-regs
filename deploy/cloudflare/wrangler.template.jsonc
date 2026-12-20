@@ -38,6 +38,9 @@
     // Optional public SpicyEntities publication pointer override (audience='publishable');
     // blank defaults to https://data.spicygov.ai/spicyentities/publication.v1.json.
     "SPICYENTITIES_PUBLICATION_URL": "{{ SPICYENTITIES_PUBLICATION_URL }}",
+    // Operator-approved publication and seal digests. Empty disables remote resolution.
+    "SPICYENTITIES_RESOLVER_PUBLICATION_SHA256": "{{ SPICYENTITIES_RESOLVER_PUBLICATION_SHA256 }}",
+    "SPICYENTITIES_RESOLVER_SEAL_SHA256": "{{ SPICYENTITIES_RESOLVER_SEAL_SHA256 }}",
     // Optional public House Rule XI witness-profiles pointer override (audience='public', zero PII);
     // blank defaults to https://data.spicygov.ai/congressional-tech/witness-profiles/current.json.
     "SPICYGOV_WITNESS_PROFILES_URL": "{{ SPICYGOV_WITNESS_PROFILES_URL }}",

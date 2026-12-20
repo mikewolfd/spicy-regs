@@ -1048,11 +1048,18 @@ that prefix. Check that the approved manifest digest matches
 `publicationSha256` in the seal. Restart the host for a new pack. Keep both variables
 unset on hosts without this capability. Neither clients nor SQL supply a path.
 
-The server verifies the pack at startup. Partial configuration, a missing
-library, or an invalid pin fails startup. A changed pack, timeout or invalid
-snapshot date fails the tool call. An unconfigured candidate request returns
-`status="unavailable"`. Candidate mode always reads the public pack, including
-on hosts configured for local catalog access.
+The server verifies a mounted pack synchronously at startup. Partial configuration,
+a missing library or an invalid local pack fails startup. To use the
+[hosted reader](../deploy/cloudflare/README.md#optional-public-entity-lookup),
+set `SPICYENTITIES_RESOLVER_PUBLICATION_SHA256` to the approved public manifest
+digest in place of the local directory. Keep the seal digest. The server
+prepares the hosted pack once in the background. Successful hosted lookups
+include `publication_sha256` and `seal_sha256`.
+
+An unconfigured, loading or rejected hosted pack returns `status="unavailable"`
+without a verdict. A changed admitted pack, timeout or invalid snapshot date
+fails the tool call. Candidate mode always reads the public pack, including on
+hosts configured for local catalog access.
 
 ```json
 {"system":"name","identifier":"Election Assistance Commission","mode":"candidate","role":"federal_agency"}

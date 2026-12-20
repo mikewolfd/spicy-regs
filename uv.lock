@@ -1956,6 +1956,14 @@ wheels = [
 ]
 
 [[package]]
+name = "spicy-docs-persons"
+version = "0.1.0"
+source = { url = "https://raw.githubusercontent.com/Formspec-Labs/RefSpec/0053f9c8e5003ded2317695cbc85cb77cd95140d/vendor/spicy_docs_persons-0.1.0-py3-none-any.whl" }
+wheels = [
+    { url = "https://raw.githubusercontent.com/Formspec-Labs/RefSpec/0053f9c8e5003ded2317695cbc85cb77cd95140d/vendor/spicy_docs_persons-0.1.0-py3-none-any.whl", hash = "sha256:c5c6735d504dc026cdcb160c8e6ac87749f542d60c603316f272ef83cec983b8" },
+]
+
+[[package]]
 name = "spicy-regs"
 version = "0.1.6+crsops.20261114.2"
 source = { editable = "." }
@@ -2015,6 +2023,9 @@ dev = [
 docs = [
     { name = "mkdocs-material" },
 ]
+resolver = [
+    { name = "spicy-docs-persons" },
+]
 source-readers = [
     { name = "deltatrack" },
     { name = "pypdf" },
@@ -2065,6 +2076,7 @@ dev = [
     { name = "ty" },
 ]
 docs = [{ name = "mkdocs-material" }]
+resolver = [{ name = "spicy-docs-persons", url = "https://raw.githubusercontent.com/Formspec-Labs/RefSpec/0053f9c8e5003ded2317695cbc85cb77cd95140d/vendor/spicy_docs_persons-0.1.0-py3-none-any.whl" }]
 source-readers = [
     { name = "deltatrack", path = "vendor/deltatrack-0.1.0-py3-none-any.whl" },
     { name = "pypdf", specifier = "==6.14.2" },

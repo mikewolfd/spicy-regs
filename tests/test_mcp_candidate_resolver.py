@@ -7,6 +7,7 @@ from types import SimpleNamespace
 
 import pytest
 from mcp.server.mcpserver.exceptions import ToolError
+from mcp.types import CallToolResult
 
 from spicy_regs import mcp_server
 
@@ -99,6 +100,7 @@ def test_catalog_remains_the_default(monkeypatch):
     )
     server = mcp_server.build_server()
     answer = asyncio.run(server.call_tool("resolve_entity", {"system": "name", "identifier": "Existing"}))
+    assert isinstance(answer, CallToolResult)
     assert answer.structured_content == {
         "status": "ok",
         "name": "Existing",
