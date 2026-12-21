@@ -3,6 +3,7 @@
 import copy
 import json
 from decimal import Decimal
+from itertools import repeat
 from pathlib import Path
 
 import duckdb
@@ -67,6 +68,13 @@ def test_repeated_provider_associations_are_not_deduplicated_by_npi(tmp_path):
     data = pq.read_table(table).to_pylist()
     assert len(data) == 2 and data[0]["npi"] == data[1]["npi"]
     assert data[0]["native_id"] != data[1]["native_id"]
+
+
+def test_provider_batches_bound_footer_size_without_losing_the_last_row(tmp_path):
+    _, _, rows = cohort("recipients")
+    path = build_cms_open_payments(repeat(rows[0], 8_001), tmp_path, year=2024, release=RELEASE)
+    metadata = pq.read_metadata(path)
+    assert [metadata.row_group(i).num_rows for i in range(metadata.num_row_groups)] == [8_000, 1]
 
 
 def test_source_failure_does_not_replace_existing_table(tmp_path):
