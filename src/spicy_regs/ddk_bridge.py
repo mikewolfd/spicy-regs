@@ -1112,6 +1112,19 @@ def _load_ddk_publication() -> Any:
     return mod
 
 
+def _load_ddk_federation() -> Any:
+    """Lazily import ``ddk.federation``, raising ``ImportError`` with an install hint if absent."""
+    try:
+        mod = importlib.import_module("ddk.federation")
+    except ImportError as exc:
+        raise ImportError(_DDK_INSTALL_HINT) from exc
+    if not callable(getattr(mod, "is_federation_asset_key", None)):
+        raise ImportError(
+            f"Installed ddk.federation is missing required API is_federation_asset_key. {_DDK_INSTALL_HINT}"
+        )
+    return mod
+
+
 def ddk_bridge_available() -> bool:
     """Return True when the optional ``data-design-kit`` bridge APIs are importable."""
     try:
@@ -2935,17 +2948,21 @@ class Boto3BridgeStorageAdapter:
                 )
             cache_control = CACHE_CONTROL_POINTER
         else:
-            releases_slash = f"{self.releases_prefix}/"
-            federation_object = self.bridge_prefix == FEDERATION_PREFIX and re.fullmatch(
-                rf"{FEDERATION_PREFIX}/objects/[a-f0-9]{{64}}/"
-                r"(record-graph\.json|routes\.sql|traverse\.sql|ontology-index\.json|ontology-concepts-[0-9]{3,}\.json)",
-                safe_key,
-            )
-            if not safe_key.startswith(releases_slash) and not federation_object:
-                raise _catalog_error(
-                    "CATALOG-WRITE-OUTSIDE-PREFIX",
-                    f"Non-pointer bridge writes must live under {releases_slash!r}: {safe_key!r}",
-                )
+            if self.bridge_prefix == FEDERATION_PREFIX:
+                is_federation_asset_key = _load_ddk_federation().is_federation_asset_key
+                federation_pointer_key = f"{FEDERATION_PREFIX}/current.json"
+                if safe_key == federation_pointer_key or not is_federation_asset_key(FEDERATION_PREFIX, safe_key):
+                    raise _catalog_error(
+                        "CATALOG-WRITE-OUTSIDE-PREFIX",
+                        f"Non-pointer federation write is not an authorized federation asset: {safe_key!r}",
+                    )
+            else:
+                releases_slash = f"{self.releases_prefix}/"
+                if not safe_key.startswith(releases_slash):
+                    raise _catalog_error(
+                        "CATALOG-WRITE-OUTSIDE-PREFIX",
+                        f"Non-pointer bridge writes must live under {releases_slash!r}: {safe_key!r}",
+                    )
             if not if_none_match or clean_if_match is not None:
                 raise _catalog_error(
                     "CATALOG-REMOTE-CONFLICT",

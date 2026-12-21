@@ -489,6 +489,15 @@ def test_lazy_import_missing_ddk_gives_clear_import_error_hint(monkeypatch: pyte
     assert ddk_bridge.ddk_bridge_available() is False
     with pytest.raises(ImportError, match="ddk-bridge"):
         ddk_bridge._load_ddk_publication()
+    with pytest.raises(ImportError, match="ddk-bridge"):
+        ddk_bridge._load_ddk_federation()
+    fed_adapter = ddk_bridge.Boto3BridgeStorageAdapter(
+        _LoopbackR2Server(), bucket="spicy-regs", bridge_prefix=ddk_bridge.FEDERATION_PREFIX,
+    )
+    with pytest.raises(ImportError, match="ddk-bridge"):
+        fed_adapter.put_bytes(
+            f"{ddk_bridge.FEDERATION_PREFIX}/objects/{'a' * 64}/profile.json", b"{}", if_none_match=True,
+        )
 
 
 def test_storage_adapter_hard_refuses_parquet_put_and_out_of_prefix_writes() -> None:
@@ -3415,32 +3424,276 @@ def test_rulemaking_refuses_stale_input_and_changed_pointer_before_commit() -> N
         assert not srv.put_log
 
 
+def _build_test_federation_catalog(
+    root: Path,
+    *,
+    name: str,
+    catalog_id: str,
+    table_name: str,
+    concept: str,
+    anchor_entity: bool,
+) -> tuple[Any, dict[str, str], dict[str, bytes]]:
+    """Build a minimal real public DDK catalog bundle with identifier concepts for federation tests."""
+    from importlib import import_module
+
+    dp = import_module("ddk.publication")
+    pq_path = root / f"{name}_{table_name}.parquet"
+    if anchor_entity:
+        table_data = pa.table({"entity_id": ["E1", "E2"], "label": ["A", "B"]})
+        properties: list[dict[str, Any]] = [
+            {
+                "name": "entity_id",
+                "logicalType": "string",
+                "primaryKey": True,
+                "required": True,
+                "customProperties": [
+                    {"property": "concept", "vendor": "ddk", "value": concept},
+                    {"property": "conceptKind", "vendor": "ddk", "value": "identifier"},
+                    {"property": "conceptDescription", "vendor": "ddk", "value": "Canonical entity identifier"},
+                ],
+            },
+            {"name": "label", "logicalType": "string"},
+        ]
+    else:
+        table_data = pa.table(
+            {"row_id": ["R1", "R2"], "entity_id": ["E1", "E2"], "related_entity_id": ["E2", "E1"]},
+        )
+        properties = [
+            {"name": "row_id", "logicalType": "string", "primaryKey": True, "required": True},
+            {
+                "name": "entity_id",
+                "logicalType": "string",
+                "customProperties": [
+                    {"property": "concept", "vendor": "ddk", "value": concept},
+                    {"property": "conceptKind", "vendor": "ddk", "value": "identifier"},
+                    {"property": "conceptDescription", "vendor": "ddk", "value": "Canonical entity identifier"},
+                ],
+            },
+            {
+                "name": "related_entity_id",
+                "logicalType": "string",
+                "customProperties": [
+                    {"property": "concept", "vendor": "ddk", "value": concept},
+                    {"property": "conceptKind", "vendor": "ddk", "value": "identifier"},
+                    {"property": "conceptDescription", "vendor": "ddk", "value": "Canonical entity identifier"},
+                ],
+            },
+        ]
+    pq.write_table(table_data, pq_path)
+    raw = pq_path.read_bytes()
+    remote_key = f"data/{name}/{table_name}.parquet"
+    base_url = f"https://{name}.example.org"
+    contract = {
+        "apiVersion": "v3.2.0",
+        "kind": "DataContract",
+        "id": f"urn:test:{name}:{table_name}",
+        "name": table_name,
+        "version": "1.0.0",
+        "status": "active",
+        "schema": [
+            {
+                "name": table_name,
+                "physicalType": "table",
+                "properties": properties,
+            }
+        ],
+    }
+    member = dp.ExternalParquetObjectSpec(
+        table_name=table_name,
+        remote_key=remote_key,
+        sha256=sha256(raw).hexdigest(),
+        size=len(raw),
+        rows=2,
+        url=f"{base_url}/{remote_key}",
+    )
+    table = dp.ExternalTableSpec(table_name=table_name, contract=contract, members=(member,))
+    dest = dp.RemoteDestination(
+        owned_prefix=f"s3://bucket-{name}/ddk-catalogs/{name}",
+        release_prefix=f"ddk-catalogs/{name}/releases",
+        pointer_key=f"ddk-catalogs/{name}/current.json",
+    )
+    bundle = dp.build_external_generation_bundle(
+        tables=[table],
+        destination=dest,
+        output_dir=root / f"bundle_{name}",
+        dataset=name,
+        catalog_id=catalog_id,
+        project_id=f"urn:test:{name}:project",
+        version="1.0.0",
+        authority=f"urn:test:{name}:authority",
+        observed_at="2026-01-01T00:00:00Z",
+        local_parquet_paths={remote_key: pq_path},
+        base_url=base_url,
+        synthesize_iceberg=False,
+        exports=(),
+    )
+    rel_prefix = f"ddk-catalogs/{name}/releases/{bundle.release_id}/catalog"
+    urls: dict[str, bytes] = {
+        f"{base_url}/ddk-catalogs/{name}/current.json": bundle.plan.pointer_bytes,
+        f"{base_url}/{rel_prefix}/release.manifest.json": bundle.plan.manifest_bytes,
+    }
+    for path in bundle.catalog_dir.rglob("*"):
+        if path.is_file():
+            rel = path.relative_to(bundle.catalog_dir).as_posix()
+            urls[f"{base_url}/{rel_prefix}/{rel}"] = path.read_bytes()
+    spec = {
+        "id": catalog_id,
+        "title": name.title(),
+        "url": f"{base_url}/{rel_prefix}/catalog.ddk.json",
+        "lockSha256": bundle.lock_sha256,
+        "current": f"{base_url}/ddk-catalogs/{name}/current.json",
+    }
+    return bundle, spec, urls
+
+
 def test_federation_publication_is_scoped_and_create_only() -> None:
+    pytest.importorskip("ddk")
     srv = _LoopbackR2Server()
     prefix = ddk_bridge.FEDERATION_PREFIX
     adapter = ddk_bridge.Boto3BridgeStorageAdapter(srv, bucket="spicy-regs", bridge_prefix=prefix)
     digest = sha256(b"{}").hexdigest()
-    allowed_names = ("record-graph.json", "ontology-index.json", "ontology-concepts-000.json")
-    for name in allowed_names:
-        key = f"{prefix}/objects/{digest}/{name}"
+    allowed_keys = (
+        f"{prefix}/objects/{digest}/record-graph.json",
+        f"{prefix}/objects/{digest}/routes.sql",
+        f"{prefix}/objects/{digest}/traverse.sql",
+        f"{prefix}/objects/{digest}/ontology-index.json",
+        f"{prefix}/objects/{digest}/ontology-concepts-000.json",
+        f"{prefix}/objects/{digest}/profile.json",
+        f"{prefix}/releases/{digest}/federation.json",
+    )
+    for key in allowed_keys:
         adapter.put_bytes(key, b"{}", if_none_match=True)
         assert srv.cache_controls[key] == ddk_bridge.CACHE_CONTROL_IMMUTABLE
-    key = f"{prefix}/objects/{digest}/record-graph.json"
-    for bad, create in [
-        (key, True),
-        (key, False),
-        (f"{prefix}/objects/{digest}/other", True),
-        (f"{prefix}/objects/{digest}/ontology-concepts-0.json", True),
-        (ddk_bridge.BRIDGE_POINTER_KEY, True),
-        (adapter.pointer_key, False),
+
+    existing_key = f"{prefix}/objects/{digest}/record-graph.json"
+    for bad, create, expected_code in [
+        (existing_key, True, "CATALOG-REMOTE-CONFLICT"),
+        (existing_key, False, "CATALOG-REMOTE-CONFLICT"),
+        (f"{prefix}/objects/{digest}/other", True, "CATALOG-WRITE-OUTSIDE-PREFIX"),
+        (f"{prefix}/objects/{digest}/ontology-concepts-0.json", True, "CATALOG-WRITE-OUTSIDE-PREFIX"),
+        (f"{prefix}/releases/{digest}/other.json", True, "CATALOG-WRITE-OUTSIDE-PREFIX"),
+        (f"{prefix}/releases/not-a-sha/federation.json", True, "CATALOG-WRITE-OUTSIDE-PREFIX"),
+        (ddk_bridge.BRIDGE_POINTER_KEY, True, "CATALOG-WRITE-OUTSIDE-PREFIX"),
+        (adapter.pointer_key, False, "CATALOG-REMOTE-CONFLICT"),
     ]:
         with pytest.raises(Exception) as exc:
             adapter.put_bytes(bad, b"{}", if_none_match=create)
-        assert getattr(exc.value, "code", None) in {"CATALOG-REMOTE-CONFLICT", "CATALOG-WRITE-OUTSIDE-PREFIX"}
-    assert len(srv.put_log) == len(allowed_names)
+        assert getattr(exc.value, "code", None) == expected_code
+
+    # Reject current.json on the non-pointer branch even when pointer_key is overridden.
+    alt_adapter = ddk_bridge.Boto3BridgeStorageAdapter(
+        srv, bucket="spicy-regs", bridge_prefix=prefix, pointer_key=f"{prefix}/alt.json",
+    )
+    with pytest.raises(Exception) as exc:
+        alt_adapter.put_bytes(f"{prefix}/current.json", b"{}", if_none_match=True)
+    assert getattr(exc.value, "code", None) == "CATALOG-WRITE-OUTSIDE-PREFIX"
+    assert len(srv.put_log) == len(allowed_keys)
 
 
-def test_refresh_uses_packaged_profile_and_defaults_to_dry_run(monkeypatch, tmp_path) -> None:
+def test_federation_storage_adapter_accepts_every_key_emitted_by_build_federation(tmp_path: Path) -> None:
+    """Contract test: every key emitted by ddk.federation.build_federation() passes Boto3BridgeStorageAdapter."""
+    from importlib import import_module
+
+    pytest.importorskip("ddk")
+    ddk_fed = import_module("ddk.federation")
+    concept = "urn:test:concept:entity-id"
+    b_alpha, s_alpha, _ = _build_test_federation_catalog(
+        tmp_path,
+        name="alpha",
+        catalog_id="urn:test:catalog:alpha",
+        table_name="entities",
+        concept=concept,
+        anchor_entity=True,
+    )
+    b_beta, s_beta, _ = _build_test_federation_catalog(
+        tmp_path,
+        name="beta",
+        catalog_id="urn:test:catalog:beta",
+        table_name="filings",
+        concept=concept,
+        anchor_entity=False,
+    )
+    rel_id = "urn:test:rel:alpha-beta-entity"
+    fed_base = f"{ddk_bridge.DEFAULT_PUBLIC_BASE_URL}/{ddk_bridge.FEDERATION_PREFIX}/"
+    profile = {
+        "id": fed_base,
+        "title": "Contract Test Federation",
+        "catalogs": {"alpha": s_alpha, "beta": s_beta},
+        "relationships": [
+            {
+                "id": rel_id,
+                "source": {"catalog": "alpha", "dataset": "entities", "fields": ["entity_id"]},
+                "target": {"catalog": "beta", "dataset": "filings", "fields": ["entity_id"]},
+            }
+        ],
+        "deriveJoins": True,
+        "example": {
+            "description": "Traverse alpha entities to beta filings",
+            "path": [{"id": rel_id, "direction": "forward"}],
+            "start": "E1",
+            "end": "E1",
+        },
+    }
+    emitted = ddk_fed.build_federation(profile, {"alpha": b_alpha.catalog_dir, "beta": b_beta.catalog_dir})
+
+    # Verify build_federation() actually emitted every expected federation asset class.
+    basenames = {Path(rel_key).name for rel_key in emitted}
+    assert {
+        "current.json",
+        "federation.json",
+        "record-graph.json",
+        "profile.json",
+        "ontology-index.json",
+        "ontology-concepts-000.json",
+        "routes.sql",
+        "traverse.sql",
+    } <= basenames
+    graph = json.loads(next(v for k, v in emitted.items() if k.endswith("/record-graph.json")))
+    assert any(edge.get("origin") == "derived" for edge in graph["edges"])
+
+    srv = _LoopbackR2Server()
+    prefix = ddk_bridge.FEDERATION_PREFIX
+    adapter = ddk_bridge.Boto3BridgeStorageAdapter(srv, bucket="spicy-regs", bridge_prefix=prefix)
+
+    # Every non-pointer emitted key succeeds create-only with immutable Cache-Control.
+    for rel_key, payload in sorted(emitted.items()):
+        if rel_key == "current.json":
+            continue
+        full_key = f"{prefix}/{rel_key}"
+        result = adapter.put_bytes(full_key, payload, if_none_match=True)
+        assert result["key"] == full_key
+        assert srv.cache_controls[full_key] == ddk_bridge.CACHE_CONTROL_IMMUTABLE
+        assert srv.objects[full_key] == payload
+        with pytest.raises(Exception) as exc:
+            adapter.put_bytes(full_key, payload, if_none_match=False)
+        assert getattr(exc.value, "code", None) == "CATALOG-REMOTE-CONFLICT"
+        with pytest.raises(Exception) as exc:
+            adapter.put_bytes(full_key, payload, if_match=result["etag"])
+        assert getattr(exc.value, "code", None) == "CATALOG-REMOTE-CONFLICT"
+
+    # Pointer key succeeds with initial create CAS and conditional if_match CAS update.
+    pointer_key = f"{prefix}/current.json"
+    first_ptr = adapter.put_bytes(pointer_key, emitted["current.json"], if_none_match=True)
+    assert srv.cache_controls[pointer_key] == ddk_bridge.CACHE_CONTROL_POINTER
+    second_ptr = adapter.put_bytes(pointer_key, emitted["current.json"], if_match=first_ptr["etag"])
+    assert second_ptr["key"] == pointer_key
+    assert srv.cache_controls[pointer_key] == ddk_bridge.CACHE_CONTROL_POINTER
+
+    # Keys outside FEDERATION_PREFIX or unknown filenames under objects/<sha>/ fail with CATALOG-WRITE-OUTSIDE-PREFIX.
+    sample_digest = sha256(b"unknown").hexdigest()
+    for disallowed_key in (
+        f"ddk-catalogs/spicy-regs/objects/{sample_digest}/profile.json",
+        f"other-prefix/objects/{sample_digest}/record-graph.json",
+        f"{prefix}/objects/{sample_digest}/unknown.json",
+        f"{prefix}/objects/{sample_digest}/profile.json.bak",
+        f"{prefix}/releases/{sample_digest}/unexpected.json",
+    ):
+        with pytest.raises(Exception) as exc:
+            adapter.put_bytes(disallowed_key, b"{}", if_none_match=True)
+        assert getattr(exc.value, "code", None) == "CATALOG-WRITE-OUTSIDE-PREFIX"
+
+
+def test_refresh_uses_published_profile_and_forwards_allow_origin(monkeypatch, tmp_path: Path) -> None:
     from importlib import import_module
     import sys
 
@@ -3448,24 +3701,144 @@ def test_refresh_uses_packaged_profile_and_defaults_to_dry_run(monkeypatch, tmp_
 
     pytest.importorskip("ddk")
     federation_refresh = import_module("ddk.federation_refresh")
-    calls = []
+    calls: list[tuple[str, Path, Any, Any, dict[str, Any]]] = []
 
-    def record(profile, output, *, storage):
-        assert profile["id"] + "current.json" == ddk_bridge.FEDERATION_URL
-        assert profile["catalogs"]["spicygov"]["id"] == ddk_bridge.DEFAULT_CATALOG_ID
-        assert profile["requiredDiscovery"] == ["spicygov"]
-        calls.append((output, storage))
+    def record(federation_url, output, *, storage, allowed_origins, fallback_profile):
+        assert federation_url == ddk_bridge.FEDERATION_URL
+        assert fallback_profile["id"] + "current.json" == ddk_bridge.FEDERATION_URL
+        assert fallback_profile["catalogs"]["spicygov"]["id"] == ddk_bridge.DEFAULT_CATALOG_ID
+        assert fallback_profile["requiredDiscovery"] == ["spicygov"]
+        calls.append((federation_url, output, storage, allowed_origins, fallback_profile))
         return {"status": "checked"}
 
-    monkeypatch.setattr(federation_refresh, "refresh_federation", record)
+    monkeypatch.setattr(federation_refresh, "refresh_published_federation", record)
     monkeypatch.setattr(r2, "verified_target_client", lambda: (_LoopbackR2Server(), r2.VERIFIED_BUCKET))
-    args = ["refresh", "--output", str(tmp_path)]
-    monkeypatch.setattr(sys, "argv", args)
+    base_args = ["refresh", "--output", str(tmp_path)]
+
+    # Default dry-run: storage=None, allowed_origins=None.
+    monkeypatch.setattr(sys, "argv", base_args)
     ddk_federation.main()
-    assert calls == [(tmp_path, None)]
-    monkeypatch.setattr(sys, "argv", [*args, "--publish"])
+    assert calls[-1][0:4] == (ddk_bridge.FEDERATION_URL, tmp_path, None, None)
+
+    # --publish binds the scoped federation storage adapter.
+    monkeypatch.setattr(sys, "argv", [*base_args, "--publish"])
     ddk_federation.main()
-    assert calls[-1][1].pointer_key == "ddk-catalogs/federation/current.json"
+    assert calls[-1][2].pointer_key == "ddk-catalogs/federation/current.json"
+    assert calls[-1][3] is None
+
+    # Repeatable --allow-origin forwards the exact list of origins.
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            *base_args,
+            "--allow-origin",
+            "https://data.spicygov.ai",
+            "--allow-origin",
+            "https://dad.spicygov.ai",
+        ],
+    )
+    ddk_federation.main()
+    assert calls[-1][2] is None
+    assert calls[-1][3] == ["https://data.spicygov.ai", "https://dad.spicygov.ai"]
+
+
+def test_ddk_federation_main_discovers_published_profile_without_wheel_rebuild(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Published profile.json with a new catalog is discovered by ddk_federation.main without rebuilding the wheel."""
+    import functools
+    from importlib import import_module
+
+    from spicy_regs import ddk_federation
+
+    pytest.importorskip("ddk")
+    ddk_fed = import_module("ddk.federation")
+    federation_refresh = import_module("ddk.federation_refresh")
+
+    concept = "urn:test:concept:entity-id"
+    b_alpha, s_alpha, u_alpha = _build_test_federation_catalog(
+        tmp_path,
+        name="alpha",
+        catalog_id="urn:test:catalog:alpha",
+        table_name="entities",
+        concept=concept,
+        anchor_entity=True,
+    )
+    # "gamma" does not exist in the wheel's bundled fallback federation.json.
+    b_gamma, s_gamma, u_gamma = _build_test_federation_catalog(
+        tmp_path,
+        name="gamma",
+        catalog_id="urn:test:catalog:gamma",
+        table_name="records",
+        concept=concept,
+        anchor_entity=False,
+    )
+    fed_base = f"{ddk_bridge.DEFAULT_PUBLIC_BASE_URL}/{ddk_bridge.FEDERATION_PREFIX}/"
+    published_profile = {
+        "id": fed_base,
+        "title": "Published Federation With Newly Added Catalog",
+        "catalogs": {"alpha": s_alpha, "gamma": s_gamma},
+        "relationships": [
+            {
+                "id": "urn:test:rel:alpha-gamma",
+                "source": {"catalog": "alpha", "dataset": "entities", "fields": ["entity_id"]},
+                "target": {"catalog": "gamma", "dataset": "records", "fields": ["entity_id"]},
+            }
+        ],
+        "deriveJoins": True,
+    }
+    fed_files = ddk_fed.build_federation(
+        published_profile,
+        {"alpha": b_alpha.catalog_dir, "gamma": b_gamma.catalog_dir},
+    )
+    remote_urls = {**u_alpha, **u_gamma, **{fed_base + rel: data for rel, data in fed_files.items()}}
+
+    def fake_fetch(url: str) -> bytes:
+        if url not in remote_urls:
+            raise AssertionError(f"Unexpected remote fetch URL: {url}")
+        return remote_urls[url]
+
+    real_refresh = federation_refresh.refresh_published_federation
+    monkeypatch.setattr(
+        federation_refresh,
+        "refresh_published_federation",
+        functools.partial(real_refresh, fetch=fake_fetch),
+    )
+
+    # Default CLI run discovers both alpha and newly added gamma directly from published profile.json.
+    out_default = tmp_path / "refresh-default"
+    ddk_federation.main(["--output", str(out_default)])
+    receipt = json.loads(capsys.readouterr().out)
+    assert set(receipt["members"]) == {"alpha", "gamma"}
+    assert receipt["status"] == "unchanged"
+
+    # --allow-origin pins origins when supplied: omitting gamma's origin fails closed, supplying all three succeeds.
+    with pytest.raises(ValueError, match="allowed_origins"):
+        ddk_federation.main([
+            "--output",
+            str(tmp_path / "refresh-blocked"),
+            "--allow-origin",
+            "https://data.spicygov.ai",
+            "--allow-origin",
+            "https://alpha.example.org",
+        ])
+
+    out_pinned = tmp_path / "refresh-pinned"
+    ddk_federation.main([
+        "--output",
+        str(out_pinned),
+        "--allow-origin",
+        "https://data.spicygov.ai",
+        "--allow-origin",
+        "https://alpha.example.org",
+        "--allow-origin",
+        "https://gamma.example.org",
+    ])
+    pinned_receipt = json.loads(capsys.readouterr().out)
+    assert set(pinned_receipt["members"]) == {"alpha", "gamma"}
 
 
 def test_federation_workflow_only_follows_actual_publication() -> None:
