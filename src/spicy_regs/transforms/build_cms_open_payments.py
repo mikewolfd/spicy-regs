@@ -208,7 +208,8 @@ def build_cms_open_payments(summaries, output_dir: Path, *, year, release):
                 raise ValueError("Open Payments release or program year mismatch")
             yield observation(item)
 
-    return write_rows(rows(), output_dir / (TABLE + ".parquet"), SCHEMA)
+    # Larger batches shrink the footer fetched for indexed lookups. The writer still caps group bytes.
+    return write_rows(rows(), output_dir / (TABLE + ".parquet"), SCHEMA, batch_size=8_000)
 
 
 def compare_payments(connection, *, level, year, release, category, recipient_type=None, limit=10):
