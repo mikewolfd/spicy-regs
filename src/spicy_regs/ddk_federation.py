@@ -3,7 +3,6 @@
 import argparse
 from collections.abc import Sequence
 from importlib import import_module
-from importlib.resources import files
 import json
 from pathlib import Path
 
@@ -22,21 +21,13 @@ def main(argv: Sequence[str] | None = None) -> None:
     )
     args = parser.parse_args(argv)
 
-    parse_json = import_module("ddk.documents").parse_json
     refresh_published_federation = import_module("ddk.federation_refresh").refresh_published_federation
-
-    # Legacy fallback only for pre-0.3.3 live releases lacking pinned objects/<sha256>/profile.json.
-    # Once the live federation pins profile.json, DDK reads the reviewed published profile directly.
-    fallback_profile = parse_json(files("ddk").joinpath("resources/deploy/spicygov/federation.json").read_bytes())
-    if fallback_profile["id"] + "current.json" != FEDERATION_URL:
-        raise ValueError("Unexpected federation destination")
     storage = Boto3BridgeStorageAdapter(bridge_prefix=FEDERATION_PREFIX) if args.publish else None
     receipt = refresh_published_federation(
         FEDERATION_URL,
         args.output,
         storage=storage,
         allowed_origins=args.allow_origin or None,
-        fallback_profile=fallback_profile,
     )
     print(json.dumps(receipt, sort_keys=True))
 

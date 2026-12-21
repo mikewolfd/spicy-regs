@@ -163,6 +163,55 @@ def test_row_groups_keep_a_straddling_group_and_one_without_statistics(tmp_path)
         assert dataset_row_groups(parquet, 'absent') == [0, 1, 2]
 
 
+def test_dataset_row_groups_resolves_parquet_leaf_after_preceding_struct_and_fails_safe(tmp_path):
+    # A multi-leaf struct preceding "dataset" shifts Parquet leaf indices past the Arrow field index.
+    nested_schema = pa.schema([
+        ('meta', pa.struct([('a', pa.string()), ('b', pa.string())])),
+        ('dataset', pa.string()),
+    ])
+    nested_path = tmp_path / 'nested_before_dataset.parquet'
+    with pq.ParquetWriter(nested_path, nested_schema) as writer:
+        writer.write_table(pa.table(
+            {'meta': [{'a': 'x', 'b': 'zzz'}], 'dataset': ['alpha']},
+            schema=nested_schema,
+        ))
+        writer.write_table(pa.table(
+            {'meta': [{'a': 'y', 'b': 'aaa'}], 'dataset': ['gamma']},
+            schema=nested_schema,
+        ))
+    with pq.ParquetFile(nested_path) as parquet:
+        assert parquet.schema_arrow.get_field_index('dataset') == 1
+        assert parquet.metadata.row_group(0).column(2).path_in_schema == 'dataset'
+        assert dataset_row_groups(parquet, 'alpha') == [0]
+        assert dataset_row_groups(parquet, 'gamma') == [1]
+        assert dataset_row_groups(parquet, 'zzz') == []
+
+    # Non-string / nested "dataset" column fails safe by keeping all row groups.
+    struct_dataset_schema = pa.schema([('dataset', pa.struct([('name', pa.string())]))])
+    struct_dataset_path = tmp_path / 'nested_dataset.parquet'
+    with pq.ParquetWriter(struct_dataset_path, struct_dataset_schema) as writer:
+        writer.write_table(pa.table({'dataset': [{'name': 'alpha'}]}, schema=struct_dataset_schema))
+        writer.write_table(pa.table({'dataset': [{'name': 'beta'}]}, schema=struct_dataset_schema))
+    with pq.ParquetFile(struct_dataset_path) as parquet:
+        assert dataset_row_groups(parquet, 'absent') == [0, 1]
+
+    # Missing "dataset" column fails safe by keeping all row groups.
+    no_dataset_path = tmp_path / 'no_dataset.parquet'
+    with pq.ParquetWriter(no_dataset_path, pa.schema([('other', pa.string())])) as writer:
+        writer.write_table(pa.table({'other': ['a']}))
+        writer.write_table(pa.table({'other': ['b']}))
+    with pq.ParquetFile(no_dataset_path) as parquet:
+        assert dataset_row_groups(parquet, 'alpha') == [0, 1]
+
+    # Empty Parquet file with zero row groups returns [].
+    empty_path = tmp_path / 'empty.parquet'
+    with pq.ParquetWriter(empty_path, pa.schema([('dataset', pa.string())])):
+        pass
+    with pq.ParquetFile(empty_path) as parquet:
+        assert parquet.metadata.num_row_groups == 0
+        assert dataset_row_groups(parquet, 'alpha') == []
+
+
 def ranges(data, *, etag='"v1"', changed_after=None, failures=0):
     import httpx
     asked = []
