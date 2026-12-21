@@ -839,6 +839,7 @@ def test_derivations_and_read_presets_reference_known_tables_and_columns() -> No
         assert lk["cardinality"] in {"one-to-many", "partial", "many-to-many"}
 
     assert {
+        ("cms_open_payments_summaries", ("npi",)),
         ("court_opinion_clusters", ("scdb_id",)),
         ("court_opinions", ("author_id",)),
         ("court_parentheticals", ("described_opinion_id",)),
