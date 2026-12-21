@@ -3708,24 +3708,21 @@ def test_refresh_uses_published_profile_and_forwards_allow_origin(monkeypatch, t
 
     pytest.importorskip("ddk")
     federation_refresh = import_module("ddk.federation_refresh")
-    calls: list[tuple[str, Path, Any, Any, dict[str, Any]]] = []
+    calls: list[tuple[str, Path, Any, Any]] = []
 
-    def record(federation_url, output, *, storage, allowed_origins, fallback_profile):
+    def record(federation_url, output, *, storage, allowed_origins):
         assert federation_url == ddk_bridge.FEDERATION_URL
-        assert fallback_profile["id"] + "current.json" == ddk_bridge.FEDERATION_URL
-        assert fallback_profile["catalogs"]["spicygov"]["id"] == ddk_bridge.DEFAULT_CATALOG_ID
-        assert fallback_profile["requiredDiscovery"] == ["spicygov"]
-        calls.append((federation_url, output, storage, allowed_origins, fallback_profile))
+        calls.append((federation_url, output, storage, allowed_origins))
         return {"status": "checked"}
 
     monkeypatch.setattr(federation_refresh, "refresh_published_federation", record)
     monkeypatch.setattr(r2, "verified_target_client", lambda: (_LoopbackR2Server(), r2.VERIFIED_BUCKET))
     base_args = ["refresh", "--output", str(tmp_path)]
 
-    # Default dry-run: storage=None, allowed_origins=None.
+    # Default dry-run: storage=None, allowed_origins=None, and no wheel fallback_profile passed.
     monkeypatch.setattr(sys, "argv", base_args)
     ddk_federation.main()
-    assert calls[-1][0:4] == (ddk_bridge.FEDERATION_URL, tmp_path, None, None)
+    assert calls[-1] == (ddk_bridge.FEDERATION_URL, tmp_path, None, None)
 
     # --publish binds the scoped federation storage adapter.
     monkeypatch.setattr(sys, "argv", [*base_args, "--publish"])
@@ -3757,6 +3754,7 @@ def test_ddk_federation_main_discovers_published_profile_without_wheel_rebuild(
 ) -> None:
     """Published profile.json with a new catalog is discovered by ddk_federation.main without rebuilding the wheel."""
     import functools
+    import hashlib
     from importlib import import_module
 
     from spicy_regs import ddk_federation
@@ -3815,7 +3813,18 @@ def test_ddk_federation_main_discovers_published_profile_without_wheel_rebuild(
         functools.partial(real_refresh, fetch=fake_fetch),
     )
 
-    # Default CLI run discovers both alpha and newly added gamma directly from published profile.json.
+    # Default CLI run discovers both alpha and newly added gamma directly from published profile.json
+    # without reading any packaged federation profile from the ddk wheel.
+    import importlib.resources as importlib_resources
+
+    real_files = importlib_resources.files
+
+    def forbid_packaged_federation(package: Any) -> Any:
+        if package == "ddk" or getattr(package, "__name__", None) == "ddk":
+            raise AssertionError("ddk_federation.main must not read packaged ddk wheel resources")
+        return real_files(package)
+
+    monkeypatch.setattr(importlib_resources, "files", forbid_packaged_federation)
     out_default = tmp_path / "refresh-default"
     ddk_federation.main(["--output", str(out_default)])
     receipt = json.loads(capsys.readouterr().out)
@@ -3846,6 +3855,20 @@ def test_ddk_federation_main_discovers_published_profile_without_wheel_rebuild(
     ])
     pinned_receipt = json.loads(capsys.readouterr().out)
     assert set(pinned_receipt["members"]) == {"alpha", "gamma"}
+
+    # Without a pinned published profile, ddk_federation.main fails closed instead of falling back to wheel resources.
+    current = json.loads(remote_urls[fed_base + "current.json"])
+    manifest = json.loads(remote_urls[current["federation"]["url"]])
+    manifest.pop("profile", None)
+    legacy_manifest_bytes = json.dumps(manifest, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    legacy_digest = hashlib.sha256(legacy_manifest_bytes).hexdigest()
+    legacy_url = fed_base + f"releases/{legacy_digest}/federation.json"
+    remote_urls[legacy_url] = legacy_manifest_bytes
+    current["release_id"] = legacy_digest
+    current["federation"] = {"url": legacy_url, "sha256": legacy_digest, "size": len(legacy_manifest_bytes)}
+    remote_urls[fed_base + "current.json"] = json.dumps(current, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    with pytest.raises(ValueError, match="lacks a pinned profile"):
+        ddk_federation.main(["--output", str(tmp_path / "refresh-missing-profile")])
 
 
 def test_federation_workflow_only_follows_actual_publication() -> None:

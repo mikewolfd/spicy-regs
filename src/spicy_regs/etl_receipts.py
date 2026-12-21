@@ -935,16 +935,56 @@ def select_receipt_family(path: ParquetInput, directory: Path, *, datasets: Sequ
     return {dataset: directory / target.name for dataset, target in destinations.items()}
 
 
+def _dataset_leaf_column(parquet) -> int | None:
+    """Return the unique Parquet leaf-column index for top-level string column ``dataset``, or ``None``."""
+    arrow_idx = parquet.schema_arrow.get_field_index("dataset")
+    if arrow_idx < 0:
+        return None
+    field_type = parquet.schema_arrow.field(arrow_idx).type
+    if pa.types.is_dictionary(field_type):
+        field_type = field_type.value_type
+    if pa.types.is_nested(field_type) or not (
+        pa.types.is_string(field_type)
+        or pa.types.is_large_string(field_type)
+        or pa.types.is_string_view(field_type)
+    ):
+        return None
+    metadata = parquet.metadata
+    if metadata is None or metadata.num_row_groups <= 0:
+        return None
+    rg0 = metadata.row_group(0)
+    matches = [i for i in range(rg0.num_columns) if rg0.column(i).path_in_schema == "dataset"]
+    if len(matches) != 1:
+        return None
+    return matches[0]
+
+
 def dataset_row_groups(parquet, dataset: str) -> list[int]:
     """The row groups whose ``dataset`` statistics can hold ``dataset``'s receipts; a group without them is kept.
 
     A writer's string bounds may be truncated, but stay bounds, so no group holding the dataset is skipped.
     """
-    column = parquet.schema_arrow.get_field_index("dataset")
+    metadata = parquet.metadata
+    num_row_groups = metadata.num_row_groups if metadata is not None else 0
+    if num_row_groups <= 0:
+        return []
+    column = _dataset_leaf_column(parquet)
+    if column is None:
+        return list(range(num_row_groups))
     groups = []
-    for group in range(parquet.metadata.num_row_groups):
-        stats = parquet.metadata.row_group(group).column(column).statistics
-        if stats is None or not stats.has_min_max or stats.min <= dataset <= stats.max:
+    for group in range(num_row_groups):
+        rg = metadata.row_group(group)
+        if column >= rg.num_columns or rg.column(column).path_in_schema != "dataset":
+            groups.append(group)
+            continue
+        stats = rg.column(column).statistics
+        if (
+            stats is None
+            or not stats.has_min_max
+            or not isinstance(stats.min, str)
+            or not isinstance(stats.max, str)
+            or stats.min <= dataset <= stats.max
+        ):
             groups.append(group)
     return groups
 

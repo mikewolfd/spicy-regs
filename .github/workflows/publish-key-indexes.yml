@@ -20,6 +20,11 @@ on:
         type: boolean
         required: false
         default: false
+      upgrade_metadata:
+        description: 'Rebuild carried-forward indexes missing unique or footerSha256 metadata'
+        type: boolean
+        required: false
+        default: false
   # etl-new-pipeline.yml calls this just before it publishes the DDK catalog, so that
   # release can name indexes built from the files it pins.
   workflow_call:
@@ -99,6 +104,7 @@ jobs:
           PYTHONPATH: src
           GITHUB_REF: ${{ github.ref }}
           DRY_RUN: ${{ inputs.dry_run }}
+          UPGRADE_METADATA: ${{ inputs.upgrade_metadata }}
           TABLES: ${{ inputs.tables }}
           MAX_ROWS: ${{ inputs.max_rows }}
           R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
@@ -142,6 +148,12 @@ jobs:
               exit 1
             fi
             args+=(--max-rows "$MAX_ROWS")
+          fi
+          if [[ "${UPGRADE_METADATA:-false}" == "true" ]]; then
+            args+=(--upgrade-metadata)
+          elif [[ "${UPGRADE_METADATA:-false}" != "false" ]]; then
+            echo "upgrade_metadata must be true or false, got: ${UPGRADE_METADATA}" >&2
+            exit 1
           fi
           uv run --frozen --no-sync python scripts/publish_key_indexes.py "${args[@]}"
       - uses: actions/upload-artifact@v4

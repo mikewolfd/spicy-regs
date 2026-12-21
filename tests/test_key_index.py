@@ -920,12 +920,16 @@ def test_publish_key_indexes_workflow_validates_inputs_and_allows_branch_skip(tm
     dispatch_inputs = wf[True]["workflow_dispatch"]["inputs"]
     assert dispatch_inputs["skip_ci_gate"]["default"] is False
     assert dispatch_inputs["dry_run"]["default"] is False
+    assert dispatch_inputs["upgrade_metadata"]["type"] == "boolean"
+    assert dispatch_inputs["upgrade_metadata"]["default"] is False
+    assert "upgrade_metadata" not in wf[True]["workflow_call"]["inputs"]
     step = next(s for s in wf["jobs"]["publish"]["steps"] if "publish_key_indexes.py" in s.get("run", ""))
     assert "${{ inputs." not in step["run"]
     assert step["env"]["TABLES"] == "${{ inputs.tables }}"
     assert step["env"]["MAX_ROWS"] == "${{ inputs.max_rows }}"
     assert step["env"]["GITHUB_REF"] == "${{ github.ref }}"
     assert step["env"]["DRY_RUN"] == "${{ inputs.dry_run }}"
+    assert step["env"]["UPGRADE_METADATA"] == "${{ inputs.upgrade_metadata }}"
 
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
@@ -944,6 +948,22 @@ def test_publish_key_indexes_workflow_validates_inputs_and_allows_branch_skip(tm
     main_args = captured.read_text()
     assert "--publish\n" in main_args
     assert "--tables\ncourt_opinions\ndocuments\n--max-rows\n5000\n" in main_args
+    assert "--upgrade-metadata" not in main_args.splitlines()
+
+    # Explicitly setting upgrade_metadata=false (or empty on schedule/workflow_call) omits --upgrade-metadata;
+    # upgrade_metadata=true forwards --upgrade-metadata in both publish and dry-run modes.
+    for upgrade_env, expect_publish, expect_upgrade in (
+        ({"GITHUB_REF": "refs/heads/main", "DRY_RUN": "false", "UPGRADE_METADATA": "false"}, True, False),
+        ({"GITHUB_REF": "refs/heads/main", "DRY_RUN": "false", "UPGRADE_METADATA": ""}, True, False),
+        ({"GITHUB_REF": "refs/heads/main", "DRY_RUN": "false", "UPGRADE_METADATA": "true"}, True, True),
+        ({"GITHUB_REF": "refs/heads/main", "DRY_RUN": "true", "UPGRADE_METADATA": "true"}, False, True),
+    ):
+        captured.unlink(missing_ok=True)
+        res = subprocess.run(["bash", "-c", step["run"]], env={**base_env, **upgrade_env}, capture_output=True, text=True)
+        assert res.returncode == 0, res.stderr
+        argv = captured.read_text().splitlines()
+        assert ("--publish" in argv) is expect_publish
+        assert ("--upgrade-metadata" in argv) is expect_upgrade
 
     # Off main or with dry_run=true, --publish MUST NEVER be passed even if skip_ci_gate was used.
     for non_pub_env in (
@@ -963,6 +983,8 @@ def test_publish_key_indexes_workflow_validates_inputs_and_allows_branch_skip(tm
         {"GITHUB_REF": "refs/heads/main", "TABLES": "", "MAX_ROWS": "10;id"},
         {"GITHUB_REF": "refs/heads/main", "TABLES": "", "MAX_ROWS": "10\n20"},
         {"GITHUB_REF": "refs/heads/main", "TABLES": "", "MAX_ROWS": "0"},
+        {"GITHUB_REF": "refs/heads/main", "UPGRADE_METADATA": "yes"},
+        {"GITHUB_REF": "refs/heads/main", "UPGRADE_METADATA": f"$(touch {pwned})"},
     ):
         res = subprocess.run(["bash", "-c", step["run"]], env={**base_env, **bad_env}, capture_output=True, text=True)
         assert res.returncode != 0
