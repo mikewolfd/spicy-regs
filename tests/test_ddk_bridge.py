@@ -838,6 +838,12 @@ def test_derivations_and_read_presets_reference_known_tables_and_columns() -> No
         assert set(lk["fields"]) <= set(schema.names), lk
         assert lk["cardinality"] in {"one-to-many", "partial", "many-to-many"}
 
+    assert {
+        ("court_opinion_clusters", ("scdb_id",)),
+        ("court_opinions", ("author_id",)),
+        ("court_parentheticals", ("described_opinion_id",)),
+        ("lobbying_filings", ("registrant_id",)),
+    } <= set(key_index.SECOND_KEYS)
     for table, key_columns in key_index.SECOND_KEYS:
         family = odcs_contracts.family_for_table(table)
         assert family is not None
@@ -933,6 +939,13 @@ def test_e2e_scope_guidance_and_lookup_keys_published_into_catalog() -> None:
 
 
 KEY_INDEX_FAMILIES = ("bill-family", "court-citations")
+# These fixture families have two seeded primary indexes and the following linked columns.
+EXPECTED_SECOND_KEYS = {
+    "court-citation-map": [["cited_opinion_id"]],
+    "court-citations": [["cluster_id"]],
+    "court-parentheticals": [["described_opinion_id"], ["describing_opinion_id"]],
+}
+SECOND_KEY_COUNT = sum(map(len, EXPECTED_SECOND_KEYS.values()))
 
 
 def _seed_key_indexes(srv: _LoopbackR2Server, collection: ddk_bridge.PilotCollection) -> dict[str, Any]:
@@ -986,9 +999,10 @@ def test_key_indexes_are_listed_only_for_the_exact_files_the_release_pins(monkey
         second = manifest[key_index.SECOND_KEYS_SECTION]
         everything = {
             "bill-sections": [manifest["tables"]["bill_sections"]["identity"]],
-            "court-citations": sorted([manifest["tables"]["court_citations"]["identity"], ["cluster_id"]]),
-            "court-citation-map": [["cited_opinion_id"]],
-            "court-parentheticals": [["describing_opinion_id"]],
+            **EXPECTED_SECOND_KEYS,
+            "court-citations": sorted([
+                manifest["tables"]["court_citations"]["identity"], *EXPECTED_SECOND_KEYS["court-citations"],
+            ]),
         }
         # Only these two identities are large enough to list here.
         monkeypatch.setattr(
@@ -1013,7 +1027,7 @@ def test_key_indexes_are_listed_only_for_the_exact_files_the_release_pins(monkey
         assert set(report["absent_reasons"].values()) <= {"missing_manifest_entry", "no_declared_identity"}
         assert report == {
             "manifest": "read",
-            "matched": 5,
+            "matched": sum(map(len, everything.values())),
             "mismatched": [],
             "absent": unindexed,
             "unlistable": [],
@@ -1128,6 +1142,7 @@ def test_key_indexes_isolate_malformed_entries_truthful_unique_and_footer_gating
             ddk_bridge, "KEY_INDEX_IDENTITY_MIN_BYTES", min(sizes["bill_sections"], sizes["court_citations"])
         )
         base_manifest = _seed_key_indexes(srv, collection)
+        total = len(base_manifest["tables"]) + SECOND_KEY_COUNT
         valid_cc = dict(base_manifest["tables"]["court_citations"])
         valid_sk = dict(base_manifest[key_index.SECOND_KEYS_SECTION]["court_citation_map.cited_opinion_id"])
 
@@ -1161,7 +1176,7 @@ def test_key_indexes_isolate_malformed_entries_truthful_unique_and_footer_gating
             srv.seed(key_index.MANIFEST_KEY, json.dumps(mutated).encode())
             ext, report = ddk_bridge.collect_key_indexes(collection, fetcher)
             assert ext is not None
-            assert report["matched"] == 4, (bad_entry, report)
+            assert report["matched"] == total - 1, (bad_entry, report)
             assert len(report["unlistable"]) == 1, (bad_entry, report)
             assert set(report["unlistable_reasons"]) == set(report["unlistable"])
 
@@ -1173,7 +1188,7 @@ def test_key_indexes_isolate_malformed_entries_truthful_unique_and_footer_gating
         }
         srv.seed(key_index.MANIFEST_KEY, json.dumps(nested_mutated).encode())
         ext, report = ddk_bridge.collect_key_indexes(collection, fetcher)
-        assert ext is not None and report["matched"] == 4
+        assert ext is not None and report["matched"] == total - 1
         assert report["unlistable"] == ["bill_sections.match_path"]
         assert "not scalar" in report["unlistable_reasons"]["bill_sections.match_path"]
 
@@ -1193,7 +1208,7 @@ def test_key_indexes_isolate_malformed_entries_truthful_unique_and_footer_gating
             }
             srv.seed(key_index.MANIFEST_KEY, json.dumps(mutated).encode())
             ext, report = ddk_bridge.collect_key_indexes(collection, fetcher)
-            assert ext is not None and report["matched"] == 4
+            assert ext is not None and report["matched"] == total - 1
             assert report["unlistable"] == ["court_citation_map.cited_opinion_id"]
 
         # 2. Truthful unique on tables entries: False stays False, omitted becomes False (not True).
@@ -1201,7 +1216,7 @@ def test_key_indexes_isolate_malformed_entries_truthful_unique_and_footer_gating
             mutated = {**base_manifest, "tables": {**base_manifest["tables"], "court_citations": table_entry}}
             srv.seed(key_index.MANIFEST_KEY, json.dumps(mutated).encode())
             ext, report = ddk_bridge.collect_key_indexes(collection, fetcher)
-            assert ext is not None and report["matched"] == 5
+            assert ext is not None and report["matched"] == total
             cc_primary = [
                 i for i in ext["indexes"]
                 if i["dataset"] == "court-citations" and i["columns"] == valid_cc["identity"]
@@ -1243,7 +1258,7 @@ def test_key_indexes_isolate_malformed_entries_truthful_unique_and_footer_gating
         srv.seed(key_index.MANIFEST_KEY, json.dumps(poisoned_shadow).encode())
         ext_shadow, rep_shadow = ddk_bridge.collect_key_indexes(collection, fetcher)
         assert ext_shadow is not None
-        assert rep_shadow["matched"] == 4
+        assert rep_shadow["matched"] == total - 1
         assert any(
             i["dataset"] == "court-citations" and i["columns"] == ["cluster_id"]
             for i in ext_shadow["indexes"]
@@ -1365,8 +1380,8 @@ def test_publish_bridge_reads_key_indexes_from_origin_while_dry_run_uses_fetcher
             )
         assert receipt["status"] == "committed"
         assert receipt["key_indexes"]["manifest"] == "read"
-        assert receipt["key_indexes"]["matched"] == 3
-        assert receipt["key_indexes"]["listed"] == 3
+        assert receipt["key_indexes"]["matched"] == SECOND_KEY_COUNT
+        assert receipt["key_indexes"]["listed"] == SECOND_KEY_COUNT
 
 
 def test_catalog_publishes_without_key_indexes_when_the_manifest_is_unusable(tmp_path: Path) -> None:
@@ -1414,14 +1429,14 @@ def test_catalog_publishes_without_key_indexes_when_the_manifest_is_unusable(tmp
             receipt = publish()
             assert receipt["status"] in {"committed", "idempotent"}
             assert receipt["key_indexes"]["refused"].startswith("CATALOG-KEY-INDEX: ")
-            assert (receipt["key_indexes"]["matched"], receipt["key_indexes"]["listed"]) == (3, 0)
+            assert (receipt["key_indexes"]["matched"], receipt["key_indexes"]["listed"]) == (SECOND_KEY_COUNT, 0)
             assert ddk_bridge.KEY_INDEXES_EXT in offered[-2] and ddk_bridge.KEY_INDEXES_EXT not in offered[-1]
             refusal.clear()
             receipt = publish()
             assert "refused" not in receipt["key_indexes"]
         extension = offered[-1][ddk_bridge.KEY_INDEXES_EXT]
         assert set(extension) == {"schemaVersion", "indexes"} and extension["schemaVersion"] == 1
-        assert receipt["key_indexes"]["matched"] == len(extension["indexes"]) == 3
+        assert receipt["key_indexes"]["matched"] == len(extension["indexes"]) == SECOND_KEY_COUNT
         pointer = json.loads(srv.objects[ddk_bridge.BRIDGE_POINTER_KEY])
         catalog = json.loads(srv.objects[f"{ddk_bridge.BRIDGE_RELEASES_PREFIX}/{pointer['release_id']}/catalog/catalog.ddk.json"])
         published = catalog["extensions"].get(ddk_bridge.KEY_INDEXES_EXT, {"indexes": []})["indexes"]
