@@ -198,7 +198,11 @@ Run a public check locally with the locked `ddk-bridge` dependency group and a n
 uv run --frozen --group ddk-bridge python -m spicy_regs.ddk_federation --output /tmp/ddk-review
 ```
 
-The pinned DDK wheel includes the reviewed catalog registrations, joins and example.
+DDK discovers the reviewed catalog registrations, joins, and example from the pinned profile in
+the published federation release (`objects/<sha256>/profile.json`). When invoked directly with
+`ddk federation --refresh --federation-url ...`, `--prior-checks` can also reuse unchanged pinned
+link results from a prior `checks.json` receipt (`spicy_regs.ddk_federation` exposes `--output`,
+`--publish`, and `--allow-origin` only).
 DDK resolves each publisher's selected release, checks the public files, then verifies
 the joins with DuckDB. A changed or missing join requires review. An unchanged release skips
 Parquet reads and storage writes. For a new release the publisher can write only under

@@ -211,6 +211,43 @@ def test_dataset_row_groups_resolves_parquet_leaf_after_preceding_struct_and_fai
         assert parquet.metadata.num_row_groups == 0
         assert dataset_row_groups(parquet, 'alpha') == []
 
+    # Dictionary-encoded string "dataset" preserves string min/max pruning cleanly.
+    dict_schema = pa.schema([('dataset', pa.dictionary(pa.int8(), pa.string()))])
+    dict_path = tmp_path / 'dict_dataset.parquet'
+    with pq.ParquetWriter(dict_path, dict_schema) as writer:
+        writer.write_table(pa.table({'dataset': pa.array(['alpha'], type=dict_schema.field('dataset').type)}))
+        writer.write_table(pa.table({'dataset': pa.array(['gamma'], type=dict_schema.field('dataset').type)}))
+    with pq.ParquetFile(dict_path) as parquet:
+        assert dataset_row_groups(parquet, 'alpha') == [0]
+        assert dataset_row_groups(parquet, 'beta') == []
+        assert dataset_row_groups(parquet, 'gamma') == [1]
+
+    # Binary and dictionary-binary "dataset" fail safe by keeping all row groups.
+    for suffix, dtype in [('bytes', pa.binary()), ('dict_bytes', pa.dictionary(pa.int8(), pa.binary()))]:
+        bin_schema = pa.schema([('dataset', dtype)])
+        bin_path = tmp_path / f'{suffix}_dataset.parquet'
+        with pq.ParquetWriter(bin_path, bin_schema) as writer:
+            writer.write_table(pa.table({'dataset': pa.array([b'alpha'], type=dtype)}, schema=bin_schema))
+            writer.write_table(pa.table({'dataset': pa.array([b'gamma'], type=dtype)}, schema=bin_schema))
+        with pq.ParquetFile(bin_path) as parquet:
+            assert isinstance(parquet.metadata.row_group(0).column(0).statistics.min, bytes)
+            assert dataset_row_groups(parquet, 'zzz') == [0, 1]
+
+    # Non-str bytes statistics on a string-typed leaf column also fail safe via the inner stats type guard.
+    from types import SimpleNamespace
+    bytes_stats_rg = SimpleNamespace(
+        num_columns=1,
+        column=lambda _i: SimpleNamespace(
+            path_in_schema='dataset',
+            statistics=SimpleNamespace(has_min_max=True, min=b'alpha', max=b'alpha'),
+        ),
+    )
+    stub_parquet = SimpleNamespace(
+        schema_arrow=pa.schema([('dataset', pa.string())]),
+        metadata=SimpleNamespace(num_row_groups=1, row_group=lambda _g: bytes_stats_rg),
+    )
+    assert dataset_row_groups(stub_parquet, 'zzz') == [0]
+
 
 def ranges(data, *, etag='"v1"', changed_after=None, failures=0):
     import httpx
