@@ -298,6 +298,56 @@ def test_pilot_ddk_domain_tags_and_secondary_domains():
         assert ddk_custom["secondaryDomains"] == list(secondary)
 
 
+def test_geography_identifiers_match_refspec_and_retain_observation_grain():
+    definitions = json.loads(odcs._REFSPEC_BUNDLE.read_bytes())["definitions"]
+    for (table, column), key in odcs._GEOGRAPHY_FIELDS.items():
+        family = odcs.family_for_table(table)
+        assert family is not None
+        prop = _prop_by_name(_enrolled_contract(family), table, column)
+        definition = definitions[key]
+        ddk = _custom_map(prop, "ddk")
+        assert ddk["concept"] == f"urn:ddk:geography:concept:{key}"
+        assert ddk["conceptKind"] == "identifier"
+        assert ddk["conceptDescription"] == definition["description"]
+        assert prop["logicalType"] == definition["logicalType"] == "string"
+        assert prop["physicalType"] == "Utf8"
+        assert prop["logicalTypeOptions"] == definition["logicalTypeOptions"]
+        assert prop["authoritativeDefinitions"] == definition["authoritativeDefinitions"]
+        assert "multiplicity" not in _custom_map(prop, "refspec")
+
+    for table in _enrolled_contract("census-acs")["schema"]:
+        geo = "county_geoid" if "county" in table["name"] else "district_geoid"
+        key = {p["primaryKeyPosition"]: p["name"] for p in table["properties"] if p.get("primaryKey")}
+        assert key == {1: "vintage", 2: geo, 3: "measure"}
+
+
+def test_geography_requires_reviewed_context_and_string_type():
+    for table, column in [
+        ("sam_entities", "state"), ("lobbying_clients", "state"), ("fec_committees", "state"),
+        ("member_terms", "term_district"), ("state_program_approvals", "jurisdiction"),
+        ("gsa_iolp_leases", "congressional_district"), ("gsa_iolp_properties", "congressional_district"),
+        ("census_acs_congressional_district_observations", "congressional_district"),
+        ("unknown_vintage", "county_geoid"), ("unknown_vintage", "district_geoid"),
+    ]:
+        mapping, _ = odcs.resolve_refspec_mapping(table, column, {})
+        assert mapping is None or not mapping.ddk_concept.startswith("urn:ddk:geography:")
+    metadata, _ = odcs.load_table_metadata()
+    name = "census_acs_county_observations"
+    state = next(col for col in metadata[name]["columns"] if col["column_name"] == "state_code")
+    state["column_type"] = "INTEGER"
+    with pytest.raises(odcs.ODCSContractError, match="Utf8 geography"):
+        odcs.build_table_schema_object(name, metadata[name])
+
+
+def test_geography_definition_digest_is_checked_before_use(tmp_path, monkeypatch):
+    changed = tmp_path / "changed.json"
+    changed.write_bytes(odcs._REFSPEC_BUNDLE.read_bytes() + b"\n")
+    monkeypatch.setattr(odcs, "_REFSPEC_BUNDLE", changed)
+    odcs._geography_mappings.cache_clear()
+    with pytest.raises(odcs.ODCSContractError, match="digest mismatch"):
+        odcs.resolve_refspec_mapping("bill_cosponsors", "state", {})
+
+
 def test_person_identity_review_event_id_excludes_congress_event_concept():
     contract = _enrolled_contract("person-identity-decisions")
     prop = _prop_by_name(contract, "person_identity_decisions", "event_id")

@@ -190,6 +190,31 @@ def test_nationwide_counties_and_optional_allowlist(tmp_path):
         )
 
 
+def test_county_geography_uses_planning_regions_and_preserves_prior_on_vintage_drift(tmp_path):
+    item = record("110")
+    item["record"].update(state="09", geo_id="0500000US09110")
+    path = module.build_census_acs(Reader([item]), tmp_path, vintage=2024, state="*")
+    assert pq.read_table(path)["county_geoid"].to_pylist() == ["09110", "09110"]
+    prior = path.read_bytes()
+    item["record"].update(county="001", geo_id="0500000US09001")
+    with pytest.raises(ValueError, match="Planning Region"):
+        module.build_census_acs(Reader([item]), tmp_path, vintage=2024, state="*")
+    older = record("001")
+    older["record"]["vintage"] = 2021
+    with pytest.raises(ValueError, match="2022 or later"):
+        module.build_census_acs(Reader([older]), tmp_path, vintage=2021, state="10")
+    assert path.read_bytes() == prior
+
+
+@pytest.mark.parametrize("session", ["18", "20"])
+def test_district_geography_rejects_uniform_wrong_congress(tmp_path, session):
+    with pytest.raises(ValueError, match="119th Congress"):
+        module.build_census_acs(
+            Reader([cd_record(session=session)]), tmp_path, vintage=2024, state="*", geography="congressional district",
+        )
+    assert not (tmp_path / module.CD_OUTPUT).exists()
+
+
 def test_congressional_districts_nationwide_codes_and_session_guard(tmp_path, monkeypatch):
     records = [
         cd_record("10", "00", income="82000"),
