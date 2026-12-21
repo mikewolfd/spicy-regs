@@ -44,17 +44,18 @@ name, so their digests are recorded here, hashed from the bytes at `000770ea`:
 
 - **Prior reader provider** `spicy_docs-0.85.0+readers.20261203.5` (paired with `spicy_docs_citations-1.2.3-py3-none-any.whl`, `sha256:c43bff00...`, unchanged from `.4`) is built offline (`sha256:f8521e9b...`) from `spicy-docs` `fork/main` commit `223f0999`. It adds spicy-docs#103 (GPO `BGsddV01` bold minus mapped to hyphen-minus; body-text derivation `007`, with htm/xml/uslm/txt reading as `006`) atop `.4` (`28d74f90`: `spicy-docs-citations==1.2.3` `ss-h2fh`, `ss-paxv`, `ss-balb`, `ss-3u95`). CRPT/CHRG rule versions carry `text=007`, so PDF bodies re-read on their next rollup. Paired RefSpec wheel `refspec-0.1.0.dev31` (`sha256:56d1cf48...`) is built from RefSpec `60983de0`.
 
-- **Optional DDK catalog bridge wheel** `data_design_kit-0.3.3-py3-none-any.whl` was built
-  from `data-design-kit` commit `d0c5c09228b45358c1122e44027dbf23e7f22301` with
+- **Optional DDK catalog bridge wheel** `data_design_kit-0.3.4-py3-none-any.whl` was built
+  from `data-design-kit` commit `8666a13475bcf4f4cc8531be8d1ba8d6c3e3f242` with
   `SOURCE_DATE_EPOCH=1700000000`
-  (`sha256:46aad1e1aef2f2e4a9e3c1291668d056a8d282fc2e9aacbfd3dd4cbdf46ff00b`, 745,779 bytes).
-  It supersedes `data_design_kit-0.3.2-py3-none-any.whl` (`1f03cfed`,
-  `sha256:bfe8fcf87c64cd83b65b81aaea01017041c9a0f3f286ac647c48973b864ffbf1`, 708,624 bytes):
-  pins content-addressed `objects/<sha256>/profile.json` in federation releases, adds
-  `refresh_published_federation` and `load_published_profile` so scheduled refreshes read the
-  reviewed published federation profile directly (with optional `allowed_origins` and legacy
-  `fallback_profile`), exposes `ddk.federation.is_federation_asset_key` as the shared asset key
-  allowlist, and adds `ddk.external_descriptor`.
+  (`sha256:b8cd1f710629528c7ac74985201497a2367be36531b32fb8d8352e4dd9b9922a`, 746,576 bytes).
+  It supersedes `data_design_kit-0.3.3-py3-none-any.whl` (`d0c5c092`,
+  `sha256:46aad1e1aef2f2e4a9e3c1291668d056a8d282fc2e9aacbfd3dd4cbdf46ff00b`, 745,779 bytes):
+  removes packaged `deploy/spicygov/federation.json` from the wheel, adds `prior_checks` / `ddk`
+  CLI `--prior-checks` reuse for unchanged federation links when pins and checks match, and picks up
+  `ddk/catalog_access.py` Parquet leaf pruning fixes (paired with the 0.3.4 DDK viewer release
+  retiring federated full-catalog ontology fallback and `spicy_regs.key_index.v1`).
+  Previously superseded `data_design_kit-0.3.2-py3-none-any.whl` (`1f03cfed`,
+  `sha256:bfe8fcf87c64cd83b65b81aaea01017041c9a0f3f286ac647c48973b864ffbf1`, 708,624 bytes).
   `rdflib` is optional, so `pyproject.toml` asks for the `rdf` extra to keep the DCAT and graph
   exports. Paired RefSpec wheel
   `refspec-0.1.0.dev32-py3-none-any.whl` (`sha256:1f1ea111...`, 2,530,714 bytes) is built

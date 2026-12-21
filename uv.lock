@@ -298,8 +298,8 @@ wheels = [
 
 [[package]]
 name = "data-design-kit"
-version = "0.3.3"
-source = { path = "vendor/data_design_kit-0.3.3-py3-none-any.whl" }
+version = "0.3.4"
+source = { path = "vendor/data_design_kit-0.3.4-py3-none-any.whl" }
 dependencies = [
     { name = "blake3" },
     { name = "jsonschema" },
@@ -307,7 +307,7 @@ dependencies = [
     { name = "referencing" },
 ]
 wheels = [
-    { filename = "data_design_kit-0.3.3-py3-none-any.whl", hash = "sha256:46aad1e1aef2f2e4a9e3c1291668d056a8d282fc2e9aacbfd3dd4cbdf46ff00b" },
+    { filename = "data_design_kit-0.3.4-py3-none-any.whl", hash = "sha256:b8cd1f710629528c7ac74985201497a2367be36531b32fb8d8352e4dd9b9922a" },
 ]
 
 [package.optional-dependencies]
@@ -2040,7 +2040,7 @@ source-readers = [
 requires-dist = [
     { name = "boto3" },
     { name = "cyclopts" },
-    { name = "data-design-kit", extras = ["rdf"], marker = "extra == 'ddk-bridge'", path = "vendor/data_design_kit-0.3.3-py3-none-any.whl" },
+    { name = "data-design-kit", extras = ["rdf"], marker = "extra == 'ddk-bridge'", path = "vendor/data_design_kit-0.3.4-py3-none-any.whl" },
     { name = "deltatrack", marker = "extra == 'source-readers'", path = "vendor/deltatrack-0.1.0-py3-none-any.whl" },
     { name = "duckdb", specifier = ">=1.5.3" },
     { name = "httpx" },
@@ -2068,7 +2068,7 @@ requires-dist = [
 provides-extras = ["operational-runner", "comments-reader", "ddk-bridge", "source-readers", "embed"]
 
 [package.metadata.requires-dev]
-ddk-bridge = [{ name = "data-design-kit", extras = ["rdf"], path = "vendor/data_design_kit-0.3.3-py3-none-any.whl" }]
+ddk-bridge = [{ name = "data-design-kit", extras = ["rdf"], path = "vendor/data_design_kit-0.3.4-py3-none-any.whl" }]
 dev = [
     { name = "pre-commit" },
     { name = "psutil", specifier = "==7.2.2" },
