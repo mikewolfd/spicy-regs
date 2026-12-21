@@ -28,10 +28,15 @@ PAGE_SIZE = 5
 ABSENT = {"string": "4812209x", "date": "2099-12-31", "integer": 48122091}
 
 
+def selected_release(snapshot):
+    (release,) = [r for r in snapshot["catalog"]["releases"] if r["id"] == snapshot["activeReleaseId"]]
+    return release
+
+
 def bindings(snapshot):
     """Use the pinned DDK bridge's release selection and column disclosure rules."""
     catalog = snapshot["catalog"]
-    (release,) = [r for r in catalog["releases"] if r["id"] == snapshot["activeReleaseId"]]
+    release = selected_release(snapshot)
     member = {"title": snapshot["title"], **snapshot["identity"]}
     datasets = import_module("ddk.federation")._datasets
     return {n["alias"]: (n, grants) for n, grants in datasets("spicygov", member, catalog, release)}
@@ -182,6 +187,7 @@ def probe(client, node, cols, values, count, indexed, kind, offset=0):
             status=body.get("status"),
             returned=body.get("returned"),
             total=body.get("total"),
+            countScope="page" if body.get("hasMore") else "full",
             accessPath=body.get("readEvidence", {}).get("details", {}).get("accessPath"),
             errors=check_page(body, request, count, indexed, elapsed),
             seconds=round(elapsed, 3),
@@ -219,16 +225,16 @@ def survey(client, db, cache_dir, snapshot, report):
             results.append(probe(client, node, cols, absent, 0, indexed or pair in prefixes, "absent"))
             required = indexed or (pair in prefixes and count <= 10_000)
             results.append(probe(client, node, cols, real, count, required, "real"))
-            # Verify the full count for paged exact indexes without downloading every intervening row.
-            if indexed and count > PAGE_SIZE:
-                results.append(probe(client, node, cols, real, count, indexed, "last", count - 1))
+            # A final indexed page checks the exact total. Deep offsets on scans can exceed the range budget.
+            if count > PAGE_SIZE and results[-1]["accessPath"] == "key-index":
+                results.append(probe(client, node, cols, real, count, True, "last", count - 1))
 
 
 def live_catalog(client, expected_release):
     # The viewer may briefly retain the previous catalog after federation refresh.
     for attempt in range(7):
         snapshot = client.get("catalogs/spicygov").raise_for_status().json()
-        if not expected_release or snapshot["activeReleaseId"] == "urn:ddk:release:external:" + expected_release[:24]:
+        if expected_release is None or selected_release(snapshot)["reference"]["value"] == expected_release:
             return snapshot
         if attempt < 6:
             time.sleep(15)
@@ -249,13 +255,17 @@ def main():
             duckdb.connect(config={"custom_user_agent": AGENT, "threads": 12, "memory_limit": "3GB"}) as db,
         ):
             snapshot = live_catalog(client, args.expected_release)
-            report.update(release=snapshot["activeReleaseId"], catalogSha256=snapshot["identity"]["catalogSha256"])
+            report.update(
+                release=selected_release(snapshot)["reference"]["value"],
+                catalogSha256=snapshot["identity"]["catalogSha256"],
+            )
             load_public_http(db)
             db.execute("SET disable_parquet_prefetching = true")
             survey(client, db, args.cache_dir, snapshot, report)
             end = client.get("catalogs/spicygov").raise_for_status().json()
             if (
-                end["identity"] != snapshot["identity"]
+                end["activeReleaseId"] != snapshot["activeReleaseId"]
+                or end["identity"] != snapshot["identity"]
                 or end["federation"]["digest"] != snapshot["federation"]["digest"]
             ):
                 raise ValueError("Catalog or federation changed during the survey")

@@ -174,9 +174,13 @@ def test_expected_release_must_reach_the_viewer(monkeypatch):
 
     monkeypatch.setattr(survey.time, "sleep", lambda _: None)
     digest = "a" * 64
-    snapshot = {"activeReleaseId": "urn:ddk:release:external:" + digest[:24]}
+    short_id = "urn:ddk:release:external:" + digest[:24]
+    snapshot = {
+        "activeReleaseId": short_id,
+        "catalog": {"releases": [{"id": short_id, "reference": {"value": digest}}]},
+    }
     transport = httpx.MockTransport(lambda req: httpx.Response(200, json=snapshot))
     with httpx.Client(transport=transport, base_url=survey.VIEWER) as client:
         assert survey.live_catalog(client, digest) == snapshot
         with pytest.raises(ValueError, match="expected release"):
-            survey.live_catalog(client, "b" * 64)
+            survey.live_catalog(client, digest[:24] + "b" * 40)
