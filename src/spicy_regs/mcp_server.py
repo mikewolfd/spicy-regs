@@ -9,6 +9,7 @@ reading either the public R2 bucket or an explicitly configured local directory
 from __future__ import annotations
 
 from spicy_regs.subject_catalog import subject_tables
+from spicy_regs.spicyentities_remote_client import RelationshipType
 from spicy_regs.disbursement_summary_tables import TABLES as DISBURSEMENT_SUMMARY_TABLES
 from spicy_regs.fec_query_catalog import FEC_INSIGHTS_PUBLIC_TABLES
 from spicy_regs.fec_research_tables import TABLES as FEC_RESEARCH_TABLES
@@ -4071,27 +4072,77 @@ def _tools() -> list[Tool]:
         tools.append(_StrictTool.strict(call, inspect.cleandoc(fn.__doc__ or "")))
         return call
 
+    # Only a host operator can opt in to a specific local or published snapshot.
+    resolver_directory = os.environ.get("SPICYENTITIES_RESOLVER_DIR")
+    resolver_pin = os.environ.get("SPICYENTITIES_RESOLVER_SEAL_SHA256")
+    publication_pin = os.environ.get("SPICYENTITIES_RESOLVER_PUBLICATION_SHA256")
+    resolver = None
+    if publication_pin:
+        if resolver_directory or not resolver_pin:
+            raise ValueError("Hosted resolver requires the approved seal digest and no local directory")
+        from spicy_regs.spicyentities_remote_client import HostedResolver
+
+        resolver = HostedResolver(publication_pin, resolver_pin)
+    elif resolver_directory or resolver_pin:
+        if not resolver_directory or not resolver_pin:
+            raise ValueError("Set both SPICYENTITIES_RESOLVER_DIR and SPICYENTITIES_RESOLVER_SEAL_SHA256")
+        from spicyentities.resolver import Resolver  # ty: ignore[unresolved-import]  # optional host installation
+
+        resolver = Resolver(Path(resolver_directory), seal_sha256=resolver_pin)
+
     @tool
     def resolve_entity(
         system: Annotated[str, Field(min_length=1, max_length=64)],
         identifier: Annotated[str, Field(min_length=1, max_length=256)],
-        entity_kind: Literal["person", "organization"] | None = None,
+        entity_kind: Literal["person", "organization", "gov_unit"] | None = None,
         limit: Annotated[int, Field(strict=True, ge=1, le=25)] = 5,
+        mode: Literal["catalog", "candidate"] = "catalog",
+        state: Annotated[str, Field(min_length=2, max_length=2)] | None = None,
+        role: Annotated[str, Field(min_length=1, max_length=64)] | None = None,
+        as_of_date: Annotated[str, Field(min_length=10, max_length=10)] | None = None,
     ) -> dict[str, Any]:
-        """Resolve a person or organization across federal datasets using the pinned SpicyEntities catalog.
+        """Resolve a person, organization or government unit with SpicyEntities.
 
-        Pass system='name' to search by canonical name or historical label, system='entity_id' for an
-        opaque SpicyEntities ID (person:... or org:...), system='witness_key' or 'lda_lobbyist' for
-        reviewed witness-lobbyist links (REF-085), or any native scheme (bioguide, uei, cik, ein,
-        fec_candidate, fec_committee, fr_agency, regulations_gov_agency, wikidata, ror, lei, fjc).
-        Returns canonical identity, agency succession walks, cross-system IDs with resolver URLs,
-        standing relationships, and cross-stack links while enforcing publishable visibility by default.
+        On the public server, set mode='candidate'. Use system='name' with identifier set to the name,
+        or pass an exact source system and ID. Returns MATCH, AMBIGUOUS, ABSTAIN or status='unavailable'
+        while the pack is absent, loading or refused. Optional state, role (primary role or organization
+        kind) and as_of_date (snapshot date only) apply to this mode. Use entity_kind='gov_unit' for
+        states, counties and state courts. Preserve leading zeros for system='census_county_fips'.
+
+        The default mode='catalog' requires a locally mounted catalog. It supports system='name',
+        'entity_id' (person:... or org:...), 'witness_key', 'lda_lobbyist' or native schemes such as
+        bioguide, uei, cik, ein, fec_candidate, fec_committee, fr_agency, regulations_gov_agency,
+        wikidata, ror, lei or fjc. Results can include canonical identities, historical labels,
+        agency succession, cross-system IDs and relationships. The default audience is publishable.
         """
         from spicy_regs.spicyentities_client import (
             SpicyEntitiesCatalog,
             SpicyEntitiesCatalogError,
             normalize_scheme,
         )
+
+        if mode == "candidate":
+            from spicy_regs.runtime_bounds import remaining_timeout
+
+            if resolver is None:
+                return {"status": "unavailable", "reason": "Public resolver pack is not configured"}
+            scheme = normalize_scheme(system)
+            answer = resolver.resolve(
+                query_text=identifier if scheme == "name" else None,
+                source_system=None if scheme == "name" else scheme,
+                source_identifier=None if scheme == "name" else identifier,
+                entity_kind=entity_kind,
+                state=state,
+                role=role,
+                as_of_date=as_of_date,
+                limit=limit,
+                timeout=remaining_timeout(1.0),
+            )
+            return {"status": "ok", **answer}
+        if entity_kind == "gov_unit":
+            raise ValueError("Government units require mode='candidate'")
+        if any(x is not None for x in (state, role, as_of_date)):
+            raise ValueError("state, role and as_of_date require mode='candidate'")
 
         audience = os.environ.get("SPICYENTITIES_MCP_AUDIENCE", "publishable").strip() or "publishable"
         if audience not in {"publishable", "local"}:
@@ -4125,39 +4176,25 @@ def _tools() -> list[Tool]:
     @tool
     def entity_relationships(
         entity_id: Annotated[str | None, Field(min_length=1, max_length=128)] = None,
-        relationship_type: Literal[
-            "testified_representing",
-            "principal_campaign_committee",
-            "former_official_of",
-            "committee_member",
-            "appointed_to",
-            "connected_organization",
-            "ten_percent_owner_of",
-            "authorized_committee",
-            "ultimate_parent",
-            "joint_fundraising_participant",
-            "linked_candidate_committee",
-            "director_of",
-            "leadership_pac_sponsor",
-            "officer_of",
-        ] | None = None,
+        relationship_type: RelationshipType | None = None,
         direction: Literal["both", "outgoing", "incoming"] = "both",
         counterparty_name: Annotated[str | None, Field(min_length=1, max_length=200)] = None,
         current_only: bool = False,
         limit: Annotated[int, Field(strict=True, ge=1, le=100)] = 25,
     ) -> dict[str, Any]:
-        """Query publishable SpicyEntities standing relationships across people and organizations.
+        """Find SpicyEntities relationships for a person:... or org:... ID, type or counterparty name.
 
-        Pass entity_id ('person:...' or 'org:...') for standing edges involving that canonical entity
-        (redirects followed automatically), optionally filtered by relationship_type, direction
-        ('both', 'outgoing', 'incoming'), counterparty_name, or current_only. Or omit entity_id and
-        filter by relationship_type and/or counterparty_name (e.g. everyone who testified_representing
-        an organization). Returns counterparty names, roles/org_kind, date spans, role_detail, type
-        counts, and SHA-256 provenance.
+        Follows redirects. Filter by direction or current_only. Returns roles, counts, dates, episode
+        evidence and release hashes. Only exact_day supports a specific day. Spans may include gaps.
+        Check assumed_open and conflict. source_is_current is the raw interval flag. current_only
+        excludes undated hearings, prior-role filings and confirmations carried forward without
+        an end. A testified_representing listing alone cannot prove testimony. Its year can be a
+        Congress or URL estimate, returned as unknown. An appointed_to confirmation cannot prove
+        current employment. former_official_of dates refer to filings, not employment dates.
+        judge_of identifies the court and appointed_by identifies the appointing president.
 
-        Privacy: strictly audience='publishable' from https://data.spicygov.ai/spicyentities/publication.v1.json
-        (zero private individuals or contribution/financial-disclosure edges). Also queryable via
-        query_sql on spicyentities_projected_relationships. Degrades gracefully if unreachable.
+        Only audience='publishable' rows are eligible. Excludes private individuals, contributions
+        and financial disclosures. Use query_sql on spicyentities_projected_relationships for raw rows.
         """
         from spicy_regs.spicyentities_remote_client import (
             DEFAULT_STATUTORY_NOTICE,

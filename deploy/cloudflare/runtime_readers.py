@@ -207,6 +207,8 @@ def check_mcp_tools():
             assert isinstance(result, CallToolResult) and isinstance(result.structured_content, dict)
             return result.structured_content
 
+        unavailable = await data('resolve_entity', {'system': 'name', 'identifier': 'Example', 'mode': 'candidate'})
+        assert unavailable['status'] == 'unavailable' and 'verdict' not in unavailable
         discovery = await data('list_sources', {})
         assert any('agency_stats' in item['tables'] for item in discovery['subjects'])
         sql = "SELECT agency_code, court_opinion_search_text('*due* [process](opinion:123)') AS passage FROM agency_stats LIMIT 2"

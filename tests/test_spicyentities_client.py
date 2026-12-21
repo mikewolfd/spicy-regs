@@ -414,7 +414,7 @@ def test_export_public_lookup_pack_strict_witness_allowlist_successors_and_atomi
     import pyarrow as pa
     import pyarrow.parquet as pq
 
-    from spicy_regs import spicyentities_client
+    from spicy_regs import parquet_layout
     from spicy_regs.spicyentities_client import CATALOG_URN, VerifiedCatalog
 
     src_dir = tmp_path / "catalog"
@@ -617,7 +617,7 @@ def test_export_public_lookup_pack_strict_witness_allowlist_successors_and_atomi
 
     # Audit failure rollback check: poison the staged entities Parquet during write_table and
     # assert export_public_lookup_pack fails closed with ZERO final Parquet, ZERO .tmp, and ZERO manifest.json!
-    orig_write_table = spicyentities_client.write_table
+    orig_write_table = parquet_layout.write_table
 
     def _poisoning_write_table(table: pa.Table, where: Path, **kwargs: Any) -> None:
         if where.name.startswith(".entities.parquet."):
@@ -642,7 +642,7 @@ def test_export_public_lookup_pack_strict_witness_allowlist_successors_and_atomi
             table = pa.concat_tables([table, poison])
         orig_write_table(table, where, **kwargs)
 
-    monkeypatch.setattr(spicyentities_client, "write_table", _poisoning_write_table)
+    monkeypatch.setattr(parquet_layout, "write_table", _poisoning_write_table)
     fail_dir = tmp_path / "pack-fail"
     with pytest.raises(SpicyEntitiesCatalogError, match="Privacy violation"):
         cat.export_public_lookup_pack(fail_dir)

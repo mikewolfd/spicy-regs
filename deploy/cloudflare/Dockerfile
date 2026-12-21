@@ -26,6 +26,22 @@ ENV PYTHONUNBUFFERED=1 \
 
 WORKDIR /app
 
+# Use only the read-only resolver from the reviewed SpicyEntities commit. Its
+# full project includes the private catalog builder and unrelated ETL packages.
+ARG ENTITY_SOURCE=https://raw.githubusercontent.com/mikewolfd/spicyentities/2c39161262024b558e145e5c27e52bd86ef45303
+ADD --checksum=sha256:e4a4094df3960f9a557ef866eba933a8a23eec91f07737a85d00073dc6407123 \
+    ${ENTITY_SOURCE}/src/spicyentities/__init__.py /usr/local/lib/python3.12/site-packages/spicyentities/
+ADD --checksum=sha256:e781fac60492ea809b4a4c46c6643fffd32ed172a193c59446853965d5a64bf4 \
+    ${ENTITY_SOURCE}/src/spicyentities/names.py /usr/local/lib/python3.12/site-packages/spicyentities/
+ADD --checksum=sha256:69b50cfb41d830e019bbea1f43cc327cdd4338dba64d33443570759d5b83b81c \
+    ${ENTITY_SOURCE}/src/spicyentities/resolver.py /usr/local/lib/python3.12/site-packages/spicyentities/
+ADD --checksum=sha256:c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4 \
+    ${ENTITY_SOURCE}/LICENSE /usr/local/lib/python3.12/site-packages/spicyentities/
+ADD --checksum=sha256:9ceeb581b6a1d8b4c170b51705e972803d69eee7c3761a0a2d2b24463c65ac81 \
+    ${ENTITY_SOURCE}/NOTICE /usr/local/lib/python3.12/site-packages/spicyentities/
+ADD --checksum=sha256:c5c6735d504dc026cdcb160c8e6ac87749f542d60c603316f272ef83cec983b8 \
+    https://raw.githubusercontent.com/Formspec-Labs/RefSpec/0053f9c8e5003ded2317695cbc85cb77cd95140d/vendor/spicy_docs_persons-0.1.0-py3-none-any.whl /app/vendor/
+
 COPY uv.lock deploy/cloudflare/lock_pins.py /app/lock/
 RUN python /app/lock/lock_pins.py constraints /app/lock/uv.lock > /app/lock/constraints.txt \
     && pip install -c /app/lock/constraints.txt mcp duckdb uvicorn loguru httpx pytz marko numpy && pip check
@@ -43,6 +59,7 @@ RUN python /app/lock/lock_pins.py local-wheel /app/lock/uv.lock spicy-docs-citat
     && pip install --require-hashes --no-deps -c /app/lock/constraints.txt -r /app/lock/citation-reader.txt
 RUN python /app/lock/lock_pins.py verify-wheel /app/vendor/refspec-0.1.0.dev32-py3-none-any.whl \
     && pip install --no-deps -c /app/lock/constraints.txt /app/vendor/refspec-0.1.0.dev32-py3-none-any.whl
+RUN pip install --no-deps -c /app/lock/constraints.txt /app/vendor/spicy_docs_persons-0.1.0-py3-none-any.whl
 RUN pip install --no-deps . && python /app/lock/lock_pins.py check /app/lock/uv.lock
 
 # Final runtime image: installed site-packages + uvicorn + /app/lock guards only
@@ -68,6 +85,9 @@ COPY uv.lock \
 # Verify locked versions, pyarrow-free citation resolution, ordinary MCP discovery/
 # query/error/recovery, and request-time runtime imports directly inside the slim final image.
 RUN python /app/lock/lock_pins.py check /app/lock/uv.lock
+RUN python -c "import sqlite3; from spicyentities.resolver import Resolver, RUNTIME; \
+    assert RUNTIME == ['name-normalize@2', '0.1.0', 'df959ccb7aac112d063d93c234fc7649f4c2e12e63097fd2d97e76e26a543e77']; \
+    sqlite3.connect(':memory:').execute('CREATE VIRTUAL TABLE smoke USING fts5(label)')"
 RUN python /app/lock/runtime_readers.py
 RUN python -c "import sys, spicy_regs.mcp_server, spicy_regs.mcp_rule_tools, spicy_regs.sources.publication, spicy_regs.local_data; import spicy_regs.fec_receipt_adapter, spicy_regs.citation_receipts, spicy_regs.legislative_tables, spicy_regs.legislative_documents; import spicy_regs.subject_catalog; assert spicy_regs.subject_catalog.descriptors(); import spicy_regs.relationship_views, spicy_regs.citation_resolution, spicy_regs.acquisition_queue; from spicy_regs.vocabulary_mapping import lookup_agency; assert lookup_agency('regulations.gov:agency', 'OPM')['status'] == 'reviewed_mapping'; import duckdb; duckdb.sql(\"SELECT TIMESTAMPTZ '2026-01-01 00:00:00+00'\").fetchall(); assert 'pyarrow' not in sys.modules"
 RUN python /app/lock/refspec_smoke.py

@@ -3,6 +3,7 @@
 import json
 import os
 from pathlib import Path
+import re
 import sys
 from urllib.parse import urlsplit
 
@@ -62,6 +63,10 @@ def render_config() -> str:
         os.environ.get("SPICYENTITIES_PUBLICATION_URL", ""),
         allowed_origins=ALLOWED_PUBLIC_POINTER_ORIGINS,
     )
+    publication_pin = os.environ.get("SPICYENTITIES_RESOLVER_PUBLICATION_SHA256", "").strip()
+    seal_pin = os.environ.get("SPICYENTITIES_RESOLVER_SEAL_SHA256", "").strip()
+    if (publication_pin or seal_pin) and not all(re.fullmatch(r"[0-9a-f]{64}", p) for p in (publication_pin, seal_pin)):
+        raise ValueError("Supply both SpicyEntities resolver pins as lowercase SHA-256 digests or omit both")
     witness_profiles_url = _validate_https_json_pointer(
         "SPICYGOV_WITNESS_PROFILES_URL",
         os.environ.get("SPICYGOV_WITNESS_PROFILES_URL", ""),
@@ -73,6 +78,8 @@ def render_config() -> str:
         "MCP_GUIDE_URL": guide_url,
         "SPICYGOV_FEC_INSIGHTS_URL": fec_insights_url,
         "SPICYENTITIES_PUBLICATION_URL": spicyentities_url,
+        "SPICYENTITIES_RESOLVER_PUBLICATION_SHA256": publication_pin,
+        "SPICYENTITIES_RESOLVER_SEAL_SHA256": seal_pin,
         "SPICYGOV_WITNESS_PROFILES_URL": witness_profiles_url,
     }.items():
         template = template.replace("{{ " + token + " }}", json.dumps(value)[1:-1])

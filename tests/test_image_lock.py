@@ -121,6 +121,19 @@ def test_dockerfile_and_lock_pins_match_vendored_citations_wheel():
     assert f"COPY {wheel_rel} /app/vendor/" in dockerfile
 
 
+def test_image_pins_the_resolver_only_and_uses_the_owners_locked_person_reader():
+    module = _lock_pins()
+    package, = [p for p in module._packages(ROOT / "uv.lock") if p["name"] == "spicy-docs-persons"]
+    wheel, = package["wheels"]
+    dockerfile = " ".join(DOCKERFILE.read_text().replace("\\\n", " ").split())
+    assert f"ADD --checksum={wheel['hash']} {wheel['url']} /app/vendor/" in dockerfile
+    assert re.search(r"ARG ENTITY_SOURCE=https://raw\.githubusercontent\.com/mikewolfd/spicyentities/[0-9a-f]{40} ", dockerfile)
+    files = re.findall(r"ADD --checksum=sha256:[0-9a-f]{64} \$\{ENTITY_SOURCE\}/(\S+) ", dockerfile)
+    assert sorted(files) == ["LICENSE", "NOTICE", "src/spicyentities/__init__.py", "src/spicyentities/names.py",
+                             "src/spicyentities/resolver.py"]
+    assert "CREATE VIRTUAL TABLE smoke USING fts5" in dockerfile
+
+
 def test_dockerfile_copies_all_pyproject_license_files_before_install():
     import tomllib
 

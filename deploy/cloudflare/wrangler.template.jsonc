@@ -30,14 +30,17 @@
     "SPICY_REGS_R2_URL": "{{ R2_PUBLIC_URL }}",
     // Set these to the admitted release receipt and actual deployed image pins.
     // Empty values keep qualified FEC views disabled until release acceptance.
-    "SPICY_REGS_FEC_RELEASE_SHA256": "sha256:ffaa802657425716de53abbcd734d4d76886f2e55cae195aa3e7895ccd7b8fab",
-    "SPICY_REGS_CONSUMER_IMAGE_DIGEST": "sha256:53207e2cc0c47ea83cc2b69d073824c5ec766d65f6af45a83e1c1cab3efd9cad",
+    "SPICY_REGS_FEC_RELEASE_SHA256": "sha256:91ea195bfbc8d803dddfa356c478bf936ad156960dd43d2b61c05d356be70be7",
+    "SPICY_REGS_CONSUMER_IMAGE_DIGEST": "sha256:19ea37d0442da3a975ef6bcd16e0af9536b4709d0ef4bba09076152a2404079a",
     // Optional public FEC insights pointer override (audience='public', k>=10);
     // blank derives https://data.<SPICYREGS_DOMAIN>/spicygov/fec-insights/current.json.
     "SPICYGOV_FEC_INSIGHTS_URL": "{{ SPICYGOV_FEC_INSIGHTS_URL }}",
     // Optional public SpicyEntities publication pointer override (audience='publishable');
     // blank defaults to https://data.spicygov.ai/spicyentities/publication.v1.json.
     "SPICYENTITIES_PUBLICATION_URL": "{{ SPICYENTITIES_PUBLICATION_URL }}",
+    // Operator-approved publication and seal digests. Empty disables remote resolution.
+    "SPICYENTITIES_RESOLVER_PUBLICATION_SHA256": "{{ SPICYENTITIES_RESOLVER_PUBLICATION_SHA256 }}",
+    "SPICYENTITIES_RESOLVER_SEAL_SHA256": "{{ SPICYENTITIES_RESOLVER_SEAL_SHA256 }}",
     // Optional public House Rule XI witness-profiles pointer override (audience='public', zero PII);
     // blank defaults to https://data.spicygov.ai/congressional-tech/witness-profiles/current.json.
     "SPICYGOV_WITNESS_PROFILES_URL": "{{ SPICYGOV_WITNESS_PROFILES_URL }}",
@@ -50,7 +53,7 @@
       "class_name": "McpContainer",
       // Build and push Dockerfile from the repo root before binding a new release.
       // Deploy the measured image digest so the receipt and runtime stay matched.
-      "image": "registry.cloudflare.com/174055408ff1560e60601c4d12c561c4/spicy-regs-reader@sha256:53207e2cc0c47ea83cc2b69d073824c5ec766d65f6af45a83e1c1cab3efd9cad",
+      "image": "registry.cloudflare.com/174055408ff1560e60601c4d12c561c4/spicy-regs-reader@sha256:19ea37d0442da3a975ef6bcd16e0af9536b4709d0ef4bba09076152a2404079a",
       "image_build_context": "../../",
       "instance_type": "standard-4",
       "max_instances": 10

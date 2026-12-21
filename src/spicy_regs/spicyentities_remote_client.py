@@ -42,13 +42,13 @@ import stat
 import tempfile
 import threading
 from time import monotonic
-from typing import Any, Literal
+from typing import Any, Literal, get_args
 from urllib.parse import urljoin, urlsplit
 
 import duckdb
 import httpx
 
-from spicy_regs.runtime_bounds import bounded_connection, checkpoint, remaining_timeout
+from spicy_regs.runtime_bounds import RequestBound, bounded_connection, checkpoint, remaining_timeout
 
 logger = logging.getLogger(__name__)
 
@@ -85,6 +85,8 @@ RelationshipType = Literal[
     "former_official_of",
     "committee_member",
     "appointed_to",
+    "judge_of",
+    "appointed_by",
     "connected_organization",
     "ten_percent_owner_of",
     "authorized_committee",
@@ -96,22 +98,7 @@ RelationshipType = Literal[
     "officer_of",
 ]
 
-STANDING_RELATIONSHIP_TYPES: tuple[RelationshipType, ...] = (
-    "testified_representing",
-    "principal_campaign_committee",
-    "former_official_of",
-    "committee_member",
-    "appointed_to",
-    "connected_organization",
-    "ten_percent_owner_of",
-    "authorized_committee",
-    "ultimate_parent",
-    "joint_fundraising_participant",
-    "linked_candidate_committee",
-    "director_of",
-    "leadership_pac_sponsor",
-    "officer_of",
-)
+STANDING_RELATIONSHIP_TYPES: tuple[RelationshipType, ...] = get_args(RelationshipType)
 
 Direction = Literal["both", "outgoing", "incoming"]
 VALID_DIRECTIONS: frozenset[str] = frozenset({"both", "outgoing", "incoming"})
@@ -129,12 +116,21 @@ PROJECTED_RELATIONSHIPS_COLUMNS: tuple[dict[str, Any], ...] = (
     {"column_name": "object_identifier", "column_type": "VARCHAR", "description": "Native source identifier for object."},
     {"column_name": "object_entity_id", "column_type": "VARCHAR", "description": "Canonical SpicyEntities ID of object (org:... or person:...)."},
     {"column_name": "role_detail", "column_type": "VARCHAR", "description": "Observed title or role detail for the standing relationship."},
-    {"column_name": "valid_from", "column_type": "DATE", "description": "Observed start date of relationship span."},
-    {"column_name": "valid_through", "column_type": "DATE", "description": "Observed end date of relationship span (null if open)."},
-    {"column_name": "is_current", "column_type": "BOOLEAN", "description": "Whether the relationship is active as of the snapshot date."},
+    {"column_name": "valid_from", "column_type": "DATE", "description": "Start bound. Check date_precision before treating it as an exact day."},
+    {"column_name": "valid_through", "column_type": "DATE", "description": "End bound, null if open. Bounds can span gaps."},
+    {"column_name": "is_current", "column_type": "BOOLEAN", "description": "Source interval flag. Confirmations and prior-role filings cannot establish ongoing employment."},
     {"column_name": "assumed_open", "column_type": "BOOLEAN", "description": "Whether current status is assumed open without explicit end date."},
     {"column_name": "asserted_by", "column_type": "VARCHAR", "description": "Source dataset/assertion provenance for the relationship."},
     {"column_name": "episode_count", "column_type": "BIGINT", "description": "Count of corroborating episodes supporting this standing edge."},
+    {
+        "column_name": "date_precision", "column_type": "VARCHAR",
+        "description": "Only exact_day establishes day precision. Hearing years can be Congress or URL proxies. Null for legacy releases.",
+    },
+    {
+        "column_name": "episode_evidence", "column_type": "VARCHAR",
+        "description": "Public intervals split by chr(30). Fields split by chr(31) are start and end bounds, "
+                       "precision, basis, source and evidence locator. Null for legacy releases.",
+    },
     {"column_name": "conflict", "column_type": "BOOLEAN", "description": "Whether conflicting assertions were recorded for this edge."},
     {"column_name": "audience", "column_type": "VARCHAR", "description": "Visibility audience (strictly 'publishable')."},
 )
@@ -142,6 +138,7 @@ PROJECTED_RELATIONSHIPS_COLUMNS: tuple[dict[str, Any], ...] = (
 USER_AGENT = "spicy-regs-spicyentities/1.0 (+https://spicygov.ai)"
 MAX_CONTROL_BYTES = 16 * 1024 * 1024
 MAX_PARQUET_BYTES = 128 * 1024 * 1024
+MAX_RESOLVER_BYTES = 384 * 1024 * 1024
 DEFAULT_CONTROL_TIMEOUT_SECONDS = 10.0
 DEFAULT_PARQUET_TIMEOUT_SECONDS = 45.0
 DEFAULT_POINTER_TTL_SECONDS = 300.0
@@ -510,10 +507,10 @@ def _client_trust_env(url: str) -> bool:
     return host not in _LOOPBACK_HOSTS
 
 
-def _fetch_bytes(url: str, *, max_bytes: int, timeout: float = DEFAULT_CONTROL_TIMEOUT_SECONDS) -> bytes:
+def _stream_bytes(url: str, *, max_bytes: int, timeout: float) -> Iterator[bytes]:
     checkpoint()
     headers = {"User-Agent": USER_AGENT, "Accept-Encoding": "identity"}
-    buf = bytearray()
+    received = 0
     try:
         with (
             httpx.Client(
@@ -532,13 +529,20 @@ def _fetch_bytes(url: str, *, max_bytes: int, timeout: float = DEFAULT_CONTROL_T
                 checkpoint()
                 if not chunk:
                     continue
-                if len(buf) + len(chunk) > max_bytes:
+                received += len(chunk)
+                if received > max_bytes:
                     raise SpicyEntitiesIntegrityError(f"Resource exceeds {max_bytes}-byte safety cap: {url}")
-                buf.extend(chunk)
+                yield chunk
     except (SpicyEntitiesRemoteError, TimeoutError):
         raise
     except (httpx.HTTPError, httpx.InvalidURL, OSError) as exc:
         raise SpicyEntitiesUnavailableError(f"Could not fetch public SpicyEntities resource {url}: {exc}") from exc
+
+
+def _fetch_bytes(url: str, *, max_bytes: int, timeout: float = DEFAULT_CONTROL_TIMEOUT_SECONDS) -> bytes:
+    buf = bytearray()
+    for chunk in _stream_bytes(url, max_bytes=max_bytes, timeout=timeout):
+        buf.extend(chunk)
     return bytes(buf)
 
 
@@ -552,11 +556,13 @@ def _parse_json_bytes(raw: bytes, label: str) -> dict[str, Any]:
     return parsed
 
 
-def _parse_and_verify_publication(pointer_url: str) -> SpicyEntitiesPublication:
+def _parse_and_verify_publication(pointer_url: str, *, expected_sha256: str | None = None) -> SpicyEntitiesPublication:
     pointer_base_url = pointer_url.rsplit("/", 1)[0]
     pointer_parsed = urlsplit(pointer_url)
 
     raw = _fetch_bytes(pointer_url, max_bytes=MAX_CONTROL_BYTES)
+    if expected_sha256 is not None and hashlib.sha256(raw).hexdigest() != expected_sha256:
+        raise SpicyEntitiesIntegrityError("Selected SpicyEntities publication differs from the approved snapshot")
     doc = _parse_json_bytes(raw, "publication.v1.json")
 
     if doc.get("schemaVersion") != EXPECTED_SCHEMA_VERSION:
@@ -660,6 +666,76 @@ def _parse_and_verify_publication(pointer_url: str) -> SpicyEntitiesPublication:
         tables=tables,
         fetched_at=monotonic(),
     )
+
+
+def _install_resolver(directory: Path, publication_sha256: str, seal_sha256: str):
+    """Admit one approved pack in a new, process-private directory, outside the SQL cache."""
+    # Supplied by the image or by the host when this optional feature is enabled.
+    from spicyentities.resolver import DATABASE, FORMAT, RUNTIME, SEAL, Resolver  # ty: ignore[unresolved-import]
+
+    pointer = resolve_spicyentities_publication_url(allow_loopback_http=False)
+    pub = _parse_and_verify_publication(pointer, expected_sha256=publication_sha256)
+    base = _join_same_origin(pub.base_url, f"{pub.prefix}/resolver/{seal_sha256}", label="resolver")
+    raw = _fetch_bytes(f"{base}/{SEAL}", max_bytes=64 * 1024)
+    if hashlib.sha256(raw).hexdigest() != seal_sha256:
+        raise SpicyEntitiesIntegrityError("Unexpected resolver seal")
+    seal = _parse_json_bytes(raw, SEAL)
+    size = _validate_non_negative_int(seal.get("bytes"), "resolver.bytes")
+    if not 0 < size <= MAX_RESOLVER_BYTES or (
+        seal.get("format") != FORMAT or seal.get("runtime") != RUNTIME
+        or seal.get("privacy") != REQUIRED_AUDIENCE or seal.get("releaseId") != pub.release_id
+        or seal.get("publicationSha256") != publication_sha256
+    ):
+        raise SpicyEntitiesIntegrityError("Resolver seal does not match the approved public release or reader")
+
+    with (directory / SEAL).open("xb") as file:
+        file.write(raw)
+        os.fchmod(file.fileno(), 0o400)
+    with (directory / DATABASE).open("xb") as file:
+        for chunk in _stream_bytes(f"{base}/{DATABASE}", max_bytes=size, timeout=15):
+            file.write(chunk)
+        os.fchmod(file.fileno(), 0o400)
+    # The owner verifies the final file size, digest, SQLite snapshot and runtime. A
+    # pointer change during download must not install the previous generation.
+    _parse_and_verify_publication(pointer, expected_sha256=publication_sha256)
+    return Resolver(directory, seal_sha256=seal_sha256)
+
+
+class HostedResolver:
+    """Prepare once off the request path. No tool invocation starts a download or waits for one."""
+
+    def __init__(self, publication_sha256: str, seal_sha256: str):
+        self.publication_sha256 = _validate_hex64(publication_sha256, "publication digest")
+        self.seal_sha256 = _validate_hex64(seal_sha256, "resolver seal digest")
+        self._storage: tempfile.TemporaryDirectory[str] | None = None
+        self._state = (None, "Preparing the approved public resolver pack")
+        self._worker = threading.Thread(target=self._prepare, name="spicyentities-resolver", daemon=True)
+        self._worker.start()
+
+    def _prepare(self):
+        # This process also serves qualified FEC views. A failed pack must disable
+        # candidate lookups without blocking port readiness or those unrelated tools.
+        try:
+            with RequestBound(120, "Resolver preparation deadline").scope():
+                self._storage = tempfile.TemporaryDirectory(prefix="spicyentities-resolver-")
+                reader = _install_resolver(Path(self._storage.name), self.publication_sha256, self.seal_sha256)
+        except Exception as exc:
+            self._state = (None, "Public resolver pack verification failed")
+            logger.warning("Public resolver unavailable (%s)", type(exc).__name__)
+            if self._storage is not None:
+                self._storage.cleanup()
+            return
+        self._state = (reader, None)
+
+    def resolve(self, **kwargs):
+        reader, reason = self._state
+        if reader is None:
+            return {"status": "unavailable", "reason": reason}
+        return {
+            **reader.resolve(**kwargs),
+            "publication_sha256": self.publication_sha256,
+            "seal_sha256": self.seal_sha256,
+        }
 
 
 def load_spicyentities_publication(
@@ -912,9 +988,72 @@ def ensure_spicyentities_table_cached(
     return _download_verified_parquet(pin, dest)
 
 
+def _relationship_scan(path: Path) -> str:
+    # Pre-v54 publications lack both columns. Add only their types, never a synthetic row.
+    return (
+        f"(SELECT * FROM {_sql_parquet(path)} UNION ALL BY NAME "
+        "SELECT NULL::VARCHAR AS date_precision, NULL::VARCHAR AS episode_evidence WHERE FALSE)"
+    )
+
+
+def _qualified_relationships(scan: str) -> str:
+    """Qualify the publication flag before counting, filtering, ranking and display."""
+    return f"""(SELECT *, CASE
+        WHEN relationship_type = 'testified_representing' AND date_precision IN ('unknown', 'year') THEN NULL
+        WHEN is_current AND relationship_type = 'appointed_to' AND asserted_by = 'congress:nominations'
+             AND valid_through IS NULL AND valid_from < as_of THEN NULL
+        WHEN is_current AND relationship_type = 'former_official_of' THEN NULL
+        ELSE is_current END AS effective_current
+        FROM {scan})"""
+
+
+def _supported_precision(precision: str | None, *, hearing: bool) -> str | None:
+    # The legacy publisher supplied the first year of a Congress or a URL year
+    # when no hearing day was available. Neither is a dated appearance.
+    return "unknown" if hearing and precision == "year" else precision
+
+
+def _relationship_date(value: str | None, precision: str | None) -> str | None:
+    """Render only supported precision. Preserve legacy bounds without claiming a precision."""
+    if not value:
+        return None
+    if precision in (None, "exact_day"):
+        return value
+    if precision == "month":
+        return value[:7]
+    if precision in ("year", "congress"):
+        return value[:4]
+    return None
+
+
+def _relationship_episodes(
+    evidence: str | None, count: int, *, hearing: bool = False,
+) -> list[dict[str, str | None]]:
+    if evidence is None:
+        return []
+    episodes = []
+    for record in evidence.split("\x1e"):
+        fields = record.split("\x1f")
+        if len(fields) != 6:
+            raise SpicyEntitiesIntegrityError("Malformed public relationship episode.")
+        start, end, recorded, basis, source, locator = fields
+        precision = _supported_precision(recorded, hearing=hearing)
+        episodes.append({
+            "valid_from": _relationship_date(start, precision),
+            "valid_through": _relationship_date(end, precision),
+            "date_precision": precision,
+            "validity_basis": basis,
+            "asserted_by": source,
+            "evidence_locator": locator,
+        })
+    if len(episodes) != count:
+        raise SpicyEntitiesIntegrityError("Public relationship episode count mismatch.")
+    return episodes
+
+
 def view_sql_for_projected_relationships(path: Path) -> str:
     """Build a read-only DuckDB SELECT body projecting declared columns with ``audience = 'publishable'``."""
-    scan = _sql_parquet(path)
+    scan = _relationship_scan(path)
     projected = ", ".join('"' + col["column_name"].replace('"', '""') + '"' for col in PROJECTED_RELATIONSHIPS_COLUMNS)
     return f"SELECT {projected} FROM {scan} WHERE audience = 'publishable'"
 
@@ -998,7 +1137,7 @@ def query_entity_relationships(
         res_path = ensure_spicyentities_table_cached(pub, "entity_resolution", cache_dir=cache_dir)
         allowed_paths.append(res_path)
 
-    rel_scan = _sql_parquet(rel_path)
+    rel_scan = _qualified_relationships(_relationship_scan(rel_path))
     people_scan = _sql_parquet(people_path)
     orgs_scan = _sql_parquet(orgs_path)
 
@@ -1086,7 +1225,7 @@ def query_entity_relationships(
             params.append(normalized_rel_type)
 
         if current_only:
-            where_clauses.append("COALESCE(r.is_current, FALSE) = TRUE")
+            where_clauses.append("COALESCE(r.effective_current, FALSE) = TRUE")
 
         if cleaned_counterparty is not None:
             pattern = f"%{_escape_like(cleaned_counterparty)}%"
@@ -1149,16 +1288,16 @@ def query_entity_relationships(
             "  r.role_detail, "
             "  CAST(r.valid_from AS VARCHAR) AS valid_from, "
             "  CAST(r.valid_through AS VARCHAR) AS valid_through, "
-            "  r.is_current, "
+            "  r.effective_current, r.is_current, "
             "  r.assumed_open, "
             "  r.asserted_by, "
-            "  r.episode_count, "
+            "  r.episode_count, r.date_precision, r.episode_evidence, "
             "  r.conflict, "
             "  CAST(r.as_of AS VARCHAR) AS as_of, "
             "  r.audience "
             f"{joins_sql} "
             f"WHERE {where_sql} "
-            "ORDER BY COALESCE(r.is_current, FALSE) DESC, r.valid_from DESC NULLS LAST, "
+            "ORDER BY COALESCE(r.effective_current, FALSE) DESC, r.valid_from DESC NULLS LAST, "
             "         COALESCE(r.episode_count, 1) DESC, r.relationship_type ASC, r.relationship_key ASC "
             "LIMIT ?",
             [*params, limit],
@@ -1190,9 +1329,12 @@ def query_entity_relationships(
             valid_from,
             valid_through,
             is_current,
+            source_is_current,
             assumed_open,
             asserted_by,
             episode_count,
+            date_precision,
+            episode_evidence,
             conflict,
             as_of,
             audience,
@@ -1233,6 +1375,8 @@ def query_entity_relationships(
             edge_dir = "edge"
             counterparty = None
 
+        hearing = rel_type == "testified_representing"
+        date_precision = _supported_precision(date_precision, hearing=hearing)
         edge_payload: dict[str, Any] = {
             "relationship_key": rel_key,
             "relationship_type": rel_type,
@@ -1240,9 +1384,12 @@ def query_entity_relationships(
             "subject": subject_obj,
             "object": object_obj,
             "role_detail": role_detail,
-            "valid_from": valid_from,
-            "valid_through": valid_through,
-            "is_current": bool(is_current) if is_current is not None else False,
+            "valid_from": _relationship_date(valid_from, date_precision),
+            "valid_through": _relationship_date(valid_through, date_precision),
+            "date_precision": date_precision,
+            "episodes": _relationship_episodes(episode_evidence, episode_count, hearing=hearing),
+            "is_current": is_current,
+            "source_is_current": source_is_current,
             "assumed_open": bool(assumed_open) if assumed_open is not None else False,
             "asserted_by": asserted_by,
             "episode_count": int(episode_count) if episode_count is not None else 1,

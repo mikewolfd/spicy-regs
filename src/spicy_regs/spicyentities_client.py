@@ -37,9 +37,6 @@ from urllib.parse import quote, unquote, urlsplit
 from uuid import uuid4
 
 import duckdb
-import pyarrow.parquet as pq
-
-from spicy_regs.parquet_layout import write_table
 
 CATALOG_URN = "urn:spicyentities:catalog"
 OUTPUT_SET_EXT = "urn:ddk:catalog:output-set"
@@ -1174,6 +1171,10 @@ class SpicyEntitiesCatalog:
         internal IDs, and zero ``sec_person`` / ``sec_insider`` /
         ``sec_reporting_trust`` / quarantined entities or identifiers).
         """
+        # Only the offline browser exporter needs Arrow. The serving image omits it.
+        import pyarrow.parquet as pq
+        from spicy_regs.parquet_layout import write_table
+
         out = Path(output_dir).expanduser().resolve()
         out.mkdir(parents=True, exist_ok=True)
 
