@@ -58,6 +58,7 @@ SECOND_KEYS_SECTION = "secondKeys"
 #: large table by a column other than its identity. The index publisher builds these and the DDK bridge
 #: names them in the catalog; a key is added or retired here only.
 SECOND_KEYS: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("cms_open_payments_summaries", ("npi",)),
     ("court_citation_map", ("cited_opinion_id",)),
     ("court_citations", ("cluster_id",)),
     ("court_opinion_clusters", ("cl_docket_id",)),
