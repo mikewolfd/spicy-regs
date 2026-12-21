@@ -46,6 +46,8 @@ jobs:
   publish:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    outputs:
+      release_id: ${{ steps.published.outputs.release_id }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -125,8 +127,11 @@ jobs:
           esac
 
       - name: Mark DDK catalog publish
+        id: published
         if: inputs.mode == 'publish'
-        run: echo "Published DDK catalog release"
+        run: |
+          jq -er '.release_id | select(type == "string" and length == 64 and test("^[0-9a-f]{64}$")) | "release_id=\(.)"' \
+            "$RUNNER_TEMP/ddk-bridge-result.json" >> "$GITHUB_OUTPUT"
 
       - name: Summarize bridge execution
         if: always()
@@ -191,3 +196,12 @@ jobs:
     with:
       publish: true
     secrets: inherit
+
+  check-lookups:
+    needs: [publish, refresh-federation]
+    if: >-
+      github.repository == 'mikewolfd/spicy-regs' && github.ref == 'refs/heads/main' &&
+      inputs.mode == 'publish'
+    uses: ./.github/workflows/check-ddk-lookups.yml
+    with:
+      expected_release: ${{ needs.publish.outputs.release_id }}

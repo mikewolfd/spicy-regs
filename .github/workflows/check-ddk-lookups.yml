@@ -1,0 +1,60 @@
+name: Check live DDK lookups
+
+# The daily bridge calls this after federation refresh. A manual run checks the current release.
+on:
+  workflow_call:
+    inputs:
+      expected_release:
+        type: string
+        required: true
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+jobs:
+  survey:
+    if: github.repository == 'mikewolfd/spicy-regs'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      SAMPLE_KEY: ddk-lookup-samples-v1-${{ github.run_id }}-${{ github.run_attempt }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          filter: blob:none
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: astral-sh/setup-uv@v4
+      - run: uv sync --frozen --group ddk-bridge
+
+      # Reuse independent DuckDB samples only. Every run calls the live viewer.
+      - uses: actions/cache/restore@v4
+        continue-on-error: true
+        with:
+          path: .ddk-lookup-samples
+          key: ${{ env.SAMPLE_KEY }}
+          restore-keys: ddk-lookup-samples-v1-
+      - name: Check large-table lookups
+        env:
+          EXPECTED_RELEASE: ${{ inputs.expected_release }}
+        run: |
+          args=()
+          if [[ -n "$EXPECTED_RELEASE" ]]; then args+=(--expected-release "$EXPECTED_RELEASE"); fi
+          uv run --no-sync python scripts/check_ddk_lookups.py \
+            --output "$RUNNER_TEMP/ddk-lookups.json" --cache-dir .ddk-lookup-samples "${args[@]}"
+      - uses: actions/cache/save@v4
+        if: ${{ !cancelled() && hashFiles('.ddk-lookup-samples/**') != '' }}
+        continue-on-error: true
+        with:
+          path: .ddk-lookup-samples
+          key: ${{ env.SAMPLE_KEY }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ddk-lookups-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/ddk-lookups.json
+          if-no-files-found: error
+          retention-days: 14
