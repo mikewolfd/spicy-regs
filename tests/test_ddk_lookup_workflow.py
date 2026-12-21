@@ -1,0 +1,93 @@
+"""Exercise the post-publish workflow without publishing a catalog or contacting the viewer."""
+
+import json
+import os
+import subprocess
+from pathlib import Path
+
+import pytest
+import yaml
+
+
+WORKFLOWS = Path(__file__).resolve().parents[1] / ".github/workflows"
+BRIDGE = yaml.safe_load((WORKFLOWS / "publish-ddk-bridge.yml").read_text())
+SURVEY = yaml.safe_load((WORKFLOWS / "check-ddk-lookups.yml").read_text())
+RELEASE = "0123456789abcdef" * 4
+
+
+def test_survey_follows_successful_main_federation_refresh_without_secrets():
+    caller = BRIDGE["jobs"]["check-lookups"]
+    assert caller["needs"] == ["publish", "refresh-federation"]
+    assert caller["if"] == (
+        "github.repository == 'mikewolfd/spicy-regs' && github.ref == 'refs/heads/main' && inputs.mode == 'publish'"
+    )
+    assert caller["uses"] == "./.github/workflows/check-ddk-lookups.yml"
+    assert caller["with"] == {"expected_release": "${{ needs.publish.outputs.release_id }}"}
+    assert "secrets" not in caller and "secrets" not in str(SURVEY)
+    assert SURVEY["permissions"] == {"contents": "read"}
+    assert set(SURVEY[True]) == {"workflow_call", "workflow_dispatch"}
+    assert SURVEY[True]["workflow_call"]["inputs"]["expected_release"] == {"required": True, "type": "string"}
+    job = SURVEY["jobs"]["survey"]
+    assert job["if"] == "github.repository == 'mikewolfd/spicy-regs'"
+    checkout = next(step for step in job["steps"] if step.get("uses", "").startswith("actions/checkout@"))
+    assert checkout["with"]["persist-credentials"] is False
+    assert any(step.get("run") == "uv sync --frozen --group ddk-bridge" for step in job["steps"])
+
+
+@pytest.mark.parametrize("release", [RELEASE, RELEASE[:24], "x" * 64, None])
+def test_publish_output_requires_the_full_release_id(tmp_path, release):
+    publish = BRIDGE["jobs"]["publish"]
+    marker = next(step for step in publish["steps"] if step.get("name") == "Mark DDK catalog publish")
+    assert marker["if"] == "inputs.mode == 'publish'"
+    assert publish["outputs"]["release_id"] == "${{ steps." + marker["id"] + ".outputs.release_id }}"
+    receipt = tmp_path / "ddk-bridge-result.json"
+    receipt.write_text(json.dumps({"release_id": release}))
+    output = tmp_path / "outputs"
+    result = subprocess.run(
+        ["bash", "-ec", marker["run"]],
+        cwd=tmp_path,
+        env={**os.environ, "RUNNER_TEMP": str(tmp_path), "GITHUB_OUTPUT": str(output)},
+    )
+    if release == RELEASE:
+        assert result.returncode == 0 and output.read_text() == f"release_id={RELEASE}\n"
+    else:
+        assert result.returncode != 0 and not output.read_text()
+
+
+@pytest.mark.parametrize("expected", [RELEASE, ""])
+def test_survey_forwards_release_only_when_supplied_and_reports_failures(tmp_path, expected):
+    job = SURVEY["jobs"]["survey"]
+    steps = job["steps"]
+    actions = {step["uses"].split("@")[0]: step for step in steps if "uses" in step}
+    restore, save = actions["actions/cache/restore"], actions["actions/cache/save"]
+    artifact = actions["actions/upload-artifact"]
+    survey = next(step for step in steps if "check_ddk_lookups.py" in step.get("run", ""))
+    assert steps.index(restore) < steps.index(survey) < steps.index(save)
+    assert steps.index(survey) < steps.index(artifact)
+    assert survey["env"]["EXPECTED_RELEASE"] == "${{ inputs.expected_release }}"
+    assert not survey.get("continue-on-error")
+    # A failed viewer read must fail the job even when we can save the samples and report.
+    result = subprocess.run(
+        ["bash", "-ec", "uv() { printf '%s\\n' \"$@\"; return 7; }\n" + survey["run"]],
+        cwd=tmp_path,
+        env={**os.environ, "RUNNER_TEMP": str(tmp_path), "EXPECTED_RELEASE": expected},
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode == 7
+    assert result.stdout.splitlines() == [
+        "run",
+        "--no-sync",
+        "python",
+        "scripts/check_ddk_lookups.py",
+        "--output",
+        str(tmp_path / "ddk-lookups.json"),
+        "--cache-dir",
+        ".ddk-lookup-samples",
+        *(["--expected-release", expected] if expected else []),
+    ]
+    assert restore["with"]["path"] == save["with"]["path"] == ".ddk-lookup-samples"
+    assert restore["with"]["key"] == save["with"]["key"] == "${{ env.SAMPLE_KEY }}"
+    assert job["env"]["SAMPLE_KEY"].startswith(restore["with"]["restore-keys"])
+    assert restore["continue-on-error"] and save["continue-on-error"] and "!cancelled()" in save["if"]
+    assert artifact["if"] == "always()" and artifact["with"]["path"] == "${{ runner.temp }}/ddk-lookups.json"
