@@ -3,7 +3,7 @@
 import copy
 import json
 from decimal import Decimal
-from itertools import repeat
+from itertools import chain, repeat
 from pathlib import Path
 
 import duckdb
@@ -70,11 +70,16 @@ def test_repeated_provider_associations_are_not_deduplicated_by_npi(tmp_path):
     assert data[0]["native_id"] != data[1]["native_id"]
 
 
-def test_provider_batches_bound_footer_size_without_losing_the_last_row(tmp_path):
+def test_provider_batches_keep_the_final_partial_group(tmp_path):
     _, _, rows = cohort("recipients")
-    path = build_cms_open_payments(repeat(rows[0], 8_001), tmp_path, year=2024, release=RELEASE)
-    metadata = pq.read_metadata(path)
-    assert [metadata.row_group(i).num_rows for i in range(metadata.num_row_groups)] == [8_000, 1]
+    last = copy.deepcopy(rows[0])
+    last["raw"]["covered_recipient_profile_id"] = "last-profile"
+    last["source_locator"]["source_record_id"] = "last-occurrence"
+    records = chain(repeat(rows[0], 8_000), [last])
+    path = build_cms_open_payments(records, tmp_path, year=2024, release=RELEASE)
+    with pq.ParquetFile(path) as table:
+        assert [table.metadata.row_group(i).num_rows for i in range(table.num_row_groups)] == [8_000, 1]
+        assert table.read_row_group(1, columns=["native_id"]).to_pylist() == [{"native_id": "last-profile"}]
 
 
 def test_source_failure_does_not_replace_existing_table(tmp_path):
