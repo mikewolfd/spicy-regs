@@ -288,9 +288,42 @@
               "vendor": "spicy-regs",
               "property": "duckdbType",
               "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:entity"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:geography:concept:state-abbr"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Two-letter uppercase USPS/ANSI postal abbreviation for a U.S. state, District of Columbia, territory, or freely associated area, e.g. AL, CT, DC, PR."
             }
           ],
-          "description": "The member's state code as the file states it. A directory row's is the member's own (the term in force or the edition's member record); a misprinted state stays in printed_entry."
+          "description": "The member's state code as the file states it. A directory row's is the member's own (the term in force or the edition's member record); a misprinted state stays in printed_entry.",
+          "logicalTypeOptions": {
+            "pattern": "^[A-Z]{2}$"
+          },
+          "authoritativeDefinitions": [
+            {
+              "type": "canonicalUrl",
+              "url": "https://pe.usps.com/text/pub28/28apb.htm"
+            },
+            {
+              "type": "canonicalUrl",
+              "url": "https://www.census.gov/library/reference/code-lists/ansi.html"
+            }
+          ]
         },
         {
           "name": "district",

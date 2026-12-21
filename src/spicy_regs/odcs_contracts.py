@@ -16,6 +16,7 @@ from __future__ import annotations
 import argparse
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
+from functools import cache
 from hashlib import sha256
 import io
 import json
@@ -559,6 +560,8 @@ class RefSpecMapping:
     pattern: str | None = None
     authority_url: str | None = None
     authority_description: str | None = None
+    concept_description: str | None = None
+    canonical_urls: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         if self.refspec_urn is not None and self.refspec_urn not in CANONICAL_REFSPEC_URNS:
@@ -594,7 +597,6 @@ _CONCEPT_DESCRIPTIONS = {
     "urn:ddk:entity:concept:uei": "Unique Entity Identifier used by SAM.gov to identify an organization or other entity.",
     "urn:ddk:fec:concept:candidate-id": "Federal Election Commission identifier for a candidate.",
     "urn:ddk:fec:concept:committee-id": "Federal Election Commission identifier for a committee.",
-    "urn:ddk:geography:concept:county-geoid": "Census geographic identifier that combines state and county codes.",
     "urn:ddk:gpo:concept:package-id": "GovInfo identifier for a Government Publishing Office content package.",
     "urn:ddk:healthcare:concept:ccn": "Centers for Medicare & Medicaid Services Certification Number identifying a certified provider or facility.",
     "urn:ddk:healthcare:concept:npi": "National Provider Identifier assigned to a health care provider.",
@@ -924,12 +926,64 @@ _UNCONDITIONAL_REFSPEC: dict[str, RefSpecMapping] = {
         refspec_facet="urn:ref:facet:legal-location",
         ddk_concept="urn:ddk:judicial:concept:courtlistener-cluster-id",
     ),
-    "county_geoid": RefSpecMapping(
-        refspec_urn=None,
-        refspec_facet="urn:ref:facet:entity",
-        ddk_concept="urn:ddk:geography:concept:county-geoid",
-    ),
 }
+
+# Reviewed field pairs only. Other "state" columns include foreign provinces,
+# historical codes and sentinels. GSA's four-character districts lack a Congress.
+_GEOGRAPHY_FIELDS = {
+    ("bill_cosponsors", "state"): "state-abbr",
+    ("census_acs_congressional_district_observations", "state_code"): "state-fips",
+    ("census_acs_congressional_district_observations", "district_geoid"): "cd-119",
+    ("census_acs_county_observations", "state_code"): "state-fips",
+    ("census_acs_county_observations", "county_geoid"): "county-fips-2022",
+    ("committee_assignments", "state"): "state-abbr",
+    ("fara_short_forms", "state"): "state-abbr",
+    ("fec_bundled_contributions", "bundler_state"): "state-abbr",
+    ("fec_candidate_api_observations", "state"): "state-abbr",
+    ("fec_committee_observations", "designated_agent_state"): "state-abbr",
+    ("fec_coordinated_party_expenditures", "payee_state"): "state-abbr",
+    ("fec_filings", "state"): "state-abbr",
+    ("fec_loan_guarantors", "guarantor_state"): "state-abbr",
+    ("fec_loan_terms", "lender_state"): "state-abbr",
+    ("fec_loans", "lender_state"): "state-abbr",
+    ("gsa_iolp_leases", "state"): "state-abbr",
+    ("gsa_iolp_properties", "state"): "state-abbr",
+    ("irs_eo_bmf", "state"): "state-abbr",
+    ("irs527_contributions", "contributor_address_state"): "state-abbr",
+    ("irs527_directors", "entity_address_state"): "state-abbr",
+    ("irs527_expenditures", "recipient_address_state"): "state-abbr",
+    ("irs527_form8871", "mailing_address_state"): "state-abbr",
+    ("irs527_form8871", "contact_address_state"): "state-abbr",
+    ("irs527_form8872", "mailing_address_state"): "state-abbr",
+    ("irs527_form8872", "contact_address_state"): "state-abbr",
+    ("irs527_related_entities", "entity_address_state"): "state-abbr",
+    ("scorecard_member_links", "normalized_state"): "state-abbr",
+    ("usaspending_transactions", "recipient_state_code"): "state-abbr",
+}
+_REFSPEC_BUNDLE = Path(__file__).with_name("reference") / "refspec" / "definitions-bundle.v1.json"
+_REFSPEC_BUNDLE_SHA256 = "cce56c00320e86a4ba9325e2aa143a3315c3ed9547aaadaf880ff1d6e0c67e39"
+
+
+@cache
+def _geography_mappings() -> dict[str, RefSpecMapping]:
+    raw = _REFSPEC_BUNDLE.read_bytes()
+    if sha256(raw).hexdigest() != _REFSPEC_BUNDLE_SHA256:
+        raise ODCSContractError("RefSpec definitions bundle digest mismatch")
+    definitions = json.loads(raw)["definitions"]
+    result = {}
+    for key in set(_GEOGRAPHY_FIELDS.values()):
+        definition = definitions[key]
+        props = {p["property"]: p["value"] for p in definition["customProperties"] if p["vendor"] == "ddk"}
+        result[key] = RefSpecMapping(
+            refspec_urn=None,
+            refspec_facet="urn:ref:facet:entity",
+            ddk_concept=props["concept"],
+            ddk_concept_kind=props["conceptKind"],
+            concept_description=definition["description"],
+            pattern=definition["logicalTypeOptions"]["pattern"],
+            canonical_urls=tuple(d["url"] for d in definition["authoritativeDefinitions"] if d["type"] == "canonicalUrl"),
+        )
+    return result
 
 
 def canonical_json_bytes(document: Any) -> bytes:
@@ -1005,6 +1059,9 @@ def resolve_refspec_mapping(
     """Return ``(RefSpecMapping | None, documented_values_entry | None)`` for one column."""
     subject = table_meta.get("subject")
     documented = (table_meta.get("documented_values") or {}).get(column_name)
+
+    if geography := _GEOGRAPHY_FIELDS.get((table_name, column_name)):
+        return _geography_mappings()[geography], documented
 
     if column_name in _UNCONDITIONAL_REFSPEC:
         return _UNCONDITIONAL_REFSPEC[column_name], documented
@@ -1859,8 +1916,11 @@ def build_table_schema_object(
                     {"vendor": "ddk", "property": "conceptKind", "value": mapping.ddk_concept_kind},
                 ]
             )
-            if concept_description := _CONCEPT_DESCRIPTIONS.get(mapping.ddk_concept):
+            if concept_description := mapping.concept_description or _CONCEPT_DESCRIPTIONS.get(mapping.ddk_concept):
                 custom_props.append({"vendor": "ddk", "property": "conceptDescription", "value": concept_description})
+            if (table_name, field.name) in _GEOGRAPHY_FIELDS and not pa.types.is_string(field.type):
+                raise ODCSContractError(f"{table_name}.{field.name} requires a Utf8 geography identifier")
+            auth_defs.extend({"type": "canonicalUrl", "url": url} for url in mapping.canonical_urls)
             if mapping.pattern and prop.get("logicalType") == "string":
                 opts = dict(prop.get("logicalTypeOptions") or {})
                 opts.setdefault("pattern", mapping.pattern)

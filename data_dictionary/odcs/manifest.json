@@ -206,7 +206,7 @@
     "bill-family": {
       "family": "bill-family",
       "path": "families/bill-family.odcs.json",
-      "sha256": "5259b430cd3f4988e54016645a68e9618885ca2048a5c719ece4fcd39946e5b4",
+      "sha256": "c6ee64b9b62001319286716dc6cbf056c349f131d678c7adfece6b8e27ea68a0",
       "contract_id": "urn:spicy-regs:odcs:family:bill-family",
       "domain": "spicycongress",
       "secondary_domains": [
@@ -238,7 +238,7 @@
       "table_count": 20,
       "relationship_count": 31,
       "refspec_urn_columns": 1,
-      "refspec_mapped_columns": 33
+      "refspec_mapped_columns": 34
     },
     "bill-subjects": {
       "family": "bill-subjects",
@@ -314,7 +314,7 @@
     "census-acs": {
       "family": "census-acs",
       "path": "families/census-acs.odcs.json",
-      "sha256": "d872866cdc646a2ef58141cc292bdcc40e4dbdea67c66cd3de36a4c4429493fe",
+      "sha256": "d96b2f825356490c2dbda07a94fff93b767e3f845c2f82a86cd5d200eaca42bb",
       "contract_id": "urn:spicy-regs:odcs:family:census-acs",
       "domain": "RefSpec",
       "secondary_domains": [
@@ -328,7 +328,7 @@
       "table_count": 2,
       "relationship_count": 0,
       "refspec_urn_columns": 0,
-      "refspec_mapped_columns": 1
+      "refspec_mapped_columns": 4
     },
     "cfr-sections": {
       "family": "cfr-sections",
@@ -525,7 +525,7 @@
     "committee-rosters": {
       "family": "committee-rosters",
       "path": "families/committee-rosters.odcs.json",
-      "sha256": "137393fe023f0fae3f058780078bb5dcd6276c6d33c5fff9fa36cfc94b7d3ec6",
+      "sha256": "d94126b63e2e5dbe02f18758319b4366de5db983cdd165427d8f38799dac1e6e",
       "contract_id": "urn:spicy-regs:odcs:family:committee-rosters",
       "domain": "spicycongress",
       "secondary_domains": [
@@ -540,7 +540,7 @@
       "table_count": 3,
       "relationship_count": 4,
       "refspec_urn_columns": 0,
-      "refspec_mapped_columns": 5
+      "refspec_mapped_columns": 6
     },
     "congress-sessions": {
       "family": "congress-sessions",
@@ -869,7 +869,7 @@
     "fara": {
       "family": "fara",
       "path": "families/fara.odcs.json",
-      "sha256": "487d5a72b2c3ff9481cf2be877a7e2bc9a821ab6e9dfff0e8436fc0984456cdd",
+      "sha256": "578a600ecc84545a7527a1a64a99b2909a8a0408653b531b8bfe3c4c458fbf03",
       "contract_id": "urn:spicy-regs:odcs:family:fara",
       "domain": "SpicyEntities",
       "secondary_domains": [
@@ -886,7 +886,7 @@
       "table_count": 5,
       "relationship_count": 5,
       "refspec_urn_columns": 0,
-      "refspec_mapped_columns": 0
+      "refspec_mapped_columns": 1
     },
     "fcc-filings": {
       "family": "fcc-filings",
@@ -1032,7 +1032,7 @@
     "fec-query": {
       "family": "fec-query",
       "path": "families/fec-query.odcs.json",
-      "sha256": "2b896bb0c620ed2e664f59c4ac2ee0ae4e8966e009b2a31c45d2f193d12e7e67",
+      "sha256": "1b958b124e2ecc467c8691fc992d17d41a74fddc0f0c686ed2b8f54f8e583abf",
       "contract_id": "urn:spicy-regs:odcs:family:fec-query",
       "domain": "spicygov",
       "secondary_domains": [
@@ -1094,7 +1094,7 @@
       "table_count": 50,
       "relationship_count": 14,
       "refspec_urn_columns": 0,
-      "refspec_mapped_columns": 41
+      "refspec_mapped_columns": 49
     },
     "fec-research-profiles": {
       "family": "fec-research-profiles",
@@ -1320,7 +1320,7 @@
     "gsa-iolp": {
       "family": "gsa-iolp",
       "path": "families/gsa-iolp.odcs.json",
-      "sha256": "7eb1e2488313ef4085cc8e53e09e9f01ebf6713a2431ec110fb359c70f1419c4",
+      "sha256": "02ca6d214c4c2124f89a203f27964b2a2cd4a669ade3c5c33e6014636c504e50",
       "contract_id": "urn:spicy-regs:odcs:family:gsa-iolp",
       "domain": "spicygov",
       "secondary_domains": [],
@@ -1333,7 +1333,7 @@
       "table_count": 3,
       "relationship_count": 9,
       "refspec_urn_columns": 0,
-      "refspec_mapped_columns": 0
+      "refspec_mapped_columns": 2
     },
     "historical-vetoes": {
       "family": "historical-vetoes",
@@ -1535,7 +1535,7 @@
     "irs-527": {
       "family": "irs-527",
       "path": "families/irs-527.odcs.json",
-      "sha256": "65c91c0e5465e6d3aed28cd30a26e21ec314655f1d871f80a2e105d412a192cc",
+      "sha256": "fdd3d424bbebbe999b3b1eb55ef0ba25229e0e36a1cca4712ab13161ecd52ba1",
       "contract_id": "urn:spicy-regs:odcs:family:irs-527",
       "domain": "spicygov",
       "secondary_domains": [
@@ -1555,12 +1555,12 @@
       "table_count": 8,
       "relationship_count": 10,
       "refspec_urn_columns": 0,
-      "refspec_mapped_columns": 6
+      "refspec_mapped_columns": 14
     },
     "irs-eo-bmf": {
       "family": "irs-eo-bmf",
       "path": "families/irs-eo-bmf.odcs.json",
-      "sha256": "e7ddea29785d02dafb29a66d887f09f46378d17ab09eec98ec6d2b709eed3c6c",
+      "sha256": "80c3bc230874112394682c9b690a09cd9cb3400335ce371c254272fc0a9e7e09",
       "contract_id": "urn:spicy-regs:odcs:family:irs-eo-bmf",
       "domain": "spicygov",
       "secondary_domains": [
@@ -1574,7 +1574,7 @@
       "table_count": 2,
       "relationship_count": 4,
       "refspec_urn_columns": 0,
-      "refspec_mapped_columns": 1
+      "refspec_mapped_columns": 2
     },
     "irs-form990": {
       "family": "irs-form990",
@@ -2013,7 +2013,7 @@
     "scorecard-analysis": {
       "family": "scorecard-analysis",
       "path": "families/scorecard-analysis.odcs.json",
-      "sha256": "4459f8d47f750ea9c84a142fac9f077b3853fb773039058b870c16b8296b59d4",
+      "sha256": "706343d0c4cdf024f570176fa0bbd50ed9f7b5e4b8932b98d5d2e24b394d6118",
       "contract_id": "urn:spicy-regs:odcs:family:scorecard-analysis",
       "domain": "spicycongress",
       "secondary_domains": [],
@@ -2026,7 +2026,7 @@
       "table_count": 3,
       "relationship_count": 2,
       "refspec_urn_columns": 0,
-      "refspec_mapped_columns": 6
+      "refspec_mapped_columns": 7
     },
     "scorecards": {
       "family": "scorecards",
@@ -2282,7 +2282,7 @@
     "usaspending-awards": {
       "family": "usaspending-awards",
       "path": "families/usaspending-awards.odcs.json",
-      "sha256": "826db95486ecd0e35728a8ac8129e1ea33488c548c7e23798028d087a52eda06",
+      "sha256": "ccdc30e730ce758a39900ce629f4c5b715459724cb25c0196eb4a901ab989ad5",
       "contract_id": "urn:spicy-regs:odcs:family:usaspending-awards",
       "domain": "spicygov",
       "secondary_domains": [
@@ -2297,7 +2297,7 @@
       "table_count": 3,
       "relationship_count": 5,
       "refspec_urn_columns": 1,
-      "refspec_mapped_columns": 1
+      "refspec_mapped_columns": 2
     },
     "usaspending-recipients": {
       "family": "usaspending-recipients",

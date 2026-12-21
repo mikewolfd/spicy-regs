@@ -11,6 +11,40 @@ re-vendored with new byte pins only after its logical digest is shown equal to
 the one recorded here. A changed logical digest is a new release, which needs
 its own review.
 
+## Geography identifiers in the DDK catalog
+
+`definitions-bundle.v1.json` is the unchanged [RefSpec definitions bundle](https://data.spicygov.ai/refspec/definitions/cce56c00320e86a4ba9325e2aa143a3315c3ed9547aaadaf880ff1d6e0c67e39/definitions-bundle.v1.json)
+built from [the pinned definitions](https://github.com/Formspec-Labs/RefSpec/tree/0c3f83c61df5569cc9e65a36e5dedc06452f6558/src/refspec/resources/spicyentities/definitions)
+from Formspec Labs LLC, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+`odcs_contracts.py` checks its SHA-256
+`cce56c00320e86a4ba9325e2aa143a3315c3ed9547aaadaf880ff1d6e0c67e39`
+before reading the identifier definitions. Each reviewed field keeps its
+original Arrow type, description and key position. The bundle's entity
+multiplicity does not apply to repeated observations.
+
+When a source or definition changes, review `_GEOGRAPHY_FIELDS` against
+the selected release before regenerating the family files.
+
+1. Check the source's geography and the meaning of the field. For each
+   column, select every distinct non-null value from all Parquet members.
+   Pass the literal strings to `StateAbbrKey.parse`, `StateFipsKey.parse`,
+   `CountyFips2022Key.parse` or `Cd119Key.parse` in the pinned RefSpec
+   revision. Reject a field if even one value fails. The regex alone
+   admits sentinels, retired codes and foreign province abbreviations.
+2. Check the ACS source GEO_ID against the complete state and county or
+   district code. The 2024 county observations contain Connecticut Planning
+   Regions `09110` through `09190` in steps of ten. The district observations
+   use prefix `5001900US` throughout, which identifies the 119th Congress.
+   The ACS producer checks these conventions on rebuild. Review a different
+   vintage explicitly before changing the declarations.
+3. Keep regulatory jurisdiction separate, even when one release contains
+   only postal codes. Leave unprefixed districts and GSA's districts with
+   unspecified Congress untagged.
+4. Run `uv run export-odcs-contracts --scope all` and inspect the family
+   and manifest changes. Run `uv run pytest tests/test_odcs_contracts.py
+   tests/test_census_acs.py tests/test_ddk_bridge.py` with the
+   `ddk-bridge` dependency group installed before publishing.
+
 ## Agency Registry View 1.5 (`agency-registry-view/`)
 
 Copied byte for byte from RefSpec `0.1.0.dev31` (`Formspec-Labs/RefSpec@db4d41a7`),

@@ -119,6 +119,10 @@ def _observations(reader, *, vintage, state, counties=None, geography="county", 
     if not isinstance(state, str) or (state != "*" and _STATE_CODE.fullmatch(state) is None):
         raise ValueError("State must be '*' or a literal two-digit Census code")
     if geography == "county":
+        # The published table declares RefSpec county-fips-2022. A new file
+        # may replace it only when the geographic meaning stays the same.
+        if vintage < 2022:
+            raise ValueError("ACS county observations require Census 2022 or later geography")
         if districts is not None:
             raise ValueError("districts allowlist applies only to congressional district geography")
         expected = _expected_allowlist(
@@ -153,6 +157,8 @@ def _observations(reader, *, vintage, state, counties=None, geography="county", 
             geoid = row_state + code
             if row["geo_id"] != "0500000US" + geoid:
                 raise ValueError("ACS GEO_ID differs from the RefSpec county composition")
+            if row_state == "09" and not re.fullmatch(r"1[1-9]0", code):
+                raise ValueError("ACS Connecticut county GEO_ID must identify a 2022 Planning Region")
             key = geoid if state == "*" else code
             extra_geo = {
                 "state_code": row_state,
@@ -212,6 +218,10 @@ def _observations(reader, *, vintage, state, counties=None, geography="county", 
             }
     if expected is not None and seen != expected:
         raise ValueError(f"ACS release omitted a {geography} from the declared complete scope")
+    # A uniform prefix can still belong to a different Congress. The Census
+    # GEO_ID, rather than the five-year survey end date, identifies the map.
+    if cd_prefix is not None and cd_prefix != "5001900US":
+        raise ValueError("ACS district observations require 119th Congress GEO_IDs")
 
 
 def build_census_acs(
