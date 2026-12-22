@@ -188,22 +188,31 @@ kept the catalog from publishing, and whenever GitHub does not answer.
 ## Check live lookups after publication
 
 After the daily catalog publication and federation refresh, [Check live DDK lookups](https://github.com/mikewolfd/spicy-regs/blob/main/.github/workflows/check-ddk-lookups.yml)
-checks the selected SpicyGov release. Run that workflow manually to check the current viewer.
+checks the selected SpicyGov release. Automatic calls require the full 64-hex release ID.
+Run that workflow manually to check the current viewer.
 It needs only public reads. The job reports failures by dataset and column and retains
 `ddk-lookups.json` for 14 days. A failed survey leaves the publication in place.
 
 The survey discovers both ends of equality links on tables of at least 64,000,000 bytes,
 including links across catalogs. DuckDB reads the key columns, picks the most frequent
-populated key in a sample of up to 65,536 populated rows, and counts it and an absent
-key across the whole table. The job reuses these expectations for unchanged file
-digests and columns. It always calls the live viewer again, one request at a time.
+populated key in a deterministic prefix of up to 65,536 populated rows, and counts it and
+an absent key across the whole table. The job reuses these expectations for unchanged file
+digests, `hiveTypes`, and columns. It always calls the live viewer again, one request at a time.
 
-A non-OK read, a request over eight seconds, wrong rows or pagination, or an unexpected
-scan fails the job. The viewer reports one extra match on nonfinal pages. The check
-also requests the last match on paged indexed reads to confirm the full count. For
-paged scans, it checks the first page and continuation against the full DuckDB count. A
-prefix of a composite key can legitimately scan above the viewer's 10,000-candidate
-limit. The JSON report records which requests required an index.
+A non-OK read, a request over eight seconds, wrong rows or pagination, missing or invalid
+`urn:ddk:catalog:key-indexes` metadata, an eligible `key_index.SECOND_KEYS` entry absent from
+the catalog extension, or an unexpected scan fails the job while still checking unaffected keys.
+For each checked response, `check_page()` validates continuation metadata (`hasMore`, `continuation`,
+`nextCursor`, and `total == min(count, offset + size + 1)`) against the full DuckDB count rather
+than following `nextCursor` on scan paths. The receipt separates exact counts from page-only
+lower bounds (`totalKind`, `countVerification`, `exactCountVerified`, `keyResults`, and `counts`).
+The survey requests the last match (`offset = count - 1`) on paged indexed reads and on paged
+scans whose `rowGroupsTotal` and column-scaled estimated Range requests fit within the viewer's
+256-request cap (currently up to 48 row groups and 240 estimated requests). Larger scans record
+`skipped_budget` (or `budget_exceeded` if a bounded attempt hits `remote_budget`, times out, or
+exceeds eight seconds with otherwise valid evidence) with their measured limits and remain
+`page_only`. A prefix of a composite key can legitimately scan above the viewer's
+10,000-candidate limit. The JSON report records which requests required an index.
 
 ## Keep the public federation in sync
 

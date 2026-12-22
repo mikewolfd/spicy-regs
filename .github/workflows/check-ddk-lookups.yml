@@ -39,10 +39,19 @@ jobs:
           restore-keys: ddk-lookup-samples-v1-
       - name: Check large-table lookups
         env:
+          EVENT_NAME: ${{ github.event_name }}
           EXPECTED_RELEASE: ${{ inputs.expected_release }}
         run: |
           args=()
-          if [[ -n "$EXPECTED_RELEASE" ]]; then args+=(--expected-release "$EXPECTED_RELEASE"); fi
+          if [[ "$EVENT_NAME" == "workflow_call" ]]; then
+            if [[ ! "$EXPECTED_RELEASE" =~ ^[0-9a-f]{64}$ ]]; then
+              echo "::error::Automatic lookup survey requires a full 64-hex expected_release"
+              exit 2
+            fi
+            args+=(--expected-release "$EXPECTED_RELEASE")
+          elif [[ -n "$EXPECTED_RELEASE" ]]; then
+            args+=(--expected-release "$EXPECTED_RELEASE")
+          fi
           uv run --no-sync python scripts/check_ddk_lookups.py \
             --output "$RUNNER_TEMP/ddk-lookups.json" --cache-dir .ddk-lookup-samples "${args[@]}"
       - uses: actions/cache/save@v4
