@@ -30,6 +30,22 @@ RELEASE_ID_RE = re.compile(r"[0-9a-f]{64}")
 MIN_BYTES = 64_000_000
 MAX_SECONDS = 8
 PAGE_SIZE = 5
+# Live SpicyGov enforces 256 Range requests per read (~3 requests per scanned row group).
+VIEWER_RANGE_REQUEST_CAP = 256
+SCAN_RANGE_REQUEST_BUDGET = 240
+MAX_SCAN_TERMINAL_ROW_GROUPS = 64
+RANGE_REQUESTS_PER_ROW_GROUP = 3
+READ_DETAIL_KEYS = (
+    "accessPath",
+    "rangeRequests",
+    "bytesFetched",
+    "fileBytes",
+    "rowGroupsTotal",
+    "rowGroupsScanned",
+    "rowGroupsPruned",
+    "pagesScanned",
+    "shardsRead",
+)
 ABSENT = {"string": "4812209x", "date": "2099-12-31", "integer": 48122091}
 
 
@@ -195,7 +211,14 @@ def check_page(body, request, count, indexed, seconds):
     return errors
 
 
-def probe(client, node, cols, values, count, indexed, kind, offset=0):
+def _read_details(body):
+    details = body.get("readEvidence", {}).get("details")
+    if not isinstance(details, dict):
+        return {}
+    return {k: details[k] for k in READ_DETAIL_KEYS if k in details}
+
+
+def probe(client, node, cols, values, count, indexed, kind, offset=0, *, allow_budget_exceeded=False):
     request = {
         "catalogId": "spicygov",
         "catalogSha256": node["catalogSha256"],
@@ -205,24 +228,162 @@ def probe(client, node, cols, values, count, indexed, kind, offset=0):
         "offset": offset,
         "filters": [{"column": c, "op": "eq", "value": v} for c, v in zip(cols, values, strict=True)],
     }
-    result = {"dataset": node["alias"], "columns": cols, "kind": kind, "expected": count, "indexed": indexed}
+    result = {
+        "dataset": node["alias"],
+        "columns": cols,
+        "kind": kind,
+        "offset": offset,
+        "expected": count,
+        "indexed": indexed,
+    }
     start = time.monotonic()
     try:
         response = client.post("read", json=request)
         elapsed = time.monotonic() - start
         body = response.raise_for_status().json()
+        status = body.get("status")
+        has_more = body.get("hasMore") if isinstance(body.get("hasMore"), bool) else None
+        error_code = body.get("error", {}).get("code") if status != "ok" else None
+        details = _read_details(body)
+        if status == "ok" and has_more is not None:
+            count_scope = "page" if has_more else "full"
+            total_kind = "lower_bound" if has_more else "exact"
+        else:
+            count_scope = None
+            total_kind = None
+        budget_exceeded = allow_budget_exceeded and status == "unknown" and error_code == "remote_budget"
+        errors = [] if budget_exceeded else check_page(body, request, count, indexed, elapsed)
         result.update(
-            status=body.get("status"),
+            status=status,
             returned=body.get("returned"),
             total=body.get("total"),
-            countScope="page" if body.get("hasMore") else "full",
-            accessPath=body.get("readEvidence", {}).get("details", {}).get("accessPath"),
-            errors=check_page(body, request, count, indexed, elapsed),
+            countScope=count_scope,
+            totalKind=total_kind,
+            hasMore=has_more,
+            continuation=body.get("continuation"),
+            hasNextCursor=bool(body.get("nextCursor")),
+            accessPath=details.get("accessPath"),
+            readDetails=details,
+            errors=errors,
             seconds=round(elapsed, 3),
         )
+        if error_code is not None:
+            result["errorCode"] = error_code
+        if budget_exceeded:
+            result["budgetExceeded"] = True
     except (httpx.HTTPError, KeyError, TypeError, ValueError) as exc:
-        result.update(status="error", accessPath=None, errors=[str(exc)], seconds=round(time.monotonic() - start, 3))
+        result.update(
+            status="error",
+            countScope=None,
+            totalKind=None,
+            hasMore=None,
+            continuation=None,
+            hasNextCursor=False,
+            accessPath=None,
+            readDetails={},
+            errors=[str(exc)],
+            seconds=round(time.monotonic() - start, 3),
+        )
     return result
+
+
+def _scan_terminal_plan(real_result):
+    details = real_result.get("readDetails") or {}
+    rg_total = details.get("rowGroupsTotal")
+    if not isinstance(rg_total, int) or isinstance(rg_total, bool) or rg_total < 0:
+        return False, {
+            "status": "skipped_budget",
+            "reason": "missing rowGroupsTotal metadata; cannot bound scan terminal jump",
+            "rowGroupsTotal": None,
+            "rowGroupsLimit": MAX_SCAN_TERMINAL_ROW_GROUPS,
+            "estimatedRangeRequests": None,
+            "rangeRequestBudget": SCAN_RANGE_REQUEST_BUDGET,
+            "viewerRangeRequestCap": VIEWER_RANGE_REQUEST_CAP,
+        }
+    rg_scanned = details.get("rowGroupsScanned")
+    page_reqs = details.get("rangeRequests")
+    if isinstance(rg_scanned, int) and isinstance(page_reqs, int):
+        footer_overhead = max(0, page_reqs - rg_scanned * RANGE_REQUESTS_PER_ROW_GROUP)
+    else:
+        footer_overhead = 0
+    estimated = footer_overhead + rg_total * RANGE_REQUESTS_PER_ROW_GROUP
+    reasons = []
+    if rg_total > MAX_SCAN_TERMINAL_ROW_GROUPS:
+        reasons.append(
+            f"rowGroupsTotal ({rg_total}) exceeds safe terminal scan limit ({MAX_SCAN_TERMINAL_ROW_GROUPS})"
+        )
+    if estimated > SCAN_RANGE_REQUEST_BUDGET:
+        reasons.append(
+            f"estimated range requests ({estimated}) exceed survey scan budget ({SCAN_RANGE_REQUEST_BUDGET}; "
+            f"viewer cap {VIEWER_RANGE_REQUEST_CAP})"
+        )
+    info = {
+        "rowGroupsTotal": rg_total,
+        "rowGroupsLimit": MAX_SCAN_TERMINAL_ROW_GROUPS,
+        "footerRangeOverhead": footer_overhead,
+        "estimatedRangeRequests": estimated,
+        "rangeRequestBudget": SCAN_RANGE_REQUEST_BUDGET,
+        "viewerRangeRequestCap": VIEWER_RANGE_REQUEST_CAP,
+    }
+    if reasons:
+        return False, {"status": "skipped_budget", "reason": "scan " + " and ".join(reasons), **info}
+    return True, info
+
+
+def _terminal_evidence(last_result, plan_info=None):
+    details = last_result.get("readDetails") or {}
+    evidence = {
+        "accessPath": last_result.get("accessPath"),
+        "rangeRequests": details.get("rangeRequests"),
+        "bytesFetched": details.get("bytesFetched"),
+        "rowGroupsScanned": details.get("rowGroupsScanned"),
+        "rowGroupsTotal": details.get("rowGroupsTotal"),
+        "seconds": last_result.get("seconds"),
+    }
+    if plan_info:
+        evidence.update(plan_info)
+    if last_result.get("budgetExceeded"):
+        return {
+            "status": "budget_exceeded",
+            "errorCode": last_result.get("errorCode"),
+            "reason": f"scan terminal jump hit viewer {last_result.get('errorCode')} cap",
+            **evidence,
+        }
+    if last_result.get("errors"):
+        return {"status": "failed", "reason": ", ".join(last_result["errors"]), **evidence}
+    return {"status": "verified", **evidence}
+
+
+def summarize_counts(key_results):
+    return {
+        "totalKeys": len(key_results),
+        "exactCountVerified": sum(1 for k in key_results if k["exactCountVerified"]),
+        "exactPage": sum(1 for k in key_results if k["countVerification"] == "exact_page"),
+        "exactTerminal": sum(1 for k in key_results if k["countVerification"] == "exact_terminal"),
+        "pageOnly": sum(1 for k in key_results if k["countVerification"] == "page_only"),
+        "failed": sum(1 for k in key_results if k["countVerification"] == "failed"),
+        "terminalSkippedBudget": sum(
+            1 for k in key_results if k.get("terminalCheck", {}).get("status") == "skipped_budget"
+        ),
+        "terminalBudgetExceeded": sum(
+            1 for k in key_results if k.get("terminalCheck", {}).get("status") == "budget_exceeded"
+        ),
+    }
+
+
+def format_summary(report):
+    counts = report.get("counts") or summarize_counts(report.get("keyResults", ()))
+    summary = (
+        f"SpicyGov lookup survey checked {report.get('keys', counts['totalKeys'])} keys "
+        f"with {len(report['requests'])} requests: "
+        f"{counts['exactCountVerified']} exact counts verified "
+        f"({counts['exactPage']} single-page, {counts['exactTerminal']} terminal), "
+        f"{counts['pageOnly']} page-only "
+        f"({counts['terminalSkippedBudget']} skipped for scan budget, "
+        f"{counts['terminalBudgetExceeded']} hit remote_budget), "
+        f"{counts['failed']} failed."
+    )
+    return "\n".join([summary, *report["errors"]])
 
 
 def _declared_second_keys():
@@ -281,6 +442,7 @@ def survey(client, db, cache_dir, snapshot, report):
     declared_exact, declared_prefixes = _declared_second_keys()
     report["errors"].extend(index_errors)
     report["keys"] = sum(map(len, keys.values()))
+    key_results = report.setdefault("keyResults", [])
     for alias, groups in keys.items():
         node, grants = nodes[alias]
         print(f"Checking {alias} {groups}", flush=True)
@@ -289,6 +451,21 @@ def survey(client, db, cache_dir, snapshot, report):
             records = samples(db, node, grants, groups, cache_dir, row_count)
         except Exception as exc:
             report["errors"].append(f"{alias} {groups}: {exc}")
+            for cols in groups:
+                key_results.append(
+                    {
+                        "dataset": alias,
+                        "columns": list(cols),
+                        "expected": None,
+                        "indexRequired": None,
+                        "accessPath": None,
+                        "countVerification": "failed",
+                        "exactCountVerified": False,
+                        "verifiedTotal": None,
+                        "pageTotalLowerBound": None,
+                        "terminalCheck": {"status": "failed", "reason": str(exc)},
+                    }
+                )
             continue
         for cols, (real, count, absent) in zip(groups, records, strict=True):
             pair = alias, frozenset(cols)
@@ -308,10 +485,74 @@ def survey(client, db, cache_dir, snapshot, report):
             results = report["requests"]
             results.append(probe(client, node, cols, absent, 0, indexed or prefixed, "absent"))
             required = indexed or (prefixed and count <= 10_000)
-            results.append(probe(client, node, cols, real, count, required, "real"))
-            # A final indexed page checks the exact total. Deep offsets on scans can exceed the range budget.
-            if count > PAGE_SIZE and results[-1]["accessPath"] == "key-index":
-                results.append(probe(client, node, cols, real, count, True, "last", count - 1))
+            real_result = probe(client, node, cols, real, count, required, "real")
+            results.append(real_result)
+            page_lower_bound = real_result.get("total") if real_result.get("totalKind") == "lower_bound" else None
+            if real_result["errors"]:
+                count_verification = "failed"
+                exact_verified = False
+                verified_total = None
+                terminal_check = {"status": "not_run", "reason": "initial real probe failed"}
+            elif count <= PAGE_SIZE:
+                count_verification = "exact_page"
+                exact_verified = True
+                verified_total = real_result.get("total")
+                terminal_check = {"status": "not_needed", "reason": "all matches fit on page 1"}
+            elif real_result["accessPath"] == "key-index":
+                last_result = probe(client, node, cols, real, count, True, "last", count - 1)
+                results.append(last_result)
+                terminal_check = _terminal_evidence(last_result)
+                exact_verified = not last_result["errors"]
+                count_verification = "exact_terminal" if exact_verified else "failed"
+                verified_total = last_result.get("total") if exact_verified else None
+            else:
+                can_run, plan_info = _scan_terminal_plan(real_result)
+                if not can_run:
+                    count_verification = "page_only"
+                    exact_verified = False
+                    verified_total = None
+                    terminal_check = plan_info
+                else:
+                    last_result = probe(
+                        client,
+                        node,
+                        cols,
+                        real,
+                        count,
+                        False,
+                        "last",
+                        count - 1,
+                        allow_budget_exceeded=True,
+                    )
+                    results.append(last_result)
+                    terminal_check = _terminal_evidence(last_result, plan_info)
+                    if last_result.get("budgetExceeded"):
+                        count_verification = "page_only"
+                        exact_verified = False
+                        verified_total = None
+                    elif last_result["errors"]:
+                        count_verification = "failed"
+                        exact_verified = False
+                        verified_total = None
+                    else:
+                        count_verification = "exact_terminal"
+                        exact_verified = True
+                        verified_total = last_result.get("total")
+            key_results.append(
+                {
+                    "dataset": alias,
+                    "columns": list(cols),
+                    "expected": count,
+                    "indexRequired": required,
+                    "accessPath": real_result.get("accessPath"),
+                    "countVerification": count_verification,
+                    "exactCountVerified": exact_verified,
+                    "verifiedTotal": verified_total,
+                    "pageTotalLowerBound": page_lower_bound,
+                    "terminalCheck": terminal_check,
+                }
+            )
+    report["counts"] = summarize_counts(key_results)
 
 
 def live_catalog(client, expected_release):
@@ -334,7 +575,7 @@ def main():
     parser.add_argument("--expected-release")
     args = parser.parse_args()
     args.cache_dir.mkdir(parents=True, exist_ok=True)
-    report = {"requests": [], "errors": []}
+    report = {"requests": [], "keyResults": [], "errors": []}
     try:
         with (
             httpx.Client(base_url=VIEWER, headers={"User-Agent": AGENT}, timeout=20) as client,
@@ -360,9 +601,9 @@ def main():
     for r in report["requests"]:
         if r["errors"]:
             report["errors"].append(f"{r['dataset']}.{'+'.join(r['columns'])} ({r['kind']}): {', '.join(r['errors'])}")
+    report["counts"] = summarize_counts(report["keyResults"])
     args.output.write_text(json.dumps(report, indent=2) + "\n")
-    summary = f"SpicyGov lookup survey checked {report.get('keys', 0)} keys with {len(report['requests'])} requests."
-    message = "\n".join([summary, *report["errors"]])
+    message = format_summary(report)
     print(message)
     if path := os.getenv("GITHUB_STEP_SUMMARY"):
         with open(path, "a") as stream:

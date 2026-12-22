@@ -1,5 +1,7 @@
 """Offline coverage of the daily SpicyGov lookup survey."""
 
+from typing import Any
+
 import duckdb
 import httpx
 import pytest
@@ -336,7 +338,7 @@ def _make_survey_fixture(extensions=None, *, include_extensions=True):
     return snapshot, nodes, {alias: (val, count) for alias, _, val, count in specs}
 
 
-def _mock_viewer(specs, access_paths):
+def _mock_viewer(specs, access_paths, *, rg_totals=None, page_reqs=5, last_status=None):
     def handler(req):
         import json
 
@@ -347,6 +349,26 @@ def _mock_viewer(specs, access_paths):
         real_val, count = specs[alias]
         offset = payload.get("offset", 0)
         limit = payload["limit"]
+        rg_total = (rg_totals or {}).get(alias, 100)
+        if offset > 0 and last_status and alias in last_status:
+            code = last_status[alias]
+            return httpx.Response(
+                200,
+                json={
+                    "status": "unknown",
+                    "outcome": "incomplete",
+                    "error": {"code": code, "message": "Remote Parquet Range request limit reached."},
+                    "readEvidence": {
+                        "details": {
+                            "accessPath": access_paths[alias],
+                            "rowGroupsTotal": rg_total,
+                            "rowGroupsScanned": min(rg_total, 84),
+                            "rangeRequests": 256,
+                            "bytesFetched": 3_786_490,
+                        }
+                    },
+                },
+            )
         total_matches = count if filt == real_val else 0
         size = max(0, min(total_matches - offset, limit))
         more = offset + size < total_matches
@@ -363,9 +385,9 @@ def _mock_viewer(specs, access_paths):
             "readEvidence": {
                 "details": {
                     "accessPath": access_paths[alias],
-                    "rowGroupsTotal": 100,
+                    "rowGroupsTotal": rg_total,
                     "rowGroupsScanned": 1,
-                    "rangeRequests": 5,
+                    "rangeRequests": page_reqs.get(alias, 5) if isinstance(page_reqs, dict) else page_reqs,
                     "bytesFetched": 1024,
                 }
             },
@@ -404,14 +426,187 @@ def test_survey_full_fixture_with_indexed_and_scan_pagination(monkeypatch, tmp_p
         "court-opinion-clusters": "scan",
     }
     report = {"requests": [], "errors": []}
-    with httpx.Client(transport=_mock_viewer(specs, paths), base_url=survey.VIEWER) as client:
+    transport = _mock_viewer(specs, paths, rg_totals={"court-opinion-clusters": 541})
+    with httpx.Client(transport=transport, base_url=survey.VIEWER) as client:
         survey.survey(client, None, tmp_path, snapshot, report)
     assert report["errors"] == []
     assert report["keys"] == 3
-    by_key = {(r["dataset"], tuple(r["columns"]), r["kind"]): r for r in report["requests"]}
-    assert by_key[("indexed-table", ("item_id",), "last")]["total"] == 8
-    assert by_key[("court-opinion-clusters", ("court_id",), "real")]["errors"] == []
-    assert by_key[("court-opinion-clusters", ("court_id",), "real")]["accessPath"] == "scan"
+    by_req = {(r["dataset"], tuple(r["columns"]), r["kind"]): r for r in report["requests"]}
+    assert by_req[("indexed-table", ("item_id",), "last")]["total"] == 8
+    assert by_req[("indexed-table", ("item_id",), "last")]["totalKind"] == "exact"
+    assert by_req[("court-opinion-clusters", ("court_id",), "real")]["errors"] == []
+    assert by_req[("court-opinion-clusters", ("court_id",), "real")]["accessPath"] == "scan"
+    assert by_req[("court-opinion-clusters", ("court_id",), "real")]["totalKind"] == "lower_bound"
+    assert ("court-opinion-clusters", ("court_id",), "last") not in by_req
+
+    by_key = {k["dataset"]: k for k in report["keyResults"]}
+    assert by_key["cms-open-payments-summaries"]["countVerification"] == "exact_page"
+    assert by_key["cms-open-payments-summaries"]["exactCountVerified"] is True
+    assert by_key["cms-open-payments-summaries"]["verifiedTotal"] == 3
+    assert by_key["indexed-table"]["countVerification"] == "exact_terminal"
+    assert by_key["indexed-table"]["exactCountVerified"] is True
+    assert by_key["indexed-table"]["verifiedTotal"] == 8
+    assert by_key["indexed-table"]["pageTotalLowerBound"] == 6
+    court = by_key["court-opinion-clusters"]
+    assert court["countVerification"] == "page_only"
+    assert court["exactCountVerified"] is False
+    assert court["verifiedTotal"] is None
+    assert court["pageTotalLowerBound"] == 6
+    assert court["terminalCheck"]["status"] == "skipped_budget"
+    assert court["terminalCheck"]["rowGroupsTotal"] == 541
+    assert court["terminalCheck"]["estimatedRangeRequests"] == 1625
+    assert court["terminalCheck"]["viewerRangeRequestCap"] == 256
+    assert report["counts"] == {
+        "totalKeys": 3,
+        "exactCountVerified": 2,
+        "exactPage": 1,
+        "exactTerminal": 1,
+        "pageOnly": 1,
+        "failed": 0,
+        "terminalSkippedBudget": 1,
+        "terminalBudgetExceeded": 0,
+    }
+    assert "2 exact counts verified (1 single-page, 1 terminal), 1 page-only" in survey.format_summary(report)
+
+
+def test_survey_verifies_terminal_count_for_bounded_scan_and_respects_footer_overhead(monkeypatch, tmp_path):
+    extensions = {
+        survey.INDEX_EXTENSION_KEY: {
+            "indexes": [
+                {"dataset": "cms-open-payments-summaries", "columns": ["npi"]},
+                {"dataset": "indexed-table", "columns": ["item_id"]},
+            ]
+        }
+    }
+    snapshot, nodes, specs = _make_survey_fixture(extensions=extensions)
+    _patch_survey_fixture(monkeypatch, nodes, specs)
+    paths = {
+        "cms-open-payments-summaries": "key-index",
+        "indexed-table": "key-index",
+        "court-opinion-clusters": "scan",
+    }
+    # Small scan (40 row groups, single-file footer overhead 2 -> 122 est reqs) verifies terminal count.
+    report_ok: dict[str, Any] = {"requests": [], "errors": []}
+    with httpx.Client(
+        transport=_mock_viewer(specs, paths, rg_totals={"court-opinion-clusters": 40}),
+        base_url=survey.VIEWER,
+    ) as client:
+        survey.survey(client, None, tmp_path, snapshot, report_ok)
+    assert report_ok["errors"] == []
+    court_ok = next(k for k in report_ok["keyResults"] if k["dataset"] == "court-opinion-clusters")
+    assert court_ok["countVerification"] == "exact_terminal"
+    assert court_ok["exactCountVerified"] is True
+    assert court_ok["verifiedTotal"] == 8
+    assert court_ok["terminalCheck"]["status"] == "verified"
+    assert court_ok["terminalCheck"]["accessPath"] == "scan"
+    assert report_ok["counts"]["exactCountVerified"] == 3
+
+    # Multi-shard footer overhead (180 page-1 reqs, 1 scanned RG -> 177 overhead + 120 = 297 > 240) skips safely.
+    report_skip = {"requests": [], "errors": []}
+    with httpx.Client(
+        transport=_mock_viewer(
+            specs,
+            paths,
+            rg_totals={"court-opinion-clusters": 40},
+            page_reqs={"court-opinion-clusters": 180},
+        ),
+        base_url=survey.VIEWER,
+    ) as client:
+        survey.survey(client, None, tmp_path, snapshot, report_skip)
+    assert report_skip["errors"] == []
+    court_skip = next(k for k in report_skip["keyResults"] if k["dataset"] == "court-opinion-clusters")
+    assert court_skip["countVerification"] == "page_only"
+    assert court_skip["terminalCheck"]["status"] == "skipped_budget"
+    assert court_skip["terminalCheck"]["footerRangeOverhead"] == 177
+    assert court_skip["terminalCheck"]["estimatedRangeRequests"] == 297
+
+
+def test_survey_records_scan_remote_budget_but_fails_indexed_remote_budget(monkeypatch, tmp_path):
+    extensions = {
+        survey.INDEX_EXTENSION_KEY: {
+            "indexes": [
+                {"dataset": "cms-open-payments-summaries", "columns": ["npi"]},
+                {"dataset": "indexed-table", "columns": ["item_id"]},
+            ]
+        }
+    }
+    snapshot, nodes, specs = _make_survey_fixture(extensions=extensions)
+    _patch_survey_fixture(monkeypatch, nodes, specs)
+    paths = {
+        "cms-open-payments-summaries": "key-index",
+        "indexed-table": "key-index",
+        "court-opinion-clusters": "scan",
+    }
+    # Scan hitting remote_budget is recorded as page_only with measured limits instead of aborting.
+    report_scan: dict[str, Any] = {"requests": [], "errors": []}
+    with httpx.Client(
+        transport=_mock_viewer(
+            specs,
+            paths,
+            rg_totals={"court-opinion-clusters": 40},
+            last_status={"court-opinion-clusters": "remote_budget"},
+        ),
+        base_url=survey.VIEWER,
+    ) as client:
+        survey.survey(client, None, tmp_path, snapshot, report_scan)
+    assert report_scan["errors"] == []
+    court = next(k for k in report_scan["keyResults"] if k["dataset"] == "court-opinion-clusters")
+    assert court["countVerification"] == "page_only"
+    assert court["exactCountVerified"] is False
+    assert court["terminalCheck"]["status"] == "budget_exceeded"
+    assert court["terminalCheck"]["errorCode"] == "remote_budget"
+    assert court["terminalCheck"]["rangeRequests"] == 256
+    assert report_scan["counts"]["terminalBudgetExceeded"] == 1
+    last_req = next(
+        r for r in report_scan["requests"] if r["dataset"] == "court-opinion-clusters" and r["kind"] == "last"
+    )
+    assert last_req["countScope"] is None
+    assert last_req["totalKind"] is None
+
+    # Indexed key hitting remote_budget MUST fail.
+    report_idx = {"requests": [], "errors": []}
+    with httpx.Client(
+        transport=_mock_viewer(
+            specs,
+            paths,
+            rg_totals={"court-opinion-clusters": 541},
+            last_status={"indexed-table": "remote_budget"},
+        ),
+        base_url=survey.VIEWER,
+    ) as client:
+        survey.survey(client, None, tmp_path, snapshot, report_idx)
+    idx_req = next(r for r in report_idx["requests"] if r["dataset"] == "indexed-table" and r["kind"] == "last")
+    assert idx_req["errors"] == ["remote_budget"]
+    idx_key = next(k for k in report_idx["keyResults"] if k["dataset"] == "indexed-table")
+    assert idx_key["countVerification"] == "failed"
+    assert idx_key["exactCountVerified"] is False
+
+
+def test_survey_skips_scan_without_row_group_metadata_and_tracks_sample_failure(monkeypatch, tmp_path):
+    assert survey._scan_terminal_plan({"readDetails": {}})[0] is False
+    assert survey._scan_terminal_plan({"readDetails": {}})[1]["status"] == "skipped_budget"
+
+    extensions = {survey.INDEX_EXTENSION_KEY: {"indexes": [{"dataset": "indexed-table", "columns": ["item_id"]}]}}
+    snapshot, nodes, specs = _make_survey_fixture(extensions=extensions)
+    monkeypatch.setattr(survey, "bindings", lambda _snap: nodes)
+
+    def flaky_samples(_db, node, _grants, groups, _cache_dir, _row_count):
+        if node["alias"] == "cms-open-payments-summaries":
+            raise RuntimeError("boom")
+        val, count = specs[node["alias"]]
+        return [([val], count, [survey.ABSENT["string"]]) for _ in groups]
+
+    monkeypatch.setattr(survey, "samples", flaky_samples)
+    paths = {"cms-open-payments-summaries": "scan", "indexed-table": "key-index", "court-opinion-clusters": "scan"}
+    report: dict[str, Any] = {"requests": [], "errors": []}
+    with httpx.Client(transport=_mock_viewer(specs, paths), base_url=survey.VIEWER) as client:
+        survey.survey(client, None, tmp_path, snapshot, report)
+    counts = report["counts"]
+    assert counts["totalKeys"] == 3
+    assert counts["totalKeys"] == counts["exactCountVerified"] + counts["pageOnly"] + counts["failed"]
+    assert counts["failed"] == 1
+    assert counts["exactTerminal"] == 1
+    assert counts["pageOnly"] == 1
 
 
 def test_survey_missing_index_extension_retains_unaffected_results(monkeypatch, tmp_path):
