@@ -555,12 +555,27 @@ def test_write_rows_coalesces_batches_only_with_layout(tmp_path, table, key, pla
     assert not _has_dict(cols[plain])
 
 
-def test_court_opinion_clusters_writers_apply_layout_and_leave_siblings_alone(tmp_path):
+def test_layout_flushes_buffered_batches_at_byte_limit(tmp_path):
+    layout = parquet_layout.table_layout("hospital_cost_report_cells")
+    assert layout is not None
+    path = tmp_path / "bounded.parquet"
+    values = pa.table({"report_id": ["a", "b", "c"], "value_raw": ["1", "2", "3"]})
+    with parquet_layout.BufferedParquetWriter(
+        path, values.schema, layout=layout, max_bytes=values.slice(0, 2).nbytes,
+    ) as writer:
+        for batch in values.to_batches(max_chunksize=1):
+            writer.write_batch(batch)
+    with pq.ParquetFile(path) as file:
+        assert [file.metadata.row_group(i).num_rows for i in range(file.num_row_groups)] == [2, 1]
+        assert file.read().equals(values)
+
+
+def test_court_opinion_clusters_writers_apply_layout_and_leave_siblings_alone(tmp_path, monkeypatch):
     from spicy_regs import court_bulk
     from spicy_regs.court_subjects import SUBJECT_SCHEMAS, normalize_court_row
     from spicy_regs.parquet_layout import table_layout
     from spicy_regs.transforms.build_court_opinion_clusters import _add_empty_links
-    from spicy_regs.transforms.catch_up_court_opinion_clusters import _append_native
+    from spicy_regs.transforms import catch_up_court_opinion_clusters as catchup
     from spicy_regs.transforms.table_merge import merge_local_prior
 
     digest = "sha256:" + "a" * 64
@@ -678,7 +693,11 @@ def test_court_opinion_clusters_writers_apply_layout_and_leave_siblings_alone(tm
     prior_path, delta_path, appended = tmp_path / "prior.parquet", tmp_path / "delta.parquet", tmp_path / "appended.parquet"
     pq.write_table(prior, prior_path)
     pq.write_table(delta, delta_path)
-    _append_native(prior_path, delta_path, appended, guard=lambda: None)
+    # Record both headroom checks without requiring 100 GiB free on the test runner.
+    checks = []
+    monkeypatch.setattr(catchup, "check_headroom", lambda needed, *, path: checks.append((needed, path)))
+    catchup._append_native(prior_path, delta_path, appended, guard=lambda: None)
+    assert checks == [(0, tmp_path), (0, tmp_path)]
     assert pq.read_table(appended)["cluster_id"].to_pylist() == [str(100 + i) for i in range(16)]
     assert (pq.read_metadata(appended).metadata or {}).get(b"prior_key") == b"yes"
     assert not _column_meta(appended)["headmatter"].is_stats_set
