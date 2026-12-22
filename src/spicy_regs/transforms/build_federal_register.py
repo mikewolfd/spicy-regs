@@ -49,8 +49,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 from loguru import logger
 
-from spicy_regs.parquet_layout import ParquetWriter, write_query
-from spicy_regs.transforms.regulations_shape import ROW_GROUP_ROWS
+from spicy_regs.parquet_layout import ParquetWriter, table_layout, write_query
 from spicy_regs.transforms.table_merge import published_prior
 
 OUTPUT = "federal_register.parquet"
@@ -432,7 +431,7 @@ def merge_federal_register(
     publication_date)``. Every other prior row (including rows outside ``[since, until]``) is carried as published,
     never read back through a receipt or rewritten one row at a time: on 2026-11-09 that restore and rewrite were
     1,542 of the job's 1,764 s for 233 changed rows. ``rin`` is derived again on every row. Order is the table's:
-    date descending, then number; row groups stay at ``ROW_GROUP_ROWS``.
+    date descending, then number. Publication uses the Federal Register layout.
 
     A prior without one of the columns that left receipts (``PROMOTED_LAST``) is refused: carried, its rows would
     publish NULL for values only its receipts held. A prior that differs otherwise (a column the contract added or
@@ -523,9 +522,12 @@ def merge_federal_register(
                    if have_prior else "")
         rows = con.execute(f"SELECT {names} FROM (SELECT * FROM fresh{carried}) "
                            "ORDER BY publication_date DESC, document_number")
-        with ParquetWriter(merged, schema, compression="zstd") as writer:
-            for batch in rows.to_arrow_reader(50_000):
-                writer.write_table(pa.Table.from_batches([batch]).cast(schema), row_group_size=ROW_GROUP_ROWS)
+        fr_layout = table_layout("federal_register")
+        assert fr_layout is not None
+        with ParquetWriter(merged, schema, compression="zstd", layout=fr_layout) as writer:
+            for batch in rows.to_arrow_reader(fr_layout.row_group_rows):
+                table = pa.Table.from_batches([batch]).cast(schema)
+                writer.write_table(table)
         [(total, keys)] = con.execute(f"SELECT count(*), count(DISTINCT ({key})) FROM read_parquet('{merged}')"
                                       ).fetchall()
         [(added,)] = (con.execute(f"SELECT count(*) FROM fresh ANTI JOIN read_parquet('{prior}') USING ({key})")

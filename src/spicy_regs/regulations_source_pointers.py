@@ -5,7 +5,7 @@ from pathlib import Path
 import pyarrow as pa
 import pyarrow.parquet as pq
 
-from spicy_regs.parquet_layout import ParquetWriter
+from spicy_regs.parquet_layout import ParquetWriter, TableLayoutPolicy
 from spicy_regs import etl_bulk
 from spicy_regs.processing_checkpoints import custom_metadata
 from spicy_regs.schemas.regulations_original import SHA256_PATTERN, SOURCE_SHA256
@@ -57,7 +57,15 @@ def _carry_detail_links_sql(schema: pa.Schema, *, identity: str) -> str:
     )
 
 
-def carry_detail_links(fresh: Path, prior: Path, schema: pa.Schema, *, identity: str, target: Path) -> Path:
+def carry_detail_links(
+    fresh: Path,
+    prior: Path,
+    schema: pa.Schema,
+    *,
+    identity: str,
+    target: Path,
+    layout: TableLayoutPolicy | None = None,
+) -> Path:
     """Use a prior link only if the entire public row is unchanged and no new link was retained."""
     selected = pq.read_schema(prior)
     if selected.equals(legacy_schema(schema)):
@@ -84,10 +92,12 @@ def carry_detail_links(fresh: Path, prior: Path, schema: pa.Schema, *, identity:
             _carry_detail_links_sql(schema, identity=identity),
             [str(fresh), str(prior)],
         ).to_arrow_reader(16_000)
-        with ParquetWriter(target, pq.read_schema(fresh), compression="zstd") as writer:
+        row_group_size = layout.row_group_rows if layout else 2000
+        with ParquetWriter(target, pq.read_schema(fresh), compression="zstd", layout=layout) as writer:
             writer.add_key_value_metadata(custom_metadata(fresh))
             for batch in matched:
-                writer.write_table(pa.Table.from_batches([batch]).cast(schema), row_group_size=2000)
+                table = pa.Table.from_batches([batch]).cast(schema)
+                writer.write_table(table, row_group_size=row_group_size)
     if pq.read_metadata(fresh).num_rows != pq.read_metadata(target).num_rows:
         raise ValueError("Regulations source link carry changed the native row count")
     return target

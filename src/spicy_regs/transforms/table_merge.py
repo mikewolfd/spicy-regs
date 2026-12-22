@@ -23,7 +23,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 from loguru import logger
 
-from spicy_regs.parquet_layout import write_query, write_table
+from spicy_regs.parquet_layout import TableLayoutPolicy, write_query, write_table
 from spicy_regs.sources import r2
 
 ReplacementScope = tuple[str, Collection[str]] | tuple[tuple[str, ...], Collection[tuple[str, ...]]]
@@ -60,6 +60,7 @@ def merge_local_prior(
     derived: Mapping[str, str] | None = None,
     renamed: Mapping[str, str] | None = None,
     carry_unchanged_column: str | None = None,
+    layout: TableLayoutPolicy | None = None,
 ) -> None:
     """Merge the fresh ``new_file`` over a local prior on one identity column.
 
@@ -135,7 +136,7 @@ def merge_local_prior(
             )
             WHERE _rn = 1
             ORDER BY {order_by}
-    """), out_file, metadata=kv_metadata, row_group_size=row_group_size)
+    """), out_file, metadata=kv_metadata, row_group_size=row_group_size, layout=layout)
 
 
 def retired_rows(con, *, identity: tuple[str, ...], prior_file: Path, new_file: Path, retire: str) -> list[list]:

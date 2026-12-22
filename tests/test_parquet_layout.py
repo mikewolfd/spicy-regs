@@ -497,3 +497,314 @@ def test_spicyentities_public_pack_uses_parquet_layout(tmp_path):
                 col = rg.column(idx)
                 assert col.has_offset_index, (name, col.path_in_schema)
                 assert col.has_column_index, (name, col.path_in_schema)
+
+
+def _column_meta(path):
+    with pq.ParquetFile(path) as file:
+        rg = file.metadata.row_group(0)
+        return {rg.column(i).path_in_schema: rg.column(i) for i in range(rg.num_columns)}
+
+
+def _has_dict(column) -> bool:
+    return "RLE_DICTIONARY" in column.encodings or "PLAIN_DICTIONARY" in column.encodings
+
+
+def test_table_layouts_match_published_fields():
+    from spicy_regs.court_subjects import SUBJECT_SCHEMAS
+    from spicy_regs.transforms.build_cms_provider import SCHEMA as CMS_SCHEMA
+    from spicy_regs.transforms.build_hospital_cost_reports import CELL_SCHEMA
+    from spicy_regs.transforms.regulations_shape import subject_schema
+
+    schemas = {
+        "court_opinion_clusters": SUBJECT_SCHEMAS["court_opinion_clusters"],
+        "documents": subject_schema("documents"),
+        "federal_register": subject_schema("federal_register"),
+        "cms_medicare_provider": CMS_SCHEMA,
+        "hospital_cost_report_cells": CELL_SCHEMA,
+    }
+    assert set(parquet_layout._TABLE_LAYOUTS) == set(schemas)
+    for name, schema in schemas.items():
+        policy = parquet_layout.table_layout(name)
+        assert policy is not None
+        leaves = set(parquet_layout._leaf_paths(schema))
+        assert set(policy.omit_statistics) <= leaves
+        assert set(policy.disable_dictionary) <= leaves
+    assert parquet_layout.table_layout("comments") is None
+
+
+@pytest.mark.parametrize("table,key,plain,rows", [
+    ("hospital_cost_report_cells", "report_id", "value_raw", 16_000),
+    ("cms_medicare_provider", "npi", "observation_id", 8_000),
+])
+def test_write_rows_coalesces_batches_only_with_layout(tmp_path, table, key, plain, rows):
+    from spicy_regs.parquet_rows import write_rows
+
+    records = [{key: str(i // 100), plain: str(i)} for i in range(rows + 1)]
+    values = pa.Table.from_pylist(records)
+    baseline, target = tmp_path / "before.parquet", tmp_path / "after.parquet"
+    write_rows(records, baseline, values.schema)
+    write_rows(records, target, values.schema, layout=parquet_layout.table_layout(table))
+    assert pq.read_metadata(baseline).row_group(0).num_rows == 2000
+    assert _column_meta(baseline)[key].has_offset_index
+    with pq.ParquetFile(target) as file:
+        assert [file.metadata.row_group(i).num_rows for i in range(file.num_row_groups)] == [rows, 1]
+        assert file.read().equals(values)
+    cols = _column_meta(target)
+    assert cols[key].is_stats_set and _has_dict(cols[key])
+    assert not cols[key].has_column_index and not cols[key].has_offset_index
+    assert not _has_dict(cols[plain])
+
+
+def test_court_opinion_clusters_writers_apply_layout_and_leave_siblings_alone(tmp_path):
+    from spicy_regs import court_bulk
+    from spicy_regs.court_subjects import SUBJECT_SCHEMAS, normalize_court_row
+    from spicy_regs.parquet_layout import table_layout
+    from spicy_regs.transforms.build_court_opinion_clusters import _add_empty_links
+    from spicy_regs.transforms.catch_up_court_opinion_clusters import _append_native
+    from spicy_regs.transforms.table_merge import merge_local_prior
+
+    digest = "sha256:" + "a" * 64
+    cluster_rows = [
+        {
+            "cluster_id": str(100 + i),
+            "cl_docket_id": str(200 + i),
+            "court_id": "scotus",
+            "court_jurisdiction": "F",
+            "court_is_federal": "t",
+            "case_name": f"Case {i}",
+            "case_name_short": f"C{i}",
+            "case_name_full": f"Full Case Name {i}",
+            "date_filed": "2026-01-01",
+            "date_filed_is_approximate": "f",
+            "judges": "Justice A",
+            "nature_of_suit": "Civil",
+            "precedential_status": "Published",
+            "citation_count": "1",
+            "scdb_id": f"2026-{i:03d}",
+            "scdb_decision_direction": "1",
+            "scdb_votes_majority": "5",
+            "scdb_votes_minority": "4",
+            "procedural_history": "History prose",
+            "attorneys": ["Counsel A"],
+            "posture": "Appeal",
+            "syllabus": "Syllabus prose",
+            "headnotes": "Headnotes prose",
+            "summary": "Summary prose",
+            "disposition": "Affirmed",
+            "history": "Prior history",
+            "other_dates": "Argued Jan 1",
+            "cross_reference": "See X",
+            "correction": "None",
+            "arguments": "Arguments prose",
+            "headmatter": "Headmatter prose",
+            "blocked": "f",
+            "date_blocked": None,
+            "source": "R",
+            "slug": f"case-{i}",
+            "absolute_url": f"https://www.courtlistener.com/opinion/{100 + i}/case-{i}/",
+            "date_created": "2026-01-01T00:00:00Z",
+            "date_modified": "2026-01-02T00:00:00Z",
+            "ingest_source": "bulk",
+        }
+        for i in range(16)
+    ]
+    staged = tmp_path / "clusters_staged.parquet"
+    staged_schema = pa.schema(
+        [(name, pa.list_(pa.string()) if name == "attorneys" else pa.string()) for name in cluster_rows[0]]
+    )
+    pq.write_table(pa.Table.from_pylist(cluster_rows, schema=staged_schema), staged)
+    native = tmp_path / "court_opinion_clusters.parquet"
+    exc = tmp_path / "exceptions.parquet"
+    court_bulk.write_table(
+        "court_opinion_clusters",
+        staged,
+        native,
+        constants={"source_sha256": digest},
+        exceptions=exc,
+        attempt=lambda row: normalize_court_row("court_opinion_clusters", row),
+    )
+    cols = _column_meta(native)
+    for kept in ("cluster_id", "cl_docket_id", "court_id", "court_is_federal", "date_filed", "scdb_id", "ingest_source"):
+        assert cols[kept].is_stats_set and cols[kept].has_column_index, kept
+    for omitted in ("case_name_full", "procedural_history", "attorneys.list.element", "headmatter", "slug", "absolute_url"):
+        assert not cols[omitted].is_stats_set, omitted
+    assert not _has_dict(cols["case_name"]) and not _has_dict(cols["slug"]) and not _has_dict(cols["absolute_url"])
+    assert _has_dict(cols["court_id"]) and _has_dict(cols["source_sha256"])
+
+    # Sibling court_citations writer stays on default stats and dictionary behavior.
+    cite_rows = [
+        {
+            "citation_id": str(i),
+            "cluster_id": str(100 + i),
+            "volume": "100",
+            "reporter": "U.S.",
+            "page": str(i),
+            "citation_type": "1",
+            "date_created": "2026-01-01",
+            "date_modified": "2026-01-02",
+            "dump_date": "2026-06-30",
+        }
+        for i in range(8)
+    ]
+    cite_src = tmp_path / "citations_staged.parquet"
+    cite_out = tmp_path / "court_citations.parquet"
+    pq.write_table(pa.Table.from_pylist(cite_rows), cite_src)
+    court_bulk.write_table(
+        "court_citations",
+        cite_src,
+        cite_out,
+        constants={"source_sha256": digest},
+        exceptions=tmp_path / "cite_exc.parquet",
+        attempt=lambda row: normalize_court_row("court_citations", row),
+    )
+    cite_cols = _column_meta(cite_out)
+    assert cite_cols["citation_id"].is_stats_set and _has_dict(cite_cols["citation_id"])
+
+    # _add_empty_links preserves custom metadata and applies cluster layout.
+    schema = SUBJECT_SCHEMAS["court_opinion_clusters"]
+    legacy_schema = schema.remove(schema.get_field_index("source_sha256")).with_metadata({b"custom_key": b"kept"})
+    legacy_table = pq.read_table(native).drop(["source_sha256"]).cast(legacy_schema.remove_metadata())
+    legacy_path = tmp_path / "legacy.parquet"
+    pq.write_table(legacy_table.replace_schema_metadata(legacy_schema.metadata), legacy_path)
+    linked = tmp_path / "linked.parquet"
+    _add_empty_links(legacy_path, linked)
+    assert (pq.read_metadata(linked).metadata or {}).get(b"custom_key") == b"kept"
+    assert not _column_meta(linked)["headmatter"].is_stats_set
+    assert not _has_dict(_column_meta(linked)["case_name"])
+
+    # _append_native preserves metadata, order, and applies cluster layout.
+    prior = pq.read_table(native).slice(0, 8).replace_schema_metadata({b"prior_key": b"yes"})
+    delta = pq.read_table(native).slice(8, 8)
+    prior_path, delta_path, appended = tmp_path / "prior.parquet", tmp_path / "delta.parquet", tmp_path / "appended.parquet"
+    pq.write_table(prior, prior_path)
+    pq.write_table(delta, delta_path)
+    _append_native(prior_path, delta_path, appended, guard=lambda: None)
+    assert pq.read_table(appended)["cluster_id"].to_pylist() == [str(100 + i) for i in range(16)]
+    assert (pq.read_metadata(appended).metadata or {}).get(b"prior_key") == b"yes"
+    assert not _column_meta(appended)["headmatter"].is_stats_set
+    assert not _has_dict(_column_meta(appended)["case_name"])
+
+    # merge_local_prior opts into layout policy cleanly.
+    merged = tmp_path / "merged.parquet"
+    clusters_layout = table_layout("court_opinion_clusters")
+    assert clusters_layout is not None
+    with duckdb.connect() as con:
+        merge_local_prior(
+            con,
+            columns=tuple(schema.names),
+            identity="cluster_id",
+            order_by="date_filed DESC, cluster_id",
+            prior_file=prior_path,
+            new_file=delta_path,
+            out_file=merged,
+            row_group_size=clusters_layout.row_group_rows,
+            layout=clusters_layout,
+        )
+    assert pq.read_table(merged).num_rows == 16
+    assert not _column_meta(merged)["headmatter"].is_stats_set
+    assert not _has_dict(_column_meta(merged)["case_name"])
+    assert _has_dict(_column_meta(merged)["source_sha256"])
+
+
+def test_documents_writers_apply_layout(tmp_path):
+    from spicy_regs.parquet_layout import table_layout
+    from spicy_regs.pipelines import docket_reconcile
+    from spicy_regs.regulations_source_pointers import carry_detail_links
+    from spicy_regs.schemas.regulations_subjects import SOURCE_COLUMNS
+    from spicy_regs.transforms import regulations_shape
+
+    assert regulations_shape.ROW_GROUP_ROWS == 2000
+
+    # documents: mapped_table and carry_detail_links coalesce into 8000-row groups.
+    doc_src_schema = pa.schema([(name, regulations_shape.TYPES[kind]) for name, kind in SOURCE_COLUMNS["documents"]])
+    doc_count = 8_010
+    doc_columns = {name: [None] * doc_count for name, _ in SOURCE_COLUMNS["documents"]}
+    doc_columns["document_id"] = [f"EPA-2026-0001-{i:05d}" for i in range(doc_count)]
+    doc_columns["docket_id"] = ["EPA-2026-0001"] * doc_count
+    doc_columns["agency_code"] = ["EPA"] * doc_count
+    doc_columns["title"] = [f"Document Title {i}" for i in range(doc_count)]
+    doc_columns["document_type"] = ["Rule"] * doc_count
+    doc_columns["posted_date"] = ["2026-01-01"] * doc_count
+    doc_columns["file_url"] = [f"https://example.org/doc/{i}" for i in range(doc_count)]
+    doc_src = tmp_path / "documents_src.parquet"
+    pq.write_table(pa.table(doc_columns, schema=doc_src_schema).replace_schema_metadata({b"doc_meta": b"v1"}), doc_src)
+
+    docs_layout = table_layout("documents")
+    docs_mapped = tmp_path / "documents.parquet"
+    regulations_shape.mapped_table("documents", doc_src, docs_mapped, layout=docs_layout)
+    with pq.ParquetFile(docs_mapped) as file:
+        assert [file.metadata.row_group(i).num_rows for i in range(file.num_row_groups)] == [8000, 10]
+    doc_cols = _column_meta(docs_mapped)
+    assert doc_cols["document_id"].is_stats_set and doc_cols["docket_id"].is_stats_set
+    assert doc_cols["source_sha256"].is_stats_set
+    assert not _has_dict(doc_cols["source_sha256"])
+    assert _has_dict(doc_cols["docket_id"]) and _has_dict(doc_cols["agency_code"])
+
+    # carry_detail_links preserves 8000-row groups and layout policy instead of reverting to 2000.
+    doc_schema = regulations_shape.subject_schema("documents")
+    prior_docs = pq.read_table(docs_mapped).set_column(
+        doc_schema.get_field_index("source_sha256"),
+        "source_sha256",
+        pa.array(["sha256:" + "d" * 64] * doc_count, type=pa.string()),
+    )
+    prior_docs_path = tmp_path / "prior_documents.parquet"
+    pq.write_table(prior_docs, prior_docs_path)
+    carried = tmp_path / "carried_documents.parquet"
+    carry_detail_links(
+        docs_mapped,
+        prior_docs_path,
+        doc_schema,
+        identity="document_id",
+        target=carried,
+        layout=docs_layout,
+    )
+    with pq.ParquetFile(carried) as file:
+        assert [file.metadata.row_group(i).num_rows for i in range(file.num_row_groups)] == [8000, 10]
+    assert (pq.read_metadata(carried).metadata or {}).get(b"doc_meta") == b"v1"
+    carried_cols = _column_meta(carried)
+    assert carried_cols["title"].is_stats_set and not _has_dict(carried_cols["source_sha256"])
+
+    # with_publisher_status preserves row-group boundaries while keeping documents policy.
+    docket_reconcile.with_publisher_status(carried, None)
+    with pq.ParquetFile(carried) as file:
+        assert [file.metadata.row_group(i).num_rows for i in range(file.num_row_groups)] == [8000, 10]
+    reconciled_cols = _column_meta(carried)
+    assert reconciled_cols["title"].is_stats_set and not _has_dict(reconciled_cols["source_sha256"])
+    assert _has_dict(reconciled_cols["docket_id"])
+
+
+def test_federal_register_merge_applies_layout(tmp_path, monkeypatch):
+    from spicy_regs.schemas.regulations_subjects import SOURCE_COLUMNS
+    from spicy_regs.transforms import build_federal_register as build_fr
+    from spicy_regs.transforms import regulations_shape
+
+    assert regulations_shape.ROW_GROUP_ROWS == 2000
+    src_schema = pa.schema([(name, regulations_shape.TYPES[kind]) for name, kind in SOURCE_COLUMNS["federal_register"]])
+    count = 8_010
+    cols = {name: [None] * count for name, _ in SOURCE_COLUMNS["federal_register"]}
+    cols["document_number"] = [f"2026-{i:05d}" for i in range(count)]
+    cols["publication_date"] = ["2026-01-01"] * count
+    cols["abstract"] = [f"Abstract {i}" for i in range(count)]
+    cols["title"] = [f"Rule title {i}" for i in range(count)]
+    cols["document_type"] = ["Rule"] * count
+    cols["rin"] = ["2060-AA01"] * count
+    cols["html_url"] = [f"https://www.federalregister.gov/d/2026-{i:05d}" for i in range(count)]
+    cols["pdf_url"] = [f"https://www.federalregister.gov/p/2026-{i:05d}.pdf" for i in range(count)]
+    cols["body_html_url"] = [f"https://www.federalregister.gov/b/2026-{i:05d}.html" for i in range(count)]
+    cols["source_sha256"] = ["sha256:" + "e" * 64] * count
+
+    def fake_build(output_dir, **_kwargs):
+        observed = output_dir / build_fr.OUTPUT
+        pq.write_table(pa.table(cols, schema=src_schema), observed)
+        return observed
+
+    monkeypatch.setattr(build_fr, "build_federal_register", fake_build)
+    out = build_fr.merge_federal_register(tmp_path, since="2026-01-01", download_prior=lambda _k, _p: False)
+    with pq.ParquetFile(out) as file:
+        assert [file.metadata.row_group(i).num_rows for i in range(file.num_row_groups)] == [8000, 10]
+        assert file.read()["document_number"].to_pylist() == [f"2026-{i:05d}" for i in range(count)]
+    meta = _column_meta(out)
+    for kept in ("document_number", "publication_date", "document_type", "rin"):
+        assert meta[kept].is_stats_set and meta[kept].has_column_index, kept
+    assert not _has_dict(meta["abstract"])
+    assert _has_dict(meta["document_type"]) and _has_dict(meta["source_sha256"])
