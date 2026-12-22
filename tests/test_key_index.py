@@ -586,6 +586,24 @@ def test_second_keys_get_their_own_section_and_leave_tables_as_it_was(publish):
     assert built.to_pydict() == {"grp": ["g1", "g2", "g2"], "__row_pos": [1, 0, 2]}
 
 
+def test_publisher_orders_nullable_hearing_keys_and_preserves_source_positions(publish, monkeypatch):
+    columns = ("congress", "chamber", "event_id")
+    monkeypatch.setattr(key_index, "SECOND_KEYS", (("hearing_transcripts", columns),))
+    rows = {
+        "id": ["h0", "h1", "h2", "h3", "h4"],
+        "congress": ["119", "118", "118", "118", "118"],
+        "chamber": ["house", "house", "house", "senate", "house"],
+        "event_id": ["200", None, "100", "050", "100"],
+    }
+    code, manifest, _, bucket = publish({"hearing_transcripts": rows})
+    assert code == 0
+    entry = manifest["secondKeys"]["hearing_transcripts.congress.chamber.event_id"]
+    assert entry["identity"] == list(columns)
+    assert entry["unique"] is False
+    built = pq.read_table(io.BytesIO(bucket.objects[entry["key"]]))
+    assert built["__row_pos"].to_pylist() == [2, 4, 1, 3, 0]
+
+
 def test_second_keys_carry_forward_and_only_a_changed_table_rebuilds(publish):
     _, first, _, bucket = publish({"alpha": ALPHA, "beta": BETA})
     published = len(bucket.manifests)

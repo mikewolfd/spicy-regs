@@ -844,7 +844,10 @@ def test_derivations_and_read_presets_reference_known_tables_and_columns() -> No
         ("court_opinion_clusters", ("scdb_id",)),
         ("court_opinions", ("author_id",)),
         ("court_parentheticals", ("described_opinion_id",)),
+        ("hearing_transcripts", ("congress", "chamber", "event_id")),
+        ("lobbying_filings", ("client_id",)),
         ("lobbying_filings", ("registrant_id",)),
+        ("sam_opportunity_observations", ("naics_code_raw",)),
     } <= set(key_index.SECOND_KEYS)
     for table, key_columns in key_index.SECOND_KEYS:
         family = odcs_contracts.family_for_table(table)
