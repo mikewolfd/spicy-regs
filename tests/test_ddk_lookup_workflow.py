@@ -54,8 +54,18 @@ def test_publish_output_requires_the_full_release_id(tmp_path, release):
         assert result.returncode != 0 and not output.read_text()
 
 
-@pytest.mark.parametrize("expected", [RELEASE, ""])
-def test_survey_forwards_release_only_when_supplied_and_reports_failures(tmp_path, expected):
+@pytest.mark.parametrize(
+    ("event_name", "expected", "rejected"),
+    [
+        ("workflow_call", RELEASE, False),
+        ("workflow_call", "", True),
+        ("workflow_call", RELEASE[:24], True),
+        ("workflow_call", "x" * 64, True),
+        ("workflow_dispatch", "", False),
+        ("workflow_dispatch", RELEASE, False),
+    ],
+)
+def test_survey_requires_release_on_automatic_calls_and_reports_failures(tmp_path, event_name, expected, rejected):
     job = SURVEY["jobs"]["survey"]
     steps = job["steps"]
     actions = {step["uses"].split("@")[0]: step for step in steps if "uses" in step}
@@ -64,28 +74,39 @@ def test_survey_forwards_release_only_when_supplied_and_reports_failures(tmp_pat
     survey = next(step for step in steps if "check_ddk_lookups.py" in step.get("run", ""))
     assert steps.index(restore) < steps.index(survey) < steps.index(save)
     assert steps.index(survey) < steps.index(artifact)
+    assert survey["env"]["EVENT_NAME"] == "${{ github.event_name }}"
     assert survey["env"]["EXPECTED_RELEASE"] == "${{ inputs.expected_release }}"
     assert not survey.get("continue-on-error")
     # A failed viewer read must fail the job even when we can save the samples and report.
     result = subprocess.run(
         ["bash", "-ec", "uv() { printf '%s\\n' \"$@\"; return 7; }\n" + survey["run"]],
         cwd=tmp_path,
-        env={**os.environ, "RUNNER_TEMP": str(tmp_path), "EXPECTED_RELEASE": expected},
+        env={
+            **os.environ,
+            "RUNNER_TEMP": str(tmp_path),
+            "EVENT_NAME": event_name,
+            "EXPECTED_RELEASE": expected,
+        },
         capture_output=True,
         text=True,
     )
-    assert result.returncode == 7
-    assert result.stdout.splitlines() == [
-        "run",
-        "--no-sync",
-        "python",
-        "scripts/check_ddk_lookups.py",
-        "--output",
-        str(tmp_path / "ddk-lookups.json"),
-        "--cache-dir",
-        ".ddk-lookup-samples",
-        *(["--expected-release", expected] if expected else []),
-    ]
+    if rejected:
+        assert result.returncode == 2
+        assert "expected_release" in result.stdout
+        assert result.stdout.count("check_ddk_lookups.py") == 0
+    else:
+        assert result.returncode == 7
+        assert result.stdout.splitlines() == [
+            "run",
+            "--no-sync",
+            "python",
+            "scripts/check_ddk_lookups.py",
+            "--output",
+            str(tmp_path / "ddk-lookups.json"),
+            "--cache-dir",
+            ".ddk-lookup-samples",
+            *(["--expected-release", expected] if expected else []),
+        ]
     assert restore["with"]["path"] == save["with"]["path"] == ".ddk-lookup-samples"
     assert restore["with"]["key"] == save["with"]["key"] == "${{ env.SAMPLE_KEY }}"
     assert job["env"]["SAMPLE_KEY"].startswith(restore["with"]["restore-keys"])

@@ -1,6 +1,7 @@
 """Offline coverage of the daily SpicyGov lookup survey."""
 
 import duckdb
+import httpx
 import pytest
 
 from scripts import check_ddk_lookups as survey
@@ -48,13 +49,47 @@ def test_sample_ignores_partial_keys_and_preserves_exact_numbers_and_dates():
         ).fetchone() == (0,)
 
 
+def test_discover_skips_live_external_before_size_lookup():
+    def endpoint(alias, *cols):
+        return {"dataset": alias, "paths": [[{"field": col}] for col in cols]}
+
+    nodes = {
+        "mutable": ({"sourceMode": "live_external"}, {"code": "string"}),
+        "parts": ({"members": [{"byteSize": 32_000_000}] * 2}, {"county": "string"}),
+    }
+    snapshot = {
+        "id": "spicygov",
+        "catalog": {
+            "relationships": [
+                {"source": endpoint("mutable", "code"), "target": endpoint("parts", "county"), "match": "equal"}
+            ]
+        },
+        "federation": {"links": []},
+    }
+    assert survey.discover(snapshot, nodes) == {"parts": [("county",)]}
+
+
 def test_sample_picks_a_frequent_key_from_the_prefix_but_counts_all_rows():
-    with duckdb.connect(config={"threads": 1}) as db:
+    with duckdb.connect(config={"threads": 12}) as db:
+        db.execute("SET preserve_insertion_order = false")
         db.execute("CREATE TABLE source_keys AS SELECT 'first' AS code FROM range(65536)")
         db.execute("INSERT INTO source_keys SELECT 'later' FROM range(65538)")
         db.execute("INSERT INTO source_keys VALUES ('first')")
         real, count, _ = survey.sample(db, ("code",), {"code": "string"})
         assert (real, count) == (["first"], 65537)
+
+
+def test_sample_breaks_frequency_ties_deterministically_under_threads():
+    with duckdb.connect(config={"threads": 12}) as db:
+        db.execute("SET preserve_insertion_order = false")
+        db.execute("""
+            CREATE TABLE source_keys AS
+            SELECT 'b' AS c1, '1' AS c2
+            UNION ALL SELECT 'a', '2'
+            UNION ALL SELECT 'a', '1'
+        """)
+        real, count, _ = survey.sample(db, ("c1", "c2"), {"c1": "string", "c2": "string"})
+        assert (real, count) == (["a", "1"], 1)
 
 
 def test_sample_rejects_a_negative_control_that_now_exists():
@@ -169,9 +204,49 @@ def test_unchanged_files_reuse_counts_but_new_digest_requires_a_fresh_source_rea
             read()
 
 
-def test_expected_release_must_reach_the_viewer(monkeypatch):
-    import httpx
+def test_samples_rejects_live_external_before_member_lookup(tmp_path):
+    node = {"alias": "mutable", "sourceMode": "live_external"}
+    with duckdb.connect() as db:
+        with pytest.raises(ValueError, match="pinned"):
+            survey.samples(db, node, {"code": "string"}, [("code",)], tmp_path, 1)
 
+
+def test_samples_honors_hive_types_and_rejects_invalid_types(tmp_path):
+    node = {
+        "alias": "partitioned",
+        "sha256": "a" * 64,
+        "location": "https://data.spicygov.ai/generations/partitioned/example.parquet",
+        "byteSize": 64_000_000,
+        "hiveTypes": {"state": "VARCHAR", "congress": "BIGINT"},
+    }
+    grants = {"state": "string", "congress": "integer"}
+    sql_seen = []
+
+    class LocalSource:
+        def __init__(self, db):
+            self.db = db
+
+        def execute(self, sql, params=()):
+            if "read_parquet" in sql:
+                sql_seen.append(sql)
+                return self.db.execute(
+                    "CREATE OR REPLACE TEMP TABLE source_keys AS SELECT 'MI' AS state, 118::BIGINT AS congress"
+                )
+            return self.db.execute(sql, params)
+
+    with duckdb.connect() as db:
+        assert survey.samples(LocalSource(db), node, grants, [("state", "congress")], tmp_path, 1)[0][1] == 1
+        assert "hive_partitioning=true, hive_types={'congress': BIGINT, 'state': VARCHAR}" in sql_seen[0]
+        # Changing hiveTypes invalidates the sample cache.
+        node["hiveTypes"] = {"congress": "BIGINT"}
+        assert survey.samples(LocalSource(db), node, grants, [("state", "congress")], tmp_path, 1)[0][1] == 1
+        assert len(sql_seen) == 2
+        node["hiveTypes"] = {"congress": "DOUBLE"}
+        with pytest.raises(ValueError, match="Unsupported hiveTypes"):
+            survey.samples(LocalSource(db), node, grants, [("state", "congress")], tmp_path, 1)
+
+
+def test_expected_release_must_reach_the_viewer(monkeypatch):
     monkeypatch.setattr(survey.time, "sleep", lambda _: None)
     digest = "a" * 64
     short_id = "urn:ddk:release:external:" + digest[:24]
@@ -184,3 +259,206 @@ def test_expected_release_must_reach_the_viewer(monkeypatch):
         assert survey.live_catalog(client, digest) == snapshot
         with pytest.raises(ValueError, match="expected release"):
             survey.live_catalog(client, digest[:24] + "b" * 40)
+
+
+@pytest.mark.parametrize("bad_release", ["", "a" * 24, "g" * 64])
+def test_live_catalog_rejects_incomplete_release_id_before_request(bad_release):
+    calls = []
+
+    def handler(req):
+        calls.append(req)
+        raise AssertionError("should not contact viewer")
+
+    with httpx.Client(transport=httpx.MockTransport(handler), base_url=survey.VIEWER) as client:
+        with pytest.raises(ValueError, match="64-hex"):
+            survey.live_catalog(client, bad_release)
+    assert calls == []
+
+
+def _make_survey_fixture(extensions=None, *, include_extensions=True):
+    digest = "a" * 64
+    release_id = "urn:ddk:release:external:" + digest[:24]
+    nodes = {}
+    reps = []
+    rels = []
+    specs = [
+        ("cms-open-payments-summaries", "npi", "1234567890", 3),
+        ("indexed-table", "item_id", "item-1", 8),
+        ("court-opinion-clusters", "court_id", "mich", 8),
+    ]
+    for alias, col, _, count in specs:
+        binding = {
+            "datasetId": f"urn:spicy-regs:dataset:{alias}",
+            "versionId": f"urn:ddk:version:{alias}",
+            "representationId": f"urn:ddk:rep:{alias}",
+            "releaseId": release_id,
+        }
+        nodes[alias] = (
+            {
+                "alias": alias,
+                "catalogSha256": digest,
+                "binding": binding,
+                "byteSize": 64_000_000,
+                "sha256": digest,
+                "location": f"https://data.spicygov.ai/generations/{alias}/data.parquet",
+            },
+            {col: "string"},
+        )
+        reps.append({"id": binding["representationId"], "rowCount": count})
+    rels.append(
+        {
+            "match": "equal",
+            "source": {"dataset": "cms-open-payments-summaries", "paths": [[{"field": "npi"}]]},
+            "target": {"dataset": "indexed-table", "paths": [[{"field": "item_id"}]]},
+        }
+    )
+    rels.append(
+        {
+            "match": "equal",
+            "source": {"dataset": "court-opinion-clusters", "paths": [[{"field": "court_id"}]]},
+            "target": {"dataset": "indexed-table", "paths": [[{"field": "item_id"}]]},
+        }
+    )
+    catalog: dict[str, object] = {
+        "releases": [{"id": release_id, "reference": {"value": digest}}],
+        "representations": reps,
+        "relationships": rels,
+    }
+    if include_extensions:
+        catalog["extensions"] = extensions
+    snapshot = {
+        "title": "SpicyGov",
+        "activeReleaseId": release_id,
+        "identity": {"catalogSha256": digest},
+        "catalog": catalog,
+        "federation": {"links": [], "digest": "f" * 64},
+    }
+    return snapshot, nodes, {alias: (val, count) for alias, _, val, count in specs}
+
+
+def _mock_viewer(specs, access_paths):
+    def handler(req):
+        import json
+
+        payload = json.loads(req.content)
+        alias = payload["datasetId"].removeprefix("urn:spicy-regs:dataset:")
+        col = payload["columns"][0]
+        filt = payload["filters"][0]["value"]
+        real_val, count = specs[alias]
+        offset = payload.get("offset", 0)
+        limit = payload["limit"]
+        total_matches = count if filt == real_val else 0
+        size = max(0, min(total_matches - offset, limit))
+        more = offset + size < total_matches
+        body = {
+            "status": "ok",
+            "binding": {k: payload[k] for k in ("datasetId", "versionId", "representationId", "releaseId")},
+            "columns": [col],
+            "rows": [{col: filt} for _ in range(size)],
+            "returned": size,
+            "total": min(total_matches, offset + size + 1),
+            "hasMore": more,
+            "continuation": "more" if more else "complete",
+            "outcome": "more" if more else ("complete" if size else "exhausted_empty"),
+            "readEvidence": {
+                "details": {
+                    "accessPath": access_paths[alias],
+                    "rowGroupsTotal": 100,
+                    "rowGroupsScanned": 1,
+                    "rangeRequests": 5,
+                    "bytesFetched": 1024,
+                }
+            },
+        }
+        if more:
+            body["nextCursor"] = f"c-{offset + size}"
+        return httpx.Response(200, json=body)
+
+    return httpx.MockTransport(handler)
+
+
+def _patch_survey_fixture(monkeypatch, nodes, specs):
+    monkeypatch.setattr(survey, "bindings", lambda _snap: nodes)
+
+    def fake_samples(_db, node, _grants, groups, _cache_dir, _row_count):
+        val, count = specs[node["alias"]]
+        return [([val], count, [survey.ABSENT["string"]]) for _ in groups]
+
+    monkeypatch.setattr(survey, "samples", fake_samples)
+
+
+def test_survey_full_fixture_with_indexed_and_scan_pagination(monkeypatch, tmp_path):
+    extensions = {
+        survey.INDEX_EXTENSION_KEY: {
+            "indexes": [
+                {"dataset": "cms-open-payments-summaries", "columns": ["npi"]},
+                {"dataset": "indexed-table", "columns": ["item_id"]},
+            ]
+        }
+    }
+    snapshot, nodes, specs = _make_survey_fixture(extensions=extensions)
+    _patch_survey_fixture(monkeypatch, nodes, specs)
+    paths = {
+        "cms-open-payments-summaries": "key-index",
+        "indexed-table": "key-index",
+        "court-opinion-clusters": "scan",
+    }
+    report = {"requests": [], "errors": []}
+    with httpx.Client(transport=_mock_viewer(specs, paths), base_url=survey.VIEWER) as client:
+        survey.survey(client, None, tmp_path, snapshot, report)
+    assert report["errors"] == []
+    assert report["keys"] == 3
+    by_key = {(r["dataset"], tuple(r["columns"]), r["kind"]): r for r in report["requests"]}
+    assert by_key[("indexed-table", ("item_id",), "last")]["total"] == 8
+    assert by_key[("court-opinion-clusters", ("court_id",), "real")]["errors"] == []
+    assert by_key[("court-opinion-clusters", ("court_id",), "real")]["accessPath"] == "scan"
+
+
+def test_survey_missing_index_extension_retains_unaffected_results(monkeypatch, tmp_path):
+    snapshot, nodes, specs = _make_survey_fixture(include_extensions=False)
+    _patch_survey_fixture(monkeypatch, nodes, specs)
+    paths = {
+        "cms-open-payments-summaries": "scan",
+        "indexed-table": "key-index",
+        "court-opinion-clusters": "scan",
+    }
+    report = {"requests": [], "errors": []}
+    with httpx.Client(transport=_mock_viewer(specs, paths), base_url=survey.VIEWER) as client:
+        survey.survey(client, None, tmp_path, snapshot, report)
+    assert f"Missing {survey.INDEX_EXTENSION_KEY} extension metadata" in report["errors"]
+    assert any("cms-open-payments-summaries.npi" in err for err in report["errors"])
+    unaffected = [
+        r for r in report["requests"] if r["dataset"] in ("indexed-table", "court-opinion-clusters")
+    ]
+    assert unaffected and all(r["errors"] == [] for r in unaffected)
+
+
+def test_survey_reports_missing_second_key_and_keeps_scan_control_passing(monkeypatch, tmp_path):
+    extensions = {
+        survey.INDEX_EXTENSION_KEY: {
+            "indexes": [
+                {"dataset": "indexed-table", "columns": ["item_id"]},
+                {"dataset": "", "columns": []},
+            ]
+        }
+    }
+    snapshot, nodes, specs = _make_survey_fixture(extensions=extensions)
+    _patch_survey_fixture(monkeypatch, nodes, specs)
+    paths = {
+        "cms-open-payments-summaries": "scan",
+        "indexed-table": "key-index",
+        "court-opinion-clusters": "scan",
+    }
+    report = {"requests": [], "errors": []}
+    with httpx.Client(transport=_mock_viewer(specs, paths), base_url=survey.VIEWER) as client:
+        survey.survey(client, None, tmp_path, snapshot, report)
+    assert any(
+        "cms-open-payments-summaries.npi" in err and "SECOND_KEYS" in err for err in report["errors"]
+    )
+    assert any(f"Invalid {survey.INDEX_EXTENSION_KEY} entry" in err for err in report["errors"])
+    cms_reqs = [r for r in report["requests"] if r["dataset"] == "cms-open-payments-summaries"]
+    assert cms_reqs and all("missing or unexpected access path" in r["errors"] for r in cms_reqs)
+    control = [r for r in report["requests"] if r["dataset"] == "court-opinion-clusters"]
+    assert control and all(r["errors"] == [] for r in control)
+    indexed = [r for r in report["requests"] if r["dataset"] == "indexed-table"]
+    assert indexed and all(r["errors"] == [] for r in indexed)

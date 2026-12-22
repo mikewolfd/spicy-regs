@@ -14,14 +14,19 @@ import os
 from pathlib import Path
 import re
 import time
+from typing import Any
 
 import duckdb
 import httpx
 
+from spicy_regs.ddk_bridge import _normalize_dataset_alias
 from spicy_regs.duckdb_settings import load_public_http
+from spicy_regs.key_index import SECOND_KEYS
 
 VIEWER = "https://ddk.spicygov.ai/api/"
 AGENT = "SpicyGov-lookup-survey/1"
+INDEX_EXTENSION_KEY = "urn:ddk:catalog:key-indexes"
+RELEASE_ID_RE = re.compile(r"[0-9a-f]{64}")
 MIN_BYTES = 64_000_000
 MAX_SECONDS = 8
 PAGE_SIZE = 5
@@ -54,6 +59,8 @@ def discover(snapshot, nodes):
                 continue
             alias = end["dataset"]
             node, grants = nodes[alias]
+            if node.get("sourceMode") == "live_external":
+                continue
             size = node.get("byteSize") or sum(m["byteSize"] for m in node["members"])
             if size < MIN_BYTES:
                 continue
@@ -77,7 +84,9 @@ def sample(db, cols, grants):
     select = ", ".join(fields)
     present = " AND ".join(f"NULLIF(trim(CAST({f} AS VARCHAR)), '') IS NOT NULL" for f in fields)
     real = db.execute(f"""
-        SELECT {select} FROM (SELECT {select} FROM source_keys WHERE {present} LIMIT 65536)
+        SELECT {select} FROM (
+            SELECT {select} FROM source_keys WHERE {present} ORDER BY rowid LIMIT 65536
+        )
         GROUP BY ALL ORDER BY count(*) DESC, {select} LIMIT 1
     """).fetchone()
     if real is None:
@@ -96,18 +105,37 @@ def sample(db, cols, grants):
     return encode(real), total, encode(absent)
 
 
+def _parquet_options(node):
+    hive = node.get("hiveTypes") or {}
+    if not isinstance(hive, dict) or any(
+        not isinstance(k, str) or v not in ("VARCHAR", "BIGINT") for k, v in hive.items()
+    ):
+        raise ValueError(f"Unsupported hiveTypes: {hive!r}")
+    if not hive:
+        return "hive_partitioning=false"
+    types = ", ".join("'" + k.replace("'", "''") + "': " + v for k, v in sorted(hive.items()))
+    return f"hive_partitioning=true, hive_types={{{types}}}"
+
+
 def samples(db, node, grants, keys, cache_dir, row_count):
+    if node.get("sourceMode") == "live_external":
+        raise ValueError("Expected pinned SpicyGov generation files")
     members = node.get("members") or [{k: node[k] for k in ("location", "sha256", "byteSize")}]
     urls = [m.get("path") or m["location"] for m in members]
-    if node.get("sourceMode") == "live_external" or any(
+    if any(
         not re.fullmatch(r"https://data\.spicygov\.ai/generations/[\w./=-]+\.parquet", url)
         or ".." in url
-        or not re.fullmatch("[0-9a-f]{64}", member["sha256"])
+        or not isinstance(member.get("sha256"), str)
+        or not RELEASE_ID_RE.fullmatch(member["sha256"])
         for url, member in zip(urls, members, strict=True)
     ):
         raise ValueError("Expected pinned SpicyGov generation files")
+    parquet_opts = _parquet_options(node)
+    hive = node.get("hiveTypes") or {}
     columns = sorted({c for key in keys for c in key})
     pins = [node["alias"], members, row_count, keys, [grants[c] for c in columns], ABSENT]
+    if hive:
+        pins.append(dict(sorted(hive.items())))
     digest = sha256(json.dumps(pins, sort_keys=True).encode()).hexdigest()
     path = cache_dir / (sha256(node["alias"].encode()).hexdigest() + ".json")
     if path.exists():
@@ -116,7 +144,7 @@ def samples(db, node, grants, keys, cache_dir, row_count):
             return cached["records"]
     projection = ", ".join(map(identifier, columns))
     db.execute(
-        f"CREATE OR REPLACE TEMP TABLE source_keys AS SELECT {projection} FROM read_parquet(?, hive_partitioning=false)",
+        f"CREATE OR REPLACE TEMP TABLE source_keys AS SELECT {projection} FROM read_parquet(?, {parquet_opts})",
         [urls],
     )
     if db.execute("SELECT count(*) FROM source_keys").fetchone()[0] != row_count:
@@ -197,6 +225,51 @@ def probe(client, node, cols, values, count, indexed, kind, offset=0):
     return result
 
 
+def _declared_second_keys():
+    exact = set()
+    prefixes = set()
+    for table, columns in SECOND_KEYS:
+        alias = _normalize_dataset_alias(table)
+        exact.add((alias, frozenset(columns)))
+        for n in range(1, len(columns)):
+            prefixes.add((alias, frozenset(columns[:n])))
+    return exact, prefixes
+
+
+def load_index_metadata(catalog: dict[str, Any]):
+    """Extract catalog-advertised key indexes without aborting when metadata is incomplete."""
+    extensions = catalog.get("extensions")
+    if not isinstance(extensions, dict) or INDEX_EXTENSION_KEY not in extensions:
+        return set(), set(), [f"Missing {INDEX_EXTENSION_KEY} extension metadata"]
+    ext: Any = extensions[INDEX_EXTENSION_KEY]
+    indexes: Any = ext.get("indexes") if isinstance(ext, dict) else None
+    if not isinstance(indexes, list):
+        return set(), set(), [f"Invalid {INDEX_EXTENSION_KEY} extension metadata"]
+    exact = set()
+    prefixes = set()
+    errors = []
+    for pos, raw_entry in enumerate(indexes):
+        if not isinstance(raw_entry, dict):
+            errors.append(f"Invalid {INDEX_EXTENSION_KEY} entry at index {pos}")
+            continue
+        item: Any = raw_entry
+        dataset = item.get("dataset")
+        columns = item.get("columns")
+        if (
+            not isinstance(dataset, str)
+            or not dataset
+            or not isinstance(columns, list)
+            or not columns
+            or any(not isinstance(c, str) or not c for c in columns)
+        ):
+            errors.append(f"Invalid {INDEX_EXTENSION_KEY} entry at index {pos}")
+            continue
+        exact.add((dataset, frozenset(columns)))
+        for n in range(1, len(columns)):
+            prefixes.add((dataset, frozenset(columns[:n])))
+    return exact, prefixes, errors
+
+
 def survey(client, db, cache_dir, snapshot, report):
     nodes = bindings(snapshot)
     keys = discover(snapshot, nodes)
@@ -204,26 +277,37 @@ def survey(client, db, cache_dir, snapshot, report):
         raise ValueError("No eligible link keys")
     catalog = snapshot["catalog"]
     rows = {r["id"]: r.get("rowCount") for r in catalog["representations"]}
-    indexes = catalog["extensions"]["urn:ddk:catalog:key-indexes"]["indexes"]
-    exact = {(i["dataset"], frozenset(i["columns"])) for i in indexes}
-    prefixes = {(i["dataset"], frozenset(i["columns"][:n])) for i in indexes for n in range(1, len(i["columns"]))}
+    exact, prefixes, index_errors = load_index_metadata(catalog)
+    declared_exact, declared_prefixes = _declared_second_keys()
+    report["errors"].extend(index_errors)
     report["keys"] = sum(map(len, keys.values()))
     for alias, groups in keys.items():
         node, grants = nodes[alias]
         print(f"Checking {alias} {groups}", flush=True)
         try:
-            records = samples(db, node, grants, groups, cache_dir, rows[node["binding"]["representationId"]])
+            row_count = rows[node["binding"]["representationId"]]
+            records = samples(db, node, grants, groups, cache_dir, row_count)
         except Exception as exc:
             report["errors"].append(f"{alias} {groups}: {exc}")
             continue
         for cols, (real, count, absent) in zip(groups, records, strict=True):
             pair = alias, frozenset(cols)
-            indexed = pair in exact
+            if pair in declared_exact and pair not in exact:
+                report["errors"].append(
+                    f"{alias}.{'+'.join(cols)}: missing catalog key-index entry (declared in key_index.SECOND_KEYS)"
+                )
+            elif pair in declared_prefixes and pair not in exact and pair not in prefixes:
+                report["errors"].append(
+                    f"{alias}.{'+'.join(cols)}: missing catalog key-index prefix metadata "
+                    "(declared in key_index.SECOND_KEYS)"
+                )
+            indexed = pair in exact or pair in declared_exact
+            prefixed = pair in prefixes or pair in declared_prefixes
             # The viewer can reorder at most 10,000 matches for a leading subset of a composite key.
             # Exact indexes stream in source order and have no such limit.
             results = report["requests"]
-            results.append(probe(client, node, cols, absent, 0, indexed or pair in prefixes, "absent"))
-            required = indexed or (pair in prefixes and count <= 10_000)
+            results.append(probe(client, node, cols, absent, 0, indexed or prefixed, "absent"))
+            required = indexed or (prefixed and count <= 10_000)
             results.append(probe(client, node, cols, real, count, required, "real"))
             # A final indexed page checks the exact total. Deep offsets on scans can exceed the range budget.
             if count > PAGE_SIZE and results[-1]["accessPath"] == "key-index":
@@ -231,6 +315,8 @@ def survey(client, db, cache_dir, snapshot, report):
 
 
 def live_catalog(client, expected_release):
+    if expected_release is not None and not RELEASE_ID_RE.fullmatch(expected_release):
+        raise ValueError(f"Expected release must be a full 64-hex release ID, got {expected_release!r}")
     # The viewer may briefly retain the previous catalog after federation refresh.
     for attempt in range(7):
         snapshot = client.get("catalogs/spicygov").raise_for_status().json()
