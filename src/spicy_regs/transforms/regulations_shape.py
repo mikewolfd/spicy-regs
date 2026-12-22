@@ -19,7 +19,7 @@ from typing import Any, cast
 
 import pyarrow as pa
 
-from spicy_regs.parquet_layout import ParquetWriter, write_query
+from spicy_regs.parquet_layout import ParquetWriter, TableLayoutPolicy, write_query
 from spicy_regs.schemas.regulations_original import DETAIL_TABLES, SHA256_PATTERN, SOURCE_SHA256
 from spicy_regs.schemas.regulations_subjects import SOURCE_COLUMNS, RECEIPT_COLUMNS
 
@@ -668,13 +668,15 @@ def _own_metadata(schema: pa.Schema) -> dict[str, str]:
 
 
 def mapped_table(dataset: str, text: Path, destination: Path, *, row_group_rows: int | None = None,
-                 preserve_metadata: bool = True, validate_identities: bool = False) -> Path:
+                 preserve_metadata: bool = True, validate_identities: bool = False,
+                 layout: TableLayoutPolicy | None = None) -> Path:
     """``text``'s rows, in the text shape a builder writes (``SOURCE_COLUMNS``), mapped to the published columns.
 
     A batch at a time, in ``text``'s order, through :func:`shape_records`: a row the mapper refuses fails the caller.
     Keep builder metadata by default, including state such as the ``cfr_sections`` placement marker.
-    ``row_group_rows`` fixes the published layout readers fetch by range. Identity validation
-    enforces the declared key across batches when replacing receipt-bundle admission.
+    ``row_group_rows`` fixes the published layout readers fetch by range; when omitted, an opt-in ``layout`` policy
+    supplies the target row-group size, statistics, and dictionary settings. Identity validation enforces the
+    declared key across batches when replacing receipt-bundle admission.
     """
     import pyarrow.parquet as pq
 
@@ -691,9 +693,10 @@ def mapped_table(dataset: str, text: Path, destination: Path, *, row_group_rows:
         identity_fields = policy.identity_fields
         required_offsets = tuple(i for i, name in enumerate(identity_fields)
                                  if name not in policy.nullable_identity_fields)
-    # Whole row groups per batch, so every group but the last holds ``row_group_rows``.
-    rows = 10_000 if row_group_rows is None else row_group_rows * max(1, 10_000 // row_group_rows)
-    with ParquetWriter(destination, schema, compression="zstd") as writer:
+    effective_rows = layout.row_group_rows if row_group_rows is None and layout else row_group_rows
+    # Whole row groups per batch, so every group but the last holds ``effective_rows``.
+    rows = 10_000 if effective_rows is None else effective_rows * max(1, 10_000 // effective_rows)
+    with ParquetWriter(destination, schema, compression="zstd", layout=layout) as writer:
         for batch in source.iter_batches(batch_size=rows):
             shaped = shape_records(dataset, batch.to_pylist())
             if identity_fields:
@@ -702,5 +705,5 @@ def mapped_table(dataset: str, text: Path, destination: Path, *, row_group_rows:
                     if any(key[i] is None for i in required_offsets) or key in seen:
                         raise RegulationsShapeError(f"{dataset}: null or duplicate subject identity {key!r}")
                     seen.add(key)
-            writer.write_table(pa.Table.from_pylist(shaped, schema=schema), row_group_size=row_group_rows)
+            writer.write_table(pa.Table.from_pylist(shaped, schema=schema), row_group_size=effective_rows)
     return destination

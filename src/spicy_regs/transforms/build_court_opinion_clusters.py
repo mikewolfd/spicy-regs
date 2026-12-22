@@ -47,7 +47,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 from loguru import logger
 
-from spicy_regs.parquet_layout import ParquetWriter
+from spicy_regs.parquet_layout import BufferedParquetWriter, table_layout
 from spicy_regs import court_bulk
 from spicy_regs.local_data import file_signature
 from spicy_regs.processing_checkpoints import custom_metadata
@@ -313,10 +313,14 @@ def with_cluster_source_link(batch: pa.RecordBatch) -> pa.RecordBatch:
 
 
 def _add_empty_links(source: Path, destination: Path) -> None:
-    with pq.ParquetFile(source) as prior, ParquetWriter(destination, _NATIVE_SCHEMA, compression="zstd") as writer:
+    layout = table_layout("court_opinion_clusters")
+    with (
+        pq.ParquetFile(source) as prior,
+        BufferedParquetWriter(destination, _NATIVE_SCHEMA, compression="zstd", layout=layout) as writer,
+    ):
         writer.add_key_value_metadata(custom_metadata(source))
         for batch in prior.iter_batches(batch_size=BATCH_ROWS):
-            writer.write_batch(with_cluster_source_link(batch), row_group_size=BATCH_ROWS)
+            writer.write_batch(with_cluster_source_link(batch))
 
 
 def build_court_opinion_clusters(
@@ -556,6 +560,8 @@ def build_court_opinion_clusters(
             con.execute(f"SET temp_directory='{spill_dir}'")
 
             staged = output_dir / f'.clusters-merged-{uuid4().hex}.parquet'
+            clusters_layout = table_layout("court_opinion_clusters")
+            assert clusters_layout is not None
             merge_local_prior(
                 con,
                 columns=COLUMNS,
@@ -564,7 +570,9 @@ def build_court_opinion_clusters(
                 prior_file=merge_prior,
                 new_file=typed_new,
                 out_file=staged,
+                row_group_size=clusters_layout.row_group_rows,
                 carry_unchanged_column="source_sha256" if digest is None else None,
+                layout=clusters_layout,
             )
         finally:
             con.close()

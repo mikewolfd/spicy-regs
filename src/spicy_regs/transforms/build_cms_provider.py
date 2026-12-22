@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pyarrow as pa
 
+from spicy_regs.parquet_layout import table_layout
 from spicy_regs.parquet_rows import write_rows
 from spicy_regs.transforms.cms_drug_spending import json_value, measurement
 
@@ -143,4 +144,4 @@ def build_cms_provider(records, output_dir: Path, *, scope, year: int):
 
     output_dir = Path(output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
-    return write_rows(rows(), output_dir / OUTPUT, SCHEMA)
+    return write_rows(rows(), output_dir / OUTPUT, SCHEMA, layout=table_layout(TABLE))

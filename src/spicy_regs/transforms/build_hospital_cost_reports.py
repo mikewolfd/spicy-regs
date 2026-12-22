@@ -8,6 +8,7 @@ from pathlib import Path
 import pyarrow as pa
 import pyarrow.parquet as pq
 
+from spicy_regs.parquet_layout import table_layout
 from spicy_regs.parquet_rows import write_rows
 from spicy_regs.transforms.cms_drug_spending import measurement
 
@@ -134,7 +135,7 @@ def build_hospital_cost_reports(reader, output_dir: Path, *, measures=tuple(MEAS
                         raise ValueError("Ambiguous repeated hospital measurement cell")
                     chosen[key] = row
                 yield row
-    files.append(write_rows(cells(), output_dir / f"{CELLS}.parquet", CELL_SCHEMA))
+    files.append(write_rows(cells(), output_dir / f"{CELLS}.parquet", CELL_SCHEMA, layout=table_layout(CELLS)))
     reader.verify_unchanged()
 
     def measurements():
