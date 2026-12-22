@@ -30,10 +30,10 @@ RELEASE_ID_RE = re.compile(r"[0-9a-f]{64}")
 MIN_BYTES = 64_000_000
 MAX_SECONDS = 8
 PAGE_SIZE = 5
-# Live SpicyGov enforces 256 Range requests per read (~3 requests per scanned row group).
+# Live SpicyGov enforces 256 Range requests per read (~3 requests per column per scanned row group).
 VIEWER_RANGE_REQUEST_CAP = 256
 SCAN_RANGE_REQUEST_BUDGET = 240
-MAX_SCAN_TERMINAL_ROW_GROUPS = 64
+MAX_SCAN_TERMINAL_ROW_GROUPS = 48
 RANGE_REQUESTS_PER_ROW_GROUP = 3
 READ_DETAIL_KEYS = (
     "accessPath",
@@ -124,7 +124,7 @@ def sample(db, cols, grants):
 def _parquet_options(node):
     hive = node.get("hiveTypes") or {}
     if not isinstance(hive, dict) or any(
-        not isinstance(k, str) or v not in ("VARCHAR", "BIGINT") for k, v in hive.items()
+        not isinstance(k, str) or not k or v not in ("VARCHAR", "BIGINT") for k, v in hive.items()
     ):
         raise ValueError(f"Unsupported hiveTypes: {hive!r}")
     if not hive:
@@ -183,9 +183,10 @@ def check_page(body, request, count, indexed, seconds):
     if seconds > MAX_SECONDS:
         errors.append("over 8 seconds")
     if body.get("status") != "ok":
-        errors.append(body.get("error", {}).get("code") or "lookup did not succeed")
+        err = body.get("error")
+        errors.append((err.get("code") if isinstance(err, dict) else None) or "lookup did not succeed")
         return errors
-    path = body.get("readEvidence", {}).get("details", {}).get("accessPath")
+    path = _read_details(body).get("accessPath")
     if path not in ("scan", "key-index") or (indexed and path != "key-index"):
         errors.append("missing or unexpected access path")
     if any(
@@ -212,7 +213,8 @@ def check_page(body, request, count, indexed, seconds):
 
 
 def _read_details(body):
-    details = body.get("readEvidence", {}).get("details")
+    evidence = body.get("readEvidence")
+    details = evidence.get("details") if isinstance(evidence, dict) else None
     if not isinstance(details, dict):
         return {}
     return {k: details[k] for k in READ_DETAIL_KEYS if k in details}
@@ -243,7 +245,8 @@ def probe(client, node, cols, values, count, indexed, kind, offset=0, *, allow_b
         body = response.raise_for_status().json()
         status = body.get("status")
         has_more = body.get("hasMore") if isinstance(body.get("hasMore"), bool) else None
-        error_code = body.get("error", {}).get("code") if status != "ok" else None
+        raw_error = body.get("error")
+        error_code = raw_error.get("code") if (status != "ok" and isinstance(raw_error, dict)) else None
         details = _read_details(body)
         if status == "ok" and has_more is not None:
             count_scope = "page" if has_more else "full"
@@ -252,7 +255,14 @@ def probe(client, node, cols, values, count, indexed, kind, offset=0, *, allow_b
             count_scope = None
             total_kind = None
         budget_exceeded = allow_budget_exceeded and status == "unknown" and error_code == "remote_budget"
-        errors = [] if budget_exceeded else check_page(body, request, count, indexed, elapsed)
+        if budget_exceeded:
+            errors = []
+        else:
+            errors = check_page(body, request, count, indexed, elapsed)
+            if allow_budget_exceeded and status == "ok" and errors == ["over 8 seconds"]:
+                budget_exceeded = True
+                error_code = "over_8_seconds"
+                errors = []
         result.update(
             status=status,
             returned=body.get("returned"),
@@ -270,6 +280,23 @@ def probe(client, node, cols, values, count, indexed, kind, offset=0, *, allow_b
         if error_code is not None:
             result["errorCode"] = error_code
         if budget_exceeded:
+            result["budgetExceeded"] = True
+    except httpx.TimeoutException as exc:
+        elapsed = round(time.monotonic() - start, 3)
+        result.update(
+            status="timeout" if allow_budget_exceeded else "error",
+            countScope=None,
+            totalKind=None,
+            hasMore=None,
+            continuation=None,
+            hasNextCursor=False,
+            accessPath=None,
+            readDetails={},
+            errors=[] if allow_budget_exceeded else [str(exc)],
+            seconds=elapsed,
+        )
+        if allow_budget_exceeded:
+            result["errorCode"] = "timeout"
             result["budgetExceeded"] = True
     except (httpx.HTTPError, KeyError, TypeError, ValueError) as exc:
         result.update(
@@ -300,13 +327,19 @@ def _scan_terminal_plan(real_result):
             "rangeRequestBudget": SCAN_RANGE_REQUEST_BUDGET,
             "viewerRangeRequestCap": VIEWER_RANGE_REQUEST_CAP,
         }
+    reqs_per_rg = RANGE_REQUESTS_PER_ROW_GROUP * max(1, len(real_result.get("columns") or ()))
     rg_scanned = details.get("rowGroupsScanned")
     page_reqs = details.get("rangeRequests")
-    if isinstance(rg_scanned, int) and isinstance(page_reqs, int):
-        footer_overhead = max(0, page_reqs - rg_scanned * RANGE_REQUESTS_PER_ROW_GROUP)
+    if (
+        isinstance(rg_scanned, int)
+        and not isinstance(rg_scanned, bool)
+        and isinstance(page_reqs, int)
+        and not isinstance(page_reqs, bool)
+    ):
+        footer_overhead = max(0, page_reqs - rg_scanned * reqs_per_rg)
     else:
         footer_overhead = 0
-    estimated = footer_overhead + rg_total * RANGE_REQUESTS_PER_ROW_GROUP
+    estimated = footer_overhead + rg_total * reqs_per_rg
     reasons = []
     if rg_total > MAX_SCAN_TERMINAL_ROW_GROUPS:
         reasons.append(
@@ -320,6 +353,7 @@ def _scan_terminal_plan(real_result):
     info = {
         "rowGroupsTotal": rg_total,
         "rowGroupsLimit": MAX_SCAN_TERMINAL_ROW_GROUPS,
+        "rangeRequestsPerRowGroup": reqs_per_rg,
         "footerRangeOverhead": footer_overhead,
         "estimatedRangeRequests": estimated,
         "rangeRequestBudget": SCAN_RANGE_REQUEST_BUDGET,
@@ -346,7 +380,7 @@ def _terminal_evidence(last_result, plan_info=None):
         return {
             "status": "budget_exceeded",
             "errorCode": last_result.get("errorCode"),
-            "reason": f"scan terminal jump hit viewer {last_result.get('errorCode')} cap",
+            "reason": f"scan terminal jump hit {last_result.get('errorCode')}",
             **evidence,
         }
     if last_result.get("errors"):
@@ -380,7 +414,7 @@ def format_summary(report):
         f"({counts['exactPage']} single-page, {counts['exactTerminal']} terminal), "
         f"{counts['pageOnly']} page-only "
         f"({counts['terminalSkippedBudget']} skipped for scan budget, "
-        f"{counts['terminalBudgetExceeded']} hit remote_budget), "
+        f"{counts['terminalBudgetExceeded']} exceeded scan budget/timeout), "
         f"{counts['failed']} failed."
     )
     return "\n".join([summary, *report["errors"]])
@@ -483,11 +517,16 @@ def survey(client, db, cache_dir, snapshot, report):
             # The viewer can reorder at most 10,000 matches for a leading subset of a composite key.
             # Exact indexes stream in source order and have no such limit.
             results = report["requests"]
-            results.append(probe(client, node, cols, absent, 0, indexed or prefixed, "absent"))
+            absent_result = probe(client, node, cols, absent, 0, indexed or prefixed, "absent")
+            results.append(absent_result)
             required = indexed or (prefixed and count <= 10_000)
             real_result = probe(client, node, cols, real, count, required, "real")
             results.append(real_result)
-            page_lower_bound = real_result.get("total") if real_result.get("totalKind") == "lower_bound" else None
+            page_lower_bound = (
+                real_result.get("total")
+                if not real_result["errors"] and real_result.get("totalKind") == "lower_bound"
+                else None
+            )
             if real_result["errors"]:
                 count_verification = "failed"
                 exact_verified = False
@@ -538,20 +577,27 @@ def survey(client, db, cache_dir, snapshot, report):
                         count_verification = "exact_terminal"
                         exact_verified = True
                         verified_total = last_result.get("total")
-            key_results.append(
-                {
-                    "dataset": alias,
-                    "columns": list(cols),
-                    "expected": count,
-                    "indexRequired": required,
-                    "accessPath": real_result.get("accessPath"),
-                    "countVerification": count_verification,
-                    "exactCountVerified": exact_verified,
-                    "verifiedTotal": verified_total,
-                    "pageTotalLowerBound": page_lower_bound,
-                    "terminalCheck": terminal_check,
-                }
-            )
+            absent_ok = not absent_result["errors"]
+            if not absent_ok:
+                count_verification = "failed"
+                exact_verified = False
+                verified_total = None
+            entry: dict[str, Any] = {
+                "dataset": alias,
+                "columns": list(cols),
+                "expected": count,
+                "indexRequired": required,
+                "accessPath": real_result.get("accessPath"),
+                "absentOk": absent_ok,
+                "countVerification": count_verification,
+                "exactCountVerified": exact_verified,
+                "verifiedTotal": verified_total,
+                "pageTotalLowerBound": page_lower_bound,
+                "terminalCheck": terminal_check,
+            }
+            if not absent_ok:
+                entry["absentErrors"] = absent_result["errors"]
+            key_results.append(entry)
     report["counts"] = summarize_counts(key_results)
 
 
@@ -587,6 +633,7 @@ def main():
                 catalogSha256=snapshot["identity"]["catalogSha256"],
             )
             load_public_http(db)
+            db.execute("SET preserve_insertion_order = true")
             db.execute("SET disable_parquet_prefetching = true")
             survey(client, db, args.cache_dir, snapshot, report)
             end = client.get("catalogs/spicygov").raise_for_status().json()

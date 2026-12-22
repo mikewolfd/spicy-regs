@@ -243,6 +243,9 @@ def test_samples_honors_hive_types_and_rejects_invalid_types(tmp_path):
         node["hiveTypes"] = {"congress": "BIGINT"}
         assert survey.samples(LocalSource(db), node, grants, [("state", "congress")], tmp_path, 1)[0][1] == 1
         assert len(sql_seen) == 2
+        node["hiveTypes"] = {"": "VARCHAR"}
+        with pytest.raises(ValueError, match="Unsupported hiveTypes"):
+            survey.samples(LocalSource(db), node, grants, [("state", "congress")], tmp_path, 1)
         node["hiveTypes"] = {"congress": "DOUBLE"}
         with pytest.raises(ValueError, match="Unsupported hiveTypes"):
             survey.samples(LocalSource(db), node, grants, [("state", "congress")], tmp_path, 1)
@@ -607,6 +610,131 @@ def test_survey_skips_scan_without_row_group_metadata_and_tracks_sample_failure(
     assert counts["failed"] == 1
     assert counts["exactTerminal"] == 1
     assert counts["pageOnly"] == 1
+
+
+def test_review_hardening_guards_and_budget_degradation(monkeypatch, tmp_path):
+    # Non-dict error/readEvidence payloads do not crash check_page() or probe().
+    req = {
+        "datasetId": "d",
+        "versionId": "v",
+        "representationId": "r",
+        "releaseId": "rel",
+        "columns": ["c"],
+        "filters": [{"column": "c", "op": "eq", "value": "x"}],
+        "limit": 5,
+    }
+    assert survey.check_page({"status": "unknown", "error": "oops"}, req, 1, False, 0.1) == [
+        "lookup did not succeed"
+    ]
+    assert survey._read_details({"readEvidence": "oops"}) == {}
+
+    # Bool rowGroupsScanned/rangeRequests are ignored; multi-column keys scale estimate by column count.
+    can_run, info = survey._scan_terminal_plan(
+        {"columns": ["c1", "c2"], "readDetails": {"rowGroupsTotal": 42, "rowGroupsScanned": True, "rangeRequests": True}}
+    )
+    assert can_run is False
+    assert info["rangeRequestsPerRowGroup"] == 6
+    assert info["estimatedRangeRequests"] == 252
+    # Row-group cap tightened to 48.
+    assert survey._scan_terminal_plan({"columns": ["c"], "readDetails": {"rowGroupsTotal": 49}})[0] is False
+
+    # Bounded scan last probe hitting ReadTimeout or >8s degrades cleanly to page_only; indexed stays fatal.
+    node = {
+        "alias": "scan-ds",
+        "catalogSha256": "a" * 64,
+        "binding": {k: req[k] for k in ("datasetId", "versionId", "representationId", "releaseId")},
+    }
+    with httpx.Client(
+        transport=httpx.MockTransport(lambda _r: (_ for _ in ()).throw(httpx.ReadTimeout("timed out"))),
+        base_url=survey.VIEWER,
+    ) as client:
+        scan_timeout = survey.probe(client, node, ("c",), ["x"], 10, False, "last", 9, allow_budget_exceeded=True)
+        assert scan_timeout["budgetExceeded"] is True
+        assert scan_timeout["errorCode"] == "timeout"
+        assert scan_timeout["errors"] == []
+        idx_timeout = survey.probe(client, node, ("c",), ["x"], 10, True, "last", 9, allow_budget_exceeded=False)
+        assert idx_timeout["errors"] and not idx_timeout.get("budgetExceeded")
+
+    clock = iter([0.0, 9.0, 10.0, 19.0])
+    monkeypatch.setattr(survey.time, "monotonic", lambda: next(clock))
+    ok_body = {
+        "status": "ok",
+        "binding": node["binding"],
+        "columns": ["c"],
+        "rows": [{"c": "x"}],
+        "returned": 1,
+        "total": 10,
+        "hasMore": False,
+        "continuation": "complete",
+        "readEvidence": {"details": {"accessPath": "scan", "rowGroupsTotal": 40, "rowGroupsScanned": 40}},
+    }
+    with httpx.Client(
+        transport=httpx.MockTransport(lambda _r: httpx.Response(200, json=ok_body)),
+        base_url=survey.VIEWER,
+    ) as client:
+        slow_scan = survey.probe(client, node, ("c",), ["x"], 10, False, "last", 9, allow_budget_exceeded=True)
+        assert slow_scan["budgetExceeded"] is True
+        assert slow_scan["errorCode"] == "over_8_seconds"
+        assert slow_scan["errors"] == []
+        slow_wrong = survey.probe(client, node, ("c",), ["x"], 11, False, "last", 9, allow_budget_exceeded=True)
+        assert not slow_wrong.get("budgetExceeded")
+        assert "row count or continuation differs from DuckDB" in slow_wrong["errors"]
+
+    # Absent failure marks keyResults failed and pageTotalLowerBound is gated on clean real_result.
+    extensions = {
+        survey.INDEX_EXTENSION_KEY: {
+            "indexes": [
+                {"dataset": "cms-open-payments-summaries", "columns": ["npi"]},
+                {"dataset": "indexed-table", "columns": ["item_id"]},
+            ]
+        }
+    }
+    snapshot, nodes, specs = _make_survey_fixture(extensions=extensions)
+    _patch_survey_fixture(monkeypatch, nodes, specs)
+    paths = {
+        "cms-open-payments-summaries": "key-index",
+        "indexed-table": "key-index",
+        "court-opinion-clusters": "scan",
+    }
+    clock2 = iter([float(i) for i in range(100)])
+    monkeypatch.setattr(survey.time, "monotonic", lambda: next(clock2))
+
+    def absent_fail_and_bad_real(request):
+        import json
+
+        payload = json.loads(request.content)
+        alias = payload["datasetId"].removeprefix("urn:spicy-regs:dataset:")
+        filt = payload["filters"][0]["value"]
+        if alias == "indexed-table" and filt == survey.ABSENT["string"]:
+            return httpx.Response(200, json={"status": "unknown", "error": "bad"})
+        if alias == "court-opinion-clusters" and filt != survey.ABSENT["string"]:
+            return httpx.Response(
+                200,
+                json={
+                    "status": "ok",
+                    "binding": {k: payload[k] for k in ("datasetId", "versionId", "representationId", "releaseId")},
+                    "columns": ["court_id"],
+                    "rows": [],
+                    "returned": 0,
+                    "total": 6,
+                    "hasMore": True,
+                    "continuation": "more",
+                    "readEvidence": {"details": {"accessPath": "scan", "rowGroupsTotal": 541}},
+                },
+            )
+        return _mock_viewer(specs, paths).handle_request(request)
+
+    report: dict[str, Any] = {"requests": [], "errors": []}
+    with httpx.Client(transport=httpx.MockTransport(absent_fail_and_bad_real), base_url=survey.VIEWER) as client:
+        survey.survey(client, None, tmp_path, snapshot, report)
+    by_key = {k["dataset"]: k for k in report["keyResults"]}
+    assert by_key["indexed-table"]["absentOk"] is False
+    assert by_key["indexed-table"]["absentErrors"] == ["lookup did not succeed"]
+    assert by_key["indexed-table"]["countVerification"] == "failed"
+    assert by_key["indexed-table"]["exactCountVerified"] is False
+    assert by_key["court-opinion-clusters"]["pageTotalLowerBound"] is None
+    assert by_key["court-opinion-clusters"]["countVerification"] == "failed"
+    assert report["counts"]["failed"] == 2
 
 
 def test_survey_missing_index_extension_retains_unaffected_results(monkeypatch, tmp_path):
