@@ -19,12 +19,20 @@ column, and the source evidence, which lives in the public bucket, retains the e
 held in memory only: never written under the output directory, whose failures CI uploads, and never retained, a
 refused export included.
 
-One Zyte request a run: ``www.gao.gov`` refuses plain clients. ``ZYTE_TOKEN`` is read from the environment.
+GAO dropped the phone column from the export between 2026-12-21 and 2026-12-22. SpicyDocs reads the export with or
+without it and refuses any other header, so a published column going missing still fails the run.
+
+One Zyte request a run: ``www.gao.gov`` refuses plain clients. Zyte sometimes answers that it could not download the
+page (HTTP 520, which failed 19 of the 83 runs to 2026-12-23), so that answer alone is asked again, the same request,
+after each of :data:`RETRY_WAITS_SECONDS`; if the last is refused too, the run fails and the published table stays as it
+was. ``ZYTE_TOKEN`` is read from the environment.
 """
 
 from __future__ import annotations
 
 import dataclasses
+import re
+import time
 from collections.abc import Callable, Iterable, Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -53,6 +61,10 @@ OUTPUT = f"{TABLE}.parquet"
 STAGE = "gao-recommendations-export"
 #: The R2 shrink guard's default ratio (``sources/r2.py``): at least half the rows the prior lists open must stay listed.
 MIN_STILL_LISTED = 0.5
+#: The pause before each repeat of a request Zyte could not complete: three requests at most, the last 7 minutes on.
+RETRY_WAITS_SECONDS = (120, 300)
+#: SpicyDocs' message for Zyte's download failure. Any other failure, GAO's own answers included, is not repeated.
+_ZYTE_DOWNLOAD_FAILED = re.compile(r"Zyte acquisition failed with HTTP 520\b")
 
 
 class GaoRecommendationsFoldError(RuntimeError):
@@ -99,6 +111,28 @@ def _zyte_transport(budget: GaoRecommendationsBudget, evidence: CaptureEvidence 
 
 
 def _acquire(
+    transport: httpx.BaseTransport | None,
+    evidence: CaptureEvidence | None,
+    *,
+    sleep: Callable[[float], None] = time.sleep,
+) -> tuple[GaoRecommendationsExport, CapturedBodyResponse]:
+    """The export, asking again after each of :data:`RETRY_WAITS_SECONDS` only where Zyte could not download it."""
+    from spicy_docs.sources.zyte import ZyteTransportError
+
+    for attempt, wait in enumerate(RETRY_WAITS_SECONDS, start=1):
+        try:
+            return _acquire_once(transport, evidence)
+        except ZyteTransportError as error:
+            if _ZYTE_DOWNLOAD_FAILED.match(str(error)) is None:
+                raise
+            logger.warning("GAO recommendations: request {} failed ({}); asking again in {}s", attempt, error, wait)
+            if evidence is not None:
+                evidence.event("retry", stage=STAGE, attempt=attempt, reason=str(error), wait_seconds=wait)
+            sleep(wait)
+    return _acquire_once(transport, evidence)
+
+
+def _acquire_once(
     transport: httpx.BaseTransport | None, evidence: CaptureEvidence | None
 ) -> tuple[GaoRecommendationsExport, CapturedBodyResponse]:
     """One capture of the export, through Zyte unless a caller supplies the transport."""
@@ -184,7 +218,13 @@ def build_gao_recommendations(
 
     output_dir.mkdir(parents=True, exist_ok=True)
     if evidence is not None:
-        evidence.event("selection", stage=STAGE, requests=1, retained="export with its Director Phone column emptied")
+        evidence.event(
+            "selection",
+            stage=STAGE,
+            requests=1,
+            max_requests=1 + len(RETRY_WAITS_SECONDS),
+            retained="export with its Director Phone column emptied",
+        )
     try:
         export, capture = _acquire(transport, evidence)
     except Exception as error:

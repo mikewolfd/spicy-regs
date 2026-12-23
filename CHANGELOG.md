@@ -9,6 +9,13 @@ Entries link to the pull request that introduced the change.
 
 ### Changed
 
+- **GAO recommendations update again after GAO dropped a column.** Between
+  2026-12-21 and 2026-12-22 GAO removed Director Phone, which was never
+  published, from its export, and every run since refused the file. The reader
+  now accepts it with or without that column and still refuses any other
+  change. A download Zyte cannot complete (HTTP 520) is asked again after 2 and
+  5 minutes.
+
 - **Every dataset has a plain title, description and row meaning.** All 362
   dictionary entries have a new `label`, `summary` and `grain`, written for a
   reader who has never seen the data. The former summary is kept word for word

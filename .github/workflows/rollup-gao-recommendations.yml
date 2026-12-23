@@ -1,7 +1,7 @@
 name: Rollup — gao_recommendations
 on:
   schedule:
-    # 17:10 UTC, beside gao_reports — one Zyte request for GAO's open-recommendations export, folded
+    # 17:10 UTC, beside gao_reports — one Zyte request (repeated at most twice) for GAO's open-recommendations export, folded
     # into the accumulator (a recommendation that leaves the export stays, marked no longer listed).
     - cron: '10 17 * * *'
   workflow_dispatch:
@@ -29,4 +29,5 @@ jobs:
       skip_upload: ${{ github.event_name == 'workflow_dispatch' && inputs.skip_upload || false }}
       # A scheduled run never states a reason, so the guard always holds for it.
       gao_allow_mass_close_reason: ${{ github.event_name == 'workflow_dispatch' && inputs.allow_mass_close_reason || '' }}
-      timeout_minutes: 15
+      # Up to three requests of at most 4 minutes each, 2 and 5 minutes apart, then the fold and the upload.
+      timeout_minutes: 30
