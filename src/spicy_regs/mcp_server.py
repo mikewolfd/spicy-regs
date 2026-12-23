@@ -1312,7 +1312,7 @@ def _bind_spicyentities_public(query_scope, *, download_tables: bool = True):
     from spicy_regs.spicyentities_remote_client import (
         DEFAULT_STATUTORY_NOTICE,
         SpicyEntitiesRemoteError,
-        ensure_spicyentities_table_cached,
+        ensure_spicyentities_table_parts_cached,
         load_spicyentities_publication,
         resolve_spicyentities_publication_url,
         view_sql_for_projected_relationships,
@@ -1324,12 +1324,12 @@ def _bind_spicyentities_public(query_scope, *, download_tables: bool = True):
         pub = load_spicyentities_publication(pointer_url=pointer_url)
         view_specs: list[tuple[str, tuple[Path, ...], str]] = []
         if download_tables and "spicyentities_projected_relationships" in requested:
-            path = ensure_spicyentities_table_cached(pub, "projected_relationships")
+            paths = ensure_spicyentities_table_parts_cached(pub, "projected_relationships")
             view_specs.append(
                 (
                     "spicyentities_projected_relationships",
-                    (path,),
-                    view_sql_for_projected_relationships(path),
+                    tuple(paths),
+                    view_sql_for_projected_relationships(paths),
                 )
             )
         return pub, pub.mcp_description(), view_specs

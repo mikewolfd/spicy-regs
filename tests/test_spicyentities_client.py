@@ -647,3 +647,530 @@ def test_export_public_lookup_pack_strict_witness_allowlist_successors_and_atomi
     with pytest.raises(SpicyEntitiesCatalogError, match="Privacy violation"):
         cat.export_public_lookup_pack(fail_dir)
     assert list(fail_dir.iterdir()) == []
+
+
+# ---------------------------------------------------------------------------
+# Remote SpicyEntities publication.v1 & multi-part publication.v2 consumer tests
+# ---------------------------------------------------------------------------
+
+
+def _write_remote_v2_publication(
+    root: Path,
+    *,
+    base_url: str,
+    lock_sha256: str = "d" * 64,
+    release_slug: str = "seed-v69-test",
+    tamper_part: str | None = None,
+    poison_audience_shard: bool = False,
+    mutate_doc: Any = None,
+) -> tuple[str, Path]:
+    """Build a multi-part ``spicyentities.publication.v2`` export under ``root`` using DuckDB."""
+    import json
+
+    se_root = root / "spicyentities"
+    prefix = f"releases/{release_slug}"
+    rel_dir = se_root / prefix
+    rel_dir.mkdir(parents=True, exist_ok=True)
+    pub_base = f"{base_url.rstrip('/')}/spicyentities"
+
+    def _part_entry(part_id: str, rel_subpath: str, pv: dict[str, str], rows: int) -> dict[str, Any]:
+        fpath = rel_dir / rel_subpath
+        raw = fpath.read_bytes()
+        sha = sha256(raw).hexdigest()
+        size = len(raw)
+        if tamper_part == part_id:
+            fpath.write_bytes(raw[:-1] + bytes([raw[-1] ^ 0xFF]))
+        rel_path = f"{prefix}/{rel_subpath}"
+        return {
+            "partId": part_id,
+            "partitionValues": pv,
+            "path": rel_path,
+            "url": f"{pub_base}/{rel_path}",
+            "sha256": sha,
+            "bytes": size,
+            "rows": rows,
+            "rowGroups": 1,
+        }
+
+    people_path = rel_dir / "people.parquet"
+    orgs_path = rel_dir / "organizations.parquet"
+    res_path = rel_dir / "entity_resolution.parquet"
+
+    pr_tr_00 = rel_dir / "projected_relationships" / "relationship_type=testified_representing" / "shard_bucket=00" / "part-tr00.parquet"
+    pr_tr_01 = rel_dir / "projected_relationships" / "relationship_type=testified_representing" / "shard_bucket=01" / "part-tr01.parquet"
+    pr_fo_00 = rel_dir / "projected_relationships" / "relationship_type=former_official_of" / "shard_bucket=00" / "part-fo00.parquet"
+    pr_up_00 = rel_dir / "projected_relationships" / "relationship_type=ultimate_parent" / "shard_bucket=00" / "part-up00.parquet"
+
+    id_p_00 = rel_dir / "entity_identifiers" / "entity_kind=person" / "shard_bucket=00" / "part-p00.parquet"
+    id_p_01 = rel_dir / "entity_identifiers" / "entity_kind=person" / "shard_bucket=01" / "part-p01.parquet"
+    id_o_00 = rel_dir / "entity_identifiers" / "entity_kind=organization" / "shard_bucket=00" / "part-o00.parquet"
+
+    for p in (pr_tr_00, pr_tr_01, pr_fo_00, pr_up_00, id_p_00, id_p_01, id_o_00):
+        p.parent.mkdir(parents=True, exist_ok=True)
+
+    shard01_aud = "internal_evidence_only" if poison_audience_shard else "publishable"
+
+    with duckdb.connect() as con:
+        con.execute(
+            f"""
+            COPY (
+                SELECT * FROM (VALUES
+                    ('person:1111111111111111'::VARCHAR, 'Alice Witness'::VARCHAR, 'alice witness'::VARCHAR, 1975::BIGINT, 'industry_executive'::VARCHAR, 'active'::VARCHAR, 'publishable'::VARCHAR),
+                    ('person:2222222222222222'::VARCHAR, 'Bob Former Official'::VARCHAR, 'bob former official'::VARCHAR, 1968::BIGINT, 'federal_official'::VARCHAR, 'active'::VARCHAR, 'publishable'::VARCHAR),
+                    ('person:3333333333333333'::VARCHAR, 'Carol Second Witness'::VARCHAR, 'carol second witness'::VARCHAR, 1981::BIGINT, 'researcher'::VARCHAR, 'active'::VARCHAR, 'publishable'::VARCHAR)
+                ) AS t(person_id, canonical_name, normalized_name, birth_year, primary_role, status, audience)
+            ) TO '{people_path}' (FORMAT PARQUET)
+            """
+        )
+        con.execute(
+            f"""
+            COPY (
+                SELECT * FROM (VALUES
+                    ('org:aaaa1111aaaa1111'::VARCHAR, 'American Chemistry Council'::VARCHAR, 'trade_association'::VARCHAR, NULL::VARCHAR, 'DC'::VARCHAR, 'US'::VARCHAR, 'active'::VARCHAR, 'publishable'::VARCHAR),
+                    ('org:bbbb2222bbbb2222'::VARCHAR, 'Department of Homeland Security'::VARCHAR, 'federal_agency'::VARCHAR, NULL::VARCHAR, 'DC'::VARCHAR, 'US'::VARCHAR, 'active'::VARCHAR, 'publishable'::VARCHAR),
+                    ('org:cccc3333cccc3333'::VARCHAR, 'Apex Defense Holdings'::VARCHAR, 'corporation'::VARCHAR, NULL::VARCHAR, 'VA'::VARCHAR, 'US'::VARCHAR, 'active'::VARCHAR, 'publishable'::VARCHAR),
+                    ('org:dddd4444dddd4444'::VARCHAR, 'Apex Defense Sub'::VARCHAR, 'corporation'::VARCHAR, 'org:cccc3333cccc3333'::VARCHAR, 'VA'::VARCHAR, 'US'::VARCHAR, 'active'::VARCHAR, 'publishable'::VARCHAR)
+                ) AS t(org_id, canonical_name, org_kind, parent_org_id, state, country, status, audience)
+            ) TO '{orgs_path}' (FORMAT PARQUET)
+            """
+        )
+        con.execute(
+            f"""
+            COPY (
+                SELECT * FROM (VALUES
+                    ('person:1111111111111111'::VARCHAR, 'person'::VARCHAR, 'active'::VARCHAR, 'current'::VARCHAR, 'person:1111111111111111'::VARCHAR, NULL::VARCHAR, NULL::VARCHAR, 'publishable'::VARCHAR, DATE '2026-12-23'),
+                    ('person:old1111111111111'::VARCHAR, 'person'::VARCHAR, 'merged'::VARCHAR, 'redirected'::VARCHAR, 'person:1111111111111111'::VARCHAR, NULL::VARCHAR, NULL::VARCHAR, 'publishable'::VARCHAR, DATE '2026-12-23'),
+                    ('person:2222222222222222'::VARCHAR, 'person'::VARCHAR, 'active'::VARCHAR, 'current'::VARCHAR, 'person:2222222222222222'::VARCHAR, NULL::VARCHAR, NULL::VARCHAR, 'publishable'::VARCHAR, DATE '2026-12-23'),
+                    ('person:3333333333333333'::VARCHAR, 'person'::VARCHAR, 'active'::VARCHAR, 'current'::VARCHAR, 'person:3333333333333333'::VARCHAR, NULL::VARCHAR, NULL::VARCHAR, 'publishable'::VARCHAR, DATE '2026-12-23'),
+                    ('org:aaaa1111aaaa1111'::VARCHAR, 'organization'::VARCHAR, 'active'::VARCHAR, 'current'::VARCHAR, 'org:aaaa1111aaaa1111'::VARCHAR, NULL::VARCHAR, NULL::VARCHAR, 'publishable'::VARCHAR, DATE '2026-12-23'),
+                    ('org:bbbb2222bbbb2222'::VARCHAR, 'organization'::VARCHAR, 'active'::VARCHAR, 'current'::VARCHAR, 'org:bbbb2222bbbb2222'::VARCHAR, NULL::VARCHAR, NULL::VARCHAR, 'publishable'::VARCHAR, DATE '2026-12-23'),
+                    ('org:cccc3333cccc3333'::VARCHAR, 'organization'::VARCHAR, 'active'::VARCHAR, 'current'::VARCHAR, 'org:cccc3333cccc3333'::VARCHAR, NULL::VARCHAR, NULL::VARCHAR, 'publishable'::VARCHAR, DATE '2026-12-23'),
+                    ('org:dddd4444dddd4444'::VARCHAR, 'organization'::VARCHAR, 'active'::VARCHAR, 'current'::VARCHAR, 'org:dddd4444dddd4444'::VARCHAR, NULL::VARCHAR, NULL::VARCHAR, 'publishable'::VARCHAR, DATE '2026-12-23')
+                ) AS t(entity_id, entity_kind, status, resolution_status, current_entity_id, successor_entity_ids, current_successor_entity_ids, audience, as_of)
+            ) TO '{res_path}' (FORMAT PARQUET)
+            """
+        )
+
+        # Sharded entity_identifiers by (entity_kind, shard_bucket)
+        con.execute(
+            f"""
+            COPY (
+                SELECT * FROM (VALUES
+                    ('person'::VARCHAR, 'ct_witness_appearance'::VARCHAR, '001b9b673929e6a8'::VARCHAR, 'person:1111111111111111'::VARCHAR, NULL::VARCHAR, TRUE::BOOLEAN, DATE '2023-05-11', NULL::DATE, 'publishable'::VARCHAR)
+                ) AS t(entity_kind, source_system, source_identifier, person_id, org_id, is_primary, valid_from, valid_through, audience)
+            ) TO '{id_p_00}' (FORMAT PARQUET)
+            """
+        )
+        con.execute(
+            f"""
+            COPY (
+                SELECT * FROM (VALUES
+                    ('person'::VARCHAR, 'ct_witness_appearance'::VARCHAR, '1122334455667788'::VARCHAR, 'person:old1111111111111'::VARCHAR, NULL::VARCHAR, FALSE::BOOLEAN, DATE '2024-03-14', NULL::DATE, 'publishable'::VARCHAR),
+                    ('person'::VARCHAR, 'ct_witness_appearance'::VARCHAR, 'abcdef0123456789'::VARCHAR, 'person:3333333333333333'::VARCHAR, NULL::VARCHAR, TRUE::BOOLEAN, DATE '2025-02-01', NULL::DATE, 'publishable'::VARCHAR)
+                ) AS t(entity_kind, source_system, source_identifier, person_id, org_id, is_primary, valid_from, valid_through, audience)
+            ) TO '{id_p_01}' (FORMAT PARQUET)
+            """
+        )
+        con.execute(
+            f"""
+            COPY (
+                SELECT * FROM (VALUES
+                    ('organization'::VARCHAR, 'federal_agencies'::VARCHAR, 'homeland-security-department'::VARCHAR, NULL::VARCHAR, 'org:bbbb2222bbbb2222'::VARCHAR, TRUE::BOOLEAN, NULL::DATE, NULL::DATE, 'publishable'::VARCHAR)
+                ) AS t(entity_kind, source_system, source_identifier, person_id, org_id, is_primary, valid_from, valid_through, audience)
+            ) TO '{id_o_00}' (FORMAT PARQUET)
+            """
+        )
+
+        # Sharded projected_relationships by (relationship_type, shard_bucket)
+        rel_cols = (
+            "relationship_key, as_of, relationship_type, "
+            "subject_kind, subject_system, subject_identifier, subject_entity_id, "
+            "object_kind, object_system, object_identifier, object_entity_id, "
+            "role_detail, valid_from, valid_through, "
+            "is_current, assumed_open, asserted_by, episode_count, conflict, audience"
+        )
+        con.execute(
+            f"""
+            COPY (
+                SELECT * FROM (VALUES (
+                    'k_tr_00'::VARCHAR, DATE '2026-12-23', 'testified_representing'::VARCHAR,
+                    'person'::VARCHAR, 'ct_witness_appearance'::VARCHAR, '001b9b673929e6a8'::VARCHAR, 'person:1111111111111111'::VARCHAR,
+                    'organization'::VARCHAR, 'spicyentities'::VARCHAR, 'acc'::VARCHAR, 'org:aaaa1111aaaa1111'::VARCHAR,
+                    'President and CEO'::VARCHAR, DATE '2023-05-11', DATE '2024-03-14',
+                    FALSE::BOOLEAN, FALSE::BOOLEAN, 'congressional-tech:witness-appearances'::VARCHAR, 2::BIGINT, FALSE::BOOLEAN, 'publishable'::VARCHAR
+                )) AS t({rel_cols})
+            ) TO '{pr_tr_00}' (FORMAT PARQUET)
+            """
+        )
+        con.execute(
+            f"""
+            COPY (
+                SELECT * FROM (VALUES (
+                    'k_tr_01'::VARCHAR, DATE '2026-12-23', 'testified_representing'::VARCHAR,
+                    'person'::VARCHAR, 'ct_witness_appearance'::VARCHAR, 'abcdef0123456789'::VARCHAR, 'person:3333333333333333'::VARCHAR,
+                    'organization'::VARCHAR, 'spicyentities'::VARCHAR, 'acc'::VARCHAR, 'org:aaaa1111aaaa1111'::VARCHAR,
+                    'Senior Fellow'::VARCHAR, DATE '2025-02-01', DATE '2025-02-01',
+                    FALSE::BOOLEAN, FALSE::BOOLEAN, 'congressional-tech:witness-appearances'::VARCHAR, 1::BIGINT, FALSE::BOOLEAN, '{shard01_aud}'::VARCHAR
+                )) AS t({rel_cols})
+            ) TO '{pr_tr_01}' (FORMAT PARQUET)
+            """
+        )
+        con.execute(
+            f"""
+            COPY (
+                SELECT * FROM (VALUES (
+                    'k_fo_00'::VARCHAR, DATE '2026-12-23', 'former_official_of'::VARCHAR,
+                    'person'::VARCHAR, 'lda_lobbyist'::VARCHAR, '998877'::VARCHAR, 'person:2222222222222222'::VARCHAR,
+                    'organization'::VARCHAR, 'federal_agencies'::VARCHAR, 'homeland-security-department'::VARCHAR, 'org:bbbb2222bbbb2222'::VARCHAR,
+                    'Deputy Secretary'::VARCHAR, DATE '2019-01-01', DATE '2021-01-20',
+                    FALSE::BOOLEAN, FALSE::BOOLEAN, 'lda:covered-positions'::VARCHAR, 3::BIGINT, FALSE::BOOLEAN, 'publishable'::VARCHAR
+                )) AS t({rel_cols})
+            ) TO '{pr_fo_00}' (FORMAT PARQUET)
+            """
+        )
+        con.execute(
+            f"""
+            COPY (
+                SELECT * FROM (VALUES (
+                    'k_up_00'::VARCHAR, DATE '2026-12-23', 'ultimate_parent'::VARCHAR,
+                    'organization'::VARCHAR, 'sam'::VARCHAR, 'UEI999'::VARCHAR, 'org:dddd4444dddd4444'::VARCHAR,
+                    'organization'::VARCHAR, 'sam'::VARCHAR, 'UEI111'::VARCHAR, 'org:cccc3333cccc3333'::VARCHAR,
+                    NULL::VARCHAR, DATE '2025-01-01', NULL::DATE,
+                    TRUE::BOOLEAN, TRUE::BOOLEAN, 'usaspending:prime-transaction-parent'::VARCHAR, 1::BIGINT, FALSE::BOOLEAN, 'publishable'::VARCHAR
+                )) AS t({rel_cols})
+            ) TO '{pr_up_00}' (FORMAT PARQUET)
+            """
+        )
+
+    people_part = _part_entry("single", "people.parquet", {}, 3)
+    orgs_part = _part_entry("single", "organizations.parquet", {}, 4)
+    res_part = _part_entry("single", "entity_resolution.parquet", {}, 8)
+    id_parts = [
+        _part_entry("entity_kind=person/shard_bucket=00", "entity_identifiers/entity_kind=person/shard_bucket=00/part-p00.parquet", {"entity_kind": "person", "shard_bucket": "00"}, 1),
+        _part_entry("entity_kind=person/shard_bucket=01", "entity_identifiers/entity_kind=person/shard_bucket=01/part-p01.parquet", {"entity_kind": "person", "shard_bucket": "01"}, 2),
+        _part_entry("entity_kind=organization/shard_bucket=00", "entity_identifiers/entity_kind=organization/shard_bucket=00/part-o00.parquet", {"entity_kind": "organization", "shard_bucket": "00"}, 1),
+    ]
+    pr_parts = [
+        _part_entry("relationship_type=testified_representing/shard_bucket=00", "projected_relationships/relationship_type=testified_representing/shard_bucket=00/part-tr00.parquet", {"relationship_type": "testified_representing", "shard_bucket": "00"}, 1),
+        _part_entry("relationship_type=testified_representing/shard_bucket=01", "projected_relationships/relationship_type=testified_representing/shard_bucket=01/part-tr01.parquet", {"relationship_type": "testified_representing", "shard_bucket": "01"}, 1),
+        _part_entry("relationship_type=former_official_of/shard_bucket=00", "projected_relationships/relationship_type=former_official_of/shard_bucket=00/part-fo00.parquet", {"relationship_type": "former_official_of", "shard_bucket": "00"}, 1),
+        _part_entry("relationship_type=ultimate_parent/shard_bucket=00", "projected_relationships/relationship_type=ultimate_parent/shard_bucket=00/part-up00.parquet", {"relationship_type": "ultimate_parent", "shard_bucket": "00"}, 1),
+    ]
+
+    pub_doc: dict[str, Any] = {
+        "schemaVersion": "spicyentities.publication.v2",
+        "releaseId": f"urn:spicyentities:release:{release_slug}:test",
+        "lockSha256": lock_sha256,
+        "publishedAt": "2026-12-23T00:00:00Z",
+        "baseUrl": pub_base,
+        "prefix": prefix,
+        "statutoryNotice": "Public SpicyEntities v2 export containing strictly audience='publishable' rows.",
+        "privacyAudit": {"passed": True, "internalRowsDropped": 100},
+        "tables": {
+            "people": {
+                "audience": "publishable",
+                "rows": 3,
+                "bytes": people_part["bytes"],
+                "partitionKeys": [],
+                "path": people_part["path"],
+                "url": people_part["url"],
+                "sha256": people_part["sha256"],
+                "parts": [people_part],
+            },
+            "organizations": {
+                "audience": "publishable",
+                "rows": 4,
+                "bytes": orgs_part["bytes"],
+                "partitionKeys": [],
+                "path": orgs_part["path"],
+                "url": orgs_part["url"],
+                "sha256": orgs_part["sha256"],
+                "parts": [orgs_part],
+            },
+            "entity_resolution": {
+                "audience": "publishable",
+                "rows": 8,
+                "bytes": res_part["bytes"],
+                "partitionKeys": [],
+                "path": res_part["path"],
+                "url": res_part["url"],
+                "sha256": res_part["sha256"],
+                "parts": [res_part],
+            },
+            "entity_identifiers": {
+                "audience": "publishable",
+                "rows": sum(p["rows"] for p in id_parts),
+                "bytes": sum(p["bytes"] for p in id_parts),
+                "partitionKeys": ["entity_kind", "shard_bucket"],
+                "parts": id_parts,
+            },
+            "projected_relationships": {
+                "audience": "publishable",
+                "rows": sum(p["rows"] for p in pr_parts),
+                "bytes": sum(p["bytes"] for p in pr_parts),
+                "partitionKeys": ["relationship_type", "shard_bucket"],
+                "parts": pr_parts,
+            },
+        },
+    }
+    if mutate_doc is not None:
+        mutate_doc(pub_doc)
+    (se_root / "publication.v2.json").write_bytes(json.dumps(pub_doc, indent=2).encode("utf-8"))
+    return lock_sha256, root
+
+
+def test_remote_publication_v2_partition_pruning_multi_part_queries_and_mcp_view(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    from spicy_regs import mcp_server as server
+    from spicy_regs import spicyentities_remote_client as remote
+    from spicy_regs.sources import publication
+    from tests.test_relationships_and_witness_profiles_mcp import _call_mcp_dict, _serve_root
+
+    monkeypatch.setenv("SPICYENTITIES_ALLOW_LOOPBACK_HTTP", "1")
+    remote.clear_spicyentities_remote_cache()
+
+    srv_root = tmp_path / "srv"
+    cache_dir = tmp_path / "se-v2-cache"
+    with _serve_root(srv_root) as (origin, seen):
+        lock_sha, _ = _write_remote_v2_publication(srv_root, base_url=origin)
+        pointer_url = f"{origin}/spicyentities/publication.v2.json"
+
+        pub = remote.load_spicyentities_publication(pointer_url=pointer_url)
+        assert pub.schema_version == "spicyentities.publication.v2"
+        assert "spicyentities.publication.v1" in remote.SUPPORTED_SCHEMA_VERSIONS
+        assert "spicyentities.publication.v2" in remote.SUPPORTED_SCHEMA_VERSIONS
+        pr_pin = pub.tables["projected_relationships"]
+        assert pr_pin.partition_keys == ("relationship_type", "shard_bucket")
+        assert len(pr_pin.parts) == 4
+        assert isinstance(pr_pin.parts[0], remote.SpicyEntitiesTablePartPin)
+
+        # Single-part helper stays backward-compatible for 1-part tables and refuses multi-part tables.
+        people_single = remote.ensure_spicyentities_table_cached(pub, "people", cache_dir=cache_dir)
+        assert people_single.is_file()
+        with pytest.raises(remote.SpicyEntitiesIntegrityError, match="ensure_spicyentities_table_parts_cached"):
+            remote.ensure_spicyentities_table_cached(pub, "projected_relationships", cache_dir=cache_dir)
+
+        # Partition pruning: relationship_type='testified_representing' downloads ONLY the 2 matching shards!
+        seen.clear()
+        tr_res = remote.query_entity_relationships(
+            entity_id="org:aaaa1111aaaa1111",
+            relationship_type="testified_representing",
+            pointer_url=pointer_url,
+            cache_dir=cache_dir,
+        )
+        assert tr_res["status"] == "ok"
+        assert tr_res["count"] == 2
+        assert tr_res["provenance"]["schema_version"] == "spicyentities.publication.v2"
+        assert tr_res["provenance"]["lock_sha256"] == lock_sha
+        fetched_paths = [p for p, _ in seen if p.endswith(".parquet")]
+        assert any("part-tr00.parquet" in p for p in fetched_paths)
+        assert any("part-tr01.parquet" in p for p in fetched_paths)
+        assert not any("part-fo00.parquet" in p for p in fetched_paths)
+        assert not any("part-up00.parquet" in p for p in fetched_paths)
+
+        # Pruned empty partition (no 'judge_of' shard): clean empty response with ZERO projected_relationships fetches!
+        seen.clear()
+        empty_no_ent = remote.query_entity_relationships(
+            relationship_type="judge_of",
+            pointer_url=pointer_url,
+            cache_dir=cache_dir,
+        )
+        assert empty_no_ent["status"] == "ok"
+        assert empty_no_ent["found"] is False
+        assert empty_no_ent["count"] == 0
+        assert not [p for p, _ in seen if p.endswith(".parquet")]
+
+        empty_with_ent = remote.query_entity_relationships(
+            entity_id="org:aaaa1111aaaa1111",
+            relationship_type="judge_of",
+            pointer_url=pointer_url,
+            cache_dir=cache_dir,
+        )
+        assert empty_with_ent["found"] is True
+        assert empty_with_ent["entity"]["canonical_name"] == "American Chemistry Council"
+        assert empty_with_ent["count"] == 0
+
+        # Witness key resolution prunes entity_identifiers to ONLY entity_kind=person shards!
+        seen.clear()
+        wit_keys = remote.resolve_person_witness_keys(
+            "person:old1111111111111",
+            pointer_url=pointer_url,
+            cache_dir=cache_dir,
+        )
+        assert wit_keys["found"] is True
+        assert wit_keys["witness_keys"] == ["001b9b673929e6a8", "1122334455667788"]
+        fetched_id_paths = [p for p, _ in seen if "entity_identifiers" in p]
+        assert any("part-p00.parquet" in p for p in fetched_id_paths)
+        assert any("part-p01.parquet" in p for p in fetched_id_paths)
+        assert not any("part-o00.parquet" in p for p in fetched_id_paths)
+
+        identities, prov = remote.resolve_witness_key_identities(
+            ["001b9b673929e6a8", "abcdef0123456789"],
+            pointer_url=pointer_url,
+            cache_dir=cache_dir,
+        )
+        assert set(identities) == {"001b9b673929e6a8", "abcdef0123456789"}
+        assert identities["abcdef0123456789"]["canonical_name"] == "Carol Second Witness"
+        assert prov["schema_version"] == "spicyentities.publication.v2"
+
+        # End-to-end MCP view binding across ALL 4 projected_relationships v2 shards!
+        monkeypatch.setenv("SPICYENTITIES_PUBLICATION_URL", pointer_url)
+        monkeypatch.setenv("SPICYENTITIES_CACHE_DIR", str(cache_dir))
+        monkeypatch.setattr(server, "DATA_DIR", None)
+        monkeypatch.setattr(server, "TABLES", ())
+        monkeypatch.setattr(server, "R2_BASE_URL", str(tmp_path / "r2"))
+        monkeypatch.setattr(server, "_resolve_catalog_config", lambda: None)
+        monkeypatch.setattr(server, "load_public_http", lambda *_a, **_k: None)
+        monkeypatch.setattr(server, "_read_publication", lambda: server._Publication(publication.empty_index(), None, None))
+        server._reset_connection_cache()
+        mcp = server.build_server()
+
+        desc = _call_mcp_dict(mcp, "describe_table", {"table": "spicyentities_projected_relationships"})
+        assert desc["available"] is True
+        assert desc["publication"]["schema_version"] == "spicyentities.publication.v2"
+        assert desc["publication"]["rows"] == 4
+
+        sql_res = _call_mcp_dict(
+            mcp,
+            "query_sql",
+            {
+                "sql": (
+                    "SELECT relationship_type, COUNT(*) AS n "
+                    "FROM spicyentities_projected_relationships "
+                    "GROUP BY relationship_type ORDER BY relationship_type"
+                )
+            },
+        )
+        assert sql_res["rows"] == [
+            ["former_official_of", 1],
+            ["testified_representing", 2],
+            ["ultimate_parent", 1],
+        ]
+        server._reset_connection_cache()
+
+
+def test_remote_publication_v2_fail_closed_validation_and_glob_safety(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    from spicy_regs import spicyentities_remote_client as remote
+    from tests.test_relationships_and_witness_profiles_mcp import _serve_root
+
+    monkeypatch.setenv("SPICYENTITIES_ALLOW_LOOPBACK_HTTP", "1")
+
+    def _expect_manifest_error(name: str, mutate: Any, match: str) -> None:
+        remote.clear_spicyentities_remote_cache()
+        rdir = tmp_path / name
+        with _serve_root(rdir) as (origin, _):
+            _write_remote_v2_publication(rdir, base_url=origin, mutate_doc=mutate)
+            with pytest.raises(remote.SpicyEntitiesIntegrityError, match=match):
+                remote.load_spicyentities_publication(pointer_url=f"{origin}/spicyentities/publication.v2.json")
+
+    # 1. Empty parts[]
+    _expect_manifest_error(
+        "empty-parts",
+        lambda d: d["tables"]["projected_relationships"].__setitem__("parts", []),
+        "non-empty 'parts'",
+    )
+    # 2. Duplicate partitionValues tuple
+    def _dup_pv(d: dict[str, Any]) -> None:
+        parts = d["tables"]["projected_relationships"]["parts"]
+        parts[1]["partitionValues"] = dict(parts[0]["partitionValues"])
+
+    _expect_manifest_error("dup-pv", _dup_pv, "Duplicate partitionValues")
+
+    # 3. Path outside prefix
+    def _bad_prefix(d: dict[str, Any]) -> None:
+        parts = d["tables"]["projected_relationships"]["parts"]
+        parts[0]["path"] = "releases/other/part.parquet"
+        parts[0]["url"] = f"{d['baseUrl']}/releases/other/part.parquet"
+
+    _expect_manifest_error("bad-prefix", _bad_prefix, "must stay inside")
+
+    # 4. Cross-origin part URL
+    def _bad_url(d: dict[str, Any]) -> None:
+        d["tables"]["projected_relationships"]["parts"][0]["url"] = "https://evil.example/part.parquet"
+
+    _expect_manifest_error("bad-url", _bad_url, "same-origin")
+
+    # 5. Part bytes > MAX_PARQUET_BYTES (while aggregate total > MAX_PARQUET_BYTES with legal parts is allowed!)
+    def _oversize_part(d: dict[str, Any]) -> None:
+        tbl = d["tables"]["projected_relationships"]
+        tbl["parts"][0]["bytes"] = remote.MAX_PARQUET_BYTES + 1
+        tbl["bytes"] = sum(p["bytes"] for p in tbl["parts"])
+
+    _expect_manifest_error("oversize-part", _oversize_part, "exceeds")
+
+    # Aggregate table bytes > MAX_PARQUET_BYTES across valid parts MUST succeed!
+    remote.clear_spicyentities_remote_cache()
+    agg_dir = tmp_path / "large-agg"
+    with _serve_root(agg_dir) as (origin, _):
+        def _large_agg(d: dict[str, Any]) -> None:
+            tbl = d["tables"]["projected_relationships"]
+            for p in tbl["parts"]:
+                p["bytes"] = 60 * 1024 * 1024
+            tbl["bytes"] = sum(p["bytes"] for p in tbl["parts"])
+
+        _write_remote_v2_publication(agg_dir, base_url=origin, mutate_doc=_large_agg)
+        pub_big = remote.load_spicyentities_publication(pointer_url=f"{origin}/spicyentities/publication.v2.json")
+        assert pub_big.tables["projected_relationships"].size == 4 * 60 * 1024 * 1024
+
+    # 6. sum(part.rows) != entry["rows"] and sum(part.bytes) != entry["bytes"]
+    _expect_manifest_error(
+        "bad-row-sum",
+        lambda d: d["tables"]["projected_relationships"].__setitem__("rows", 999),
+        r"sum\(part\.rows\)",
+    )
+    _expect_manifest_error(
+        "bad-byte-sum",
+        lambda d: d["tables"]["projected_relationships"].__setitem__("bytes", 999),
+        r"sum\(part\.bytes\)",
+    )
+
+    # 7. Tampered shard SHA-256 fails closed BEFORE os.replace
+    remote.clear_spicyentities_remote_cache()
+    tdir = tmp_path / "tamper-shard"
+    tcache = tmp_path / "tamper-cache"
+    with _serve_root(tdir) as (origin, _):
+        _write_remote_v2_publication(
+            tdir,
+            base_url=origin,
+            tamper_part="relationship_type=testified_representing/shard_bucket=01",
+        )
+        with pytest.raises(remote.SpicyEntitiesIntegrityError, match="SHA-256 mismatch"):
+            remote.query_entity_relationships(
+                relationship_type="testified_representing",
+                pointer_url=f"{origin}/spicyentities/publication.v2.json",
+                cache_dir=tcache,
+            )
+
+    # 8. Non-publishable audience row inside shard 01 fails closed BEFORE os.replace
+    remote.clear_spicyentities_remote_cache()
+    pdir = tmp_path / "poison-shard"
+    pcache = tmp_path / "poison-cache"
+    with _serve_root(pdir) as (origin, _):
+        _write_remote_v2_publication(pdir, base_url=origin, poison_audience_shard=True)
+        with pytest.raises(remote.SpicyEntitiesAudienceError, match="audience != 'publishable'"):
+            remote.query_entity_relationships(
+                relationship_type="testified_representing",
+                pointer_url=f"{origin}/spicyentities/publication.v2.json",
+                cache_dir=pcache,
+            )
+        assert not any("part-tr01" in p.name for p in pcache.rglob("*.parquet"))
+
+    # 9. Glob metacharacters (*, ?, [) in cache path never expand to sibling files in hardened DuckDB!
+    glob_root = tmp_path / "glob-test"
+    bracket_dir = glob_root / "d[1]"
+    sibling_dir = glob_root / "d1"
+    bracket_dir.mkdir(parents=True)
+    sibling_dir.mkdir(parents=True)
+    p_bracket = bracket_dir / "x.parquet"
+    p_sibling = sibling_dir / "x.parquet"
+    with duckdb.connect() as con:
+        con.execute(f"COPY (SELECT 'from_bracket'::VARCHAR AS src) TO '{p_bracket}' (FORMAT PARQUET)")
+        con.execute(f"COPY (SELECT 'from_sibling'::VARCHAR AS src) TO '{p_sibling}' (FORMAT PARQUET)")
+    scan = remote._sql_parquet([p_bracket])
+    assert "[[]" in scan
+    with remote._open_hardened_duckdb((p_bracket,)) as con:
+        assert con.execute(f"SELECT src FROM {scan}").fetchall() == [("from_bracket",)]
+
