@@ -4,7 +4,7 @@
 
 **Medicare spending on prescription drugs (Part D)**
 
-What Medicare's prescription drug plans spent on each drug in one year. Each drug has an overall line and a line for each manufacturer, so use one or the other when you add.
+What Medicare's prescription drug plans spent on each drug in one year, in total and on average per unit, such as a tablet. The averages are before rebates, so they aren't the prices patients pay. Each drug has an overall line and a line for each manufacturer, so use one or the other when you add.
 
 **One row.** One drug and manufacturer, or one drug overall, in one year.
 

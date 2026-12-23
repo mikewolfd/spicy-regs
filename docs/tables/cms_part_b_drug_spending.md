@@ -4,7 +4,7 @@
 
 **Medicare spending on drugs given by doctors (Part B)**
 
-What Medicare spent in one year on drugs usually given in a doctor's office or clinic. Private Medicare Advantage plans aren't included.
+What Medicare spent in one year on drugs usually given in a doctor's office or clinic, in total and on average per billing unit. The averages aren't the prices patients pay. Private Medicare Advantage plans aren't included.
 
 **One row.** One billing code (HCPCS) in one year. A code can cover more than one brand.
 

@@ -24,7 +24,7 @@
       "logicalType": "object",
       "physicalType": "parquet",
       "businessName": "Medicare spending on prescription drugs (Part D)",
-      "description": "What Medicare's prescription drug plans spent on each drug in one year. Each drug has an overall line and a line for each manufacturer, so use one or the other when you add.",
+      "description": "What Medicare's prescription drug plans spent on each drug in one year, in total and on average per unit, such as a tablet. The averages are before rebates, so they aren't the prices patients pay. Each drug has an overall line and a line for each manufacturer, so use one or the other when you add.",
       "properties": [
         {
           "name": "observation_id",
@@ -438,7 +438,7 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "66705e0c69ddcc609be375e181f28451c7498444c8486428df57a80cc70fc8bf"
+      "value": "21c329453690de3a2327b4f2a719612b34cc90d54d2a7cb3640b6fb4c457eeb1"
     },
     {
       "vendor": "spicy-regs",
