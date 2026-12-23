@@ -9,6 +9,13 @@ Entries link to the pull request that introduced the change.
 
 ### Changed
 
+- **The DDK catalog says where each table comes from and when it was published.**
+  339 of 352 tables name their original sources, with links, from
+  `explorer_sources.json`; six had the wrong or missing ones and are corrected.
+  Each table also carries its family's publish date. The vendored DDK wheel is
+  now built from `f5e45c6`. ([#512](https://github.com/mikewolfd/spicy-regs/pull/512),
+  [#513](https://github.com/mikewolfd/spicy-regs/pull/513))
+
 - **Linking tables are marked in the DDK catalog, and five links are added.**
   Twelve tables that only join others carry the tag `kind:linking`, which the
   DDK viewer reads to show them inside connections. Scorecard links and
