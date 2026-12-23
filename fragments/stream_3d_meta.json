@@ -1,0 +1,125 @@
+{
+  "schema_version": "wave3-regs-meta-fragment@1",
+  "stream": "3D",
+  "branch": "feat/3d-gov-infra",
+  "description": "Declarative Wave 3D family, table_metadata, ODCS contract, and table_joins additions for CISA .gov, OpenStates CC0 50-state, USAC E-Rate, EPA TRI, and OPM Plum Book (merged into shared registries by 3-INT).",
+  "family_tables": {
+    "cisa-dotgov": [
+      "cisa_dotgov_domains"
+    ],
+    "openstates-people": [
+      "openstates_organizations",
+      "openstates_people",
+      "openstates_roles"
+    ],
+    "usac-erate": [
+      "usac_erate_billed_entities",
+      "usac_erate_service_providers"
+    ],
+    "epa-tri": [
+      "epa_tri_facilities",
+      "epa_tri_releases"
+    ],
+    "opm-plumbook": [
+      "opm_plum_positions"
+    ]
+  },
+  "table_metadata": {
+    "cisa_dotgov_domains": {
+      "table": "cisa_dotgov_domains",
+      "label": "CISA GetGov (.gov) domains",
+      "summary": "Canonical lowercase .gov domains from CISA cisagov/dotgov-data with security_contact_email PII stripped.",
+      "subject": "government_infrastructure",
+      "identity_columns": ["domain_name"],
+      "ddk_domain": "SpicyEntities",
+      "notes": "dotgov_domain is NON_MERGE_KEY_SYSTEMS; cisa.gov attaches strictly to CISA federal_hierarchy_org 500044551 (org:fed4a8fb97e99821), never DHS FR agency ID 227."
+    },
+    "openstates_people": {
+      "table": "openstates_people",
+      "label": "OpenStates 50-state legislators",
+      "summary": "CC0-1.0 state legislators across all 50 states, DC, and PR keyed by ocd-person UUID with personal phone/email/residential addresses and full birth dates stripped.",
+      "subject": "state_legislatures",
+      "identity_columns": ["ocd_person_id"],
+      "ddk_domain": "SpicyEntities"
+    },
+    "openstates_organizations": {
+      "table": "openstates_organizations",
+      "label": "OpenStates state legislatures, chambers, and committees",
+      "summary": "CC0-1.0 state legislative bodies and committees keyed by ocd-organization UUID with parent chamber hierarchy.",
+      "subject": "state_legislatures",
+      "identity_columns": ["ocd_organization_id"],
+      "ddk_domain": "SpicyEntities"
+    },
+    "openstates_roles": {
+      "table": "openstates_roles",
+      "label": "OpenStates legislative and committee roles",
+      "summary": "Dated state legislator chamber tenures and legislative committee memberships linking ocd_person_id to ocd_organization_id.",
+      "subject": "state_legislatures",
+      "identity_columns": ["role_record_id"],
+      "ddk_domain": "SpicyEntities"
+    },
+    "usac_erate_service_providers": {
+      "table": "usac_erate_service_providers",
+      "label": "USAC E-Rate telecom service providers",
+      "summary": "E-Rate telecom service providers (SPIN) from opendata.usac.org Socrata with 10-digit leading-zero-preserving TEXT FCC FRNs.",
+      "subject": "telecom_infrastructure",
+      "identity_columns": ["spin"],
+      "ddk_domain": "SpicyEntities"
+    },
+    "usac_erate_billed_entities": {
+      "table": "usac_erate_billed_entities",
+      "label": "USAC E-Rate schools and libraries",
+      "summary": "E-Rate billed entities (BEN: schools, school districts, and libraries) from opendata.usac.org Socrata with 10-digit leading-zero-preserving TEXT FCC FRNs.",
+      "subject": "education_telecom",
+      "identity_columns": ["ben"],
+      "ddk_domain": "SpicyEntities"
+    },
+    "epa_tri_facilities": {
+      "table": "epa_tri_facilities",
+      "label": "EPA TRI reporting facilities and parent companies",
+      "summary": "Annual Toxics Release Inventory facility registry metadata (TRIFD, FRS ID, NAICS, standardized parent company, parent DUNS) from official EPA TRI Basic Data Files (forbidding broken mv_tri_basic_download).",
+      "subject": "environment",
+      "identity_columns": ["facility_year_id"],
+      "ddk_domain": "SpicyEntities"
+    },
+    "epa_tri_releases": {
+      "table": "epa_tri_releases",
+      "label": "EPA TRI chemical release totals",
+      "summary": "Facility-chemical release quantities kept strictly in spicy-regs (never exported into spicyentities).",
+      "subject": "environment",
+      "identity_columns": ["release_record_id"],
+      "ddk_domain": "spicygov"
+    },
+    "opm_plum_positions": {
+      "table": "opm_plum_positions",
+      "label": "OPM Plum Book political appointees",
+      "summary": "Occupied statutory political-appointee executive positions (PAS, PA, NA, SC; excluding career CA and vacant seats) from OPM Plum SPA CSV/JSON and GovInfo GPO-PLUMBOOK-2024.pdf.",
+      "subject": "executive_branch",
+      "identity_columns": ["position_record_id"],
+      "ddk_domain": "SpicyEntities"
+    }
+  },
+  "table_joins": [
+    {
+      "left_table": "openstates_roles",
+      "left_column": "ocd_person_id",
+      "right_table": "openstates_people",
+      "right_column": "ocd_person_id",
+      "relationship": "many_to_one"
+    },
+    {
+      "left_table": "openstates_roles",
+      "left_column": "ocd_organization_id",
+      "right_table": "openstates_organizations",
+      "right_column": "ocd_organization_id",
+      "relationship": "many_to_one"
+    },
+    {
+      "left_table": "epa_tri_releases",
+      "left_column": "tri_facility_id",
+      "right_table": "epa_tri_facilities",
+      "right_column": "tri_facility_id",
+      "relationship": "many_to_one"
+    }
+  ]
+}
