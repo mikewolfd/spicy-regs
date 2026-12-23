@@ -265,15 +265,28 @@ class ParquetWriter(pq.ParquetWriter):
             raise ValueError("max_bytes must be positive")
         self._max_bytes = min(max_bytes, MAX_ROW_GROUP_BYTES)
         self._layout_rows = layout.row_group_rows if layout else ROW_GROUP_ROWS
+        if "use_dictionary" in options:
+            ud = options["use_dictionary"]
+            if ud is None:
+                del options["use_dictionary"]
+            elif isinstance(ud, (str, bytes, bytearray)):
+                raise TypeError("use_dictionary must be a bool or sequence of column paths, not str or bytes")
         if "use_dictionary" not in options:
             if layout:
                 options["use_dictionary"] = [
                     p for p in _leaf_paths(schema) if p not in layout.disable_dictionary
                 ]
             else:
-                options["use_dictionary"] = _default_dictionary_columns(schema)
-                options.setdefault("dictionary_pagesize_limit", DEFAULT_DICTIONARY_PAGESIZE_LIMIT)
-        if layout and layout.bound_dictionary and options.get("use_dictionary") is not False:
+                default_dict = _default_dictionary_columns(schema)
+                options["use_dictionary"] = default_dict
+                if default_dict:
+                    # Check the 48 KiB limit every 128 rows so wide unexcluded strings cannot
+                    # accumulate a multi-hundred-KiB dictionary before the first check.
+                    options.setdefault("dictionary_pagesize_limit", DEFAULT_DICTIONARY_PAGESIZE_LIMIT)
+                    options.setdefault("write_batch_size", 128)
+        ud = options.get("use_dictionary")
+        dict_enabled = ud if isinstance(ud, bool) else bool(ud)
+        if layout and layout.bound_dictionary and dict_enabled:
             # Leave room for the final batch before Arrow checks the dictionary size.
             options.setdefault("dictionary_pagesize_limit", 192 * 1024)
             options.setdefault("write_batch_size", 128)

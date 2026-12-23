@@ -794,6 +794,7 @@ def test_documents_writers_apply_layout(tmp_path):
 
 
 def test_federal_register_merge_applies_layout(tmp_path, monkeypatch):
+    import hashlib
     from spicy_regs.schemas.regulations_subjects import SOURCE_COLUMNS
     from spicy_regs.transforms import build_federal_register as build_fr
     from spicy_regs.transforms import regulations_shape
@@ -808,6 +809,11 @@ def test_federal_register_merge_applies_layout(tmp_path, monkeypatch):
     cols["title"] = [f"Rule title {i}" for i in range(count)]
     cols["document_type"] = ["Rule"] * count
     cols["rin"] = ["2060-AA01"] * count
+    cols["docket_ids_json"] = [f'["EPA-HQ-2026-{i:05d}"]' for i in range(count)]
+    # Populate an enabled dictionary column with wide high-entropy values to prove bound_dictionary=True caps it.
+    cols["action"] = [
+        "".join(hashlib.sha256(f"act-{i}-{j}".encode()).hexdigest() for j in range(4))[:250] for i in range(count)
+    ]
     cols["html_url"] = [f"https://www.federalregister.gov/d/2026-{i:05d}" for i in range(count)]
     cols["pdf_url"] = [f"https://www.federalregister.gov/p/2026-{i:05d}.pdf" for i in range(count)]
     cols["body_html_url"] = [f"https://www.federalregister.gov/b/2026-{i:05d}.html" for i in range(count)]
@@ -826,9 +832,20 @@ def test_federal_register_merge_applies_layout(tmp_path, monkeypatch):
     meta = _column_meta(out)
     for kept in ("document_number", "publication_date", "document_type", "rin"):
         assert meta[kept].is_stats_set and meta[kept].has_column_index, kept
-    for plain in ("abstract", "title", "html_url", "pdf_url", "body_html_url", "document_number"):
+    for plain in (
+        "abstract",
+        "title",
+        "html_url",
+        "pdf_url",
+        "body_html_url",
+        "document_number",
+        "docket_ids.list.element",
+    ):
         assert not _has_dict(meta[plain]), plain
     assert _has_dict(meta["document_type"]) and _has_dict(meta["source_sha256"])
+    action_col = meta["action"]
+    assert action_col.has_dictionary_page
+    assert action_col.data_page_offset - action_col.dictionary_page_offset <= 192 * 1024
 
 
 def _assert_footer_page_indexes(path, *, expect_page_index: bool = True) -> None:
@@ -981,26 +998,39 @@ def test_default_dictionary_excludes_high_cardinality_payloads_and_non_dict_type
 
 
 def test_default_dictionary_bounds_unexpected_high_cardinality_column(tmp_path):
+    import hashlib
+
     rows = 4_000
-    table = pa.table({"custom_label": [f"unique-label-{i:06d}-" + ("v" * 24) for i in range(rows)]})
+    # 250 B high-entropy values let an uncapped 1024-row batch exceed 48 KiB before the first
+    # dictionary-size check; the default write_batch_size=128 bounds the dictionary page <= 48 KiB.
+    values = ["".join(hashlib.sha256(f"{i}-{j}".encode()).hexdigest() for j in range(4))[:250] for i in range(rows)]
+    table = pa.table({"custom_label": values})
     default_path = tmp_path / "default_cap.parquet"
+    uncapped_batch_path = tmp_path / "uncapped_batch.parquet"
     custom_path = tmp_path / "custom_cap.parquet"
     parquet_layout.write_table(table, default_path, compression="zstd")
-    parquet_layout.write_table(table, custom_path, compression="zstd", dictionary_pagesize_limit=512 * 1024)
+    parquet_layout.write_table(table, uncapped_batch_path, compression="zstd", write_batch_size=1024)
+    parquet_layout.write_table(
+        table, custom_path, compression="zstd", dictionary_pagesize_limit=512 * 1024, write_batch_size=1024
+    )
 
     default_col = _column_meta(default_path)["custom_label"]
+    uncapped_batch_col = _column_meta(uncapped_batch_path)["custom_label"]
     custom_col = _column_meta(custom_path)["custom_label"]
     assert default_col.has_dictionary_page
+    assert uncapped_batch_col.has_dictionary_page
     assert custom_col.has_dictionary_page
     default_dict_bytes = default_col.data_page_offset - default_col.dictionary_page_offset
+    uncapped_batch_dict_bytes = uncapped_batch_col.data_page_offset - uncapped_batch_col.dictionary_page_offset
     custom_dict_bytes = custom_col.data_page_offset - custom_col.dictionary_page_offset
-    assert default_dict_bytes < custom_dict_bytes
     assert default_dict_bytes <= parquet_layout.DEFAULT_DICTIONARY_PAGESIZE_LIMIT
+    assert uncapped_batch_dict_bytes > parquet_layout.DEFAULT_DICTIONARY_PAGESIZE_LIMIT
+    assert default_dict_bytes < uncapped_batch_dict_bytes < custom_dict_bytes
     _assert_footer_page_indexes(default_path, expect_page_index=True)
     assert pq.read_table(default_path).equals(table, check_metadata=True)
 
 
-def test_explicit_dictionary_and_layout_overrides_are_respected(tmp_path):
+def test_explicit_dictionary_and_layout_overrides_are_respected(tmp_path, monkeypatch):
     table = pa.table(
         {
             "agency_code": ["EPA", "FDA"] * 8,
@@ -1025,6 +1055,20 @@ def test_explicit_dictionary_and_layout_overrides_are_respected(tmp_path):
     assert not _has_dict(list_cols["agency_code"])
     assert not _has_dict(list_cols["body_text"])
 
+    # use_dictionary=None falls through to default schema-guided selection (not PyArrow's True).
+    p_none = tmp_path / "none.parquet"
+    parquet_layout.write_table(table, p_none, compression="zstd", use_dictionary=None)
+    none_cols = _column_meta(p_none)
+    assert _has_dict(none_cols["agency_code"])
+    assert not _has_dict(none_cols["comment_id"])
+    assert not _has_dict(none_cols["body_text"])
+    assert not _has_dict(none_cols["source_sha256"])
+
+    # String/bytes values are rejected instead of iterating characters into PyArrow.
+    for bad in ("false", b"agency_code"):
+        with pytest.raises(TypeError, match="use_dictionary"):
+            parquet_layout.write_table(table, tmp_path / "bad.parquet", use_dictionary=bad)
+
     # TableLayoutPolicy remains authoritative over default schema-guided exclusions.
     policy = parquet_layout.TableLayoutPolicy(
         row_group_rows=8_000,
@@ -1039,11 +1083,25 @@ def test_explicit_dictionary_and_layout_overrides_are_respected(tmp_path):
     assert _has_dict(policy_cols["source_sha256"]) and _has_dict(policy_cols["comment_id"])
     _assert_footer_page_indexes(p_policy, expect_page_index=False)
 
-    # Explicit caller use_dictionary=False overrides layout.disable_dictionary cleanly.
-    p_policy_override = tmp_path / "policy_override.parquet"
-    parquet_layout.write_table(table, p_policy_override, compression="zstd", layout=policy, use_dictionary=False)
-    assert all(not _has_dict(col) for col in _column_meta(p_policy_override).values())
-    _assert_footer_page_indexes(p_policy_override, expect_page_index=False)
+    # Explicit caller use_dictionary=False or [] skips bound_dictionary limit/batch overrides.
+    seen_options: list[dict] = []
+    orig_init = pq.ParquetWriter.__init__
+
+    def capture_init(self, where, schema, **kwargs):
+        seen_options.append(dict(kwargs))
+        orig_init(self, where, schema, **kwargs)
+
+    monkeypatch.setattr(pq.ParquetWriter, "__init__", capture_init)
+    for tag, empty_setting in (("false", False), ("empty_list", [])):
+        p_policy_override = tmp_path / f"policy_override_{tag}.parquet"
+        parquet_layout.write_table(
+            table, p_policy_override, compression="zstd", layout=policy, use_dictionary=empty_setting
+        )
+        assert all(not _has_dict(col) for col in _column_meta(p_policy_override).values())
+        _assert_footer_page_indexes(p_policy_override, expect_page_index=False)
+        forwarded = seen_options[-1]
+        assert "dictionary_pagesize_limit" not in forwarded
+        assert "write_batch_size" not in forwarded
 
 
 @pytest.mark.parametrize("writer_cls", [parquet_layout.ParquetWriter, parquet_layout.BufferedParquetWriter])
