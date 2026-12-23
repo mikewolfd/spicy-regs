@@ -2,9 +2,13 @@
 
 # `court_opinion_clusters`
 
-**Court decisions and their opinion groups**
+**Court decisions**
 
-Decision metadata from CourtListener opinion-clusters bulk data and opinion-search catch-up. cluster_id joins court_opinions.cluster_id (and through it the citation map and parentheticals); cl_docket_id joins court_dockets.cl_docket_id only where both tables hold the same publisher docket object: an appellate decision can name a scraper-created docket while court_dockets holds the RECAP one, so match on the docket number when the id does not join. Court identity comes from a bulk docket map or a search result; jurisdiction classification uses CourtListener's court reference data. This table does not hold individual opinion bodies.
+Decisions by federal and state courts, with the case name, court and date, from CourtListener. The full opinions are in Text of court opinions.
+
+**One row.** One court decision. It can include several written opinions.
+
+**Technical notes.** Decision metadata from CourtListener opinion-clusters bulk data and opinion-search catch-up. cluster_id joins court_opinions.cluster_id (and through it the citation map and parentheticals); cl_docket_id joins court_dockets.cl_docket_id only where both tables hold the same publisher docket object: an appellate decision can name a scraper-created docket while court_dockets holds the RECAP one, so match on the docket number when the id does not join. Court identity comes from a bulk docket map or a search result; jurisdiction classification uses CourtListener's court reference data. This table does not hold individual opinion bodies. Grain: One CourtListener decision cluster per cluster_id; multiple opinion bodies can belong to it.
 
 **Coverage.** Not a range. The complete 2026-06-30 CourtListener opinion-clusters export, every mapped source field checked against the original export; the court fields agree with the same-edition docket map and court reference data. A daily search catch-up adds the clusters whose ids are above the export's highest, whatever their filing date, in id order and one day's request quota at a time: the table is complete through its highest cluster_id for what the publisher's search returned, and can be weeks behind the publisher (docs/court-search-recovery.md). A correction to an exported cluster arrives with the next export. Opinion bodies and broader historical coverage are separate. Per-court gaps are the publisher's: cadc has no unpublished cluster between 2001-04 and 2020-07. See data_dictionary/fork-output-ledger-2026-09-21.md and receipt join-gaps-2026-09-26/i/. *(measured 2026-09-22)*
 

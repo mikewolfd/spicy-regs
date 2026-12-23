@@ -2,9 +2,13 @@
 
 # `house_disclosure_filings`
 
-**House filing lookup**
+**House members' financial disclosure filings**
 
-One retained House index line, preserving every filing category and repeated DocID occurrence.
+A list of financial disclosures filed with the House, of every type. Trades have been read only from selected reports. The rest are listed so you can find the original.
+
+**One row.** One entry in the House's list.
+
+**Technical notes.** One retained House index line, preserving every filing category and repeated DocID occurrence.
 
 **Coverage.** Sampled. One declared retained index snapshot and explicitly selected periodic transaction report originals. Other categories are discovery only; image-form extraction and source-wide completeness remain unqualified. *(measured 2026-11-13)*
 

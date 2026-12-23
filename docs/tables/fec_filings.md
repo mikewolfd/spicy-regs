@@ -2,9 +2,13 @@
 
 # `fec_filings`
 
-**FEC filing metadata observations**
+**FEC filings**
 
-One retained metadata observation of a submitted report or statement version. Use record_id for observation identity and nullable filing_key for a proved logical filing version. Group repeated observations by qualified filing identity before reference joins. Linked originals and PDFs retain explicit body status; no current-amendment selection is implied. Resolve collection_id and source_record_id against fec_source_records in the captured source generation, using source_locator_json and source_sha256 to distinguish repeated witnesses. Stored or release-matched derived evidence routes preserve the same exact source coordinates. Every row comes from `fec-openfec-file-number`.
+Reports and statements that campaigns, parties and PACs sent to the Federal Election Commission, with links to the originals. The same filing can appear more than once. Covers only the filings collected for this catalog.
+
+**One row.** One saved listing of one filing.
+
+**Technical notes.** One retained metadata observation of a submitted report or statement version. Use record_id for observation identity and nullable filing_key for a proved logical filing version. Group repeated observations by qualified filing identity before reference joins. Linked originals and PDFs retain explicit body status; no current-amendment selection is implied. Resolve collection_id and source_record_id against fec_source_records in the captured source generation, using source_locator_json and source_sha256 to distinguish repeated witnesses. Stored or release-matched derived evidence routes preserve the same exact source coordinates. Every row comes from `fec-openfec-file-number`.
 
 **Coverage.** Sampled. Supported observations from retained filing API metadata with native file numbers and original-document references. The retained selection is explicit in fec_collections and its source-generation evidence; this declaration does not establish complete FEC history or current publication. *(measured 2026-10-01)*
 

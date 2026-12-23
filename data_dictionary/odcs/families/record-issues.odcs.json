@@ -23,8 +23,8 @@
       "physicalName": "record_issues.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "Daily Congressional Record issues",
-      "description": "One row per daily Congressional Record issue, keyed `(volume, issue)`, the publisher's own identity. The detail's section names give `chambers`, the legislative-day calendar (which chambers sat), and the stem of the whole-issue link for part 1 gives the GovInfo CREC `package_id` (`entire_issue_url_stem/2`). The volume is the year minus 1854 (volume 172 is 2026).",
+      "businessName": "Daily issues of the Congressional Record",
+      "description": "Each day's Congressional Record, the official account of what Congress said and did, with which chambers met. The text isn't included. Recent issues are added over time.",
       "properties": [
         {
           "name": "volume",
@@ -307,7 +307,7 @@
           "description": "`true` where the Congress.gov detail route was read for this row, `false` where the row holds the list route's record only (a detail not yet reached under a run's cap, or refused). The one test of whether a detail was read: a list column cannot say it, because a read detail omits a list it does not state and the column is then NULL as for an unread one."
         }
       ],
-      "dataGranularityDescription": "One row per daily Congressional Record issue, which is also one legislative day per chamber named.",
+      "dataGranularityDescription": "One daily issue.",
       "tags": [
         "subject:congress",
         "coverage:sampled"
@@ -327,6 +327,11 @@
           "vendor": "spicy-regs",
           "property": "parquetFooterVerified",
           "value": false
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "One row per daily Congressional Record issue, keyed `(volume, issue)`, the publisher's own identity. The detail's section names give `chambers`, the legislative-day calendar (which chambers sat), and the stem of the whole-issue link for part 1 gives the GovInfo CREC `package_id` (`entire_issue_url_stem/2`). The volume is the year minus 1854 (volume 172 is 2026)."
         },
         {
           "vendor": "ddk",
@@ -368,7 +373,7 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "6a0ebf0914e9b32453272beb0fce077b026262f72900bf9244344963eeab4765"
+      "value": "66705e0c69ddcc609be375e181f28451c7498444c8486428df57a80cc70fc8bf"
     },
     {
       "vendor": "spicy-regs",

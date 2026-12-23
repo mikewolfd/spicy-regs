@@ -2,9 +2,13 @@
 
 # `fec_bundled_contributions`
 
-**Reported bundler and recipient observations**
+**Contributions bundled by lobbyists**
 
-One identified bundler/recipient amount for a source period and filing version. Preserves the reported bundler identity, period amount and semiannual amount. Bulk recipient-period summaries that do not identify a bundler belong in fec_reported_financial_summaries instead. Resolve collection_id and source_record_id against fec_source_records in the captured source generation, using source_locator_json and source_sha256 to distinguish repeated witnesses. Stored or release-matched derived evidence routes preserve the same exact source coordinates. For original-filing rows, definition_set_id joins fec_filing_definitions.record_id and its fec_filing_definition_evidence context witnesses; filing_header_record_id and filing_header_locator_json identify the separate actual header witness. Other source layouts retain their own dictionary evidence. Every row comes from `fec-electronic-filing-schedule`.
+Money that lobbyists and lobbying groups gathered from other people for a campaign, as the campaigns reported it. Covers only the filings collected for this catalog.
+
+**One row.** One bundler's amount for one reporting period, as filed.
+
+**Technical notes.** One identified bundler/recipient amount for a source period and filing version. Preserves the reported bundler identity, period amount and semiannual amount. Bulk recipient-period summaries that do not identify a bundler belong in fec_reported_financial_summaries instead. Resolve collection_id and source_record_id against fec_source_records in the captured source generation, using source_locator_json and source_sha256 to distinguish repeated witnesses. Stored or release-matched derived evidence routes preserve the same exact source coordinates. For original-filing rows, definition_set_id joins fec_filing_definitions.record_id and its fec_filing_definition_evidence context witnesses; filing_header_record_id and filing_header_locator_json identify the separate actual header witness. Other source layouts retain their own dictionary evidence. Every row comes from `fec-electronic-filing-schedule`.
 
 **Coverage.** Sampled. Supported observations from retained Schedule A-L and other explicitly mapped bundler records. The retained selection is explicit in fec_collections and its source-generation evidence; this declaration does not establish complete FEC history or current publication. *(measured 2026-10-01)*
 

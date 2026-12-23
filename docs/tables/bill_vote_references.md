@@ -2,9 +2,13 @@
 
 # `bill_vote_references`
 
-**Bill vote references**
+**Votes named in bill histories**
 
-One row per recorded vote on one bill action: which roll call the bill's own actions say settled it. Read by the `roll-call-votes` rollup to fill `roll_call_votes.bill_id` and its match columns.
+Which roll-call votes each bill's own history points to. Covers bills collected from the 108th Congress (2003) onward.
+
+**One row.** One vote named in one step of one bill's history.
+
+**Technical notes.** One row per recorded vote on one bill action: which roll call the bill's own actions say settled it. Read by the `roll-call-votes` rollup to fill `roll_call_votes.bill_id` and its match columns.
 
 **Coverage.** Sampled: the roll calls named in the actions of the bills the bill family has read, from the 108th Congress on. *(measured 2026-09-28)*
 

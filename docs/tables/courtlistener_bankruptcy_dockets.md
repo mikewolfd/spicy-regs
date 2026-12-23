@@ -2,9 +2,13 @@
 
 # `courtlistener_bankruptcy_dockets`
 
-**CourtListener bankruptcy dockets (2022 export)**
+**Bankruptcy court dockets up to September 2022**
 
-Historical U.S. bankruptcy court docket metadata from CourtListener's one-off 2022-09-19 bulk export, typed natively with `DATE`, UTC `TIMESTAMP WITH TIME ZONE`, and `BOOLEAN` columns while preserving identifier strings and publisher NULL-versus-empty-string distinctions verbatim. Unlike `court_dockets` (which selects Administrative Procedure Act cases), this table covers federal bankruptcy districts captured by CourtListener's `court_id LIKE '%b'` export predicate. For strictly federal bankruptcy district totals, filter `court_id NOT IN ('neb', 'mspb', 'pactcomplcolumb', 'paorphctcolumb', 'nyoytermctalb')`. `cl_docket_id` matches `court_opinion_clusters.cl_docket_id`, though most PACER bankruptcy dockets have no published opinion.
+Bankruptcy cases as CourtListener recorded them on September 19, 2022. The file hasn't been updated since and may include some courts that aren't federal bankruptcy courts.
+
+**One row.** One court docket.
+
+**Technical notes.** Historical U.S. bankruptcy court docket metadata from CourtListener's one-off 2022-09-19 bulk export, typed natively with `DATE`, UTC `TIMESTAMP WITH TIME ZONE`, and `BOOLEAN` columns while preserving identifier strings and publisher NULL-versus-empty-string distinctions verbatim. Unlike `court_dockets` (which selects Administrative Procedure Act cases), this table covers federal bankruptcy districts captured by CourtListener's `court_id LIKE '%b'` export predicate. For strictly federal bankruptcy district totals, filter `court_id NOT IN ('neb', 'mspb', 'pactcomplcolumb', 'paorphctcolumb', 'nyoytermctalb')`. `cl_docket_id` matches `court_opinion_clusters.cl_docket_id`, though most PACER bankruptcy dockets have no published opinion. Grain: One CourtListener docket object in the 2022-09-19 bankruptcy bulk export (`cl_docket_id`).
 
 **Coverage.** Not a range. One archival CourtListener bulk export cut 2022-09-19 from the publisher's `search_docket` table under a `court_id LIKE '%b'` predicate rather than a strict federal bankruptcy court filter. Includes federal bankruptcy district courts whose court code ends in `b`, plus five non-bankruptcy spillover courts (`neb` Nebraska Supreme Court, `mspb` Merit Systems Protection Board, `pactcomplcolumb`, `paorphctcolumb`, and `nyoytermctalb`). All eight Bankruptcy Appellate Panels (`bap1`, `bap2`, `bap6`, `bap8`, `bap9`, `bap10`, `bapma`, `bapme`) and `tennesseeb` are absent. Static historical snapshot cut off at 2022-09-19 and never refreshed incrementally. *(measured 2026-11-28)*
 

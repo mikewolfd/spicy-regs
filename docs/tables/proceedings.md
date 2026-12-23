@@ -2,9 +2,13 @@
 
 # `proceedings`
 
-**Rulemaking proceedings**
+**Rulemakings from start to finish**
 
-One rulemaking proceeding with its source dockets, Register documents and staged events. RINs provide agenda evidence and never merge dockets. Withdrawn Regulations.gov postings supply no event, title, agency or RIN evidence. A docket-less proceeding is one Register document. `proceeding_id` continues across generations when source records overlap; main IDs link agenda associations, comment periods and lifecycle records.
+Dockets and Federal Register documents grouped into the single rulemaking they belong to. The grouping is worked out by fixed rules, not stated by the agencies.
+
+**One row.** One rulemaking.
+
+**Technical notes.** One rulemaking proceeding with its source dockets, Register documents and staged events. RINs provide agenda evidence and never merge dockets. Withdrawn Regulations.gov postings supply no event, title, agency or RIN evidence. A docket-less proceeding is one Register document. `proceeding_id` continues across generations when source records overlap; main IDs link agenda associations, comment periods and lifecycle records. Grain: One rulemaking proceeding: the dockets and Register documents that are one action.
 
 **Coverage.** Derived, and bounded by its inputs (`dockets`, `documents`, `federal_register`, `fr_docket_links` and `rule_targets`) and the prior snapshot it continues ids from. A proceeding is docketed, or docket-less when it is a single Register document. *(measured 2026-09-28)*
 

@@ -2,9 +2,13 @@
 
 # `fec_filing_links`
 
-**Source-reported filing-version references**
+**Which FEC filings amend others**
 
-One directed native filing reference from a retained filing observation. Follow explicit source references without selecting a latest report. Unknown target resolution, replacement mode and membership completeness remain visible; absence from a partial amendment does not imply deletion. Resolve collection_id and source_record_id against fec_source_records in the captured source generation, using source_locator_json and source_sha256 to distinguish repeated witnesses. Stored or release-matched derived evidence routes preserve the same exact source coordinates. Every row comes from `fec-openfec-file-number`.
+Links from one filing to another that the Federal Election Commission lists, such as an amendment to the report it changes. An item left out of an amendment hasn't necessarily been withdrawn.
+
+**One row.** One link from one filing to another.
+
+**Technical notes.** One directed native filing reference from a retained filing observation. Follow explicit source references without selecting a latest report. Unknown target resolution, replacement mode and membership completeness remain visible; absence from a partial amendment does not imply deletion. Resolve collection_id and source_record_id against fec_source_records in the captured source generation, using source_locator_json and source_sha256 to distinguish repeated witnesses. Stored or release-matched derived evidence routes preserve the same exact source coordinates. Every row comes from `fec-openfec-file-number`.
 
 **Coverage.** Sampled. Supported observations from retained filing metadata amendment and related-file references. The retained selection is explicit in fec_collections and its source-generation evidence; this declaration does not establish complete FEC history or current publication. *(measured 2026-10-01)*
 

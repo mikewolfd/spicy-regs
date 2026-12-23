@@ -2,9 +2,13 @@
 
 # `irs527_directors`
 
-**IRS Form 8871 directors and officers**
+**Leaders of political organizations**
 
-Directors, officers, and highly compensated employees (record type D) listed on IRS Form 8871 notices in PolOrgsFullData.zip.
+Directors, officers and highly paid employees that political organizations (527 groups) named when they registered with the IRS.
+
+**One row.** One person named on one notice.
+
+**Technical notes.** Directors, officers, and highly compensated employees (record type D) listed on IRS Form 8871 notices in PolOrgsFullData.zip. Grain: One director/officer record line in the captured IRS 527 archive.
 
 **Coverage.** Not a range. All director and officer records present in the captured IRS Section 527 PolOrgsFullData.zip archive. *(measured 2026-11-25)*
 

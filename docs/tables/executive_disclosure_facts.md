@@ -2,9 +2,13 @@
 
 # `executive_disclosure_facts`
 
-**Executive disclosure Form 278e asset and income observations**
+**Assets and income of executive branch officials**
 
-Executive disclosure Form 278e asset and income observations (Parts 2, 5, and 6) for an explicitly selected public filing cohort.
+What selected executive branch officials reported owning and earning. Values are usually given as ranges. Covers only the reports in this catalog that could be read.
+
+**One row.** One asset or source of income on one report.
+
+**Technical notes.** Executive disclosure Form 278e asset and income observations (Parts 2, 5, and 6) for an explicitly selected public filing cohort. Grain: One populated asset or income row in a qualified Form 278e section, page, and source version.
 
 **Coverage.** Not a range. Explicitly selected publicly posted OGE Form 278e packages from official White House archives and public OGE collections, excluding Form 201 agency-gated filings. Deterministic extraction covers qualified Form 278e Parts 2, 5, and 6; amended, scanned, or unreviewed layouts remain lookup-only. No complete executive, amendment, historical or personal-profile coverage. See docs/executive-disclosures.md. *(measured 2026-11-28)*
 

@@ -2,9 +2,13 @@
 
 # `irs527_related_entities`
 
-**IRS Form 8871 related entities**
+**Organizations connected to political organizations**
 
-Connected organizations and related entities (record type R) disclosed on IRS Form 8871 notices in PolOrgsFullData.zip.
+Related and connected groups that political organizations (527 groups) named when they registered with the IRS.
+
+**One row.** One related group named on one notice.
+
+**Technical notes.** Connected organizations and related entities (record type R) disclosed on IRS Form 8871 notices in PolOrgsFullData.zip. Grain: One related-entity record line in the captured IRS 527 archive.
 
 **Coverage.** Not a range. All related-entity records present in the captured IRS Section 527 PolOrgsFullData.zip archive. *(measured 2026-11-25)*
 

@@ -2,9 +2,13 @@
 
 # `law_code_sections`
 
-**Law classifications by Congress**
+**Where new laws fit in the U.S. Code**
 
-One row per line of an OLRC per-Congress classification table: a U.S. Code place one public law section touched, with the Statutes at Large page and the publisher's action word.
+Which parts of the U.S. Code each new law changed, from the House office that maintains the Code. Mainly covers the current Congress.
+
+**One row.** One place in the U.S. Code changed by one section of a law.
+
+**Technical notes.** One row per line of an OLRC per-Congress classification table: a U.S. Code place one public law section touched, with the Statutes at Large page and the publisher's action word.
 
 **Coverage.** Sampled. Every row of each public-law-order table the OLRC classification index links for a scoped Congress, read whole every run and replacing that session's rows. The index links the current Congress's session tables only. *(measured 2026-09-19)*
 

@@ -2,9 +2,13 @@
 
 # `scorecard_metric_items`
 
-**Scorecard metric items**
+**Which votes count toward each scorecard score**
 
-One item's participation in a metric under a particular source rule. Values and preferred actions belong to the named publisher. Source evidence defaults to metadata and hashes; original bodies are retained publicly only under an established redistribution policy. The current native schema includes the publisher's web address in `source_url` and the location within it in `source_path`.
+Links each score or grade to the votes and actions the group used to work it out.
+
+**One row.** One vote or action counted toward one score.
+
+**Technical notes.** One item's participation in a metric under a particular source rule. Values and preferred actions belong to the named publisher. Source evidence defaults to metadata and hashes; original bodies are retained publicly only under an established redistribution policy. The current native schema includes the publisher's web address in `source_url` and the location within it in `source_path`.
 
 **Coverage.** Sampled publisher editions selected by the scorecard source registry. Complete edition reads replace that edition; failed or incomplete reads preserve prior observations. Coverage varies by publisher and historical source format. *(measured 2026-10-03)*
 

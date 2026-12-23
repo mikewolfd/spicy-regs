@@ -2,9 +2,13 @@
 
 # `native_legal_references`
 
-**Native legal-reference observations**
+**Legal citations found in laws and regulations**
 
-Original legal references and source passages with character-offset spans in readable text beside positional XPath and recorded target matches. Inspect every candidate's complete keys, target pin, match count and reason. Found, missing, ambiguous, unsupported and not-checked remain separate. Source paths, rendition offsets and interpretation rules stay visible. A complete read replaces its selected source/edition scope, including a successful empty correction. U.S. Code section matches identify held OLRC release-point sections or range stubs under selected-target-lookup/2 (or legacy classification rows on carried /1 scopes), not Code text or current legal applicability.
+References to laws, regulations and the U.S. Code found in selected legal texts, and what each one points to. Some couldn't be matched and say so. Not every law or edition was searched.
+
+**One row.** One citation in one text.
+
+**Technical notes.** Original legal references and source passages with character-offset spans in readable text beside positional XPath and recorded target matches. Inspect every candidate's complete keys, target pin, match count and reason. Found, missing, ambiguous, unsupported and not-checked remain separate. Source paths, rendition offsets and interpretation rules stay visible. A complete read replaces its selected source/edition scope, including a successful empty correction. U.S. Code section matches identify held OLRC release-point sections or range stubs under selected-target-lookup/2 (or legacy classification rows on carried /1 scopes), not Code text or current legal applicability.
 
 **Coverage.** Sampled. Selected retained U.S. Code, eCFR, bill, law and Statutes at Large XML inputs only. Read scopes state the edition, input digest, text rendition and forms checked; they do not establish source-wide completeness. *(measured 2026-11-27)*
 

@@ -2,9 +2,13 @@
 
 # `financial_changes`
 
-**Dollar-figure changes**
+**Dollar amounts that changed between bill versions**
 
-One row per aligned pair of dollar figures in a section whose amounts changed. `pairing_claim` names how the two figures were aligned; it is word alignment, not a semantic match.
+Meant to hold dollar figures that changed between two printings of a bill. It is empty because this comparison isn't being run. The figures are in What changed between bill versions.
+
+**One row.** One pair of dollar amounts.
+
+**Technical notes.** One row per aligned pair of dollar figures in a section whose amounts changed. `pairing_claim` names how the two figures were aligned; it is word alignment, not a semantic match.
 
 **Coverage.** Empty by owner decision 34: the amount pairing that would fill it is not run (spicy-docs `pair_amounts=False`), so no row is produced; `section_diff_items.financial_from_amounts` and `financial_to_amounts` carry the figures. *(measured 2026-10-03)*
 

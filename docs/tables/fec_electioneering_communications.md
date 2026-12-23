@@ -2,9 +2,13 @@
 
 # `fec_electioneering_communications`
 
-**Candidate-associated electioneering observations**
+**Broadcast ads that name candidates close to an election**
 
-One source candidate-associated disbursement observation. Keeps each candidate association, the full disbursement amount and the publisher-calculated candidate share. Similar dates/payees/images do not prove a shared event key; unresolved event equivalence prevents summing full amounts once per candidate. Resolve collection_id and source_record_id against fec_source_records in the captured source generation, using source_locator_json and source_sha256 to distinguish repeated witnesses. Stored or release-matched derived evidence routes preserve the same exact source coordinates. Every row comes from `fec-bulk-electioneering-candidate-disbursement-csv` and has the amount status `exact`.
+Spending on ads that name a federal candidate shortly before an election, known as electioneering communications. An ad naming two candidates appears twice with its full cost, so use the candidate's share when you add.
+
+**One row.** One candidate named for one payment.
+
+**Technical notes.** One source candidate-associated disbursement observation. Keeps each candidate association, the full disbursement amount and the publisher-calculated candidate share. Similar dates/payees/images do not prove a shared event key; unresolved event equivalence prevents summing full amounts once per candidate. Resolve collection_id and source_record_id against fec_source_records in the captured source generation, using source_locator_json and source_sha256 to distinguish repeated witnesses. Stored or release-matched derived evidence routes preserve the same exact source coordinates. Every row comes from `fec-bulk-electioneering-candidate-disbursement-csv` and has the amount status `exact`.
 
 **Coverage.** Sampled. Supported observations from retained electioneering CSV records and their source definitions. The retained selection is explicit in fec_collections and its source-generation evidence; this declaration does not establish complete FEC history or current publication. *(measured 2026-10-01)*
 

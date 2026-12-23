@@ -2,9 +2,13 @@
 
 # `person_identity_decisions`
 
-**Reviewed witness and lobbyist matches**
+**Hearing witnesses matched to lobbyists**
 
-Frozen archival snapshot of reviewed hearing witness appearance and Senate LDA lobbyist matches. No new cross-source person decisions are appended here; read the pinned spicyentities catalog (`urn:spicyentities:catalog`) for the single cross-source person logbook and held review queue. In this archival snapshot, use witness_key and external_native_id to identify the two records under review, read decision, reviewer and reason, and check the quoted passage and source locators in evidence_json. For a candidate's history, follow event_ordinal in ascending order. A later revocation withdraws an earlier acceptance, and an acceptance applies to the reviewed candidate content, role and validity period.
+Reviews of whether a hearing witness and a registered lobbyist are the same person, with the reason for each decision. This is a closed record that no longer grows. Current decisions are kept in the SpicyEntities catalog.
+
+**One row.** One decision about one possible match.
+
+**Technical notes.** Frozen archival snapshot of reviewed hearing witness appearance and Senate LDA lobbyist matches. No new cross-source person decisions are appended here; read the pinned spicyentities catalog (`urn:spicyentities:catalog`) for the single cross-source person logbook and held review queue. In this archival snapshot, use witness_key and external_native_id to identify the two records under review, read decision, reviewer and reason, and check the quoted passage and source locators in evidence_json. For a candidate's history, follow event_ordinal in ascending order. A later revocation withdraws an earlier acceptance, and an acceptance applies to the reviewed candidate content, role and validity period. Grain: One review event for a proposed match between a hearing witness appearance and a lobbying disclosure record.
 
 **Coverage.** Derived, frozen archival snapshot. Holds the completed witness-to-lobbyist review log without further appends; ongoing cross-source person identity decisions and held review-queue pairs are maintained in the spicyentities catalog (`urn:spicyentities:catalog`). A missing pair has no recorded decision here. *(measured 2026-12-06)*
 

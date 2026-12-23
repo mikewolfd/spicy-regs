@@ -2,9 +2,13 @@
 
 # `lifecycle_events`
 
-**Rulemaking lifecycle events**
+**Steps in each rulemaking**
 
-One dated stage event per document in a docketed proceeding. A uniquely resolved Federal Register number supplies its document type and date; otherwise the Regulations.gov type and upload day apply. Only Rule/Proposed Rule types create those stages: Notice entries and withdrawn postings do not. A dated Unified Agenda withdrawal can add a withdrawal event. Main document identity and date-source fields preserve those distinctions.
+Dated steps in each rulemaking, such as a proposal, a final rule or a withdrawal. Undated documents are left out.
+
+**One row.** One dated step in one rulemaking.
+
+**Technical notes.** One dated stage event per document in a docketed proceeding. A uniquely resolved Federal Register number supplies its document type and date; otherwise the Regulations.gov type and upload day apply. Only Rule/Proposed Rule types create those stages: Notice entries and withdrawn postings do not. A dated Unified Agenda withdrawal can add a withdrawal event. Main document identity and date-source fields preserve those distinctions. Grain: One stage event per document of one docketed proceeding.
 
 **Coverage.** Derived, and bounded by its inputs: the stage events of every docketed proceeding, one per document, less those undated or dated after the run's day. *(measured 2026-09-28)*
 

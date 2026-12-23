@@ -2,9 +2,13 @@
 
 # `committees`
 
-**Committees**
+**Congressional committees**
 
-One row per committee or subcommittee of any Congress the Congress.gov committee list route states, keyed on the publisher's `systemCode`, with the detail record's history, subcommittees, parent and currency folded on where captured.
+House and Senate committees and subcommittees, past and present, from Congress.gov. More detail is available for some than for others.
+
+**One row.** One committee or subcommittee.
+
+**Technical notes.** One row per committee or subcommittee of any Congress the Congress.gov committee list route states, keyed on the publisher's `systemCode`, with the detail record's history, subcommittees, parent and currency folded on where captured.
 
 **Coverage.** Sampled. Since 2026-09-26 the Congress.gov committee route is walked whole with no Congress: every committee of every Congress the publisher records, because `committee_meetings` keeps the previous Congress and `bill_committees` reaches the 108th. The committee detail is folded onto each row under a per-run cap, newest `update_date` first; a committee whose detail was captured is re-read only when its list row's `update_date` moves. Receipt `committee-fixes-2026-09-26/3-rosters-118/`. *(measured 2026-09-26)*
 

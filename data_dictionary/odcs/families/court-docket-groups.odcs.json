@@ -23,8 +23,8 @@
       "physicalName": "court_docket_groups.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "Court docket same-case groups",
-      "description": "One docket object's membership in an inferred same-case group. Shared court/number alone is insufficient: matching captions, or a same-day contained caption, qualify the group. `confidence_tier` separates per-defendant dockets from duplicate records. The representative is a selected display row, not a publisher-designated main case. Grouping is limited to the stated CourtListener bulk edition; reused numbers and later objects may remain ungrouped.",
+      "businessName": "Court dockets that belong to the same case",
+      "description": "Dockets in the agency lawsuits dataset that look like the same case, grouped by court, number and case name. The groups are worked out by fixed rules, not stated by the courts.",
       "properties": [
         {
           "name": "cl_docket_id",
@@ -84,7 +84,7 @@
           "description": "Number of published court_dockets rows in the same-case group."
         }
       ],
-      "dataGranularityDescription": "One row per grouped court_dockets row; absent rows have no group.",
+      "dataGranularityDescription": "One docket that belongs to a group.",
       "tags": [
         "subject:courts",
         "coverage:not_a_range"
@@ -194,6 +194,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "One docket object's membership in an inferred same-case group. Shared court/number alone is insufficient: matching captions, or a same-day contained caption, qualify the group. `confidence_tier` separates per-defendant dockets from duplicate records. The representative is a selected display row, not a publisher-designated main case. Grouping is limited to the stated CourtListener bulk edition; reused numbers and later objects may remain ungrouped. Grain: One row per grouped court_dockets row; absent rows have no group."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -232,7 +237,7 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "6a0ebf0914e9b32453272beb0fce077b026262f72900bf9244344963eeab4765"
+      "value": "66705e0c69ddcc609be375e181f28451c7498444c8486428df57a80cc70fc8bf"
     },
     {
       "vendor": "spicy-regs",

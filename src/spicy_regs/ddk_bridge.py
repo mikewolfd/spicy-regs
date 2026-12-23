@@ -575,7 +575,6 @@ class _LookupKeySpec(TypedDict):
 
 
 class _TableScopeGuidance(TypedDict, total=False):
-    purpose: str
     usage: str
     limitations: str
 
@@ -597,201 +596,116 @@ _COMPOUND_KEY_ENCODINGS = frozenset({"colon", "at"})
 
 _TABLE_SCOPE_GUIDANCE: dict[str, _TableScopeGuidance] = {
     "nominations": {
-        "purpose": (
-            "Complete Congress.gov presidential nominations series across Congresses 108–119, "
-            "preserving split PN parts and observed status revisions."
-        ),
         "usage": (
-            "Filter by nomination_id (lowercase hyphenated, e.g. '114-pn-230-1' or '119-pn-1011'), "
-            "citation (e.g. 'PN230-2'), congress, or organization. Multiple rows can exist per "
-            "nomination_id as Congress.gov status revisions are observed."
+            "One nomination can have several rows, one for each time its status was seen to change. Use "
+            "the newest update date for the latest status."
         ),
         "limitations": (
-            "Full Congress.gov nomination series across Congresses 108–119 (broader than "
-            "Congressional Tech's nominations table, which only indexes nominations referenced in "
-            "118th–119th congressional hearing records). Split nominations carry explicit part "
-            "suffixes (-1, -2); order by update_date descending for latest observed status."
+            "Covers nominations from the 108th Congress (2003) to the 119th. A nomination that names "
+            "several people can be split into numbered parts, each with its own rows."
         ),
     },
     "usaspending_awards": {
-        "purpose": (
-            "Selected USAspending federal award rollups combining selected-year transaction "
-            "obligations with separately stated lifetime award totals."
-        ),
         "usage": (
-            "Filter by award_key (one-to-many across archive snapshots), awarding_agency_code, "
-            "fiscal_year, or award_family ('assistance' or 'contracts')."
+            "The same award can appear more than once, because each saved copy of the source is kept. "
+            "Count award IDs, not rows."
         ),
         "limitations": (
-            "Pilot scope only: currently contains FY2025 Denali Commission "
-            "(awarding_agency_code = '513') assistance and contract awards, not government-wide "
-            "federal awards. For government-wide recipient rankings see usaspending-recipients; "
-            "for Grants.gov funding opportunity notices see grants-opportunity-observations."
+            "Only awards from the Denali Commission in fiscal year 2025 are here, not the whole federal "
+            "government. For government-wide recipient totals, use the USAspending recipients dataset."
         ),
     },
     "usaspending_transactions": {
-        "purpose": (
-            "Selected USAspending native award transactions retaining exact obligations, action "
-            "dates, recipient UEI, and original CSV row coordinates."
-        ),
         "usage": (
-            "Filter by award_key (one-to-many) or recipient_uei (partial) to trace transaction "
-            "modifications behind usaspending-awards rows."
+            "An award can have many transactions, such as later changes to its amount. Use the award ID "
+            "to connect them to the award."
         ),
         "limitations": (
-            "Pilot scope only: currently covers FY2025 Denali Commission "
-            "(awarding_agency_code = '513') transactions, not government-wide federal agencies or "
-            "all fiscal years."
+            "Only transactions from the Denali Commission in fiscal year 2025 are here, not other "
+            "agencies or years."
         ),
     },
     "usaspending_recipients": {
-        "purpose": (
-            "Government-wide USAspending federal award recipient rollups ranked by trailing-12-month "
-            "federal award totals, keyed by recipient_id."
-        ),
         "usage": (
-            "Filter by uei (partial — links to SAM.gov entities), recipient_id, or recipient_level "
-            "('P' parent, 'C' child, 'R' standalone recipient), or sort by total_award_amount."
+            "Parent organizations and their subsidiaries are listed separately, and a parent's total can "
+            "include its subsidiaries. Don't add the levels together."
         ),
         "limitations": (
-            "Ranks trailing-12-month federal award totals rather than individual award FAIN lookups. "
-            "Daily reads refresh the top 10,000 recipients and weekly walks cover the positive-amount "
-            "tail; rows outside a selection retain prior amounts. Do not sum parent ('P'), child "
-            "('C'), and standalone ('R') levels together."
+            "Amounts cover the 12 months before each update, not a fiscal year. The 10,000 largest "
+            "recipients are updated daily and the rest weekly, so some amounts are older than others."
         ),
     },
     "grants_opportunity_observations": {
-        "purpose": (
-            "Daily Grants.gov federal funding opportunity notices (synopses and forecasts) with "
-            "literal eligibility, deadlines, amounts, and source revisions."
-        ),
         "usage": (
-            "Filter by opportunity_number (e.g. 'CMS-RHT-26-001', one-to-many across daily "
-            "snapshots), agency_code, opportunity_id, or notice_type."
+            "The same funding notice can appear on many days. Count opportunity numbers, not rows."
         ),
         "limitations": (
-            "Tracks Grants.gov funding opportunity notices and forecasts, not obligated federal "
-            "awards or disbursements (which are tracked by FAIN in USAspending). Multiple daily "
-            "snapshot_date rows can exist per opportunity_number."
+            "These are notices of money on offer, not grants that were awarded or paid."
         ),
     },
     "oira_reviews": {
-        "purpose": (
-            "Executive Order 12866 regulatory reviews conducted by OMB's Office of Information and "
-            "Regulatory Affairs (OIRA), covering both pending ('Under Review') and concluded reviews."
-        ),
         "usage": (
-            "Filter by rin (one-to-many across rulemaking stages and resubmissions), agency_code, "
-            "review_status, or stage, and join by rin to unified-agenda, federal-register, and "
-            "oira-meetings."
+            "One rule can be reviewed several times as it moves from proposal to final version. Use its "
+            "regulation number (RIN) to connect the reviews."
         ),
         "limitations": (
-            "Covers Executive Order 12866 OIRA regulatory reviews only; independent regulatory "
-            "agency rules exempt from EO 12866 OIRA review do not appear here."
+            "Covers only reviews under Executive Order 12866. Rules from independent agencies that are "
+            "exempt from that review aren't here."
         ),
     },
     "press_releases": {
-        "purpose": (
-            "Appropriations committee press-release feed captures from the House and Senate "
-            "Appropriations committees (appropriations.house.gov and www.appropriations.senate.gov), "
-            "with optional pattern-inferred bill_id candidates."
-        ),
         "usage": (
-            "Filter by chamber ('house' or 'senate'), pub_date_instant, or bill_id (partial, "
-            "regex-inferred from release title or excerpt text), or inspect title and link directly."
+            "Links to bills were found by matching words in the release, so some may be wrong or missing."
         ),
         "limitations": (
-            "Limited to the House and Senate Appropriations committees' feeds only "
-            "(appropriations.house.gov and www.appropriations.senate.gov) captured since "
-            "September 19, 2026 — not all congressional committees, earlier history, or full "
-            "release-page bodies. bill_id is a pattern match over feed text rather than an official "
-            "committee citation, and Senate feed items carry no description text so matches only "
-            "inspect titles."
+            "Covers only the House and Senate Appropriations committees since September 19, 2026. It has "
+            "the title and any short summary in the feed, not the full release."
         ),
     },
     "scorecard_publishers": {
-        "purpose": (
-            "Verified advocacy and interest-group scorecard publishers present in the selected "
-            "live SpicyRegs scorecards release, keyed by stable publisher_id."
-        ),
         "usage": (
-            "Inspect publisher_id, name, abbreviation, and aliases here first before querying "
-            "scorecards or member ratings, then join on publisher_id to scorecards to see which "
-            "editions exist in the live release."
+            "Look here first to see which organizations' scorecards are in this catalog."
         ),
         "limitations": (
-            "Sampled publisher catalog selected by the scorecard source registry, not an exhaustive "
-            "census of all advocacy organizations. Check this table in the selected live release to "
-            "verify whether a publisher_id (such as 'lcv', 'afl_cio', 'heritage_action', 'hrc', "
-            "'cpac', or 'nra_pvf') is published; parked or uncaptured publishers remain absent "
-            "rather than inferred."
+            "Covers a selected group of organizations, not every group that rates members of Congress. A "
+            "group missing here may still publish scorecards."
         ),
     },
     "scorecards": {
-        "purpose": (
-            "Published publisher-defined congressional scorecard editions in the selected live "
-            "SpicyRegs release (e.g. scorecard_id = 'lcv:2025' for the League of Conservation "
-            "Voters' 2025 National Environmental Scorecard), grouped by publisher_id and series_id."
-        ),
         "usage": (
-            "Check this table (and scorecard-publishers) first to verify which publisher_id values "
-            "and scorecard_id editions (e.g. 'lcv:2025') are present in the selected live release "
-            "before joining on scorecard_id to scorecard-member-ratings, scorecard-items, or "
-            "scorecard-action-comparisons."
+            "Check which years are here for an organization before you compare members over time."
         ),
         "limitations": (
-            "Sampled publisher editions only; edition depth varies widely by publisher and "
-            "historical source format (some publishers have dozens of historical editions while "
-            "others currently carry only recent editions such as lcv:2025). Failed or incomplete "
-            "reads preserve prior observations; verify publisher_id and scorecard_id against the "
-            "selected live release rather than assuming complete coverage or fixed snapshot counts."
+            "Covers a selected group of organizations. Some have many past years and others only recent "
+            "ones."
         ),
     },
     "scorecard_member_ratings": {
-        "purpose": (
-            "Publisher-reported congressional member scores, grades, and rankings per scorecard "
-            "edition and metric, preserving literal publisher values."
-        ),
         "usage": (
-            "Filter by scorecard_id (verify live editions in scorecards first, e.g. 'lcv:2025') "
-            "and metric_id, and join on (scorecard_id, publisher_member_key) to scorecard-members "
-            "or scorecard-member-links to resolve bioguide_id."
+            "Each organization uses its own scale. Don't average or compare scores from different "
+            "organizations without reading how each one scores."
         ),
         "limitations": (
-            "Covers only sampled scorecard editions present in scorecards. Values, scales, and "
-            "preferred actions belong to each named publisher; never average or compare raw values "
-            "across different publishers or metrics without checking scorecard-metrics and "
-            "scorecard-methodologies."
+            "Covers only the scorecards in this catalog, not every rating a member has received."
         ),
     },
     "scorecard_member_links": {
-        "purpose": (
-            "Deterministic exact identity links mapping scorecard publisher_member_key rows to "
-            "official congressional bioguide_id values with explicit resolution dispositions."
-        ),
         "usage": (
-            "Join to scorecard-members or scorecard-member-ratings on (scorecard_id, "
-            "publisher_member_key) and require source_snapshot_id equality when joining refreshed "
-            "source facts; filter by bioguide_id or resolution_status."
+            "A row with no member ID means the match wasn't certain. It doesn't mean the person isn't a "
+            "member of Congress."
         ),
         "limitations": (
-            "No fuzzy matching is applied; unresolved, ambiguous, or conflicting member identities "
-            "keep bioguide_id = NULL with an explicit resolution_status rather than guessing."
+            "Names are never matched by guesswork, so some members on a scorecard have no match here."
         ),
     },
     "scorecard_action_comparisons": {
-        "purpose": (
-            "Descriptive comparisons of publisher-reported member-item scorecard actions against "
-            "pinned official roll-call votes and qualified historical sponsorship items."
-        ),
         "usage": (
-            "Filter by scorecard_id, bioguide_id, vote_id, or comparison_status; join back to "
-            "source scorecard tables on (scorecard_id, source_snapshot_id)."
+            "Check the status of each comparison. Some scorecard items couldn't be compared with a "
+            "recorded vote."
         ),
         "limitations": (
-            "Covers qualified vote-linked items within sampled scorecard editions only; non-vote "
-            "items, unlinked votes, and unsupported publisher targets remain explicitly classified "
-            "rather than scored."
+            "Covers only scorecard items tied to a recorded vote. Other items are listed as not compared "
+            "and are never scored."
         ),
     },
 }

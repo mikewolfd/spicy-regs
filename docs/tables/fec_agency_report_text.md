@@ -2,9 +2,13 @@
 
 # `fec_agency_report_text`
 
-**FEC agency report text**
+**Text of FEC agency reports**
 
-One supported text observation at a native agency-report location. Read literal report text in its report context. Word runs are combined only under the reviewed paragraph mapping and never treated as defined numerical measures. Resolve collection_id and source_record_id against fec_source_records in the captured source generation, using source_locator_json and source_sha256 to distinguish repeated witnesses. Stored or release-matched derived evidence routes preserve the same exact source coordinates.
+Passages from the Federal Election Commission's own reports, in the order they appear. Covers only the reports collected for this catalog.
+
+**One row.** One paragraph or passage in one report.
+
+**Technical notes.** One supported text observation at a native agency-report location. Read literal report text in its report context. Word runs are combined only under the reviewed paragraph mapping and never treated as defined numerical measures. Resolve collection_id and source_record_id against fec_source_records in the captured source generation, using source_locator_json and source_sha256 to distinguish repeated witnesses. Stored or release-matched derived evidence routes preserve the same exact source coordinates.
 
 **Coverage.** Sampled. Supported observations from retained Word report paragraphs and supported agency narrative facts. The retained selection is explicit in fec_collections and its source-generation evidence; this declaration does not establish complete FEC history or current publication. *(measured 2026-10-01)*
 

@@ -2,9 +2,13 @@
 
 # `lobbying_registrants`
 
-**Lobbying registrants (profile as last captured)**
+**Lobbying firms and other registrants**
 
-The registrant record LDA embeds in each filing, kept once per `registrant_id`: the later `dt_updated` wins, then the later capture. Joins from `lobbying_filings.registrant_id` and `lobbying_clients.registrant_id`. The record's contact telephone is published as LDA serves it; its contact name is not.
+Firms and organizations that registered to lobby, with their latest details on record. Covers only those named in the filings in this catalog.
+
+**One row.** One registered lobbying firm or organization.
+
+**Technical notes.** The registrant record LDA embeds in each filing, kept once per `registrant_id`: the later `dt_updated` wins, then the later capture. Joins from `lobbying_filings.registrant_id` and `lobbying_clients.registrant_id`. The record's contact telephone is published as LDA serves it; its contact name is not.
 
 **Coverage.** Not a range: one row per LDA registrant id named on any filing in `lobbying_filings`, holding the registrant record as LDA served it at the latest capture spicy-regs holds (`captured_at`). LDA serves its current record inside every filing, not the one filed, so this is never the registrant as it stood when a given filing was made; the filing's own address is on `lobbying_filings`. *(measured 2026-10-30)*
 

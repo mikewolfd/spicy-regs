@@ -23,8 +23,8 @@
       "physicalName": "docket_attributes.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "Regulations.gov docket attributes",
-      "description": "One row per Regulations.gov docket, keyed by `docket_id`, with the attributes the thin `dockets` table does not carry: keywords, short title, program, organization, subtypes, status, effective date and the agency's display properties. `effective_date` is TIMESTAMPTZ and `keywords` a string list (decision 67). Projected from each record's API attributes by SpicyDocs' contract.",
+      "businessName": "Extra details for rulemaking dockets",
+      "description": "More about each Regulations.gov docket: keywords, short title, program, status and effective date. Use it with Rulemaking dockets.",
       "properties": [
         {
           "name": "docket_id",
@@ -301,7 +301,7 @@
           "description": "SHA-256 of the retained Regulations.gov docket detail response that supplied these attributes."
         }
       ],
-      "dataGranularityDescription": "One row per Regulations.gov docket: the attributes the thin dockets table does not carry.",
+      "dataGranularityDescription": "One docket on Regulations.gov.",
       "tags": [
         "subject:rulemaking",
         "coverage:true_range"
@@ -368,6 +368,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "One row per Regulations.gov docket, keyed by `docket_id`, with the attributes the thin `dockets` table does not carry: keywords, short title, program, organization, subtypes, status, effective date and the agency's display properties. `effective_date` is TIMESTAMPTZ and `keywords` a string list (decision 67). Projected from each record's API attributes by SpicyDocs' contract."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -406,7 +411,7 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "6a0ebf0914e9b32453272beb0fce077b026262f72900bf9244344963eeab4765"
+      "value": "66705e0c69ddcc609be375e181f28451c7498444c8486428df57a80cc70fc8bf"
     },
     {
       "vendor": "spicy-regs",

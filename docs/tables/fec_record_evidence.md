@@ -2,9 +2,13 @@
 
 # `fec_record_evidence`
 
-**FEC record source links**
+**Where selected FEC records came from**
 
-One explicit target-to-witness association with exact endpoint coordinates. Resolve the target table/key in its declared generation scope and the witness in its pinned source generation. Financial and filing-report primary/header/definition routes can be derived from their retained row addresses; this stored table alone is not a claim that all evidence routes have been materialized.
+Links records in the Federal Election Commission datasets to the saved originals they were read from. Not every record has a link here.
+
+**One row.** One record and the original behind it.
+
+**Technical notes.** One explicit target-to-witness association with exact endpoint coordinates. Resolve the target table/key in its declared generation scope and the witness in its pinned source generation. Financial and filing-report primary/header/definition routes can be derived from their retained row addresses; this stored table alone is not a claim that all evidence routes have been materialized.
 
 **Coverage.** Sampled. Supported observations from stored evidence for selected legal, agency, identity, API, context, history and narrative outputs. The retained selection is explicit in fec_collections and its source-generation evidence; this declaration does not establish complete FEC history or current publication. *(measured 2026-10-01)*
 

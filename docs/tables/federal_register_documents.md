@@ -2,9 +2,13 @@
 
 # `federal_register_documents`
 
-**Federal Register typed documents (Layer 1)**
+**Federal Register documents with full dates and text links**
 
-One natively typed row per dated Federal Register record, keyed by (`document_number`, `publication_date`), derived by streaming immutable 31-field federalregister.gov API JSON pages referenced by `federal_register.source_sha256`. Adds native `DATE` and `BIGINT` columns, `full_text_xml_url`, `agency_names`, `source_record_id`, `source_locator`, and `member_names` sparsity tracking alongside the compatibility `federal_register` table.
+The same Federal Register documents as the main list, with dates and numbers ready to sort and links to the full text. Runs from January 3, 1994.
+
+**One row.** One published document.
+
+**Technical notes.** One natively typed row per dated Federal Register record, keyed by (`document_number`, `publication_date`), derived by streaming immutable 31-field federalregister.gov API JSON pages referenced by `federal_register.source_sha256`. Adds native `DATE` and `BIGINT` columns, `full_text_xml_url`, `agency_names`, `source_record_id`, `source_locator`, and `member_names` sparsity tracking alongside the compatibility `federal_register` table. Grain: One row per dated Federal Register document (`document_number`, `publication_date`).
 
 **Coverage.** Derived: exact 1-to-1 dated-key counterpart of `federal_register` from 1994-01-03 onward, streamed from immutable 31-field API JSON pages in R2 source evidence. *(measured 2026-11-28)*
 

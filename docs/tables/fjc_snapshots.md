@@ -2,9 +2,13 @@
 
 # `fjc_snapshots`
 
-**FJC Article III export snapshots**
+**When the federal judges list was downloaded**
 
-FJC Article III export snapshots with exact retained FJC source evidence.
+A maintenance log of each copy of the Federal Judicial Center's judges file used in this catalog.
+
+**One row.** One downloaded file.
+
+**Technical notes.** FJC Article III export snapshots with exact retained FJC source evidence. Grain: One admitted selected FJC flat export.
 
 **Coverage.** Not a range. Each selected complete FJC Article III flat export retains its native judge population and repeated service groups, including listed historical courts and recess appointees. Acquisition time identifies an observation, not a frozen publisher revision. Other federal judges and vacancy histories are outside this export. Earlier observations survive only when selected together or retained in prior generations. Missing later rows do not prove deletion; cross-source identities remain unresolved. *(measured 2026-11-13)*
 

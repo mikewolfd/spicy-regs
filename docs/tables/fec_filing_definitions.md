@@ -2,9 +2,13 @@
 
 # `fec_filing_definitions`
 
-**FEC filing layouts**
+**Layouts of FEC filings**
 
-One distinct pinned source layout with its literal family, version and form. Financial and narrative rows reference record_id through definition_set_id. The ordered fields and exact workbook cells define the source layout; consumer mapping versions and record-type selectors are separate, and neither layout identity nor mapping proves submission conformance.
+The fields on each form and version that committees file with the Federal Election Commission. Useful for reading original filings.
+
+**One row.** One version of one form's layout.
+
+**Technical notes.** One distinct pinned source layout with its literal family, version and form. Financial and narrative rows reference record_id through definition_set_id. The ordered fields and exact workbook cells define the source layout; consumer mapping versions and record-type selectors are separate, and neither layout identity nor mapping proves submission conformance.
 
 **Coverage.** Sampled. Supported observations from normalized retained electronic, paper and Senate source layout definitions. The retained selection is explicit in fec_collections and its source-generation evidence; this declaration does not establish complete FEC history or current publication. *(measured 2026-10-01)*
 

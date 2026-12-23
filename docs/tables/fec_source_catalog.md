@@ -2,9 +2,13 @@
 
 # `fec_source_catalog`
 
-**FEC source directory**
+**Where the FEC publishes its data**
 
-Source discovery metadata from SpicyDocs' official FEC inventory. Join source_family to fec_collections and fec_source_records to inspect which selected collections have been retained. The catalogue covers API, bulk, legal, agency and other official access paths; each has its own scope.
+A directory of the Federal Election Commission's data sources and how to reach them. A source listed here may not have been collected.
+
+**One row.** One FEC data source.
+
+**Technical notes.** Source discovery metadata from SpicyDocs' official FEC inventory. Join source_family to fec_collections and fec_source_records to inspect which selected collections have been retained. The catalogue covers API, bulk, legal, agency and other official access paths; each has its own scope. Grain: One row per official source family in the SpicyDocs FEC registry.
 
 **Coverage.** Not a range. Every source family in the packaged SpicyDocs official FEC registry, with its official access routes. A listed route does not mean its records were acquired: fec_collections says what was. *(measured 2026-09-28)*
 

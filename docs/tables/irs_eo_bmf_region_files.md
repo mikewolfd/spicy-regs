@@ -2,9 +2,13 @@
 
 # `irs_eo_bmf_region_files`
 
-**IRS EO BMF regional file inventory**
+**Files behind the IRS tax-exempt list**
 
-Per-region source file inventory, HTTP observation metadata, SHA-256 digests, and declared-versus-observed record-count reconciliation for the active IRS EO BMF snapshot.
+A maintenance log of the four regional IRS files used for the tax-exempt organizations list, with the number of records in each.
+
+**One row.** One regional file.
+
+**Technical notes.** Per-region source file inventory, HTTP observation metadata, SHA-256 digests, and declared-versus-observed record-count reconciliation for the active IRS EO BMF snapshot. Grain: One expected IRS EO BMF regional extract file (eo1–eo4) in the active snapshot.
 
 **Coverage.** Not a range. One row per expected IRS EO BMF regional CSV file (eo1 through eo4) for the active dated snapshot. Refuses incomplete, missing, refused, empty, stale, or inconsistent regional captures before generation admission so the prior valid family remains intact. *(measured 2026-12-13)*
 

@@ -2,9 +2,13 @@
 
 # `cbo_ten_year_budget`
 
-**CBO 10-year budget projections**
+**Ten-year federal budget projections**
 
-Ten-year federal budget baseline projections and changes from CBO Open Data (`ten_year_budget`, Pub 51118).
+What the Congressional Budget Office expected for federal revenue, spending and deficits over the next ten years if laws stayed the same. These are estimates. Pick one publication date before you compare.
+
+**One row.** One measure for one fiscal year, from one projection.
+
+**Technical notes.** Ten-year federal budget baseline projections and changes from CBO Open Data (`ten_year_budget`, Pub 51118). Grain: One variable observation in one fiscal year and vintage.
 
 **Coverage.** Sampled. Complete published CSV vintages from the pinned US-CBO/cbo-data commit only; earlier unarchived CBO editions are excluded. *(measured 2026-11-27)*
 

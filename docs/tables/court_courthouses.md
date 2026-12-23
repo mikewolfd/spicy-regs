@@ -2,9 +2,13 @@
 
 # `court_courthouses`
 
-**CourtListener courthouses**
+**Courthouse addresses**
 
-Physical courthouse street addresses, building names, counties, states, and seat indicators linked to `court_courts.court_id`.
+Where courts sit, with building names and street addresses, from CourtListener.
+
+**One row.** One courthouse.
+
+**Technical notes.** Physical courthouse street addresses, building names, counties, states, and seat indicators linked to `court_courts.court_id`. Grain: One courthouse location record in the pinned CourtListener bulk export (`courthouse_id`).
 
 **Coverage.** Not a range. Complete CourtListener courthouse location directory from the pinned quarterly bulk export (`2026-09-30`), refreshed quarterly with the bulk export. *(measured 2026-12-03)*
 

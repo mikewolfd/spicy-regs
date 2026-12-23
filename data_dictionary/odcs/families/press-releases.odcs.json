@@ -23,8 +23,8 @@
       "physicalName": "press_releases.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "Appropriations press releases",
-      "description": "One row per item in one appropriations committee press-release feed capture. `bill_id` is an inferred candidate when a pattern matches a published bill identifier in the title or description.",
+      "businessName": "House and Senate Appropriations press releases",
+      "description": "Press releases from the House and Senate Appropriations committees since September 19, 2026. Links to bills are guessed from the wording, so check them.",
       "properties": [
         {
           "name": "release_id",
@@ -295,7 +295,7 @@
           }
         }
       ],
-      "dataGranularityDescription": "One row per item in one appropriations committee press-release feed capture.",
+      "dataGranularityDescription": "One press release.",
       "tags": [
         "subject:congress",
         "coverage:window"
@@ -357,6 +357,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "One row per item in one appropriations committee press-release feed capture. `bill_id` is an inferred candidate when a pattern matches a published bill identifier in the title or description."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -395,7 +400,7 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "6a0ebf0914e9b32453272beb0fce077b026262f72900bf9244344963eeab4765"
+      "value": "66705e0c69ddcc609be375e181f28451c7498444c8486428df57a80cc70fc8bf"
     },
     {
       "vendor": "spicy-regs",

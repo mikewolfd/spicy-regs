@@ -2,9 +2,13 @@
 
 # `cms_medicare_provider`
 
-**Medicare provider payments and utilization**
+**Medicare payments to doctors and other providers**
 
-Source-defined Original Medicare fee-for-service provider totals, utilization and drug/medical subsets for one selected calendar-year release.
+What Medicare paid each doctor or other provider in one year, with the number of patients and services. Private Medicare Advantage plans aren't included, so this isn't a provider's full practice.
+
+**One row.** One provider in one year.
+
+**Technical notes.** Source-defined Original Medicare fee-for-service provider totals, utilization and drug/medical subsets for one selected calendar-year release. Grain: One selected source release, calendar year and rendering NPI. Provider totals and drug/medical subsets are alternative columns; beneficiaries and HCPCS counts overlap. Do not add releases, rows from service/geographic products, or directory join duplicates. Filter year, source selection, specialty and geography before a comparison; no risk-adjusted quality ranking.
 
 **Coverage.** Window. One complete explicitly pinned by-provider CSV, checked against the selected API population and dictionary. No service detail, geographic aggregate files, Medicare Advantage, practice-wide totals or historical completeness claim. Missing and suppressed cells remain missing. Local versus public delivery is determined by the selected generation. *(measured 2026-11-13)*
 

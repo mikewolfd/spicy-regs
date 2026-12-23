@@ -23,8 +23,8 @@
       "physicalName": "cms_medicaid_drug_spending.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "Medicaid drug spending",
-      "description": "Source-reported drug and manufacturer spending for one explicitly selected benefit year, with separate Overall rows and literal source evidence.",
+      "businessName": "Medicaid spending on drugs",
+      "description": "What Medicaid spent on each drug in one year. Each drug has an overall line and a line for each manufacturer, so use one or the other when you add.",
       "properties": [
         {
           "name": "observation_id",
@@ -305,7 +305,7 @@
           "description": "Complete literal source row, including all supplied years, unknown fields and missing/blank cells. Retained once per source row rather than repeated for each historical year."
         }
       ],
-      "dataGranularityDescription": "One selected source release, benefit year, brand name, generic name and manufacturer. Overall and named manufacturers are alternative aggregation levels and must not be added together.",
+      "dataGranularityDescription": "One drug and manufacturer, or one drug overall, in one year.",
       "tags": [
         "subject:spending",
         "coverage:sampled"
@@ -325,6 +325,11 @@
           "vendor": "spicy-regs",
           "property": "parquetFooterVerified",
           "value": false
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Source-reported drug and manufacturer spending for one explicitly selected benefit year, with separate Overall rows and literal source evidence. Grain: One selected source release, benefit year, brand name, generic name and manufacturer. Overall and named manufacturers are alternative aggregation levels and must not be added together."
         },
         {
           "vendor": "ddk",
@@ -365,7 +370,7 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "6a0ebf0914e9b32453272beb0fce077b026262f72900bf9244344963eeab4765"
+      "value": "66705e0c69ddcc609be375e181f28451c7498444c8486428df57a80cc70fc8bf"
     },
     {
       "vendor": "spicy-regs",

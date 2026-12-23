@@ -2,9 +2,13 @@
 
 # `sam_exclusion_observations`
 
-**SAM detailed exclusion observations**
+**People and companies barred from federal contracts**
 
-SAM detailed exclusion observations with exact original evidence and complete native cells.
+Active entries on the government's list of people and organizations excluded from federal contracts or aid, from SAM.gov. Past exclusions aren't included, so a missing name doesn't mean it was never listed.
+
+**One row.** One entry on the list.
+
+**Technical notes.** SAM detailed exclusion observations with exact original evidence and complete native cells. Grain: One selected capture and native CSV record ordinal.
 
 **Coverage.** Not a range. All observations of each explicitly selected public active-exclusions file. Inactive history is outside this file; absence does not establish a termination or a registration flag change. *(measured 2026-11-13)*
 

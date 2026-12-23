@@ -2,9 +2,13 @@
 
 # `fec_collection_selection`
 
-**FEC collection selection decisions**
+**Which saved FEC files were used**
 
-Records which saved files or snapshots a named selection policy chose. Selection alone does not establish current records or financial totals.
+A maintenance log of which saved copies of Federal Election Commission files were chosen when the same records came in more than one form. Being chosen doesn't make a file current.
+
+**One row.** One saved file and the decision about it.
+
+**Technical notes.** Records which saved files or snapshots a named selection policy chose. Selection alone does not establish current records or financial totals. Grain: One source collection/member decision under a named snapshot-selection policy.
 
 **Coverage.** Sampled. Supported observations from the proven retained individual-contribution main/date-partition representation selection. The retained selection is explicit in fec_collections and its source-generation evidence; this declaration does not establish complete FEC history or current publication. *(measured 2026-10-01)*
 

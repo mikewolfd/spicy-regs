@@ -2,9 +2,13 @@
 
 # `court_courts`
 
-**CourtListener courts reference**
+**Courts**
 
-Authoritative CourtListener court reference directory mapping `court_id` codes (such as `scotus`, `ca9`, `dcd`, `flmb`) to full names, short names, jurisdiction codes, PACER identifiers, FJC court IDs, operating dates, parent court links, and scraper flags. Join from `court_opinion_clusters.court_id`, `court_dockets.court_id`, `courtlistener_bankruptcy_dockets.court_id`, `court_courthouses.court_id`, and `court_people_positions.court_id`.
+Names, codes, types and dates for federal, state, territorial, tribal and specialized courts, from CourtListener.
+
+**One row.** One court.
+
+**Technical notes.** Authoritative CourtListener court reference directory mapping `court_id` codes (such as `scotus`, `ca9`, `dcd`, `flmb`) to full names, short names, jurisdiction codes, PACER identifiers, FJC court IDs, operating dates, parent court links, and scraper flags. Join from `court_opinion_clusters.court_id`, `court_dockets.court_id`, `courtlistener_bankruptcy_dockets.court_id`, `court_courthouses.court_id`, and `court_people_positions.court_id`. Grain: One court record in the pinned CourtListener quarterly bulk export (`court_id`).
 
 **Coverage.** Not a range. Complete CourtListener court directory cut on the same quarterly bulk export date (`2026-09-30`) as `court_opinions` and `court_opinion_texts`, covering federal, state, territorial, tribal, and specialized courts tracked by CourtListener. Refreshed quarterly with the bulk export. *(measured 2026-12-03)*
 

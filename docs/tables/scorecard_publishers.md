@@ -2,9 +2,13 @@
 
 # `scorecard_publishers`
 
-**Scorecard publishers**
+**Groups that rate members of Congress**
 
-One stable publisher identity; historical names remain on edition observations. Values and preferred actions belong to the named publisher. Source evidence defaults to metadata and hashes; original bodies are retained publicly only under an established redistribution policy. The current native schema includes the publisher's web address in `source_url` and the location within it in `source_path`.
+Advocacy groups and others that publish scorecards rating members of Congress. Covers selected groups. Each scorecard reflects its publisher's own views.
+
+**One row.** One group.
+
+**Technical notes.** One stable publisher identity; historical names remain on edition observations. Values and preferred actions belong to the named publisher. Source evidence defaults to metadata and hashes; original bodies are retained publicly only under an established redistribution policy. The current native schema includes the publisher's web address in `source_url` and the location within it in `source_path`.
 
 **Coverage.** Sampled publisher editions selected by the scorecard source registry; check this table's publisher_id values in the selected live release rather than assuming every advocacy group is covered (absent or parked publishers stay unlisted). Complete edition reads replace that edition; failed or incomplete reads preserve prior observations. Coverage varies by publisher and historical source format. *(measured 2026-10-03)*
 

@@ -2,9 +2,13 @@
 
 # `sam_entities`
 
-**Federal entity registry**
+**Organizations registered to do business with the government**
 
-One row per active SAM.gov registration, ingested from the Entity Management API v4 bulk extract (`/entities?format=json`) by `build_sam_entities`. The authoritative federal entity registry, the directory of organizations registered to do business with or receive assistance from the U.S. government. Its UEI is the identity `usaspending_recipients.uei` joins on. Comments carry no UEI, so a commenting organization reaches this table only by a name match on `legal_business_name` or `dba_name`, which is not an identity. Filtered to public active registrations (`registrationStatus=A`); list-level fields only.
+Organizations with an active, public registration in SAM.gov, the federal registry for contractors and grant recipients. Registration doesn't mean an organization has received any money.
+
+**One row.** One active registration.
+
+**Technical notes.** One row per active SAM.gov registration, ingested from the Entity Management API v4 bulk extract (`/entities?format=json`) by `build_sam_entities`. The authoritative federal entity registry, the directory of organizations registered to do business with or receive assistance from the U.S. government. Its UEI is the identity `usaspending_recipients.uei` joins on. Comments carry no UEI, so a commenting organization reaches this table only by a name match on `legal_business_name` or `dba_name`, which is not an identity. Filtered to public active registrations (`registrationStatus=A`); list-level fields only.
 
 **Coverage.** Window, complete for the years read. Every public active registration SAM.gov dated 1996 through 2026 and the two older ones (1949, 1968), one bulk extract per registrationDate year; each year matched its active count when read, less its credited renewals (see data_quality), and the output ledger records the counts. Scheduled runs re-read the current year every other day and cycle through the older years between, and each year read replaces that year's rows. *(measured 2026-09-26)*
 

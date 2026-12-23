@@ -2,9 +2,13 @@
 
 # `senate_disclosure_transactions`
 
-**Senate reported transactions**
+**Trades reported by senators**
 
-One row per native transaction within one electronic filing; amendments remain separate report observations.
+Stock and other trades listed in reports filed electronically with the Senate. Covers a single filing year. A trade can repeat in an amended report. Trades on paper reports are missing.
+
+**One row.** One trade on one report.
+
+**Technical notes.** One row per native transaction within one electronic filing; amendments remain separate report observations.
 
 **Coverage.** Sampled. A declared calendar filing year from the public Senate eFD PTR search. Electronic reports are qualified; listed paper reports remain unsupported observations. Annual reports are outside this selection. *(measured 2026-11-13)*
 

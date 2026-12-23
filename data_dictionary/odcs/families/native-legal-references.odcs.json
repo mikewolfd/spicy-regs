@@ -25,8 +25,8 @@
       "physicalName": "native_legal_reference_reads.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "Legal reference read scopes",
-      "description": "Each input's latest completed read, including reads that found no observations. Shows exact source scope, edition, XML and selection-manifest digests, byte and observation counts, forms checked and forms left out. Failed or incomplete inputs cannot replace prior results.",
+      "businessName": "Legal texts searched for citations",
+      "description": "Which laws and regulations were searched for legal citations, and what was left out. A text not listed here wasn't searched.",
       "properties": [
         {
           "name": "scope_id",
@@ -264,7 +264,7 @@
           "description": "Stable identity of the substantive captured document body, independent of extraction processing."
         }
       ],
-      "dataGranularityDescription": "One row per input scope: its latest complete read of the selected shapes, including a read that found none.",
+      "dataGranularityDescription": "One text that was searched.",
       "tags": [
         "subject:reference",
         "coverage:not_a_range"
@@ -286,6 +286,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Each input's latest completed read, including reads that found no observations. Shows exact source scope, edition, XML and selection-manifest digests, byte and observation counts, forms checked and forms left out. Failed or incomplete inputs cannot replace prior results."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -300,8 +305,8 @@
       "physicalName": "native_legal_references.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "Native legal-reference observations",
-      "description": "Original legal references and source passages with character-offset spans in readable text beside positional XPath and recorded target matches. Inspect every candidate's complete keys, target pin, match count and reason. Found, missing, ambiguous, unsupported and not-checked remain separate. Source paths, rendition offsets and interpretation rules stay visible. A complete read replaces its selected source/edition scope, including a successful empty correction. U.S. Code section matches identify held OLRC release-point sections or range stubs under selected-target-lookup/2 (or legacy classification rows on carried /1 scopes), not Code text or current legal applicability.",
+      "businessName": "Legal citations found in laws and regulations",
+      "description": "References to laws, regulations and the U.S. Code found in selected legal texts, and what each one points to. Some couldn't be matched and say so. Not every law or edition was searched.",
       "properties": [
         {
           "name": "scope_id",
@@ -978,7 +983,7 @@
           "description": "Publisher classification attached to this legal reference."
         }
       ],
-      "dataGranularityDescription": "One scanner observation in one pinned U.S. Code, eCFR, bill, law or Statutes at Large XML input: a native href or source credit, or an AUTH or SOURCE note, with every target read from it nested rather than multiplied.",
+      "dataGranularityDescription": "One citation in one text.",
       "tags": [
         "subject:reference",
         "coverage:sampled"
@@ -1000,6 +1005,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Original legal references and source passages with character-offset spans in readable text beside positional XPath and recorded target matches. Inspect every candidate's complete keys, target pin, match count and reason. Found, missing, ambiguous, unsupported and not-checked remain separate. Source paths, rendition offsets and interpretation rules stay visible. A complete read replaces its selected source/edition scope, including a successful empty correction. U.S. Code section matches identify held OLRC release-point sections or range stubs under selected-target-lookup/2 (or legacy classification rows on carried /1 scopes), not Code text or current legal applicability."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -1016,8 +1026,8 @@
       "physicalName": "native_legal_references_document_file_outcomes.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "Native legal references file conversion results",
-      "description": "Recorded original producer members and their exact native conversion mappings. Empty partition states have a state witness, without a physical file digest.",
+      "businessName": "Files behind the legal citations dataset",
+      "description": "A maintenance log showing how each saved file of legal citations was turned into the published dataset. It doesn't list citations.",
       "properties": [
         {
           "name": "generation_id",
@@ -1251,7 +1261,7 @@
           "description": "Exact admitted native member mappings, including relative path, byte digest, size, and row count. Processing-only members have none."
         }
       ],
-      "dataGranularityDescription": "Recorded original producer members and their exact native conversion mappings. Empty partition states have a state witness, without a physical file digest.",
+      "dataGranularityDescription": "One file and the result of converting it.",
       "tags": [
         "subject:congress",
         "coverage:not_a_range"
@@ -1271,6 +1281,11 @@
           "vendor": "spicy-regs",
           "property": "parquetFooterVerified",
           "value": false
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Recorded original producer members and their exact native conversion mappings. Empty partition states have a state witness, without a physical file digest."
         },
         {
           "vendor": "ddk",
@@ -1315,7 +1330,7 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "6a0ebf0914e9b32453272beb0fce077b026262f72900bf9244344963eeab4765"
+      "value": "66705e0c69ddcc609be375e181f28451c7498444c8486428df57a80cc70fc8bf"
     },
     {
       "vendor": "spicy-regs",

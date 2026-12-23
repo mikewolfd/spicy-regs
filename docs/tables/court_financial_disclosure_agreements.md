@@ -2,9 +2,13 @@
 
 # `court_financial_disclosure_agreements`
 
-**CourtListener AO-10 agreements**
+**Outside agreements reported by federal judges**
 
-Disclosed agreements and arrangements (such as pensions, deferred compensation, or leaves of absence) extracted from federal judge AO-10 Part II filings.
+Pensions, deferred pay, leave and other arrangements that judges listed on their financial disclosure reports, as read by CourtListener.
+
+**One row.** One agreement on one report.
+
+**Technical notes.** Disclosed agreements and arrangements (such as pensions, deferred compensation, or leaves of absence) extracted from federal judge AO-10 Part II filings. Grain: One AO-10 Part II agreement or arrangement entry in the pinned CourtListener bulk export (`agreement_id`).
 
 **Coverage.** Not a range. Complete CourtListener AO-10 Part II judicial agreements table from the pinned quarterly bulk export (`2026-09-30`), refreshed quarterly. *(measured 2026-12-03)*
 

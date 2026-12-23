@@ -24,8 +24,8 @@
       "physicalName": "house_allowance_formula_pages.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "House allowance formula pages",
-      "description": "Complete selected formula-page readings and any explicitly selected adjacent context, retaining native text and unread scope.",
+      "businessName": "Pages read for House office budget rules",
+      "description": "The report pages that explain how House office budgets are set, with their text. Covers selected pages of reports from July 2009 through June 2026.",
       "properties": [
         {
           "name": "source_file_id",
@@ -352,7 +352,7 @@
           "description": "Preserved page and row issues. A readable row can retain unresolved context or numeric cells."
         }
       ],
-      "dataGranularityDescription": "Complete selected formula-page readings and any explicitly selected adjacent context, retaining native text and unread scope.",
+      "dataGranularityDescription": "One page of one House spending report.",
       "tags": [
         "subject:spending",
         "coverage:window"
@@ -419,6 +419,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Complete selected formula-page readings and any explicitly selected adjacent context, retaining native text and unread scope."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -434,8 +439,8 @@
       "physicalName": "house_allowance_formula_rows.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "House allowance formula rows",
-      "description": "Distinct source formula parameters, relationships, adjustments and external-input references with original wording and source witnesses.",
+      "businessName": "Rules for setting House office budgets",
+      "description": "The printed rules for working out how much each House member can spend on an office, such as staff, travel and mail. Covers reports from July 2009 through June 2026.",
       "properties": [
         {
           "name": "source_file_id",
@@ -1207,7 +1212,7 @@
           "description": "Whitespace-normalized source expression; exact native fragments and displayed block positions remain in source_row_json."
         }
       ],
-      "dataGranularityDescription": "Distinct source formula parameters, relationships, adjustments and external-input references with original wording and source witnesses.",
+      "dataGranularityDescription": "One rule or part of a rule, as printed.",
       "tags": [
         "subject:spending",
         "coverage:window"
@@ -1229,6 +1234,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Distinct source formula parameters, relationships, adjustments and external-input references with original wording and source witnesses."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -1245,8 +1255,8 @@
       "physicalName": "house_allowance_formula_values.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "House allowance formula values",
-      "description": "Exact observed formula quantities, mileage bounds and rates with their own units; no replacement annual allowances are calculated.",
+      "businessName": "Figures used to set House office budgets",
+      "description": "The amounts, distances and rates in the printed rules for House office budgets. These are parts of the calculation, not the final budgets.",
       "properties": [
         {
           "name": "source_file_id",
@@ -2078,7 +2088,7 @@
           "description": "Whitespace-normalized source expression; exact native fragments and displayed block positions remain in source_row_json."
         }
       ],
-      "dataGranularityDescription": "Exact observed formula quantities, mileage bounds and rates with their own units; no replacement annual allowances are calculated.",
+      "dataGranularityDescription": "One figure in one printed rule.",
       "tags": [
         "subject:spending",
         "coverage:window"
@@ -2098,6 +2108,11 @@
           "vendor": "spicy-regs",
           "property": "parquetFooterVerified",
           "value": false
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Exact observed formula quantities, mileage bounds and rates with their own units; no replacement annual allowances are calculated."
         },
         {
           "vendor": "ddk",
@@ -2143,7 +2158,7 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "6a0ebf0914e9b32453272beb0fce077b026262f72900bf9244344963eeab4765"
+      "value": "66705e0c69ddcc609be375e181f28451c7498444c8486428df57a80cc70fc8bf"
     },
     {
       "vendor": "spicy-regs",

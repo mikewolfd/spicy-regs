@@ -4,7 +4,11 @@
 
 **Committee reports**
 
-One row per published part of a captured GovInfo committee report package, keyed `(package_id, part_id, last_modified)`. `bill_id` is the measure the report accompanies, read from the package's own MODS metadata.
+Reports that congressional committees published, often to explain a bill. This is a growing selection from GovInfo, not all of them.
+
+**One row.** One part of one published report.
+
+**Technical notes.** One row per published part of a captured GovInfo committee report package, keyed `(package_id, part_id, last_modified)`. `bill_id` is the measure the report accompanies, read from the package's own MODS metadata.
 
 **Coverage.** Sampled. Selected committee report packages from GovInfo, a mixed-Congress selection that grows as packages are added; not complete historical or constituent-granule coverage. committee_report_read_outcomes records each package read and its outcome. *(measured 2026-09-28)*
 

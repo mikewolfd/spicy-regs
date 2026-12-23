@@ -23,8 +23,8 @@
       "physicalName": "grants_opportunity_observations.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "Grants.gov opportunity and forecast observations",
-      "description": "One observation per source notice in a declared Grants.gov daily XML snapshot, with literal eligibility, deadlines, amounts and source revisions.",
+      "businessName": "Federal grant opportunities",
+      "description": "Grants the federal government is offering or plans to offer, from Grants.gov, with who can apply, deadlines and amounts. Taken from one day's list, so earlier notices may be missing.",
       "properties": [
         {
           "name": "snapshot_date",
@@ -607,7 +607,7 @@
           "description": "Digest of the official Grants.gov code page parsed by the pinned RefSpec implementation."
         }
       ],
-      "dataGranularityDescription": "One source release, notice kind and native opportunity ID; publisher versions and older selected snapshots remain distinct.",
+      "dataGranularityDescription": "One grant notice or forecast.",
       "tags": [
         "subject:spending",
         "coverage:not_a_range"
@@ -672,6 +672,11 @@
           "vendor": "spicy-regs",
           "property": "parquetFooterVerified",
           "value": false
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "One observation per source notice in a declared Grants.gov daily XML snapshot, with literal eligibility, deadlines, amounts and source revisions. Grain: One source release, notice kind and native opportunity ID; publisher versions and older selected snapshots remain distinct."
         }
       ]
     }
@@ -705,7 +710,7 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "6a0ebf0914e9b32453272beb0fce077b026262f72900bf9244344963eeab4765"
+      "value": "66705e0c69ddcc609be375e181f28451c7498444c8486428df57a80cc70fc8bf"
     },
     {
       "vendor": "spicy-regs",

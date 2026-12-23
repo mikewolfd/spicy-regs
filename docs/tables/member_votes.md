@@ -2,9 +2,13 @@
 
 # `member_votes`
 
-**Member vote positions**
+**How each member voted**
 
-One row per member's position on one roll call. `position` keeps the publisher's own word (the Clerk spells both Aye/No and Yea/Nay) and `position_normalized` carries the fold, so a count and a quotation are both answerable. All columns are stored as VARCHAR.
+Each member's recorded position on each House and Senate roll-call vote in this catalog. Some votes are still missing, so don't work out attendance from it without checking.
+
+**One row.** One member's position on one vote.
+
+**Technical notes.** One row per member's position on one roll call. `position` keeps the publisher's own word (the Clerk spells both Aye/No and Yea/Nay) and `position_normalized` carries the fold, so a count and a quotation are both answerable. All columns are stored as VARCHAR.
 
 **Coverage.** Sampled, and accumulating. One row per member per roll call in `roll_call_votes`, so it inherits that table's both-chambers scope, per-run cap and skip-what-is-already-held behavior exactly. *(measured 2026-09-28)*
 

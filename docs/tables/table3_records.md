@@ -2,9 +2,13 @@
 
 # `table3_records`
 
-**Table III records**
+**Where each law was placed in the U.S. Code**
 
-One row per classification record of one public law in OLRC's Table III: which U.S. Code place each section of the law went to, as Table III's bulk file states it.
+The official table that shows which U.S. Code section each part of a law went to, known as Table III. Complete for the Congresses it covers, but not for all of history.
+
+**One row.** One part of one law and where it went.
+
+**Technical notes.** One row per classification record of one public law in OLRC's Table III: which U.S. Code place each section of the law went to, as Table III's bulk file states it.
 
 **Coverage.** Window, complete for the Congresses read: every public law Table III holds for each Congress the laws table holds, plus the scoped ones, derived from OLRC's Table III bulk file on each run, so a Congress keeps its rows current after it leaves the laws scope while Table III catches up. The file holds the whole table back to 1789; other Congresses, private laws and pre-1957 session-law chapters are not derived. *(measured 2026-09-26)*
 

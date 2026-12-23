@@ -2,9 +2,13 @@
 
 # `fjc_courts`
 
-**FJC native court labels**
+**Court names used in the federal judges list**
 
-FJC native court labels with exact retained FJC source evidence.
+The courts named in the Federal Judicial Center's list of judges, spelled as the Center spells them. Includes courts that no longer exist.
+
+**One row.** One court name and type.
+
+**Technical notes.** FJC native court labels with exact retained FJC source evidence. Grain: One FJC snapshot and exact court-type/name pair.
 
 **Coverage.** Not a range. Each selected complete FJC Article III flat export retains its native judge population and repeated service groups, including listed historical courts and recess appointees. Acquisition time identifies an observation, not a frozen publisher revision. Other federal judges and vacancy histories are outside this export. Earlier observations survive only when selected together or retained in prior generations. Missing later rows do not prove deletion; cross-source identities remain unresolved. *(measured 2026-11-13)*
 

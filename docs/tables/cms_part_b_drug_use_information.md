@@ -2,9 +2,13 @@
 
 # `cms_part_b_drug_use_information`
 
-**Medicare Part B drug use information**
+**What drugs covered by Medicare Part B are used for**
 
-Literal HCPCS-level brand/generic display names and clinical drug-use summaries from the CMS Part B supporting workbook, at one row per HCPCS code per benefit year.
+The brand name, generic name and a short note on what each drug is used for, as Medicare describes it. This isn't medical advice.
+
+**One row.** One billing code (HCPCS) in one year.
+
+**Technical notes.** Literal HCPCS-level brand/generic display names and clinical drug-use summaries from the CMS Part B supporting workbook, at one row per HCPCS code per benefit year. Grain: One selected benefit year and HCPCS billing code (1:1 with cms_part_b_drug_spending on (benefit_year, hcpcs_code); one literal worksheet row in Drug Use Information).
 
 **Coverage.** Sampled by design; source coverage is not measured by this schema. Each generation maps one explicitly selected benefit year's CMS Part B supporting Drug Use Information worksheet linked to the pinned Part B spending release. Literal CMS name markers (* for multiple names) and Drug uses not available entries remain verbatim; CMS's clinical disclaimer notes are retained in source_selection_json. Actual qualification is recorded by the selected generation and retained source evidence. *(measured 2026-11-27)*
 

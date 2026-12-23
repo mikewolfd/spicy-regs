@@ -2,9 +2,13 @@
 
 # `irs527_eains`
 
-**IRS Form 8871 election authority ID numbers**
+**State and local ID numbers of political organizations**
 
-State or local election authority identification numbers (record type E) reported on IRS Form 8871 notices in PolOrgsFullData.zip.
+ID numbers given to political organizations (527 groups) by state or local election offices, as reported to the IRS.
+
+**One row.** One ID number on one notice.
+
+**Technical notes.** State or local election authority identification numbers (record type E) reported on IRS Form 8871 notices in PolOrgsFullData.zip. Grain: One EAIN record line in the captured IRS 527 archive.
 
 **Coverage.** Not a range. All EAIN records present in the captured IRS Section 527 PolOrgsFullData.zip archive. *(measured 2026-11-25)*
 

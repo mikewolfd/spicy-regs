@@ -2,9 +2,13 @@
 
 # `fec_reported_financial_summaries`
 
-**Source-reported financial summary observations**
+**Money totals reported by candidates and committees**
 
-One source entity/period/summary-layout/version observation. Keeps monetary measures in a typed list with native names, raw spelling, status and unit. Reported totals are separate from itemized observations; overlapping cycle, year-to-date, quarterly and semiannual measures are not automatically additive. Resolve collection_id and source_record_id against fec_source_records in the captured source generation, using source_locator_json and source_sha256 to distinguish repeated witnesses. Stored or release-matched derived evidence routes preserve the same exact source coordinates.
+Totals for money raised, spent and held, as candidates and committees reported them. Periods overlap, so don't add quarterly, yearly and full-cycle figures together.
+
+**One row.** One set of totals for one candidate or committee and period.
+
+**Technical notes.** One source entity/period/summary-layout/version observation. Keeps monetary measures in a typed list with native names, raw spelling, status and unit. Reported totals are separate from itemized observations; overlapping cycle, year-to-date, quarterly and semiannual measures are not automatically additive. Resolve collection_id and source_record_id against fec_source_records in the captured source generation, using source_locator_json and source_sha256 to distinguish repeated witnesses. Stored or release-matched derived evidence routes preserve the same exact source coordinates.
 
 **Coverage.** Sampled. Supported observations from retained candidate, committee, presidential and bundling summary layouts. The retained selection is explicit in fec_collections and its source-generation evidence; this declaration does not establish complete FEC history or current publication. Its 2026 candidate and committee summary CSVs are the 2026-09-12 captures; fec_financial_profiles is refreshed separately from the publisher's current files, so the two can disagree for one entity. *(measured 2026-10-01)*
 

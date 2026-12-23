@@ -2,9 +2,13 @@
 
 # `court_financial_disclosures`
 
-**CourtListener judicial financial disclosures (AO-10)**
+**Financial disclosure reports filed by federal judges**
 
-Header metadata for federal judicial AO-10 financial disclosure reports collected and parsed by Free Law Project / CourtListener, linking each filing (`financial_disclosure_id`) to `court_people.person_id`, filing year, report type, amendment flag, extraction status, and addendum text. Parent table for the eight AO-10 line-item tables (investments, agreements, debts, gifts, non-investment income, outside positions, reimbursements, and spousal income).
+Yearly financial reports filed by federal judges (Form AO-10), collected and read by CourtListener. The holdings, gifts and debts in each report are in separate datasets.
+
+**One row.** One report filed by one judge.
+
+**Technical notes.** Header metadata for federal judicial AO-10 financial disclosure reports collected and parsed by Free Law Project / CourtListener, linking each filing (`financial_disclosure_id`) to `court_people.person_id`, filing year, report type, amendment flag, extraction status, and addendum text. Parent table for the eight AO-10 line-item tables (investments, agreements, debts, gifts, non-investment income, outside positions, reimbursements, and spousal income). Grain: One federal judge AO-10 financial disclosure filing in the pinned CourtListener bulk export (`financial_disclosure_id`).
 
 **Coverage.** Not a range. Complete CourtListener federal judicial AO-10 financial disclosure header index from the pinned quarterly bulk export (`2026-09-30`), refreshed quarterly. *(measured 2026-12-03)*
 

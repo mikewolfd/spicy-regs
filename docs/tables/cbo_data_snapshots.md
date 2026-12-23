@@ -2,9 +2,13 @@
 
 # `cbo_data_snapshots`
 
-**CBO Open Data distribution provenance snapshots**
+**Files behind the Congressional Budget Office datasets**
 
-One provenance row per acquired US-CBO/cbo-data CSV distribution with commit SHA, publication ID, row count, and SHA-256 digests.
+A maintenance log of the Congressional Budget Office files used in this catalog, with the number of records in each.
+
+**One row.** One downloaded file.
+
+**Technical notes.** One provenance row per acquired US-CBO/cbo-data CSV distribution with commit SHA, publication ID, row count, and SHA-256 digests. Grain: One CSV distribution (`dataset`, `vintage`, `file_type`, `source_file`) in the pinned commit.
 
 **Coverage.** Sampled. Every CSV distribution present in the pinned US-CBO/cbo-data commit; missing older CBO releases are not implied. *(measured 2026-11-27)*
 

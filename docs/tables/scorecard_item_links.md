@@ -2,9 +2,13 @@
 
 # `scorecard_item_links`
 
-**Scorecard item links**
+**Scorecard items matched to bills and votes**
 
-One resolution disposition per source item reference occurrence; a bill action does not imply a roll call. Original item literals remain in scorecard_items and input pins are recorded at the generation level.
+Shows which bill or roll-call vote each scorecard item refers to, using exact details only. Items that couldn't be matched are marked.
+
+**One row.** One reference in one scorecard item.
+
+**Technical notes.** One resolution disposition per source item reference occurrence; a bill action does not imply a roll call. Original item literals remain in scorecard_items and input pins are recorded at the generation level.
 
 **Coverage.** Derived exact identity links over pinned scorecard and congressional tables. Historical context constrains member matches; unresolved and ambiguous identities remain visible. No fuzzy matching or score conversion is applied. *(measured 2026-11-26)*
 

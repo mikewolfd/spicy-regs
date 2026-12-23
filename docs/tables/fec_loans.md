@@ -2,9 +2,13 @@
 
 # `fec_loans`
 
-**Reported loan-state observations**
+**Loans reported by political committees**
 
-One loan state as reported in a filing and period. Separates original principal, cumulative payments and outstanding balance. A period-end loan balance requires snapshot selection and is not the sum of all repeated reporting periods. Resolve collection_id and source_record_id against fec_source_records in the captured source generation, using source_locator_json and source_sha256 to distinguish repeated witnesses. Stored or release-matched derived evidence routes preserve the same exact source coordinates. For original-filing rows, definition_set_id joins fec_filing_definitions.record_id and its fec_filing_definition_evidence context witnesses; filing_header_record_id and filing_header_locator_json identify the separate actual header witness. Other source layouts retain their own dictionary evidence.
+What committees borrowed, repaid and still owed at the end of each reporting period. The same loan appears in every report until it is repaid, so don't add periods together.
+
+**One row.** One loan in one report.
+
+**Technical notes.** One loan state as reported in a filing and period. Separates original principal, cumulative payments and outstanding balance. A period-end loan balance requires snapshot selection and is not the sum of all repeated reporting periods. Resolve collection_id and source_record_id against fec_source_records in the captured source generation, using source_locator_json and source_sha256 to distinguish repeated witnesses. Stored or release-matched derived evidence routes preserve the same exact source coordinates. For original-filing rows, definition_set_id joins fec_filing_definitions.record_id and its fec_filing_definition_evidence context witnesses; filing_header_record_id and filing_header_locator_json identify the separate actual header witness. Other source layouts retain their own dictionary evidence.
 
 **Coverage.** Sampled. Supported observations from retained Schedule C and supported loan API layouts. The retained selection is explicit in fec_collections and its source-generation evidence; this declaration does not establish complete FEC history or current publication. *(measured 2026-10-01)*
 

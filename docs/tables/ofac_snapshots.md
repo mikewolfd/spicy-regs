@@ -2,9 +2,13 @@
 
 # `ofac_snapshots`
 
-**OFAC sanctions snapshots**
+**When the sanctions lists were downloaded**
 
-Publication metadata and reference dictionaries retained once per selected OFAC snapshot.
+A maintenance log of each Treasury Department sanctions list used in this catalog, with its publication date.
+
+**One row.** One downloaded list.
+
+**Technical notes.** Publication metadata and reference dictionaries retained once per selected OFAC snapshot. Grain: One admitted source release for one explicitly selected list.
 
 **Coverage.** Not a range. Every entity in each explicitly admitted selected export is retained. Selected SDN and consolidated exports need not share an update time. Each refresh replaces the published snapshots with the exports it selects; earlier snapshots are in earlier generations, not in this table. Absence does not establish delisting, and no history before these captures is inferred. Qualification and public selection are recorded by the generation evidence. *(measured 2026-10-20)*
 

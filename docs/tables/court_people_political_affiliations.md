@@ -2,9 +2,13 @@
 
 # `court_people_political_affiliations`
 
-**CourtListener judge political affiliations**
+**Political parties of judges**
 
-Recorded political party affiliations for individuals in `court_people`, with source provenance codes and start/end date bounds.
+The party recorded for each judge, with dates and where the information came from, from CourtListener. A judge with no party here may simply not have one recorded.
+
+**One row.** One party recorded for one person.
+
+**Technical notes.** Recorded political party affiliations for individuals in `court_people`, with source provenance codes and start/end date bounds. Grain: One political affiliation record in the pinned CourtListener bulk export (`political_affiliation_id`).
 
 **Coverage.** Not a range. Complete CourtListener People Database political affiliation records from the pinned quarterly bulk export (`2026-09-30`), refreshed quarterly. *(measured 2026-12-03)*
 

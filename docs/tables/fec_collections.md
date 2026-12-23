@@ -2,9 +2,13 @@
 
 # `fec_collections`
 
-**FEC collection runs**
+**FEC files collected for this catalog**
 
-Scope, counts and outcomes of saved FEC collections. Links original source records to their collection; collection counts do not prove full source coverage.
+Which Federal Election Commission files were saved, what was asked for and what came back. A saved file doesn't mean the FEC's full record is here.
+
+**One row.** One saved file or request.
+
+**Technical notes.** Scope, counts and outcomes of saved FEC collections. Links original source records to their collection; collection counts do not prove full source coverage. Grain: One row per selected input collection or explicitly declared caller coverage disposition.
 
 **Coverage.** Sampled. Selected FEC originals and queries retain their requested scope and outcome. Rows with NULL profile are caller coverage, refusal or context records, not parsed collections or successful empty queries. Profile `bulk` lists files rather than their rows. The fec_collection_cycles view gives cycles stated by bulk directory URLs. This metadata does not establish complete official FEC history. *(measured 2026-09-30)*
 

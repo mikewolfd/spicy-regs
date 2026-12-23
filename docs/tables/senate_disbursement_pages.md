@@ -2,9 +2,13 @@
 
 # `senate_disbursement_pages`
 
-**Senate disbursement page coverage**
+**Pages read for Senate spending**
 
-Every physical page of the selected original reports, including unread image and summary content and pages yielding no payments.
+Every page of the Senate spending reports from April 2011 through March 2026, including pages that couldn't be read. Use it to check whether something may be missing.
+
+**One row.** One page of one report.
+
+**Technical notes.** Every physical page of the selected original reports, including unread image and summary content and pages yielding no payments.
 
 **Coverage.** Window. Every physical page of the selected native Senate reports covering April 2011 through March 2026. The page table records unread images and content outside the recognized ledger. Earlier scanned reports remain outside this selection. *(measured 2026-11-28)*
 

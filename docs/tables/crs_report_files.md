@@ -2,9 +2,13 @@
 
 # `crs_report_files`
 
-**Congressional Research Service report files**
+**Files and text of Congressional Research Service reports**
 
-File subjects linked to qualified CRS metadata revisions and exact original receipts. Numbered PDF locators state an edition. Mutable HTML remains an unbound observation even when offered beside a numbered PDF. Text is a derivative pinned to its original digest and processor. Missing or corrupt retained bytes refuse reuse. Explicit printed report/version footer mismatches withhold qualified version and usable text.
+The PDF and web copies of selected Congressional Research Service reports, with their text where it could be read. This isn't every report or every version.
+
+**One row.** One file of one report.
+
+**Technical notes.** File subjects linked to qualified CRS metadata revisions and exact original receipts. Numbered PDF locators state an edition. Mutable HTML remains an unbound observation even when offered beside a numbered PDF. Text is a derivative pinned to its original digest and processor. Missing or corrupt retained bytes refuse reuse. Explicit printed report/version footer mismatches withhold qualified version and usable text.
 
 **Coverage.** Window. Explicitly selected numbered PDFs and complementary offered HTML only. Retained files and metadata observations do not establish complete edition history. *(measured 2026-11-06)*
 

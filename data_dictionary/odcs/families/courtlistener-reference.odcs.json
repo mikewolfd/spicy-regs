@@ -24,8 +24,8 @@
       "physicalName": "court_courthouses.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "CourtListener courthouses",
-      "description": "Physical courthouse street addresses, building names, counties, states, and seat indicators linked to `court_courts.court_id`.",
+      "businessName": "Courthouse addresses",
+      "description": "Where courts sit, with building names and street addresses, from CourtListener.",
       "properties": [
         {
           "name": "courthouse_id",
@@ -219,7 +219,7 @@
           "description": "SHA-256 digest (`sha256:` and 64 hex digits) of the retained raw CourtListener `.csv.bz2` archive."
         }
       ],
-      "dataGranularityDescription": "One courthouse location record in the pinned CourtListener bulk export (`courthouse_id`).",
+      "dataGranularityDescription": "One courthouse.",
       "tags": [
         "subject:courts",
         "coverage:not_a_range"
@@ -286,6 +286,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Physical courthouse street addresses, building names, counties, states, and seat indicators linked to `court_courts.court_id`. Grain: One courthouse location record in the pinned CourtListener bulk export (`courthouse_id`)."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -300,8 +305,8 @@
       "physicalName": "court_courts.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "CourtListener courts reference",
-      "description": "Authoritative CourtListener court reference directory mapping `court_id` codes (such as `scotus`, `ca9`, `dcd`, `flmb`) to full names, short names, jurisdiction codes, PACER identifiers, FJC court IDs, operating dates, parent court links, and scraper flags. Join from `court_opinion_clusters.court_id`, `court_dockets.court_id`, `courtlistener_bankruptcy_dockets.court_id`, `court_courthouses.court_id`, and `court_people_positions.court_id`.",
+      "businessName": "Courts",
+      "description": "Names, codes, types and dates for federal, state, territorial, tribal and specialized courts, from CourtListener.",
       "properties": [
         {
           "name": "court_id",
@@ -618,7 +623,7 @@
           "description": "SHA-256 digest (`sha256:` and 64 hex digits) of the retained raw CourtListener `.csv.bz2` archive."
         }
       ],
-      "dataGranularityDescription": "One court record in the pinned CourtListener quarterly bulk export (`court_id`).",
+      "dataGranularityDescription": "One court.",
       "tags": [
         "subject:courts",
         "coverage:not_a_range"
@@ -685,6 +690,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Authoritative CourtListener court reference directory mapping `court_id` codes (such as `scotus`, `ca9`, `dcd`, `flmb`) to full names, short names, jurisdiction codes, PACER identifiers, FJC court IDs, operating dates, parent court links, and scraper flags. Join from `court_opinion_clusters.court_id`, `court_dockets.court_id`, `courtlistener_bankruptcy_dockets.court_id`, `court_courthouses.court_id`, and `court_people_positions.court_id`. Grain: One court record in the pinned CourtListener quarterly bulk export (`court_id`)."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -699,8 +709,8 @@
       "physicalName": "court_financial_disclosure_agreements.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "CourtListener AO-10 agreements",
-      "description": "Disclosed agreements and arrangements (such as pensions, deferred compensation, or leaves of absence) extracted from federal judge AO-10 Part II filings.",
+      "businessName": "Outside agreements reported by federal judges",
+      "description": "Pensions, deferred pay, leave and other arrangements that judges listed on their financial disclosure reports, as read by CourtListener.",
       "properties": [
         {
           "name": "agreement_id",
@@ -822,7 +832,7 @@
           "description": "SHA-256 digest (`sha256:` and 64 hex digits) of the retained raw CourtListener `.csv.bz2` archive."
         }
       ],
-      "dataGranularityDescription": "One AO-10 Part II agreement or arrangement entry in the pinned CourtListener bulk export (`agreement_id`).",
+      "dataGranularityDescription": "One agreement on one report.",
       "tags": [
         "subject:courts",
         "coverage:not_a_range"
@@ -889,6 +899,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Disclosed agreements and arrangements (such as pensions, deferred compensation, or leaves of absence) extracted from federal judge AO-10 Part II filings. Grain: One AO-10 Part II agreement or arrangement entry in the pinned CourtListener bulk export (`agreement_id`)."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -903,8 +918,8 @@
       "physicalName": "court_financial_disclosure_debts.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "CourtListener AO-10 debts",
-      "description": "Disclosed federal judge personal debts and liabilities (creditor, description, and AO-10 value bracket code) extracted from AO-10 Part VI.",
+      "businessName": "Debts reported by federal judges",
+      "description": "What judges said they owed and to whom, from their financial disclosure reports. Amounts are ranges, not exact figures.",
       "properties": [
         {
           "name": "debt_id",
@@ -1039,7 +1054,7 @@
           "description": "SHA-256 digest (`sha256:` and 64 hex digits) of the retained raw CourtListener `.csv.bz2` archive."
         }
       ],
-      "dataGranularityDescription": "One AO-10 Part VI liability/debt line item in the pinned CourtListener bulk export (`debt_id`).",
+      "dataGranularityDescription": "One debt on one report.",
       "tags": [
         "subject:courts",
         "coverage:not_a_range"
@@ -1106,6 +1121,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Disclosed federal judge personal debts and liabilities (creditor, description, and AO-10 value bracket code) extracted from AO-10 Part VI. Grain: One AO-10 Part VI liability/debt line item in the pinned CourtListener bulk export (`debt_id`)."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -1120,8 +1140,8 @@
       "physicalName": "court_financial_disclosure_gifts.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "CourtListener AO-10 gifts",
-      "description": "Disclosed gifts received by federal judges (donor/source, description, and reported dollar value text) extracted from AO-10 Part V.",
+      "businessName": "Gifts reported by federal judges",
+      "description": "Gifts that judges listed on their financial disclosure reports, with the giver and the value as written.",
       "properties": [
         {
           "name": "gift_id",
@@ -1256,7 +1276,7 @@
           "description": "SHA-256 digest (`sha256:` and 64 hex digits) of the retained raw CourtListener `.csv.bz2` archive."
         }
       ],
-      "dataGranularityDescription": "One AO-10 Part V gift entry in the pinned CourtListener bulk export (`gift_id`).",
+      "dataGranularityDescription": "One gift on one report.",
       "tags": [
         "subject:courts",
         "coverage:not_a_range"
@@ -1323,6 +1343,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Disclosed gifts received by federal judges (donor/source, description, and reported dollar value text) extracted from AO-10 Part V. Grain: One AO-10 Part V gift entry in the pinned CourtListener bulk export (`gift_id`)."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -1337,8 +1362,8 @@
       "physicalName": "court_financial_disclosure_investments.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "CourtListener AO-10 investments",
-      "description": "Federal judge asset holdings, income codes, gross value codes, and purchase/sale/redemption transactions extracted from AO-10 Part VII financial disclosures and linked to `court_financial_disclosures`.",
+      "businessName": "Investments reported by federal judges",
+      "description": "What judges said they owned, bought and sold, from their financial disclosure reports. Values are given as ranges, not exact amounts. The entries were read from the forms by CourtListener.",
       "properties": [
         {
           "name": "investment_id",
@@ -1606,7 +1631,7 @@
           "description": "SHA-256 digest (`sha256:` and 64 hex digits) of the retained raw CourtListener `.csv.bz2` archive."
         }
       ],
-      "dataGranularityDescription": "One AO-10 Part VII investment or transaction line item in the pinned CourtListener bulk export (`investment_id`).",
+      "dataGranularityDescription": "One investment or trade on one report.",
       "tags": [
         "subject:courts",
         "coverage:not_a_range"
@@ -1673,6 +1698,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Federal judge asset holdings, income codes, gross value codes, and purchase/sale/redemption transactions extracted from AO-10 Part VII financial disclosures and linked to `court_financial_disclosures`. Grain: One AO-10 Part VII investment or transaction line item in the pinned CourtListener bulk export (`investment_id`)."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -1687,8 +1717,8 @@
       "physicalName": "court_financial_disclosure_non_investment_income.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "CourtListener AO-10 non-investment income",
-      "description": "Non-investment income earned by federal judges (such as law-school teaching salaries, royalties, and book advances) extracted from AO-10 Part IIIA.",
+      "businessName": "Outside earnings reported by federal judges",
+      "description": "Pay from teaching, book royalties and other work that judges listed on their financial disclosure reports.",
       "properties": [
         {
           "name": "non_investment_income_id",
@@ -1823,7 +1853,7 @@
           "description": "SHA-256 digest (`sha256:` and 64 hex digits) of the retained raw CourtListener `.csv.bz2` archive."
         }
       ],
-      "dataGranularityDescription": "One AO-10 Part IIIA non-investment income entry in the pinned CourtListener bulk export (`non_investment_income_id`).",
+      "dataGranularityDescription": "One source of income on one report.",
       "tags": [
         "subject:courts",
         "coverage:not_a_range"
@@ -1890,6 +1920,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Non-investment income earned by federal judges (such as law-school teaching salaries, royalties, and book advances) extracted from AO-10 Part IIIA. Grain: One AO-10 Part IIIA non-investment income entry in the pinned CourtListener bulk export (`non_investment_income_id`)."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -1904,8 +1939,8 @@
       "physicalName": "court_financial_disclosure_positions.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "CourtListener AO-10 outside positions",
-      "description": "Outside positions held by federal judges (such as trustee, director, officer, or adjunct faculty roles) extracted from AO-10 Part I.",
+      "businessName": "Outside positions reported by federal judges",
+      "description": "Roles outside the court, such as trustee, director or adjunct professor, that judges listed on their financial disclosure reports.",
       "properties": [
         {
           "name": "disclosure_position_id",
@@ -2027,7 +2062,7 @@
           "description": "SHA-256 digest (`sha256:` and 64 hex digits) of the retained raw CourtListener `.csv.bz2` archive."
         }
       ],
-      "dataGranularityDescription": "One AO-10 Part I outside position entry in the pinned CourtListener bulk export (`disclosure_position_id`).",
+      "dataGranularityDescription": "One outside role on one report.",
       "tags": [
         "subject:courts",
         "coverage:not_a_range"
@@ -2094,6 +2129,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Outside positions held by federal judges (such as trustee, director, officer, or adjunct faculty roles) extracted from AO-10 Part I. Grain: One AO-10 Part I outside position entry in the pinned CourtListener bulk export (`disclosure_position_id`)."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -2108,8 +2148,8 @@
       "physicalName": "court_financial_disclosure_reimbursements.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "CourtListener AO-10 travel reimbursements",
-      "description": "Privately funded travel, lodging, meal, and conference reimbursements disclosed by federal judges on AO-10 Part IV.",
+      "businessName": "Trips paid for by others, reported by federal judges",
+      "description": "Travel, meals and lodging paid for by outside groups, as judges listed them on their financial disclosure reports.",
       "properties": [
         {
           "name": "reimbursement_id",
@@ -2270,7 +2310,7 @@
           "description": "SHA-256 digest (`sha256:` and 64 hex digits) of the retained raw CourtListener `.csv.bz2` archive."
         }
       ],
-      "dataGranularityDescription": "One AO-10 Part IV travel or event reimbursement entry in the pinned CourtListener bulk export (`reimbursement_id`).",
+      "dataGranularityDescription": "One paid trip or event on one report.",
       "tags": [
         "subject:courts",
         "coverage:not_a_range"
@@ -2337,6 +2377,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Privately funded travel, lodging, meal, and conference reimbursements disclosed by federal judges on AO-10 Part IV. Grain: One AO-10 Part IV travel or event reimbursement entry in the pinned CourtListener bulk export (`reimbursement_id`)."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -2351,8 +2396,8 @@
       "physicalName": "court_financial_disclosure_spousal_income.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "CourtListener AO-10 spousal income",
-      "description": "Spousal non-investment income sources (employer or income source and type) disclosed by federal judges on AO-10 Part IIIB.",
+      "businessName": "Spouses' income reported by federal judges",
+      "description": "Where judges' spouses earned income, from the judges' financial disclosure reports.",
       "properties": [
         {
           "name": "spousal_income_id",
@@ -2474,7 +2519,7 @@
           "description": "SHA-256 digest (`sha256:` and 64 hex digits) of the retained raw CourtListener `.csv.bz2` archive."
         }
       ],
-      "dataGranularityDescription": "One AO-10 Part IIIB spousal non-investment income entry in the pinned CourtListener bulk export (`spousal_income_id`).",
+      "dataGranularityDescription": "One source of a spouse's income on one report.",
       "tags": [
         "subject:courts",
         "coverage:not_a_range"
@@ -2541,6 +2586,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Spousal non-investment income sources (employer or income source and type) disclosed by federal judges on AO-10 Part IIIB. Grain: One AO-10 Part IIIB spousal non-investment income entry in the pinned CourtListener bulk export (`spousal_income_id`)."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -2555,8 +2605,8 @@
       "physicalName": "court_financial_disclosures.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "CourtListener judicial financial disclosures (AO-10)",
-      "description": "Header metadata for federal judicial AO-10 financial disclosure reports collected and parsed by Free Law Project / CourtListener, linking each filing (`financial_disclosure_id`) to `court_people.person_id`, filing year, report type, amendment flag, extraction status, and addendum text. Parent table for the eight AO-10 line-item tables (investments, agreements, debts, gifts, non-investment income, outside positions, reimbursements, and spousal income).",
+      "businessName": "Financial disclosure reports filed by federal judges",
+      "description": "Yearly financial reports filed by federal judges (Form AO-10), collected and read by CourtListener. The holdings, gifts and debts in each report are in separate datasets.",
       "properties": [
         {
           "name": "financial_disclosure_id",
@@ -2807,7 +2857,7 @@
           "description": "SHA-256 digest (`sha256:` and 64 hex digits) of the retained raw CourtListener `.csv.bz2` archive."
         }
       ],
-      "dataGranularityDescription": "One federal judge AO-10 financial disclosure filing in the pinned CourtListener bulk export (`financial_disclosure_id`).",
+      "dataGranularityDescription": "One report filed by one judge.",
       "tags": [
         "subject:courts",
         "coverage:not_a_range"
@@ -2874,6 +2924,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Header metadata for federal judicial AO-10 financial disclosure reports collected and parsed by Free Law Project / CourtListener, linking each filing (`financial_disclosure_id`) to `court_people.person_id`, filing year, report type, amendment flag, extraction status, and addendum text. Parent table for the eight AO-10 line-item tables (investments, agreements, debts, gifts, non-investment income, outside positions, reimbursements, and spousal income). Grain: One federal judge AO-10 financial disclosure filing in the pinned CourtListener bulk export (`financial_disclosure_id`)."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -2888,8 +2943,8 @@
       "physicalName": "court_opinion_cluster_panels.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "CourtListener opinion cluster judge panels",
-      "description": "Many-to-many bridge linking judicial opinion clusters (`court_opinion_clusters.cluster_id`) to the structured panel judges (`court_people.person_id`) who sat on each case.",
+      "businessName": "Judges who sat on each case",
+      "description": "Which judges heard each case, where CourtListener has matched them to a person. A missing judge may simply not have been matched.",
       "properties": [
         {
           "name": "panel_id",
@@ -2979,7 +3034,7 @@
           "description": "SHA-256 digest (`sha256:` and 64 hex digits) of the retained raw CourtListener `.csv.bz2` archive."
         }
       ],
-      "dataGranularityDescription": "One opinion-cluster-to-panel-judge assignment in the pinned CourtListener bulk export (`panel_id`).",
+      "dataGranularityDescription": "One judge on one decision.",
       "tags": [
         "subject:courts",
         "coverage:not_a_range"
@@ -3089,6 +3144,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Many-to-many bridge linking judicial opinion clusters (`court_opinion_clusters.cluster_id`) to the structured panel judges (`court_people.person_id`) who sat on each case. Grain: One opinion-cluster-to-panel-judge assignment in the pinned CourtListener bulk export (`panel_id`)."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -3103,8 +3163,8 @@
       "physicalName": "court_originating_court_information.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "CourtListener originating court information",
-      "description": "Lower-court provenance attached to appellate dockets in CourtListener, including lower-court docket numbers, assigned and ordering trial judges (both text and `court_people.person_id` references), court reporters, and filing, judgment, notice-of-appeal, and court-of-appeals receipt dates.",
+      "businessName": "Lower courts behind appeals",
+      "description": "The lower court case behind each appeal, with its number, judge and key dates, from CourtListener.",
       "properties": [
         {
           "name": "originating_court_info_id",
@@ -3343,7 +3403,7 @@
           "description": "SHA-256 digest (`sha256:` and 64 hex digits) of the retained raw CourtListener `.csv.bz2` archive."
         }
       ],
-      "dataGranularityDescription": "One appellate originating-court metadata record in the pinned CourtListener bulk export (`originating_court_info_id`).",
+      "dataGranularityDescription": "One lower court record tied to an appeal.",
       "tags": [
         "subject:courts",
         "coverage:not_a_range"
@@ -3453,6 +3513,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Lower-court provenance attached to appellate dockets in CourtListener, including lower-court docket numbers, assigned and ordering trial judges (both text and `court_people.person_id` references), court reporters, and filing, judgment, notice-of-appeal, and court-of-appeals receipt dates. Grain: One appellate originating-court metadata record in the pinned CourtListener bulk export (`originating_court_info_id`)."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -3467,8 +3532,8 @@
       "physicalName": "court_people.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "CourtListener judges and judicial personnel",
-      "description": "Biographical and identity records for federal, state, and specialized judges and judicial personnel in CourtListener (`person_id`), including names, birth/death dates with granularity codes, gender, religion, Follow The Money campaign-finance IDs, alias pointers, and `fjc_id`. Join from `court_opinions.author_id`, `court_opinion_cluster_panels.person_id`, `court_people_positions.person_id`, and `court_financial_disclosures.person_id`, and bridge to `fjc_judges.jid_raw` on `fjc_id`.",
+      "businessName": "Judges and other court officials",
+      "description": "Names and basic biographies of federal and state judges and other court officials, from CourtListener. Some people may be listed more than once under different names.",
       "properties": [
         {
           "name": "person_id",
@@ -3840,7 +3905,7 @@
           "description": "SHA-256 digest (`sha256:` and 64 hex digits) of the retained raw CourtListener `.csv.bz2` archive."
         }
       ],
-      "dataGranularityDescription": "One person record in the pinned CourtListener People Database bulk export (`person_id`).",
+      "dataGranularityDescription": "One person record.",
       "tags": [
         "subject:courts",
         "coverage:not_a_range"
@@ -3950,6 +4015,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Biographical and identity records for federal, state, and specialized judges and judicial personnel in CourtListener (`person_id`), including names, birth/death dates with granularity codes, gender, religion, Follow The Money campaign-finance IDs, alias pointers, and `fjc_id`. Join from `court_opinions.author_id`, `court_opinion_cluster_panels.person_id`, `court_people_positions.person_id`, and `court_financial_disclosures.person_id`, and bridge to `fjc_judges.jid_raw` on `fjc_id`. Grain: One person record in the pinned CourtListener People Database bulk export (`person_id`)."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -3964,8 +4034,8 @@
       "physicalName": "court_people_educations.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "CourtListener judge educations",
-      "description": "Educational degrees, degree years, and alma mater references linking `court_people.person_id` to `court_people_schools.school_id`.",
+      "businessName": "Where judges studied",
+      "description": "Degrees earned by people in the judges dataset, with the school and year where recorded by CourtListener.",
       "properties": [
         {
           "name": "education_id",
@@ -4103,7 +4173,7 @@
           "description": "SHA-256 digest (`sha256:` and 64 hex digits) of the retained raw CourtListener `.csv.bz2` archive."
         }
       ],
-      "dataGranularityDescription": "One education degree record in the pinned CourtListener bulk export (`education_id`).",
+      "dataGranularityDescription": "One degree held by one person.",
       "tags": [
         "subject:courts",
         "coverage:not_a_range"
@@ -4213,6 +4283,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Educational degrees, degree years, and alma mater references linking `court_people.person_id` to `court_people_schools.school_id`. Grain: One education degree record in the pinned CourtListener bulk export (`education_id`)."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -4227,8 +4302,8 @@
       "physicalName": "court_people_political_affiliations.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "CourtListener judge political affiliations",
-      "description": "Recorded political party affiliations for individuals in `court_people`, with source provenance codes and start/end date bounds.",
+      "businessName": "Political parties of judges",
+      "description": "The party recorded for each judge, with dates and where the information came from, from CourtListener. A judge with no party here may simply not have one recorded.",
       "properties": [
         {
           "name": "political_affiliation_id",
@@ -4389,7 +4464,7 @@
           "description": "SHA-256 digest (`sha256:` and 64 hex digits) of the retained raw CourtListener `.csv.bz2` archive."
         }
       ],
-      "dataGranularityDescription": "One political affiliation record in the pinned CourtListener bulk export (`political_affiliation_id`).",
+      "dataGranularityDescription": "One party recorded for one person.",
       "tags": [
         "subject:courts",
         "coverage:not_a_range"
@@ -4456,6 +4531,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Recorded political party affiliations for individuals in `court_people`, with source provenance codes and start/end date bounds. Grain: One political affiliation record in the pinned CourtListener bulk export (`political_affiliation_id`)."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -4470,8 +4550,8 @@
       "physicalName": "court_people_positions.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "CourtListener judicial and career positions",
-      "description": "Judicial appointments, clerkships, government service, academic posts, and private-sector positions held by individuals in `court_people`, including court links, selection method, Senate Judiciary Committee and floor confirmation votes, start/termination/retirement dates, and appointer/predecessor/supervisor references.",
+      "businessName": "Jobs held by judges",
+      "description": "Judgeships, clerkships, government posts and private jobs held by people in the judges dataset, with appointment and confirmation details where recorded by CourtListener.",
       "properties": [
         {
           "name": "position_id",
@@ -5031,7 +5111,7 @@
           "description": "SHA-256 digest (`sha256:` and 64 hex digits) of the retained raw CourtListener `.csv.bz2` archive."
         }
       ],
-      "dataGranularityDescription": "One position or tenure record in the pinned CourtListener bulk export (`position_id`).",
+      "dataGranularityDescription": "One job held by one person.",
       "tags": [
         "subject:courts",
         "coverage:not_a_range"
@@ -5313,6 +5393,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Judicial appointments, clerkships, government service, academic posts, and private-sector positions held by individuals in `court_people`, including court links, selection method, Senate Judiciary Committee and floor confirmation votes, start/termination/retirement dates, and appointer/predecessor/supervisor references. Grain: One position or tenure record in the pinned CourtListener bulk export (`position_id`)."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -5327,8 +5412,8 @@
       "physicalName": "court_people_races.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "CourtListener judge race links",
-      "description": "Link table associating `court_people.person_id` with CourtListener's 8-entry race lookup ID (`race_id`: `1` White, `2` Black/African American, `3` American Indian/Alaska Native, `4` Asian American, `5` Pacific Islander, `6` Hispanic, `7` Arab American, `8` Other).",
+      "businessName": "Race recorded for judges",
+      "description": "The race or ethnicity CourtListener records for each judge, using its list of eight groups. A person can have more than one. A judge missing here has none recorded.",
       "properties": [
         {
           "name": "person_race_id",
@@ -5398,7 +5483,7 @@
           "description": "SHA-256 digest (`sha256:` and 64 hex digits) of the retained raw CourtListener `.csv.bz2` archive."
         }
       ],
-      "dataGranularityDescription": "One person-to-race link row in the pinned CourtListener bulk export (`person_race_id`).",
+      "dataGranularityDescription": "One race or ethnicity recorded for one person.",
       "tags": [
         "subject:courts",
         "coverage:not_a_range"
@@ -5465,6 +5550,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Link table associating `court_people.person_id` with CourtListener's 8-entry race lookup ID (`race_id`: `1` White, `2` Black/African American, `3` American Indian/Alaska Native, `4` Asian American, `5` Pacific Islander, `6` Hispanic, `7` Arab American, `8` Other). Grain: One person-to-race link row in the pinned CourtListener bulk export (`person_race_id`)."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -5479,8 +5569,8 @@
       "physicalName": "court_people_schools.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "CourtListener schools reference",
-      "description": "Educational institutions (law schools, universities, and colleges) referenced by `court_people_educations.school_id` and `court_people_positions.school_id`, with IRS EINs where available and alias pointers to canonical school rows.",
+      "businessName": "Schools attended by judges",
+      "description": "Law schools, universities and colleges linked to judges' education and jobs, from CourtListener. A school can appear under more than one name.",
       "properties": [
         {
           "name": "school_id",
@@ -5612,7 +5702,7 @@
           "description": "SHA-256 digest (`sha256:` and 64 hex digits) of the retained raw CourtListener `.csv.bz2` archive."
         }
       ],
-      "dataGranularityDescription": "One educational institution record in the pinned CourtListener bulk export (`school_id`).",
+      "dataGranularityDescription": "One school record.",
       "tags": [
         "subject:courts",
         "coverage:not_a_range"
@@ -5679,6 +5769,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Educational institutions (law schools, universities, and colleges) referenced by `court_people_educations.school_id` and `court_people_positions.school_id`, with IRS EINs where available and alias pointers to canonical school rows. Grain: One educational institution record in the pinned CourtListener bulk export (`school_id`)."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -5719,7 +5814,7 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "6a0ebf0914e9b32453272beb0fce077b026262f72900bf9244344963eeab4765"
+      "value": "66705e0c69ddcc609be375e181f28451c7498444c8486428df57a80cc70fc8bf"
     },
     {
       "vendor": "spicy-regs",

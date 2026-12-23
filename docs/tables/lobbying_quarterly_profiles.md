@@ -2,9 +2,13 @@
 
 # `lobbying_quarterly_profiles`
 
-**Quarterly lobbying income and expense profiles**
+**Lobbying income and spending by quarter**
 
-Separate reported quarterly income and in-house expenses with source-linked original/amendment decisions and visible unresolved competitors.
+What selected lobbying firms said they were paid, and what organizations said they spent on their own lobbying, each quarter. Where filings disagree, the choice is explained. No quarter should be treated as complete.
+
+**One row.** One lobbying firm, client and quarter.
+
+**Technical notes.** Separate reported quarterly income and in-house expenses with source-linked original/amendment decisions and visible unresolved competitors. Grain: One native registrant/client pair, reporting year and quarter. Activity and lobbyist rows never multiply or allocate money.
 
 **Coverage.** Derived. Explicit retained filing year, native registrant/client scope, quarters, cutoff and source generation. Every row remains labeled incomplete; a complete observed query is not publisher-wide coverage or future amendment closure. *(measured 2026-11-13)*
 

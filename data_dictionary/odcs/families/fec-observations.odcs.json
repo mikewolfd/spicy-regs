@@ -23,8 +23,8 @@
       "physicalName": "fec_collections.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "FEC collection runs",
-      "description": "Scope, counts and outcomes of saved FEC collections. Links original source records to their collection; collection counts do not prove full source coverage.",
+      "businessName": "FEC files collected for this catalog",
+      "description": "Which Federal Election Commission files were saved, what was asked for and what came back. A saved file doesn't mean the FEC's full record is here.",
       "properties": [
         {
           "name": "collection_id",
@@ -191,7 +191,7 @@
           "description": "Digest of the verified provider source-release artifact; null for direct retained-query input that has no release artifact."
         }
       ],
-      "dataGranularityDescription": "One row per selected input collection or explicitly declared caller coverage disposition.",
+      "dataGranularityDescription": "One saved file or request.",
       "tags": [
         "subject:campaign_finance",
         "coverage:sampled"
@@ -258,6 +258,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Scope, counts and outcomes of saved FEC collections. Links original source records to their collection; collection counts do not prove full source coverage. Grain: One row per selected input collection or explicitly declared caller coverage disposition."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -272,8 +277,8 @@
       "physicalName": "fec_relationships.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "Source-reported FEC relationship observations",
-      "description": "Source-stated roles and associations. Explicit absence states (a missing field, null, empty string or list, or a reported none) are rows too, so a row is not by itself an edge.",
+      "businessName": "Links between committees, candidates and sponsors",
+      "description": "Roles and connections stated in Federal Election Commission records. Some rows record that a link was blank or reported as none, so don't count rows as links.",
       "properties": [
         {
           "name": "record_id",
@@ -615,7 +620,7 @@
           "description": "Array-element ordinal explicitly retained in the source locator, preserving repeated references."
         }
       ],
-      "dataGranularityDescription": "One reported relationship or explicit absence state at one source location.",
+      "dataGranularityDescription": "One stated link, or one blank answer, in one record.",
       "tags": [
         "subject:campaign_finance",
         "coverage:sampled"
@@ -637,6 +642,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Source-stated roles and associations. Explicit absence states (a missing field, null, empty string or list, or a reported none) are rows too, so a row is not by itself an edge. Grain: One reported relationship or explicit absence state at one source location."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -651,8 +661,8 @@
       "physicalName": "fec_source_records.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "Original FEC source records",
-      "description": "Joinable metadata and retained source evidence across FEC families. collection_id joins fec_collections; source_family joins fec_source_catalog. Rows from different files and election cycles share this table, which has no cycle column: join collection_id to the fec_collection_cycles view for the cycle (2026 means 2025-2026) before comparing with a cycle's totals. A transaction's type, direction, other party, amount and memo flag are fields inside metadata_json (TRANSACTION_TP, OTHER_ID, CAND_ID, TRANSACTION_AMT, MEMO_CD). Native identifiers are lifted only when the provider reports them, and committee_id can join fec_committees. metadata_json and source_record_json preserve the complete provider record. PostgreSQL metadata additionally exposes named_fields from its verified schema; raw COPY fields, decoded NULLs and array text remain separate. Missing IDs remain missing.",
+      "businessName": "Original FEC records",
+      "description": "The records inside each saved Federal Election Commission file, before they are sorted into other datasets. Different files and election cycles sit side by side, so check where a record came from before you add anything up.",
       "properties": [
         {
           "name": "observation_ordinal",
@@ -891,7 +901,7 @@
           "description": "JSON source coordinates identifying the original response field, record, file or ZIP member and byte span when supplied. Optional field_mapping pins the selected source header or HTML field dictionary; complete dictionary cells appear in the parent collection's tableFieldDefinitions."
         }
       ],
-      "dataGranularityDescription": "One row per provider source record within a selected collection.",
+      "dataGranularityDescription": "One record in one saved FEC file.",
       "tags": [
         "subject:campaign_finance",
         "coverage:sampled"
@@ -911,6 +921,11 @@
           "vendor": "spicy-regs",
           "property": "parquetFooterVerified",
           "value": false
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Joinable metadata and retained source evidence across FEC families. collection_id joins fec_collections; source_family joins fec_source_catalog. Rows from different files and election cycles share this table, which has no cycle column: join collection_id to the fec_collection_cycles view for the cycle (2026 means 2025-2026) before comparing with a cycle's totals. A transaction's type, direction, other party, amount and memo flag are fields inside metadata_json (TRANSACTION_TP, OTHER_ID, CAND_ID, TRANSACTION_AMT, MEMO_CD). Native identifiers are lifted only when the provider reports them, and committee_id can join fec_committees. metadata_json and source_record_json preserve the complete provider record. PostgreSQL metadata additionally exposes named_fields from its verified schema; raw COPY fields, decoded NULLs and array text remain separate. Missing IDs remain missing. Grain: One row per provider source record within a selected collection."
         },
         {
           "vendor": "ddk",
@@ -954,7 +969,7 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "6a0ebf0914e9b32453272beb0fce077b026262f72900bf9244344963eeab4765"
+      "value": "66705e0c69ddcc609be375e181f28451c7498444c8486428df57a80cc70fc8bf"
     },
     {
       "vendor": "spicy-regs",

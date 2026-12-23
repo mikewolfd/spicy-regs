@@ -24,8 +24,8 @@
       "physicalName": "fr_docket_links.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "Federal Register to docket links",
-      "description": "One Federal Register docket-reference occurrence, preserving printed docket labels and explicit Regulations.gov links separately. `link_source` names the source; repeated printed labels remain distinct. Printed agency labels are not automatically Regulations.gov identities. Qualified normalization candidates stay visible. Rulemaking grouping uses printed or both-source references only. Main Register number/date and docket values support exact navigation.",
+      "businessName": "Federal Register documents matched to dockets",
+      "description": "Which dockets each Federal Register document names, in print or in its Regulations.gov link. A docket number printed by an agency isn't always a Regulations.gov docket.",
       "properties": [
         {
           "name": "docket_id",
@@ -397,7 +397,7 @@
           "description": "Owner-normalizer candidate interpretations of the docket value; an empty array means no supported interpretation, not absence of a docket. Stored as native nested values; list order, repeated values, null and empty collections remain distinct."
         }
       ],
-      "dataGranularityDescription": "One row per document–docket pair a dated Federal Register record states. Its row identity is document_number, publication_date, literal docket_id and docket_source_ordinal: printed-array positions keep repeated labels distinct; the ordinal is NULL for a regulations.gov-only link, whose docket_id distinguishes the relationship. link_source is not part of the identity.",
+      "dataGranularityDescription": "One docket named on one Federal Register document.",
       "tags": [
         "subject:rulemaking",
         "coverage:derived"
@@ -513,6 +513,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "One Federal Register docket-reference occurrence, preserving printed docket labels and explicit Regulations.gov links separately. `link_source` names the source; repeated printed labels remain distinct. Printed agency labels are not automatically Regulations.gov identities. Qualified normalization candidates stay visible. Rulemaking grouping uses printed or both-source references only. Main Register number/date and docket values support exact navigation. Grain: One row per document–docket pair a dated Federal Register record states. Its row identity is document_number, publication_date, literal docket_id and docket_source_ordinal: printed-array positions keep repeated labels distinct; the ordinal is NULL for a regulations.gov-only link, whose docket_id distinguishes the relationship. link_source is not part of the identity."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -556,7 +561,7 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "6a0ebf0914e9b32453272beb0fce077b026262f72900bf9244344963eeab4765"
+      "value": "66705e0c69ddcc609be375e181f28451c7498444c8486428df57a80cc70fc8bf"
     },
     {
       "vendor": "spicy-regs",

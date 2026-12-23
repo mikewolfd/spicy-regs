@@ -24,8 +24,8 @@
       "physicalName": "cbo_eval_actuals.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "CBO historical budget actuals and GDP",
-      "description": "Historical realized federal outlays, revenues, deficits, debt, and nominal GDP used in CBO projection evaluations.",
+      "businessName": "Actual federal budget results used to check projections",
+      "description": "What the federal government took in, spent and owed in fiscal years 1982 to 2025. The Congressional Budget Office used these figures to test its projections. Detailed spending starts in 1989.",
       "properties": [
         {
           "name": "component",
@@ -217,7 +217,7 @@
           "description": "UTC capture timestamp with timezone."
         }
       ],
-      "dataGranularityDescription": "One component, category, subcategory, and fiscal year actual observation.",
+      "dataGranularityDescription": "One budget item in one fiscal year.",
       "tags": [
         "subject:spending",
         "coverage:true_range"
@@ -239,6 +239,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Historical realized federal outlays, revenues, deficits, debt, and nominal GDP used in CBO projection evaluations. Grain: One component, category, subcategory, and fiscal year actual observation."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -256,8 +261,8 @@
       "physicalName": "cbo_eval_baseline_changes.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "CBO baseline revision changes",
-      "description": "Legislative, economic, and technical revisions recorded between CBO baseline releases.",
+      "businessName": "Why federal budget projections changed",
+      "description": "How new laws, the economy and technical updates changed each Congressional Budget Office projection from 1983 to 2026. For revenue, only the effects of new laws are listed.",
       "properties": [
         {
           "name": "component",
@@ -424,7 +429,7 @@
           "description": "UTC capture timestamp with timezone."
         }
       ],
-      "dataGranularityDescription": "One component, category, subcategory, revision baseline date, change category, and projected fiscal year revision.",
+      "dataGranularityDescription": "One reason for change to one budget item for one fiscal year.",
       "tags": [
         "subject:spending",
         "coverage:true_range"
@@ -446,6 +451,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Legislative, economic, and technical revisions recorded between CBO baseline releases. Grain: One component, category, subcategory, revision baseline date, change category, and projected fiscal year revision."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -465,8 +475,8 @@
       "physicalName": "cbo_eval_baselines.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "CBO historical baseline projections",
-      "description": "All CBO historical baseline budget projections across 1982-2026 vintages used as inputs to forecast evaluation.",
+      "businessName": "Past federal budget projections",
+      "description": "Every Congressional Budget Office budget projection used in its accuracy checks, made from February 1982 through February 2026. These are estimates made at the time.",
       "properties": [
         {
           "name": "component",
@@ -660,7 +670,7 @@
           "description": "UTC capture timestamp with timezone."
         }
       ],
-      "dataGranularityDescription": "One component, category, subcategory, baseline date, and projected fiscal year baseline projection.",
+      "dataGranularityDescription": "One projection of one budget item for one fiscal year.",
       "tags": [
         "subject:spending",
         "coverage:true_range"
@@ -682,6 +692,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "All CBO historical baseline budget projections across 1982-2026 vintages used as inputs to forecast evaluation. Grain: One component, category, subcategory, baseline date, and projected fiscal year baseline projection."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -700,8 +715,8 @@
       "physicalName": "cbo_projection_error_summary_stats.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "CBO projection error summary statistics",
-      "description": "Horizon-by-category summary accuracy statistics (mean error, MAE, RMSE, central two-thirds spread) across CBO historical evaluations.",
+      "businessName": "Average error in federal budget projections",
+      "description": "How close Congressional Budget Office projections were on average, by budget item and by how many years ahead they looked. Covers fiscal years 1982 to 2025.",
       "properties": [
         {
           "name": "component",
@@ -925,7 +940,7 @@
           "description": "UTC capture timestamp with timezone."
         }
       ],
-      "dataGranularityDescription": "One component, category, subcategory, and forecast horizon summary record.",
+      "dataGranularityDescription": "One budget item and number of years ahead.",
       "tags": [
         "subject:spending",
         "coverage:derived"
@@ -947,6 +962,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Horizon-by-category summary accuracy statistics (mean error, MAE, RMSE, central two-thirds spread) across CBO historical evaluations. Grain: One component, category, subcategory, and forecast horizon summary record."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -964,8 +984,8 @@
       "physicalName": "cbo_projection_errors.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "CBO budget projection errors",
-      "description": "Historical CBO baseline projections compared against actual federal outlays, revenues, deficits, and debt with legislative adjustments and forecast errors.",
+      "businessName": "How far off federal budget projections were",
+      "description": "Past Congressional Budget Office projections compared with what happened, for fiscal years 1982 to 2025. The effects of new laws are taken out where the Office did so.",
       "properties": [
         {
           "name": "component",
@@ -1303,7 +1323,7 @@
           "description": "UTC capture timestamp with timezone."
         }
       ],
-      "dataGranularityDescription": "One component, category, subcategory, baseline date, and projected fiscal year evaluation observation.",
+      "dataGranularityDescription": "One projection of one budget item for one fiscal year.",
       "tags": [
         "subject:spending",
         "coverage:derived"
@@ -1323,6 +1343,11 @@
           "vendor": "spicy-regs",
           "property": "parquetFooterVerified",
           "value": false
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Historical CBO baseline projections compared against actual federal outlays, revenues, deficits, and debt with legislative adjustments and forecast errors. Grain: One component, category, subcategory, baseline date, and projected fiscal year evaluation observation."
         },
         {
           "vendor": "ddk",
@@ -1369,7 +1394,7 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "6a0ebf0914e9b32453272beb0fce077b026262f72900bf9244344963eeab4765"
+      "value": "66705e0c69ddcc609be375e181f28451c7498444c8486428df57a80cc70fc8bf"
     },
     {
       "vendor": "spicy-regs",

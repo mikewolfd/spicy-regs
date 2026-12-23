@@ -2,9 +2,13 @@
 
 # `fec_postgres_committee_history_observations`
 
-**FEC PostgreSQL committee history observations**
+**Committee history from an FEC database file**
 
-One native COPY row from a selected retained history derivation. Preserves original COPY strings alongside named fields, including SQL NULL and array/date/boolean text. Overlapping derivations are not silently deduplicated or used to replace the current registry. Resolve collection_id and source_record_id against fec_source_records in the captured source generation, using source_locator_json and source_sha256 to distinguish repeated witnesses. Stored or release-matched derived evidence routes preserve the same exact source coordinates. Every row comes from `fec-retained-committee-history`.
+Past details of political committees, copied from a database file the Federal Election Commission published. Entries can overlap. For most uses, choose Political committees by election cycle.
+
+**One row.** One line in the database file.
+
+**Technical notes.** One native COPY row from a selected retained history derivation. Preserves original COPY strings alongside named fields, including SQL NULL and array/date/boolean text. Overlapping derivations are not silently deduplicated or used to replace the current registry. Resolve collection_id and source_record_id against fec_source_records in the captured source generation, using source_locator_json and source_sha256 to distinguish repeated witnesses. Stored or release-matched derived evidence routes preserve the same exact source coordinates. Every row comes from `fec-retained-committee-history`.
 
 **Coverage.** Sampled. Supported observations from retained PostgreSQL committee-history dump derivations and exact source column definitions. The retained selection is explicit in fec_collections and its source-generation evidence; this declaration does not establish complete FEC history or current publication. *(measured 2026-10-01)*
 

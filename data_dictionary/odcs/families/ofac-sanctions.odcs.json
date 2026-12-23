@@ -24,8 +24,8 @@
       "physicalName": "ofac_entity_observations.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "OFAC sanctions entity observations",
-      "description": "Literal OFAC enhanced-export observations with selected-list context and retained source history.",
+      "businessName": "People and organizations under U.S. sanctions",
+      "description": "People, companies, ships and aircraft on the Treasury Department's sanctions lists. Someone can have several names, and a matching name isn't proof that it is the same person.",
       "properties": [
         {
           "name": "snapshot_id",
@@ -292,7 +292,7 @@
           "description": "Complete ordered entity tree, including unknown fields, expanded XML names, attributes, namespace declarations and literal text."
         }
       ],
-      "dataGranularityDescription": "One selected source release and native entity ID.",
+      "dataGranularityDescription": "One entry on one sanctions list.",
       "tags": [
         "subject:reference",
         "coverage:not_a_range"
@@ -314,6 +314,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Literal OFAC enhanced-export observations with selected-list context and retained source history. Grain: One selected source release and native entity ID."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -329,8 +334,8 @@
       "physicalName": "ofac_snapshots.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "OFAC sanctions snapshots",
-      "description": "Publication metadata and reference dictionaries retained once per selected OFAC snapshot.",
+      "businessName": "When the sanctions lists were downloaded",
+      "description": "A maintenance log of each Treasury Department sanctions list used in this catalog, with its publication date.",
       "properties": [
         {
           "name": "snapshot_id",
@@ -455,7 +460,7 @@
           "description": "Ordered root, container, reference dictionaries, publication metadata and unknown nonentity observations, retained once per snapshot."
         }
       ],
-      "dataGranularityDescription": "One admitted source release for one explicitly selected list.",
+      "dataGranularityDescription": "One downloaded list.",
       "tags": [
         "subject:reference",
         "coverage:not_a_range"
@@ -475,6 +480,11 @@
           "vendor": "spicy-regs",
           "property": "parquetFooterVerified",
           "value": false
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Publication metadata and reference dictionaries retained once per selected OFAC snapshot. Grain: One admitted source release for one explicitly selected list."
         },
         {
           "vendor": "ddk",
@@ -517,7 +527,7 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "6a0ebf0914e9b32453272beb0fce077b026262f72900bf9244344963eeab4765"
+      "value": "66705e0c69ddcc609be375e181f28451c7498444c8486428df57a80cc70fc8bf"
     },
     {
       "vendor": "spicy-regs",

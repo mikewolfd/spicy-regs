@@ -2,9 +2,13 @@
 
 # `fec_committee_history`
 
-**FEC committees by cycle**
+**Political committees by election cycle**
 
-One row per FEC committee per two-year cycle, as that cycle's bulk committee master states it: name, treasurer, address, designation, type, party, filing frequency, interest-group category, connected organization and linked candidate. Read by the `fec-committee-history` rollup through SpicyDocs' committee-master reader, which verifies each file by digest and checks the publisher's header. Codes stay literal. `fec_committees` is the current registry from the API; this is the history, keyed on (`committee_id`, `cycle`).
+How each political committee described itself in each two-year election cycle since 1980: its name, treasurer, type and party. Use Political committees for current details.
+
+**One row.** One committee in one two-year cycle.
+
+**Technical notes.** One row per FEC committee per two-year cycle, as that cycle's bulk committee master states it: name, treasurer, address, designation, type, party, filing frequency, interest-group category, connected organization and linked candidate. Read by the `fec-committee-history` rollup through SpicyDocs' committee-master reader, which verifies each file by digest and checks the publisher's header. Codes stay literal. `fec_committees` is the current registry from the API; this is the history, keyed on (`committee_id`, `cycle`).
 
 **Coverage.** True range. Every cycle from 1980 through the current one: each run reads every cycle's bulk committee master whole and publishes every row. The current cycle's file is republished daily, so its rows change. *(measured 2026-09-27)*
 

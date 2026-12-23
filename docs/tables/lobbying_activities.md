@@ -2,9 +2,13 @@
 
 # `lobbying_activities`
 
-**Lobbying activities**
+**Issues reported in lobbying filings**
 
-One row per lobbying activity an LDA filing reports: the issue area, the registrant's description of what was lobbied, foreign-entity interests, and the government entities contacted for that activity. Keyed `(filing_uuid, activity_index)`, the position in the filing's own list, which is stable because LDA never edits a filing (an amendment is a new filing). Joins to `lobbying_filings` on `filing_uuid`.
+What lobbyists said they worked on: the issue area, a description, and the parts of government they contacted. Comes from the filings in this catalog, which aren't complete.
+
+**One row.** One issue reported in one filing.
+
+**Technical notes.** One row per lobbying activity an LDA filing reports: the issue area, the registrant's description of what was lobbied, foreign-entity interests, and the government entities contacted for that activity. Keyed `(filing_uuid, activity_index)`, the position in the filing's own list, which is stable because LDA never edits a filing (an amendment is a new filing). Joins to `lobbying_filings` on `filing_uuid`.
 
 **Coverage.** Sampled from the filings held in `lobbying_filings`. One row per lobbying activity a filing reports. A filing that lists no activity has no rows here. *(measured 2026-09-28)*
 

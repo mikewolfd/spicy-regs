@@ -2,9 +2,13 @@
 
 # `section_classifications`
 
-**Section classifications (model)**
+**Topics of bill sections, assigned by a computer model**
 
-One row per label a model assigned to one section of one printing. `vocabulary_hash` is a digest over the sealed label list, so a vocabulary change is visible in the data rather than silently reinterpreting old rows.
+Meant to hold topic labels that a computer model gives to bill sections. It is empty because the model isn't being run.
+
+**One row.** One label on one section.
+
+**Technical notes.** One row per label a model assigned to one section of one printing. `vocabulary_hash` is a digest over the sealed label list, so a vocabulary change is visible in the data rather than silently reinterpreting old rows.
 
 **Coverage.** Empty by owner decision 34: written only by a language model during bill-family runs, which no scheduled run enables, so no row is produced. *(measured 2026-10-03)*
 

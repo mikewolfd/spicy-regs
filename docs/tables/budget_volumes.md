@@ -2,9 +2,13 @@
 
 # `budget_volumes`
 
-**President's budget volumes**
+**The president's budget documents**
 
-One row per dated package revision of a published volume of the President's budget, with what its print adds to its own MODS index. Thirteen measured package parts are accepted; only volumes offering a supported package-root body yield rows.
+Published volumes of the president's budget since January 1, 2023. Volumes that come without a main document aren't included.
+
+**One row.** One version of one volume.
+
+**Technical notes.** One row per dated package revision of a published volume of the President's budget, with what its print adds to its own MODS index. Thirteen measured package parts are accepted; only volumes offering a supported package-root body yield rows.
 
 **Coverage.** Sampled. BUDGET packages from the 2023-01-01 issue floor whose root PDF follows the provider's thirteen-part grammar, read under a per-run package cap. TAB, DB, CLIMATE and LRB have no root PDF; no granule route is attempted. *(measured 2026-09-28)*
 

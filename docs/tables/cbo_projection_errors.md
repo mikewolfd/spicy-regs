@@ -2,9 +2,13 @@
 
 # `cbo_projection_errors`
 
-**CBO budget projection errors**
+**How far off federal budget projections were**
 
-Historical CBO baseline projections compared against actual federal outlays, revenues, deficits, and debt with legislative adjustments and forecast errors.
+Past Congressional Budget Office projections compared with what happened, for fiscal years 1982 to 2025. The effects of new laws are taken out where the Office did so.
+
+**One row.** One projection of one budget item for one fiscal year.
+
+**Technical notes.** Historical CBO baseline projections compared against actual federal outlays, revenues, deficits, and debt with legislative adjustments and forecast errors. Grain: One component, category, subcategory, baseline date, and projected fiscal year evaluation observation.
 
 **Coverage.** Derived. Realized baseline evaluation observations from US-CBO/eval-projections covering FY1982-FY2025 for revenues (Winter and Spring baselines) and FY1984-FY2025 for outlays, deficits, and debt (Spring baselines), horizons 1-11. Excludes Fannie Mae and Freddie Mac outlays, 2022 student loan forgiveness outlays, and projected_year_number 0. *(measured 2026-11-27)*
 

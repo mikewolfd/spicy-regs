@@ -2,9 +2,13 @@
 
 # `fjc_judges`
 
-**FJC Article III judges**
+**Federal judges since 1789**
 
-FJC Article III judges with exact retained FJC source evidence.
+Judges with lifetime appointments to federal courts, from the Federal Judicial Center. Includes past judges, courts that no longer exist, and temporary appointments made while the Senate was away.
+
+**One row.** One judge in one saved copy of the list.
+
+**Technical notes.** FJC Article III judges with exact retained FJC source evidence. Grain: One FJC snapshot and native nid.
 
 **Coverage.** Not a range. Each selected complete FJC Article III flat export retains its native judge population and repeated service groups, including listed historical courts and recess appointees. Acquisition time identifies an observation, not a frozen publisher revision. Other federal judges and vacancy histories are outside this export. Earlier observations survive only when selected together or retained in prior generations. Missing later rows do not prove deletion; cross-source identities remain unresolved. *(measured 2026-11-13)*
 

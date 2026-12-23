@@ -2,9 +2,13 @@
 
 # `fec_agency_report_documents`
 
-**Agency report document references**
+**Documents linked from FEC agency reports**
 
-One source link occurrence attached to one agency report observation. Find supporting report documents using the literal URL, label and native location. A document link is metadata; body_status distinguishes deferred PDF bodies from retained non-PDF content. Resolve collection_id and source_record_id against fec_source_records in the captured source generation, using source_locator_json and source_sha256 to distinguish repeated witnesses. Stored or release-matched derived evidence routes preserve the same exact source coordinates.
+Links to supporting documents found in the Federal Election Commission's own reports. The text of linked PDF files isn't included.
+
+**One row.** One document link in one report.
+
+**Technical notes.** One source link occurrence attached to one agency report observation. Find supporting report documents using the literal URL, label and native location. A document link is metadata; body_status distinguishes deferred PDF bodies from retained non-PDF content. Resolve collection_id and source_record_id against fec_source_records in the captured source generation, using source_locator_json and source_sha256 to distinguish repeated witnesses. Stored or release-matched derived evidence routes preserve the same exact source coordinates.
 
 **Coverage.** Sampled. Supported observations from retained agency report and oversight document links. The retained selection is explicit in fec_collections and its source-generation evidence; this declaration does not establish complete FEC history or current publication. *(measured 2026-10-01)*
 

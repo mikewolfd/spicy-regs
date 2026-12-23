@@ -634,16 +634,6 @@ _CONCEPT_DESCRIPTIONS = {
     "urn:ddk:regulatory:concept:rulemaking-id": "SpicyGov identifier for a proceeding assembled from related dockets and Register documents.",
 }
 
-_PILOT_ROW_MEANINGS = {
-    "bill_family_document_file_outcomes": "One recorded conversion or retention outcome for a producer file or an empty partition.",
-    "bill_vote_references": "One publisher-reported roll call reference on a bill action.",
-    "federal_register": (
-        "One dated Federal Register document of any type, including rules, proposed rules, notices, "
-        "presidential documents and corrections."
-    ),
-    "nominations_detail_reads": "One recorded attempt to read a nomination detail, committee or hearing response.",
-}
-
 
 _CONGRESS_SUBJECTS = frozenset({"congress", "oversight"})
 _FEC_SUBJECTS = frozenset({"campaign_finance"})
@@ -1956,7 +1946,7 @@ def build_table_schema_object(
         "description": str(table_meta.get("summary") or f"Published spicy-regs table {table_name}."),
         "properties": properties,
     }
-    if grain := _PILOT_ROW_MEANINGS.get(table_name) or table_meta.get("grain"):
+    if grain := table_meta.get("grain"):
         schema_obj["dataGranularityDescription"] = str(grain)
     elif summary := table_meta.get("summary"):
         # Older dictionary entries describe the row unit in the table summary.
@@ -1983,6 +1973,8 @@ def build_table_schema_object(
             "value": verified_parquet_schema is not None,
         },
     ]
+    if technical_notes := str(table_meta.get("technical_notes") or "").strip():
+        table_custom.append({"vendor": "spicy-regs", "property": "technicalNotes", "value": technical_notes})
     if identity_cols:
         table_custom.append({"vendor": "ddk", "property": "rowIdentity", "value": identity_cols})
     schema_obj["customProperties"] = table_custom

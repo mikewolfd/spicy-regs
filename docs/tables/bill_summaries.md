@@ -2,9 +2,13 @@
 
 # `bill_summaries`
 
-**Bill summaries (model)**
+**Bill summaries written by a computer model**
 
-One row per plain-language summary of one printing of a bill. `frame` is stored because without it the summary is not reproducible from the row.
+Meant to hold plain summaries of bills written by a language model. It is empty because the model isn't being run. For summaries written for Congress, use Official bill summaries.
+
+**One row.** One summary of one printing of a bill.
+
+**Technical notes.** One row per plain-language summary of one printing of a bill. `frame` is stored because without it the summary is not reproducible from the row.
 
 **Coverage.** Empty by owner decision 34: written only by a language model during bill-family runs, which no scheduled run enables, so no row is produced. *(measured 2026-10-03)*
 

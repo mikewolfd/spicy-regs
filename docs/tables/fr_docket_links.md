@@ -2,9 +2,13 @@
 
 # `fr_docket_links`
 
-**Federal Register to docket links**
+**Federal Register documents matched to dockets**
 
-One Federal Register docket-reference occurrence, preserving printed docket labels and explicit Regulations.gov links separately. `link_source` names the source; repeated printed labels remain distinct. Printed agency labels are not automatically Regulations.gov identities. Qualified normalization candidates stay visible. Rulemaking grouping uses printed or both-source references only. Main Register number/date and docket values support exact navigation.
+Which dockets each Federal Register document names, in print or in its Regulations.gov link. A docket number printed by an agency isn't always a Regulations.gov docket.
+
+**One row.** One docket named on one Federal Register document.
+
+**Technical notes.** One Federal Register docket-reference occurrence, preserving printed docket labels and explicit Regulations.gov links separately. `link_source` names the source; repeated printed labels remain distinct. Printed agency labels are not automatically Regulations.gov identities. Qualified normalization candidates stay visible. Rulemaking grouping uses printed or both-source references only. Main Register number/date and docket values support exact navigation. Grain: One row per document–docket pair a dated Federal Register record states. Its row identity is document_number, publication_date, literal docket_id and docket_source_ordinal: printed-array positions keep repeated labels distinct; the ordinal is NULL for a regulations.gov-only link, whose docket_id distinguishes the relationship. link_source is not part of the identity.
 
 **Coverage.** Derived, and bounded by its inputs: one link per docket a dated Federal Register record names, in its printed labels or in its regulations.gov link, over the `federal_register` table's own date range. A Register row not read since the regulations.gov link was first requested contributes its printed labels only. *(measured 2026-10-03)*
 

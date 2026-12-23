@@ -24,8 +24,8 @@
       "physicalName": "house_financial_summary_pages.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "House financial summary pages",
-      "description": "Selected original summary pages, including unread or unrecognized content.",
+      "businessName": "Pages read for House office spending summaries",
+      "description": "The report pages behind the House spending summary datasets, including pages that couldn't be read.",
       "properties": [
         {
           "name": "source_file_id",
@@ -352,7 +352,7 @@
           "description": "Preserved page and row issues. A readable row can retain unresolved context or numeric cells."
         }
       ],
-      "dataGranularityDescription": "Selected original summary pages, including unread or unrecognized content.",
+      "dataGranularityDescription": "One page of one House spending report.",
       "tags": [
         "subject:spending",
         "coverage:window"
@@ -419,6 +419,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Selected original summary pages, including unread or unrecognized content."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -434,8 +439,8 @@
       "physicalName": "house_financial_summary_rows.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "House financial summary rows",
-      "description": "Distinct printed summary rows with exact labels, periods and complete raw evidence.",
+      "businessName": "House office spending summaries",
+      "description": "Lines from the summary tables in the House's spending reports, with labels as printed. Covers selected pages of reports from July 2009 through June 2026.",
       "properties": [
         {
           "name": "source_file_id",
@@ -916,7 +921,7 @@
           "description": "Complete source-owned summary record, retaining heading, coordinates, word references and interpretation evidence."
         }
       ],
-      "dataGranularityDescription": "Distinct printed summary rows with exact labels, periods and complete raw evidence.",
+      "dataGranularityDescription": "One printed line. Its amounts are in House office spending summary amounts.",
       "tags": [
         "subject:spending",
         "coverage:window"
@@ -938,6 +943,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Distinct printed summary rows with exact labels, periods and complete raw evidence."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -954,8 +964,8 @@
       "physicalName": "house_financial_summary_values.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "House financial summary values",
-      "description": "Typed numeric cells with explicit metric, unit, precision and blank-cell status.",
+      "businessName": "House office spending summary amounts",
+      "description": "The dollar amounts and other figures printed in House spending summary tables. Covers selected pages of reports from July 2009 through June 2026.",
       "properties": [
         {
           "name": "source_file_id",
@@ -1496,7 +1506,7 @@
           "description": "Exact printed numeric cell, including signs, commas and currency symbols where observed; null or empty for a source blank."
         }
       ],
-      "dataGranularityDescription": "Typed numeric cells with explicit metric, unit, precision and blank-cell status.",
+      "dataGranularityDescription": "One figure on one printed line.",
       "tags": [
         "subject:spending",
         "coverage:window"
@@ -1516,6 +1526,11 @@
           "vendor": "spicy-regs",
           "property": "parquetFooterVerified",
           "value": false
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Typed numeric cells with explicit metric, unit, precision and blank-cell status."
         },
         {
           "vendor": "ddk",
@@ -1561,7 +1576,7 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "6a0ebf0914e9b32453272beb0fce077b026262f72900bf9244344963eeab4765"
+      "value": "66705e0c69ddcc609be375e181f28451c7498444c8486428df57a80cc70fc8bf"
     },
     {
       "vendor": "spicy-regs",

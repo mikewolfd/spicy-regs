@@ -25,8 +25,8 @@
       "physicalName": "committee_assignments.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "Committee assignments",
-      "description": "One row per member per committee or subcommittee seat: today's from the House Clerk's MemberData.xml and the Senate's cvc_member_data.xml, the 113th-118th Congresses' from one Congressional Directory edition each (the 118th beside archived chamber files).",
+      "businessName": "Who sits on each committee",
+      "description": "Members' seats on House and Senate committees. Current seats come from the chambers. Those for the 113th to 118th Congresses come from one printed directory each, so mid-term changes may be missing.",
       "properties": [
         {
           "name": "congress",
@@ -469,7 +469,7 @@
           "description": "When the file was captured; the merge prefers the larger value."
         }
       ],
-      "dataGranularityDescription": "One row per member per committee or subcommittee seat: today's from a chamber roster file, an earlier Congress's from its Congressional Directory edition.",
+      "dataGranularityDescription": "One member's seat on one committee in one Congress.",
       "tags": [
         "subject:congress",
         "coverage:sampled"
@@ -617,6 +617,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "One row per member per committee or subcommittee seat: today's from the House Clerk's MemberData.xml and the Senate's cvc_member_data.xml, the 113th-118th Congresses' from one Congressional Directory edition each (the 118th beside archived chamber files)."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -633,8 +638,8 @@
       "physicalName": "committee_directory_entries.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "Committee directory non-seat entries",
-      "description": "Printed Congressional Directory roster entries that are not committee seats, each labeled with why.",
+      "businessName": "Other names in the printed committee directory",
+      "description": "Entries on committee pages of the Congressional Directory that aren't committee seats, with the reason for each. Covers the 113th to 118th Congresses.",
       "properties": [
         {
           "name": "congress",
@@ -801,7 +806,7 @@
           "description": "When the edition was captured; the merge prefers the larger value."
         }
       ],
-      "dataGranularityDescription": "One row per printed Congressional Directory roster entry that is not a committee seat: a vacancy, a party organization's member, or printed text read but not seated.",
+      "dataGranularityDescription": "One printed entry.",
       "tags": [
         "subject:congress",
         "coverage:sampled"
@@ -823,6 +828,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Printed Congressional Directory roster entries that are not committee seats, each labeled with why."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -840,8 +850,8 @@
       "physicalName": "committees.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "Committees",
-      "description": "One row per committee or subcommittee of any Congress the Congress.gov committee list route states, keyed on the publisher's `systemCode`, with the detail record's history, subcommittees, parent and currency folded on where captured.",
+      "businessName": "Congressional committees",
+      "description": "House and Senate committees and subcommittees, past and present, from Congress.gov. More detail is available for some than for others.",
       "properties": [
         {
           "name": "system_code",
@@ -1205,7 +1215,7 @@
           "description": "The detail record's own updateDate."
         }
       ],
-      "dataGranularityDescription": "One row per committee or subcommittee the Congress.gov committee list route states, with its detail record where captured.",
+      "dataGranularityDescription": "One committee or subcommittee.",
       "tags": [
         "subject:congress",
         "coverage:sampled"
@@ -1272,6 +1282,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "One row per committee or subcommittee of any Congress the Congress.gov committee list route states, keyed on the publisher's `systemCode`, with the detail record's history, subcommittees, parent and currency folded on where captured."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -1312,7 +1327,7 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "6a0ebf0914e9b32453272beb0fce077b026262f72900bf9244344963eeab4765"
+      "value": "66705e0c69ddcc609be375e181f28451c7498444c8486428df57a80cc70fc8bf"
     },
     {
       "vendor": "spicy-regs",

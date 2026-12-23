@@ -2,9 +2,13 @@
 
 # `senate_disbursements`
 
-**Senate disbursement ledger observations**
+**Senate spending, payment by payment**
 
-One monetary line in a selected Senate report's native ledger. Transactions, payroll, subtotals and unassigned amounts remain separate row kinds.
+Pay, travel, supplies and other spending by Senate offices, from Senate reports covering April 2011 through March 2026. Payments and subtotals are both here, so keep only the payments before you add.
+
+**One row.** One payment or one total, as printed.
+
+**Technical notes.** One monetary line in a selected Senate report's native ledger. Transactions, payroll, subtotals and unassigned amounts remain separate row kinds.
 
 **Coverage.** Window. Native ledger observations from selected Senate reports covering April 2011 through March 2026. Earlier scanned ledgers and unread images within the selected reports remain unresolved. *(measured 2026-11-28)*
 

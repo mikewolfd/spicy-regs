@@ -2,9 +2,13 @@
 
 # `fec_candidate_history`
 
-**FEC candidates by cycle**
+**Federal candidates by election cycle**
 
-One row per FEC candidate per two-year cycle, as that cycle's bulk candidate master states it: name, party, election year, office, status and principal committee. Read by the `fec-candidate-history` rollup through SpicyDocs' candidate-master reader, which verifies each file by digest and checks the publisher's header. Codes stay literal.
+Who ran for president, Senate or House in each two-year election cycle since 1980, with party, office and main campaign committee.
+
+**One row.** One candidate in one two-year cycle.
+
+**Technical notes.** One row per FEC candidate per two-year cycle, as that cycle's bulk candidate master states it: name, party, election year, office, status and principal committee. Read by the `fec-candidate-history` rollup through SpicyDocs' candidate-master reader, which verifies each file by digest and checks the publisher's header. Codes stay literal.
 
 **Coverage.** True range. Every cycle from 1980 through the current one: each run reads every cycle's bulk candidate master whole and publishes every row. The current cycle's file is republished daily, so its rows change. *(measured 2026-09-30)*
 

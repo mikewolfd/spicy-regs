@@ -2,9 +2,13 @@
 
 # `usaspending_archive_members`
 
-**USAspending original archive members**
+**Files behind the Denali Commission awards**
 
-Original CSV member identities, literal headers, drift and observed transaction counts.
+A maintenance log of the USAspending files used for the Denali Commission datasets, with the number of records in each.
+
+**One row.** One file.
+
+**Technical notes.** Original CSV member identities, literal headers, drift and observed transaction counts. Grain: One archive and native CSV member.
 
 **Coverage.** Sampled. Explicit selected full agency/year/family snapshots only. Local qualification and publication are separate. Never combine full snapshots or append an all-year delta. Contracts, funding rows, subawards and unselected agencies/years are outside the first qualified Denali FY2025 assistance cohort. See docs/usaspending-awards.md. *(measured 2026-11-13)*
 

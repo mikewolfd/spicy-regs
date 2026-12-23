@@ -2,9 +2,13 @@
 
 # `house_financial_summary_pages`
 
-**House financial summary pages**
+**Pages read for House office spending summaries**
 
-Selected original summary pages, including unread or unrecognized content.
+The report pages behind the House spending summary datasets, including pages that couldn't be read.
+
+**One row.** One page of one House spending report.
+
+**Technical notes.** Selected original summary pages, including unread or unrecognized content.
 
 **Coverage.** Window. Selected native financial statement pages from House reports covering July 2009 through June 2026. Unselected pages, unread image or scan content, and unsupported layouts remain outside the qualified reading. *(measured 2026-11-28)*
 

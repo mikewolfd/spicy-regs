@@ -4,7 +4,11 @@
 
 **House and Senate roll-call votes**
 
-One row per roll call: the publisher's own tally, and the bill it refers to. The four tally columns are the publisher's own counts, NULL on a candidate election (a Speaker vote), whose choices `tallies` keeps under their own labels. A Senate count element the file leaves empty or omits (`<present/>`, `<absent/>`) is read as 0, which is what the Senate means by it (119-senate-1-15: 50 yea, 50 nay, 0 present, 0 absent).
+Votes in the U.S. House and Senate, with the official count and the bill where one is named. Votes are still being added and some are missing. Elections for Speaker have no yes or no count.
+
+**One row.** One vote held in one chamber.
+
+**Technical notes.** One row per roll call: the publisher's own tally, and the bill it refers to. The four tally columns are the publisher's own counts, NULL on a candidate election (a Speaker vote), whose choices `tallies` keeps under their own labels. A Senate count element the file leaves empty or omits (`<present/>`, `<absent/>`) is read as 0, which is what the Senate means by it (119-senate-1-15: 50 yea, 50 nay, 0 present, 0 absent).
 
 **Coverage.** Sampled, and accumulating. Independent Senate LIS session lists and House Clerk roll files supply votes under per-run caps. The scheduled scope is the current Congress; older Congresses require backfill. Clerk history begins in 1990, in the 101st Congress; bill-derived vote references begin in the 108th. A failed chamber listing preserves its prior rows, so chambers can lag separately. Recent votes may be reread for corrections. Bill references alone do not prove a complete session index. `vote_date` retains publisher spelling and is not a sortable date bound. *(measured 2026-09-29)*
 

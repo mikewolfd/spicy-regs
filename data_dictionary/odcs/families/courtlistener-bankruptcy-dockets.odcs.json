@@ -23,8 +23,8 @@
       "physicalName": "courtlistener_bankruptcy_dockets.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "CourtListener bankruptcy dockets (2022 export)",
-      "description": "Historical U.S. bankruptcy court docket metadata from CourtListener's one-off 2022-09-19 bulk export, typed natively with `DATE`, UTC `TIMESTAMP WITH TIME ZONE`, and `BOOLEAN` columns while preserving identifier strings and publisher NULL-versus-empty-string distinctions verbatim. Unlike `court_dockets` (which selects Administrative Procedure Act cases), this table covers federal bankruptcy districts captured by CourtListener's `court_id LIKE '%b'` export predicate. For strictly federal bankruptcy district totals, filter `court_id NOT IN ('neb', 'mspb', 'pactcomplcolumb', 'paorphctcolumb', 'nyoytermctalb')`. `cl_docket_id` matches `court_opinion_clusters.cl_docket_id`, though most PACER bankruptcy dockets have no published opinion.",
+      "businessName": "Bankruptcy court dockets up to September 2022",
+      "description": "Bankruptcy cases as CourtListener recorded them on September 19, 2022. The file hasn't been updated since and may include some courts that aren't federal bankruptcy courts.",
       "properties": [
         {
           "name": "cl_docket_id",
@@ -326,7 +326,7 @@
           "description": "SHA-256 digest (`sha256:` and 64 hex digits) of the retained raw CourtListener `.csv.bz2` archive from which every row was decoded."
         }
       ],
-      "dataGranularityDescription": "One CourtListener docket object in the 2022-09-19 bankruptcy bulk export (`cl_docket_id`).",
+      "dataGranularityDescription": "One court docket.",
       "tags": [
         "subject:courts",
         "coverage:not_a_range"
@@ -393,6 +393,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Historical U.S. bankruptcy court docket metadata from CourtListener's one-off 2022-09-19 bulk export, typed natively with `DATE`, UTC `TIMESTAMP WITH TIME ZONE`, and `BOOLEAN` columns while preserving identifier strings and publisher NULL-versus-empty-string distinctions verbatim. Unlike `court_dockets` (which selects Administrative Procedure Act cases), this table covers federal bankruptcy districts captured by CourtListener's `court_id LIKE '%b'` export predicate. For strictly federal bankruptcy district totals, filter `court_id NOT IN ('neb', 'mspb', 'pactcomplcolumb', 'paorphctcolumb', 'nyoytermctalb')`. `cl_docket_id` matches `court_opinion_clusters.cl_docket_id`, though most PACER bankruptcy dockets have no published opinion. Grain: One CourtListener docket object in the 2022-09-19 bankruptcy bulk export (`cl_docket_id`)."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -431,7 +436,7 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "6a0ebf0914e9b32453272beb0fce077b026262f72900bf9244344963eeab4765"
+      "value": "66705e0c69ddcc609be375e181f28451c7498444c8486428df57a80cc70fc8bf"
     },
     {
       "vendor": "spicy-regs",

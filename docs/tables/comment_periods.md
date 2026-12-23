@@ -2,9 +2,13 @@
 
 # `comment_periods`
 
-**Derived submission-date windows**
+**Comment periods and their extensions**
 
-One rule-derived group of source-reported comment windows. Extension/reopening language links windows only when an explicit page citation or qualified RIN uniquely identifies an overlapping or adjoining earlier notice. Conflicts do not link; a gap starts another period. These are candidate groupings, not verified legal extensions. Docket/proceeding anchors never merge groups, and synthetic Federal Register feed dockets anchor none. Ordered source references support navigation.
+When the public could comment on each proposal, with extensions and reopenings grouped together where the notices allow it. The groups are worked out by fixed rules. They aren't legal findings.
+
+**One row.** One comment period, with any extensions matched to it.
+
+**Technical notes.** One rule-derived group of source-reported comment windows. Extension/reopening language links windows only when an explicit page citation or qualified RIN uniquely identifies an overlapping or adjoining earlier notice. Conflicts do not link; a gap starts another period. These are candidate groupings, not verified legal extensions. Docket/proceeding anchors never merge groups, and synthetic Federal Register feed dockets anchor none. Ordered source references support navigation. Grain: One rule-derived group of source-reported date windows for a notice and its candidate extensions; not a legally adjudicated comment period.
 
 **Coverage.** Derived, and bounded by its inputs: every `federal_register` record with a `comments_close_on`, every `documents` row with a comment end date, and every Register record such a document copies lands in exactly one period, anchored or not. Left out are windows that close before they open, placeholder closes (see data quality), and legacy Regulations.gov documents that state a comment end but neither a comment start nor a posting date (all closing by 2011); the builder logs each count. Live row counts come from `describe_table`. *(measured 2026-09-28)*
 

@@ -2,9 +2,13 @@
 
 # `court_financial_disclosure_non_investment_income`
 
-**CourtListener AO-10 non-investment income**
+**Outside earnings reported by federal judges**
 
-Non-investment income earned by federal judges (such as law-school teaching salaries, royalties, and book advances) extracted from AO-10 Part IIIA.
+Pay from teaching, book royalties and other work that judges listed on their financial disclosure reports.
+
+**One row.** One source of income on one report.
+
+**Technical notes.** Non-investment income earned by federal judges (such as law-school teaching salaries, royalties, and book advances) extracted from AO-10 Part IIIA. Grain: One AO-10 Part IIIA non-investment income entry in the pinned CourtListener bulk export (`non_investment_income_id`).
 
 **Coverage.** Not a range. Complete CourtListener AO-10 Part IIIA judicial non-investment income table from the pinned quarterly bulk export (`2026-09-30`), refreshed quarterly. *(measured 2026-12-03)*
 

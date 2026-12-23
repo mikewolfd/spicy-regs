@@ -2,9 +2,13 @@
 
 # `house_allowance_formula_pages`
 
-**House allowance formula pages**
+**Pages read for House office budget rules**
 
-Complete selected formula-page readings and any explicitly selected adjacent context, retaining native text and unread scope.
+The report pages that explain how House office budgets are set, with their text. Covers selected pages of reports from July 2009 through June 2026.
+
+**One row.** One page of one House spending report.
+
+**Technical notes.** Complete selected formula-page readings and any explicitly selected adjacent context, retaining native text and unread scope.
 
 **Coverage.** Window. Selected native formula occurrences and adjacent context from House reports covering July 2009 through June 2026. Unread images, historical scanned formulas, and unselected pages remain outside the qualified reading. *(measured 2026-11-28)*
 

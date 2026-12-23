@@ -2,9 +2,13 @@
 
 # `treaties`
 
-**Treaty documents**
+**Treaties sent to the Senate**
 
-One row per observed treaty document revision, physically identified by `(congress_received, number, suffix, update_date, source_revision_sha256)`. An unpartitioned document may have a derived GovInfo CDOC package ID; that locator does not prove the package has been published or acquired.
+Treaties before the Senate in the 119th Congress. The treaty text and legal effect aren't included. Older versions are kept, so a treaty can appear more than once.
+
+**One row.** One version of one treaty record.
+
+**Technical notes.** One row per observed treaty document revision, physically identified by `(congress_received, number, suffix, update_date, source_revision_sha256)`. An unpartitioned document may have a derived GovInfo CDOC package ID; that locator does not prove the package has been published or acquired. Grain: One observed treaty document revision, keyed by (congress_received, number, suffix, update_date, source_revision_sha256).
 
 **Coverage.** Sampled. Retained 119th-Congress treaty revision history (list-only or detail-backed as recorded by `detail_read`). Excludes treaty bodies, action histories, older Congresses, suffixed-part details and interpreted legal effects. Incoming references retain the treaty's received Congress and partition. *(measured 2026-09-21)*
 

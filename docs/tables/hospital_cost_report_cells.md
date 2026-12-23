@@ -2,9 +2,13 @@
 
 # `hospital_cost_report_cells`
 
-**Hospital cost report worksheet cells**
+**Every entry in hospital cost reports**
 
-All numeric and alphanumeric worksheet observations from one pinned annual CMS extract.
+All the numbers and text that hospitals entered on their Medicare cost report worksheets, for reporting years that began in fiscal year 2010. You need the form's instructions to read it. For common figures, use Key figures from hospital cost reports.
+
+**One row.** One entry on one worksheet.
+
+**Technical notes.** All numeric and alphanumeric worksheet observations from one pinned annual CMS extract. Grain: One pinned original, member and source CSV occurrence.
 
 **Coverage.** Sampled by design. Local candidate scope is CMS-2552-10 fiscal-year-start 2010. CMS publishes the highest status available for a facility/period; superseded submissions absent from its extract are unavailable. Every available filing and cell survives. No public delivery or wider historical coverage is implied. Costs, charges, revenue and Medicare settlement are distinct; settlement is not a selected measure. *(measured 2026-11-13)*
 

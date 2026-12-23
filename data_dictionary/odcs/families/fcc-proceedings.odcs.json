@@ -23,8 +23,8 @@
       "physicalName": "fcc_proceedings.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "FCC proceedings",
-      "description": "One FCC ECFS docket, keyed by its name, with native proceeding ID retained separately. Full validated creation-date walks refresh its status. Where ECFS has several documents for a name, selection prefers the original docket and then the latest edited record. Unnamed or undated records are excluded. ECFS is separate from Regulations.gov and requires an api.data.gov key. Titles are not complete topic descriptions; open dockets may have placeholder close dates.",
+      "businessName": "Federal Communications Commission proceedings",
+      "description": "Dockets opened by the Federal Communications Commission, which runs its own system outside Regulations.gov. Covers proceedings created from 1991. The few with no creation date are left out.",
       "properties": [
         {
           "name": "name",
@@ -198,7 +198,7 @@
           "description": "ECFS `rule_section`: the CFR part or section the proceeding concerns, as typed by FCC staff (96-82: `PART 80 AND 87`; 96-96: `73.202(B)`). Free text, not a normalized citation. Leading and trailing whitespace is stripped and a blank value is NULL (owner decision 2026-10-31): ECFS writes an empty string or a single space where it has none and pads some values (` Part 76`); the ECFS pages each run retains keep the value as ECFS wrote it. 11,259 of 21,705 dockets carry text, 16 of them stripped (retained walk 2026-10-08)."
         }
       ],
-      "dataGranularityDescription": "One FCC ECFS docket, keyed by its name, with native proceeding ID retained separately. Full validated creation-date walks refresh its status. Where ECFS has several documents for a name, selection prefers the original docket and then the latest edited record. Unnamed or undated records are excluded. ECFS is separate from Regulations.gov and requires an api.data.gov key. Titles are not complete topic descriptions; open dockets may have placeholder close dates.",
+      "dataGranularityDescription": "One FCC docket.",
       "tags": [
         "subject:rulemaking",
         "coverage:true_range"
@@ -218,6 +218,11 @@
           "vendor": "spicy-regs",
           "property": "parquetFooterVerified",
           "value": false
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "One FCC ECFS docket, keyed by its name, with native proceeding ID retained separately. Full validated creation-date walks refresh its status. Where ECFS has several documents for a name, selection prefers the original docket and then the latest edited record. Unnamed or undated records are excluded. ECFS is separate from Regulations.gov and requires an api.data.gov key. Titles are not complete topic descriptions; open dockets may have placeholder close dates."
         },
         {
           "vendor": "ddk",
@@ -258,7 +263,7 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "6a0ebf0914e9b32453272beb0fce077b026262f72900bf9244344963eeab4765"
+      "value": "66705e0c69ddcc609be375e181f28451c7498444c8486428df57a80cc70fc8bf"
     },
     {
       "vendor": "spicy-regs",

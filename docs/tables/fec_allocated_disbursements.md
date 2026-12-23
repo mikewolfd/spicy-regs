@@ -2,9 +2,13 @@
 
 # `fec_allocated_disbursements`
 
-**Reported allocated disbursement observations**
+**Shared expenses split between party accounts**
 
-One payment/allocation record version from its source schedule or API. Preserves the total payment and its federal, nonfederal or Levin components. Add a selected total or selected components under the applicable rule; never the total plus its shares. Resolve collection_id and source_record_id against fec_source_records in the captured source generation, using source_locator_json and source_sha256 to distinguish repeated witnesses. Stored or release-matched derived evidence routes preserve the same exact source coordinates. For original-filing rows, definition_set_id joins fec_filing_definitions.record_id and its fec_filing_definition_evidence context witnesses; filing_header_record_id and filing_header_locator_json identify the separate actual header witness. Other source layouts retain their own dictionary evidence.
+Party and committee expenses split between federal and other accounts, as reported to the Federal Election Commission. Add up the totals or the shares, never both. Covers only the files collected for this catalog.
+
+**One row.** One split payment, as reported in one filing.
+
+**Technical notes.** One payment/allocation record version from its source schedule or API. Preserves the total payment and its federal, nonfederal or Levin components. Add a selected total or selected components under the applicable rule; never the total plus its shares. Resolve collection_id and source_record_id against fec_source_records in the captured source generation, using source_locator_json and source_sha256 to distinguish repeated witnesses. Stored or release-matched derived evidence routes preserve the same exact source coordinates. For original-filing rows, definition_set_id joins fec_filing_definitions.record_id and its fec_filing_definition_evidence context witnesses; filing_header_record_id and filing_header_locator_json identify the separate actual header witness. Other source layouts retain their own dictionary evidence.
 
 **Coverage.** Sampled. Supported observations from retained Schedule H4/H6 and supported allocated-disbursement API layouts. The retained selection is explicit in fec_collections and its source-generation evidence; this declaration does not establish complete FEC history or current publication. *(measured 2026-10-01)*
 

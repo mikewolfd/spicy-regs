@@ -2,9 +2,13 @@
 
 # `sector_financial_comparisons`
 
-**Sector financial comparisons**
+**Political money and lobbying by industry**
 
-Separate qualified FEC and lobbying measures with source-local classifications, exact evidence and visible uncertainty.
+Contributions and lobbying spending grouped into broad industries. Covers only selected reports, and the industry groups were assigned by this catalog. These aren't national totals.
+
+**One row.** One amount for one industry, or one unsorted item.
+
+**Technical notes.** Separate qualified FEC and lobbying measures with source-local classifications, exact evidence and visible uncertainty. Grain: One declared source measure and classification group, or one native classification/issue observation.
 
 **Coverage.** Derived. Bounded selected source profiles and a versioned broad-sector mapping. Unknown classifications, unresolved quarters and overlapping issues remain visible; not a national or complete annual sector total. *(measured 2026-11-13)*
 

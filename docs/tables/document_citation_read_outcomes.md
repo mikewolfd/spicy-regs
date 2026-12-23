@@ -2,9 +2,13 @@
 
 # `document_citation_read_outcomes`
 
-**Document citation read results**
+**Which documents were searched for citations**
 
-Completed reads of specific document bodies. Zero findings means the body was read; a missing row means no recorded checkpoint.
+A maintenance log of documents that were searched for mentions of bills, laws and dockets. It lets you tell a document with no mentions from one that was never searched.
+
+**One row.** One document that was searched.
+
+**Technical notes.** Completed reads of specific document bodies. Zero findings means the body was read; a missing row means no recorded checkpoint.
 
 **Coverage.** Not a range. Recorded attempts or producer outputs in the selected generation only; absent checkpoints and unobserved responses remain unknown. *(measured 2026-10-06)*
 

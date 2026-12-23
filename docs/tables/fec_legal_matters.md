@@ -2,9 +2,13 @@
 
 # `fec_legal_matters`
 
-**FEC legal matter observations**
+**FEC legal cases**
 
-One source observation of a namespaced legal matter. Use matter_id for authority/type/native-case identity and record_id for each observation. The same matter_id can occur in several captures; join each child table's matter_record_id to this table's record_id for the exact observation. Joining several child tables multiplies their rows; aggregate each child separately before combining summaries. Native amounts describe legal states or payments, not a summed case-wide liability. Child collection states and query completeness remain explicit. Resolve collection_id and source_record_id against fec_source_records in the captured source generation, using source_locator_json and source_sha256 to distinguish repeated witnesses. Stored or release-matched derived evidence routes preserve the same exact source coordinates.
+Enforcement cases, fines, advisory opinions, rulemakings and audits listed by the Federal Election Commission. The same case can appear more than once. Covers only the cases collected for this catalog.
+
+**One row.** One saved copy of one case.
+
+**Technical notes.** One source observation of a namespaced legal matter. Use matter_id for authority/type/native-case identity and record_id for each observation. The same matter_id can occur in several captures; join each child table's matter_record_id to this table's record_id for the exact observation. Joining several child tables multiplies their rows; aggregate each child separately before combining summaries. Native amounts describe legal states or payments, not a summed case-wide liability. Child collection states and query completeness remain explicit. Resolve collection_id and source_record_id against fec_source_records in the captured source generation, using source_locator_json and source_sha256 to distinguish repeated witnesses. Stored or release-matched derived evidence routes preserve the same exact source coordinates.
 
 **Coverage.** Sampled. Supported observations from retained advisory opinion, enforcement, administrative fine, dispute-resolution, rulemaking and audit metadata. The retained selection is explicit in fec_collections and its source-generation evidence; this declaration does not establish complete FEC history or current publication. *(measured 2026-10-01)*
 

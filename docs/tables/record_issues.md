@@ -2,9 +2,13 @@
 
 # `record_issues`
 
-**Daily Congressional Record issues**
+**Daily issues of the Congressional Record**
 
-One row per daily Congressional Record issue, keyed `(volume, issue)`, the publisher's own identity. The detail's section names give `chambers`, the legislative-day calendar (which chambers sat), and the stem of the whole-issue link for part 1 gives the GovInfo CREC `package_id` (`entire_issue_url_stem/2`). The volume is the year minus 1854 (volume 172 is 2026).
+Each day's Congressional Record, the official account of what Congress said and did, with which chambers met. The text isn't included. Recent issues are added over time.
+
+**One row.** One daily issue.
+
+**Technical notes.** One row per daily Congressional Record issue, keyed `(volume, issue)`, the publisher's own identity. The detail's section names give `chambers`, the legislative-day calendar (which chambers sat), and the stem of the whole-issue link for part 1 gives the GovInfo CREC `package_id` (`entire_issue_url_stem/2`). The volume is the year minus 1854 (volume 172 is 2026).
 
 **Coverage.** Sampled, and accumulating. Each run walks the whole `daily-congressional-record/{volume}` list for each session volume of the Congresses in scope and reads the detail of every issue the table does not yet hold, newest `updateDate` first, up to 1,000 a run, so at the 119th's size one run completes it. *(measured 2026-09-29)*
 

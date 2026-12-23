@@ -2,9 +2,13 @@
 
 # `court_originating_court_information`
 
-**CourtListener originating court information**
+**Lower courts behind appeals**
 
-Lower-court provenance attached to appellate dockets in CourtListener, including lower-court docket numbers, assigned and ordering trial judges (both text and `court_people.person_id` references), court reporters, and filing, judgment, notice-of-appeal, and court-of-appeals receipt dates.
+The lower court case behind each appeal, with its number, judge and key dates, from CourtListener.
+
+**One row.** One lower court record tied to an appeal.
+
+**Technical notes.** Lower-court provenance attached to appellate dockets in CourtListener, including lower-court docket numbers, assigned and ordering trial judges (both text and `court_people.person_id` references), court reporters, and filing, judgment, notice-of-appeal, and court-of-appeals receipt dates. Grain: One appellate originating-court metadata record in the pinned CourtListener bulk export (`originating_court_info_id`).
 
 **Coverage.** Not a range. Complete CourtListener originating-court metadata table from the pinned quarterly bulk export (`2026-09-30`), capturing trial/lower court docket numbers, judges, and appellate milestone dates for appealed dockets; refreshed quarterly. *(measured 2026-12-03)*
 

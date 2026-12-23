@@ -2,9 +2,13 @@
 
 # `committee_report_read_outcomes`
 
-**Committee report read results**
+**Which committee reports and hearings have been read**
 
-Recorded report and hearing package read results. Complete, pending, and refused remain separate.
+A maintenance log showing whether each committee report and hearing was read in full, is waiting, or couldn't be used.
+
+**One row.** One report or hearing and the result.
+
+**Technical notes.** Recorded report and hearing package read results. Complete, pending, and refused remain separate.
 
 **Coverage.** Not a range. Recorded attempts or producer outputs in the selected generation only; absent checkpoints and unobserved responses remain unknown. *(measured 2026-10-06)*
 

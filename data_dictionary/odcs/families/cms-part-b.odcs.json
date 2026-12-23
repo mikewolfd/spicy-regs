@@ -23,8 +23,8 @@
       "physicalName": "cms_part_b_drug_spending.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "Medicare Part B drug spending",
-      "description": "Source-reported fee-for-service drug spending and utilization at HCPCS billing-code grain, for one explicitly selected benefit year.",
+      "businessName": "Medicare spending on drugs given by doctors (Part B)",
+      "description": "What Medicare spent in one year on drugs usually given in a doctor's office or clinic. Private Medicare Advantage plans aren't included.",
       "properties": [
         {
           "name": "observation_id",
@@ -357,7 +357,7 @@
           "description": "Complete literal source row including all supplied years, trend fields, unknown fields and missing cells. Kept once, without multiplying historical rows or manufacturer associations."
         }
       ],
-      "dataGranularityDescription": "One selected source release, benefit year and HCPCS code. Manufacturer associations are separate and must not multiply or allocate this spending.",
+      "dataGranularityDescription": "One billing code (HCPCS) in one year. A code can cover more than one brand.",
       "tags": [
         "subject:spending",
         "coverage:sampled"
@@ -432,6 +432,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Source-reported fee-for-service drug spending and utilization at HCPCS billing-code grain, for one explicitly selected benefit year. Grain: One selected source release, benefit year and HCPCS code. Manufacturer associations are separate and must not multiply or allocate this spending."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -470,7 +475,7 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "6a0ebf0914e9b32453272beb0fce077b026262f72900bf9244344963eeab4765"
+      "value": "66705e0c69ddcc609be375e181f28451c7498444c8486428df57a80cc70fc8bf"
     },
     {
       "vendor": "spicy-regs",

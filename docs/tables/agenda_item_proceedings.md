@@ -2,9 +2,13 @@
 
 # `agenda_item_proceedings`
 
-**Agenda item to proceeding links**
+**Planned rules matched to rulemakings**
 
-One row per piece of evidence that an agenda item tracks a proceeding: a docket, Regulations.gov document or Register document that directly reports the RIN for that proceeding. Unified Agenda equality alone never links an action. Keyed `relationship_id`; joins `regulatory_agenda_items` on `agenda_item_id`, `proceedings` on `proceeding_id` and `unified_agenda` on `rin`. Built by `build_regulatory_agenda`; all columns are VARCHAR.
+Which rulemakings each planned rule led to. A match is made only when a docket or document itself states the rule's tracking number (RIN).
+
+**One row.** One piece of evidence linking a planned rule to a rulemaking.
+
+**Technical notes.** One row per piece of evidence that an agenda item tracks a proceeding: a docket, Regulations.gov document or Register document that directly reports the RIN for that proceeding. Unified Agenda equality alone never links an action. Keyed `relationship_id`; joins `regulatory_agenda_items` on `agenda_item_id`, `proceedings` on `proceeding_id` and `unified_agenda` on `rin`. Built by `build_regulatory_agenda`; all columns are VARCHAR. Grain: One evidence record linking one agenda item (RIN) to one proceeding.
 
 **Coverage.** Derived, and bounded by its inputs: `dockets`, `documents` and `federal_register` records that state a RIN the proceeding holds. *(measured 2026-09-28)*
 

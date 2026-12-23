@@ -2,9 +2,13 @@
 
 # `cbo_projection_error_summary_stats`
 
-**CBO projection error summary statistics**
+**Average error in federal budget projections**
 
-Horizon-by-category summary accuracy statistics (mean error, MAE, RMSE, central two-thirds spread) across CBO historical evaluations.
+How close Congressional Budget Office projections were on average, by budget item and by how many years ahead they looked. Covers fiscal years 1982 to 2025.
+
+**One row.** One budget item and number of years ahead.
+
+**Technical notes.** Horizon-by-category summary accuracy statistics (mean error, MAE, RMSE, central two-thirds spread) across CBO historical evaluations. Grain: One component, category, subcategory, and forecast horizon summary record.
 
 **Coverage.** Derived. Summary error statistics across horizons 1-11 for FY1982-FY2025 revenues (Winter baselines only) and FY1984-FY2025 outlays, deficits, and debt (Spring baselines only), excluding Fannie Mae, Freddie Mac, and 2022 student loan forgiveness. *(measured 2026-11-27)*
 

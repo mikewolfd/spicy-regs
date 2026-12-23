@@ -2,9 +2,13 @@
 
 # `fara_short_forms`
 
-**FARA short-form individual agents**
+**People working for registered foreign agents**
 
-One individual short-form foreign-agent observation from DOJ's full production FARA ShortForms bulk export.
+Individuals who filed a short registration form with the Justice Department because they work on behalf of foreign clients. Includes registrations that have ended.
+
+**One row.** One person's short-form registration.
+
+**Technical notes.** One individual short-form foreign-agent observation from DOJ's full production FARA ShortForms bulk export. Grain: One individual short-form registrant observation in DOJ's full production FARA ShortForms bulk export.
 
 **Coverage.** Not a range. Full DOJ production FARA bulk export population refreshed weekly across Registrants, ForeignPrincipals, RegistrantDocs and ShortForms, retaining active and terminated individual short-form registrations and preserving absent name or date fields without guessing. Separate DOJ bulk exports are not an atomic publisher release. *(measured 2026-12-03)*
 

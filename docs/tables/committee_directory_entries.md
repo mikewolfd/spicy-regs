@@ -2,9 +2,13 @@
 
 # `committee_directory_entries`
 
-**Committee directory non-seat entries**
+**Other names in the printed committee directory**
 
-Printed Congressional Directory roster entries that are not committee seats, each labeled with why.
+Entries on committee pages of the Congressional Directory that aren't committee seats, with the reason for each. Covers the 113th to 118th Congresses.
+
+**One row.** One printed entry.
+
+**Technical notes.** Printed Congressional Directory roster entries that are not committee seats, each labeled with why.
 
 **Coverage.** Sampled. Every printed roster entry that is not a committee seat, in the Congressional Directory editions committee_assignments reads (113th-118th). *(measured 2026-11-08)*
 

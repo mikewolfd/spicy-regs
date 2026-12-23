@@ -25,7 +25,7 @@
       "logicalType": "object",
       "physicalType": "parquet",
       "businessName": "Political committees",
-      "description": "One row per observed Federal Election Commission committee. The current reader acquires from the unfiltered OpenFEC `/v1/committees/` endpoint through SpicyDocs; the delivered seed's selected scope is stated above. SpicyRegs preserves the registry's fields, merges complete fresh traversals with prior observations by committee_id, and lets a fresh whole row replace its prior row. Raw page captures and acquisition manifests remain in FEC_CAPTURE_DIR. This identity/reference table can join other records carrying an FEC committee identifier. The company, union or association behind a PAC (FEC's connected organization) is not a column here: join `fec_committee_history` on committee_id and read `connected_organization_name`, one value per two-year cycle as that cycle's committee master states it (take the latest cycle for the current sponsor). first_file_date and last_file_date are dates, cycles and candidate_ids are native lists, and the other columns are text.",
+      "description": "Campaign committees, party committees and PACs registered with the Federal Election Commission, with their latest details. Older committees stay on the list.",
       "properties": [
         {
           "name": "committee_id",
@@ -276,7 +276,7 @@
           "description": "Native list of OpenFEC candidate IDs associated with the committee (e.g. `[\"P00008052\"]`). Often `[]`. Stored as native nested values; list order, repeated values, null and empty collections remain distinct."
         }
       ],
-      "dataGranularityDescription": "One row per observed FEC committee identifier.",
+      "dataGranularityDescription": "One political committee.",
       "tags": [
         "subject:campaign_finance",
         "coverage:not_a_range"
@@ -296,6 +296,11 @@
           "vendor": "spicy-regs",
           "property": "parquetFooterVerified",
           "value": false
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "One row per observed Federal Election Commission committee. The current reader acquires from the unfiltered OpenFEC `/v1/committees/` endpoint through SpicyDocs; the delivered seed's selected scope is stated above. SpicyRegs preserves the registry's fields, merges complete fresh traversals with prior observations by committee_id, and lets a fresh whole row replace its prior row. Raw page captures and acquisition manifests remain in FEC_CAPTURE_DIR. This identity/reference table can join other records carrying an FEC committee identifier. The company, union or association behind a PAC (FEC's connected organization) is not a column here: join `fec_committee_history` on committee_id and read `connected_organization_name`, one value per two-year cycle as that cycle's committee master states it (take the latest cycle for the current sponsor). first_file_date and last_file_date are dates, cycles and candidate_ids are native lists, and the other columns are text. Grain: One row per observed FEC committee identifier."
         },
         {
           "vendor": "ddk",
@@ -338,7 +343,7 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "6a0ebf0914e9b32453272beb0fce077b026262f72900bf9244344963eeab4765"
+      "value": "66705e0c69ddcc609be375e181f28451c7498444c8486428df57a80cc70fc8bf"
     },
     {
       "vendor": "spicy-regs",

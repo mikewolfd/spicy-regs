@@ -2,9 +2,13 @@
 
 # `fec_legal_documents`
 
-**FEC legal document references**
+**Documents in FEC legal cases**
 
-One source legal-document occurrence or rendition associated with a matter observation. Discover native document IDs, titles, categories, URLs and source associations. Byte equality does not merge document editions; deferred bodies remain separate from available metadata. Resolve collection_id and source_record_id against fec_source_records in the captured source generation, using source_locator_json and source_sha256 to distinguish repeated witnesses. Stored or release-matched derived evidence routes preserve the same exact source coordinates.
+Titles, types and links for documents in the Federal Election Commission's legal cases. The text isn't always included. Covers only the cases collected for this catalog.
+
+**One row.** One document listed in one case.
+
+**Technical notes.** One source legal-document occurrence or rendition associated with a matter observation. Discover native document IDs, titles, categories, URLs and source associations. Byte equality does not merge document editions; deferred bodies remain separate from available metadata. Resolve collection_id and source_record_id against fec_source_records in the captured source generation, using source_locator_json and source_sha256 to distinguish repeated witnesses. Stored or release-matched derived evidence routes preserve the same exact source coordinates.
 
 **Coverage.** Sampled. Supported observations from retained legal and audit metadata document structures. The retained selection is explicit in fec_collections and its source-generation evidence; this declaration does not establish complete FEC history or current publication. *(measured 2026-10-01)*
 

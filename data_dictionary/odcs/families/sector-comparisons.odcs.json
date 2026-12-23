@@ -25,8 +25,8 @@
       "physicalName": "lobbying_issue_financial_observations.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "Lobbying issue financial observations",
-      "description": "Separate qualified FEC and lobbying measures with source-local classifications, exact evidence and visible uncertainty.",
+      "businessName": "Lobbying money by issue",
+      "description": "Lobbying income and spending shown beside the issues named in the same filing. Filings don't say how much went to each issue, so the full amount repeats and must not be added up. Covers selected filings.",
       "properties": [
         {
           "name": "record_id",
@@ -187,7 +187,7 @@
           "description": "Issue-filtered views overlap; repeated activities never multiply money."
         }
       ],
-      "dataGranularityDescription": "One declared source measure and classification group, or one native classification/issue observation.",
+      "dataGranularityDescription": "One issue in one filing.",
       "tags": [
         "subject:lobbying",
         "coverage:derived"
@@ -297,6 +297,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Separate qualified FEC and lobbying measures with source-local classifications, exact evidence and visible uncertainty. Grain: One declared source measure and classification group, or one native classification/issue observation."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -311,8 +316,8 @@
       "physicalName": "sector_classification_evidence.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "Sector classification evidence",
-      "description": "Separate qualified FEC and lobbying measures with source-local classifications, exact evidence and visible uncertainty.",
+      "businessName": "How industries were assigned",
+      "description": "Shows why each contribution or lobbying record was put in a broad industry group, including those that couldn't be sorted. Supports Political money and lobbying by industry.",
       "properties": [
         {
           "name": "record_id",
@@ -499,7 +504,7 @@
           "description": "Separately retained unresolved identity proposal; never used to join money."
         }
       ],
-      "dataGranularityDescription": "One declared source measure and classification group, or one native classification/issue observation.",
+      "dataGranularityDescription": "One record and its industry group.",
       "tags": [
         "subject:campaign_finance",
         "coverage:derived"
@@ -573,6 +578,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Separate qualified FEC and lobbying measures with source-local classifications, exact evidence and visible uncertainty. Grain: One declared source measure and classification group, or one native classification/issue observation."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -587,8 +597,8 @@
       "physicalName": "sector_financial_comparisons.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "Sector financial comparisons",
-      "description": "Separate qualified FEC and lobbying measures with source-local classifications, exact evidence and visible uncertainty.",
+      "businessName": "Political money and lobbying by industry",
+      "description": "Contributions and lobbying spending grouped into broad industries. Covers only selected reports, and the industry groups were assigned by this catalog. These aren't national totals.",
       "properties": [
         {
           "name": "record_id",
@@ -952,7 +962,7 @@
           "description": "Source profile denominator with competing or uncertain industry assignments."
         }
       ],
-      "dataGranularityDescription": "One declared source measure and classification group, or one native classification/issue observation.",
+      "dataGranularityDescription": "One amount for one industry, or one unsorted item.",
       "tags": [
         "subject:campaign_finance",
         "coverage:derived"
@@ -972,6 +982,11 @@
           "vendor": "spicy-regs",
           "property": "parquetFooterVerified",
           "value": false
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Separate qualified FEC and lobbying measures with source-local classifications, exact evidence and visible uncertainty. Grain: One declared source measure and classification group, or one native classification/issue observation."
         },
         {
           "vendor": "ddk",
@@ -1014,7 +1029,7 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "6a0ebf0914e9b32453272beb0fce077b026262f72900bf9244344963eeab4765"
+      "value": "66705e0c69ddcc609be375e181f28451c7498444c8486428df57a80cc70fc8bf"
     },
     {
       "vendor": "spicy-regs",

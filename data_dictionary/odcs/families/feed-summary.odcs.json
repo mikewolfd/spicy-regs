@@ -23,8 +23,8 @@
       "physicalName": "feed_summary.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "Docket summaries",
-      "description": "A pre-computed rollup with one row per docket, joining docket metadata to comment counts and comment-period dates. Powers feed/timeline views without scanning the full comments dataset. Built by `build_feed_summary`, sorted by `modify_date` descending.",
+      "businessName": "Docket summaries with comment totals",
+      "description": "Each rulemaking docket with its number of comments and the dates its comment period opened and closed. Counted from the dockets, documents and comments in this catalog.",
       "properties": [
         {
           "name": "docket_id",
@@ -204,7 +204,7 @@
           "description": "Earliest document `posted_date` on the docket, less postings Regulations.gov removed, used as a creation date. Null when unknown."
         }
       ],
-      "dataGranularityDescription": "A pre-computed rollup with one row per docket, joining docket metadata to comment counts and comment-period dates. Powers feed/timeline views without scanning the full comments dataset. Built by `build_feed_summary`, sorted by `modify_date` descending.",
+      "dataGranularityDescription": "One docket.",
       "tags": [
         "subject:rulemaking",
         "coverage:derived"
@@ -271,6 +271,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "A pre-computed rollup with one row per docket, joining docket metadata to comment counts and comment-period dates. Powers feed/timeline views without scanning the full comments dataset. Built by `build_feed_summary`, sorted by `modify_date` descending."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -309,7 +314,7 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "6a0ebf0914e9b32453272beb0fce077b026262f72900bf9244344963eeab4765"
+      "value": "66705e0c69ddcc609be375e181f28451c7498444c8486428df57a80cc70fc8bf"
     },
     {
       "vendor": "spicy-regs",

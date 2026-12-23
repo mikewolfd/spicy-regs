@@ -2,9 +2,13 @@
 
 # `agency_monthly_volume`
 
-**Agency monthly volume**
+**Monthly document counts by agency**
 
-Per-agency monthly document volume, broken out by document type — one row per (agency, year, month, document_type). Feeds activity sparklines and profile activity panels. Built by `build_agency_monthly_volume` from document `posted_date`; missing, uncastable and year-zero dates are omitted.
+How many documents of each type each agency posted to Regulations.gov each month. Documents with no usable date, or later removed by Regulations.gov, aren't counted. A few dates before 1990 or in the future come from the source.
+
+**One row.** One agency, month and document type.
+
+**Technical notes.** Per-agency monthly document volume, broken out by document type — one row per (agency, year, month, document_type). Feeds activity sparklines and profile activity panels. Built by `build_agency_monthly_volume` from document `posted_date`; missing, uncastable and year-zero dates are omitted.
 
 **Coverage.** Derived from `documents`: counts by agency, month and document type. Excludes NULL, uncastable and year-zero dates and publisher-removed postings. Other literal dates remain, including pre-1990 and future dates. Source values are unchanged; omitted-record counts are retained separately. *(measured 2026-09-21)*
 

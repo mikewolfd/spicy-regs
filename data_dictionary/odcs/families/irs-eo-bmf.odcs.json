@@ -24,8 +24,8 @@
       "physicalName": "irs_eo_bmf.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "IRS exempt organizations roster (EO BMF)",
-      "description": "Current IRS-recognized tax-exempt organizations from the four regional Exempt Organizations Business Master File CSV extracts, one row per EIN with literal codes and source-line locators.",
+      "businessName": "Tax-exempt organizations recognized by the IRS",
+      "description": "Charities and other groups that the IRS currently lists as tax-exempt, with their name, location and type. Organizations that have lost their status, or that don't have to apply, may be missing.",
       "properties": [
         {
           "name": "snapshot_date",
@@ -530,7 +530,7 @@
           "description": "SHA-256 digest (sha256:...) of the exact retained regional CSV bytes."
         }
       ],
-      "dataGranularityDescription": "One IRS-recognized exempt organization EIN per dated EO BMF snapshot.",
+      "dataGranularityDescription": "One organization.",
       "tags": [
         "subject:reference",
         "coverage:not_a_range"
@@ -762,6 +762,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Current IRS-recognized tax-exempt organizations from the four regional Exempt Organizations Business Master File CSV extracts, one row per EIN with literal codes and source-line locators. Grain: One IRS-recognized exempt organization EIN per dated EO BMF snapshot."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -776,8 +781,8 @@
       "physicalName": "irs_eo_bmf_region_files.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "IRS EO BMF regional file inventory",
-      "description": "Per-region source file inventory, HTTP observation metadata, SHA-256 digests, and declared-versus-observed record-count reconciliation for the active IRS EO BMF snapshot.",
+      "businessName": "Files behind the IRS tax-exempt list",
+      "description": "A maintenance log of the four regional IRS files used for the tax-exempt organizations list, with the number of records in each.",
       "properties": [
         {
           "name": "snapshot_date",
@@ -997,7 +1002,7 @@
           "description": "Exact reconciliation statement explaining agreement between declared_record_count and snapshot_record_count, or citing the digest-pinned reviewed exception when the publisher page contains a verified count typo."
         }
       ],
-      "dataGranularityDescription": "One expected IRS EO BMF regional extract file (eo1–eo4) in the active snapshot.",
+      "dataGranularityDescription": "One regional file.",
       "tags": [
         "subject:reference",
         "coverage:not_a_range"
@@ -1017,6 +1022,11 @@
           "vendor": "spicy-regs",
           "property": "parquetFooterVerified",
           "value": false
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Per-region source file inventory, HTTP observation metadata, SHA-256 digests, and declared-versus-observed record-count reconciliation for the active IRS EO BMF snapshot. Grain: One expected IRS EO BMF regional extract file (eo1–eo4) in the active snapshot."
         },
         {
           "vendor": "ddk",
@@ -1060,7 +1070,7 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "6a0ebf0914e9b32453272beb0fce077b026262f72900bf9244344963eeab4765"
+      "value": "66705e0c69ddcc609be375e181f28451c7498444c8486428df57a80cc70fc8bf"
     },
     {
       "vendor": "spicy-regs",

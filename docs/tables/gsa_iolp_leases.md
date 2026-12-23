@@ -2,9 +2,13 @@
 
 # `gsa_iolp_leases`
 
-**GSA IOLP lease observations**
+**Office space the federal government rents**
 
-Each GSA IOLP lease in one declared leases distribution, with native lease identity, dates, building address and original row evidence.
+Leases held by the General Services Administration, the government's landlord, with address and start and end dates. A missing lease hasn't necessarily ended.
+
+**One row.** One lease in one saved copy of the list.
+
+**Technical notes.** Each GSA IOLP lease in one declared leases distribution, with native lease identity, dates, building address and original row evidence. Grain: One snapshot and native Lease Number.
 
 **Coverage.** Not a range. Complete caller-selected dated GSA IOLP workbook pair. A replacement selects a new complete snapshot; earlier immutable generations and originals remain retained. A missing row does not establish disposal, lease termination or source deletion. Coverage is GSA inventory, not government-wide FRPP. *(measured 2026-11-13)*
 

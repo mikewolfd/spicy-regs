@@ -24,8 +24,8 @@
       "physicalName": "state_program_approvals.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "Federal Register actions on state programs",
-      "description": "Find rules and proposed rules about a state's own program, such as a Virginia air plan. Each matching jurisdiction gets a row. Check `document_type` and `action` before interpreting the result. Proposals, disapprovals, corrections and other actions can all match.",
+      "businessName": "Federal actions on state programs",
+      "description": "Federal rules and proposals about a state's own program, such as an air quality plan. Found by matching titles, so some may not belong. Proposals and rejections are included too.",
       "properties": [
         {
           "name": "document_number",
@@ -362,7 +362,7 @@
           "description": "Explanation supplied by the body collection for a refusal or missing locator."
         }
       ],
-      "dataGranularityDescription": "One dated Federal Register rule or proposed rule per jurisdiction identified in its title.",
+      "dataGranularityDescription": "One state named in one rule or proposed rule.",
       "tags": [
         "subject:rulemaking",
         "coverage:derived"
@@ -582,6 +582,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Find rules and proposed rules about a state's own program, such as a Virginia air plan. Each matching jurisdiction gets a row. Check `document_type` and `action` before interpreting the result. Proposals, disapprovals, corrections and other actions can all match. Grain: One dated Federal Register rule or proposed rule per jurisdiction identified in its title."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -624,7 +629,7 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "6a0ebf0914e9b32453272beb0fce077b026262f72900bf9244344963eeab4765"
+      "value": "66705e0c69ddcc609be375e181f28451c7498444c8486428df57a80cc70fc8bf"
     },
     {
       "vendor": "spicy-regs",

@@ -2,9 +2,13 @@
 
 # `fec_historical_ie_statistics`
 
-**Historical independent-expenditure statistics**
+**Past totals for independent spending**
 
-One native statistical worksheet row with its stated row grain, read from the retained original workbook. Preserves detail rows, headings/subtotals, methodology, formula text and periods. Select row_grain and compatible population before arithmetic; historical statistics do not qualify a current transaction total. Each row is its own witness; source_sha256 names the original and worksheet_name and worksheet_row its cell row.
+Figures from the Federal Election Commission's own spreadsheets on independent spending in past elections. Headings, subtotals and details sit side by side, so don't add up a whole column.
+
+**One row.** One line of one spreadsheet.
+
+**Technical notes.** One native statistical worksheet row with its stated row grain, read from the retained original workbook. Preserves detail rows, headings/subtotals, methodology, formula text and periods. Select row_grain and compatible population before arithmetic; historical statistics do not qualify a current transaction total. Each row is its own witness; source_sha256 names the original and worksheet_name and worksheet_row its cell row.
 
 **Coverage.** Sampled. Supported observations from retained historical independent-expenditure statistical workbooks. The retained originals are named in fec_original_selection.json with their acquisition receipts; this declaration does not establish complete FEC history or current publication. *(measured 2026-10-01)*
 

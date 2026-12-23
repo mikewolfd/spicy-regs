@@ -2,9 +2,13 @@
 
 # `house_disclosure_amendment_links`
 
-**House reviewed amendment references**
+**Corrections to House trade reports**
 
-One original-image-reviewed prior-filing-date reference in a retained amendment letter, bound to both PDF versions.
+Letters in which House members changed an earlier trade report, matched to that report by reading the originals. Covers only selected reports.
+
+**One row.** One letter that points to one earlier report.
+
+**Technical notes.** One original-image-reviewed prior-filing-date reference in a retained amendment letter, bound to both PDF versions.
 
 **Coverage.** Sampled. One declared retained index snapshot and explicitly selected periodic transaction report originals. Other categories are discovery only; image-form extraction and source-wide completeness remain unqualified. *(measured 2026-11-13)*
 

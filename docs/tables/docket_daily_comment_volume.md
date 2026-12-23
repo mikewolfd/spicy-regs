@@ -4,7 +4,11 @@
 
 **Daily comment counts by docket**
 
-One row per docket and UTC day on which Regulations.gov posted at least one comment record. Filter by `docket_id` and order by `day` to chart posting activity. An agency may post comments in batches after receipt. One posted record can represent many submissions.
+How many public comments Regulations.gov posted to each docket each day. Agencies often post in batches, and one posting can stand for many submissions. Don't read a jump as the number of people who wrote that day.
+
+**One row.** One docket on one day when at least one comment was posted.
+
+**Technical notes.** One row per docket and UTC day on which Regulations.gov posted at least one comment record. Filter by `docket_id` and order by `day` to chart posting activity. An agency may post comments in batches after receipt. One posted record can represent many submissions.
 
 **Coverage.** Derived. Counts posted records in the same SpicyGov `comments` generation for dockets with a usable UTC posting date. Local fixtures verify the grouping rules. See the selected generation for actual coverage. *(measured 2026-12-15)*
 

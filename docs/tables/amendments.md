@@ -2,9 +2,13 @@
 
 # `amendments`
 
-**Amendments**
+**Amendments in the current Congress**
 
-One row per observed Congress.gov amendment revision, keyed `(amendment_id, update_date, source_revision_sha256)`. Keyed logically by the amendment's own identity (`amendment_id`), not the bill it amends, because an amendment can amend another amendment. All columns are stored as VARCHAR.
+Changes that members proposed to bills, or to other amendments, in the 119th Congress. Older versions are kept, so an amendment can appear more than once.
+
+**One row.** One version of one amendment.
+
+**Technical notes.** One row per observed Congress.gov amendment revision, keyed `(amendment_id, update_date, source_revision_sha256)`. Keyed logically by the amendment's own identity (`amendment_id`), not the bill it amends, because an amendment can amend another amendment. All columns are stored as VARCHAR. Grain: One observed amendment revision, keyed by (amendment_id, update_date, source_revision_sha256).
 
 **Coverage.** Window: the 119th Congress, retaining dated amendment revisions (list-only or detail-backed as recorded by `detail_read`). Scheduled runs walk an `updateDate` window from the current rows' watermark, at most ninety days, and drain details newest-first up to the run's detail cap. *(measured 2026-09-23)*
 

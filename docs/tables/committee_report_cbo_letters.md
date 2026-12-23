@@ -2,9 +2,13 @@
 
 # `committee_report_cbo_letters`
 
-**CBO letters in committee reports**
+**Cost estimates printed in committee reports**
 
-One row per CBO cost-estimate letter reprinted in one committee report part, keyed `(package_id, part_id, last_modified, letter_seq)`. The span indexes into the text the parent row's text_sha256 digests; letter_date is the letterhead's dateline.
+Letters from the Congressional Budget Office that committees reprinted in their reports. Covers only the reports in this catalog. One report can reprint several.
+
+**One row.** One letter in one report.
+
+**Technical notes.** One row per CBO cost-estimate letter reprinted in one committee report part, keyed `(package_id, part_id, last_modified, letter_seq)`. The span indexes into the text the parent row's text_sha256 digests; letter_date is the letterhead's dateline.
 
 **Coverage.** Sampled. Every CBO cost-estimate letter located in the report parts of committee_reports whose cover declares the estimate; an omnibus report reprints several (CRPT-105hrpt149 has 11). A declared part with no located letter has no row here and cbo_letter_count 0 on its committee_reports row. *(measured 2026-10-31)*
 

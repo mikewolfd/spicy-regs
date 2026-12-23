@@ -2,9 +2,13 @@
 
 # `cbo_tax_parameters`
 
-**CBO tax parameters and effective marginal tax rates**
+**Income tax brackets and rates, projected**
 
-Projected individual income tax brackets, deductions, credits, effective marginal tax rates, and tax wedges (`tax_parameters`, Pub 53724).
+What the Congressional Budget Office expected for income tax brackets, deductions, credits and tax rates in future years. These are estimates, not current tax rules.
+
+**One row.** One measure for one year, from one projection.
+
+**Technical notes.** Projected individual income tax brackets, deductions, credits, effective marginal tax rates, and tax wedges (`tax_parameters`, Pub 53724). Grain: One tax-parameter observation in one calendar year and vintage.
 
 **Coverage.** Sampled. Complete published CSV vintages from the pinned US-CBO/cbo-data commit only; repeated `(date, variable)` rows in source CSVs remain distinct. *(measured 2026-11-27)*
 

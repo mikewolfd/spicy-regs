@@ -2,9 +2,13 @@
 
 # `usaspending_awards`
 
-**USAspending selected awards**
+**Denali Commission awards**
 
-One selected archive and native award, with selected-year transaction obligations and separately stated lifetime award totals.
+Awards made by the Denali Commission, a small federal agency for Alaska, in fiscal year 2025. From USAspending. No other agency is covered yet. The year's amount and the award's lifetime total are separate, so don't add them.
+
+**One row.** One award.
+
+**Technical notes.** One selected archive and native award, with selected-year transaction obligations and separately stated lifetime award totals. Grain: One archive and native award key.
 
 **Coverage.** Sampled. Explicit selected full agency/year/family snapshots only. Local qualification and publication are separate. Never combine full snapshots or append an all-year delta. Contracts, funding rows, subawards and unselected agencies/years are outside the first qualified Denali FY2025 assistance cohort. See docs/usaspending-awards.md. *(measured 2026-11-13)*
 

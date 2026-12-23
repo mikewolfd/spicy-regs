@@ -25,8 +25,8 @@
       "physicalName": "member_party_affiliations.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "Member party affiliation source intervals",
-      "description": "One member, input digest, term index and affiliation index. Literal dates and their parsing states remain separate from any dated membership decision.",
+      "businessName": "Members' parties over time",
+      "description": "The party each member of Congress belonged to, with dates, including changes within a term. From a public list kept by volunteers, not an official one, as of September 25, 2026.",
       "properties": [
         {
           "name": "bioguide_id",
@@ -246,7 +246,7 @@
           "description": "Complete affiliation object, retaining absent, null and unknown fields."
         }
       ],
-      "dataGranularityDescription": "One nested party affiliation in one retained community-crosswalk observation.",
+      "dataGranularityDescription": "One party entry within one member's term.",
       "tags": [
         "subject:congress",
         "coverage:sampled"
@@ -319,6 +319,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "One member, input digest, term index and affiliation index. Literal dates and their parsing states remain separate from any dated membership decision."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -335,8 +340,8 @@
       "physicalName": "member_terms.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "Legislator terms",
-      "description": "One row per term a legislator served, in the crosswalk's own order.",
+      "businessName": "Terms served by members of Congress",
+      "description": "When each member served, in which chamber and for which state and party. From a public list kept by volunteers, not an official one, as of September 22, 2026.",
       "properties": [
         {
           "name": "bioguide_id",
@@ -499,7 +504,7 @@
           "description": "Nested list state: unread, absent, null, empty or populated."
         }
       ],
-      "dataGranularityDescription": "One row per term a legislator served, in the crosswalk's own order.",
+      "dataGranularityDescription": "One term served by one member.",
       "tags": [
         "subject:congress",
         "coverage:sampled"
@@ -561,6 +566,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "One row per term a legislator served, in the crosswalk's own order."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -576,8 +586,8 @@
       "physicalName": "members.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "Legislators",
-      "description": "One row per legislator in one capture of the community crosswalk. Split from `member_terms` because one row cannot hold a chamber switch.",
+      "businessName": "Members of Congress",
+      "description": "Current and past members of Congress, with the ID numbers other sources use for them. From a public list kept by volunteers, not an official one, as of September 22, 2026.",
       "properties": [
         {
           "name": "bioguide_id",
@@ -1036,7 +1046,7 @@
           "description": "Source other_names patches in order, with literal date bounds and nulls; absent is NULL."
         }
       ],
-      "dataGranularityDescription": "One row per legislator in one capture of the community crosswalk.",
+      "dataGranularityDescription": "One member of Congress.",
       "tags": [
         "subject:congress",
         "coverage:sampled"
@@ -1056,6 +1066,11 @@
           "vendor": "spicy-regs",
           "property": "parquetFooterVerified",
           "value": false
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "One row per legislator in one capture of the community crosswalk. Split from `member_terms` because one row cannot hold a chamber switch."
         },
         {
           "vendor": "ddk",
@@ -1098,7 +1113,7 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "6a0ebf0914e9b32453272beb0fce077b026262f72900bf9244344963eeab4765"
+      "value": "66705e0c69ddcc609be375e181f28451c7498444c8486428df57a80cc70fc8bf"
     },
     {
       "vendor": "spicy-regs",

@@ -2,9 +2,13 @@
 
 # `fec_election_results`
 
-**Official federal election results**
+**Federal election results**
 
-Official FEC Presidential, U.S. Senate, and U.S. House election results with exact source coordinates and explicit interpretation limits.
+Official votes for president (2016 to 2024) and for Senate and House (2016 to 2022), from the Federal Election Commission. Includes primaries and runoffs. A candidate on several party lines can have several rows, so check before you add.
+
+**One row.** One candidate's votes of one kind in one contest.
+
+**Technical notes.** Official FEC Presidential, U.S. Senate, and U.S. House election results with exact source coordinates and explicit interpretation limits. Grain: One native result row and vote column across reviewed Presidential, Senate, and House worksheets.
 
 **Coverage.** Window. Reviewed official FEC Federal Elections editions (2016-2024 Presidential, 2016-2022 U.S. Senate and U.S. House), preserving primaries, runoffs, general elections, unexpired terms, ballot lines, combined-party witnesses, electoral votes, zero votes, and ranked-choice rounds. Overlapping appendix worksheets remain literal in fec_election_workbook_rows. *(measured 2026-11-27)*
 

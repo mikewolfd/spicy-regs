@@ -2,9 +2,13 @@
 
 # `scdb_cases`
 
-**Supreme Court Database cases (SCDB)**
+**Supreme Court cases since 1791**
 
-Authoritative Penn State Law / Washington University Law Supreme Court Database (`caseId` / `scdb_id`) covering vote splits (`maj_votes`, `min_votes`), ideological decision direction, issue areas, legal authority, precedent alteration, declarations of unconstitutionality, lower-court provenance, reporter citations (`us_cite`, `sct_cite`, `led_cite`, `lexis_cite`), and opinion writer/assigner codes. Resolves all historical `court_opinion_clusters.scdb_id` values and eliminates CourtListener's post-2019 NULL gap in SCOTUS `scdb_id` and vote counts.
+Every case in the Supreme Court Database, from the October 1791 term to the October 2025 term, with the vote split, issue and outcome. Labels such as liberal or conservative were assigned by the database's researchers.
+
+**One row.** One Supreme Court decision.
+
+**Technical notes.** Authoritative Penn State Law / Washington University Law Supreme Court Database (`caseId` / `scdb_id`) covering vote splits (`maj_votes`, `min_votes`), ideological decision direction, issue areas, legal authority, precedent alteration, declarations of unconstitutionality, lower-court provenance, reporter citations (`us_cite`, `sct_cite`, `led_cite`, `lexis_cite`), and opinion writer/assigner codes. Resolves all historical `court_opinion_clusters.scdb_id` values and eliminates CourtListener's post-2019 NULL gap in SCOTUS `scdb_id` and vote counts. Grain: One U.S. Supreme Court decision organized by citation across the combined Legacy and Modern SCDB releases (`case_id`).
 
 **Coverage.** True range. Complete U.S. Supreme Court Database case-centered (organized by Supreme Court citation) merits decisions from October Term 1791 through October Term 2025, combining Legacy (`SCDB_Legacy_07`, OT1791-OT1945) and Modern (`SCDB_2026_01`, OT1946-OT2025, decisions through June 2026). Refreshed annually after each Term's SCDB release. *(measured 2026-12-03)*
 

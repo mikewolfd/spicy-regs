@@ -2,9 +2,13 @@
 
 # `fec_contribution_decisions`
 
-**Contribution inclusion and exclusion evidence**
+**Which contributions were counted, and why**
 
-Contribution inclusion and exclusion evidence with exact source coordinates and explicit interpretation limits.
+Shows whether each contribution in selected campaign finance reports was counted in the totals, with the reason.
+
+**One row.** One contribution and the decision about it.
+
+**Technical notes.** Contribution inclusion and exclusion evidence with exact source coordinates and explicit interpretation limits. Grain: One existing financial-mapper observation.
 
 **Coverage.** Window. Selected contribution-family observations, including excluded memos and prior-period transaction dates. *(measured 2026-11-13)*
 

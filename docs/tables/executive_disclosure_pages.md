@@ -2,9 +2,13 @@
 
 # `executive_disclosure_pages`
 
-**Executive disclosure interpreted pages**
+**Pages of executive branch financial disclosures**
 
-Executive disclosure interpreted pages for an explicitly selected public filing cohort.
+The text of each page read from selected executive branch financial disclosure reports. Use it to check a figure against the original.
+
+**One row.** One page of one report.
+
+**Technical notes.** Executive disclosure interpreted pages for an explicitly selected public filing cohort. Grain: One interpreted PDF page for a qualified source version.
 
 **Coverage.** Not a range. Explicitly selected publicly posted OGE Form 278e packages from official White House archives and public OGE collections, excluding Form 201 agency-gated filings. Retains page text, filer identity verification, slot reconciliation counts, and in-table endnotes for every interpreted section page. No complete executive, amendment, historical or personal-profile coverage. See docs/executive-disclosures.md. *(measured 2026-11-28)*
 

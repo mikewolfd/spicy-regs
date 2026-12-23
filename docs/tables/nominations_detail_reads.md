@@ -2,9 +2,13 @@
 
 # `nominations_detail_reads`
 
-**Nomination source reads**
+**Which nominations have full details**
 
-Recorded nomination detail, committee, and hearing reads. A missing row means no recorded attempt; an empty response is a completed read.
+A maintenance log of attempts to fetch the committee and hearing details for each nomination. It lets you tell "no hearing listed" from "not looked up".
+
+**One row.** One attempt to fetch one nomination's details.
+
+**Technical notes.** Recorded nomination detail, committee, and hearing reads. A missing row means no recorded attempt; an empty response is a completed read.
 
 **Coverage.** Not a range. Recorded attempts or producer outputs in the selected generation only; absent checkpoints and unobserved responses remain unknown. *(measured 2026-10-06)*
 

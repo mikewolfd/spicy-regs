@@ -2,9 +2,13 @@
 
 # `committee_meetings`
 
-**Committee meetings**
+**Committee hearings and meetings**
 
-One scheduled committee meeting, keyed by Congress, chamber and event ID. Detail fields preserve independently listed committees, bills, nominations, treaties, hearing jackets, witnesses and document URLs. Hearing references require Congress and chamber context; document URLs do not prove acquisition.
+Scheduled House and Senate committee meetings, with witnesses, bills and documents where listed. Covers the current Congress and some of the last one. Newer meetings get full details first.
+
+**One row.** One scheduled meeting.
+
+**Technical notes.** One scheduled committee meeting, keyed by Congress, chamber and event ID. Detail fields preserve independently listed committees, bills, nominations, treaties, hearing jackets, witnesses and document URLs. Hearing references require Congress and chamber context; document URLs do not prove acquisition.
 
 **Coverage.** Sampled, and accumulating. Congress.gov meeting lists cover the current Congress and updates to the previous Congress. New meeting details are read newest first, at most 1,000 a run. Unread or refused details leave list-only records. The previous Congress remains in scope because published transcripts can update its meetings. *(measured 2026-09-28)*
 

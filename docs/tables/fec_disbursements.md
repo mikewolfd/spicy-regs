@@ -2,9 +2,13 @@
 
 # `fec_disbursements`
 
-**Reported disbursement observations**
+**Campaign money spent**
 
-One source-reported payment or disbursement record version. Retains payment amount, payee, purpose, codes and memo fields. Refunds, transfers and other source types keep their own meanings; mapping does not select current amendments or a net spending total. Resolve collection_id and source_record_id against fec_source_records in the captured source generation, using source_locator_json and source_sha256 to distinguish repeated witnesses. Stored or release-matched derived evidence routes preserve the same exact source coordinates. For original-filing rows, definition_set_id joins fec_filing_definitions.record_id and its fec_filing_definition_evidence context witnesses; filing_header_record_id and filing_header_locator_json identify the separate actual header witness. Other source layouts retain their own dictionary evidence. Every row has the amount status `exact`.
+Payments that campaigns, parties and PACs reported to the Federal Election Commission. Amended filings and refunds appear too, so adding every row overstates spending. Covers only the files collected for this catalog.
+
+**One row.** One payment, as reported in one filing or file.
+
+**Technical notes.** One source-reported payment or disbursement record version. Retains payment amount, payee, purpose, codes and memo fields. Refunds, transfers and other source types keep their own meanings; mapping does not select current amendments or a net spending total. Resolve collection_id and source_record_id against fec_source_records in the captured source generation, using source_locator_json and source_sha256 to distinguish repeated witnesses. Stored or release-matched derived evidence routes preserve the same exact source coordinates. For original-filing rows, definition_set_id joins fec_filing_definitions.record_id and its fec_filing_definition_evidence context witnesses; filing_header_record_id and filing_header_locator_json identify the separate actual header witness. Other source layouts retain their own dictionary evidence. Every row has the amount status `exact`.
 
 **Coverage.** Sampled. Supported observations from retained bulk operating-expense files, supported Schedule B layouts and payment APIs. The retained selection is explicit in fec_collections and its source-generation evidence; this declaration does not establish complete FEC history or current publication. *(measured 2026-10-01)*
 

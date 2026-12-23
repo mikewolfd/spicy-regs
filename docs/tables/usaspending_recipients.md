@@ -2,9 +2,13 @@
 
 # `usaspending_recipients`
 
-**Federal award recipients**
+**Organizations receiving federal awards**
 
-One USAspending recipient and rollup level, keyed by `recipient_id`. The public recipient API ranks trailing-12-month federal awards: daily reads refresh the top 10,000 and weekly walks select the positive-amount tail. Rows outside a selection retain prior amounts. UEI supports related SAM registrations; names are matching candidates. Parent, child and recipient levels must not be added together.
+Organizations and others that received federal awards, with their total over 12 months, from USAspending. Totals were read at different times. Don't add a parent company's row to its subsidiaries' rows, because the money overlaps.
+
+**One row.** One recipient, listed as a parent, a subsidiary or on its own.
+
+**Technical notes.** One USAspending recipient and rollup level, keyed by `recipient_id`. The public recipient API ranks trailing-12-month federal awards: daily reads refresh the top 10,000 and weekly walks select the positive-amount tail. Rows outside a selection retain prior amounts. UEI supports related SAM registrations; names are matching candidates. Parent, child and recipient levels must not be added together.
 
 **Coverage.** Not a range. Weekly walks select recipients with positive trailing-12-month awards; daily reads refresh the top of the ranking. Recipients outside a run's selection keep earlier amounts, so reporting periods can differ. Observation time and source digest belong to retained capture evidence when available; older runs may lack them. Absence does not prove the recipient has no federal awards. *(measured 2026-09-24)*
 

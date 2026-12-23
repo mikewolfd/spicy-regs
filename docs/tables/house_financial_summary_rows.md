@@ -2,9 +2,13 @@
 
 # `house_financial_summary_rows`
 
-**House financial summary rows**
+**House office spending summaries**
 
-Distinct printed summary rows with exact labels, periods and complete raw evidence.
+Lines from the summary tables in the House's spending reports, with labels as printed. Covers selected pages of reports from July 2009 through June 2026.
+
+**One row.** One printed line. Its amounts are in House office spending summary amounts.
+
+**Technical notes.** Distinct printed summary rows with exact labels, periods and complete raw evidence.
 
 **Coverage.** Window. Selected native financial statement pages from House reports covering July 2009 through June 2026. Unselected pages, unread image or scan content, and unsupported layouts remain outside the qualified reading. *(measured 2026-11-28)*
 

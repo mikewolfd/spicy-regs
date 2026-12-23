@@ -24,8 +24,8 @@
       "physicalName": "house_allowance_summary_pages.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "House annual allowance summary pages",
-      "description": "Selected original allowance table and formula-introduction pages with complete source readings and explicit unnormalized scope.",
+      "businessName": "Pages read for House office budgets",
+      "description": "The report pages behind the House office budget datasets, including parts that weren't turned into data. Covers selected pages of reports from July 2009 through June 2026.",
       "properties": [
         {
           "name": "source_file_id",
@@ -352,7 +352,7 @@
           "description": "Preserved page and row issues. A readable row can retain unresolved context or numeric cells."
         }
       ],
-      "dataGranularityDescription": "Selected original allowance table and formula-introduction pages with complete source readings and explicit unnormalized scope.",
+      "dataGranularityDescription": "One page of one House spending report.",
       "tags": [
         "subject:spending",
         "coverage:window"
@@ -419,6 +419,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Selected original allowance table and formula-introduction pages with complete source readings and explicit unnormalized scope."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -434,8 +439,8 @@
       "physicalName": "house_allowance_summary_rows.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "House annual allowance summary rows",
-      "description": "Distinct annual allowance table rows with original recipient, jurisdiction, district and governed-year evidence.",
+      "businessName": "Yearly budgets for House members' offices",
+      "description": "Lines from the tables that show how much each House member could spend on running an office for a year. This is the limit, not what was spent. The same yearly table repeats in several reports, so don't add them. Covers reports from July 2009 through June 2026.",
       "properties": [
         {
           "name": "source_file_id",
@@ -1003,7 +1008,7 @@
           "description": "Original district column, preserving leading zeros and nonnumeric caucus codes."
         }
       ],
-      "dataGranularityDescription": "Distinct annual allowance table rows with original recipient, jurisdiction, district and governed-year evidence.",
+      "dataGranularityDescription": "One printed line. Its amounts are in House office budget amounts.",
       "tags": [
         "subject:spending",
         "coverage:window"
@@ -1025,6 +1030,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Distinct annual allowance table rows with original recipient, jurisdiction, district and governed-year evidence."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -1041,8 +1051,8 @@
       "physicalName": "house_allowance_summary_values.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "House annual allowance summary values",
-      "description": "Exact annual allowance amounts in dollars, separate from ledger payments and formula components.",
+      "businessName": "House office budget amounts",
+      "description": "The dollar amounts that House members were allowed to spend on their offices each year. These are limits, not spending, and the same amount repeats in several reports. Covers reports from July 2009 through June 2026.",
       "properties": [
         {
           "name": "source_file_id",
@@ -1670,7 +1680,7 @@
           "description": "Original district column, preserving leading zeros and nonnumeric caucus codes."
         }
       ],
-      "dataGranularityDescription": "Exact annual allowance amounts in dollars, separate from ledger payments and formula components.",
+      "dataGranularityDescription": "One amount on one printed line.",
       "tags": [
         "subject:spending",
         "coverage:window"
@@ -1690,6 +1700,11 @@
           "vendor": "spicy-regs",
           "property": "parquetFooterVerified",
           "value": false
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Exact annual allowance amounts in dollars, separate from ledger payments and formula components."
         },
         {
           "vendor": "ddk",
@@ -1735,7 +1750,7 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "6a0ebf0914e9b32453272beb0fce077b026262f72900bf9244344963eeab4765"
+      "value": "66705e0c69ddcc609be375e181f28451c7498444c8486428df57a80cc70fc8bf"
     },
     {
       "vendor": "spicy-regs",

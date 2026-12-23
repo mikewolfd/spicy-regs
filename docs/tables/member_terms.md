@@ -2,9 +2,13 @@
 
 # `member_terms`
 
-**Legislator terms**
+**Terms served by members of Congress**
 
-One row per term a legislator served, in the crosswalk's own order.
+When each member served, in which chamber and for which state and party. From a public list kept by volunteers, not an official one, as of September 22, 2026.
+
+**One row.** One term served by one member.
+
+**Technical notes.** One row per term a legislator served, in the crosswalk's own order.
 
 **Coverage.** Sampled. The fork selection retains every term from the same complete September 22, 2026 UTC captures as `members`. All mapped values, parent joins and per-member term counts agree with the originals; earlier retained term identities survive. Source order defines term_index. The single party value per term does not reproduce the finer party_affiliations histories, which the crosswalk records only for terms with a mid-term party change; a member with no affiliation interval never switched. Receipts: fork-execution-2026-09-21/members-qualification/. *(measured 2026-09-22)*
 

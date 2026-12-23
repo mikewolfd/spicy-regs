@@ -23,8 +23,8 @@
       "physicalName": "court_opinion_clusters.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "Court decisions and their opinion groups",
-      "description": "Decision metadata from CourtListener opinion-clusters bulk data and opinion-search catch-up. cluster_id joins court_opinions.cluster_id (and through it the citation map and parentheticals); cl_docket_id joins court_dockets.cl_docket_id only where both tables hold the same publisher docket object: an appellate decision can name a scraper-created docket while court_dockets holds the RECAP one, so match on the docket number when the id does not join. Court identity comes from a bulk docket map or a search result; jurisdiction classification uses CourtListener's court reference data. This table does not hold individual opinion bodies.",
+      "businessName": "Court decisions",
+      "description": "Decisions by federal and state courts, with the case name, court and date, from CourtListener. The full opinions are in Text of court opinions.",
       "properties": [
         {
           "name": "cluster_id",
@@ -601,7 +601,7 @@
           "description": "SHA-256 of the retained CourtListener cluster export or Search result page that supplied the cluster. Earlier or unresolved links are null."
         }
       ],
-      "dataGranularityDescription": "One CourtListener decision cluster per cluster_id; multiple opinion bodies can belong to it.",
+      "dataGranularityDescription": "One court decision. It can include several written opinions.",
       "tags": [
         "subject:courts",
         "coverage:not_a_range"
@@ -723,6 +723,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Decision metadata from CourtListener opinion-clusters bulk data and opinion-search catch-up. cluster_id joins court_opinions.cluster_id (and through it the citation map and parentheticals); cl_docket_id joins court_dockets.cl_docket_id only where both tables hold the same publisher docket object: an appellate decision can name a scraper-created docket while court_dockets holds the RECAP one, so match on the docket number when the id does not join. Court identity comes from a bulk docket map or a search result; jurisdiction classification uses CourtListener's court reference data. This table does not hold individual opinion bodies. Grain: One CourtListener decision cluster per cluster_id; multiple opinion bodies can belong to it."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -761,7 +766,7 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "6a0ebf0914e9b32453272beb0fce077b026262f72900bf9244344963eeab4765"
+      "value": "66705e0c69ddcc609be375e181f28451c7498444c8486428df57a80cc70fc8bf"
     },
     {
       "vendor": "spicy-regs",

@@ -2,9 +2,13 @@
 
 # `sam_exclusion_snapshots`
 
-**SAM exclusions source snapshots**
+**When the federal exclusions list was downloaded**
 
-Exact selected original, declared scope and observed population counts.
+A maintenance log of each SAM.gov exclusions file used in this catalog, with the number of entries.
+
+**One row.** One downloaded file.
+
+**Technical notes.** Exact selected original, declared scope and observed population counts. Grain: One original capture, scope and explicit text encoding.
 
 **Coverage.** Not a range. All observations of each explicitly selected public active-exclusions file. Inactive history is outside this file; absence does not establish a termination or a registration flag change. *(measured 2026-11-13)*
 

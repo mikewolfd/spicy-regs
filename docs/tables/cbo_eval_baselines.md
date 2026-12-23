@@ -2,9 +2,13 @@
 
 # `cbo_eval_baselines`
 
-**CBO historical baseline projections**
+**Past federal budget projections**
 
-All CBO historical baseline budget projections across 1982-2026 vintages used as inputs to forecast evaluation.
+Every Congressional Budget Office budget projection used in its accuracy checks, made from February 1982 through February 2026. These are estimates made at the time.
+
+**One row.** One projection of one budget item for one fiscal year.
+
+**Technical notes.** All CBO historical baseline budget projections across 1982-2026 vintages used as inputs to forecast evaluation. Grain: One component, category, subcategory, baseline date, and projected fiscal year baseline projection.
 
 **Coverage.** True range. Complete US-CBO/eval-projections input_data/baselines.csv spanning February 1982 through February 2026 baselines and projected fiscal years 1982-2036, including non-Spring/non-Winter baselines and unrealized future years. *(measured 2026-11-27)*
 

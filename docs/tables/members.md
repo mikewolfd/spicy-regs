@@ -2,9 +2,13 @@
 
 # `members`
 
-**Legislators**
+**Members of Congress**
 
-One row per legislator in one capture of the community crosswalk. Split from `member_terms` because one row cannot hold a chamber switch.
+Current and past members of Congress, with the ID numbers other sources use for them. From a public list kept by volunteers, not an official one, as of September 22, 2026.
+
+**One row.** One member of Congress.
+
+**Technical notes.** One row per legislator in one capture of the community crosswalk. Split from `member_terms` because one row cannot hold a chamber switch.
 
 **Coverage.** Sampled. Retained current and historical community legislator crosswalks captured September 22, 2026 UTC. Native fields and earlier identities are preserved against those originals, including FEC/LIS identifiers and aliases when supplied. Missing cross-identifiers remain missing. This qualifies captured community files, not a complete official roster or resolved alias identities. *(measured 2026-09-22)*
 

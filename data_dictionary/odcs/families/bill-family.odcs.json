@@ -25,8 +25,8 @@
       "physicalName": "bill_actions.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "Bill actions",
-      "description": "One row per entry of the bill's own action list, in publisher order. Committee, calendar and roll call references appear under the action that states them. Amendment actions have a separate scope. API rows carry the exact page digest, observation time and zero-based page position. Each row also carries the stage the action text implies.",
+      "businessName": "Steps taken on bills",
+      "description": "What happened to each bill, in the order the publisher lists it. Covers bills from the 108th Congress (2003) onward and selected earlier ones. The stage shown is worked out from the wording of each step.",
       "properties": [
         {
           "name": "bill_id",
@@ -509,7 +509,7 @@
           "description": "SHA-256 of the retained bill status or Congress.gov action source verified for this action."
         }
       ],
-      "dataGranularityDescription": "One row per entry of the bill's own action list, in publisher order; actions recorded under the bill's amendments (amendments/amendment/actions) are not rows, so a roll call on an amendment can have no action here.",
+      "dataGranularityDescription": "One step in one bill's history.",
       "tags": [
         "subject:congress",
         "coverage:sampled"
@@ -571,6 +571,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "One row per entry of the bill's own action list, in publisher order. Committee, calendar and roll call references appear under the action that states them. Amendment actions have a separate scope. API rows carry the exact page digest, observation time and zero-based page position. Each row also carries the stage the action text implies."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -586,8 +591,8 @@
       "physicalName": "bill_committee_activities.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "Bill committee activities",
-      "description": "One committee or subcommittee activity a bill's BILLSTATUS document lists: the committee, the activity's name and timestamp as written, and an occurrence number for exact repeats. Not a complete record of what committees did: a report can appear in `bill_actions` only (119-s-545 lists Markup By and no Reported By). A re-read merges on the key and keeps the newer document's row, so an activity the publisher later drops is not removed.",
+      "businessName": "What committees did on each bill",
+      "description": "Referrals, hearings, markups and reports listed in each bill's official record. The lists can leave things out, so check Steps taken on bills too.",
       "properties": [
         {
           "name": "bill_id",
@@ -757,7 +762,7 @@
           "description": "SHA-256 of the retained bill status source that records this committee activity."
         }
       ],
-      "dataGranularityDescription": "One row per activity a BILLSTATUS document lists under one of the bill's committees or subcommittees: what the committee did and when. A clean key for a committee's work but not a complete one: 119-s-545's lists Markup By and no Reported By while its actions record the report, so a report can appear in bill_actions only.",
+      "dataGranularityDescription": "One committee's action on one bill.",
       "tags": [
         "subject:congress",
         "coverage:sampled"
@@ -959,6 +964,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "One committee or subcommittee activity a bill's BILLSTATUS document lists: the committee, the activity's name and timestamp as written, and an occurrence number for exact repeats. Not a complete record of what committees did: a report can appear in `bill_actions` only (119-s-545 lists Markup By and no Reported By). A re-read merges on the key and keeps the newer document's row, so an activity the publisher later drops is not removed."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -977,8 +987,8 @@
       "physicalName": "bill_committees.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "Bill committee referrals",
-      "description": "One row per committee or subcommittee named in a bill's BILLSTATUS document. Activities and dates are in `bill_committee_activities`; an action missing from that list may still appear in `bill_actions`. `bill_committee_actions` describes a separate source: House committee activity-report prints.",
+      "businessName": "Committees that handled each bill",
+      "description": "Committees and subcommittees named in each bill's official record. Covers bills collected from the 108th Congress (2003) onward.",
       "properties": [
         {
           "name": "bill_id",
@@ -1165,7 +1175,7 @@
           "description": "SHA-256 of the retained bill status source that records this bill's committee involvement."
         }
       ],
-      "dataGranularityDescription": "One row per committee or subcommittee a bill reached, as its BILLSTATUS document names it.",
+      "dataGranularityDescription": "One committee on one bill.",
       "tags": [
         "subject:congress",
         "coverage:sampled"
@@ -1270,6 +1280,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "One row per committee or subcommittee named in a bill's BILLSTATUS document. Activities and dates are in `bill_committee_activities`; an action missing from that list may still appear in `bill_actions`. `bill_committee_actions` describes a separate source: House committee activity-report prints."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -1285,8 +1300,8 @@
       "physicalName": "bill_cosponsors.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "Bill cosponsor source occurrences",
-      "description": "One cosponsor occurrence in one retained BILLSTATUS observation, keyed by the bill, the input digest and the list ordinal. A member listed twice keeps two rows; a successfully read absent or empty list replaces the bill's prior rows.",
+      "businessName": "Cosponsors of bills",
+      "description": "Members who signed on to each bill, including those who later withdrew. Some Congresses haven't been added yet, so a bill missing here may still have cosponsors.",
       "properties": [
         {
           "name": "bill_id",
@@ -1518,7 +1533,7 @@
           "description": "SHA-256 of the retained source that records the cosponsor and the listed sponsorship details."
         }
       ],
-      "dataGranularityDescription": "One cosponsor occurrence in one retained BILLSTATUS observation.",
+      "dataGranularityDescription": "One cosponsor on one bill.",
       "tags": [
         "subject:congress",
         "coverage:sampled"
@@ -1628,6 +1643,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "One cosponsor occurrence in one retained BILLSTATUS observation, keyed by the bill, the input digest and the list ordinal. A member listed twice keeps two rows; a successfully read absent or empty list replaces the bill's prior rows."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -1643,8 +1663,8 @@
       "physicalName": "bill_family_document_file_outcomes.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "Bill family file conversion results",
-      "description": "Recorded original producer members and their exact native conversion mappings. Empty partition states have a state witness, without a physical file digest.",
+      "businessName": "Files behind the bill datasets",
+      "description": "A maintenance log showing how each saved file of bill information was turned into the published datasets. It doesn't list bills.",
       "properties": [
         {
           "name": "generation_id",
@@ -1878,7 +1898,7 @@
           "description": "Exact admitted native member mappings, including relative path, byte digest, size, and row count. Processing-only members have none."
         }
       ],
-      "dataGranularityDescription": "One recorded conversion or retention outcome for a producer file or an empty partition.",
+      "dataGranularityDescription": "One file and the result of converting it.",
       "tags": [
         "subject:congress",
         "coverage:not_a_range"
@@ -1900,6 +1920,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Recorded original producer members and their exact native conversion mappings. Empty partition states have a state witness, without a physical file digest."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -1916,8 +1941,8 @@
       "physicalName": "bill_publisher_summaries.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "CRS bill summaries (publisher)",
-      "description": "One row per retained CRS summary revision, keyed by bill, summary version, action date and publisher update date. Later update dates preserve earlier rows; repeated copies of the same dated revision merge into one row. `summary_html` is kept exactly as the publisher escaped it. `update_date` preserves the native item clock; legacy `last_summary_update_date` dates the summary itself. `source_schema_version` qualifies those meanings. For `congress-api-v3`, `update_date` is the child response's own updateDate. The builder retains the page digest, capture time and row index in an internal generation checkpoint sidecar. A BILLSUM row's `update_date` is a day with no time and its `last_summary_update_date` is NULL. See docs/bill-summary-clocks.md for the schema-qualified query, the BILLSUM rows and replay limits.",
+      "businessName": "Official bill summaries",
+      "description": "Summaries written by the Congressional Research Service for Congress. Covers bills from the 108th Congress (2003) onward and selected earlier ones. Older versions are kept, so check the date.",
       "properties": [
         {
           "name": "bill_id",
@@ -2086,7 +2111,7 @@
           "description": "SHA-256 of the retained bill status or Congress.gov summary source verified for this publisher summary."
         }
       ],
-      "dataGranularityDescription": "One row per retained CRS summary revision, identified by its bill, summary version, action and update date.",
+      "dataGranularityDescription": "One version of one bill's summary.",
       "tags": [
         "subject:congress",
         "coverage:sampled"
@@ -2148,6 +2173,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "One row per retained CRS summary revision, keyed by bill, summary version, action date and publisher update date. Later update dates preserve earlier rows; repeated copies of the same dated revision merge into one row. `summary_html` is kept exactly as the publisher escaped it. `update_date` preserves the native item clock; legacy `last_summary_update_date` dates the summary itself. `source_schema_version` qualifies those meanings. For `congress-api-v3`, `update_date` is the child response's own updateDate. The builder retains the page digest, capture time and row index in an internal generation checkpoint sidecar. A BILLSUM row's `update_date` is a day with no time and its `last_summary_update_date` is NULL. See docs/bill-summary-clocks.md for the schema-qualified query, the BILLSUM rows and replay limits."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -2165,8 +2195,8 @@
       "physicalName": "bill_sections.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "Bill sections",
-      "description": "One row per content-bearing node of one bill version, in document order. Published as one file per Congress; the server and the publication readers present them as one table, but a raw download holds one file for each Congress.",
+      "businessName": "Text of bills by section",
+      "description": "The words of each bill, split into its sections. Only bills whose text has been collected are here.",
       "properties": [
         {
           "name": "bill_id",
@@ -2465,7 +2495,7 @@
           "description": "SHA-256 of the retained printing body or its GovInfo ZIP used to produce this section."
         }
       ],
-      "dataGranularityDescription": "One row per content-bearing node of one bill version, in document order.",
+      "dataGranularityDescription": "One section or other piece of one printing of a bill.",
       "tags": [
         "subject:congress",
         "coverage:sampled"
@@ -2578,6 +2608,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "One row per content-bearing node of one bill version, in document order. Published as one file per Congress; the server and the publication readers present them as one table, but a raw download holds one file for each Congress."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -2595,8 +2630,8 @@
       "physicalName": "bill_summaries.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "Bill summaries (model)",
-      "description": "One row per plain-language summary of one printing of a bill. `frame` is stored because without it the summary is not reproducible from the row.",
+      "businessName": "Bill summaries written by a computer model",
+      "description": "Meant to hold plain summaries of bills written by a language model. It is empty because the model isn't being run. For summaries written for Congress, use Official bill summaries.",
       "properties": [
         {
           "name": "bill_id",
@@ -2722,7 +2757,7 @@
           "description": "The money-bill kind that selected the framing sentence."
         }
       ],
-      "dataGranularityDescription": "One row per plain-language summary of one printing of a bill.",
+      "dataGranularityDescription": "One summary of one printing of a bill.",
       "tags": [
         "subject:congress",
         "coverage:empty"
@@ -2784,6 +2819,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "One row per plain-language summary of one printing of a bill. `frame` is stored because without it the summary is not reproducible from the row."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -2800,8 +2840,8 @@
       "physicalName": "bill_versions.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "Bill printings",
-      "description": "One row per printing of a bill, per source that supplied it. The full text is deliberately not a column here: `bill_sections.body` carries it at the grain people query, and the body is re-fetchable by package id and digest.",
+      "businessName": "Published versions of each bill",
+      "description": "Each printing of a bill as it moved through Congress, such as introduced or passed by the House. Covers bills collected from the 108th Congress (2003) onward. The text is in Text of bills by section.",
       "properties": [
         {
           "name": "bill_id",
@@ -3153,7 +3193,7 @@
           "description": "SHA-256 of the retained printing body or its GovInfo ZIP. For a listing-only version, this points to the retained bill status XML that lists the printing."
         }
       ],
-      "dataGranularityDescription": "One row per printing of a bill, per source that supplied it.",
+      "dataGranularityDescription": "One printing of one bill.",
       "tags": [
         "subject:congress",
         "coverage:sampled"
@@ -3215,6 +3255,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "One row per printing of a bill, per source that supplied it. The full text is deliberately not a column here: `bill_sections.body` carries it at the grain people query, and the body is re-fetchable by package id and digest."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -3231,8 +3276,8 @@
       "physicalName": "bill_vote_references.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "Bill vote references",
-      "description": "One row per recorded vote on one bill action: which roll call the bill's own actions say settled it. Read by the `roll-call-votes` rollup to fill `roll_call_votes.bill_id` and its match columns.",
+      "businessName": "Votes named in bill histories",
+      "description": "Which roll-call votes each bill's own history points to. Covers bills collected from the 108th Congress (2003) onward.",
       "properties": [
         {
           "name": "bill_id",
@@ -3390,7 +3435,7 @@
           "description": "SHA-256 of the retained legislative action source that names the roll call."
         }
       ],
-      "dataGranularityDescription": "One publisher-reported roll call reference on a bill action.",
+      "dataGranularityDescription": "One vote named in one step of one bill's history.",
       "tags": [
         "subject:congress",
         "coverage:sampled"
@@ -3505,6 +3550,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "One row per recorded vote on one bill action: which roll call the bill's own actions say settled it. Read by the `roll-call-votes` rollup to fill `roll_call_votes.bill_id` and its match columns."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -3524,8 +3574,8 @@
       "physicalName": "cbo_cost_estimates.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "CBO cost-estimate publication index",
-      "description": "One row per bill and CBO publication, using build_bill_family's own cbo_cost_estimates output and spicy-docs' feed builder, merged by `merge_cbo_cost_estimates`: where both routes state one bill and publication, the BILLSTATUS row stands. One publication can stand under two bills, and both rows publish.",
+      "businessName": "Cost estimates for bills",
+      "description": "Congressional Budget Office estimates matched to the bills they cover, from the 108th Congress (2003) onward. The dollar figures aren't here. An estimate that covers two bills appears twice.",
       "properties": [
         {
           "name": "bill_id",
@@ -3803,7 +3853,7 @@
           "description": "SHA-256 of the retained CBO feed or bill status source that records the estimate. A feed-sourced estimate may use separate bill XML evidence for its report citations."
         }
       ],
-      "dataGranularityDescription": "One row per bill and CBO publication a source names as a cost estimate of it: the bill's own BILLSTATUS document or CBO's per-Congress feed, read for every Congress and merged, the bill's own record winning where both name one bill and publication.",
+      "dataGranularityDescription": "One estimate for one bill.",
       "tags": [
         "subject:congress",
         "coverage:sampled"
@@ -3951,6 +4001,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "One row per bill and CBO publication, using build_bill_family's own cbo_cost_estimates output and spicy-docs' feed builder, merged by `merge_cbo_cost_estimates`: where both routes state one bill and publication, the BILLSTATUS row stands. One publication can stand under two bills, and both rows publish."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -3966,8 +4021,8 @@
       "physicalName": "cbo_estimate_cards.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "Archived CBO cost-estimate cards",
-      "description": "One qualified card per CBO publication, with three positional fiscal windows, literal and typed millions, PAYGO and mandate answers, source context and original evidence. Join publication_id to cbo_cost_estimates for source-stated bill links; cards exist independently of whether those bill links resolve.",
+      "businessName": "Budget effects of bills at a glance",
+      "description": "The summary table from Congressional Budget Office cost estimates, in millions of dollars over three time spans. Covers selected estimates from the 119th Congress, starting February 11, 2025.",
       "properties": [
         {
           "name": "publication_id",
@@ -4674,7 +4729,7 @@
           "description": "One-based original PDF page; null for an HTML card."
         }
       ],
-      "dataGranularityDescription": "One qualified card per CBO publication, selecting the latest verified archive capture; bill links remain in cbo_cost_estimates.",
+      "dataGranularityDescription": "One cost estimate.",
       "tags": [
         "subject:congress",
         "coverage:sampled"
@@ -4784,6 +4839,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "One qualified card per CBO publication, with three positional fiscal windows, literal and typed millions, PAYGO and mandate answers, source context and original evidence. Join publication_id to cbo_cost_estimates for source-stated bill links; cards exist independently of whether those bill links resolve."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -4798,8 +4858,8 @@
       "physicalName": "cbo_feed_items.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "CBO cost-estimate feed items",
-      "description": "One row per CBO publication as its feed lists it: the Congress, the date as `cbo_cost_estimates.pub_date` spells it, the title, link and description, and the `Bill_Number` exactly as stated (empty where CBO names no bill). Joined to `cbo_cost_estimates` on `publication_id`, the items with no estimate row are the ones naming no bill: CBO's weekly estimates of the bills the House takes up under suspension of the rules, a committee's reconciliation recommendations, and estimates filed under no number.",
+      "businessName": "Congressional Budget Office cost estimates, full list",
+      "description": "Every cost estimate in the Congressional Budget Office's lists for the Congresses collected, including those that name no bill. Starts with the 108th Congress (2003).",
       "properties": [
         {
           "name": "publication_id",
@@ -4931,7 +4991,7 @@
           "description": "SHA-256 of the retained CBO feed that contains this item."
         }
       ],
-      "dataGranularityDescription": "One row per item of CBO's keyless per-Congress cost-estimate feed, as CBO lists it, whether or not the item names a bill.",
+      "dataGranularityDescription": "One published estimate.",
       "tags": [
         "subject:congress",
         "coverage:sampled"
@@ -4953,6 +5013,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "One row per CBO publication as its feed lists it: the Congress, the date as `cbo_cost_estimates.pub_date` spells it, the title, link and description, and the `Bill_Number` exactly as stated (empty where CBO names no bill). Joined to `cbo_cost_estimates` on `publication_id`, the items with no estimate row are the ones naming no bill: CBO's weekly estimates of the bills the House takes up under suspension of the rules, a committee's reconciliation recommendations, and estimates filed under no number."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -4967,8 +5032,8 @@
       "physicalName": "congress_bills.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "Congressional bills",
-      "description": "One bill or resolution. Full BILLSTATUS records, older API details and retained archive-list rows provide different amounts of detail. An explicitly selected 82nd–107th Congress bill may have a completed API action list and publisher summaries. The `child_routes` inventory separates the detail's advertised links and counts from child observations and their page pins. A detail's `cosponsor_count` is a declaration. Its acquired cosponsor population requires a separate read. Main identifiers support navigation. Source method and processing evidence are inspected separately.",
+      "businessName": "Bills and resolutions in Congress",
+      "description": "Bills and resolutions introduced in Congress, with their titles, sponsors and latest actions. The list reaches back to the earliest Congresses, but older bills carry much less detail than those from 2003 onward.",
       "properties": [
         {
           "name": "bill_id",
@@ -5873,7 +5938,7 @@
           "description": "SHA-256 of the retained bill status, list, or detail source verified for this bill record."
         }
       ],
-      "dataGranularityDescription": "One row per bill or resolution, as one BILLSTATUS document states it.",
+      "dataGranularityDescription": "One bill or resolution.",
       "tags": [
         "subject:congress",
         "coverage:true_range"
@@ -5990,6 +6055,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "One bill or resolution. Full BILLSTATUS records, older API details and retained archive-list rows provide different amounts of detail. An explicitly selected 82nd–107th Congress bill may have a completed API action list and publisher summaries. The `child_routes` inventory separates the detail's advertised links and counts from child observations and their page pins. A detail's `cosponsor_count` is a declaration. Its acquired cosponsor population requires a separate read. Main identifiers support navigation. Source method and processing evidence are inspected separately."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -6004,8 +6074,8 @@
       "physicalName": "diff_summaries.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "Change summaries (model)",
-      "description": "One row per model-written summary of the change between two printings of a bill.",
+      "businessName": "Summaries of bill changes, written by a computer model",
+      "description": "Meant to hold summaries, written by a language model, of what changed between two versions of a bill. It is empty because the model isn't being run.",
       "properties": [
         {
           "name": "bill_id",
@@ -6183,7 +6253,7 @@
           "description": "Notable dollar-amount changes in prose, as a Native list. Stored as native nested values; list order, repeated values, null and empty collections remain distinct."
         }
       ],
-      "dataGranularityDescription": "One row per model-written summary of the change between two printings of a bill.",
+      "dataGranularityDescription": "One summary of one change.",
       "tags": [
         "subject:congress",
         "coverage:empty"
@@ -6245,6 +6315,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "One row per model-written summary of the change between two printings of a bill."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -6263,8 +6338,8 @@
       "physicalName": "financial_changes.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "Dollar-figure changes",
-      "description": "One row per aligned pair of dollar figures in a section whose amounts changed. `pairing_claim` names how the two figures were aligned; it is word alignment, not a semantic match.",
+      "businessName": "Dollar amounts that changed between bill versions",
+      "description": "Meant to hold dollar figures that changed between two printings of a bill. It is empty because this comparison isn't being run. The figures are in What changed between bill versions.",
       "properties": [
         {
           "name": "bill_id",
@@ -6466,7 +6541,7 @@
           "description": "What this row claims: that the two figures sit at the same place in a word-level alignment. It does not claim they are the same account."
         }
       ],
-      "dataGranularityDescription": "One row per aligned pair of dollar figures in a section whose amounts changed.",
+      "dataGranularityDescription": "One pair of dollar amounts.",
       "tags": [
         "subject:congress",
         "coverage:empty"
@@ -6528,6 +6603,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "One row per aligned pair of dollar figures in a section whose amounts changed. `pairing_claim` names how the two figures were aligned; it is word alignment, not a semantic match."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -6548,8 +6628,8 @@
       "physicalName": "public_activity_events.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "Bill activity events",
-      "description": "One row per change detected between two runs of the bill family. `occurred_at` is the publisher's timestamp. The builder keeps its detection time in an internal generation checkpoint sidecar. All public columns are stored as VARCHAR.",
+      "businessName": "Recent changes to bills",
+      "description": "Changes noticed each time this catalog checks for bill updates. It shows what changed between two checks, not every step a bill has taken.",
       "properties": [
         {
           "name": "bill_id",
@@ -6749,7 +6829,7 @@
           "description": "The few fields a reader needs to render the event without joining another table. This column retains the source property kind."
         }
       ],
-      "dataGranularityDescription": "One row per change detected between two runs of the bill family.",
+      "dataGranularityDescription": "One change to one bill.",
       "tags": [
         "subject:congress",
         "coverage:sampled"
@@ -6811,6 +6891,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "One row per change detected between two runs of the bill family. `occurred_at` is the publisher's timestamp. The builder keeps its detection time in an internal generation checkpoint sidecar. All public columns are stored as VARCHAR."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -6828,8 +6913,8 @@
       "physicalName": "section_classifications.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "Section classifications (model)",
-      "description": "One row per label a model assigned to one section of one printing. `vocabulary_hash` is a digest over the sealed label list, so a vocabulary change is visible in the data rather than silently reinterpreting old rows.",
+      "businessName": "Topics of bill sections, assigned by a computer model",
+      "description": "Meant to hold topic labels that a computer model gives to bill sections. It is empty because the model isn't being run.",
       "properties": [
         {
           "name": "bill_id",
@@ -6965,7 +7050,7 @@
           "description": "One of the five sealed classification labels."
         }
       ],
-      "dataGranularityDescription": "One row per label a model assigned to one section of one printing.",
+      "dataGranularityDescription": "One label on one section.",
       "tags": [
         "subject:congress",
         "coverage:empty"
@@ -7027,6 +7112,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "One row per label a model assigned to one section of one printing. `vocabulary_hash` is a digest over the sealed label list, so a vocabulary change is visible in the data rather than silently reinterpreting old rows."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -7045,8 +7135,8 @@
       "physicalName": "section_diff_items.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "Bill comparison items",
-      "description": "One row per settled correspondence in one version-pair comparison. `text_diff` is byte-capped, and `text_diff_truncated` says when the cap was reached.",
+      "businessName": "What changed between bill versions",
+      "description": "The section-by-section changes between two printings of a bill, found by software. Very long changes are cut short and marked.",
       "properties": [
         {
           "name": "bill_id",
@@ -7436,7 +7526,7 @@
           "description": "Stable identity of the later document body in this comparison."
         }
       ],
-      "dataGranularityDescription": "One row per settled correspondence in one version-pair comparison.",
+      "dataGranularityDescription": "One matched section in one comparison.",
       "tags": [
         "subject:congress",
         "coverage:sampled"
@@ -7498,6 +7588,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "One row per settled correspondence in one version-pair comparison. `text_diff` is byte-capped, and `text_diff_truncated` says when the cap was reached."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -7517,8 +7612,8 @@
       "physicalName": "section_diffs.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "Bill version comparisons",
-      "description": "One row per compared pair of consecutive printings of one bill. `engine_name`, `engine_version` and `engine_revision` record which diff engine produced the row.",
+      "businessName": "Bill versions compared",
+      "description": "Pairs of printings of the same bill that were compared to find what changed. Only printings whose text was collected are compared.",
       "properties": [
         {
           "name": "bill_id",
@@ -7741,7 +7836,7 @@
           "description": "How many section_diff_items rows this diff produced."
         }
       ],
-      "dataGranularityDescription": "One row per compared pair of consecutive printings of one bill.",
+      "dataGranularityDescription": "One pair of printings of one bill.",
       "tags": [
         "subject:congress",
         "coverage:sampled"
@@ -7905,6 +8000,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "One row per compared pair of consecutive printings of one bill. `engine_name`, `engine_version` and `engine_revision` record which diff engine produced the row."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -7949,7 +8049,7 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "6a0ebf0914e9b32453272beb0fce077b026262f72900bf9244344963eeab4765"
+      "value": "66705e0c69ddcc609be375e181f28451c7498444c8486428df57a80cc70fc8bf"
     },
     {
       "vendor": "spicy-regs",

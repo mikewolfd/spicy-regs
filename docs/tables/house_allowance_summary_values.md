@@ -2,9 +2,13 @@
 
 # `house_allowance_summary_values`
 
-**House annual allowance summary values**
+**House office budget amounts**
 
-Exact annual allowance amounts in dollars, separate from ledger payments and formula components.
+The dollar amounts that House members were allowed to spend on their offices each year. These are limits, not spending, and the same amount repeats in several reports. Covers reports from July 2009 through June 2026.
+
+**One row.** One amount on one printed line.
+
+**Technical notes.** Exact annual allowance amounts in dollars, separate from ledger payments and formula components.
 
 **Coverage.** Window. Selected native annual allowance pages from House reports covering July 2009 through June 2026. Historical scanned tables, unread images, and unselected pages remain outside normalized allowance coverage. *(measured 2026-11-28)*
 

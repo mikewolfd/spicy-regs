@@ -2,9 +2,13 @@
 
 # `comments_index`
 
-**Public comment counts**
+**Monthly comment counts by docket**
 
-A small row-count index over `comments`. Each row counts the comments of one agency, docket and posting month, so consumers can compute comment totals without scanning the full table. It is rebuilt from the same catalog snapshot as each comments publication. Its rows are groups, not files: no Parquet file exists per row. Months are posting months: an agency posts in batches, so a spike here dates postings, and `comments.receive_date`, the agency's stated receipt date, dates receipt.
+How many public comments were posted to each docket each month. Agencies often post in batches, so a jump shows when comments were posted, not when people sent them.
+
+**One row.** One agency, docket and month.
+
+**Technical notes.** A small row-count index over `comments`. Each row counts the comments of one agency, docket and posting month, so consumers can compute comment totals without scanning the full table. It is rebuilt from the same catalog snapshot as each comments publication. Its rows are groups, not files: no Parquet file exists per row. Months are posting months: an agency posts in batches, so a spike here dates postings, and `comments.receive_date`, the agency's stated receipt date, dates receipt.
 
 **Coverage.** Derived. Counts over `comments` by agency, docket and posting month; it covers exactly what that table covers and adds no rows of its own. *(measured 2026-09-06)*
 

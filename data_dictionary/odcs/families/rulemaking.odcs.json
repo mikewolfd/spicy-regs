@@ -25,8 +25,8 @@
       "physicalName": "agency_lifecycle_stats.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "Time to final rule by agency",
-      "description": "Estimated days to a final rule by agency and stratum, using Aalen–Johansen cumulative incidence with withdrawal as a competing outcome and 95% intervals. Cells pool all proposal years; fewer than 30 rules suppress estimates. NULL quartiles mean the estimate never reaches that probability. Routine families exist only for FAA, EPA and USCG. Each docketed proceeding counts separately, including proposals naming several dockets. Cohort estimates require filtering and recomputing the underlying lifecycles.",
+      "businessName": "Typical time to a final rule by agency",
+      "description": "Estimates of how many days agencies take to turn a proposed rule into a final one. All years are pooled together. Groups of fewer than 30 rules have no estimate.",
       "properties": [
         {
           "name": "agency_code",
@@ -326,7 +326,7 @@
           "description": "The lifecycles' censor date, where the estimates' open rules are censored."
         }
       ],
-      "dataGranularityDescription": "One agency (or all agencies) and one stratum of rules.",
+      "dataGranularityDescription": "One agency, or all agencies together, and one group of rules.",
       "tags": [
         "subject:rulemaking",
         "coverage:derived"
@@ -393,6 +393,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Estimated days to a final rule by agency and stratum, using Aalen–Johansen cumulative incidence with withdrawal as a competing outcome and 95% intervals. Cells pool all proposal years; fewer than 30 rules suppress estimates. NULL quartiles mean the estimate never reaches that probability. Routine families exist only for FAA, EPA and USCG. Each docketed proceeding counts separately, including proposals naming several dockets. Cohort estimates require filtering and recomputing the underlying lifecycles. Grain: One agency (or all agencies) and one stratum of rules."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -408,8 +413,8 @@
       "physicalName": "agenda_item_proceedings.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "Agenda item to proceeding links",
-      "description": "One row per piece of evidence that an agenda item tracks a proceeding: a docket, Regulations.gov document or Register document that directly reports the RIN for that proceeding. Unified Agenda equality alone never links an action. Keyed `relationship_id`; joins `regulatory_agenda_items` on `agenda_item_id`, `proceedings` on `proceeding_id` and `unified_agenda` on `rin`. Built by `build_regulatory_agenda`; all columns are VARCHAR.",
+      "businessName": "Planned rules matched to rulemakings",
+      "description": "Which rulemakings each planned rule led to. A match is made only when a docket or document itself states the rule's tracking number (RIN).",
       "properties": [
         {
           "name": "relationship_id",
@@ -607,7 +612,7 @@
           "description": "Eastern day of the evidence: the docket's or document's latest date, or the Register publication date."
         }
       ],
-      "dataGranularityDescription": "One evidence record linking one agenda item (RIN) to one proceeding.",
+      "dataGranularityDescription": "One piece of evidence linking a planned rule to a rulemaking.",
       "tags": [
         "subject:rulemaking",
         "coverage:derived"
@@ -717,6 +722,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "One row per piece of evidence that an agenda item tracks a proceeding: a docket, Regulations.gov document or Register document that directly reports the RIN for that proceeding. Unified Agenda equality alone never links an action. Keyed `relationship_id`; joins `regulatory_agenda_items` on `agenda_item_id`, `proceedings` on `proceeding_id` and `unified_agenda` on `rin`. Built by `build_regulatory_agenda`; all columns are VARCHAR. Grain: One evidence record linking one agenda item (RIN) to one proceeding."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -731,8 +741,8 @@
       "physicalName": "comment_periods.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "Derived submission-date windows",
-      "description": "One rule-derived group of source-reported comment windows. Extension/reopening language links windows only when an explicit page citation or qualified RIN uniquely identifies an overlapping or adjoining earlier notice. Conflicts do not link; a gap starts another period. These are candidate groupings, not verified legal extensions. Docket/proceeding anchors never merge groups, and synthetic Federal Register feed dockets anchor none. Ordered source references support navigation.",
+      "businessName": "Comment periods and their extensions",
+      "description": "When the public could comment on each proposal, with extensions and reopenings grouped together where the notices allow it. The groups are worked out by fixed rules. They aren't legal findings.",
       "properties": [
         {
           "name": "comment_period_id",
@@ -1024,7 +1034,7 @@
           "description": "Latest comment end (Eastern day) of its Regulations.gov documents, `YYYY-MM-DD`; NULL when none states one."
         }
       ],
-      "dataGranularityDescription": "One rule-derived group of source-reported date windows for a notice and its candidate extensions; not a legally adjudicated comment period.",
+      "dataGranularityDescription": "One comment period, with any extensions matched to it.",
       "tags": [
         "subject:rulemaking",
         "coverage:derived"
@@ -1046,6 +1056,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "One rule-derived group of source-reported comment windows. Extension/reopening language links windows only when an explicit page citation or qualified RIN uniquely identifies an overlapping or adjoining earlier notice. Conflicts do not link; a gap starts another period. These are candidate groupings, not verified legal extensions. Docket/proceeding anchors never merge groups, and synthetic Federal Register feed dockets anchor none. Ordered source references support navigation. Grain: One rule-derived group of source-reported date windows for a notice and its candidate extensions; not a legally adjudicated comment period."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -1060,8 +1075,8 @@
       "physicalName": "lifecycle_events.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "Rulemaking lifecycle events",
-      "description": "One dated stage event per document in a docketed proceeding. A uniquely resolved Federal Register number supplies its document type and date; otherwise the Regulations.gov type and upload day apply. Only Rule/Proposed Rule types create those stages: Notice entries and withdrawn postings do not. A dated Unified Agenda withdrawal can add a withdrawal event. Main document identity and date-source fields preserve those distinctions.",
+      "businessName": "Steps in each rulemaking",
+      "description": "Dated steps in each rulemaking, such as a proposal, a final rule or a withdrawal. Undated documents are left out.",
       "properties": [
         {
           "name": "lifecycle_event_id",
@@ -1257,7 +1272,7 @@
           "description": "`proposal`, `final` or `withdrawal` when the lifecycle anchors on this document; NULL otherwise."
         }
       ],
-      "dataGranularityDescription": "One stage event per document of one docketed proceeding.",
+      "dataGranularityDescription": "One dated step in one rulemaking.",
       "tags": [
         "subject:rulemaking",
         "coverage:derived"
@@ -1324,6 +1339,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "One dated stage event per document in a docketed proceeding. A uniquely resolved Federal Register number supplies its document type and date; otherwise the Regulations.gov type and upload day apply. Only Rule/Proposed Rule types create those stages: Notice entries and withdrawn postings do not. A dated Unified Agenda withdrawal can add a withdrawal event. Main document identity and date-source fields preserve those distinctions. Grain: One stage event per document of one docketed proceeding."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -1338,8 +1358,8 @@
       "physicalName": "proceedings.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "Rulemaking proceedings",
-      "description": "One rulemaking proceeding with its source dockets, Register documents and staged events. RINs provide agenda evidence and never merge dockets. Withdrawn Regulations.gov postings supply no event, title, agency or RIN evidence. A docket-less proceeding is one Register document. `proceeding_id` continues across generations when source records overlap; main IDs link agenda associations, comment periods and lifecycle records.",
+      "businessName": "Rulemakings from start to finish",
+      "description": "Dockets and Federal Register documents grouped into the single rulemaking they belong to. The grouping is worked out by fixed rules, not stated by the agencies.",
       "properties": [
         {
           "name": "proceeding_id",
@@ -1687,7 +1707,7 @@
           "description": "Native list of every RIN it holds, from its dockets, documents and Register documents. Stored as native nested values; list order, repeated values, null and empty collections remain distinct."
         }
       ],
-      "dataGranularityDescription": "One rulemaking proceeding: the dockets and Register documents that are one action.",
+      "dataGranularityDescription": "One rulemaking.",
       "tags": [
         "subject:rulemaking",
         "coverage:derived"
@@ -1754,6 +1774,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "One rulemaking proceeding with its source dockets, Register documents and staged events. RINs provide agenda evidence and never merge dockets. Withdrawn Regulations.gov postings supply no event, title, agency or RIN evidence. A docket-less proceeding is one Register document. `proceeding_id` continues across generations when source records overlap; main IDs link agenda associations, comment periods and lifecycle records. Grain: One rulemaking proceeding: the dockets and Register documents that are one action."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -1768,8 +1793,8 @@
       "physicalName": "regulatory_agenda_items.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "Regulatory Agenda items",
-      "description": "One row per Regulation Identifier Number: the durable Regulatory Agenda item a RIN identifies, with how many proceedings evidence links it to and whether its scope is resolved. Keyed `agenda_item_id` (`urn:rkaf:us:rin:<rin>`), one per `rin`; joined by `agenda_item_proceedings` on `agenda_item_id`, and to `unified_agenda` on `rin`. Built by `build_regulatory_agenda`.\nReceipt retirement drops `scope_basis`. Read `scope_status` and `linked_proceeding_count` to distinguish recurring items, one linked proceeding, and unresolved items with zero or several links.",
+      "businessName": "Planned rules by tracking number",
+      "description": "Each rule tracking number (RIN) that agencies have used, with how many rulemakings it connects to. Some numbers are reused for recurring actions, so one number can cover more than one rulemaking.",
       "properties": [
         {
           "name": "agenda_item_id",
@@ -1953,7 +1978,7 @@
           "description": "JSON array of unresolved Register number references from the Register documents that state this RIN."
         }
       ],
-      "dataGranularityDescription": "One durable Regulatory Agenda item per RIN.",
+      "dataGranularityDescription": "One rule tracking number.",
       "tags": [
         "subject:rulemaking",
         "coverage:derived"
@@ -2069,6 +2094,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "One row per Regulation Identifier Number: the durable Regulatory Agenda item a RIN identifies, with how many proceedings evidence links it to and whether its scope is resolved. Keyed `agenda_item_id` (`urn:rkaf:us:rin:<rin>`), one per `rin`; joined by `agenda_item_proceedings` on `agenda_item_id`, and to `unified_agenda` on `rin`. Built by `build_regulatory_agenda`.\nReceipt retirement drops `scope_basis`. Read `scope_status` and `linked_proceeding_count` to distinguish recurring items, one linked proceeding, and unresolved items with zero or several links. Grain: One durable Regulatory Agenda item per RIN."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -2083,8 +2113,8 @@
       "physicalName": "rule_targets.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "Docket, CFR and agenda links",
-      "description": "One observed link between a Regulations.gov docket, a CFR part or a Unified Agenda RIN, with its source evidence class. Missing and ambiguous references remain unresolved. Action-notice citation rows can have both targets NULL. RIN navigation returns agenda editions; it does not merge proceedings. Main identifiers carry the relationship; receipts retain interpretation evidence.",
+      "businessName": "Links between dockets, regulations and planned rules",
+      "description": "Which regulations and planned rules each rulemaking docket refers to, with the evidence for each link. References that couldn't be matched to one answer are left unmatched.",
       "properties": [
         {
           "name": "rule_target_id",
@@ -2339,7 +2369,7 @@
           "description": "Dated Federal Register document identities associated with this subject; no applicability inference is implied. Stored as native nested values; list order, repeated values, null and empty collections remain distinct."
         }
       ],
-      "dataGranularityDescription": "One observed docket, CFR and RIN edge per evidence source class.",
+      "dataGranularityDescription": "One link and the kind of evidence behind it.",
       "tags": [
         "subject:rulemaking",
         "coverage:derived"
@@ -2498,6 +2528,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "One observed link between a Regulations.gov docket, a CFR part or a Unified Agenda RIN, with its source evidence class. Missing and ambiguous references remain unresolved. Action-notice citation rows can have both targets NULL. RIN navigation returns agenda editions; it does not merge proceedings. Main identifiers carry the relationship; receipts retain interpretation evidence. Grain: One observed docket, CFR and RIN edge per evidence source class."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -2512,8 +2547,8 @@
       "physicalName": "rulemaking_lifecycles.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "Rulemaking lifecycles",
-      "description": "One docketed proceeding's proposal-to-final history and survival outcome. The earliest Register-dated proposal takes precedence over an upload-dated proposal; the final must follow it strictly. Other events determine the outcome or censor date. Docket-less Register records cannot pair and are excluded. Unified Agenda status and routine strata remain separate context. These are docketed proceedings, not a count of distinct RINs or regulations.",
+      "businessName": "How long rules took from proposal to final",
+      "description": "The first proposal in each rulemaking and what became of it: made final, withdrawn or still open. Rulemakings with no docket aren't included, so this isn't a count of all federal rules.",
       "properties": [
         {
           "name": "proceeding_id",
@@ -2937,7 +2972,7 @@
           "description": "Whether it is anchored before 2008, when Regulations.gov coverage is thin; NULL without an anchor, or for an upload pair from 2008 on."
         }
       ],
-      "dataGranularityDescription": "One lifecycle per docketed proceeding.",
+      "dataGranularityDescription": "One rulemaking that has a docket.",
       "tags": [
         "subject:rulemaking",
         "coverage:derived"
@@ -3194,6 +3229,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "One docketed proceeding's proposal-to-final history and survival outcome. The earliest Register-dated proposal takes precedence over an upload-dated proposal; the final must follow it strictly. Other events determine the outcome or censor date. Docket-less Register records cannot pair and are excluded. Unified Agenda status and routine strata remain separate context. These are docketed proceedings, not a count of distinct RINs or regulations. Grain: One lifecycle per docketed proceeding."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -3234,7 +3274,7 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "6a0ebf0914e9b32453272beb0fce077b026262f72900bf9244344963eeab4765"
+      "value": "66705e0c69ddcc609be375e181f28451c7498444c8486428df57a80cc70fc8bf"
     },
     {
       "vendor": "spicy-regs",

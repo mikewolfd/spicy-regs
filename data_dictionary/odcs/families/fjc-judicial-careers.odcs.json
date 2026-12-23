@@ -24,8 +24,8 @@
       "physicalName": "fjc_appointments.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "FJC appointment and reassignment observations",
-      "description": "FJC appointment and reassignment observations with exact retained FJC source evidence.",
+      "businessName": "Appointments of federal judges",
+      "description": "Who nominated each federal judge, to which court, and when they were confirmed, from the Federal Judicial Center. A judge appointed more than once has several rows.",
       "properties": [
         {
           "name": "snapshot_id",
@@ -422,7 +422,7 @@
           "description": "Complete literal service group, preserving all original dates, vote text, party fields, blanks and unknown values."
         }
       ],
-      "dataGranularityDescription": "One FJC snapshot, native nid and occupied source service group.",
+      "dataGranularityDescription": "One appointment of one judge.",
       "tags": [
         "subject:courts",
         "coverage:not_a_range"
@@ -532,6 +532,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "FJC appointment and reassignment observations with exact retained FJC source evidence. Grain: One FJC snapshot, native nid and occupied source service group."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -548,8 +553,8 @@
       "physicalName": "fjc_courts.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "FJC native court labels",
-      "description": "FJC native court labels with exact retained FJC source evidence.",
+      "businessName": "Court names used in the federal judges list",
+      "description": "The courts named in the Federal Judicial Center's list of judges, spelled as the Center spells them. Includes courts that no longer exist.",
       "properties": [
         {
           "name": "snapshot_id",
@@ -660,7 +665,7 @@
           "description": "Original URL, response SHA-256, byte size, acquisition time, CSV record number and exact byte span. Byte offsets are zero based; CSV record numbers include the header."
         }
       ],
-      "dataGranularityDescription": "One FJC snapshot and exact court-type/name pair.",
+      "dataGranularityDescription": "One court name and type.",
       "tags": [
         "subject:courts",
         "coverage:not_a_range"
@@ -682,6 +687,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "FJC native court labels with exact retained FJC source evidence. Grain: One FJC snapshot and exact court-type/name pair."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -697,8 +707,8 @@
       "physicalName": "fjc_judges.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "FJC Article III judges",
-      "description": "FJC Article III judges with exact retained FJC source evidence.",
+      "businessName": "Federal judges since 1789",
+      "description": "Judges with lifetime appointments to federal courts, from the Federal Judicial Center. Includes past judges, courts that no longer exist, and temporary appointments made while the Senate was away.",
       "properties": [
         {
           "name": "snapshot_id",
@@ -978,7 +988,7 @@
           "description": "Every literal source column, including demographics, all service groups, education, professional career, other service, unsuccessful nominations and unknown extensions. Empty strings and whitespace survive."
         }
       ],
-      "dataGranularityDescription": "One FJC snapshot and native nid.",
+      "dataGranularityDescription": "One judge in one saved copy of the list.",
       "tags": [
         "subject:courts",
         "coverage:not_a_range"
@@ -1000,6 +1010,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "FJC Article III judges with exact retained FJC source evidence. Grain: One FJC snapshot and native nid."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -1015,8 +1030,8 @@
       "physicalName": "fjc_service_terms.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "FJC judicial service terms",
-      "description": "FJC judicial service terms with exact retained FJC source evidence.",
+      "businessName": "When federal judges served",
+      "description": "When each federal judge's service on a court began and ended, and why it ended, from the Federal Judicial Center.",
       "properties": [
         {
           "name": "snapshot_id",
@@ -1245,7 +1260,7 @@
           "description": "Complete literal service group beside typed service dates; original strings, blanks and whitespace remain."
         }
       ],
-      "dataGranularityDescription": "One FJC snapshot, native nid and occupied source service group.",
+      "dataGranularityDescription": "One period of service by one judge on one court.",
       "tags": [
         "subject:courts",
         "coverage:not_a_range"
@@ -1355,6 +1370,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "FJC judicial service terms with exact retained FJC source evidence. Grain: One FJC snapshot, native nid and occupied source service group."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -1371,8 +1391,8 @@
       "physicalName": "fjc_snapshots.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "FJC Article III export snapshots",
-      "description": "FJC Article III export snapshots with exact retained FJC source evidence.",
+      "businessName": "When the federal judges list was downloaded",
+      "description": "A maintenance log of each copy of the Federal Judicial Center's judges file used in this catalog.",
       "properties": [
         {
           "name": "snapshot_id",
@@ -1490,7 +1510,7 @@
           "description": "Exact declared Article III flat-file capture, including URL, SHA-256, size and acquisition time."
         }
       ],
-      "dataGranularityDescription": "One admitted selected FJC flat export.",
+      "dataGranularityDescription": "One downloaded file.",
       "tags": [
         "subject:courts",
         "coverage:not_a_range"
@@ -1510,6 +1530,11 @@
           "vendor": "spicy-regs",
           "property": "parquetFooterVerified",
           "value": false
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "FJC Article III export snapshots with exact retained FJC source evidence. Grain: One admitted selected FJC flat export."
         },
         {
           "vendor": "ddk",
@@ -1552,7 +1577,7 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "6a0ebf0914e9b32453272beb0fce077b026262f72900bf9244344963eeab4765"
+      "value": "66705e0c69ddcc609be375e181f28451c7498444c8486428df57a80cc70fc8bf"
     },
     {
       "vendor": "spicy-regs",

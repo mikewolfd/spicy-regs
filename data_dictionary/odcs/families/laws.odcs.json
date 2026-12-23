@@ -24,8 +24,8 @@
       "physicalName": "law_code_sections.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "Law classifications by Congress",
-      "description": "One row per line of an OLRC per-Congress classification table: a U.S. Code place one public law section touched, with the Statutes at Large page and the publisher's action word.",
+      "businessName": "Where new laws fit in the U.S. Code",
+      "description": "Which parts of the U.S. Code each new law changed, from the House office that maintains the Code. Mainly covers the current Congress.",
       "properties": [
         {
           "name": "congress",
@@ -347,7 +347,7 @@
           "description": "Where on that section the row lands: `section` (the section itself), `note` (a note under it; OLRC's `nt` or `nts`), `preceding` (the place just before it, such as a chapter or subchapter heading a law adds there; `prec`) or `note_preceding` (a note at that place). Read from the section as Table III prints it (`1101 nt`, `prec. 1071`, `nt. prec. 791`) and from the head of law_code_sections.action (`nt new`, `prec`, `nt prec new`), by schemas.law_tables.usc_section_place. NULL where usc_section_key is NULL, and on rows published before the column existed."
         }
       ],
-      "dataGranularityDescription": "One row per line of one OLRC per-Congress classification table: a Code place one public law section touched.",
+      "dataGranularityDescription": "One place in the U.S. Code changed by one section of a law.",
       "tags": [
         "subject:congress",
         "coverage:sampled"
@@ -462,6 +462,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "One row per line of an OLRC per-Congress classification table: a U.S. Code place one public law section touched, with the Statutes at Large page and the publisher's action word."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -478,8 +483,8 @@
       "physicalName": "law_sections.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "Published law sections",
-      "description": "One row per native section occurrence in a published law's main body. These are the law's own words, including amendment instructions, not a consolidated statement of current law. Section numbers and publisher IDs can repeat or be absent; (law_id, seq) identifies each occurrence and native_path locates it in the source XML. is_quoted marks sections inside quotedContent; parent_seq alone does not imply a quotation. Body excludes its own number and heading, print furniture, and nested sections' text; query the child rows as well. laws.law_body_remainder retains text outside all numbered sections, including appropriation blocks. Hierarchy retains the source context. Boolean and numeric observations use native types.",
+      "businessName": "Text of new laws by section",
+      "description": "The words of each law as passed, split into sections. Many sections only amend older laws, so this isn't the law as it stands today. A missing section may not have been collected.",
       "properties": [
         {
           "name": "law_id",
@@ -689,7 +694,7 @@
           "description": "true when a native quotedContent ancestor encloses this section; a quoted section is not a separate enacted section."
         }
       ],
-      "dataGranularityDescription": "One native USLM section occurrence within a public or private law, including explicitly flagged quoted sections.",
+      "dataGranularityDescription": "One section of one law.",
       "tags": [
         "subject:congress",
         "coverage:derived"
@@ -756,6 +761,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "One row per native section occurrence in a published law's main body. These are the law's own words, including amendment instructions, not a consolidated statement of current law. Section numbers and publisher IDs can repeat or be absent; (law_id, seq) identifies each occurrence and native_path locates it in the source XML. is_quoted marks sections inside quotedContent; parent_seq alone does not imply a quotation. Body excludes its own number and heading, print furniture, and nested sections' text; query the child rows as well. laws.law_body_remainder retains text outside all numbered sections, including appropriation blocks. Hierarchy retains the source context. Boolean and numeric observations use native types."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -771,8 +781,8 @@
       "physicalName": "laws.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "Enacted laws",
-      "description": "One row per enacted law the Congress.gov law list route states, with the Statutes at Large citation from the law's own PLAW USLM file where captured. Keyed on the law's Congress, type and number, not on the bill; `bill_id` is the foreign key to `congress_bills`, whose `statutes_at_large_cite` the host fills from this table at that table's merge.",
+      "businessName": "Laws passed by Congress",
+      "description": "Laws enacted in the Congresses covered, back to the 113th (2013), with the bill each came from and its official citation where available.",
       "properties": [
         {
           "name": "law_id",
@@ -1245,7 +1255,7 @@
           "description": "The last Statutes at Large page the law is printed on: the last page marker the PLAW USLM states in the cited volume (`<page identifier=\"/us/stat/140/746\">`), so a page from statutes_at_large_page to this one, in statutes_at_large_volume, is inside the law. On the 102 public laws of the 119th's PLAW file (2026-09-14) the first marker is the cited page on every law and the next law starts on the following page on 97 of 98 consecutive pairs (one page between on the other). NULL where no USLM was captured, it states no citation or no marker in its volume, and on a row read under uslm_reader_version laws-uslm-v2 or earlier."
         }
       ],
-      "dataGranularityDescription": "One row per enacted law the Congress.gov law list route states, with its PLAW USLM citation where captured.",
+      "dataGranularityDescription": "One law.",
       "tags": [
         "subject:congress",
         "coverage:window"
@@ -1350,6 +1360,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "One row per enacted law the Congress.gov law list route states, with the Statutes at Large citation from the law's own PLAW USLM file where captured. Keyed on the law's Congress, type and number, not on the bill; `bill_id` is the foreign key to `congress_bills`, whose `statutes_at_large_cite` the host fills from this table at that table's merge."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -1366,8 +1381,8 @@
       "physicalName": "laws_document_file_outcomes.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "Laws file conversion results",
-      "description": "Recorded original producer members and their exact native conversion mappings. Empty partition states have a state witness, without a physical file digest.",
+      "businessName": "Files behind the law datasets",
+      "description": "A maintenance log showing how each saved file of laws was turned into the published datasets. It doesn't list laws.",
       "properties": [
         {
           "name": "generation_id",
@@ -1601,7 +1616,7 @@
           "description": "Exact admitted native member mappings, including relative path, byte digest, size, and row count. Processing-only members have none."
         }
       ],
-      "dataGranularityDescription": "Recorded original producer members and their exact native conversion mappings. Empty partition states have a state witness, without a physical file digest.",
+      "dataGranularityDescription": "One file and the result of converting it.",
       "tags": [
         "subject:congress",
         "coverage:not_a_range"
@@ -1623,6 +1638,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Recorded original producer members and their exact native conversion mappings. Empty partition states have a state witness, without a physical file digest."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -1639,8 +1659,8 @@
       "physicalName": "table3_records.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "Table III records",
-      "description": "One row per classification record of one public law in OLRC's Table III: which U.S. Code place each section of the law went to, as Table III's bulk file states it.",
+      "businessName": "Where each law was placed in the U.S. Code",
+      "description": "The official table that shows which U.S. Code section each part of a law went to, known as Table III. Complete for the Congresses it covers, but not for all of history.",
       "properties": [
         {
           "name": "act_key",
@@ -1870,7 +1890,7 @@
           "description": "Where on that section the row lands: `section` (the section itself), `note` (a note under it; OLRC's `nt` or `nts`), `preceding` (the place just before it, such as a chapter or subchapter heading a law adds there; `prec`) or `note_preceding` (a note at that place). Read from the section as Table III prints it (`1101 nt`, `prec. 1071`, `nt. prec. 791`) and from the head of law_code_sections.action (`nt new`, `prec`, `nt prec new`), by schemas.law_tables.usc_section_place. NULL where usc_section_key is NULL, and on rows published before the column existed."
         }
       ],
-      "dataGranularityDescription": "One row per classification record of one act in OLRC's Table III, read from its page or the bulk file.",
+      "dataGranularityDescription": "One part of one law and where it went.",
       "tags": [
         "subject:congress",
         "coverage:window"
@@ -1947,6 +1967,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "One row per classification record of one public law in OLRC's Table III: which U.S. Code place each section of the law went to, as Table III's bulk file states it."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -1988,7 +2013,7 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "6a0ebf0914e9b32453272beb0fce077b026262f72900bf9244344963eeab4765"
+      "value": "66705e0c69ddcc609be375e181f28451c7498444c8486428df57a80cc70fc8bf"
     },
     {
       "vendor": "spicy-regs",

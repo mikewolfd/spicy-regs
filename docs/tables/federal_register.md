@@ -4,7 +4,11 @@
 
 **Federal Register documents**
 
-One row per dated Federal Register record, keyed by (`document_number`, `publication_date`), ingested from the federalregister.gov REST API by `build_federal_register`. The authoritative rule-publication record — proposed rules, final rules, and notices — complementary to the regulations.gov `dockets`/`documents` view. `regulation_id_numbers` (RIN) and `cfr_references` are the join keys to the Unified Agenda and the CFR.
+Proposed rules, final rules, notices and other documents published in the Federal Register, the government's daily journal. Runs from January 3, 1994.
+
+**One row.** One published document.
+
+**Technical notes.** One row per dated Federal Register record, keyed by (`document_number`, `publication_date`), ingested from the federalregister.gov REST API by `build_federal_register`. The authoritative rule-publication record — proposed rules, final rules, and notices — complementary to the regulations.gov `dockets`/`documents` view. `regulation_id_numbers` (RIN) and `cfr_references` are the join keys to the Unified Agenda and the CFR.
 
 **Coverage.** True range: dated records published from 1994-01-03 on, the whole span the API serves. *(measured 2026-09-23)*
 

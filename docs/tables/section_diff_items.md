@@ -2,9 +2,13 @@
 
 # `section_diff_items`
 
-**Bill comparison items**
+**What changed between bill versions**
 
-One row per settled correspondence in one version-pair comparison. `text_diff` is byte-capped, and `text_diff_truncated` says when the cap was reached.
+The section-by-section changes between two printings of a bill, found by software. Very long changes are cut short and marked.
+
+**One row.** One matched section in one comparison.
+
+**Technical notes.** One row per settled correspondence in one version-pair comparison. `text_diff` is byte-capped, and `text_diff_truncated` says when the cap was reached.
 
 **Coverage.** Sampled: the settled correspondences within each comparison in section_diffs, so it covers exactly what that table covers. *(measured 2026-09-28)*
 

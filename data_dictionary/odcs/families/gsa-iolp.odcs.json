@@ -23,8 +23,8 @@
       "physicalName": "gsa_iolp_leases.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "GSA IOLP lease observations",
-      "description": "Each GSA IOLP lease in one declared leases distribution, with native lease identity, dates, building address and original row evidence.",
+      "businessName": "Office space the federal government rents",
+      "description": "Leases held by the General Services Administration, the government's landlord, with address and start and end dates. A missing lease hasn't necessarily ended.",
       "properties": [
         {
           "name": "snapshot_id",
@@ -557,7 +557,7 @@
           "description": "Parsed calendar date from source lease expiration text; does not by itself prove termination or active lease status."
         }
       ],
-      "dataGranularityDescription": "One snapshot and native Lease Number.",
+      "dataGranularityDescription": "One lease in one saved copy of the list.",
       "tags": [
         "subject:spending",
         "coverage:not_a_range"
@@ -960,6 +960,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Each GSA IOLP lease in one declared leases distribution, with native lease identity, dates, building address and original row evidence. Grain: One snapshot and native Lease Number."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -975,8 +980,8 @@
       "physicalName": "gsa_iolp_properties.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "GSA IOLP property observations",
-      "description": "Each GSA IOLP property in one declared buildings distribution, with native location identity, address, source units and original row evidence.",
+      "businessName": "Buildings the federal government owns or leases",
+      "description": "Buildings managed by the General Services Administration, the government's landlord, with address and size. Buildings run by other agencies aren't included. A missing building hasn't necessarily been sold.",
       "properties": [
         {
           "name": "snapshot_id",
@@ -1490,7 +1495,7 @@
           "description": "Literal source Building Status; no current occupancy or disposal conclusion is inferred."
         }
       ],
-      "dataGranularityDescription": "One snapshot and native Location Code.",
+      "dataGranularityDescription": "One building in one saved copy of the list.",
       "tags": [
         "subject:spending",
         "coverage:not_a_range"
@@ -1600,6 +1605,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Each GSA IOLP property in one declared buildings distribution, with native location identity, address, source units and original row evidence. Grain: One snapshot and native Location Code."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -1615,8 +1625,8 @@
       "physicalName": "gsa_iolp_snapshots.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "GSA IOLP declared snapshots",
-      "description": "The exact selected GSA IOLP buildings/leases pair, its timing limits, source pins and population reconciliation.",
+      "businessName": "When the federal building lists were downloaded",
+      "description": "A maintenance log of the General Services Administration files behind the buildings and leases datasets.",
       "properties": [
         {
           "name": "snapshot_id",
@@ -1808,7 +1818,7 @@
           "description": "Complete parsed source catalog record including unknown fields; exact original bytes remain in source evidence."
         }
       ],
-      "dataGranularityDescription": "One exact catalog and buildings/leases distribution selection.",
+      "dataGranularityDescription": "One pair of downloaded files.",
       "tags": [
         "subject:spending",
         "coverage:not_a_range"
@@ -1828,6 +1838,11 @@
           "vendor": "spicy-regs",
           "property": "parquetFooterVerified",
           "value": false
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "The exact selected GSA IOLP buildings/leases pair, its timing limits, source pins and population reconciliation. Grain: One exact catalog and buildings/leases distribution selection."
         },
         {
           "vendor": "ddk",
@@ -1868,7 +1883,7 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "6a0ebf0914e9b32453272beb0fce077b026262f72900bf9244344963eeab4765"
+      "value": "66705e0c69ddcc609be375e181f28451c7498444c8486428df57a80cc70fc8bf"
     },
     {
       "vendor": "spicy-regs",

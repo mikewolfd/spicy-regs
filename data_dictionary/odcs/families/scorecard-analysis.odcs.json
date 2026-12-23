@@ -23,8 +23,8 @@
       "physicalName": "scorecard_action_comparisons.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "Scorecard action comparisons",
-      "description": "One descriptive comparison per publisher member-item result across eligible vote-linked scorecards and the selected historical sponsorship item. Publisher credit and official position remain separate; missing or ambiguous evidence stays unresolved. Join source facts on their recorded snapshot; input pins are recorded at the generation level.",
+      "businessName": "Scorecard results compared with official votes",
+      "description": "Sets each group's judgment beside the member's official vote. Results that can't be compared are marked. A difference doesn't by itself show a mistake.",
       "properties": [
         {
           "name": "scorecard_id",
@@ -367,7 +367,7 @@
           "description": "Original publisher result locator."
         }
       ],
-      "dataGranularityDescription": "One descriptive comparison per publisher member-item result across eligible vote-linked scorecards and the selected historical sponsorship item. Publisher credit and official position remain separate; missing or ambiguous evidence stays unresolved. Join source facts on their recorded snapshot; input pins are recorded at the generation level.",
+      "dataGranularityDescription": "One member's result on one vote or action.",
       "tags": [
         "subject:congress",
         "coverage:derived"
@@ -389,6 +389,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "One descriptive comparison per publisher member-item result across eligible vote-linked scorecards and the selected historical sponsorship item. Publisher credit and official position remain separate; missing or ambiguous evidence stays unresolved. Join source facts on their recorded snapshot; input pins are recorded at the generation level."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -406,8 +411,8 @@
       "physicalName": "scorecard_item_links.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "Scorecard item links",
-      "description": "One resolution disposition per source item reference occurrence; a bill action does not imply a roll call. Original item literals remain in scorecard_items and input pins are recorded at the generation level.",
+      "businessName": "Scorecard items matched to bills and votes",
+      "description": "Shows which bill or roll-call vote each scorecard item refers to, using exact details only. Items that couldn't be matched are marked.",
       "properties": [
         {
           "name": "scorecard_id",
@@ -767,7 +772,7 @@
           "description": "Explanation of the resolution outcome or refusal."
         }
       ],
-      "dataGranularityDescription": "One resolution disposition per source item reference occurrence; a bill action does not imply a roll call. Original item literals remain in scorecard_items and input pins are recorded at the generation level.",
+      "dataGranularityDescription": "One reference in one scorecard item.",
       "tags": [
         "subject:congress",
         "coverage:derived"
@@ -840,6 +845,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "One resolution disposition per source item reference occurrence; a bill action does not imply a roll call. Original item literals remain in scorecard_items and input pins are recorded at the generation level."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -856,8 +866,8 @@
       "physicalName": "scorecard_member_links.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "Scorecard member links",
-      "description": "One resolution disposition per publisher member. Normalized state, district and party use accepted, period-qualified congressional terms after identity resolution. Exact reviewed source corrections retain their evidence; original publisher literals remain in scorecard_members and input pins are recorded at the generation level.",
+      "businessName": "Scorecard names matched to members of Congress",
+      "description": "Shows which official member record each scorecard name belongs to, using exact details only. Names that couldn't be matched stay in the list and are marked.",
       "properties": [
         {
           "name": "scorecard_id",
@@ -1196,7 +1206,7 @@
           "description": "Explanation of the resolution outcome or refusal."
         }
       ],
-      "dataGranularityDescription": "One resolution disposition per publisher member. Normalized state, district and party use accepted, period-qualified congressional terms after identity resolution. Exact reviewed source corrections retain their evidence; original publisher literals remain in scorecard_members and input pins are recorded at the generation level.",
+      "dataGranularityDescription": "One scorecard name and its match decision.",
       "tags": [
         "subject:congress",
         "coverage:derived"
@@ -1269,6 +1279,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "One resolution disposition per publisher member. Normalized state, district and party use accepted, period-qualified congressional terms after identity resolution. Exact reviewed source corrections retain their evidence; original publisher literals remain in scorecard_members and input pins are recorded at the generation level."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -1308,7 +1323,7 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "6a0ebf0914e9b32453272beb0fce077b026262f72900bf9244344963eeab4765"
+      "value": "66705e0c69ddcc609be375e181f28451c7498444c8486428df57a80cc70fc8bf"
     },
     {
       "vendor": "spicy-regs",
