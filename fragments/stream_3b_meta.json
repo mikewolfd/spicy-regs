@@ -1,0 +1,157 @@
+{
+  "schema_version": "spicy-regs.stream_meta_fragment.v1",
+  "stream": "3B",
+  "description": "Wave 3 Stream 3B declarative metadata fragment for gleif-goldencopy (8 tables) and pudl-sec-ex21 (1 table) for serialized integration by 3-INT into table_metadata.json, table_joins.py, odcs_contracts.py, and explorer_sources.json.",
+  "family_tables": {
+    "gleif-goldencopy": [
+      "gleif_crosswalk_bic",
+      "gleif_crosswalk_gem",
+      "gleif_crosswalk_isin",
+      "gleif_crosswalk_mic",
+      "gleif_crosswalk_oc",
+      "gleif_lei_entities",
+      "gleif_relationships",
+      "gleif_reporting_exceptions"
+    ],
+    "pudl-sec-ex21": [
+      "pudl_ex21_subsidiaries"
+    ]
+  },
+  "ddk_domains": {
+    "gleif-goldencopy": "SpicyEntities",
+    "pudl-sec-ex21": "SpicyEntities"
+  },
+  "tables": {
+    "gleif_lei_entities": {
+      "table": "gleif_lei_entities",
+      "label": "GLEIF Golden Copy Level 1 legal entities",
+      "summary": "One row per LEI in a coherent 08:00 UTC GLEIF Golden Copy Level 1 LEI-CDF snapshot. Namespaces local registration-authority IDs as composite gleif_ra_entity (<ra_code>|<jurisdiction>|<native_id>) to prevent Kill #6 bare-number collisions with FDIC RA000744 certificates.",
+      "subject": "corporate_identity",
+      "kind": "snapshot",
+      "identity_columns": ["lei"],
+      "columns": [
+        {"column_name": "lei", "column_type": "VARCHAR", "description": "ISO 17442 20-character Legal Entity Identifier."},
+        {"column_name": "legal_name", "column_type": "VARCHAR", "description": "Registered legal name from Entity.LegalName."},
+        {"column_name": "legal_jurisdiction", "column_type": "VARCHAR", "description": "ISO 3166 legal jurisdiction code (e.g. US, US-DE, GB)."},
+        {"column_name": "hq_country", "column_type": "VARCHAR", "description": "ISO 3166-1 headquarters country code."},
+        {"column_name": "hq_region", "column_type": "VARCHAR", "description": "ISO 3166-2 headquarters region/state code."},
+        {"column_name": "hq_city", "column_type": "VARCHAR", "description": "Headquarters city."},
+        {"column_name": "entity_category", "column_type": "VARCHAR", "description": "GLEIF EntityCategory (GENERAL, FUND, SOLE_PROPRIETOR, BRANCH, etc.)."},
+        {"column_name": "entity_status", "column_type": "VARCHAR", "description": "GLEIF EntityStatus (ACTIVE, INACTIVE)."},
+        {"column_name": "registration_status", "column_type": "VARCHAR", "description": "GLEIF RegistrationStatus (ISSUED, LAPSED, RETIRED, MERGED, DUPLICATE, ANNULLED, TRANSFERRED)."},
+        {"column_name": "registration_authority_id", "column_type": "VARCHAR", "description": "GLEIF Registration Authority code (e.g. RA000744 FDIC, RA000665 SEC EDGAR, RA000599 Colorado SOS, RA000608 Illinois SOS)."},
+        {"column_name": "registration_authority_entity_id", "column_type": "VARCHAR", "description": "Raw local registry identifier as published; never merge bare against fdic_cert or sec."},
+        {"column_name": "gleif_ra_entity", "column_type": "VARCHAR", "description": "Composite RefSpec gleif-ra-entity-id (<ra_code>|<jurisdiction>|<native_id>), NULL for sentinel RA888888/RA999999 or malformed values."},
+        {"column_name": "is_fund", "column_type": "BOOLEAN", "description": "True when entity matches gleif_profile fund exclusion (FUND category or SEC series/805- registry ID)."},
+        {"column_name": "snapshot_date", "column_type": "DATE", "description": "UTC date of the coherent 08:00 UTC Golden Copy publish."},
+        {"column_name": "source_locator_json", "column_type": "VARCHAR", "description": "Compact JSON locator naming archive member, SHA-256, and CSV record number."}
+      ]
+    },
+    "gleif_relationships": {
+      "table": "gleif_relationships",
+      "label": "GLEIF Golden Copy Level 2 RR-CDF relationships",
+      "summary": "Level 2 relationship records from a coherent 08:00 UTC GLEIF RR-CDF snapshot with RELATIONSHIP_PERIOD separated from ACCOUNTING_PERIOD and DOCUMENT_FILING_PERIOD.",
+      "subject": "corporate_ownership",
+      "kind": "snapshot",
+      "identity_columns": ["child_lei", "parent_lei", "relationship_type", "relationship_period_start"],
+      "columns": [
+        {"column_name": "child_lei", "column_type": "VARCHAR", "description": "StartNode LEI (child / subsidiary / fund)."},
+        {"column_name": "parent_lei", "column_type": "VARCHAR", "description": "EndNode LEI (direct or ultimate consolidating parent)."},
+        {"column_name": "relationship_type", "column_type": "VARCHAR", "description": "RR-CDF RelationshipType (IS_DIRECTLY_CONSOLIDATED_BY, IS_ULTIMATELY_CONSOLIDATED_BY, fund relations, branches)."},
+        {"column_name": "relationship_status", "column_type": "VARCHAR", "description": "RR-CDF RelationshipStatus (ACTIVE, INACTIVE)."},
+        {"column_name": "registration_status", "column_type": "VARCHAR", "description": "RR-CDF RegistrationStatus (PUBLISHED, LAPSED, RETIRED, etc.)."},
+        {"column_name": "validation_sources", "column_type": "VARCHAR", "description": "Corroboration level (FULLY_CORROBORATED, PARTIALLY_CORROBORATED, ENTITY_SUPPLIED_ONLY)."},
+        {"column_name": "validation_documents", "column_type": "VARCHAR", "description": "Evidence document class (ACCOUNTS_FILING, OTHER_OFFICIAL_DOCUMENTS, SUPPORTING_DOCUMENTS)."},
+        {"column_name": "validation_reference", "column_type": "VARCHAR", "description": "Citation/URL for the corroborating filing."},
+        {"column_name": "relationship_period_start", "column_type": "VARCHAR", "description": "RELATIONSHIP_PERIOD startDate (kept distinct from accounting/filing dates)."},
+        {"column_name": "relationship_period_end", "column_type": "VARCHAR", "description": "RELATIONSHIP_PERIOD endDate."},
+        {"column_name": "accounting_period_start", "column_type": "VARCHAR", "description": "ACCOUNTING_PERIOD startDate."},
+        {"column_name": "accounting_period_end", "column_type": "VARCHAR", "description": "ACCOUNTING_PERIOD endDate."},
+        {"column_name": "document_filing_period_start", "column_type": "VARCHAR", "description": "DOCUMENT_FILING_PERIOD startDate."},
+        {"column_name": "document_filing_period_end", "column_type": "VARCHAR", "description": "DOCUMENT_FILING_PERIOD endDate."},
+        {"column_name": "snapshot_date", "column_type": "DATE", "description": "UTC date of the Golden Copy publish."},
+        {"column_name": "source_locator_json", "column_type": "VARCHAR", "description": "Compact JSON locator."}
+      ]
+    },
+    "gleif_reporting_exceptions": {
+      "table": "gleif_reporting_exceptions",
+      "label": "GLEIF Level 2 reporting exceptions (audit-only)",
+      "summary": "Read-only audit coverage table of GLEIF Level 2 parent-reporting exceptions. Never infer corporate parent links from reporting exceptions.",
+      "subject": "corporate_ownership",
+      "kind": "snapshot",
+      "identity_columns": ["lei", "exception_category"],
+      "columns": [
+        {"column_name": "lei", "column_type": "VARCHAR", "description": "Reporting entity LEI."},
+        {"column_name": "exception_category", "column_type": "VARCHAR", "description": "DIRECT_ACCOUNTING_CONSOLIDATION_PARENT or ULTIMATE_ACCOUNTING_CONSOLIDATION_PARENT."},
+        {"column_name": "reasons_json", "column_type": "VARCHAR", "description": "JSON list of all non-empty Exception.Reason.{1..5} values."},
+        {"column_name": "references_json", "column_type": "VARCHAR", "description": "JSON list of Exception.Reference.{1..5} values."},
+        {"column_name": "is_audit_only", "column_type": "BOOLEAN", "description": "Constant TRUE; reporting exceptions never emit parent relationship edges."},
+        {"column_name": "snapshot_date", "column_type": "DATE", "description": "UTC date of the Golden Copy publish."},
+        {"column_name": "source_locator_json", "column_type": "VARCHAR", "description": "Compact JSON locator."}
+      ]
+    },
+    "gleif_crosswalk_bic": {
+      "table": "gleif_crosswalk_bic",
+      "label": "GLEIF BIC-to-LEI crosswalk",
+      "summary": "Official GLEIF ISO 9362 BIC to ISO 17442 LEI crosswalk.",
+      "subject": "corporate_identity",
+      "kind": "snapshot",
+      "identity_columns": ["bic", "lei"]
+    },
+    "gleif_crosswalk_isin": {
+      "table": "gleif_crosswalk_isin",
+      "label": "GLEIF ISIN-to-LEI security reference crosswalk",
+      "summary": "Official GLEIF ISO 6166 ISIN security-to-issuer LEI mapping. Strictly a SpicyRegs security reference table, never an organization identity merge key.",
+      "subject": "corporate_identity",
+      "kind": "snapshot",
+      "identity_columns": ["isin", "lei"]
+    },
+    "gleif_crosswalk_mic": {
+      "table": "gleif_crosswalk_mic",
+      "label": "GLEIF MIC-to-LEI crosswalk",
+      "summary": "Official GLEIF ISO 10383 MIC to ISO 17442 LEI crosswalk.",
+      "subject": "corporate_identity",
+      "kind": "snapshot",
+      "identity_columns": ["mic", "lei"]
+    },
+    "gleif_crosswalk_oc": {
+      "table": "gleif_crosswalk_oc",
+      "label": "GLEIF OpenCorporates-to-LEI crosswalk (ODbL-restricted)",
+      "summary": "Official GLEIF OpenCorporates-to-LEI crosswalk carrying license_tier='odbl_restricted'; consumers must honor export_tier before exporting.",
+      "subject": "corporate_identity",
+      "kind": "snapshot",
+      "identity_columns": ["oc_id", "lei"]
+    },
+    "gleif_crosswalk_gem": {
+      "table": "gleif_crosswalk_gem",
+      "label": "GLEIF Global Energy Monitor-to-LEI crosswalk",
+      "summary": "Official GLEIF Global Energy Monitor entity ID to LEI crosswalk.",
+      "subject": "corporate_identity",
+      "kind": "snapshot",
+      "identity_columns": ["gem_id", "lei"]
+    },
+    "pudl_ex21_subsidiaries": {
+      "table": "pudl_ex21_subsidiaries",
+      "label": "Catalyst PUDL SEC 10-K Exhibit 21 subsidiaries (EIA/FERC quarantined)",
+      "summary": "Cleaned primary SEC 10-K Exhibit 21 parent-subsidiary disclosures from Catalyst Cooperative PUDL with all EIA/FERC fuzzy utility linkage columns hard-quarantined, HTML/OCR garbage removed, and bounded filing_period validity dates (coverage ends 2023).",
+      "subject": "corporate_ownership",
+      "kind": "snapshot",
+      "identity_columns": ["parent_company_cik", "report_date", "subsidiary_company_name", "subsidiary_company_location"],
+      "columns": [
+        {"column_name": "filename_sec10k", "column_type": "VARCHAR", "description": "SEC EDGAR 10-K filing filename."},
+        {"column_name": "report_date", "column_type": "DATE", "description": "10-K filing report_date (coverage ends 2023)."},
+        {"column_name": "report_year", "column_type": "INTEGER", "description": "Calendar year of report_date."},
+        {"column_name": "valid_from", "column_type": "DATE", "description": "Filing period start date: make_date(report_year, 1, 1)."},
+        {"column_name": "valid_through", "column_type": "DATE", "description": "Bounded filing period end date equal to report_date (never open-ended)."},
+        {"column_name": "validity_basis", "column_type": "VARCHAR", "description": "Constant 'filing_period'."},
+        {"column_name": "parent_company_cik", "column_type": "VARCHAR", "description": "10-digit zero-padded SEC parent issuer CIK."},
+        {"column_name": "parent_company_name", "column_type": "VARCHAR", "description": "Parent issuer name from 10-K header."},
+        {"column_name": "subsidiary_company_name", "column_type": "VARCHAR", "description": "Cleaned subsidiary legal name after deterministic HTML/OCR garbage filter."},
+        {"column_name": "subsidiary_company_location", "column_type": "VARCHAR", "description": "Reported subsidiary jurisdiction/state/country."},
+        {"column_name": "fraction_owned", "column_type": "DOUBLE", "description": "Optional fractional ownership in (0, 1]."},
+        {"column_name": "subsidiary_cik", "column_type": "VARCHAR", "description": "Optional 10-digit zero-padded SEC CIK when subsidiary is itself an SEC filer (~1.97% of rows)."},
+        {"column_name": "source_locator_json", "column_type": "VARCHAR", "description": "Compact JSON locator naming source file, SHA-256, ordinal, and filing."}
+      ]
+    }
+  }
+}
