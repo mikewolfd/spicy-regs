@@ -846,6 +846,7 @@ def test_every_enrolled_table_with_sources_fits_the_discovery_limits() -> None:
 
 @pytest.mark.parametrize("takes_dates", [False, True])
 def test_publish_dates_are_sent_once_ddk_takes_them(monkeypatch: pytest.MonkeyPatch, takes_dates: bool) -> None:
+    pytest.importorskip("ddk")
     dp = ddk_bridge._load_ddk_publication()
     names = [field.name for field in dataclass_fields(dp.ExternalTableSpec) if field.name != "dates"]
     spec = make_dataclass("Spec", [(name, Any, None) for name in [*names, *(["dates"] if takes_dates else [])]])
