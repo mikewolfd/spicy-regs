@@ -9,6 +9,12 @@ Entries link to the pull request that introduced the change.
 
 ### Changed
 
+- **Linking tables are marked in the DDK catalog, and five links are added.**
+  Twelve tables that only join others carry the tag `kind:linking`, which the
+  DDK viewer reads to show them inside connections. Scorecard links and
+  member-vote terms now state their links to members, votes and bills; a
+  scorecard link applies only where `resolution_status` is `resolved`.
+
 - **GAO recommendations update again after GAO dropped a column.** Between
   2026-12-21 and 2026-12-22 GAO removed Director Phone, which was never
   published, from its export, and every run since refused the file. The reader
