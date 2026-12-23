@@ -17,7 +17,7 @@ installs require zero ``ddk`` runtime dependency.
 from __future__ import annotations
 
 import argparse
-from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -831,6 +831,25 @@ _LOOKUP_KEYS: tuple[_LookupKeySpec, ...] = (
 )
 
 
+#: Tables whose rows only say that one thing goes with another. The viewer shows them inside the
+#: connections of the tables they join, not in the list of datasets.
+LINKING_TAG = "kind:linking"
+LINKING_TABLES = frozenset({
+    "agenda_item_proceedings",
+    "bill_vote_references",
+    "court_docket_groups",
+    "federal_register_docket_candidates",
+    "fr_docket_links",
+    "house_disclosure_amendment_links",
+    "irs527_eains",
+    "member_vote_terms",
+    "person_identity_decisions",
+    "rule_targets",
+    "scorecard_item_links",
+    "scorecard_member_links",
+})
+
+
 def _table_contract_for_ddk(table: CollectedTable) -> dict[str, Any]:
     """Attach per-table scope guidance and strip boilerplate ODCS contract descriptions."""
     base_desc = table.contract.get("description")
@@ -853,6 +872,8 @@ def _table_contract_for_ddk(table: CollectedTable) -> dict[str, Any]:
         contract["description"] = desc
     else:
         contract.pop("description", None)
+    if table.table_name in LINKING_TABLES:
+        contract["tags"] = [*(contract.get("tags") or ()), LINKING_TAG]
     return contract
 
 
@@ -3321,6 +3342,47 @@ def _odcs_primary_key_columns(schema_obj: Mapping[str, Any]) -> tuple[str, ...]:
     )
 
 
+#: ``table_joins.json`` leaves these links out of ``joins``: a resolver's ID counts only where its row says the
+#: match was resolved, and a member-vote term copies the IDs that ``member_votes`` already joins on. A catalog
+#: link can state the condition. Counted on live data on 2026-12-23: each finds at least 96% of its distinct IDs
+#: and none matches more than one row.
+_RESOLVED = {"field": "resolution_status", "equals": "resolved"}
+_COPIED_ID_LINKS: tuple[tuple[str, str, str, Mapping[str, str] | None, str], ...] = (
+    ("scorecard_member_links", "bioguide_id", "members", _RESOLVED,
+     "The member of Congress that the scorecard's name was matched to."),
+    ("scorecard_item_links", "vote_id", "roll_call_votes", _RESOLVED,
+     "The roll call vote that the scorecard item was matched to."),
+    ("scorecard_item_links", "bill_id", "congress_bills", _RESOLVED,
+     "The bill that the scorecard item was matched to."),
+    ("member_vote_terms", "vote_id", "roll_call_votes", None, "The roll call vote."),
+    ("member_vote_terms", "bioguide_id", "members", None,
+     "The member who voted. It is blank where the member couldn't be identified."),
+)
+
+
+def _copied_id_relationships(props_by_table: Mapping[str, Mapping[str, Any]]) -> Iterator[dict[str, Any]]:
+    """State ``_COPIED_ID_LINKS`` between the tables and columns that this release holds."""
+    for child, column, parent, when, meaning in _COPIED_ID_LINKS:
+        needed = {column, *([when["field"]] if when else [])}
+        if needed <= props_by_table.get(child, {}).keys() and column in props_by_table.get(parent, {}):
+            yield {
+                "id": f"urn:spicy-regs:rel:{child}:{column}:to:{parent}:{column}",
+                "source": {
+                    "dataset": _normalize_dataset_alias(child),
+                    "paths": [[{"field": column}]],
+                    **({"when": dict(when)} if when else {}),
+                },
+                "target": {"dataset": _normalize_dataset_alias(parent), "paths": [[{"field": column}]]},
+                "match": "equal",
+                "cardinality": "many_to_one",
+                "scope": "same_release",
+                "resolution": "unresolved_allowed",
+                "unresolvedReason": "scope_boundary",
+                "meaning": meaning,
+                "nulls": "skip",
+            }
+
+
 def _extract_ddk_relationships(
     tables: Sequence[CollectedTable],
     *,
@@ -3438,6 +3500,7 @@ def _extract_ddk_relationships(
             rel_doc["unresolvedReason"] = unresolved_reason
         relationships.append(rel_doc)
 
+    relationships.extend(rel for rel in _copied_id_relationships(props_by_table) if rel["id"] not in seen_ids)
     return tuple(sorted(relationships, key=lambda item: item["id"]))
 
 
