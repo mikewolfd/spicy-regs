@@ -1,4 +1,4 @@
-"""Canary-gated SEC DERA bulk pipeline with 2026q2+ routing, disk guard, and hash_only unlink.
+"""Canary-gated SEC DERA bulk pipeline with 2026q2+ routing, disk guard, and bounded shard merge.
 
 Mandatory two-phase safety gate:
 1. ``run_quarter_canary()`` runs EXACTLY ONE ``2026q2+`` quarter across all four datasets
@@ -7,7 +7,9 @@ Mandatory two-phase safety gate:
    unlinking under ``hash_only``, emitting ``canary-receipt.json``.
 2. ``run_backfill()`` REFUSES to execute multi-quarter historical backfills unless
    supplied a verified passed ``2026q2+`` canary receipt (fail-closed canary gate!),
-   and re-checks ``disk_free >= 20 GiB`` before EVERY single quarter download.
+   streams each quarter to a per-quarter Parquet shard without buffering rows in RAM,
+   re-checks ``disk_free >= 20 GiB`` before EVERY single quarter download, and merges
+   shards into deterministically sorted Parquet outputs via bounded DuckDB (``2GB``).
 """
 
 from __future__ import annotations
@@ -15,6 +17,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import shutil
 from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
@@ -27,8 +30,8 @@ from spicy_regs.source_evidence import CaptureEvidence
 from spicy_regs.transforms.build_sec_dera_bulk import (
     DATASET_TO_TABLE,
     SCHEMAS,
-    extract_quarter_rows,
-    write_dera_tables,
+    merge_and_sort_dera_shards,
+    write_quarter_shard,
 )
 
 FAMILY = "sec-dera-bulk"
@@ -52,12 +55,16 @@ def source_context(evidence: CaptureEvidence, *, policy: str = "hash_only", byte
     )
 
 
+def _is_strict_int(value: Any) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
 def _validate_canary_receipt(receipt_path: Path) -> dict[str, Any]:
     path = Path(receipt_path)
     if not path.is_file():
         raise ValueError(f"SEC DERA backfill requires a passed 2026q2+ canary receipt; missing {path}")
     data = json.loads(path.read_text(encoding="utf-8"))
-    if data.get("format") != CANARY_RECEIPT_FORMAT or data.get("status") != "passed":
+    if not isinstance(data, dict) or data.get("format") != CANARY_RECEIPT_FORMAT or data.get("status") != "passed":
         raise ValueError("SEC DERA backfill refused: canary receipt has not passed")
     from spicy_docs.sources.sec_dera_bulk import is_dsi_quarter
 
@@ -66,9 +73,23 @@ def _validate_canary_receipt(receipt_path: Path) -> dict[str, Any]:
         raise ValueError(f"SEC DERA backfill refused: canary quarter {quarter!r} must be >= 2026q2")
     datasets = set(data.get("datasets", ()))
     if not set(CANARY_DATASETS) <= datasets:
-        raise ValueError(f"SEC DERA backfill refused: canary receipt missing datasets {set(CANARY_DATASETS) - datasets}")
-    if int(data.get("html_200_errors", 1)) != 0:
-        raise ValueError("SEC DERA backfill refused: canary receipt recorded non-zero html_200_errors")
+        raise ValueError(
+            f"SEC DERA backfill refused: canary receipt missing datasets {sorted(set(CANARY_DATASETS) - datasets)}"
+        )
+    html_errors = data.get("html_200_errors")
+    if not _is_strict_int(html_errors) or html_errors != 0:
+        raise ValueError(
+            f"SEC DERA backfill refused: canary receipt html_200_errors must be exact integer 0, got {html_errors!r}"
+        )
+    counts = data.get("counts")
+    if not isinstance(counts, Mapping):
+        raise ValueError("SEC DERA backfill refused: canary receipt missing counts mapping")
+    for table_name in SCHEMAS:
+        tbl_count = counts.get(table_name)
+        if not _is_strict_int(tbl_count) or tbl_count <= 0:
+            raise ValueError(
+                f"SEC DERA backfill refused: canary receipt requires positive count for {table_name}, got {tbl_count!r}"
+            )
     return data
 
 
@@ -112,7 +133,8 @@ def run_quarter_canary(
         url_overrides=url_overrides,
         transport=transport,
     )
-    rows_by_table: dict[str, list[dict[str, Any]]] = {name: [] for name in SCHEMAS}
+    shards_dir = out_dir / "shards"
+    shards_by_table: dict[str, list[Path]] = {name: [] for name in SCHEMAS}
     captures_meta: dict[str, dict[str, Any]] = {}
     evidence = CaptureEvidence(out_dir, FAMILY, archive_root=archive_root)
     try:
@@ -130,26 +152,30 @@ def run_quarter_canary(
                     observed_at=cap.observed_at,
                 )
                 table_name = DATASET_TO_TABLE[dataset]
-                extracted = extract_quarter_rows(
+                shard_path = shards_dir / table_name / f"{q_norm}.parquet"
+                row_count = write_quarter_shard(
                     dataset,
                     q_norm,
                     zip_path,
+                    shard_path,
                     source_sha256=cap.sha256,
                     source_url=cap.url,
                     observed_at=cap.observed_at,
                 )
-                rows_by_table[table_name].extend(extracted)
+                shards_by_table[table_name].append(shard_path)
                 captures_meta[dataset] = {
                     "quarter": q_norm,
                     "url": cap.url,
                     "sha256": cap.sha256,
                     "byte_size": cap.byte_size,
-                    "rows": len(extracted),
+                    "rows": row_count,
                     "disk_free_bytes_before": cap.disk_free_bytes_before,
                     "members": sorted(cap.inventory.members_by_leaf),
                 }
 
-        files, counts = write_dera_tables(rows_by_table, out_dir / "candidate")
+        files, counts = merge_and_sort_dera_shards(
+            shards_by_table, out_dir / "candidate", scratch_dir=out_dir / "scratch" / "duckdb-sort"
+        )
         receipt = {
             "format": CANARY_RECEIPT_FORMAT,
             "status": "passed",
@@ -178,6 +204,8 @@ def run_quarter_canary(
     except BaseException as exc:
         evidence.finish(exc)
         raise
+    finally:
+        shutil.rmtree(shards_dir, ignore_errors=True)
     evidence.finish()
     return artifact, evidence.artifact_dir, receipt
 
@@ -197,7 +225,7 @@ def run_backfill(
     read_index: Path | None = None,
     evidence_policy: str = "hash_only",
 ) -> tuple[Any, Path, dict[str, int]]:
-    """Run canary-gated multi-quarter SEC DERA backfill with per-quarter disk guard & hash_only unlink."""
+    """Run canary-gated multi-quarter SEC DERA backfill with streaming shard writes & bounded DuckDB merge."""
     from spicy_docs.sources.sec_dera_bulk import SecDeraBulkAcquirer, canonical_quarter
 
     canary = _validate_canary_receipt(canary_receipt_path)
@@ -214,14 +242,15 @@ def run_backfill(
         url_overrides=url_overrides,
         transport=transport,
     )
-    rows_by_table: dict[str, list[dict[str, Any]]] = {name: [] for name in SCHEMAS}
+    shards_dir = out_dir / "shards"
+    shards_by_table: dict[str, list[Path]] = {name: [] for name in SCHEMAS}
     evidence = CaptureEvidence(out_dir, FAMILY, archive_root=archive_root)
     try:
         snapshot = inherit_read_index(evidence, read_index)
         evidence.retain_bytes(
-            json.dumps({"canary_quarter": canary["quarter"], "verified_at": canary["verified_at"]}, sort_keys=True).encode(
-                "utf-8"
-            ),
+            json.dumps(
+                {"canary_quarter": canary["quarter"], "verified_at": canary["verified_at"]}, sort_keys=True
+            ).encode("utf-8"),
             stage="sec-dera-canary-gate",
         )
         for dataset, quarters in quarters_by_dataset.items():
@@ -239,17 +268,20 @@ def run_backfill(
                         original_location=cap.url,
                         observed_at=cap.observed_at,
                     )
-                    rows_by_table[table_name].extend(
-                        extract_quarter_rows(
-                            dataset,
-                            q_norm,
-                            zip_path,
-                            source_sha256=cap.sha256,
-                            source_url=cap.url,
-                            observed_at=cap.observed_at,
-                        )
+                    shard_path = shards_dir / table_name / f"{q_norm}.parquet"
+                    write_quarter_shard(
+                        dataset,
+                        q_norm,
+                        zip_path,
+                        shard_path,
+                        source_sha256=cap.sha256,
+                        source_url=cap.url,
+                        observed_at=cap.observed_at,
                     )
-        files, counts = write_dera_tables(rows_by_table, out_dir / "candidate")
+                    shards_by_table[table_name].append(shard_path)
+        files, counts = merge_and_sort_dera_shards(
+            shards_by_table, out_dir / "candidate", scratch_dir=out_dir / "scratch" / "duckdb-sort"
+        )
         artifact = build_generation(
             out_dir / "generation",
             family=FAMILY,
@@ -263,6 +295,8 @@ def run_backfill(
     except BaseException as exc:
         evidence.finish(exc)
         raise
+    finally:
+        shutil.rmtree(shards_dir, ignore_errors=True)
     evidence.finish()
     return artifact, evidence.artifact_dir, counts
 

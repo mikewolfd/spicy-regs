@@ -4024,9 +4024,41 @@ def test_expanded_refresh_rebuilds_default_and_reuses_identical_closed_selection
     )
     assert again["years"]["2023"]["mode"] == "carried_forward"
     assert again["rows"] == summary["rows"] and not calls
-    vendor_dir = Path(__file__).resolve().parents[1] / "vendor"
-    dev32_wheels = sorted(p for p in vendor_dir.glob("refspec-*.whl") if "dev31" not in p.name)
-    wheel = dev32_wheels[-1] if dev32_wheels else None
+    def _resolve_refspec_pythonpath() -> Path | None:
+        import importlib.util
+        from zipfile import ZipFile
+
+        repo_root = Path(__file__).resolve().parents[1]
+        for candidate in sorted((repo_root / "vendor").glob("refspec-*.whl"), reverse=True):
+            with ZipFile(candidate, "r") as zf:
+                if "refspec/spicyentities/keys.py" in zf.namelist():
+                    return candidate
+        try:
+            spec = importlib.util.find_spec("refspec.spicyentities.keys")
+        except ModuleNotFoundError:
+            spec = None
+        if spec is not None and spec.origin:
+            return Path(spec.origin).resolve().parents[3]
+        roots = [repo_root]
+        try:
+            git_common = subprocess.check_output(
+                ["git", "-C", str(repo_root), "rev-parse", "--git-common-dir"], text=True
+            ).strip()
+            common_path = Path(git_common)
+            if not common_path.is_absolute():
+                common_path = (repo_root / common_path).resolve()
+            roots.append(common_path)
+        except (OSError, subprocess.SubprocessError):
+            pass
+        for root in roots:
+            for ancestor in (root, *root.parents):
+                for rel in (("RefSpec", "src"), ("spicy-stack", "RefSpec", "src")):
+                    sibling = ancestor.joinpath(*rel)
+                    if (sibling / "refspec" / "spicyentities" / "keys.py").is_file():
+                        return sibling
+        return None
+
+    wheel = _resolve_refspec_pythonpath()
     run = _run_irs_workflow_candidate_validation(
         tmp_path, out, json.dumps(_candidate_result(artifact, evidence, summary)), pythonpath=wheel,
     )
@@ -4109,6 +4141,12 @@ def test_wave3c_parser_version_and_return_types_cache_invalidation_and_2yr_canar
         index_rows = []
         for idx, (form, xml_bytes) in enumerate(_selected_records().items()):
             oid = f"{year}000000000000{idx:02d}"
+            if form == "990":
+                xml_bytes = xml_bytes.replace(
+                    b"</IRS990>",
+                    b"<Form990PartVIISectionAGrp><PersonNm>Jane Officer</PersonNm><TitleTxt>Director</TitleTxt>"
+                    b"<ReportableCompFromOrgAmt>100000</ReportableCompFromOrgAmt></Form990PartVIISectionAGrp></IRS990>",
+                )
             members[oid + "_public.xml"] = xml_bytes
             index_rows.append({**INDEX, "OBJECT_ID": oid, "RETURN_TYPE": form})
         responses[idx_url] = _csv_bytes(index_rows)
@@ -4166,6 +4204,25 @@ def test_wave3c_parser_version_and_return_types_cache_invalidation_and_2yr_canar
     )
     assert canary_receipt["status"] == "passed"
     assert set(canary_receipt["partitioned_tables"]) == set(transform.PARTITIONED_TABLES)
+
+    # P2-2 regression: truncated=True, zero irs990_officers, and leaked personal column in 2nd partition all fail!
+    with pytest.raises(ValueError, match="truncated"):
+        pipeline.validate_two_year_canary(
+            {**canary_sum, "truncated": True}, canary_dir / "generation", expected_years=[2023, 2024]
+        )
+    with pytest.raises(ValueError, match="irs990_officers"):
+        pipeline.validate_two_year_canary(
+            {**canary_sum, "rows": {**canary_sum["rows"], transform.OFFICERS: 0}},
+            canary_dir / "generation",
+            expected_years=[2023, 2024],
+        )
+    bad_gen = tmp_path / "bad-pf-gen"
+    shutil.copytree(canary_dir / "generation", bad_gen)
+    pf_2024 = next((bad_gen / transform.PF_GRANTS / "submission_year=2024").glob("*.parquet"))
+    pf_tbl = pq.ParquetFile(pf_2024).read()
+    pq.write_table(pf_tbl.append_column("person_name", pa.array(["Leaked"] * pf_tbl.num_rows)), pf_2024)
+    with pytest.raises(ValueError, match="submission_year=2024.*leaked personal recipient"):
+        pipeline.validate_two_year_canary(canary_sum, bad_gen, expected_years=[2023, 2024])
 
     # (c) Unchanged (parser_version, return_types, index, archives) reuses BOTH prior years with 0 HTTP calls!
     calls.clear()

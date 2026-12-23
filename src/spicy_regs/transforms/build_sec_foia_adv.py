@@ -202,7 +202,9 @@ def build_foia_adv_tables(
         raise ValueError("SEC FOIA ADV build requires non-empty Schedule A and Schedule B disclosures")
 
     rows_by_table = {
-        FIRMS: sorted(firms_rows, key=lambda r: (r["crd_number"], r["adv_file_number"] or "", r["source_locator_json"])),
+        FIRMS: sorted(
+            firms_rows, key=lambda r: (r["crd_number"], r["adv_file_number"] or "", r["source_locator_json"])
+        ),
         SCHEDULE_A: sorted(
             sched_a_rows, key=lambda r: (r["crd_number"], r["owner_type_code"], r["owner_record_sha256"])
         ),

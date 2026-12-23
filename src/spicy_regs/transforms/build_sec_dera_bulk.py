@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Iterable
+import shutil
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
+import duckdb
 import pyarrow as pa
 
 from spicy_regs.parquet_rows import write_rows
@@ -115,6 +117,13 @@ DATASET_TO_TABLE: dict[str, str] = {
     "formd": FORMD_ISSUERS,
 }
 
+SORT_KEYS: Mapping[str, tuple[str, ...]] = {
+    FORM345_OWNERS: ("quarter", "accession_number", "owner_cik", "source_locator_json"),
+    FORM13F_MANAGERS: ("quarter", "accession_number", "other_manager_source", "source_locator_json"),
+    NCEN_FUNDS: ("quarter", "accession_number", "service_provider_role", "source_locator_json"),
+    FORMD_ISSUERS: ("quarter", "accession_number", "issuer_cik", "source_locator_json"),
+}
+
 
 def _locator_json(dataset: str, quarter: str, archive_sha256: str, accession: str, row_number: int) -> str:
     return json.dumps(
@@ -130,7 +139,7 @@ def _locator_json(dataset: str, quarter: str, archive_sha256: str, accession: st
     )
 
 
-def extract_quarter_rows(
+def iter_extract_quarter_rows(
     dataset: str,
     quarter: str,
     zip_path: Path,
@@ -138,8 +147,8 @@ def extract_quarter_rows(
     source_sha256: str,
     source_url: str,
     observed_at: str,
-) -> list[dict[str, Any]]:
-    """Stream one validated SEC DERA quarter ZIP into typed row dicts for its table."""
+) -> Iterator[dict[str, Any]]:
+    """Stream one validated SEC DERA quarter ZIP into typed row dicts without buffering all rows."""
     from spicy_docs.sources.sec_dera_bulk import (
         canonical_quarter,
         iter_form13f_managers,
@@ -149,128 +158,232 @@ def extract_quarter_rows(
     )
 
     q_norm = canonical_quarter(quarter)
-    rows: list[dict[str, Any]] = []
     if dataset == "forms345":
         for rec in iter_form345_owners(zip_path):
-            rows.append(
-                {
-                    "quarter": q_norm,
-                    "accession_number": rec.accession_number,
-                    "filing_date": rec.filing_date,
-                    "document_type": rec.document_type,
-                    "issuer_cik": rec.issuer_cik,
-                    "issuer_name": rec.issuer_name,
-                    "issuer_trading_symbol": rec.issuer_trading_symbol,
-                    "owner_cik": rec.owner_cik,
-                    "owner_name": rec.owner_name,
-                    "is_director": rec.is_director,
-                    "is_officer": rec.is_officer,
-                    "is_ten_percent_owner": rec.is_ten_percent_owner,
-                    "is_other": rec.is_other,
-                    "officer_title": rec.officer_title,
-                    "other_text": rec.other_text,
-                    "source_sha256": source_sha256,
-                    "source_url": source_url,
-                    "observed_at": observed_at,
-                    "source_locator_json": _locator_json(
-                        dataset, q_norm, source_sha256, rec.accession_number, rec.row_number
-                    ),
-                }
-            )
+            yield {
+                "quarter": q_norm,
+                "accession_number": rec.accession_number,
+                "filing_date": rec.filing_date,
+                "document_type": rec.document_type,
+                "issuer_cik": rec.issuer_cik,
+                "issuer_name": rec.issuer_name,
+                "issuer_trading_symbol": rec.issuer_trading_symbol,
+                "owner_cik": rec.owner_cik,
+                "owner_name": rec.owner_name,
+                "is_director": rec.is_director,
+                "is_officer": rec.is_officer,
+                "is_ten_percent_owner": rec.is_ten_percent_owner,
+                "is_other": rec.is_other,
+                "officer_title": rec.officer_title,
+                "other_text": rec.other_text,
+                "source_sha256": source_sha256,
+                "source_url": source_url,
+                "observed_at": observed_at,
+                "source_locator_json": _locator_json(
+                    dataset, q_norm, source_sha256, rec.accession_number, rec.row_number
+                ),
+            }
     elif dataset == "form13f":
         for rec in iter_form13f_managers(zip_path):
-            rows.append(
-                {
-                    "quarter": q_norm,
-                    "accession_number": rec.accession_number,
-                    "filing_date": rec.filing_date,
-                    "report_period": rec.report_period,
-                    "submission_type": rec.submission_type,
-                    "filing_manager_cik": rec.filing_manager_cik,
-                    "filing_manager_name": rec.filing_manager_name,
-                    "filing_manager_crd": rec.filing_manager_crd,
-                    "filing_manager_file_number": rec.filing_manager_file_number,
-                    "other_manager_source": rec.other_manager_source,
-                    "other_manager_cik": rec.other_manager_cik,
-                    "other_manager_name": rec.other_manager_name,
-                    "other_manager_crd": rec.other_manager_crd,
-                    "other_manager_file_number": rec.other_manager_file_number,
-                    "sequence_number": rec.sequence_number,
-                    "source_sha256": source_sha256,
-                    "source_url": source_url,
-                    "observed_at": observed_at,
-                    "source_locator_json": _locator_json(
-                        dataset, q_norm, source_sha256, rec.accession_number, rec.row_number
-                    ),
-                }
-            )
+            yield {
+                "quarter": q_norm,
+                "accession_number": rec.accession_number,
+                "filing_date": rec.filing_date,
+                "report_period": rec.report_period,
+                "submission_type": rec.submission_type,
+                "filing_manager_cik": rec.filing_manager_cik,
+                "filing_manager_name": rec.filing_manager_name,
+                "filing_manager_crd": rec.filing_manager_crd,
+                "filing_manager_file_number": rec.filing_manager_file_number,
+                "other_manager_source": rec.other_manager_source,
+                "other_manager_cik": rec.other_manager_cik,
+                "other_manager_name": rec.other_manager_name,
+                "other_manager_crd": rec.other_manager_crd,
+                "other_manager_file_number": rec.other_manager_file_number,
+                "sequence_number": rec.sequence_number,
+                "source_sha256": source_sha256,
+                "source_url": source_url,
+                "observed_at": observed_at,
+                "source_locator_json": _locator_json(
+                    dataset, q_norm, source_sha256, rec.accession_number, rec.row_number
+                ),
+            }
     elif dataset == "ncen":
         for rec in iter_ncen_service_providers(zip_path):
-            rows.append(
-                {
-                    "quarter": q_norm,
-                    "accession_number": rec.accession_number,
-                    "filing_date": rec.filing_date,
-                    "registrant_cik": rec.registrant_cik,
-                    "registrant_name": rec.registrant_name,
-                    "registrant_lei": rec.registrant_lei,
-                    "series_id": rec.series_id,
-                    "series_name": rec.series_name,
-                    "series_lei": rec.series_lei,
-                    "service_provider_role": rec.service_provider_role,
-                    "provider_name": rec.provider_name,
-                    "provider_crd": rec.provider_crd,
-                    "provider_file_number": rec.provider_file_number,
-                    "provider_lei": rec.provider_lei,
-                    "provider_cik": rec.provider_cik,
-                    "source_sha256": source_sha256,
-                    "source_url": source_url,
-                    "observed_at": observed_at,
-                    "source_locator_json": _locator_json(
-                        dataset, q_norm, source_sha256, rec.accession_number, rec.row_number
-                    ),
-                }
-            )
+            yield {
+                "quarter": q_norm,
+                "accession_number": rec.accession_number,
+                "filing_date": rec.filing_date,
+                "registrant_cik": rec.registrant_cik,
+                "registrant_name": rec.registrant_name,
+                "registrant_lei": rec.registrant_lei,
+                "series_id": rec.series_id,
+                "series_name": rec.series_name,
+                "series_lei": rec.series_lei,
+                "service_provider_role": rec.service_provider_role,
+                "provider_name": rec.provider_name,
+                "provider_crd": rec.provider_crd,
+                "provider_file_number": rec.provider_file_number,
+                "provider_lei": rec.provider_lei,
+                "provider_cik": rec.provider_cik,
+                "source_sha256": source_sha256,
+                "source_url": source_url,
+                "observed_at": observed_at,
+                "source_locator_json": _locator_json(
+                    dataset, q_norm, source_sha256, rec.accession_number, rec.row_number
+                ),
+            }
     elif dataset == "formd":
         for rec in iter_formd_issuers(zip_path):
-            rows.append(
-                {
-                    "quarter": q_norm,
-                    "accession_number": rec.accession_number,
-                    "filing_date": rec.filing_date,
-                    "issuer_cik": rec.issuer_cik,
-                    "entity_name": rec.entity_name,
-                    "previous_names_json": json.dumps(list(rec.previous_names), ensure_ascii=False),
-                    "jurisdiction_of_inc": rec.jurisdiction_of_inc,
-                    "entity_type": rec.entity_type,
-                    "year_of_inc": rec.year_of_inc,
-                    "state_or_country": rec.state_or_country,
-                    "industry_group_type": rec.industry_group_type,
-                    "is_primary_issuer": rec.is_primary_issuer,
-                    "source_sha256": source_sha256,
-                    "source_url": source_url,
-                    "observed_at": observed_at,
-                    "source_locator_json": _locator_json(
-                        dataset, q_norm, source_sha256, rec.accession_number, rec.row_number
-                    ),
-                }
-            )
+            yield {
+                "quarter": q_norm,
+                "accession_number": rec.accession_number,
+                "filing_date": rec.filing_date,
+                "issuer_cik": rec.issuer_cik,
+                "entity_name": rec.entity_name,
+                "previous_names_json": json.dumps(list(rec.previous_names), ensure_ascii=False),
+                "jurisdiction_of_inc": rec.jurisdiction_of_inc,
+                "entity_type": rec.entity_type,
+                "year_of_inc": rec.year_of_inc,
+                "state_or_country": rec.state_or_country,
+                "industry_group_type": rec.industry_group_type,
+                "is_primary_issuer": rec.is_primary_issuer,
+                "source_sha256": source_sha256,
+                "source_url": source_url,
+                "observed_at": observed_at,
+                "source_locator_json": _locator_json(
+                    dataset, q_norm, source_sha256, rec.accession_number, rec.row_number
+                ),
+            }
     else:
         raise ValueError(f"Unsupported SEC DERA dataset: {dataset!r}")
-    return rows
+
+
+def extract_quarter_rows(
+    dataset: str,
+    quarter: str,
+    zip_path: Path,
+    *,
+    source_sha256: str,
+    source_url: str,
+    observed_at: str,
+) -> list[dict[str, Any]]:
+    """Materialize one validated SEC DERA quarter ZIP into typed row dicts."""
+    return list(
+        iter_extract_quarter_rows(
+            dataset,
+            quarter,
+            zip_path,
+            source_sha256=source_sha256,
+            source_url=source_url,
+            observed_at=observed_at,
+        )
+    )
+
+
+def write_quarter_shard(
+    dataset: str,
+    quarter: str,
+    zip_path: Path,
+    shard_path: Path,
+    *,
+    source_sha256: str,
+    source_url: str,
+    observed_at: str,
+    batch_size: int = 2_000,
+) -> int:
+    """Stream one quarter ZIP directly into a bounded Parquet shard and return its row count."""
+    table_name = DATASET_TO_TABLE[dataset]
+    schema = SCHEMAS[table_name]
+    shard_path.parent.mkdir(parents=True, exist_ok=True)
+    count = 0
+
+    def _counting_rows() -> Iterator[dict[str, Any]]:
+        nonlocal count
+        for row in iter_extract_quarter_rows(
+            dataset,
+            quarter,
+            zip_path,
+            source_sha256=source_sha256,
+            source_url=source_url,
+            observed_at=observed_at,
+        ):
+            count += 1
+            yield row
+
+    write_rows(_counting_rows(), shard_path, schema, batch_size=batch_size)
+    return count
+
+
+def merge_and_sort_dera_shards(
+    shards_by_table: Mapping[str, Sequence[Path]],
+    output_dir: Path,
+    *,
+    scratch_dir: Path | None = None,
+    batch_size: int = 2_000,
+) -> tuple[list[Path], dict[str, int]]:
+    """Merge per-quarter Parquet shards into deterministically sorted final Parquet tables using bounded DuckDB."""
+    out_root = Path(output_dir)
+    out_root.mkdir(parents=True, exist_ok=True)
+    duck_tmp = (scratch_dir or (out_root / ".duckdb-tmp")).resolve()
+    duck_tmp.mkdir(parents=True, exist_ok=True)
+
+    written: list[Path] = []
+    counts: dict[str, int] = {}
+    con = duckdb.connect(":memory:")
+    try:
+        con.execute("SET memory_limit = '2GB'")
+        con.execute("SET threads = 3")
+        con.execute("SET preserve_insertion_order = false")
+        quoted_tmp = str(duck_tmp).replace("'", "''")
+        con.execute(f"SET temp_directory = '{quoted_tmp}'")
+
+        for table_name, schema in SCHEMAS.items():
+            dest = out_root / f"{table_name}.parquet"
+            shard_paths = [Path(p) for p in shards_by_table.get(table_name, ()) if Path(p).is_file()]
+            if not shard_paths:
+                write_rows((), dest, schema, batch_size=batch_size)
+                written.append(dest)
+                counts[table_name] = 0
+                continue
+
+            order_cols = ", ".join(f'"{c}" NULLS LAST' for c in SORT_KEYS[table_name])
+            path_literals = ", ".join("'" + str(p).replace("'", "''") + "'" for p in sorted(shard_paths))
+            cursor = con.execute(f"SELECT * FROM read_parquet([{path_literals}]) ORDER BY {order_cols}")
+            reader = cursor.to_arrow_reader(batch_size=batch_size)
+            row_count = 0
+
+            def _iter_sorted_rows() -> Iterator[dict[str, Any]]:
+                nonlocal row_count
+                for batch in reader:
+                    for item in batch.to_pylist():
+                        row_count += 1
+                        yield item
+
+            write_rows(_iter_sorted_rows(), dest, schema, batch_size=batch_size)
+            written.append(dest)
+            counts[table_name] = row_count
+    finally:
+        con.close()
+        shutil.rmtree(duck_tmp, ignore_errors=True)
+    return written, counts
 
 
 def write_dera_tables(
     rows_by_table: dict[str, Iterable[dict[str, Any]]],
     output_dir: Path,
 ) -> tuple[list[Path], dict[str, int]]:
-    """Write all four SEC DERA Parquet tables deterministically."""
+    """Write all four SEC DERA Parquet tables sorted deterministically."""
     out_root = Path(output_dir)
     out_root.mkdir(parents=True, exist_ok=True)
     written: list[Path] = []
     counts: dict[str, int] = {}
     for table_name, schema in SCHEMAS.items():
-        rows = list(rows_by_table.get(table_name, ()))
+        keys = SORT_KEYS[table_name]
+        rows = sorted(
+            list(rows_by_table.get(table_name, ())),
+            key=lambda r: tuple("" if r.get(k) is None else str(r.get(k)) for k in keys),
+        )
         path = out_root / f"{table_name}.parquet"
         write_rows(rows, path, schema)
         written.append(path)

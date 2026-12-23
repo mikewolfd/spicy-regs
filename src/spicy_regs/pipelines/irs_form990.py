@@ -1834,7 +1834,7 @@ def validate_two_year_canary(
     min_free_disk_bytes: int = MIN_FREE_DISK_BYTES,
 ) -> dict[str, Any]:
     """Verify the mandatory 2-year IRS 990 ss-ff6a canary before any 71-archive rebuild."""
-    from spicy_regs.transforms.build_irs_form990 import PF_GRANTS, SCHEDULE_C, SCHEDULE_F, SCHEDULE_J, SCHEDULE_R
+    from spicy_regs.transforms.build_irs_form990 import OFFICERS, PF_GRANTS, SCHEDULE_C, SCHEDULE_F, SCHEDULE_J, SCHEDULE_R
 
     years = sorted(set(expected_years))
     if len(years) != 2:
@@ -1846,6 +1846,10 @@ def validate_two_year_canary(
     if summary.get("submission_years") != years:
         raise ValueError(
             f"IRS 990 ss-ff6a canary submission_years mismatch: expected {years}, got {summary.get('submission_years')}"
+        )
+    if summary.get("truncated") is not False:
+        raise ValueError(
+            f"IRS 990 ss-ff6a canary must not be truncated (truncated={summary.get('truncated')!r})"
         )
     free_bytes = require_disk_headroom(generation_dir, min_free_bytes=min_free_disk_bytes)
 
@@ -1862,19 +1866,20 @@ def validate_two_year_canary(
                 f"IRS 990 ss-ff6a canary partition mismatch on {table_name}: expected {years}, got {part_years}"
             )
 
-    # Confirm irs990_pf_grants withholds personal recipient name/address fields!
+    # Confirm EVERY irs990_pf_grants partition file withholds personal recipient name/address fields!
     pf_parts = sorted((gen / PF_GRANTS).glob("submission_year=*/*.parquet"))
     if not pf_parts:
         raise ValueError("IRS 990 ss-ff6a canary missing irs990_pf_grants Parquet partition")
-    pf_cols = set(pq.read_schema(pf_parts[0]).names)
     forbidden_pf_cols = {"person_name", "recipient_name", "recipient_person_name", "recipient_address", "street_address"}
-    if leaked := sorted(pf_cols & forbidden_pf_cols):
-        raise ValueError(f"irs990_pf_grants leaked personal recipient column(s): {leaked}")
-    if "recipient_name_field" not in pf_cols:
-        raise ValueError("irs990_pf_grants missing recipient_name_field category column")
+    for pf_part in pf_parts:
+        pf_cols = set(pq.read_schema(pf_part).names)
+        if leaked := sorted(pf_cols & forbidden_pf_cols):
+            raise ValueError(f"irs990_pf_grants ({pf_part.parent.name}) leaked personal recipient column(s): {leaked}")
+        if "recipient_name_field" not in pf_cols:
+            raise ValueError(f"irs990_pf_grants ({pf_part.parent.name}) missing recipient_name_field category column")
 
     rows = summary.get("rows") or {}
-    for required_table in (FILINGS, PF_GRANTS, SCHEDULE_C, SCHEDULE_F, SCHEDULE_J, SCHEDULE_R):
+    for required_table in (FILINGS, OFFICERS, PF_GRANTS, SCHEDULE_C, SCHEDULE_F, SCHEDULE_J, SCHEDULE_R):
         if int(rows.get(required_table, 0)) <= 0:
             raise ValueError(f"IRS 990 ss-ff6a canary requires non-empty rows in {required_table}")
 

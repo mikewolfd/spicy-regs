@@ -37,33 +37,41 @@ def _zip_bytes(members: dict[str, str]) -> bytes:
 
 def _quarter_zips() -> dict[str, bytes]:
     return {
-        "forms345": _zip_bytes({
-            "SUBMISSION.tsv": (
-                "ACCESSION_NUMBER\tFILING_DATE\tDOCUMENT_TYPE\tISSUERCIK\tISSUERNAME\tISSUERTRADINGSYMBOL\n"
-                "0001234567-26-000001\t2026-04-15\t4\t0000320193\tApple Inc.\tAAPL\n"
-            ),
-            "REPORTINGOWNER.tsv": (
-                "ACCESSION_NUMBER\tRPTOWNERCIK\tRPTOWNERNAME\tRPTOWNER_RELATIONSHIP\tRPTOWNER_TITLE\n"
-                "0001234567-26-000001\t0001214156\tCOOK TIMOTHY D\tDirector,Officer\tCEO\n"
-            ),
-        }),
-        "form13f": _zip_bytes({
-            "SUBMISSION.tsv": "ACCESSION_NUMBER\tFILING_DATE\tSUBMISSIONTYPE\tCIK\n0000950123-26-000010\t2026-05-15\t13F-HR\t0001364742\n",
-            "COVERPAGE.tsv": "ACCESSION_NUMBER\tREPORTCALENDARORQUARTER\tFILINGMANAGER_NAME\tCRDNUMBER\tSECFILENUMBER\n0000950123-26-000010\t2026-03-31\tBlackRock Inc.\t107105\t028-12345\n",
-            "OTHERMANAGER.tsv": "ACCESSION_NUMBER\tOTHERMANAGER_SK\tCIK\tNAME\tCRDNUMBER\n0000950123-26-000010\t1\t0001086364\tBlackRock Fund Advisors\t105247\n",
-            "OTHERMANAGER2.tsv": "ACCESSION_NUMBER\tSEQUENCENUMBER\tCIK\tNAME\n",
-        }),
-        "ncen": _zip_bytes({
-            "SUBMISSION.tsv": "ACCESSION_NUMBER\tFILING_DATE\n0001145549-26-000100\t2026-05-01\n",
-            "REGISTRANT.tsv": "ACCESSION_NUMBER\tCIK\tREGISTRANT_NAME\tLEI\n0001145549-26-000100\t0000036405\tVanguard Index Funds\t5493001KJTIIGC8Y1R12\n",
-            "FUND_REPORTED_INFO.tsv": "ACCESSION_NUMBER\tFUND_ID\tSERIES_NAME\tSERIES_ID\n0001145549-26-000100\tF1\tVanguard 500\tS000002839\n",
-            "ADVISER.tsv": "ACCESSION_NUMBER\tFUND_ID\tADVISER_NAME\tCRD_NUM\tFILE_NUM\n0001145549-26-000100\tF1\tThe Vanguard Group\t105958\t801-11953\n",
-        }),
-        "formd": _zip_bytes({
-            "FORMDSUBMISSION.tsv": "ACCESSIONNUMBER\tFILING_DATE\tSUBMISSIONTYPE\tINDUSTRYGROUPTYPE\n0001999999-26-000005\t2026-04-20\tD\tTechnology\n",
-            "ISSUERS.tsv": "ACCESSIONNUMBER\tCIK\tENTITYNAME\tPREVIOUSNAMES\tJURISDICTIONOFINC\tENTITYTYPE\tSTATEORCOUNTRY\tIS_PRIMARYISSUER_FLAG\n0001999999-26-000005\t0001999999\tNova AI Labs Inc.\tOld Nova Corp|None\tDE\tCorporation\tCA\t1\n",
-            "RELATEDPERSONS.tsv": "ACCESSIONNUMBER\tFIRSTNAME\tLASTNAME\tSTREET1\n0001999999-26-000005\tJane\tPrivate\t99 Home Rd\n",
-        }),
+        "forms345": _zip_bytes(
+            {
+                "SUBMISSION.tsv": (
+                    "ACCESSION_NUMBER\tFILING_DATE\tDOCUMENT_TYPE\tISSUERCIK\tISSUERNAME\tISSUERTRADINGSYMBOL\n"
+                    "0001234567-26-000001\t2026-04-15\t4\t0000320193\tApple Inc.\tAAPL\n"
+                ),
+                "REPORTINGOWNER.tsv": (
+                    "ACCESSION_NUMBER\tRPTOWNERCIK\tRPTOWNERNAME\tRPTOWNER_RELATIONSHIP\tRPTOWNER_TITLE\n"
+                    "0001234567-26-000001\t0001214156\tCOOK TIMOTHY D\tDirector,Officer\tCEO\n"
+                ),
+            }
+        ),
+        "form13f": _zip_bytes(
+            {
+                "SUBMISSION.tsv": "ACCESSION_NUMBER\tFILING_DATE\tSUBMISSIONTYPE\tCIK\n0000950123-26-000010\t2026-05-15\t13F-HR\t0001364742\n",
+                "COVERPAGE.tsv": "ACCESSION_NUMBER\tREPORTCALENDARORQUARTER\tFILINGMANAGER_NAME\tCRDNUMBER\tSECFILENUMBER\n0000950123-26-000010\t2026-03-31\tBlackRock Inc.\t107105\t028-12345\n",
+                "OTHERMANAGER.tsv": "ACCESSION_NUMBER\tOTHERMANAGER_SK\tCIK\tNAME\tCRDNUMBER\n0000950123-26-000010\t1\t0001086364\tBlackRock Fund Advisors\t105247\n",
+                "OTHERMANAGER2.tsv": "ACCESSION_NUMBER\tSEQUENCENUMBER\tCIK\tNAME\n",
+            }
+        ),
+        "ncen": _zip_bytes(
+            {
+                "SUBMISSION.tsv": "ACCESSION_NUMBER\tFILING_DATE\n0001145549-26-000100\t2026-05-01\n",
+                "REGISTRANT.tsv": "ACCESSION_NUMBER\tCIK\tREGISTRANT_NAME\tLEI\n0001145549-26-000100\t0000036405\tVanguard Index Funds\t5493001KJTIIGC8Y1R12\n",
+                "FUND_REPORTED_INFO.tsv": "ACCESSION_NUMBER\tFUND_ID\tSERIES_NAME\tSERIES_ID\n0001145549-26-000100\tF1\tVanguard 500\tS000002839\n",
+                "ADVISER.tsv": "ACCESSION_NUMBER\tFUND_ID\tADVISER_NAME\tCRD_NUM\tFILE_NUM\n0001145549-26-000100\tF1\tThe Vanguard Group\t105958\t801-11953\n",
+            }
+        ),
+        "formd": _zip_bytes(
+            {
+                "FORMDSUBMISSION.tsv": "ACCESSIONNUMBER\tFILING_DATE\tSUBMISSIONTYPE\tINDUSTRYGROUPTYPE\n0001999999-26-000005\t2026-04-20\tD\tTechnology\n",
+                "ISSUERS.tsv": "ACCESSIONNUMBER\tCIK\tENTITYNAME\tPREVIOUSNAMES\tJURISDICTIONOFINC\tENTITYTYPE\tSTATEORCOUNTRY\tIS_PRIMARYISSUER_FLAG\n0001999999-26-000005\t0001999999\tNova AI Labs Inc.\tOld Nova Corp|None\tDE\tCorporation\tCA\t1\n",
+                "RELATEDPERSONS.tsv": "ACCESSIONNUMBER\tFIRSTNAME\tLASTNAME\tSTREET1\n0001999999-26-000005\tJane\tPrivate\t99 Home Rd\n",
+            }
+        ),
     }
 
 
@@ -197,3 +205,57 @@ def test_canary_aborts_on_html200_and_low_disk(tmp_path: Path, monkeypatch) -> N
             transport=httpx.MockTransport(html_handler),
             archive_root=tmp_path / "raw",
         )
+
+
+def test_p1_4_canary_receipt_strict_types_and_bounded_sorted_backfill(tmp_path: Path, monkeypatch) -> None:
+    """P1-4 regression: reject bool/non-int html_200_errors and zero canary counts; verify sorted shard merge."""
+    monkeypatch.setattr(
+        "spicy_docs.sources.sec_dera_bulk.shutil.disk_usage",
+        lambda _p: _DiskUsage(100 * 1024**3, 70 * 1024**3, 30 * 1024**3),
+    )
+    base_receipt = {
+        "format": pipeline.CANARY_RECEIPT_FORMAT,
+        "status": "passed",
+        "quarter": "2026q2",
+        "datasets": list(pipeline.CANARY_DATASETS),
+        "html_200_errors": 0,
+        "counts": dict.fromkeys(transform.SCHEMAS, 1),
+        "verified_at": "2026-12-23T00:00:00+00:00",
+    }
+    for bad_patch, match in (
+        ({"html_200_errors": False}, "exact integer 0"),
+        ({"html_200_errors": "0"}, "exact integer 0"),
+        ({"counts": {**base_receipt["counts"], transform.NCEN_FUNDS: 0}}, "positive count"),
+        ({"counts": {**base_receipt["counts"], transform.FORMD_ISSUERS: True}}, "positive count"),
+    ):
+        rp = tmp_path / f"bad-{abs(hash(match + str(bad_patch)))}.json"
+        rp.write_text(json.dumps({**base_receipt, **bad_patch}))
+        with pytest.raises(ValueError, match=match):
+            pipeline._validate_canary_receipt(rp)
+
+    # Multi-quarter backfill passed in reverse quarter order MUST emit deterministically sorted Parquet & unlink shards!
+    valid_rp = tmp_path / "good-receipt.json"
+    valid_rp.write_text(json.dumps(base_receipt))
+    zips = _quarter_zips()
+    url_map = {
+        dera_quarter_url("forms345", "2025q3"): zips["forms345"],
+        dera_quarter_url("forms345", "2025q4"): zips["forms345"],
+    }
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, headers={"content-type": "application/zip"}, content=url_map[str(request.url)])
+
+    bf_dir = tmp_path / "sorted-backfill"
+    _art, _ev, counts = pipeline.run_backfill(
+        {"forms345": ["2025q4", "2025q3"]},
+        bf_dir,
+        canary_receipt_path=valid_rp,
+        user_agent=DEFAULT_USER_AGENT,
+        min_request_interval_seconds=0.0,
+        transport=httpx.MockTransport(handler),
+        archive_root=tmp_path / "raw",
+    )
+    assert counts[transform.FORM345_OWNERS] == 2
+    assert not (bf_dir / "shards").exists()
+    rows = pq.read_table(bf_dir / "generation/sec_dera_form345_owners.parquet").to_pylist()
+    assert [r["quarter"] for r in rows] == ["2025q3", "2025q4"]
