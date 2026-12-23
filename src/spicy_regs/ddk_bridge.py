@@ -19,7 +19,7 @@ from __future__ import annotations
 import argparse
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass, fields
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from functools import partial
 from hashlib import sha256
@@ -4066,8 +4066,6 @@ def _to_ddk_external_tables(
     allow_insecure_http: bool = False,
 ) -> tuple[Any, ...]:
     dp = _load_ddk_publication()
-    # The vendored DDK gains per-table dates in a later release. Until then the catalog states none.
-    takes_dates = any(field.name == "dates" for field in fields(dp.ExternalTableSpec))
     result: list[Any] = []
     for table in collection.tables:
         members = tuple(
@@ -4120,7 +4118,7 @@ def _to_ddk_external_tables(
                 layer=layer_cls.layer,
                 model=model,
                 row_meaning=row_meaning,
-                **({"dates": {"publishedAt": table.published_at}} if takes_dates and table.published_at else {}),
+                dates={"publishedAt": table.published_at} if table.published_at else None,
             )
         )
     return tuple(result)
