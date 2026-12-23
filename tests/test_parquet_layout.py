@@ -673,7 +673,8 @@ def test_court_opinion_clusters_writers_apply_layout_and_leave_siblings_alone(tm
         attempt=lambda row: normalize_court_row("court_citations", row),
     )
     cite_cols = _column_meta(cite_out)
-    assert cite_cols["citation_id"].is_stats_set and _has_dict(cite_cols["citation_id"])
+    assert cite_cols["citation_id"].is_stats_set and not _has_dict(cite_cols["citation_id"])
+    assert _has_dict(cite_cols["reporter"]) and _has_dict(cite_cols["citation_type"])
 
     # _add_empty_links preserves custom metadata and applies cluster layout.
     schema = SUBJECT_SCHEMAS["court_opinion_clusters"]
@@ -825,5 +826,297 @@ def test_federal_register_merge_applies_layout(tmp_path, monkeypatch):
     meta = _column_meta(out)
     for kept in ("document_number", "publication_date", "document_type", "rin"):
         assert meta[kept].is_stats_set and meta[kept].has_column_index, kept
-    assert not _has_dict(meta["abstract"])
+    for plain in ("abstract", "title", "html_url", "pdf_url", "body_html_url", "document_number"):
+        assert not _has_dict(meta[plain]), plain
     assert _has_dict(meta["document_type"]) and _has_dict(meta["source_sha256"])
+
+
+def _assert_footer_page_indexes(path, *, expect_page_index: bool = True) -> None:
+    with pq.ParquetFile(path) as file:
+        for rg_idx in range(file.num_row_groups):
+            rg = file.metadata.row_group(rg_idx)
+            for col_idx in range(rg.num_columns):
+                col = rg.column(col_idx)
+                assert col.has_offset_index == expect_page_index, (rg_idx, col.path_in_schema)
+                if expect_page_index and col.is_stats_set and col.statistics.has_min_max:
+                    assert col.has_column_index, (rg_idx, col.path_in_schema)
+                elif not expect_page_index:
+                    assert not col.has_column_index, (rg_idx, col.path_in_schema)
+
+
+@pytest.mark.parametrize("writer_cls", [parquet_layout.ParquetWriter, parquet_layout.BufferedParquetWriter])
+def test_default_dictionary_excludes_high_cardinality_payloads_and_non_dict_types(tmp_path, writer_cls):
+    from decimal import Decimal
+
+    rows = 32
+    schema = pa.schema(
+        [
+            # Low-cardinality columns expected to remain dictionary-encoded.
+            ("agency_code", pa.string()),
+            ("document_type", pa.string()),
+            ("text_extraction_status", pa.string()),
+            ("content_scope", pa.string()),
+            ("comment_start_date", pa.string()),
+            ("publication_date", pa.string()),
+            ("key_type", pa.string()),
+            ("year", pa.int64()),
+            ("long_label", pa.string()),
+            # Payloads and high-cardinality identifiers/hashes/URLs/paths/names/timestamps.
+            ("body_text", pa.string()),
+            ("comment", pa.string()),
+            ("raw_json", pa.string()),
+            ("html_with_citations", pa.string()),
+            ("abstract", pa.string()),
+            ("narrative", pa.string()),
+            ("snippet", pa.string()),
+            ("notes", pa.string()),
+            ("comment_id", pa.string()),
+            ("docket_id", pa.string()),
+            ("filing_uuid", pa.string()),
+            ("source_sha256", pa.string()),
+            ("sha1", pa.string()),
+            ("file_url", pa.string()),
+            ("evidence_uri", pa.string()),
+            ("local_path", pa.string()),
+            ("witness_locator", pa.string()),
+            ("record_key", pa.string()),
+            ("document_ref", pa.string()),
+            ("title", pa.string()),
+            ("client_name", pa.string()),
+            ("contact_email", pa.string()),
+            ("phone", pa.string()),
+            ("street_address", pa.string()),
+            ("created_at", pa.string()),
+            ("dt_posted", pa.string()),
+            ("modify_date", pa.string()),
+            ("date_created", pa.string()),
+            # Non-dictionary-friendly physical/Arrow types.
+            ("score", pa.float64()),
+            ("ratio", pa.float32()),
+            ("amount", pa.decimal128(10, 2)),
+            ("raw_bytes", pa.binary()),
+            ("large_bytes", pa.large_binary()),
+            ("fixed_bytes", pa.binary(4)),
+            ("is_active", pa.bool_()),
+            ("empty_col", pa.null()),
+        ]
+    )
+    table = pa.table(
+        {
+            "agency_code": ["EPA", "FDA"] * (rows // 2),
+            "document_type": ["Rule", "Notice"] * (rows // 2),
+            "text_extraction_status": ["ok", "derived"] * (rows // 2),
+            "content_scope": ["source_page"] * rows,
+            "comment_start_date": ["2026-01-01"] * rows,
+            "publication_date": ["2026-01-15"] * rows,
+            "key_type": ["primary"] * rows,
+            "year": [2025, 2026] * (rows // 2),
+            # > 4,096 B string exercises the PyArrow max_statistics_size ColumnIndex rule.
+            "long_label": ["x" * 5_000, "y" * 5_000] * (rows // 2),
+            "body_text": [f"body {i}" for i in range(rows)],
+            "comment": [f"comment {i}" for i in range(rows)],
+            "raw_json": [f'{{"i": {i}}}' for i in range(rows)],
+            "html_with_citations": [f"<p>{i}</p>" for i in range(rows)],
+            "abstract": [f"abstract {i}" for i in range(rows)],
+            "narrative": [f"narrative {i}" for i in range(rows)],
+            "snippet": [f"snippet {i}" for i in range(rows)],
+            "notes": [f"note {i}" for i in range(rows)],
+            "comment_id": [f"EPA-2026-{i:04d}" for i in range(rows)],
+            "docket_id": [f"EPA-2026-{i // 2:04d}" for i in range(rows)],
+            "filing_uuid": [f"uuid-{i:04d}" for i in range(rows)],
+            "source_sha256": [f"sha256:{i:064x}" for i in range(rows)],
+            "sha1": [f"{i:040x}" for i in range(rows)],
+            "file_url": [f"https://example.org/file/{i}" for i in range(rows)],
+            "evidence_uri": [f"urn:doc:{i}" for i in range(rows)],
+            "local_path": [f"dir/sub/file_{i}.pdf" for i in range(rows)],
+            "witness_locator": [f"p.{i}:l.1" for i in range(rows)],
+            "record_key": [f"rec:{i}" for i in range(rows)],
+            "document_ref": [f"2026-{i:05d}" for i in range(rows)],
+            "title": [f"Title {i}" for i in range(rows)],
+            "client_name": [f"Client {i}" for i in range(rows)],
+            "contact_email": [f"user{i}@example.org" for i in range(rows)],
+            "phone": [f"555-01{i:02d}" for i in range(rows)],
+            "street_address": [f"{i} Main St" for i in range(rows)],
+            "created_at": [f"2026-01-01T00:00:{i:02d}Z" for i in range(rows)],
+            "dt_posted": [f"2026-01-01T01:00:{i:02d}Z" for i in range(rows)],
+            "modify_date": [f"2026-01-01T02:00:{i:02d}Z" for i in range(rows)],
+            "date_created": [f"2026-01-01T03:00:{i:02d}Z" for i in range(rows)],
+            "score": [float(i) / 10.0 for i in range(rows)],
+            "ratio": pa.array([float(i) / 10.0 for i in range(rows)], type=pa.float32()),
+            "amount": pa.array([Decimal(f"{i}.25") for i in range(rows)], type=pa.decimal128(10, 2)),
+            "raw_bytes": [b"abc"] * rows,
+            "large_bytes": pa.array([b"xyz"] * rows, type=pa.large_binary()),
+            "fixed_bytes": pa.array([b"abcd"] * rows, type=pa.binary(4)),
+            "is_active": [i % 2 == 0 for i in range(rows)],
+            "empty_col": pa.array([None] * rows, type=pa.null()),
+        },
+        schema=schema,
+    )
+    path = tmp_path / f"{writer_cls.__name__}.parquet"
+    with writer_cls(path, schema, compression="zstd") as writer:
+        writer.write_table(table)
+
+    cols = _column_meta(path)
+    expected_dict = {
+        "agency_code",
+        "document_type",
+        "text_extraction_status",
+        "content_scope",
+        "comment_start_date",
+        "publication_date",
+        "key_type",
+        "year",
+        "long_label",
+    }
+    for name, col in cols.items():
+        assert _has_dict(col) == (name in expected_dict), name
+
+    # Verify footer audit rule including >4,096 B min/max truncation on long_label.
+    _assert_footer_page_indexes(path, expect_page_index=True)
+    assert cols["long_label"].is_stats_set
+    assert not cols["long_label"].statistics.has_min_max
+    assert not cols["long_label"].has_column_index
+    assert cols["long_label"].has_offset_index
+    assert pq.read_table(path).equals(table, check_metadata=True)
+
+
+def test_default_dictionary_bounds_unexpected_high_cardinality_column(tmp_path):
+    rows = 4_000
+    table = pa.table({"custom_label": [f"unique-label-{i:06d}-" + ("v" * 24) for i in range(rows)]})
+    default_path = tmp_path / "default_cap.parquet"
+    custom_path = tmp_path / "custom_cap.parquet"
+    parquet_layout.write_table(table, default_path, compression="zstd")
+    parquet_layout.write_table(table, custom_path, compression="zstd", dictionary_pagesize_limit=512 * 1024)
+
+    default_col = _column_meta(default_path)["custom_label"]
+    custom_col = _column_meta(custom_path)["custom_label"]
+    assert default_col.has_dictionary_page
+    assert custom_col.has_dictionary_page
+    default_dict_bytes = default_col.data_page_offset - default_col.dictionary_page_offset
+    custom_dict_bytes = custom_col.data_page_offset - custom_col.dictionary_page_offset
+    assert default_dict_bytes < custom_dict_bytes
+    assert default_dict_bytes <= parquet_layout.DEFAULT_DICTIONARY_PAGESIZE_LIMIT
+    _assert_footer_page_indexes(default_path, expect_page_index=True)
+    assert pq.read_table(default_path).equals(table, check_metadata=True)
+
+
+def test_explicit_dictionary_and_layout_overrides_are_respected(tmp_path):
+    table = pa.table(
+        {
+            "agency_code": ["EPA", "FDA"] * 8,
+            "comment_id": [f"EPA-{i:04d}" for i in range(16)],
+            "body_text": [f"prose {i}" for i in range(16)],
+            "source_sha256": ["sha256:" + "a" * 64] * 16,
+        }
+    )
+
+    p_false = tmp_path / "false.parquet"
+    parquet_layout.write_table(table, p_false, compression="zstd", use_dictionary=False)
+    assert all(not _has_dict(col) for col in _column_meta(p_false).values())
+
+    p_true = tmp_path / "true.parquet"
+    parquet_layout.write_table(table, p_true, compression="zstd", use_dictionary=True)
+    assert all(_has_dict(col) for col in _column_meta(p_true).values())
+
+    p_list = tmp_path / "list.parquet"
+    parquet_layout.write_table(table, p_list, compression="zstd", use_dictionary=["comment_id"])
+    list_cols = _column_meta(p_list)
+    assert _has_dict(list_cols["comment_id"])
+    assert not _has_dict(list_cols["agency_code"])
+    assert not _has_dict(list_cols["body_text"])
+
+    # TableLayoutPolicy remains authoritative over default schema-guided exclusions.
+    policy = parquet_layout.TableLayoutPolicy(
+        row_group_rows=8_000,
+        disable_dictionary=("body_text",),
+        page_index=False,
+        bound_dictionary=True,
+    )
+    p_policy = tmp_path / "policy.parquet"
+    parquet_layout.write_table(table, p_policy, compression="zstd", layout=policy)
+    policy_cols = _column_meta(p_policy)
+    assert not _has_dict(policy_cols["body_text"])
+    assert _has_dict(policy_cols["source_sha256"]) and _has_dict(policy_cols["comment_id"])
+    _assert_footer_page_indexes(p_policy, expect_page_index=False)
+
+    # Explicit caller use_dictionary=False overrides layout.disable_dictionary cleanly.
+    p_policy_override = tmp_path / "policy_override.parquet"
+    parquet_layout.write_table(table, p_policy_override, compression="zstd", layout=policy, use_dictionary=False)
+    assert all(not _has_dict(col) for col in _column_meta(p_policy_override).values())
+    _assert_footer_page_indexes(p_policy_override, expect_page_index=False)
+
+
+@pytest.mark.parametrize("writer_cls", [parquet_layout.ParquetWriter, parquet_layout.BufferedParquetWriter])
+def test_default_dictionary_handles_nested_schemas_and_empty_tables(tmp_path, writer_cls):
+    nested_schema = pa.schema(
+        [
+            ("tags", pa.list_(pa.string())),
+            ("urls", pa.large_list(pa.string())),
+            ("embedding", pa.list_(pa.float32(), 2)),
+            (
+                "meta",
+                pa.struct(
+                    [
+                        ("status", pa.string()),
+                        ("body_text", pa.string()),
+                        ("item_id", pa.string()),
+                        ("score", pa.float64()),
+                    ]
+                ),
+            ),
+            ("attrs", pa.map_(pa.string(), pa.string())),
+            ("dict_code", pa.dictionary(pa.int8(), pa.string())),
+            ("dict_body", pa.dictionary(pa.int8(), pa.string())),
+        ]
+    )
+    nested_table = pa.table(
+        {
+            "tags": [["alpha", "beta"], ["alpha"]] * 4,
+            "urls": pa.array([["https://example.org/a"], ["https://example.org/b"]] * 4, type=pa.large_list(pa.string())),
+            "embedding": pa.array([[0.1, 0.2], [0.3, 0.4]] * 4, type=pa.list_(pa.float32(), 2)),
+            "meta": [
+                {"status": "ok", "body_text": f"long {i}", "item_id": f"id-{i}", "score": float(i)}
+                for i in range(8)
+            ],
+            "attrs": [[("k1", "v1"), ("k2", "v2")]] * 8,
+            "dict_code": pa.array(["C1", "C2"] * 4).dictionary_encode(),
+            "dict_body": pa.array([f"body-{i}" for i in range(8)]).dictionary_encode(),
+        },
+        schema=nested_schema,
+    )
+    nested_path = tmp_path / f"nested_{writer_cls.__name__}.parquet"
+    with writer_cls(nested_path, nested_schema, compression="zstd") as writer:
+        writer.write_table(nested_table)
+
+    cols = _column_meta(nested_path)
+    expected_dict = {"tags.list.element", "meta.status", "attrs.key_value.value", "dict_code"}
+    for path_name, col in cols.items():
+        assert _has_dict(col) == (path_name in expected_dict), path_name
+    _assert_footer_page_indexes(nested_path, expect_page_index=True)
+    roundtripped = pq.read_table(nested_path)
+    assert roundtripped.equals(nested_table)
+    assert roundtripped.to_pylist() == nested_table.to_pylist()
+
+    # Empty table and all-excluded schema write cleanly with schema preserved.
+    all_excluded_schema = pa.schema(
+        [("comment_id", pa.string()), ("body_text", pa.string()), ("score", pa.float64())]
+    )
+    assert parquet_layout._default_dictionary_columns(all_excluded_schema) == []
+    empty_table = pa.table({f.name: pa.array([], type=f.type) for f in all_excluded_schema}, schema=all_excluded_schema)
+    empty_path = tmp_path / f"empty_{writer_cls.__name__}.parquet"
+    with writer_cls(empty_path, all_excluded_schema, compression="zstd") as writer:
+        writer.write_table(empty_table)
+    with pq.ParquetFile(empty_path) as file:
+        assert file.metadata.num_rows == 0
+        assert file.read().equals(empty_table, check_metadata=True)
+
+    non_empty_excluded = pa.table(
+        {"comment_id": ["c1", "c2"], "body_text": ["a", "b"], "score": [1.0, 2.0]},
+        schema=all_excluded_schema,
+    )
+    all_plain_path = tmp_path / f"all_plain_{writer_cls.__name__}.parquet"
+    with writer_cls(all_plain_path, all_excluded_schema, compression="zstd") as writer:
+        writer.write_table(non_empty_excluded)
+    assert all(not _has_dict(col) for col in _column_meta(all_plain_path).values())
+    _assert_footer_page_indexes(all_plain_path, expect_page_index=True)
+    assert pq.read_table(all_plain_path).equals(non_empty_excluded, check_metadata=True)

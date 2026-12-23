@@ -18,6 +18,7 @@ ROW_GROUP_BYTES = 32 * 1024**2
 MAX_ROW_GROUP_BYTES = 64 * 1024**2
 ROW_GROUP_ROWS = 128 * 1024
 PAGE_BYTES = 256 * 1024
+DEFAULT_DICTIONARY_PAGESIZE_LIMIT = 48 * 1024
 FOOTER_WARNING_BYTES = 14 * 1024**2
 KEY_INDEX_META_KEY = b"spicy_regs.key_index.v1"
 
@@ -39,7 +40,11 @@ _TABLE_LAYOUTS = {
     "cms_medicare_provider": TableLayoutPolicy(8_000, ("observation_id", "raw_row_json"), page_index=False),
     "hospital_cost_report_cells": TableLayoutPolicy(16_000, ("value_raw",), page_index=False),
     "documents": TableLayoutPolicy(8_000, ("source_sha256",), bound_dictionary=True),
-    "federal_register": TableLayoutPolicy(8_000, ("abstract",)),
+    "federal_register": TableLayoutPolicy(
+        8_000,
+        ("abstract", "title", "html_url", "pdf_url", "body_html_url", "document_number", "docket_ids.list.element"),
+        bound_dictionary=True,
+    ),
     "court_opinion_clusters": TableLayoutPolicy(
         50_000, ("case_name", "case_name_full", "absolute_url", "slug"),
         omit_statistics=(
@@ -64,8 +69,48 @@ _PAYLOAD = re.compile(
 )
 _METADATA_SUFFIXES = ("_date", "_at", "_status", "_scope", "_id", "_code", "_type", "_count", "_url")
 
+# Schema-guided default dictionary selection for streaming writers without a TableLayoutPolicy.
+# Exclude prose/payloads, high-cardinality identifiers/hashes/URLs/paths/names/timestamps, and
+# non-dictionary-friendly types so readers never pull multi-hundred-KiB dictionary pages per row group.
+_DICT_LOW_CARD_SUFFIXES = (
+    "_status",
+    "_scope",
+    "_type",
+    "_code",
+    "_kind",
+    "_level",
+    "_flag",
+    "_role",
+    "_category",
+    "_count",
+    "_year",
+    "_month",
+    "_quarter",
+    "_period",
+    "_frequency",
+    "_chamber",
+    "_state",
+    "_country",
+    "_jurisdiction",
+    "_source",
+    "_method",
+    "_rule",
+)
+_DICT_PAYLOAD = re.compile(
+    r"(?:^|_)(?:json|text|body|content|comment|description|abstract|summary|html|markdown|raw|blob|"
+    r"url|uri|xml|narrative|snippet|notes|note|payload|heading)(?:_|$)"
+)
+_DICT_HIGH_CARD = re.compile(
+    r"(?:^|_)(?:id|ids|uuid|guid|hash|sha1|sha256|sha512|md5|digest|etag|checksum|"
+    r"url|urls|uri|uris|href|link|links|path|paths|xpath|filepath|filename|locator|slug|key|keys|ref|refs|token|"
+    r"title|titles|name|names|email|emails|phone|phones|fax|address|address1|address2|street|"
+    r"uei|duns|ein|ssn|tin|npi|cik|document_number|docket_number|tracking_nbr|petition_nbr|"
+    r"timestamp|dt_(?:posted|created|updated|modified|filed|received)|"
+    r"modify_date|date_created|date_modified|last_modified)(?:_|$)|_at(?:_utc|_iso)?$"
+)
 
-def _leaf_paths(schema, *, statistics=False):
+
+def _iter_leaves(schema):
     def leaves(path, dtype, name):
         if pa.types.is_dictionary(dtype):
             yield from leaves(path, dtype.value_type, name)
@@ -77,17 +122,55 @@ def _leaf_paths(schema, *, statistics=False):
         elif pa.types.is_map(dtype):
             yield from leaves(f"{path}.key_value.key", dtype.key_type, "key")
             yield from leaves(f"{path}.key_value.value", dtype.item_type, "value")
-        elif not statistics:
-            yield path
-        elif pa.types.is_binary(dtype) or pa.types.is_large_binary(dtype):
-            return
-        elif pa.types.is_string(dtype) or pa.types.is_large_string(dtype):
-            if name.endswith(_METADATA_SUFFIXES) or not _PAYLOAD.search(name):
-                yield path
         else:
-            yield path
+            yield path, dtype, name
 
-    return [path for field in schema for path in leaves(field.name, field.type, field.name)]
+    for field in schema:
+        yield from leaves(field.name, field.type, field.name)
+
+
+def _is_non_dictionary_type(dtype) -> bool:
+    return (
+        pa.types.is_floating(dtype)
+        or pa.types.is_decimal(dtype)
+        or pa.types.is_binary(dtype)
+        or pa.types.is_large_binary(dtype)
+        or pa.types.is_fixed_size_binary(dtype)
+        or pa.types.is_binary_view(dtype)
+        or pa.types.is_boolean(dtype)
+        or pa.types.is_null(dtype)
+    )
+
+
+def _use_default_dictionary(dtype, name: str) -> bool:
+    if _is_non_dictionary_type(dtype):
+        return False
+    low = name.lower()
+    if _DICT_HIGH_CARD.search(low) and not low.endswith(_DICT_LOW_CARD_SUFFIXES):
+        return False
+    if _DICT_PAYLOAD.search(low) and not low.endswith((*_DICT_LOW_CARD_SUFFIXES, "_date")):
+        return False
+    return True
+
+
+def _default_dictionary_columns(schema) -> list[str]:
+    """Select Parquet leaf paths suited for dictionary encoding on streaming writers."""
+    return [path for path, dtype, name in _iter_leaves(schema) if _use_default_dictionary(dtype, name)]
+
+
+def _leaf_paths(schema, *, statistics=False):
+    if not statistics:
+        return [path for path, _, _ in _iter_leaves(schema)]
+    paths = []
+    for path, dtype, name in _iter_leaves(schema):
+        if pa.types.is_binary(dtype) or pa.types.is_large_binary(dtype) or pa.types.is_binary_view(dtype):
+            continue
+        if pa.types.is_string(dtype) or pa.types.is_large_string(dtype) or pa.types.is_string_view(dtype):
+            if name.endswith(_METADATA_SUFFIXES) or not _PAYLOAD.search(name):
+                paths.append(path)
+        else:
+            paths.append(path)
+    return paths
 
 
 def _statistics(schema):
@@ -182,12 +265,18 @@ class ParquetWriter(pq.ParquetWriter):
             raise ValueError("max_bytes must be positive")
         self._max_bytes = min(max_bytes, MAX_ROW_GROUP_BYTES)
         self._layout_rows = layout.row_group_rows if layout else ROW_GROUP_ROWS
-        if layout:
-            options.setdefault("use_dictionary", [p for p in _leaf_paths(schema) if p not in layout.disable_dictionary])
-            if layout.bound_dictionary:
-                # Leave room for the final batch before Arrow checks the dictionary size.
-                options.setdefault("dictionary_pagesize_limit", 192 * 1024)
-                options.setdefault("write_batch_size", 128)
+        if "use_dictionary" not in options:
+            if layout:
+                options["use_dictionary"] = [
+                    p for p in _leaf_paths(schema) if p not in layout.disable_dictionary
+                ]
+            else:
+                options["use_dictionary"] = _default_dictionary_columns(schema)
+                options.setdefault("dictionary_pagesize_limit", DEFAULT_DICTIONARY_PAGESIZE_LIMIT)
+        if layout and layout.bound_dictionary and options.get("use_dictionary") is not False:
+            # Leave room for the final batch before Arrow checks the dictionary size.
+            options.setdefault("dictionary_pagesize_limit", 192 * 1024)
+            options.setdefault("write_batch_size", 128)
         if "write_statistics" not in options:
             omitted = layout.omit_statistics if layout else ()
             options["write_statistics"] = [p for p in _statistics(schema) if p not in omitted]
