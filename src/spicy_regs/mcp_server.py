@@ -1741,7 +1741,15 @@ def _build_connection_inputs(con, publication):
                     "tables": {},
                 }
             break
-        path_strs = [str(p) for p in paths]
+        from spicy_regs.spicyentities_remote_client import _escape_duckdb_glob
+
+        path_strs: list[str] = []
+        for p in paths:
+            raw_str = str(p)
+            path_strs.append(raw_str)
+            escaped_str = _escape_duckdb_glob(raw_str)
+            if escaped_str != raw_str:
+                path_strs.append(escaped_str)
         allowed_paths.extend(path_strs)
         for p_str in path_strs:
             extra_immutable_paths[p_str] = "spicyentities_publication"

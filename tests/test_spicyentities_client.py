@@ -1174,3 +1174,55 @@ def test_remote_publication_v2_fail_closed_validation_and_glob_safety(
     with remote._open_hardened_duckdb((p_bracket,)) as con:
         assert con.execute(f"SELECT src FROM {scan}").fetchall() == [("from_bracket",)]
 
+
+def test_mcp_query_sql_works_with_glob_metacharacters_in_spicyentities_cache_dir(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """P1-3 regression: MCP allowed_paths and extra_immutable_paths admit glob-escaped cache dirs like cache[1]."""
+    from spicy_regs import mcp_server as server
+    from spicy_regs import spicyentities_remote_client as remote
+    from spicy_regs.sources import publication
+    from tests.test_relationships_and_witness_profiles_mcp import _call_mcp_dict, _serve_root
+
+    monkeypatch.setenv("SPICYENTITIES_ALLOW_LOOPBACK_HTTP", "1")
+    remote.clear_spicyentities_remote_cache()
+
+    srv_root = tmp_path / "srv"
+    cache_bracket = tmp_path / "cache[1]"
+    cache_sibling = tmp_path / "cache1"
+    cache_sibling.mkdir(parents=True)
+
+    with _serve_root(srv_root) as (origin, _):
+        _write_remote_v2_publication(srv_root, base_url=origin)
+        pointer_url = f"{origin}/spicyentities/publication.v2.json"
+
+        monkeypatch.setenv("SPICYENTITIES_PUBLICATION_URL", pointer_url)
+        monkeypatch.setenv("SPICYENTITIES_CACHE_DIR", str(cache_bracket))
+        monkeypatch.setattr(server, "DATA_DIR", None)
+        monkeypatch.setattr(server, "TABLES", ())
+        monkeypatch.setattr(server, "R2_BASE_URL", str(tmp_path / "r2"))
+        monkeypatch.setattr(server, "_resolve_catalog_config", lambda: None)
+        monkeypatch.setattr(server, "load_public_http", lambda *_a, **_k: None)
+        monkeypatch.setattr(server, "_read_publication", lambda: server._Publication(publication.empty_index(), None, None))
+        server._reset_connection_cache()
+        mcp = server.build_server()
+
+        sql_res = _call_mcp_dict(
+            mcp,
+            "query_sql",
+            {
+                "sql": (
+                    "SELECT relationship_type, COUNT(*) AS n "
+                    "FROM spicyentities_projected_relationships "
+                    "GROUP BY relationship_type ORDER BY relationship_type"
+                )
+            },
+        )
+        assert sql_res["rows"] == [
+            ["former_official_of", 1],
+            ["testified_representing", 2],
+            ["ultimate_parent", 1],
+        ]
+        server._reset_connection_cache()
+
+
