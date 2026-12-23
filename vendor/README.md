@@ -38,7 +38,15 @@ name, so their digests are recorded here, hashed from the bytes at `000770ea`:
 | `spicy_docs-0.63.0-py3-none-any.whl` | `7e5786e93d2bd8dc9773313b6b4dcc5f8d96513da02de734f9011097b44d82e4` | 2,587,129 |
 | `spicy_docs-0.64.0-py3-none-any.whl` | `fbe34056c040b624c00b38117eb57f8b945e9ce5d188ec59de46454e2141ff0e` | 2,613,712 |
 
-- **Current reader provider** `spicy_docs-0.85.0+readers.20261207.1` (paired with `spicy_docs_citations-1.2.3+ss.kew8.20261207.1`, `sha256:74d716bb...`) is built deterministically (`SOURCE_DATE_EPOCH=1700000000`) from `spicy-docs` `codex/ss-kew8-citation-parser` commit `168d8eec` (tree `60e9c773...`). It preserves the shared unpaginated DOCX, DOC, and RTF reader (`#104`) and adds the `ss-kew8` citation parser, enacted names, bill context, `source_segments`, and annual CFR parenthesized section join (`26-1.401(k)-1`). The reader wheel SHA-256 is `7210324ec541eea48f50a251851d56e4d6e4db7b2b545b2be666d1f3b5c1cd93`. [Reader receipt](spicy_docs-0.85.0+readers.20261207.1.json) · [Citations receipt](spicy_docs_citations-1.2.3+ss.kew8.20261207.1.json)
+- **Current reader provider** `spicy_docs-0.85.0+readers.20261223.1` is built from `49312f53` (tree `aad5e22b...`,
+  `mikewolfd/spicy-docs` branch `claude/project-thread-lqjkx4`), the `.20261207.1` source plus one change: the GAO
+  recommendations reader accepts the export with or without its Director Phone column, which GAO dropped between
+  2026-12-21 and 2026-12-22, and still refuses any other header. Two clean `git archive` builds with
+  `SOURCE_DATE_EPOCH=1700000000` are byte-identical (`sha256:7a87c38d...`); no other packaged source file
+  differs from `.20261207.1`. The superseded wheel is recoverable from this adoption commit's parent; its receipt
+  remains. [Reader receipt](spicy_docs-0.85.0+readers.20261223.1.json)
+
+- **Prior reader provider** `spicy_docs-0.85.0+readers.20261207.1` (paired with `spicy_docs_citations-1.2.3+ss.kew8.20261207.1`, `sha256:74d716bb...`) is built deterministically (`SOURCE_DATE_EPOCH=1700000000`) from `spicy-docs` `codex/ss-kew8-citation-parser` commit `168d8eec` (tree `60e9c773...`). It preserves the shared unpaginated DOCX, DOC, and RTF reader (`#104`) and adds the `ss-kew8` citation parser, enacted names, bill context, `source_segments`, and annual CFR parenthesized section join (`26-1.401(k)-1`). The reader wheel SHA-256 is `7210324ec541eea48f50a251851d56e4d6e4db7b2b545b2be666d1f3b5c1cd93`. [Reader receipt](spicy_docs-0.85.0+readers.20261207.1.json) · [Citations receipt](spicy_docs_citations-1.2.3+ss.kew8.20261207.1.json)
 
 - **Prior reader provider** `spicy_docs-0.85.0+word.20261205.2` enables the shared unpaginated DOCX, DOC, and RTF reader in the Regulations.gov attachment backfill. The wheel SHA-256 is `557fb2fe92f3b7c81ec5dd74ec7490f437aaf0ca8f74b724f791a9792524d905`. [Build receipt](spicy_docs-0.85.0+word.20261205.2.json)
 
