@@ -919,6 +919,31 @@ def test_derivations_and_read_presets_reference_known_tables_and_columns() -> No
         assert guidance.get("limitations")
 
 
+def _contract_properties(table: str) -> dict[str, Any]:
+    family = odcs_contracts.family_for_table(table)
+    assert family is not None
+    loaded = odcs_contracts.load_enrolled_family_contract(family)
+    assert loaded is not None
+    schema = next(item for item in loaded[0]["schema"] if item["name"] == table)
+    return {prop["name"]: prop for prop in schema["properties"]}
+
+
+def test_linking_tables_are_known_and_their_copied_ids_link_to_a_single_key() -> None:
+    assert ddk_bridge.LINKING_TABLES <= ddk_bridge.TABLE_LAYERS.keys()
+    tables = {name for child, _, parent, _, _ in ddk_bridge._COPIED_ID_LINKS for name in (child, parent)}
+    props = {table: _contract_properties(table) for table in tables}
+    links = list(ddk_bridge._copied_id_relationships(props))
+    assert len(links) == len(ddk_bridge._COPIED_ID_LINKS) == 5
+    for child, column, parent, when, _ in ddk_bridge._COPIED_ID_LINKS:
+        assert props[child][column]["logicalType"] == props[parent][column]["logicalType"]
+        assert [name for name, prop in props[parent].items() if prop.get("primaryKey")] == [column]
+        assert when is None or props[child][when["field"]]["logicalType"] == "string"
+    resolved = {link["source"]["dataset"]: link["source"].get("when") for link in links}
+    assert resolved["scorecard-member-links"] == {"field": "resolution_status", "equals": "resolved"}
+    # A release without the other table, or without the column, states no link.
+    assert not list(ddk_bridge._copied_id_relationships({"member_vote_terms": props["member_vote_terms"]}))
+
+
 def test_e2e_scope_guidance_and_lookup_keys_published_into_catalog() -> None:
     """Scope guidance, lookup-keys, and starter presets publish cleanly for nominations, funding, press & scorecards."""
     pytest.importorskip("ddk")
@@ -982,6 +1007,9 @@ def test_e2e_scope_guidance_and_lookup_keys_published_into_catalog() -> None:
         assert "selected group of organizations" in sc_desc["limitations"]
         pub_desc = ds_by_alias["scorecard-publishers"]["contract"]["description"]
         assert "not every group that rates members of Congress" in pub_desc["limitations"]
+
+        marked = {alias for alias, ds in ds_by_alias.items() if "kind:linking" in ds["contract"].get("tags", ())}
+        assert marked == {"scorecard-item-links", "scorecard-member-links"}
 
         project_exts = catalog_doc["extensions"]["urn:ddk:catalog:assembly"]["projectExtensions"][0]["extensions"]
         preset_ids = {p["id"] for p in project_exts["urn:ddk:read-presets"]}
