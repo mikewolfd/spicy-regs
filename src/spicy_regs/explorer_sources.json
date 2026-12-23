@@ -2,6 +2,48 @@
   "format": "spicy-regs-explorer-sources",
   "version": 1,
   "sources": {
+    "govinfo-cdir": {
+      "id": "govinfo-cdir",
+      "name": "GovInfo Congressional Directory",
+      "url": "https://www.govinfo.gov/app/collection/CDIR",
+      "kind": "government",
+      "note": ""
+    },
+    "oira": {
+      "id": "oira",
+      "name": "RegInfo.gov Executive Order 12866 review and meeting reports",
+      "url": "https://www.reginfo.gov/public/do/XMLReportList",
+      "kind": "government",
+      "note": ""
+    },
+    "fara": {
+      "id": "fara",
+      "name": "Department of Justice Foreign Agents Registration Act (FARA) filings",
+      "url": "https://efile.fara.gov/",
+      "kind": "government",
+      "note": ""
+    },
+    "gsa-iolp": {
+      "id": "gsa-iolp",
+      "name": "General Services Administration Inventory of Owned and Leased Properties",
+      "url": "https://catalog.data.gov/dataset/inventory-of-owned-and-leased-properties-iolp",
+      "kind": "government",
+      "note": ""
+    },
+    "cms-cost-reports": {
+      "id": "cms-cost-reports",
+      "name": "Centers for Medicare & Medicaid Services hospital cost reports (Form CMS-2552-10)",
+      "url": "https://www.cms.gov/data-research/statistics-trends-and-reports/cost-reports/hospital-2552-2010-form",
+      "kind": "government",
+      "note": ""
+    },
+    "cms-open-payments": {
+      "id": "cms-open-payments",
+      "name": "Centers for Medicare & Medicaid Services Open Payments",
+      "url": "https://openpaymentsdata.cms.gov/",
+      "kind": "government",
+      "note": ""
+    },
     "congress": {
       "id": "congress",
       "name": "Congress.gov",
@@ -417,6 +459,30 @@
     }
   },
   "families": {
+    "oira-reviews": {
+      "sources": ["oira"]
+    },
+    "oira-meetings": {
+      "sources": ["oira"]
+    },
+    "fara": {
+      "sources": ["fara"]
+    },
+    "gsa-iolp": {
+      "sources": ["gsa-iolp"]
+    },
+    "hospital-cost-reports": {
+      "sources": ["cms-cost-reports"]
+    },
+    "cms-open-payments": {
+      "sources": ["cms-open-payments"]
+    },
+    "usaspending-awards": {
+      "sources": ["spending"]
+    },
+    "house-disbursement-pages": {
+      "sources": ["house-spending-pdf"]
+    },
     "bill-family": {
       "sources": [
         "govinfo-billstatus",
@@ -1020,6 +1086,21 @@
     }
   },
   "tables": {
+    "cbo_estimate_cards": {
+      "sources": ["cbo"]
+    },
+    "congress_bills": {
+      "sources": ["govinfo-billstatus", "congress"]
+    },
+    "laws": {
+      "sources": ["congress", "govinfo-laws"]
+    },
+    "committee_directory_entries": {
+      "sources": ["govinfo-cdir"]
+    },
+    "bill_subjects": {
+      "sources": ["govinfo-billstatus", "congress"]
+    },
     "bill_actions": {
       "sources": [
         "govinfo-billstatus"
@@ -1127,7 +1208,8 @@
     "committee_assignments": {
       "sources": [
         "house-rosters",
-        "senate-rosters"
+        "senate-rosters",
+        "govinfo-cdir"
       ]
     },
     "law_sections": {

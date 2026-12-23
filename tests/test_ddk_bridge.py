@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import replace
+from dataclasses import fields as dataclass_fields, make_dataclass, replace
 from hashlib import sha256
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib.util import find_spec
@@ -808,6 +808,61 @@ def test_full_table_layers_cover_the_export_inventory() -> None:
     assert classify("cbo_projection_error_summary_stats") == layer("source", "source_record", "publisher")
 
 
+def _named_sources(*tables: tuple[str, str]) -> dict[str, list[str]]:
+    collected: Any = [SimpleNamespace(family=family, table_name=name) for family, name in tables]
+    stated = ddk_bridge._publisher_discovery(collected)
+    return {
+        record["target"]["dataset"]: [publisher["name"] for publisher in record["publishers"]]
+        for record in stated["records"]
+    }
+
+
+def test_sources_are_named_by_table_then_family_and_left_out_when_unknown() -> None:
+    assert _named_sources(
+        ("bill-family", "cbo_estimate_cards"),
+        ("fara", "fara_filings"),
+        ("scorecards", "scorecard_items"),
+        ("not-listed", "not_listed"),
+    ) == {
+        "cbo-estimate-cards": ["Congressional Budget Office"],
+        "fara-filings": ["Department of Justice Foreign Agents Registration Act (FARA) filings"],
+    }
+
+
+def test_every_enrolled_table_with_sources_fits_the_discovery_limits() -> None:
+    tables: Any = [
+        SimpleNamespace(family=path.name.removesuffix(".odcs.json"), table_name=schema["name"])
+        for path in sorted((odcs_contracts.DEFAULT_ODCS_DIR / "families").glob("*.odcs.json"))
+        for schema in json.loads(path.read_text(encoding="utf-8"))["schema"]
+    ]
+    stated = ddk_bridge._publisher_discovery(tables)
+    # The site reads at most 1,024 records, 20 publishers in each and 512 KiB in all.
+    assert 300 < len(stated["records"]) <= 1024
+    assert all(len(record["publishers"]) <= 20 for record in stated["records"])
+    assert all(item["url"].startswith("https://") for record in stated["records"] for item in record["publishers"])
+    # DDK adds each table's contract to its record, about 350 bytes.
+    assert len(json.dumps(stated)) + 350 * len(stated["records"]) < 512 * 1024
+
+
+@pytest.mark.parametrize("takes_dates", [False, True])
+def test_publish_dates_are_sent_once_ddk_takes_them(monkeypatch: pytest.MonkeyPatch, takes_dates: bool) -> None:
+    pytest.importorskip("ddk")
+    dp = ddk_bridge._load_ddk_publication()
+    names = [field.name for field in dataclass_fields(dp.ExternalTableSpec) if field.name != "dates"]
+    spec = make_dataclass("Spec", [(name, Any, None) for name in [*names, *(["dates"] if takes_dates else [])]])
+    monkeypatch.setattr(ddk_bridge, "_load_ddk_publication", lambda: SimpleNamespace(ExternalTableSpec=spec))
+    table = ddk_bridge.CollectedTable(
+        family="members", table_name="members", domain="spicygov", contract={}, contract_path=Path("x"),
+        contract_sha256="0" * 64, schema_obj={"name": "members", "dataGranularityDescription": "One member."},
+        arrow_schema=pa.schema([]), partition_keys=(), members=(), generation_digest="0" * 64,
+        published_at="2026-12-22T03:00:00Z",
+    )
+    collection: Any = SimpleNamespace(tables=(table, replace(table, published_at=None)))
+    dated, undated = ddk_bridge._to_ddk_external_tables(collection)
+    assert getattr(dated, "dates", None) == ({"publishedAt": "2026-12-22T03:00:00Z"} if takes_dates else None)
+    assert getattr(undated, "dates", None) is None
+
+
 def test_derivations_and_read_presets_reference_known_tables_and_columns() -> None:
     all_derivs = ddk_bridge._all_derivations()
     assert len(all_derivs) >= 120
@@ -1559,6 +1614,17 @@ def test_e2e_loopback_pilot_subset_dry_run_publish_full_and_range_readback() -> 
         assembly = catalog_doc["extensions"]["urn:ddk:catalog:assembly"]
         assert assembly.get("unknownOrigins", []) == []
         extensions = assembly["projectExtensions"][0]["extensions"]
+        named = {
+            record["target"]["datasetId"]: record for record in extensions["urn:ddk:publisher:discovery"]["records"]
+        }
+        # Each record must carry the published contract's own fingerprint, or the site refuses it.
+        for alias in ("bill-sections", "cbo-cost-estimates", "proceedings"):
+            dataset = ds_by_alias[alias]
+            target = named[dataset["id"]]["target"]
+            assert target["definition"]["sourceSha256"] == dataset["definition"]["source"]["sha256"]
+        assert named[ds_by_alias["cbo-cost-estimates"]["id"]]["publishers"] == [
+            {"name": "Congressional Budget Office", "url": "https://www.cbo.gov/cost-estimates"}
+        ]
         published_derivs = {
             (edge["upstream"], edge["downstream"])
             for edge in extensions["urn:ddk:lineage:derivations"]
