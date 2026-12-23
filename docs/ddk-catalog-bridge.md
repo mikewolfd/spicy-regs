@@ -133,6 +133,18 @@ Key mapping guarantees:
 
 ---
 
+## Sources and publish dates
+
+Each table's original sources come from `src/spicy_regs/explorer_sources.json`, the same list the
+Explorer uses. A table's own entry replaces its family's. The bridge writes them as publisher records in
+`extensions["urn:ddk:publisher:discovery"]`. A table with no stated source gets no record, and the DDK
+site says that its source isn't stated. Don't guess one: leave it blank until the code or the agency's
+page settles it.
+
+The bridge also passes each family's `publishedAt` as the table's publish date, once the vendored DDK
+wheel accepts `dates` on `ExternalTableSpec` (data-design-kit PR 117). That date is when we published the
+files, not when the source last changed.
+
 ## Name the key indexes that match
 
 `scripts/publish_key_indexes.py` publishes small sorted files that map a key to row positions,

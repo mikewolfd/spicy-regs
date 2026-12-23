@@ -17,9 +17,9 @@ installs require zero ``ddk`` runtime dependency.
 from __future__ import annotations
 
 import argparse
-from collections.abc import Callable, Collection, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass
+from dataclasses import dataclass, fields
 from datetime import datetime, timezone
 from functools import partial
 from hashlib import sha256
@@ -557,6 +557,26 @@ def _all_derivations() -> tuple[dict[str, str], ...]:
                     )
     return tuple(merged)
 
+
+def _publisher_discovery(tables: Iterable[CollectedTable]) -> dict[str, Any]:
+    """Name the original sources ``explorer_sources.json`` states for each table.
+
+    A table's own entry replaces its family's, as in ``explorer_metadata.build_bundle``.
+    A table with no stated source gets no record, so readers are told that it is blank.
+    """
+    registry = json.loads(Path(__file__).with_name("explorer_sources.json").read_text(encoding="utf-8"))
+    records: list[dict[str, Any]] = []
+    for table in tables:
+        origin = {**registry["families"].get(table.family, {}), **registry["tables"].get(table.table_name, {})}
+        sources = [registry["sources"][key] for key in origin.get("sources", ())]
+        if sources:
+            records.append({
+                "target": {"kind": "dataset", "dataset": _normalize_dataset_alias(table.table_name)},
+                "publishers": [{"name": source["name"], "url": source["url"]} for source in sources],
+            })
+    return {"schemaVersion": 1, "records": records}
+
+
 class _ReadPreset(TypedDict):
     id: str
     dataset: str
@@ -582,6 +602,7 @@ class _TableScopeGuidance(TypedDict, total=False):
 _LOOKUP_KEYS_EXT = "urn:ddk:catalog:lookup-keys"
 SEARCH_SOURCE_MAP_EXT = "urn:ddk:search:source-map"
 KEY_INDEXES_EXT = "urn:ddk:catalog:key-indexes"
+PUBLISHER_DISCOVERY_EXT = "urn:ddk:publisher:discovery"
 #: A reader scans a smaller dataset quickly enough that naming its identity index is not worth the catalog bytes.
 KEY_INDEX_IDENTITY_MIN_BYTES = 16_000_000
 #: The extension's limit on key columns. One longer entry would make DDK refuse every index.
@@ -3202,6 +3223,8 @@ class CollectedTable:
     partition_keys: tuple[str, ...]
     members: tuple[CollectedMember, ...]
     generation_digest: str
+    #: When the publisher selected this generation. Not when the source last changed its data.
+    published_at: str | None = None
 
 
 @dataclass(frozen=True)
@@ -3660,8 +3683,11 @@ def collect_pilot_external_tables(
                         f"Generation root {gen_prefix}/artifact.json digest disagrees with {pub.INDEX_V2_KEY}"
                     )
 
+        fam_published_at: str | None = None
         if isinstance(fam_entry.get("publishedAt"), str) and fam_entry["publishedAt"].strip():
-            upstream_timestamps.append(_parse_utc_timestamp(fam_entry["publishedAt"], label=f"{family}.publishedAt"))
+            fam_instant = _parse_utc_timestamp(fam_entry["publishedAt"], label=f"{family}.publishedAt")
+            upstream_timestamps.append(fam_instant)
+            fam_published_at = _format_utc_timestamp(fam_instant)
         family_generations[family] = gen_digest
 
         tables_map = fam_entry.get("tables")
@@ -3835,6 +3861,7 @@ def collect_pilot_external_tables(
                     partition_keys=eff_partition_keys,
                     members=tuple(member_specs),
                     generation_digest=gen_digest,
+                    published_at=fam_published_at,
                 )
             )
 
@@ -3896,10 +3923,13 @@ def collect_pilot_external_tables(
             {f"{k}.parquet": v.get("publication") if isinstance(v, dict) else None for k, v in native.items()},
         )
 
+        rm_published_at: str | None = None
         for ts_field in ("asserted_at", "published_at"):
             ts_val = rm_manifest.get(ts_field)
             if isinstance(ts_val, str) and ts_val.strip():
-                upstream_timestamps.append(_parse_utc_timestamp(ts_val, label=f"rulemaking.{ts_field}"))
+                rm_instant = _parse_utc_timestamp(ts_val, label=f"rulemaking.{ts_field}")
+                upstream_timestamps.append(rm_instant)
+                rm_published_at = _format_utc_timestamp(rm_instant)
                 break
         family_generations["rulemaking"] = snapshot_id
 
@@ -3961,6 +3991,7 @@ def collect_pilot_external_tables(
                         ),
                     ),
                     generation_digest=snapshot_id,
+                    published_at=rm_published_at,
                 )
             )
 
@@ -4035,6 +4066,8 @@ def _to_ddk_external_tables(
     allow_insecure_http: bool = False,
 ) -> tuple[Any, ...]:
     dp = _load_ddk_publication()
+    # The vendored DDK gains per-table dates in a later release. Until then the catalog states none.
+    takes_dates = any(field.name == "dates" for field in fields(dp.ExternalTableSpec))
     result: list[Any] = []
     for table in collection.tables:
         members = tuple(
@@ -4087,6 +4120,7 @@ def _to_ddk_external_tables(
                 layer=layer_cls.layer,
                 model=model,
                 row_meaning=row_meaning,
+                **({"dates": {"publishedAt": table.published_at}} if takes_dates and table.published_at else {}),
             )
         )
     return tuple(result)
@@ -4473,6 +4507,9 @@ def build_pilot_bridge_bundle(
         extensions_dict[SEARCH_SOURCE_MAP_EXT] = search_source_map
     if key_indexes:
         extensions_dict[KEY_INDEXES_EXT] = key_indexes
+    discovery = _publisher_discovery(collection.tables)
+    if discovery["records"]:
+        extensions_dict[PUBLISHER_DISCOVERY_EXT] = discovery
     extensions = extensions_dict or None
     cross_rels = _extract_cross_catalog_relationships(
         table_names,
