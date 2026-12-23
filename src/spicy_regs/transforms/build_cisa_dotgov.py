@@ -14,19 +14,21 @@ from spicy_regs.parquet_rows import write_rows
 TABLE = "cisa_dotgov_domains"
 OUTPUT = f"{TABLE}.parquet"
 
-SCHEMA = pa.schema([
-    ("domain_name", pa.string()),
-    ("domain_status", pa.string()),
-    ("domain_type_raw", pa.string()),
-    ("domain_type_group", pa.string()),
-    ("agency", pa.string()),
-    ("organization_name", pa.string()),
-    ("city", pa.string()),
-    ("state", pa.string()),
-    ("has_security_contact_email", pa.bool_()),
-    ("observed_at", pa.string()),
-    ("source_locator_json", pa.string()),
-])
+SCHEMA = pa.schema(
+    [
+        ("domain_name", pa.string()),
+        ("domain_status", pa.string()),
+        ("domain_type_raw", pa.string()),
+        ("domain_type_group", pa.string()),
+        ("agency", pa.string()),
+        ("organization_name", pa.string()),
+        ("city", pa.string()),
+        ("state", pa.string()),
+        ("has_security_contact_email", pa.bool_()),
+        ("observed_at", pa.string()),
+        ("source_locator_json", pa.string()),
+    ]
+)
 SCHEMAS = {TABLE: SCHEMA}
 
 

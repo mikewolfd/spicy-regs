@@ -2,7 +2,7 @@
   "schema_version": "wave3-regs-meta-fragment@1",
   "stream": "3D",
   "branch": "feat/3d-gov-infra",
-  "description": "Declarative Wave 3D family, table_metadata, ODCS contract, and table_joins additions for CISA .gov, OpenStates CC0 50-state, USAC E-Rate, EPA TRI, and OPM Plum Book (merged into shared registries by 3-INT).",
+  "description": "Declarative Wave 3D family, table_metadata, ODCS contract, explorer_sources, and table_joins additions for CISA .gov, OpenStates CC0 50-state, USAC E-Rate, EPA TRI, and OPM Plum Book (merged into shared registries by 3-INT).",
   "family_tables": {
     "cisa-dotgov": [
       "cisa_dotgov_domains"
@@ -23,6 +23,52 @@
     "opm-plumbook": [
       "opm_plum_positions"
     ]
+  },
+  "odcs_contracts": {
+    "family_domain_assignments": {
+      "cisa-dotgov": ["SpicyEntities", ["spicygov"]],
+      "openstates-people": ["SpicyEntities", ["spicycongress", "spicygov"]],
+      "usac-erate": ["SpicyEntities", ["spicygov"]],
+      "epa-tri": ["spicygov", ["SpicyEntities"]],
+      "opm-plumbook": ["SpicyEntities", ["spicygov"]]
+    }
+  },
+  "explorer_sources": {
+    "cisa-dotgov": {
+      "id": "cisa-dotgov",
+      "name": "CISA GetGov (.gov) Domain Registry",
+      "url": "https://get.gov/",
+      "kind": "government",
+      "note": "Official cisagov/dotgov-data CSV snapshots with security_contact_email stripped."
+    },
+    "openstates-people": {
+      "id": "openstates-people",
+      "name": "OpenStates People (CC0-1.0)",
+      "url": "https://github.com/openstates/people",
+      "kind": "civic",
+      "note": "CC0-1.0 50-state, DC, and PR state legislator, chamber, and committee YAML archive."
+    },
+    "usac-erate": {
+      "id": "usac-erate",
+      "name": "USAC E-Rate Open Data (Socrata)",
+      "url": "https://opendata.usac.org/",
+      "kind": "government",
+      "note": "E-Rate service providers (SPIN) and billed entities (BEN) carrying leading-zero-preserving 10-digit TEXT FCC FRNs."
+    },
+    "epa-tri": {
+      "id": "epa-tri",
+      "name": "EPA Toxics Release Inventory (TRI) Basic Data Files",
+      "url": "https://www.epa.gov/toxics-release-inventory-tri-program/tri-basic-data-files-calendar-years-1987-present",
+      "kind": "government",
+      "note": "Annual US TRI Basic CSV/ZIP releases (broken 500 mv_tri_basic_download endpoint forbidden)."
+    },
+    "opm-plumbook": {
+      "id": "opm-plumbook",
+      "name": "OPM Plum Book / GovInfo GPO-PLUMBOOK-2024",
+      "url": "https://www.opm.gov/about-us/open-government/plum-reporting/",
+      "kind": "government",
+      "note": "Occupied political-appointee executive positions (PAS, PA, NA, SC; career CA and vacant seats excluded)."
+    }
   },
   "table_metadata": {
     "cisa_dotgov_domains": {
@@ -101,25 +147,43 @@
   },
   "table_joins": [
     {
-      "left_table": "openstates_roles",
-      "left_column": "ocd_person_id",
-      "right_table": "openstates_people",
-      "right_column": "ocd_person_id",
-      "relationship": "many_to_one"
+      "child": "openstates_roles",
+      "child_columns": ["ocd_person_id"],
+      "parent": "openstates_people",
+      "parent_columns": ["ocd_person_id"],
+      "kind": "unmeasured",
+      "reason": "OpenStates legislative and committee roles reference canonical ocd-person records from the same pinned snapshot.",
+      "measured_via": null,
+      "baseline_keys": null,
+      "baseline_missing": null,
+      "floor_pct": null,
+      "expected_cardinality": "one"
     },
     {
-      "left_table": "openstates_roles",
-      "left_column": "ocd_organization_id",
-      "right_table": "openstates_organizations",
-      "right_column": "ocd_organization_id",
-      "relationship": "many_to_one"
+      "child": "openstates_roles",
+      "child_columns": ["ocd_organization_id"],
+      "parent": "openstates_organizations",
+      "parent_columns": ["ocd_organization_id"],
+      "kind": "unmeasured",
+      "reason": "OpenStates legislative chamber and committee roles reference canonical ocd-organization records when populated.",
+      "measured_via": null,
+      "baseline_keys": null,
+      "baseline_missing": null,
+      "floor_pct": null,
+      "expected_cardinality": "one"
     },
     {
-      "left_table": "epa_tri_releases",
-      "left_column": "tri_facility_id",
-      "right_table": "epa_tri_facilities",
-      "right_column": "tri_facility_id",
-      "relationship": "many_to_one"
+      "child": "epa_tri_releases",
+      "child_columns": ["reporting_year", "tri_facility_id"],
+      "parent": "epa_tri_facilities",
+      "parent_columns": ["reporting_year", "tri_facility_id"],
+      "kind": "unmeasured",
+      "reason": "EPA TRI chemical release rows belong 1:1 to their (reporting_year, tri_facility_id) facility-year parent row.",
+      "measured_via": null,
+      "baseline_keys": null,
+      "baseline_missing": null,
+      "floor_pct": null,
+      "expected_cardinality": "one"
     }
   ]
 }

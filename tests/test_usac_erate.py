@@ -21,51 +21,53 @@ ENTITIES_URL = "https://opendata.usac.org/resource/7i5i-83qf.json"
 OBSERVED_AT = "2026-12-23T12:00:00Z"
 
 
-def test_usac_erate_pipeline_preserves_leading_zero_text_frns(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_usac_erate_pipeline_preserves_leading_zero_text_frns(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("SPICYGOV_RAW_ROOT", str(tmp_path / "raw"))
     prov_path = tmp_path / "providers.json"
     ben_path = tmp_path / "entities.json"
     prov_path.write_text(
-        json.dumps([
-            {
-                "spin": "143001197",
-                "service_provider_name": "Fiber Net LLC",
-                "spin_frn": "0001234567",
-                "city": "Denver",
-                "state": "CO",
-                "zip": "80202",
-            },
-            {
-                "spin": "143009999",
-                "service_provider_name": "Padded Net Inc",
-                "spin_frn": "987654",
-                "city": "Austin",
-                "state": "TX",
-                "zip": "78701",
-            },
-            {
-                "spin": "143000000",
-                "service_provider_name": "Zero Sentinel",
-                "spin_frn": "0000000000",
-                "state": "FL",
-            },
-        ]),
+        json.dumps(
+            [
+                {
+                    "spin": "143001197",
+                    "service_provider_name": "Fiber Net LLC",
+                    "spin_frn": "0001234567",
+                    "city": "Denver",
+                    "state": "CO",
+                    "zip": "80202",
+                },
+                {
+                    "spin": "143009999",
+                    "service_provider_name": "Padded Net Inc",
+                    "spin_frn": "987654",
+                    "city": "Austin",
+                    "state": "TX",
+                    "zip": "78701",
+                },
+                {
+                    "spin": "143000000",
+                    "service_provider_name": "Zero Sentinel",
+                    "spin_frn": "0000000000",
+                    "state": "FL",
+                },
+            ]
+        ),
         encoding="utf-8",
     )
     ben_path.write_text(
-        json.dumps([
-            {
-                "ben": "120001",
-                "billed_entity_name": "Springfield Public Library",
-                "entity_type": "Library",
-                "billed_entity_frn": "0018432109",
-                "city": "Springfield",
-                "state": "IL",
-                "zip": "62701",
-            }
-        ]),
+        json.dumps(
+            [
+                {
+                    "ben": "120001",
+                    "billed_entity_name": "Springfield Public Library",
+                    "entity_type": "Library",
+                    "billed_entity_frn": "0018432109",
+                    "city": "Springfield",
+                    "state": "IL",
+                    "zip": "62701",
+                }
+            ]
+        ),
         encoding="utf-8",
     )
 

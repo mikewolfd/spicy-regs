@@ -106,12 +106,14 @@ def main() -> None:
         media_format=args.format,
     )
     print(
-        json.dumps({
-            "directory": str(args.output_dir / "generation"),
-            "sourceEvidence": str(evidence_dir),
-            "logicalId": artifact.pin.logical_id,
-            "artifactDigest": artifact.pin.artifact_digest,
-        })
+        json.dumps(
+            {
+                "directory": str(args.output_dir / "generation"),
+                "sourceEvidence": str(evidence_dir),
+                "logicalId": artifact.pin.logical_id,
+                "artifactDigest": artifact.pin.artifact_digest,
+            }
+        )
     )
 
 

@@ -136,12 +136,14 @@ def main() -> None:
         crosscheck_pdf_url=args.crosscheck_pdf_url,
     )
     print(
-        json.dumps({
-            "directory": str(args.output_dir / "generation"),
-            "sourceEvidence": str(evidence_dir),
-            "logicalId": artifact.pin.logical_id,
-            "artifactDigest": artifact.pin.artifact_digest,
-        })
+        json.dumps(
+            {
+                "directory": str(args.output_dir / "generation"),
+                "sourceEvidence": str(evidence_dir),
+                "logicalId": artifact.pin.logical_id,
+                "artifactDigest": artifact.pin.artifact_digest,
+            }
+        )
     )
 
 

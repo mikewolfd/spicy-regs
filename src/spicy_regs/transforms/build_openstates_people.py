@@ -16,46 +16,53 @@ PEOPLE_TABLE = "openstates_people"
 ORGS_TABLE = "openstates_organizations"
 ROLES_TABLE = "openstates_roles"
 
-PEOPLE_SCHEMA = pa.schema([
-    ("ocd_person_id", pa.string()),
-    ("name", pa.string()),
-    ("given_name", pa.string()),
-    ("family_name", pa.string()),
-    ("birth_year", pa.int32()),
-    ("primary_party", pa.string()),
-    ("other_names_json", pa.string()),
-    ("external_ids_json", pa.string()),
-    ("state_code", pa.string()),
-    ("record_status", pa.string()),
-    ("source_locator_json", pa.string()),
-])
+PEOPLE_SCHEMA = pa.schema(
+    [
+        ("ocd_person_id", pa.string()),
+        ("name", pa.string()),
+        ("given_name", pa.string()),
+        ("family_name", pa.string()),
+        ("birth_year", pa.int32()),
+        ("primary_party", pa.string()),
+        ("other_names_json", pa.string()),
+        ("external_ids_json", pa.string()),
+        ("state_code", pa.string()),
+        ("record_status", pa.string()),
+        ("role_bucket", pa.string()),
+        ("source_locator_json", pa.string()),
+    ]
+)
 
-ORGS_SCHEMA = pa.schema([
-    ("ocd_organization_id", pa.string()),
-    ("name", pa.string()),
-    ("classification", pa.string()),
-    ("chamber", pa.string()),
-    ("jurisdiction", pa.string()),
-    ("state_code", pa.string()),
-    ("parent_organization_id", pa.string()),
-    ("source_locator_json", pa.string()),
-])
+ORGS_SCHEMA = pa.schema(
+    [
+        ("ocd_organization_id", pa.string()),
+        ("name", pa.string()),
+        ("classification", pa.string()),
+        ("chamber", pa.string()),
+        ("jurisdiction", pa.string()),
+        ("state_code", pa.string()),
+        ("parent_organization_id", pa.string()),
+        ("source_locator_json", pa.string()),
+    ]
+)
 
-ROLES_SCHEMA = pa.schema([
-    ("role_record_id", pa.string()),
-    ("ocd_person_id", pa.string()),
-    ("role_kind", pa.string()),
-    ("role_type", pa.string()),
-    ("ocd_organization_id", pa.string()),
-    ("jurisdiction", pa.string()),
-    ("state_code", pa.string()),
-    ("district", pa.string()),
-    ("party", pa.string()),
-    ("role_title", pa.string()),
-    ("start_date", pa.string()),
-    ("end_date", pa.string()),
-    ("source_locator_json", pa.string()),
-])
+ROLES_SCHEMA = pa.schema(
+    [
+        ("role_record_id", pa.string()),
+        ("ocd_person_id", pa.string()),
+        ("role_kind", pa.string()),
+        ("role_type", pa.string()),
+        ("ocd_organization_id", pa.string()),
+        ("jurisdiction", pa.string()),
+        ("state_code", pa.string()),
+        ("district", pa.string()),
+        ("party", pa.string()),
+        ("role_title", pa.string()),
+        ("start_date", pa.string()),
+        ("end_date", pa.string()),
+        ("source_locator_json", pa.string()),
+    ]
+)
 
 SCHEMAS = {
     PEOPLE_TABLE: PEOPLE_SCHEMA,
@@ -98,28 +105,33 @@ def build_openstates_people(records: Iterable[Mapping[str, Any]], output_dir: Pa
                 raise ValueError(f"Duplicate ocd_person_id in transform input: {pid!r}")
             seen_people.add(pid)
             birth_year = rec.get("birth_year")
-            if birth_year is not None and type(birth_year) is not int:
+            if birth_year is not None and (not isinstance(birth_year, int) or isinstance(birth_year, bool)):
                 raise ValueError(f"birth_year must be an integer or None, got {birth_year!r}")
-            people_rows.append({
-                "ocd_person_id": pid,
-                "name": str(rec["name"]),
-                "given_name": rec.get("given_name"),
-                "family_name": rec.get("family_name"),
-                "birth_year": birth_year,
-                "primary_party": rec.get("primary_party"),
-                "other_names_json": _json_str(rec.get("other_names") or []),
-                "external_ids_json": _json_str(rec.get("external_ids") or {}),
-                "state_code": rec.get("state_code"),
-                "record_status": str(rec.get("record_status") or "active"),
-                "source_locator_json": locator_json,
-            })
-            for role in rec.get("roles") or ():
-                buffered_person_roles.append({
+            people_rows.append(
+                {
                     "ocd_person_id": pid,
-                    "party": rec.get("primary_party"),
-                    "role": role,
+                    "name": str(rec["name"]),
+                    "given_name": rec.get("given_name"),
+                    "family_name": rec.get("family_name"),
+                    "birth_year": birth_year,
+                    "primary_party": rec.get("primary_party"),
+                    "other_names_json": _json_str(rec.get("other_names") or []),
+                    "external_ids_json": _json_str(rec.get("external_ids") or {}),
+                    "state_code": rec.get("state_code"),
+                    "record_status": str(rec.get("record_status") or "active"),
+                    "role_bucket": str(rec.get("role_bucket") or "legislature"),
                     "source_locator_json": locator_json,
-                })
+                }
+            )
+            for role in rec.get("roles") or ():
+                buffered_person_roles.append(
+                    {
+                        "ocd_person_id": pid,
+                        "party": rec.get("primary_party"),
+                        "role": role,
+                        "source_locator_json": locator_json,
+                    }
+                )
         elif kind == "organization":
             oid = rec.get("ocd_organization_id")
             if not isinstance(oid, str) or OCD_ORG_RE.fullmatch(oid) is None:
@@ -131,39 +143,45 @@ def build_openstates_people(records: Iterable[Mapping[str, Any]], output_dir: Pa
             st = rec.get("state_code")
             if st and classification in {"upper", "lower", "legislature"}:
                 chamber_lookup[(str(st).upper(), classification)] = oid
-            org_rows.append({
-                "ocd_organization_id": oid,
-                "name": str(rec["name"]),
-                "classification": classification,
-                "chamber": rec.get("chamber"),
-                "jurisdiction": rec.get("jurisdiction"),
-                "state_code": st,
-                "parent_organization_id": rec.get("parent_organization_id"),
-                "source_locator_json": locator_json,
-            })
+            org_rows.append(
+                {
+                    "ocd_organization_id": oid,
+                    "name": str(rec["name"]),
+                    "classification": classification,
+                    "chamber": rec.get("chamber"),
+                    "jurisdiction": rec.get("jurisdiction"),
+                    "state_code": st,
+                    "parent_organization_id": rec.get("parent_organization_id"),
+                    "source_locator_json": locator_json,
+                }
+            )
             for mem in rec.get("memberships") or ():
                 mpid = mem.get("ocd_person_id")
                 if not isinstance(mpid, str) or OCD_PERSON_RE.fullmatch(mpid) is None:
                     continue
-                rid = _role_id("committee_member", mpid, oid, mem.get("role"), mem.get("start_date"), mem.get("end_date"))
+                rid = _role_id(
+                    "committee_member", mpid, oid, mem.get("role"), mem.get("start_date"), mem.get("end_date")
+                )
                 if rid in seen_roles:
                     continue
                 seen_roles.add(rid)
-                role_rows.append({
-                    "role_record_id": rid,
-                    "ocd_person_id": mpid,
-                    "role_kind": "committee_member",
-                    "role_type": "committee",
-                    "ocd_organization_id": oid,
-                    "jurisdiction": rec.get("jurisdiction"),
-                    "state_code": st,
-                    "district": None,
-                    "party": None,
-                    "role_title": mem.get("role") or "member",
-                    "start_date": mem.get("start_date"),
-                    "end_date": mem.get("end_date"),
-                    "source_locator_json": locator_json,
-                })
+                role_rows.append(
+                    {
+                        "role_record_id": rid,
+                        "ocd_person_id": mpid,
+                        "role_kind": "committee_member",
+                        "role_type": "committee",
+                        "ocd_organization_id": oid,
+                        "jurisdiction": rec.get("jurisdiction"),
+                        "state_code": st,
+                        "district": None,
+                        "party": None,
+                        "role_title": mem.get("role") or "member",
+                        "start_date": mem.get("start_date"),
+                        "end_date": mem.get("end_date"),
+                        "source_locator_json": locator_json,
+                    }
+                )
         else:
             raise ValueError(f"Unsupported OpenStates record_kind: {kind!r}")
 
@@ -186,25 +204,33 @@ def build_openstates_people(records: Iterable[Mapping[str, Any]], output_dir: Pa
         if rid in seen_roles:
             continue
         seen_roles.add(rid)
-        role_rows.append({
-            "role_record_id": rid,
-            "ocd_person_id": item["ocd_person_id"],
-            "role_kind": "legislator_role",
-            "role_type": rtype,
-            "ocd_organization_id": target_org,
-            "jurisdiction": role.get("jurisdiction"),
-            "state_code": st,
-            "district": role.get("district"),
-            "party": item["party"],
-            "role_title": rtype,
-            "start_date": role.get("start_date"),
-            "end_date": role.get("end_date"),
-            "source_locator_json": item["source_locator_json"],
-        })
+        role_rows.append(
+            {
+                "role_record_id": rid,
+                "ocd_person_id": item["ocd_person_id"],
+                "role_kind": "legislator_role",
+                "role_type": rtype,
+                "ocd_organization_id": target_org,
+                "jurisdiction": role.get("jurisdiction"),
+                "state_code": st,
+                "district": role.get("district"),
+                "party": item["party"],
+                "role_title": rtype,
+                "start_date": role.get("start_date"),
+                "end_date": role.get("end_date"),
+                "source_locator_json": item["source_locator_json"],
+            }
+        )
 
     out_dir = Path(output_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
-    p_path = write_rows(sorted(people_rows, key=lambda r: r["ocd_person_id"]), out_dir / f"{PEOPLE_TABLE}.parquet", PEOPLE_SCHEMA)
-    o_path = write_rows(sorted(org_rows, key=lambda r: r["ocd_organization_id"]), out_dir / f"{ORGS_TABLE}.parquet", ORGS_SCHEMA)
-    r_path = write_rows(sorted(role_rows, key=lambda r: r["role_record_id"]), out_dir / f"{ROLES_TABLE}.parquet", ROLES_SCHEMA)
+    p_path = write_rows(
+        sorted(people_rows, key=lambda r: r["ocd_person_id"]), out_dir / f"{PEOPLE_TABLE}.parquet", PEOPLE_SCHEMA
+    )
+    o_path = write_rows(
+        sorted(org_rows, key=lambda r: r["ocd_organization_id"]), out_dir / f"{ORGS_TABLE}.parquet", ORGS_SCHEMA
+    )
+    r_path = write_rows(
+        sorted(role_rows, key=lambda r: r["role_record_id"]), out_dir / f"{ROLES_TABLE}.parquet", ROLES_SCHEMA
+    )
     return p_path, o_path, r_path

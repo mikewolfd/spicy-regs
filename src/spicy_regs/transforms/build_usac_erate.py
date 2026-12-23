@@ -18,31 +18,35 @@ from spicy_regs.parquet_rows import write_rows
 PROVIDERS_TABLE = "usac_erate_service_providers"
 ENTITIES_TABLE = "usac_erate_billed_entities"
 
-PROVIDERS_SCHEMA = pa.schema([
-    ("spin", pa.string()),
-    ("service_provider_name", pa.string()),
-    ("dba_name", pa.string()),
-    ("fcc_frn", pa.string()),
-    ("frn_status", pa.string()),
-    ("city", pa.string()),
-    ("state", pa.string()),
-    ("zip5", pa.string()),
-    ("status_raw", pa.string()),
-    ("source_locator_json", pa.string()),
-])
+PROVIDERS_SCHEMA = pa.schema(
+    [
+        ("spin", pa.string()),
+        ("service_provider_name", pa.string()),
+        ("dba_name", pa.string()),
+        ("fcc_frn", pa.string()),
+        ("frn_status", pa.string()),
+        ("city", pa.string()),
+        ("state", pa.string()),
+        ("zip5", pa.string()),
+        ("status_raw", pa.string()),
+        ("source_locator_json", pa.string()),
+    ]
+)
 
-ENTITIES_SCHEMA = pa.schema([
-    ("ben", pa.string()),
-    ("billed_entity_name", pa.string()),
-    ("entity_type", pa.string()),
-    ("fcc_frn", pa.string()),
-    ("frn_status", pa.string()),
-    ("city", pa.string()),
-    ("state", pa.string()),
-    ("zip5", pa.string()),
-    ("status_raw", pa.string()),
-    ("source_locator_json", pa.string()),
-])
+ENTITIES_SCHEMA = pa.schema(
+    [
+        ("ben", pa.string()),
+        ("billed_entity_name", pa.string()),
+        ("entity_type", pa.string()),
+        ("fcc_frn", pa.string()),
+        ("frn_status", pa.string()),
+        ("city", pa.string()),
+        ("state", pa.string()),
+        ("zip5", pa.string()),
+        ("status_raw", pa.string()),
+        ("source_locator_json", pa.string()),
+    ]
+)
 
 SCHEMAS = {
     PROVIDERS_TABLE: PROVIDERS_SCHEMA,
@@ -80,18 +84,20 @@ def build_usac_erate(
             raise ValueError(f"Missing or duplicate USAC SPIN: {spin!r}")
         seen_spins.add(spin)
         frn = _validate_frn_text(rec.get("fcc_frn"))
-        prov_rows.append({
-            "spin": spin,
-            "service_provider_name": str(rec["organization_name"]),
-            "dba_name": rec.get("dba_name"),
-            "fcc_frn": frn,
-            "frn_status": str(rec.get("frn_status") or ("exact_10_digit" if frn else "absent")),
-            "city": rec.get("city"),
-            "state": rec.get("state"),
-            "zip5": rec.get("zip5"),
-            "status_raw": rec.get("status_raw"),
-            "source_locator_json": _json_str(rec.get("source_locator") or {}),
-        })
+        prov_rows.append(
+            {
+                "spin": spin,
+                "service_provider_name": str(rec["organization_name"]),
+                "dba_name": rec.get("dba_name"),
+                "fcc_frn": frn,
+                "frn_status": str(rec.get("frn_status") or ("exact_10_digit" if frn else "absent")),
+                "city": rec.get("city"),
+                "state": rec.get("state"),
+                "zip5": rec.get("zip5"),
+                "status_raw": rec.get("status_raw"),
+                "source_locator_json": _json_str(rec.get("source_locator") or {}),
+            }
+        )
 
     ben_rows: list[dict[str, Any]] = []
     seen_bens: set[str] = set()
@@ -101,21 +107,27 @@ def build_usac_erate(
             raise ValueError(f"Missing or duplicate USAC BEN: {ben!r}")
         seen_bens.add(ben)
         frn = _validate_frn_text(rec.get("fcc_frn"))
-        ben_rows.append({
-            "ben": ben,
-            "billed_entity_name": str(rec["organization_name"]),
-            "entity_type": str(rec.get("entity_type") or "school_or_library"),
-            "fcc_frn": frn,
-            "frn_status": str(rec.get("frn_status") or ("exact_10_digit" if frn else "absent")),
-            "city": rec.get("city"),
-            "state": rec.get("state"),
-            "zip5": rec.get("zip5"),
-            "status_raw": rec.get("status_raw"),
-            "source_locator_json": _json_str(rec.get("source_locator") or {}),
-        })
+        ben_rows.append(
+            {
+                "ben": ben,
+                "billed_entity_name": str(rec["organization_name"]),
+                "entity_type": str(rec.get("entity_type") or "school_or_library"),
+                "fcc_frn": frn,
+                "frn_status": str(rec.get("frn_status") or ("exact_10_digit" if frn else "absent")),
+                "city": rec.get("city"),
+                "state": rec.get("state"),
+                "zip5": rec.get("zip5"),
+                "status_raw": rec.get("status_raw"),
+                "source_locator_json": _json_str(rec.get("source_locator") or {}),
+            }
+        )
 
     out_dir = Path(output_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
-    p_path = write_rows(sorted(prov_rows, key=lambda r: r["spin"]), out_dir / f"{PROVIDERS_TABLE}.parquet", PROVIDERS_SCHEMA)
-    e_path = write_rows(sorted(ben_rows, key=lambda r: r["ben"]), out_dir / f"{ENTITIES_TABLE}.parquet", ENTITIES_SCHEMA)
+    p_path = write_rows(
+        sorted(prov_rows, key=lambda r: r["spin"]), out_dir / f"{PROVIDERS_TABLE}.parquet", PROVIDERS_SCHEMA
+    )
+    e_path = write_rows(
+        sorted(ben_rows, key=lambda r: r["ben"]), out_dir / f"{ENTITIES_TABLE}.parquet", ENTITIES_SCHEMA
+    )
     return p_path, e_path

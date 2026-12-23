@@ -42,9 +42,7 @@ def _minimal_pdf(lines: list[str]) -> bytes:
     return bytes(out)
 
 
-def test_opm_plumbook_pipeline_with_pdf_crosscheck(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_opm_plumbook_pipeline_with_pdf_crosscheck(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("SPICYGOV_RAW_ROOT", str(tmp_path / "raw"))
     csv_path = tmp_path / "plum-2024.csv"
     csv_path.write_bytes(
@@ -56,12 +54,14 @@ def test_opm_plumbook_pipeline_with_pdf_crosscheck(
     )
     pdf_path = tmp_path / "GPO-PLUMBOOK-2024.pdf"
     pdf_path.write_bytes(
-        _minimal_pdf([
-            "AGENCY: Department of Energy",
-            "ORGANIZATION: Office of the Secretary",
-            "Secretary of Energy | Jennifer Granholm | PAS | EX | Washington, DC",
-            "Special Assistant | Sam Junior | SC | GS | Washington, DC",
-        ])
+        _minimal_pdf(
+            [
+                "AGENCY: Department of Energy",
+                "ORGANIZATION: Office of the Secretary",
+                "Secretary of Energy | Jennifer Granholm | PAS | EX | Washington, DC",
+                "Special Assistant | Sam Junior | SC | GS | Washington, DC",
+            ]
+        )
     )
 
     out_dir = tmp_path / "out"

@@ -20,36 +20,40 @@ from spicy_regs.parquet_rows import write_rows
 FACILITIES_TABLE = "epa_tri_facilities"
 RELEASES_TABLE = "epa_tri_releases"
 
-FACILITIES_SCHEMA = pa.schema([
-    ("facility_year_id", pa.string()),
-    ("reporting_year", pa.int32()),
-    ("tri_facility_id", pa.string()),
-    ("frs_id", pa.string()),
-    ("frs_status", pa.string()),
-    ("facility_name", pa.string()),
-    ("city", pa.string()),
-    ("county", pa.string()),
-    ("state", pa.string()),
-    ("zip5", pa.string()),
-    ("naics_primary", pa.string()),
-    ("industry_sector", pa.string()),
-    ("parent_company_name", pa.string()),
-    ("standardized_parent_company_name", pa.string()),
-    ("parent_company_db_num", pa.string()),
-    ("source_locator_json", pa.string()),
-])
+FACILITIES_SCHEMA = pa.schema(
+    [
+        ("facility_year_id", pa.string()),
+        ("reporting_year", pa.int32()),
+        ("tri_facility_id", pa.string()),
+        ("frs_id", pa.string()),
+        ("frs_status", pa.string()),
+        ("facility_name", pa.string()),
+        ("city", pa.string()),
+        ("county", pa.string()),
+        ("state", pa.string()),
+        ("zip5", pa.string()),
+        ("naics_primary", pa.string()),
+        ("industry_sector", pa.string()),
+        ("parent_company_name", pa.string()),
+        ("standardized_parent_company_name", pa.string()),
+        ("parent_company_db_num", pa.string()),
+        ("source_locator_json", pa.string()),
+    ]
+)
 
-RELEASES_SCHEMA = pa.schema([
-    ("release_record_id", pa.string()),
-    ("reporting_year", pa.int32()),
-    ("tri_facility_id", pa.string()),
-    ("chemical_name", pa.string()),
-    ("unit_of_measure", pa.string()),
-    ("total_releases", pa.string()),
-    ("onsite_releases", pa.string()),
-    ("offsite_releases", pa.string()),
-    ("source_locator_json", pa.string()),
-])
+RELEASES_SCHEMA = pa.schema(
+    [
+        ("release_record_id", pa.string()),
+        ("reporting_year", pa.int32()),
+        ("tri_facility_id", pa.string()),
+        ("chemical_name", pa.string()),
+        ("unit_of_measure", pa.string()),
+        ("total_releases", pa.string()),
+        ("onsite_releases", pa.string()),
+        ("offsite_releases", pa.string()),
+        ("source_locator_json", pa.string()),
+    ]
+)
 
 SCHEMAS = {
     FACILITIES_TABLE: FACILITIES_SCHEMA,
@@ -102,22 +106,29 @@ def build_epa_tri(records: Iterable[Mapping[str, Any]], output_dir: Path) -> tup
 
         chem = rec.get("chemical_name")
         if chem:
-            rel_id = "tri-" + hashlib.sha256(
-                _json_str([year, tri_id, chem, rec.get("unit_of_measure"), rec.get("total_releases"), locator_json]).encode()
-            ).hexdigest()[:16]
+            rel_id = (
+                "tri-"
+                + hashlib.sha256(
+                    _json_str(
+                        [year, tri_id, chem, rec.get("unit_of_measure"), rec.get("total_releases"), locator_json]
+                    ).encode()
+                ).hexdigest()[:16]
+            )
             if rel_id not in seen_releases:
                 seen_releases.add(rel_id)
-                releases.append({
-                    "release_record_id": rel_id,
-                    "reporting_year": year,
-                    "tri_facility_id": tri_id,
-                    "chemical_name": str(chem),
-                    "unit_of_measure": rec.get("unit_of_measure"),
-                    "total_releases": rec.get("total_releases"),
-                    "onsite_releases": rec.get("onsite_releases"),
-                    "offsite_releases": rec.get("offsite_releases"),
-                    "source_locator_json": locator_json,
-                })
+                releases.append(
+                    {
+                        "release_record_id": rel_id,
+                        "reporting_year": year,
+                        "tri_facility_id": tri_id,
+                        "chemical_name": str(chem),
+                        "unit_of_measure": rec.get("unit_of_measure"),
+                        "total_releases": rec.get("total_releases"),
+                        "onsite_releases": rec.get("onsite_releases"),
+                        "offsite_releases": rec.get("offsite_releases"),
+                        "source_locator_json": locator_json,
+                    }
+                )
 
     out_dir = Path(output_dir)
     out_dir.mkdir(parents=True, exist_ok=True)

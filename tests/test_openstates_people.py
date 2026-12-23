@@ -63,9 +63,7 @@ def test_openstates_pipeline_builds_three_tables_without_personal_pii(
         )
 
     out_dir = tmp_path / "out"
-    artifact, _ = build_openstates_pipeline(
-        zip_path, out_dir, source_url=SOURCE_URL, observed_at=OBSERVED_AT
-    )
+    artifact, _ = build_openstates_pipeline(zip_path, out_dir, source_url=SOURCE_URL, observed_at=OBSERVED_AT)
     assert artifact.pin.artifact_digest
 
     people = pq.read_table(out_dir / "generation" / f"{PEOPLE_TABLE}.parquet").to_pylist()

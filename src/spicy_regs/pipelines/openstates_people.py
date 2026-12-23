@@ -26,12 +26,14 @@ def build(archive_path: Path, output_dir: Path, *, source_url: str, observed_at:
         raise ValueError("Use a fresh output directory for each OpenStates generation")
 
     raw_bytes = archive_path.read_bytes()
-    scope = validate_archive_scope({
-        "request_url": source_url,
-        "response_sha256": "sha256:" + hashlib.sha256(raw_bytes).hexdigest(),
-        "byte_size": len(raw_bytes),
-        "observed_at": observed_at,
-    })
+    scope = validate_archive_scope(
+        {
+            "request_url": source_url,
+            "response_sha256": "sha256:" + hashlib.sha256(raw_bytes).hexdigest(),
+            "byte_size": len(raw_bytes),
+            "observed_at": observed_at,
+        }
+    )
 
     evidence = CaptureEvidence(output_dir, FAMILY)
     try:
@@ -76,12 +78,14 @@ def main() -> None:
         observed_at=args.observed_at,
     )
     print(
-        json.dumps({
-            "directory": str(args.output_dir / "generation"),
-            "sourceEvidence": str(evidence_dir),
-            "logicalId": artifact.pin.logical_id,
-            "artifactDigest": artifact.pin.artifact_digest,
-        })
+        json.dumps(
+            {
+                "directory": str(args.output_dir / "generation"),
+                "sourceEvidence": str(evidence_dir),
+                "logicalId": artifact.pin.logical_id,
+                "artifactDigest": artifact.pin.artifact_digest,
+            }
+        )
     )
 
 

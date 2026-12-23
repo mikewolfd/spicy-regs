@@ -34,9 +34,7 @@ def test_epa_tri_pipeline_separates_facilities_and_chemical_releases(
         zf.writestr("2024_us.csv", csv_body)
 
     out_dir = tmp_path / "out"
-    artifact, _ = build_epa_tri_pipeline(
-        zip_path, out_dir, source_url=VALID_URL, observed_at=OBSERVED_AT
-    )
+    artifact, _ = build_epa_tri_pipeline(zip_path, out_dir, source_url=VALID_URL, observed_at=OBSERVED_AT)
     assert artifact.pin.artifact_digest
 
     fac_tbl = pq.read_table(out_dir / "generation" / f"{FACILITIES_TABLE}.parquet")

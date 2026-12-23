@@ -15,8 +15,8 @@ FAMILY = "epa-tri"
 
 
 def build(release_path: Path, output_dir: Path, *, source_url: str, observed_at: str):
-    """Retain a pinned EPA TRI annual CSV/ZIP release and build facility + chemical-release tables."""
-    from spicy_docs.sources.epa_tri import official_url, parse_tri_payload
+    """Retain a pinned EPA TRI annual CSV/ZIP release and stream facility + chemical-release tables."""
+    from spicy_docs.sources.epa_tri import iter_tri_file, official_url
 
     # Hard endpoint guard: fails closed on broken 500 mv_tri_basic_download URLs.
     official_url(source_url)
@@ -25,8 +25,8 @@ def build(release_path: Path, output_dir: Path, *, source_url: str, observed_at:
     if (output_dir / "generation").exists():
         raise ValueError("Use a fresh output directory for each EPA TRI generation")
 
-    scope, rows = parse_tri_payload(
-        release_path.read_bytes(),
+    scope, row_stream = iter_tri_file(
+        release_path,
         source_url=source_url,
         observed_at=observed_at,
     )
@@ -42,7 +42,7 @@ def build(release_path: Path, output_dir: Path, *, source_url: str, observed_at:
         )
         if retained["sha256"] != scope["response_sha256"] or retained["byte_size"] != scope["byte_size"]:
             raise ValueError("EPA TRI retained release differs from parsed scope")
-        tables = build_epa_tri(rows, output_dir)
+        tables = build_epa_tri(row_stream, output_dir)
         evidence.event("epa-tri-selection", scope=scope)
         artifact = build_generation(
             output_dir / "generation",
@@ -74,12 +74,14 @@ def main() -> None:
         observed_at=args.observed_at,
     )
     print(
-        json.dumps({
-            "directory": str(args.output_dir / "generation"),
-            "sourceEvidence": str(evidence_dir),
-            "logicalId": artifact.pin.logical_id,
-            "artifactDigest": artifact.pin.artifact_digest,
-        })
+        json.dumps(
+            {
+                "directory": str(args.output_dir / "generation"),
+                "sourceEvidence": str(evidence_dir),
+                "logicalId": artifact.pin.logical_id,
+                "artifactDigest": artifact.pin.artifact_digest,
+            }
+        )
     )
 
 
