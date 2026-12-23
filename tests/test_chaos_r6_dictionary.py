@@ -104,15 +104,16 @@ def test_gao_decisions_says_how_gaos_statistics_count_and_no_longer_promises_a_w
 
 
 def test_sam_entities_no_longer_promises_a_uei_tie_to_commenters():
-    text = _prose("sam_entities", "summary")
-    assert "the same UEI ties" not in text and "name match" in text
+    summary, notes = _prose("sam_entities", "summary"), _prose("sam_entities", "technical_notes")
+    assert "the same UEI ties" not in summary + notes and "name match" in notes
 
 
 def test_independent_expenditures_name_the_cover_route_that_works():
     """L5 (vikram): the header associations find no filing for any row; the cover by collection_id does."""
-    summary, coverage = _prose("fec_independent_expenditures", "summary"), _prose("fec_independent_expenditures", "coverage")
-    assert "Use the filing/header associations to locate supporting cover metadata" not in summary
-    assert "fec_filing_report_observations" in summary and "`reported-form`" in summary
+    summary, notes, coverage = (_prose("fec_independent_expenditures", field)
+                                for field in ("summary", "technical_notes", "coverage"))
+    assert "Use the filing/header associations to locate supporting cover metadata" not in summary + notes
+    assert "fec_filing_report_observations" in notes and "`reported-form`" in notes
     assert "daily electronic-filing archives" in coverage and "not a cycle" in coverage
     assert "docquery.fec.gov" in _prose("fec_independent_expenditures")
 

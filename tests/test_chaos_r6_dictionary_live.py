@@ -82,8 +82,8 @@ def test_resolved_filing_link_tables_record_native_resolution_outcomes(urls, con
 
 
 def test_each_original_filing_expenditure_has_exactly_one_cover_and_the_bulk_file_none(urls, con):
-    """The summary's cover route. Cannot see: whether the cover's form type is the filing's latest version."""
-    assert "`reported-form`" in _text("fec_independent_expenditures", "summary")
+    """The technical notes' cover route. Cannot see: whether the cover's form type is the filing's latest version."""
+    assert "`reported-form`" in _text("fec_independent_expenditures", "technical_notes")
     rows = con.execute(f"""
         WITH covers AS (SELECT collection_id, count(*) n FROM {_scan(urls, 'fec_filing_report_observations')}
                         WHERE report_record_role = 'reported-form' GROUP BY 1)

@@ -207,11 +207,12 @@ def test_dictionary_retains_observation_grains_financial_limits_and_exact_eviden
         assert item["kind"] == "sampled"
         assert "does not establish complete FEC history or current publication" in item["coverage"]
         assert [(c["column_name"], c["column_type"]) for c in item["columns"]] == dd.expected_schemas()[table]
-    assert "publisher-calculated" in metadata["fec_electioneering_communications"]["summary"]
+    notes = {table: entry["technical_notes"] for table, entry in dd.load_descriptions().items() if entry.get("technical_notes")}
+    assert "publisher-calculated" in notes["fec_electioneering_communications"]
     assert "not a filer-reported allocation" in next(c["description"] for c in metadata[
         "fec_electioneering_communications"]["columns"] if c["column_name"] == "allocated_candidate_amount")
-    assert "value_operator and bound_value" in metadata["fec_report_metrics"]["summary"]
-    assert "cancellation status" in metadata["fec_research_meeting_observations"]["summary"]
+    assert "value_operator and bound_value" in notes["fec_report_metrics"]
+    assert "cancellation status" in notes["fec_research_meeting_observations"]
     receipt_only = {d["dataset"] for d in metadata["etl_receipts"]["datasets"] if d["receipt_only"]}
     logical_main = {"fec_record_evidence", "fec_source_records", "fec_reference_source_pages"}
     assert not logical_main & receipt_only
@@ -273,7 +274,7 @@ con.close()
 def test_general_committee_profile_descriptions_preserve_source_grain():
     entry = dd.load_curated_descriptions()["fec_committee_observations"]
     columns = entry["columns"]
-    assert "capture-time" in entry["grain"]
+    assert "saved copy" in entry["grain"] and "capture-time" in entry["technical_notes"]
     assert "affiliated committee or connected organization" in columns["affiliated_committee_name"]
     assert "substitute for bulk CONNECTED_ORG_NM" in columns["affiliated_committee_name"]
     assert "activity cycles" in columns["cycles_json"]
