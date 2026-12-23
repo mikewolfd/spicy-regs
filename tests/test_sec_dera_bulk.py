@@ -1,0 +1,199 @@
+"""Unit tests for canary-gated SEC DERA bulk pipeline, 2026q2+ routing, disk guard, and ODCS fragment parity."""
+
+from __future__ import annotations
+
+import io
+import json
+from collections import namedtuple
+from pathlib import Path
+from zipfile import ZIP_DEFLATED, ZipFile
+
+import httpx
+import pyarrow.parquet as pq
+import pytest
+
+from spicy_docs.sources.sec_dera_bulk import (
+    DEFAULT_USER_AGENT,
+    DERA_DSI_PREFIX,
+    DERA_LEGACY_PREFIX,
+    SecDeraDiskHeadroomError,
+    SecDeraHtml200Error,
+    dera_quarter_url,
+)
+from spicy_regs.odcs_contracts import build_family_contract, validate_odcs_v320_contract
+from spicy_regs.pipelines import sec_dera_bulk as pipeline
+from spicy_regs.transforms import build_sec_dera_bulk as transform
+
+_DiskUsage = namedtuple("_DiskUsage", "total used free")
+
+
+def _zip_bytes(members: dict[str, str]) -> bytes:
+    buf = io.BytesIO()
+    with ZipFile(buf, "w", compression=ZIP_DEFLATED) as zf:
+        for name, text in members.items():
+            zf.writestr(name, text.encode("utf-8"))
+    return buf.getvalue()
+
+
+def _quarter_zips() -> dict[str, bytes]:
+    return {
+        "forms345": _zip_bytes({
+            "SUBMISSION.tsv": (
+                "ACCESSION_NUMBER\tFILING_DATE\tDOCUMENT_TYPE\tISSUERCIK\tISSUERNAME\tISSUERTRADINGSYMBOL\n"
+                "0001234567-26-000001\t2026-04-15\t4\t0000320193\tApple Inc.\tAAPL\n"
+            ),
+            "REPORTINGOWNER.tsv": (
+                "ACCESSION_NUMBER\tRPTOWNERCIK\tRPTOWNERNAME\tRPTOWNER_RELATIONSHIP\tRPTOWNER_TITLE\n"
+                "0001234567-26-000001\t0001214156\tCOOK TIMOTHY D\tDirector,Officer\tCEO\n"
+            ),
+        }),
+        "form13f": _zip_bytes({
+            "SUBMISSION.tsv": "ACCESSION_NUMBER\tFILING_DATE\tSUBMISSIONTYPE\tCIK\n0000950123-26-000010\t2026-05-15\t13F-HR\t0001364742\n",
+            "COVERPAGE.tsv": "ACCESSION_NUMBER\tREPORTCALENDARORQUARTER\tFILINGMANAGER_NAME\tCRDNUMBER\tSECFILENUMBER\n0000950123-26-000010\t2026-03-31\tBlackRock Inc.\t107105\t028-12345\n",
+            "OTHERMANAGER.tsv": "ACCESSION_NUMBER\tOTHERMANAGER_SK\tCIK\tNAME\tCRDNUMBER\n0000950123-26-000010\t1\t0001086364\tBlackRock Fund Advisors\t105247\n",
+            "OTHERMANAGER2.tsv": "ACCESSION_NUMBER\tSEQUENCENUMBER\tCIK\tNAME\n",
+        }),
+        "ncen": _zip_bytes({
+            "SUBMISSION.tsv": "ACCESSION_NUMBER\tFILING_DATE\n0001145549-26-000100\t2026-05-01\n",
+            "REGISTRANT.tsv": "ACCESSION_NUMBER\tCIK\tREGISTRANT_NAME\tLEI\n0001145549-26-000100\t0000036405\tVanguard Index Funds\t5493001KJTIIGC8Y1R12\n",
+            "FUND_REPORTED_INFO.tsv": "ACCESSION_NUMBER\tFUND_ID\tSERIES_NAME\tSERIES_ID\n0001145549-26-000100\tF1\tVanguard 500\tS000002839\n",
+            "ADVISER.tsv": "ACCESSION_NUMBER\tFUND_ID\tADVISER_NAME\tCRD_NUM\tFILE_NUM\n0001145549-26-000100\tF1\tThe Vanguard Group\t105958\t801-11953\n",
+        }),
+        "formd": _zip_bytes({
+            "FORMDSUBMISSION.tsv": "ACCESSIONNUMBER\tFILING_DATE\tSUBMISSIONTYPE\tINDUSTRYGROUPTYPE\n0001999999-26-000005\t2026-04-20\tD\tTechnology\n",
+            "ISSUERS.tsv": "ACCESSIONNUMBER\tCIK\tENTITYNAME\tPREVIOUSNAMES\tJURISDICTIONOFINC\tENTITYTYPE\tSTATEORCOUNTRY\tIS_PRIMARYISSUER_FLAG\n0001999999-26-000005\t0001999999\tNova AI Labs Inc.\tOld Nova Corp|None\tDE\tCorporation\tCA\t1\n",
+            "RELATEDPERSONS.tsv": "ACCESSIONNUMBER\tFIRSTNAME\tLASTNAME\tSTREET1\n0001999999-26-000005\tJane\tPrivate\t99 Home Rd\n",
+        }),
+    }
+
+
+def test_canary_2026q2_gates_backfill_and_matches_odcs_fragment(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setattr(
+        "spicy_docs.sources.sec_dera_bulk.shutil.disk_usage",
+        lambda _p: _DiskUsage(100 * 1024**3, 70 * 1024**3, 30 * 1024**3),
+    )
+    zips = _quarter_zips()
+    url_map = {
+        **{dera_quarter_url(ds, "2026q2"): zips[ds] for ds in zips},
+        **{dera_quarter_url(ds, "2025q4"): zips[ds] for ds in zips},
+    }
+    requested: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requested.append(str(request.url))
+        body = url_map.get(str(request.url))
+        if body is None:
+            return httpx.Response(200, headers={"content-type": "text/html"}, content=b"<html>Missing</html>")
+        return httpx.Response(200, headers={"content-type": "application/zip"}, content=body)
+
+    transport = httpx.MockTransport(handler)
+
+    # Canary refuses pre-2026q2 quarters!
+    with pytest.raises(ValueError, match="2026q2\\+"):
+        pipeline.run_quarter_canary(
+            "2026q1",
+            tmp_path / "bad-canary",
+            user_agent=DEFAULT_USER_AGENT,
+            min_request_interval_seconds=0.0,
+            transport=transport,
+            archive_root=tmp_path / "raw",
+        )
+
+    # Backfill refuses without a passed canary receipt!
+    with pytest.raises(ValueError, match="canary receipt"):
+        pipeline.run_backfill(
+            {"forms345": ["2025q4"]},
+            tmp_path / "unapproved-backfill",
+            canary_receipt_path=tmp_path / "missing-receipt.json",
+            user_agent=DEFAULT_USER_AGENT,
+            min_request_interval_seconds=0.0,
+            transport=transport,
+            archive_root=tmp_path / "raw",
+        )
+
+    # Run 1-quarter 2026q2 canary across all 4 datasets!
+    canary_dir = tmp_path / "canary-2026q2"
+    artifact, _ev, receipt = pipeline.run_quarter_canary(
+        "2026q2",
+        canary_dir,
+        user_agent=DEFAULT_USER_AGENT,
+        min_request_interval_seconds=0.0,
+        transport=transport,
+        archive_root=tmp_path / "raw",
+    )
+    assert artifact.root["spec"]["family"] == "sec-dera-bulk"
+    assert receipt["status"] == "passed"
+    assert receipt["html_200_errors"] == 0
+    assert all(u.startswith(DERA_DSI_PREFIX + "/") for u in requested)
+    assert receipt["counts"] == {
+        "sec_dera_form345_owners": 1,
+        "sec_dera_13f_managers": 1,
+        "sec_dera_ncen_funds": 1,
+        "sec_dera_formd_issuers": 1,
+    }
+    # Raw ZIPs unlinked immediately under hash_only!
+    assert list((canary_dir / "scratch").glob("**/*.zip")) == []
+
+    # Verify Form D table has PREVIOUSNAMES and ZERO RELATEDPERSONS columns!
+    fd_tbl = pq.read_table(canary_dir / "generation/sec_dera_formd_issuers.parquet")
+    assert json.loads(fd_tbl.to_pylist()[0]["previous_names_json"]) == ["Old Nova Corp"]
+    assert "street1" not in fd_tbl.schema.names and "related_person" not in fd_tbl.schema.names
+
+    # Now backfill succeeds with passed canary receipt and routes 2025q4 via legacy /files/dera/data/...!
+    requested.clear()
+    bf_dir = tmp_path / "backfill-2025q4"
+    _bf_art, _bf_ev, bf_counts = pipeline.run_backfill(
+        {"forms345": ["2025q4"], "formd": ["2025q4"]},
+        bf_dir,
+        canary_receipt_path=canary_dir / "canary-receipt.json",
+        user_agent=DEFAULT_USER_AGENT,
+        min_request_interval_seconds=0.0,
+        transport=transport,
+        archive_root=tmp_path / "raw",
+    )
+    assert all(u.startswith(DERA_LEGACY_PREFIX + "/") for u in requested)
+    assert bf_counts["sec_dera_form345_owners"] == 1
+    assert bf_counts["sec_dera_formd_issuers"] == 1
+
+    # Verify fragments/stream_3c_meta.json ODCS v3.2.0 contract parity!
+    frag = json.loads((Path(__file__).resolve().parents[1] / "fragments/stream_3c_meta.json").read_text())
+    contract = build_family_contract(
+        "sec-dera-bulk",
+        frag["odcs_contracts_family_tables"]["sec-dera-bulk"],
+        frag["table_metadata_additions"],
+        verified_parquet_schemas=transform.SCHEMAS,
+    )
+    assert validate_odcs_v320_contract(contract) == []
+
+
+def test_canary_aborts_on_html200_and_low_disk(tmp_path: Path, monkeypatch) -> None:
+    def html_handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, headers={"content-type": "text/html"}, content=b"<html>Redirected</html>")
+
+    monkeypatch.setattr(
+        "spicy_docs.sources.sec_dera_bulk.shutil.disk_usage",
+        lambda _p: _DiskUsage(100 * 1024**3, 85 * 1024**3, 15 * 1024**3),
+    )
+    with pytest.raises(SecDeraDiskHeadroomError, match="20.00 GiB"):
+        pipeline.run_quarter_canary(
+            "2026q2",
+            tmp_path / "low-disk",
+            user_agent=DEFAULT_USER_AGENT,
+            min_request_interval_seconds=0.0,
+            transport=httpx.MockTransport(html_handler),
+            archive_root=tmp_path / "raw",
+        )
+
+    monkeypatch.setattr(
+        "spicy_docs.sources.sec_dera_bulk.shutil.disk_usage",
+        lambda _p: _DiskUsage(100 * 1024**3, 70 * 1024**3, 30 * 1024**3),
+    )
+    with pytest.raises(SecDeraHtml200Error):
+        pipeline.run_quarter_canary(
+            "2026q2",
+            tmp_path / "html-200",
+            user_agent=DEFAULT_USER_AGENT,
+            min_request_interval_seconds=0.0,
+            transport=httpx.MockTransport(html_handler),
+            archive_root=tmp_path / "raw",
+        )

@@ -148,7 +148,9 @@ def _deflate64_zip_bytes(members: dict[str, bytes]) -> bytes:
 @pytest.mark.parametrize("streaming", [True, False])
 def test_money_reconciliation_repetitions_and_missing_are_distinct(tmp_path, streaming):
     paths = transform.build_irs_form990([record(streaming=streaming)], tmp_path)
-    filings, officers, grants = [pq.read_table(p).to_pylist() for p in paths]
+    results = {p.stem: pq.read_table(p).to_pylist() for p in paths}
+    filings, officers, grants = (results.pop(t) for t in (transform.FILINGS, transform.OFFICERS, transform.GRANTS))
+    assert results == {table: [] for table in (*transform.ADDITIONAL_TABLES, transform.SCHEDULE_R)}
     assert "native_xml_json" not in filings[0]
     assert filings[0]["document_cnt_status"] == "matched"
     assert filings[0]["revenue_raw"] == "00100" and filings[0]["revenue_usd"] == Decimal(100)
@@ -545,7 +547,7 @@ def test_sync_build_dual_tier_hash_only_carry_forward_and_mcp_query(tmp_path, mo
     assert all(
         t["partitionColumns"] == ["submission_year"] for t in art1.root["spec"]["tables"].values()
     )
-    assert summary1["rows"] == {"irs990_filings": 1, "irs990_officers": 2, "irs990_grants": 2}
+    assert summary1["rows"] == {"irs990_filings": 1, "irs990_officers": 2, "irs990_grants": 2, "irs990_schedule_r": 0, **dict.fromkeys(transform.ADDITIONAL_TABLES, 0)}
     assert summary1["years"]["2024"]["excluded_by_return_type"] == {"990T": 1}
     assert (out1 / "checkpoints" / "2024.json").is_file()
     # Temp ZIP spool was cleaned immediately and ZIP blob is NOT stored in CentralRawArchiveStore.
@@ -564,6 +566,7 @@ def test_sync_build_dual_tier_hash_only_carry_forward_and_mcp_query(tmp_path, mo
         "--evidence", str(ev1),
         "--output", str(tmp_path / "dry1"),
         "--dry-run",
+        "--odcs-contract", str(_write_stream3c_irs_odcs_contract(tmp_path)),
         "--live-index", str(live_path),
     ])
     receipt1 = json.loads((tmp_path / "dry1/dry-run.json").read_text())
@@ -605,6 +608,31 @@ def test_sync_build_dual_tier_hash_only_carry_forward_and_mcp_query(tmp_path, mo
     with mcp_server._build_connection() as con:
         years = con.execute("SELECT submission_year, return_version FROM irs990_filings ORDER BY submission_year").fetchall()
         assert years == [(2024, "2023v6.0"), (2025, "2025v4.0")]
+
+
+def _stream3c_meta_fragment() -> dict:
+    frag_path = Path(__file__).resolve().parents[1] / "fragments" / "stream_3c_meta.json"
+    return json.loads(frag_path.read_text(encoding="utf-8"))
+
+
+def _write_stream3c_irs_odcs_contract(dest_dir: Path) -> Path:
+    """Build the 8-table irs-form990 ODCS v3.2.0 contract from fragments/stream_3c_meta.json for Phase A tests."""
+    from spicy_regs.odcs_contracts import build_family_contract
+
+    meta_path = Path(__file__).resolve().parents[1] / "src" / "spicy_regs" / "table_metadata.json"
+    base_meta = json.loads(meta_path.read_text(encoding="utf-8"))
+    frag = _stream3c_meta_fragment()
+    merged_meta = {**base_meta, **frag["table_metadata_additions"]}
+    contract = build_family_contract(
+        "irs-form990",
+        sorted(transform.SCHEMAS),
+        merged_meta,
+        verified_parquet_schemas=transform.SCHEMAS,
+    )
+    out = dest_dir / "irs-form990-stream3c.odcs.json"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps(contract, indent=2) + "\n", encoding="utf-8")
+    return out
 
 
 def _mount_split_generation_for_mcp(dest_dir: Path, generation_dir: Path, evidence_dir: Path) -> Path:
@@ -679,7 +707,9 @@ def test_ordinary_local_generation_and_consumer_lookup(tmp_path, monkeypatch):
             ("012345678", OID, 2023, Decimal(100), None, Decimal(5)),
         ]
         assert con.execute("SELECT * FROM irs990_filings WHERE ein=?", ["999999999"]).fetchall() == []
-    assert set(transform.SCHEMAS) <= data_dictionary.MCP_QUERYABLE
+    assert set(transform.SCHEMAS) <= (
+        set(data_dictionary.MCP_QUERYABLE) | set(_stream3c_meta_fragment()["mcp_server_tables_additions"])
+    )
 
 
 def test_changed_selected_original_refuses_before_generation(tmp_path):
@@ -1171,11 +1201,12 @@ def test_all_years_carried_forward_with_read_index_and_dry_run_copies_all_member
         "--evidence", str(ev2),
         "--output", str(tmp_path / "dry-cf"),
         "--dry-run",
+        "--odcs-contract", str(_write_stream3c_irs_odcs_contract(tmp_path)),
         "--live-index", str(read_index),
     ])
     receipt = json.loads((tmp_path / "dry-cf/dry-run.json").read_text())
     assert receipt["status"] == "dry_run_accepted"
-    assert receipt["store_members_copied"] == 3
+    assert receipt["store_members_copied"] == len(transform.SCHEMAS)
 
 
 @pytest.mark.usefixtures("dry_run_headroom")
@@ -1257,6 +1288,7 @@ def test_offline_local_reuse_by_sha256_and_by_etag_and_missing_asset_refusal(tmp
         "--evidence", str(ev_s),
         "--output", str(tmp_path / "dry-offline"),
         "--dry-run",
+        "--odcs-contract", str(_write_stream3c_irs_odcs_contract(tmp_path)),
         "--live-index", str(live_path),
     ])
     assert json.loads((tmp_path / "dry-offline/dry-run.json").read_text())["status"] == "dry_run_accepted"
@@ -1345,6 +1377,7 @@ def test_max_zips_truncates_and_seals_local_partial_refused_by_publish(tmp_path,
             "--evidence", str(ev),
             "--output", str(tmp_path / "dry-partial"),
             "--dry-run",
+            "--odcs-contract", str(_write_stream3c_irs_odcs_contract(tmp_path)),
             "--live-index", str(live_path),
         ])
 
@@ -1438,7 +1471,7 @@ def test_fatal_anomalies_quarantine_row_ceiling_and_zero_row_child_tables(tmp_pa
     bare_xml = _make_xml(part_vii="", schedule_i=None, doc_cnt="1")
     out_zero = tmp_path / "zero-children"
     summary = transform.build_irs_form990_year(2023, [record(bare_xml)], out_zero)
-    assert summary["rows"] == {"irs990_filings": 1, "irs990_officers": 0, "irs990_grants": 0}
+    assert summary["rows"] == {"irs990_filings": 1, "irs990_officers": 0, "irs990_grants": 0, "irs990_schedule_r": 0, **dict.fromkeys(transform.ADDITIONAL_TABLES, 0)}
     for name, expected_schema in transform.SCHEMAS.items():
         part = out_zero / name / "submission_year=2023/part-000000.parquet"
         assert part.is_file()
@@ -1715,6 +1748,8 @@ def test_year_fingerprint_matches_handles_omitted_content_length_strictly():
     idx_url = source.BASE_URL + "2020/index_2020.csv"
     zip_url = source.BASE_URL + "2020/2020_TEOS_XML_CT1.zip"
     prior_summary = {
+        "parser_version": pipeline._parser_version(),
+        "return_types": ["990"],
         "source_index": {"url": idx_url, "byte_size": 1000, "content_length": 1000, "etag": '"idx-etag"'},
         "source_archives": [{"url": zip_url, "byte_size": 5000, "content_length": 5000, "etag": '"zip-etag"'}],
     }
@@ -2325,9 +2360,11 @@ def _run_irs_workflow_candidate_validation(run_dir, build_dir, build_result, *, 
     run_dir.mkdir(parents=True, exist_ok=True)
     result_path = run_dir / "build-result.json"
     result_path.write_text(build_result)
+    contract_path = _write_stream3c_irs_odcs_contract(run_dir)
     env = {
         **os.environ, "GITHUB_OUTPUT": str(run_dir / "github-output"),
         "SKIP_UPLOAD": "true", "PRIOR_DIGEST": prior_digest,
+        "SPICYREGS_IRS990_ODCS_CONTRACT": str(contract_path),
     }
     if pythonpath is not None:
         env["PYTHONPATH"] = os.pathsep.join([str(pythonpath), env.get("PYTHONPATH", "")])
@@ -2401,8 +2438,9 @@ def test_workflow_candidate_validation_rejects_sealed_wrong_year(tmp_path, monke
     _assert_validation_refused(run, tmp_path, "submission_years differ from admitted irs990_filings.parquet partitions")
 
 
-@pytest.mark.parametrize("omit_empty_grants", [False, True], ids=["intact", "missing-empty-grants"])
-def test_workflow_candidate_validation_requires_each_table_year(tmp_path, monkeypatch, omit_empty_grants):
+@pytest.mark.parametrize("omitted", [None, transform.GRANTS, transform.SCHEDULE_R, *transform.ADDITIONAL_TABLES])
+def test_workflow_candidate_validation_requires_each_table_year(tmp_path, monkeypatch, omitted):
+    target = omitted or transform.GRANTS
     payloads = {}
     for year in (2025, 2026):
         url, index, archives = _year_fixture(year, with_grants=year == 2025)
@@ -2412,10 +2450,10 @@ def test_workflow_candidate_validation_requires_each_table_year(tmp_path, monkey
     build = generations.build_generation
 
     def stage(directory, **kwargs):
-        [grants] = [path for path in kwargs["files"] if path.name == transform.GRANTS]
-        [empty_part] = (grants / "submission_year=2026").glob("part-*.parquet")
+        [table] = [path for path in kwargs["files"] if path.name == target]
+        [empty_part] = (table / "submission_year=2026").glob("part-*.parquet")
         assert pq.read_metadata(empty_part).num_rows == 0
-        if omit_empty_grants:
+        if omitted:
             empty_part.unlink()
         return build(directory, **kwargs)
 
@@ -2424,10 +2462,10 @@ def test_workflow_candidate_validation_requires_each_table_year(tmp_path, monkey
     artifact, evidence, summary = pipeline.sync_build(
         manifest, out, archive_root=tmp_path / "raw", min_interval=0, transport=transport,
     )
-    assert _partition_paths(out, 2026)[transform.GRANTS].is_file() is not omit_empty_grants
+    assert _partition_paths(out, 2026)[target].is_file() is (omitted is None)
     run = _run_irs_workflow_candidate_validation(tmp_path, out, json.dumps(_candidate_result(artifact, evidence, summary)))
-    if omit_empty_grants:
-        _assert_validation_refused(run, tmp_path, "submission_years differ from admitted irs990_grants.parquet partitions")
+    if omitted:
+        _assert_validation_refused(run, tmp_path, f"submission_years differ from admitted {target}.parquet partitions")
         return
     assert run.returncode == 0, run.stderr
     validation = json.loads((tmp_path / "output/candidate-validation.json").read_text())
@@ -2854,7 +2892,8 @@ def test_reviewed_filing_audit_reports_physical_rows_across_batches(tmp_path, mo
     validation = json.loads((tmp_path / "output/candidate-validation.json").read_text())
     table_rows = {key.removesuffix(".parquet"): info["rows"] for key, info in artifact.root["spec"]["tables"].items()}
     assert validation["rows"] == result["rows"] == summary["rows"] == table_rows == {
-        transform.FILINGS: 1_040, transform.OFFICERS: 2_080, transform.GRANTS: 2_080,
+        transform.FILINGS: 1_040, transform.OFFICERS: 2_080, transform.GRANTS: 2_080, transform.SCHEDULE_R: 0,
+        **dict.fromkeys(transform.ADDITIONAL_TABLES, 0),
     }
     [part] = validation["reviewed_2020_filing_parts"]
     first_path = _partition_paths(out, 2020)[transform.FILINGS]
@@ -3475,12 +3514,12 @@ def test_legacy_carry_forward_checks_both_fingerprints_and_reuses_retained_csvs(
                 carry_forward_generation=prior_generation, archive_root=raw, min_interval=0,
             )
         _, _, rebuilt = pipeline.sync_build(
-            unchanged_manifest, tmp_path / f"{defect}-requested",
+            manifest if defect == "truncated" else unchanged_manifest, tmp_path / f"{defect}-requested",
             carry_forward_summary=stale_path, transport=transport,
             carry_forward_generation=prior_generation, archive_root=raw, min_interval=0,
         )
         assert rebuilt["years"]["2019"]["mode"] == "built"
-        assert rebuilt["years"]["2026"]["mode"] == "carried_forward_unlisted"
+        assert rebuilt["years"]["2026"]["mode"] == ("built" if defect == "truncated" else "carried_forward_unlisted")
 
 
 @pytest.mark.parametrize("years", [(2019, 2020), (2020,)])
@@ -3666,7 +3705,7 @@ def test_generation_gate_validates_carried_child_keys_and_same_year_parents(tmp_
         (table, key, value)
         for table in transform.SCHEMAS
         for key, value in (("filing_id", None), ("filing_id", ""), ("ein", None), ("ein", ""), ("submission_year", None))
-    ] + [(table, "entry_ordinal", None) for table in (transform.OFFICERS, transform.GRANTS)],
+    ] + [(table, "entry_ordinal", None) for table in transform.CHILD_TABLES],
 )
 def test_generation_gate_refuses_missing_key_values(tmp_path, table, key, value):
     import pyarrow as pa
@@ -3727,7 +3766,7 @@ def test_retained_irs_legacy_xml_witnesses(tmp_path):
 
 
 def test_irs990_arrow_schema_parity_with_live_modern_partitions():
-    # Snapshots of the ordered field names, Arrow types, and nullability at dc4e7de66.
+    # Snapshots of live tables at dc4e7de66. Additive child tables have no live counterparts.
     expected = {
         "irs990_filings": "6148880d53627e783a9abb36865d9367f1c0eaf551cd1a49b983fa9918cbf340",
         "irs990_officers": "ac2fcc667d89e9bf969c4cefb8919be838ab3cf035fded7a8ed20a265ef0d8b0",
@@ -3735,5 +3774,430 @@ def test_irs990_arrow_schema_parity_with_live_modern_partitions():
     }
     assert {
         table: hashlib.sha256(json.dumps([(f.name, str(f.type), f.nullable) for f in schema]).encode()).hexdigest()
-        for table, schema in transform.SCHEMAS.items()
+        for table, schema in transform.SCHEMAS.items() if table not in (*transform.ADDITIONAL_TABLES, transform.SCHEDULE_R)
     } == expected
+
+
+@pytest.mark.parametrize("streaming", [True, False])
+def test_schedule_r_keeps_native_occurrences_and_filing_answers_separate(tmp_path, streaming):
+    body = _make_xml(schedule_i=(
+        '<IRS990ScheduleR documentId="R">'
+        '<IdDisregardedEntitiesGrp><EIN>012345678</EIN></IdDisregardedEntitiesGrp>'
+        '<IdRelatedTaxExemptOrgGrp><DisregardedEntityName><BusinessNameLine1Txt>Alliance</BusinessNameLine1Txt>'
+        '<BusinessNameLine2Txt>PAC</BusinessNameLine2Txt></DisregardedEntityName>'
+        '<EIN>012345678</EIN><ExemptCodeSectionTxt>527</ExemptCodeSectionTxt>'
+        '<ControlledOrganizationInd>true</ControlledOrganizationInd></IdRelatedTaxExemptOrgGrp>'
+        '<IdRelatedOrgTxblPartnershipGrp><EIN>000000000</EIN><DirectControllingEntityName>'
+        '<BusinessNameLine1Txt>Separate LLC</BusinessNameLine1Txt></DirectControllingEntityName>'
+        '</IdRelatedOrgTxblPartnershipGrp>'
+        '<IdRelatedOrgTxblCorpTrGrp><EIN>001234567</EIN><ControlledOrganizationInd>0</ControlledOrganizationInd>'
+        '<DirectControllingNACd>N/A</DirectControllingNACd></IdRelatedOrgTxblCorpTrGrp>'
+        '<IdRelatedTaxExemptOrgGrp><Unfamiliar>retained</Unfamiliar></IdRelatedTaxExemptOrgGrp>'
+        '<SharingOfFacilitiesInd>1</SharingOfFacilitiesInd>'
+        '<TransactionsRelatedOrgGrp><OtherOrganizationName><BusinessNameLine1Txt>Alliance PAC</BusinessNameLine1Txt>'
+        '</OtherOrganizationName><TransactionTypeTxt>B</TransactionTypeTxt><InvolvedAmt>0012</InvolvedAmt>'
+        '</TransactionsRelatedOrgGrp>'
+        '<TransactionsRelatedOrgGrp><InvolvedAmt/></TransactionsRelatedOrgGrp>'
+        '<UnrelatedOrgTxblPartnershipGrp><EIN>001234567</EIN></UnrelatedOrgTxblPartnershipGrp>'
+        '<IdRelatedTaxExemptOrgGrp xmlns="urn:other"/>'
+        '</IRS990ScheduleR>'
+    ))
+    rec = record(body, streaming=streaming)
+    summary = transform.build_irs_form990_year(2023, [rec], tmp_path, batch_size=2)
+    assert summary["schedule_r_status_counts"] == {"present": 1}
+    part = tmp_path / summary["partition_files"][transform.SCHEDULE_R]
+    rows = pq.ParquetFile(part).read().to_pylist()
+    assert [row["entry_ordinal"] for row in rows] == [2, 3, 4, 5, 6, 7, 8]
+    assert [row["part"] for row in rows] == ["II", "III", "IV", "II", "V", "V", "V"]
+    for row in rows:
+        assert row["source_xpath"] == f"/*[1]/*[2]/*[2]/*[{row['entry_ordinal']}]"
+        assert json.loads(row["source_locator_json"]) == rec["source_locator"]
+        assert (row["filing_id"], row["ein"], row["submission_year"]) == (OID, INDEX["EIN"], 2023)
+    exempt, partner, corporation, missing, flag, transaction, empty = rows
+    assert exempt["related_ein_status"] == "same_as_filer" and exempt["controlled_organization"] is True
+    assert exempt["exempt_code_section_raw"] == "527" and exempt["organization_name"] == "Alliance PAC"
+    assert partner["related_ein_status"] == "all_zero" and partner["related_ein_raw"] == "000000000"
+    assert partner["direct_controller_name"] == "Separate LLC" and partner["controlled_organization"] is None
+    assert corporation["related_ein_raw"] == "001234567" and corporation["controlled_organization"] is False
+    assert corporation["direct_controller_na_raw"] == "N/A"
+    assert missing["related_ein_status"] == "absent" and missing["controlled_organization"] is None
+    assert json.loads(missing["native_entry_json"])["children"][0]["text"] == "retained"
+    assert flag["transaction_indicator"] is True and flag["organization_name"] is None
+    assert transaction["transaction_type_raw"] == "B" and transaction["involved_usd"] == Decimal(12)
+    assert transaction["organization_name"] == exempt["organization_name"] and transaction["related_ein_raw"] is None
+    assert empty["involved_status"] == "empty" and empty["involved_usd"] is None
+    pipeline._validate_generation_keys(tmp_path)
+
+
+def test_schedule_r_accounts_for_other_parts_and_empty_documents(tmp_path):
+    schedules = [
+        None, "", "<IdDisregardedEntitiesGrp/>",
+        "<IdDisregardedEntitiesGrp/><SupplementalInformationDetail/>",
+        "<UnrelatedOrgTxblPartnershipGrp/>", "<Unknown/>", "<IdRelatedTaxExemptOrgGrp/>",
+    ]
+    records = [
+        record(_make_xml(schedule_i=f"<IRS990ScheduleR>{s}</IRS990ScheduleR>" if s is not None else None),
+               oid=f"{n:018d}")
+        for n, s in enumerate(schedules, 1)
+    ]
+    summary = transform.build_irs_form990_year(2023, records, tmp_path)
+    assert summary["schedule_r_status_counts"] == {"absent": 1, "empty": 1, "present": 5}
+    assert summary["schedule_r_filings_with_items"] == 1
+    assert summary["schedule_r_nonempty_without_items_by_part"] == {"I": 1, "I,VII": 1, "VI": 1, "unrecognized": 1}
+
+
+def test_schedule_r_preserves_all_nines_without_linking_different_public_bodies():
+    groups = "".join(
+        f"<IdRelatedTaxExemptOrgGrp><DisregardedEntityName><BusinessNameLine1Txt>{name}</BusinessNameLine1Txt>"
+        "</DisregardedEntityName><EIN>999999999</EIN></IdRelatedTaxExemptOrgGrp>"
+        for name in ("County", "City")
+    )
+    rec = record(_make_xml(schedule_i=f"<IRS990ScheduleR>{groups}</IRS990ScheduleR>"))
+    _, rows = transform.interpret_schedule_r(rec, transform.interpret(rec)[0])
+    assert [(r["organization_name"], r["related_ein_raw"], r["related_ein_status"]) for r in rows] == [
+        ("County", "999999999", "all_nines"),
+        ("City", "999999999", "all_nines"),
+    ]
+
+
+def test_missing_schedule_r_capture_refuses_instead_of_claiming_absence(tmp_path):
+    obsolete = record()
+    del obsolete["schedule_r"]
+    with pytest.raises(RuntimeError, match="lacks Schedule R capture"):
+        transform.build_irs_form990_year(2023, [obsolete], tmp_path)
+    assert not list(tmp_path.rglob("*.parquet"))
+
+
+@pytest.mark.parametrize(("field", "stale"), [("parser_version", "old-reader"), ("return_types", ["990", "990PF"])])
+def test_parser_or_return_selection_change_rebuilds_closed_year_and_refuses_unlisted(tmp_path, field, stale):
+    payloads = {}
+    for year in (2024, 2025):
+        url, index, archives = _year_fixture(year)
+        payloads.update({url: index, **archives})
+    transport = _teos_transport(payloads)
+    prior = tmp_path / "prior"
+    opts = dict(archive_root=tmp_path / "raw", min_interval=0, transport=transport)
+    manifest = pipeline.discover([2024], min_interval=0, transport=transport)
+    _, _, summary = pipeline.sync_build(manifest, prior, **opts)
+    year = summary["years"]["2024"]
+    assert year["parser_version"] == pipeline._parser_version() and year["return_types"] == ["990"]
+    assert pipeline._year_fingerprint_matches(manifest["years"]["2024"], year)
+    year[field] = stale
+    stale_summary = tmp_path / "stale.json"
+    stale_summary.write_text(json.dumps(summary))
+    opts.update(carry_forward_generation=prior / "generation", carry_forward_summary=stale_summary)
+    _, _, rebuilt = pipeline.sync_build(manifest, tmp_path / "rebuilt", **opts)
+    assert rebuilt["years"]["2024"]["mode"] == "built"
+    next_year = pipeline.discover([2025], min_interval=0, transport=transport)
+    with pytest.raises(ValueError, match="unlisted closed year 2024.*parser_version/return_types"):
+        pipeline.sync_build(next_year, tmp_path / "unsafe", **opts)
+    assert not (tmp_path / "unsafe/generation").exists()
+
+
+def test_prior_without_schedule_r_can_only_rebuild_its_full_year_set(tmp_path):
+    transform.build_irs_form990_year(2023, [record()], tmp_path)
+    shutil.rmtree(tmp_path / transform.SCHEDULE_R)
+    assert pipeline._discover_prior_partition_years(tmp_path, [2023]) == [2023]
+    assert not pipeline._can_copy_year_partitions(tmp_path, 2023)
+    with pytest.raises(ValueError, match="Asymmetric prior partition years"):
+        pipeline._discover_prior_partition_years(tmp_path, [2024])
+
+
+def _selected_xml(form, detail="", documents="", version="2021v4.2"):
+    return (
+        f'<Return xmlns="http://www.irs.gov/efile" returnVersion="{version}">'
+        f"<ReturnHeader><Filer><EIN>{INDEX['EIN']}</EIN></Filer><ReturnTypeCd>{form}</ReturnTypeCd>"
+        "<TaxYr>2021</TaxYr><TaxPeriodEndDt>2021-12-31</TaxPeriodEndDt></ReturnHeader>"
+        f"<ReturnData><IRS{form}><AmendedReturnInd>X</AmendedReturnInd>{detail}</IRS{form}>"
+        f"{documents}</ReturnData></Return>"
+    ).encode()
+
+
+def _selected_records():
+    return {
+        "990": _selected_xml("990", documents=(
+            "<IRS990ScheduleF><TotalSpentAmt>800</TotalSpentAmt>"
+            "<GrantsToOrgOutsideUSGrp><RegionTxt>Europe</RegionTxt><CashGrantAmt>50</CashGrantAmt>"
+            "</GrantsToOrgOutsideUSGrp><ForeignIndividualsGrantsGrp><RecipientCnt>15</RecipientCnt>"
+            "<NonCashAssistanceAmt>0</NonCashAssistanceAmt></ForeignIndividualsGrantsGrp></IRS990ScheduleF>"
+            "<IRS990ScheduleJ><RltdOrgOfficerTrstKeyEmplGrp><PersonNm>Named</PersonNm>"
+            "<TotalCompensationFilingOrgAmt>200</TotalCompensationFilingOrgAmt>"
+            "<TotalCompensationRltdOrgsAmt/></RltdOrgOfficerTrstKeyEmplGrp></IRS990ScheduleJ>"
+            "<IRS990ScheduleR><TransactionsRelatedOrgGrp><InvolvedAmt>42</InvolvedAmt>"
+            "</TransactionsRelatedOrgGrp></IRS990ScheduleR>"
+        )),
+        "990EZ": _selected_xml("990EZ", "<TotalRevenueAmt>-12</TotalRevenueAmt><TotalExpensesAmt/>", (
+            "<IRS990ScheduleC><TotalLobbyingExpendGrp>"
+            "<FilingOrganizationsTotalAmt>10</FilingOrganizationsTotalAmt>"
+            "<AffiliatedGroupTotalAmt>14</AffiliatedGroupTotalAmt></TotalLobbyingExpendGrp>"
+            "<OnlyInHouseLobbyingInd>false</OnlyInHouseLobbyingInd>"
+            "<TotalLobbyingExpendituresAmt>1000</TotalLobbyingExpendituresAmt>"
+            "<Section527PoliticalOrgGrp><EIN>001234567</EIN></Section527PoliticalOrgGrp>"
+            "<SupplementalInformationDetail/></IRS990ScheduleC>"
+        )),
+        "990PF": _selected_xml("990PF", (
+            "<SupplementaryInformationGrp><GrantOrContriApprvForFutGrp><Amt>200</Amt></GrantOrContriApprvForFutGrp>"
+            "<GrantOrContributionPdDurYrGrp><RecipientBusinessName><BusinessNameLine1Txt>Private recipient</BusinessNameLine1Txt>"
+            "</RecipientBusinessName><Amt>0015</Amt></GrantOrContributionPdDurYrGrp>"
+            "<GrantOrContributionPdDurYrGrp><RecipientPersonNm>Private recipient</RecipientPersonNm>"
+            "<GrantOrContributionPurposeTxt>Private purpose</GrantOrContributionPurposeTxt><Amt>7</Amt>"
+            "</GrantOrContributionPdDurYrGrp></SupplementaryInformationGrp>"
+        )),
+        "990T": _selected_xml("990T", version="2020v1.3"),
+    }
+
+
+@pytest.mark.parametrize("streaming", [True, False])
+def test_selected_forms_preserve_scope_missing_amounts_and_path_identity(tmp_path, streaming):
+    recs = []
+    for i, (form, body) in enumerate(_selected_records().items()):
+        oid = str(int(OID) + i)
+        recs.append(record(body, streaming=streaming, oid=oid, index_row={**INDEX, "RETURN_TYPE": form, "OBJECT_ID": oid}))
+    result = transform.build_irs_form990_year(2023, recs, tmp_path, batch_size=1)
+    rows = {k: pq.ParquetFile(tmp_path / v).read().to_pylist() for k, v in result["partition_files"].items()}
+    assert result["admitted_by_return_type"] == dict.fromkeys(pipeline.ALL_RETURN_TYPES, 1)
+    assert result["amended_status_counts"] == {"reported": 4}
+    assert not rows[transform.GRANTS] and not rows[transform.OFFICERS]
+    _, ez, pf, t = rows[transform.FILINGS]
+    assert (ez["revenue_usd"], ez["expenses_status"]) == (-12, "empty")
+    assert pf["grants_paid_status"] == t["revenue_status"] == "not_applicable"
+    assert t["return_version"] == "2020v1.3"
+    group, flag, total, pac = rows[transform.SCHEDULE_C]
+    assert (group["filing_organizations_usd"], group["affiliated_group_usd"]) == (10, 14)
+    assert flag["value_raw"] == "false" and flag["amount_status"] == "not_applicable"
+    assert total["amount_usd"] == 1000 and pac["listed_ein_raw"] == "001234567"
+    foreign, individuals = rows[transform.SCHEDULE_F]
+    assert (foreign["region"], foreign["cash_usd"], foreign["noncash_status"]) == ("Europe", 50, "absent")
+    assert (individuals["recipient_count_raw"], individuals["noncash_usd"]) == ("15", 0)
+    [comp] = rows[transform.SCHEDULE_J]
+    assert (comp["person_name"], comp["filing_compensation_usd"], comp["related_compensation_status"]) == ("Named", 200, "empty")
+    paid = rows[transform.PF_GRANTS]
+    assert [(r["entry_ordinal"], r["paid_usd"]) for r in paid] == [(2, 15), (3, 7)]
+    assert "Private" not in json.dumps(paid, default=str)
+    assert paid[0]["source_xpath"] == "/*[1]/*[2]/*[1]/*[2]/*[2]"
+    assert paid[0]["source_locator_json"] == pf["source_locator_json"]
+    assert {row["filing_id"] for row in paid} == {pf["filing_id"]}
+
+
+def test_empty_documents_and_unsupported_cohorts_stay_distinct(tmp_path):
+    xml = _selected_xml("990", documents="<IRS990ScheduleC/><IRS990ScheduleF><TotalSpentAmt>8</TotalSpentAmt></IRS990ScheduleF>")
+    one = record(xml)
+    statuses = transform.build_irs_form990_year(2023, [one], tmp_path)["detail_status_counts"]
+    assert statuses[transform.SCHEDULE_C] == {"empty": 1}
+    assert statuses[transform.SCHEDULE_F] == {"without_items": 1}
+    assert statuses[transform.SCHEDULE_J] == {"absent": 1}
+    del one["schedule_j"]
+    with pytest.raises(RuntimeError, match="lacks IRS990ScheduleJ capture"):
+        transform.build_irs_form990_year(2023, [one], tmp_path / "stale")
+    for form in ("990T", "990EZ", "990PF"):
+        with pytest.raises(transform.UnsupportedReturnVersionError, match=form):
+            transform.interpret(record(_selected_xml(form, version="2023v6.0"), index_row={**INDEX, "RETURN_TYPE": form}))
+
+
+def test_expanded_refresh_rebuilds_default_and_reuses_identical_closed_selection(tmp_path):
+    url, _, zips = _year_fixture(2023)
+    archive_url = next(iter(zips))
+    members = {}
+    index = []
+    for i, (form, data) in enumerate(_selected_records().items()):
+        oid = str(int(OID) + i)
+        members[oid + "_public.xml"] = data
+        index.append({**INDEX, "OBJECT_ID": oid, "RETURN_TYPE": form})
+    calls = []
+    transport = _teos_transport({url: _csv_bytes(index), archive_url: _zip_bytes(members)}, calls)
+    manifest = pipeline.discover([2023], min_interval=0, transport=transport)
+    opts = dict(archive_root=tmp_path / "raw", transport=transport, min_interval=0)
+    old = tmp_path / "old"
+    _, _, old_summary = pipeline.sync_build(manifest, old, **opts)
+    assert old_summary["rows"][transform.FILINGS] == 1
+    opts.update(carry_forward_generation=old / "generation", carry_forward_summary=old / "irs990-population-summary.json")
+    out = tmp_path / "expanded"
+    artifact, evidence, summary = pipeline.sync_build(manifest, out, return_types=pipeline.ALL_RETURN_TYPES, **opts)
+    assert summary["years"]["2023"]["mode"] == "built"
+    assert summary["rows"][transform.FILINGS] == 4
+    assert summary["expanded_refresh"]["blockers"]
+    assert artifact.root["spec"]["publicationStatus"] == "local-partial"
+    opts.update(carry_forward_generation=out / "generation", carry_forward_summary=out / "irs990-population-summary.json")
+    calls.clear()
+    _, _, again = pipeline.sync_build(
+        manifest, tmp_path / "again", return_types=tuple(reversed(pipeline.ALL_RETURN_TYPES)), **opts,
+    )
+    assert again["years"]["2023"]["mode"] == "carried_forward"
+    assert again["rows"] == summary["rows"] and not calls
+    vendor_dir = Path(__file__).resolve().parents[1] / "vendor"
+    dev32_wheels = sorted(p for p in vendor_dir.glob("refspec-*.whl") if "dev31" not in p.name)
+    wheel = dev32_wheels[-1] if dev32_wheels else None
+    run = _run_irs_workflow_candidate_validation(
+        tmp_path, out, json.dumps(_candidate_result(artifact, evidence, summary)), pythonpath=wheel,
+    )
+    assert run.returncode == 0, run.stderr
+    receipt = json.loads((tmp_path / "output/candidate-validation.json").read_text())
+    assert receipt["verified_ein_counts"] == {transform.FILINGS: 4, transform.SCHEDULE_C: 1}
+    from spicy_regs.pipelines.irs990_candidate_validation import validate_candidate
+
+    with pytest.raises(ValueError, match="refresh is incomplete"):
+        validate_candidate(
+            tmp_path / "build-result.json",
+            out / "generation",
+            odcs_contract=_write_stream3c_irs_odcs_contract(tmp_path),
+        )
+
+
+@pytest.mark.parametrize("selection", [(), ("990PF",), ("990", "990N"), ("990", "990")])
+def test_selection_never_drops_existing_population_or_accepts_typos(selection):
+    with pytest.raises(ValueError, match="Select Form 990"):
+        pipeline._select_forms(selection)
+
+
+def test_expanded_monthly_freshness_uses_discovery_not_build_time():
+    from datetime import UTC, datetime, timedelta
+
+    now = datetime(2026, 12, 20, tzinfo=UTC)
+    pin = {"sha256": "sha256:" + "a" * 64}
+    forms = list(pipeline.ALL_RETURN_TYPES)
+    annual = {
+        "return_types": forms,
+        "admitted_by_return_type": dict.fromkeys(forms, 1),
+        "rows": {transform.FILINGS: 4},
+        "parser_version": pipeline._parser_version(),
+        "quarantined_count": 0,
+        "excluded_by_return_type": {},
+        "source_index": pin, "source_archives": [pin],
+    }
+    summary = {
+        "years": {str(year): dict(annual) for year in range(2019, now.year + 1)},
+        "requested_years": [now.year],
+        "return_types": forms,
+        "truncated": False,
+        "generated_at": now.isoformat(),
+        "rows": dict.fromkeys(transform.SCHEMAS, 1),
+        "discovered_at": (now - timedelta(days=35)).isoformat(),
+    }
+    report = pipeline.expanded_refresh_report(summary, now=now)
+    assert not report["blockers"] and report["discovery_age_days"] == 35
+    for field, bad in (
+        ("discovered_at", (now - timedelta(days=36)).isoformat()),
+        ("discovered_at", (now + timedelta(days=1)).isoformat()),
+        ("discovered_at", None), ("requested_years", [2025]), ("truncated", True),
+        ("rows", {**summary["rows"], transform.SCHEDULE_F: 0}),
+    ):
+        assert pipeline.expanded_refresh_report({**summary, field: bad}, now=now)["blockers"]
+    summary["years"]["2022"].update(quarantined_count=1, source_archives=[])
+    assert len(pipeline.expanded_refresh_report(summary, now=now)["blockers"]) == 2
+    summary["years"]["2022"]["rows"] = {transform.FILINGS: 5}
+    with pytest.raises(ValueError, match="annual returns disagree"):
+        pipeline.expanded_refresh_report(summary, now=now)
+
+
+def test_wave3c_parser_version_and_return_types_cache_invalidation_and_2yr_canary(tmp_path, monkeypatch):
+    """Stream 3C ss-ff6a verification:
+    (a) bumping parser_version invalidates closed-year carry-forward,
+    (b) changing return_types invalidates closed-year carry-forward,
+    (c) unchanged (parser_version, return_types, index, archives) reuses prior years,
+    (d) all 8 PARTITIONED_TABLES stay aligned & irs990_pf_grants withholds personal recipient fields,
+    (e) disk_free < 20 GiB fails closed before archive download.
+    """
+    from collections import namedtuple
+
+    disk_usage = namedtuple("disk_usage", "total used free")
+    responses = {}
+    calls = []
+    for year in (2023, 2024):
+        idx_url, _, zips = _year_fixture(year)
+        archive_url = next(iter(zips))
+        members = {}
+        index_rows = []
+        for idx, (form, xml_bytes) in enumerate(_selected_records().items()):
+            oid = f"{year}000000000000{idx:02d}"
+            members[oid + "_public.xml"] = xml_bytes
+            index_rows.append({**INDEX, "OBJECT_ID": oid, "RETURN_TYPE": form})
+        responses[idx_url] = _csv_bytes(index_rows)
+        responses[archive_url] = _zip_bytes(members)
+    transport = _teos_transport(responses, calls)
+    manifest = pipeline.discover([2023, 2024], min_interval=0, transport=transport)
+    calls.clear()
+
+    # (e) Disk headroom < 20 GiB fails closed BEFORE downloading any archive!
+    monkeypatch.setattr(pipeline.shutil, "disk_usage", lambda _p: disk_usage(100 * 1024**3, 85 * 1024**3, 15 * 1024**3))
+    with pytest.raises(pipeline.IRS990DiskHeadroomError, match="20.00 GiB"):
+        pipeline.sync_build(
+            manifest,
+            tmp_path / "low-disk",
+            archive_root=tmp_path / "raw-low",
+            return_types=pipeline.ALL_RETURN_TYPES,
+            min_interval=0,
+            transport=transport,
+        )
+
+    # Restore >= 20 GiB headroom and build baseline 990-only 2-year run.
+    monkeypatch.setattr(pipeline.shutil, "disk_usage", lambda _p: disk_usage(100 * 1024**3, 70 * 1024**3, 30 * 1024**3))
+    base_dir = tmp_path / "base-990"
+    _, _, base_sum = pipeline.sync_build(
+        manifest,
+        base_dir,
+        archive_root=tmp_path / "raw",
+        return_types=("990",),
+        min_interval=0,
+        transport=transport,
+    )
+    assert base_sum["rows"][transform.FILINGS] == 2
+
+    # (b) Changing return_types ("990",) -> ("990","990EZ","990PF","990T") invalidates closed-year carry-forward!
+    calls.clear()
+    canary_dir = tmp_path / "canary-2yr"
+    _, _, canary_sum = pipeline.sync_build(
+        manifest,
+        canary_dir,
+        archive_root=tmp_path / "raw",
+        carry_forward_generation=base_dir / "generation",
+        carry_forward_summary=base_dir / "irs990-population-summary.json",
+        return_types=pipeline.ALL_RETURN_TYPES,
+        min_interval=0,
+        transport=transport,
+    )
+    assert canary_sum["years"]["2023"]["mode"] == "built"
+    assert canary_sum["years"]["2024"]["mode"] == "built"
+    assert canary_sum["rows"][transform.FILINGS] == 8
+
+    # (d) All 8 PARTITIONED_TABLES aligned + irs990_pf_grants withholds personal recipient fields!
+    assert len(transform.PARTITIONED_TABLES) == 8
+    canary_receipt = pipeline.validate_two_year_canary(
+        canary_sum, canary_dir / "generation", expected_years=[2023, 2024]
+    )
+    assert canary_receipt["status"] == "passed"
+    assert set(canary_receipt["partitioned_tables"]) == set(transform.PARTITIONED_TABLES)
+
+    # (c) Unchanged (parser_version, return_types, index, archives) reuses BOTH prior years with 0 HTTP calls!
+    calls.clear()
+    reuse_dir = tmp_path / "reuse-2yr"
+    _, _, reuse_sum = pipeline.sync_build(
+        manifest,
+        reuse_dir,
+        archive_root=tmp_path / "raw",
+        carry_forward_generation=canary_dir / "generation",
+        carry_forward_summary=canary_dir / "irs990-population-summary.json",
+        return_types=pipeline.ALL_RETURN_TYPES,
+        min_interval=0,
+        transport=transport,
+    )
+    assert reuse_sum["years"]["2023"]["mode"] == "carried_forward"
+    assert reuse_sum["years"]["2024"]["mode"] == "carried_forward"
+    assert calls == []
+
+    # (a) Bumping parser_version invalidates closed-year carry-forward!
+    monkeypatch.setattr(pipeline, "_parser_version", lambda: "irs-form990-v3:sha256:" + "f" * 64)
+    calls.clear()
+    bump_dir = tmp_path / "bump-parser"
+    _, _, bump_sum = pipeline.sync_build(
+        manifest,
+        bump_dir,
+        archive_root=tmp_path / "raw",
+        carry_forward_generation=canary_dir / "generation",
+        carry_forward_summary=canary_dir / "irs990-population-summary.json",
+        return_types=pipeline.ALL_RETURN_TYPES,
+        min_interval=0,
+        transport=transport,
+    )
+    assert bump_sum["years"]["2023"]["mode"] == "built"
+    assert bump_sum["years"]["2024"]["mode"] == "built"
+    assert bump_sum["rows"] == canary_sum["rows"]

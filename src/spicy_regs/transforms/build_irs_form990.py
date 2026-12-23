@@ -26,9 +26,16 @@ MONEY = pa.decimal128(38, 0)
 FILINGS = "irs990_filings"
 OFFICERS = "irs990_officers"
 GRANTS = "irs990_grants"
+SCHEDULE_R = "irs990_schedule_r"
+SCHEDULE_C = "irs990_schedule_c"
+SCHEDULE_F = "irs990_schedule_f"
+SCHEDULE_J = "irs990_schedule_j"
+PF_GRANTS = "irs990_pf_grants"
+ADDITIONAL_TABLES = (SCHEDULE_C, SCHEDULE_F, SCHEDULE_J, PF_GRANTS)
+CHILD_TABLES = (OFFICERS, GRANTS, SCHEDULE_R, *ADDITIONAL_TABLES)
 PARTITION_COLUMNS = ("submission_year",)
 PARTITIONED_TABLES: dict[str, tuple[str, ...]] = {
-    f"{name}.parquet": PARTITION_COLUMNS for name in (FILINGS, OFFICERS, GRANTS)
+    f"{name}.parquet": PARTITION_COLUMNS for name in (FILINGS, *CHILD_TABLES)
 }
 
 DEFAULT_BATCH_SIZE = 10_000
@@ -161,6 +168,14 @@ def _schema(strings: str, typed: Sequence[tuple[str, pa.DataType]] = ()) -> pa.S
     return pa.schema([(name, pa.string()) for name in strings.split()] + list(typed))
 
 
+def _detail_schema(fields: str, *measures: str) -> pa.Schema:
+    return _schema(
+        "filing_id ein source_xpath source_element source_locator_json " + fields
+        + "".join(f" {m}_raw {m}_status" for m in measures),
+        [("submission_year", pa.int32()), ("entry_ordinal", pa.int32()), *((m + "_usd", MONEY) for m in measures)],
+    )
+
+
 SCHEMAS: dict[str, pa.Schema] = {
     FILINGS: _schema(
         """filing_id ein organization_name return_id tax_period return_type return_version
@@ -195,6 +210,30 @@ SCHEMAS: dict[str, pa.Schema] = {
             ("entry_ordinal", pa.int32()),
             ("cash_usd", MONEY),
             ("noncash_usd", MONEY),
+        ],
+    ),
+    SCHEDULE_C: _detail_schema(
+        "value_raw organization_name listed_ein_raw listed_ein_status native_entry_json",
+        "amount", "filing_organizations", "affiliated_group",
+    ),
+    SCHEDULE_F: _detail_schema(
+        "region purpose assistance_type recipient_count_raw native_entry_json", "cash", "noncash",
+    ),
+    SCHEDULE_J: _detail_schema(
+        "person_name business_name title native_entry_json", "filing_compensation", "related_compensation",
+    ),
+    PF_GRANTS: _detail_schema("recipient_name_field", "paid"),
+    SCHEDULE_R: _schema(
+        """filing_id ein source_xpath part source_element organization_name related_ein_raw related_ein_status
+        exempt_code_section_raw direct_controller_name direct_controller_na_raw controlled_organization_raw
+        transaction_type_raw transaction_indicator_raw involved_raw involved_status
+        native_entry_json source_locator_json""",
+        [
+            ("submission_year", pa.int32()),
+            ("entry_ordinal", pa.int32()),
+            ("controlled_organization", pa.bool_()),
+            ("transaction_indicator", pa.bool_()),
+            ("involved_usd", MONEY),
         ],
     ),
 }
@@ -283,6 +322,243 @@ def _legacy_document_cnt_status(data: Mapping[str, Any] | None) -> str:
     return "matched" if observed == declared_int else "redacted_fewer"
 
 
+# Schedule R group names are source fields. Part II uses DisregardedEntityName
+# inside its related-exempt group. The separate Part I and VI groups do not assert
+# one of these relationships. Part V checkboxes describe the filing as a whole.
+_IRS_NAMESPACE = "{http://www.irs.gov/efile}"
+_SCHEDULE_R_GROUPS = {
+    "IdRelatedTaxExemptOrgGrp": ("II", "DisregardedEntityName"),
+    "IdRelatedOrgTxblPartnershipGrp": ("III", "RelatedOrganizationName"),
+    "IdRelatedOrgTxblCorpTrGrp": ("IV", "RelatedOrganizationName"),
+    "TransactionsRelatedOrgGrp": ("V", "OtherOrganizationName"),
+}
+_TRANSACTION_FLAGS = frozenset({
+    "ReceiptOfIntAnntsRntsRyltsInd", "GiftGrntOrCapContriToOthOrgInd", "GiftGrntCapContriFromOthOrgInd",
+    "LoansOrGuaranteesToOtherOrgInd", "LoansOrGuaranteesFromOthOrgInd", "DivRelatedOrganizationInd",
+    "AssetSaleToOtherOrgInd", "AssetPurchaseFromOtherOrgInd", "AssetExchangeInd",
+    "RentalOfFacilitiesToOthOrgInd", "RentalOfFcltsFromOthOrgInd", "PerformOfServicesForOthOrgInd",
+    "PerformOfServicesByOtherOrgInd", "SharingOfFacilitiesInd", "PaidEmployeesSharingInd",
+    "ReimbursementPaidToOtherOrgInd", "ReimbursementPaidByOtherOrgInd", "TransferToOtherOrgInd",
+    "TransferFromOtherOrgInd",
+})
+_INDICATORS = {"0": False, "1": True, "false": False, "true": True}
+
+
+def _related_ein_status(node: Mapping[str, Any], filer: str) -> str:
+    element = _child(node, "EIN")
+    if element is None:
+        return "absent"
+    raw = element["text"]
+    if not raw:
+        return "empty"
+    if re.fullmatch("[0-9]{9}", raw) is None:
+        return "invalid_format"
+    if raw == "000000000":
+        return "all_zero"
+    # The retained 2023 filing 202330129349303913 uses all nines for
+    # two separately named public bodies. Keep that value out of matching.
+    if raw == "999999999":
+        return "all_nines"
+    return "same_as_filer" if raw == filer else "reported"
+
+
+def _schedule_r_document(record: Mapping[str, Any]) -> Mapping[str, Any] | None:
+    if "form_fields" not in record:
+        return _child(_child(record["native_xml"], "ReturnData"), "IRS990ScheduleR")
+    # A legacy reader silently omitted the whole schedule, even if present.
+    if "schedule_r" not in record:
+        raise RuntimeError("IRS streaming reader lacks Schedule R capture")
+    return record["schedule_r"]
+
+
+def _uncovered_schedule_parts(record: Mapping[str, Any]) -> str:
+    document = _schedule_r_document(record)
+    assert document is not None
+    parts = {
+        _IRS_NAMESPACE + "IdDisregardedEntitiesGrp": "I",
+        _IRS_NAMESPACE + "UnrelatedOrgTxblPartnershipGrp": "VI",
+        _IRS_NAMESPACE + "SupplementalInformationDetail": "VII",
+    }
+    return ",".join(sorted({parts.get(child["tag"], "unrecognized") for child in document["children"]}))
+
+
+def interpret_schedule_r(
+    record: Mapping[str, Any], filing: Mapping[str, Any],
+) -> tuple[str, list[dict[str, Any]]]:
+    """Keep reported Parts II–V items separate. Never link parties by name or EIN here."""
+    schedule = _schedule_r_document(record)
+    if schedule is None:
+        return "absent", []
+    if filing["return_type"] != "990":
+        raise ValueError("Unexpected Schedule R outside Form 990")
+    items = []
+    for ordinal, node in enumerate(schedule["children"], 1):
+        if not node["tag"].startswith(_IRS_NAMESPACE):
+            continue
+        tag = node["tag"].removeprefix(_IRS_NAMESPACE)
+        flag = tag in _TRANSACTION_FLAGS
+        if not flag and tag not in _SCHEDULE_R_GROUPS:
+            continue
+        part, name = ("V", None) if flag else _SCHEDULE_R_GROUPS[tag]
+        # Part V transactions generally report only a counterparty name.
+        # Never copy an EIN or control assertion from another item.
+        related = part != "V"
+        control = _text(node, "ControlledOrganizationInd") if part in {"II", "IV"} else None
+        indicator = node["text"] if flag else None
+        item = {
+            "filing_id": filing["filing_id"],
+            "ein": filing["ein"],
+            "submission_year": filing["submission_year"],
+            "entry_ordinal": ordinal,
+            "source_xpath": node["source_xpath"],
+            "part": part,
+            "source_element": tag,
+            "organization_name": _name(_child(node, name)) if name else None,
+            "related_ein_raw": _text(node, "EIN") if related else None,
+            "related_ein_status": _related_ein_status(node, filing["ein"]) if related else "not_applicable",
+            "exempt_code_section_raw": _text(node, "ExemptCodeSectionTxt") if part == "II" else None,
+            "direct_controller_name": _name(_child(node, "DirectControllingEntityName")) if related else None,
+            "direct_controller_na_raw": _text(node, "DirectControllingNACd") if related else None,
+            "controlled_organization_raw": control,
+            "controlled_organization": _INDICATORS.get(control),
+            "transaction_type_raw": _text(node, "TransactionTypeTxt") if tag == "TransactionsRelatedOrgGrp" else None,
+            "transaction_indicator_raw": indicator,
+            "transaction_indicator": _INDICATORS.get(indicator),
+            "source_locator_json": filing["source_locator_json"],
+            "native_entry_json": _json(node),
+        }
+        if tag == "TransactionsRelatedOrgGrp":
+            _money_from_node(item, "involved", node, "InvolvedAmt")
+        else:
+            _set_money(item, "involved", None, None, "not_applicable")
+        items.append(item)
+    return ("present" if schedule["children"] else "empty"), items
+
+
+# The main Form 990 qualification cannot qualify other forms. These revisions
+# were observed in 2023_TEOS_XML_01A. See docs/irs-form990.md for review limits.
+_EZ_PF_VERSIONS = frozenset({
+    "2020v4.0", "2020v4.1", "2020v4.2", "2021v4.0", "2021v4.1", "2021v4.2", "2022v4.1",
+})
+_ADDITIONAL_VERSIONS = {
+    "990EZ": _EZ_PF_VERSIONS,
+    "990PF": _EZ_PF_VERSIONS,
+    "990T": frozenset({
+        "2020v1.0", "2020v1.1", "2020v1.2", "2020v1.3", "2021v4.1", "2021v4.2", "2021v4.3", "2022v6.0",
+    }),
+}
+_DOCUMENTS = {
+    SCHEDULE_C: ("schedule_c", "IRS990ScheduleC"),
+    SCHEDULE_F: ("schedule_f", "IRS990ScheduleF"),
+    SCHEDULE_J: ("schedule_j", "IRS990ScheduleJ"),
+    PF_GRANTS: ("pf_supplement", "SupplementaryInformationGrp"),
+}
+
+
+def _additional_document(record: Mapping[str, Any], table: str) -> Mapping[str, Any] | None:
+    key, name = _DOCUMENTS[table]
+    if "form_fields" in record:
+        if key not in record:
+            raise RuntimeError(f"IRS streaming reader lacks {name} capture")
+        return record[key]
+    parent = _child(record["native_xml"], "ReturnData")
+    if table == PF_GRANTS:
+        parent = _child(parent, "IRS990PF")
+    return _child(parent, name)
+
+
+def _detail_fields(table: str, item: dict[str, Any], node: Mapping[str, Any]) -> None:
+    if table == PF_GRANTS:
+        # The source uses RecipientBusinessName for individuals and
+        # references to attachments too. Keep the field choice and the
+        # exact locator without emitting names, personal addresses or prose.
+        fields = ("RecipientBusinessName", "RecipientPersonNm")
+        item["recipient_name_field"] = ",".join(key for key in fields if _child(node, key) is not None) or None
+        _money_from_node(item, "paid", node, "Amt")
+        return
+    item["native_entry_json"] = _json(node)
+    if table == SCHEDULE_C:
+        item.update(
+            value_raw=None if node["children"] else node["text"],
+            organization_name=_name(_child(node, "OrganizationBusinessName")),
+            listed_ein_raw=_text(node, "EIN"),
+            listed_ein_status=_related_ein_status(node, item["ein"]),
+        )
+        if item["source_element"].endswith("Amt") and not node["children"]:
+            _money_from_node(item, "amount", node)
+        else:
+            _set_money(item, "amount", None, None, "not_applicable")
+        _money_from_node(item, "filing_organizations", node, "FilingOrganizationsTotalAmt")
+        _money_from_node(item, "affiliated_group", node, "AffiliatedGroupTotalAmt")
+    elif table == SCHEDULE_F:
+        item.update(
+            region=_text(node, "RegionTxt"), purpose=_text(node, "PurposeOfGrantTxt"),
+            assistance_type=_text(node, "TypeOfAssistanceTxt"), recipient_count_raw=_text(node, "RecipientCnt"),
+        )
+        _money_from_node(item, "cash", node, "CashGrantAmt")
+        _money_from_node(item, "noncash", node, "NonCashAssistanceAmt")
+    elif table == SCHEDULE_J:
+        item.update(
+            person_name=_text(node, "PersonNm"), business_name=_name(_child(node, "BusinessName")),
+            title=_text(node, "TitleTxt"),
+        )
+        _money_from_node(item, "filing_compensation", node, "TotalCompensationFilingOrgAmt")
+        _money_from_node(item, "related_compensation", node, "TotalCompensationRltdOrgsAmt")
+
+
+_DETAIL_ELEMENTS = {
+    PF_GRANTS: {"GrantOrContributionPdDurYrGrp"},
+    SCHEDULE_F: {"GrantsToOrgOutsideUSGrp", "ForeignIndividualsGrantsGrp"},
+    SCHEDULE_J: {"RltdOrgOfficerTrstKeyEmplGrp"},
+}
+
+
+def _additional_details(
+    record: Mapping[str, Any], filing: Mapping[str, Any],
+) -> tuple[dict[str, str], dict[str, list[dict[str, Any]]]]:
+    """Record schedule presence independently of whether the document has in-scope items."""
+    statuses: dict[str, str] = {}
+    items: dict[str, list[dict[str, Any]]] = {name: [] for name in ADDITIONAL_TABLES}
+    for table, rows in items.items():
+        doc = _additional_document(record, table)
+        if doc is None:
+            statuses[table] = "absent"
+            continue
+        allowed = {
+            SCHEDULE_C: ("990", "990EZ"), SCHEDULE_F: ("990",), SCHEDULE_J: ("990",), PF_GRANTS: ("990PF",),
+        }
+        if filing["return_type"] not in allowed[table]:
+            raise ValueError(f"Unexpected IRS document {table} for {filing['return_type']}")
+        for ordinal, node in enumerate(doc["children"], 1):
+            if not node["tag"].startswith(_IRS_NAMESPACE):
+                continue
+            name = node["tag"].removeprefix(_IRS_NAMESPACE)
+            if table == SCHEDULE_C:
+                if name == "SupplementalInformationDetail":
+                    continue
+            elif name not in _DETAIL_ELEMENTS[table]:
+                continue
+            item = {key: filing[key] for key in ("filing_id", "ein", "submission_year", "source_locator_json")}
+            item.update(entry_ordinal=ordinal, source_element=name, source_xpath=node["source_xpath"])
+            _detail_fields(table, item, node)
+            rows.append(item)
+        statuses[table] = "with_items" if rows else "without_items" if doc["children"] else "empty"
+    return statuses, items
+
+
+def _additional_filing(row: dict[str, Any], form: Mapping[str, Any], *, streaming: bool) -> dict[str, Any]:
+    # Do not equate PF disbursements or 990-T taxable income with Part I totals.
+    for field in ("revenue", "expenses", "grants_paid"):
+        _set_money(row, field, None, None, "not_applicable")
+    if row["return_type"] == "990EZ":
+        take = _money_from_map if streaming else _money_from_node
+        take(row, "revenue", form, "TotalRevenueAmt")
+        take(row, "expenses", form, "TotalExpensesAmt")
+    row["revenue_reconciliation"] = row["expenses_reconciliation"] = "not_applicable"
+    row["schedule_i_status"] = "not_applicable"
+    return row
+
+
 def interpret(record: Mapping[str, Any]) -> tuple[dict[str, Any], list[dict[str, Any]], list[dict[str, Any]]]:
     """Return filing, officer and Schedule I domestic-organization grant observations.
 
@@ -324,10 +600,19 @@ def interpret(record: Mapping[str, Any]) -> tuple[dict[str, Any], list[dict[str,
             "tax_period": index["TAX_PERIOD"],
             "index_native_json": _json(index),
         }
-    if return_type != "990":
-        raise ValueError(f"Unsupported IRS form type for Form 990 interpretation: {return_type!r}")
+    if (
+        return_type not in {"990", *_ADDITIONAL_VERSIONS}
+        or record.get("return_type", return_type) != return_type
+        or (return_type != "990" and "form_fields" in record and record.get("header", {}).get("ReturnTypeCd") != return_type)
+        or (index is not None and index["OBJECT_ID"] != record["object_id"])
+    ):
+        raise ValueError(f"Unsupported IRS form type or conflicting filing identity: {return_type!r}")
     return_version = record.get("return_version")
-    if resolve_version_spec(return_version) is None:
+    if return_type != "990" and return_version not in _ADDITIONAL_VERSIONS[return_type]:
+        raise UnsupportedReturnVersionError(
+            f"Unsupported IRS {return_type} returnVersion {return_version!r}; visual qualification required"
+        )
+    if return_type == "990" and resolve_version_spec(return_version) is None:
         raise UnsupportedReturnVersionError(
             f"Unsupported IRS Form 990 returnVersion {return_version!r}; visual qualification required"
         )
@@ -366,6 +651,10 @@ def interpret(record: Mapping[str, Any]) -> tuple[dict[str, Any], list[dict[str,
             "document_cnt_status": document_cnt_status,
             "source_locator_json": locator,
         }
+        if return_type != "990":
+            if record.get("schedule_i_present"):
+                raise ValueError("Unexpected Schedule I outside Form 990")
+            return _additional_filing(row, form_fields, streaming=True), [], []
         revenue = _money_from_map(row, "revenue", form_fields, "CYTotalRevenueAmt")
         expenses = _money_from_map(row, "expenses", form_fields, "CYTotalExpensesAmt")
         _money_from_map(row, "grants_paid", form_fields, "CYGrantsAndSimilarPaidAmt")
@@ -381,9 +670,9 @@ def interpret(record: Mapping[str, Any]) -> tuple[dict[str, Any], list[dict[str,
     else:
         root = record["native_xml"]
         header, data = _child(root, "ReturnHeader"), _child(root, "ReturnData")
-        form = _child(data, "IRS990")
+        form = _child(data, "IRS" + return_type)
         if form is None:
-            raise ValueError("IRS XML is missing IRS990 body")
+            raise ValueError(f"IRS XML is missing IRS{return_type} body")
         amended_node = _child(form, "AmendedReturnInd")
         amended = amended_node["text"] if amended_node is not None else None
         if amended not in _VALID_AMENDED_VALUES:
@@ -405,6 +694,10 @@ def interpret(record: Mapping[str, Any]) -> tuple[dict[str, Any], list[dict[str,
             "document_cnt_status": document_cnt_status,
             "source_locator_json": locator,
         }
+        if return_type != "990":
+            if _child(data, "IRS990ScheduleI") is not None:
+                raise ValueError("Unexpected Schedule I outside Form 990")
+            return _additional_filing(row, form, streaming=False), [], []
         revenue = _money_from_node(row, "revenue", form, "CYTotalRevenueAmt")
         expenses = _money_from_node(row, "expenses", form, "CYTotalExpensesAmt")
         _money_from_node(row, "grants_paid", form, "CYGrantsAndSimilarPaidAmt")
@@ -544,6 +837,11 @@ def build_irs_form990_year(
     document_cnt_status_counts: Counter[str] = Counter()
     amended_status_counts: Counter[str] = Counter()
     schedule_i_status_counts: Counter[str] = Counter()
+    schedule_r_status_counts: Counter[str] = Counter()
+    schedule_r_no_items: Counter[str] = Counter()
+    admitted_forms: Counter[str] = Counter()
+    amendments_by_form = {name: Counter() for name in ("990", *_ADDITIONAL_VERSIONS)}
+    detail_statuses = {name: Counter() for name in ADDITIONAL_TABLES}
     revenue_reconciliation_counts: Counter[str] = Counter()
     expenses_reconciliation_counts: Counter[str] = Counter()
     row_counts: dict[str, int] = {name: 0 for name in SCHEMAS}
@@ -711,6 +1009,8 @@ def build_irs_form990_year(
 
                 try:
                     filing, officers, grants = interpret(record)
+                    schedule_r_status, schedule_r = interpret_schedule_r(record, filing)
+                    statuses, details = _additional_details(record, filing)
                 except UnsupportedReturnVersionError as error:
                     if strict_versions:
                         raise
@@ -751,13 +1051,20 @@ def build_irs_form990_year(
                 if archive_url is not None:
                     admitted_by_archive[archive_url][index_match or "indexed"] += 1
                 append_row(FILINGS, filing)
-                for officer in officers:
-                    append_row(OFFICERS, officer)
-                for grant in grants:
-                    append_row(GRANTS, grant)
                 row_counts[FILINGS] += 1
-                row_counts[OFFICERS] += len(officers)
-                row_counts[GRANTS] += len(grants)
+                form_name = filing["return_type"]
+                admitted_forms[form_name] += 1
+                amendments_by_form[form_name][filing["amended_status"]] += 1
+                for table_name, status in statuses.items():
+                    detail_statuses[table_name][status] += 1
+                details.update({OFFICERS: officers, GRANTS: grants, SCHEDULE_R: schedule_r})
+                for table_name, entries in details.items():
+                    for entry in entries:
+                        append_row(table_name, entry)
+                    row_counts[table_name] += len(entries)
+                schedule_r_status_counts[schedule_r_status] += 1
+                if schedule_r_status == "present" and not schedule_r:
+                    schedule_r_no_items[_uncovered_schedule_parts(record)] += 1
                 return_version_counts[filing["return_version"]] += 1
                 document_cnt_status_counts[filing["document_cnt_status"]] += 1
                 amended_status_counts[filing["amended_status"]] += 1
@@ -835,10 +1142,16 @@ def build_irs_form990_year(
             "version": 1,
             "submission_year": submission_year,
             "rows": dict(row_counts),
+            "admitted_by_return_type": dict(sorted(admitted_forms.items())),
+            "amendment_status_by_return_type": {k: dict(v) for k, v in amendments_by_form.items() if v},
+            "detail_status_counts": {k: dict(v) for k, v in detail_statuses.items()},
             "return_version_counts": dict(sorted(return_version_counts.items())),
             "document_cnt_status_counts": dict(sorted(document_cnt_status_counts.items())),
             "amended_status_counts": dict(sorted(amended_status_counts.items())),
             "schedule_i_status_counts": dict(sorted(schedule_i_status_counts.items())),
+            "schedule_r_status_counts": dict(sorted(schedule_r_status_counts.items())),
+            "schedule_r_filings_with_items": schedule_r_status_counts["present"] - sum(schedule_r_no_items.values()),
+            "schedule_r_nonempty_without_items_by_part": dict(sorted(schedule_r_no_items.items())),
             "revenue_reconciliation_counts": dict(sorted(revenue_reconciliation_counts.items())),
             "expenses_reconciliation_counts": dict(sorted(expenses_reconciliation_counts.items())),
             "excluded_by_return_type": dict(sorted(excluded_by_return_type.items())),
@@ -923,6 +1236,9 @@ def build_irs_form990(records: Iterable[Mapping[str, Any]], output_dir: Path) ->
         rows[FILINGS].append(filing)
         rows[OFFICERS].extend(officers)
         rows[GRANTS].extend(grants)
+        rows[SCHEDULE_R].extend(interpret_schedule_r(record, filing)[1])
+        for table, details in _additional_details(record, filing)[1].items():
+            rows[table].extend(details)
     if not seen:
         raise ValueError("IRS filing slice must contain an explicitly selected return")
     with TemporaryDirectory(dir=output_dir) as scratch:
