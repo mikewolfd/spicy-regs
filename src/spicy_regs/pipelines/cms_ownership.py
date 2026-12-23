@@ -92,7 +92,10 @@ def _verify_and_retain_pecos(
         source_url=item.scope["csv"]["request_url"],
         original_location=item.scope["csv"]["request_url"],
     )
-    if retained["sha256"] != item.scope["csv"]["response_sha256"] or retained["byte_size"] != item.scope["csv"]["byte_size"]:
+    if (
+        retained["sha256"] != item.scope["csv"]["response_sha256"]
+        or retained["byte_size"] != item.scope["csv"]["byte_size"]
+    ):
         raise ValueError(f"CMS ownership CSV bytes differ from pinned scope: {sel['series_title']}")
 
 
@@ -252,8 +255,7 @@ def main() -> None:
         )
 
     ma_inputs = [
-        MaPlanInput(scope=entry["scope"], file_path=Path(entry["file_path"]))
-        for entry in manifest.get("ma_plans", [])
+        MaPlanInput(scope=entry["scope"], file_path=Path(entry["file_path"])) for entry in manifest.get("ma_plans", [])
     ]
     artifact, evidence_dir, quarantine = build(pecos_inputs, ma_inputs, args.output_dir)
     print(

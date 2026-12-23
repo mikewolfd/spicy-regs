@@ -78,6 +78,7 @@ OWNERS_SCHEMA = pa.schema(
         ("enrollment_id", pa.string()),
         ("provider_type", pa.string()),
         ("enrollee_pac_id", pa.string()),
+        ("enrollee_org_name", pa.string()),
         ("enrollee_ccn", pa.string()),
         ("enrollee_npi", pa.string()),
         ("owner_pac_id", pa.string()),
@@ -267,7 +268,7 @@ def normalize_enrollment_record(
 def normalize_owner_record(
     record: Mapping[str, Any],
     *,
-    enrollment_lookup: Mapping[str, tuple[str | None, str | None]] | None = None,
+    enrollment_lookup: Mapping[tuple[str, str], tuple[str | None, str | None]] | None = None,
     quarantine: QuarantineStats | None = None,
 ) -> dict[str, Any] | None:
     """Normalize one literal CMS PECOS All-Owners / CHOW-Owners row with strict individual PII withholding."""
@@ -327,7 +328,8 @@ def normalize_owner_record(
         else:
             flags[target_col] = None
 
-    enrollee_ccn, enrollee_npi = (enrollment_lookup or {}).get(enrollment_id, (None, None))
+    enrollee_ccn, enrollee_npi = (enrollment_lookup or {}).get((provider_type, enrollment_id), (None, None))
+    enrollee_org_name = _clean_opt(raw.get("ORGANIZATION NAME"))
     role_code = _clean_opt(raw.get("ROLE CODE - OWNER"))
     role_text = _clean_opt(raw.get("ROLE TEXT - OWNER"))
 
@@ -370,6 +372,7 @@ def normalize_owner_record(
         "enrollment_id": enrollment_id,
         "provider_type": provider_type,
         "enrollee_pac_id": enrollee_pac_id,
+        "enrollee_org_name": enrollee_org_name,
         "enrollee_ccn": enrollee_ccn,
         "enrollee_npi": enrollee_npi,
         "owner_pac_id": owner_pac_id,
@@ -552,11 +555,11 @@ def build_cms_enrollments(
     output_dir: Path,
     *,
     quarantine: QuarantineStats | None = None,
-) -> tuple[Path, dict[str, tuple[str | None, str | None]]]:
-    """Write ``cms_provider_enrollments.parquet`` atomically and return enrollment -> (ccn, npi)."""
+) -> tuple[Path, dict[tuple[str, str], tuple[str | None, str | None]]]:
+    """Write ``cms_provider_enrollments.parquet`` atomically and return (provider_type, enrollment_id) -> (ccn, npi)."""
     output_dir = Path(output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
-    enrollment_lookup: dict[str, tuple[str | None, str | None]] = {}
+    enrollment_lookup: dict[tuple[str, str], tuple[str | None, str | None]] = {}
 
     def _rows() -> Iterable[dict[str, Any]]:
         seen_ids: set[tuple[str, str]] = set()
@@ -570,7 +573,7 @@ def build_cms_enrollments(
                     quarantine.record("enrollment_duplicate_id")
                 continue
             seen_ids.add(key)
-            enrollment_lookup[row["enrollment_id"]] = (row["ccn"], row["npi"])
+            enrollment_lookup[key] = (row["ccn"], row["npi"])
             yield row
 
     path = write_rows(_rows(), output_dir / OUTPUT_ENROLLMENTS, ENROLLMENTS_SCHEMA)
@@ -581,7 +584,7 @@ def build_cms_owners(
     records: Iterable[Mapping[str, Any]],
     output_dir: Path,
     *,
-    enrollment_lookup: Mapping[str, tuple[str | None, str | None]] | None = None,
+    enrollment_lookup: Mapping[tuple[str, str], tuple[str | None, str | None]] | None = None,
     quarantine: QuarantineStats | None = None,
 ) -> Path:
     """Write ``cms_provider_owners.parquet`` atomically with individual PII withheld."""

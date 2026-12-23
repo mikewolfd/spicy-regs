@@ -360,6 +360,7 @@ def test_full_cms_ownership_pipeline_privacy_zero_padding_and_quarantine(
 
     pe_row = by_owner["0143493197"]
     assert pe_row["enrollee_pac_id"] == "0042198374"
+    assert pe_row["enrollee_org_name"] == "COVENANT CARE VEGAS, INC."
     assert pe_row["enrollee_ccn"] == "077229"
     assert pe_row["enrollee_npi"] == "0123456789"
     assert pe_row["percentage_ownership"] == Decimal("75.50")
@@ -460,6 +461,7 @@ def test_chow_owner_optional_flags_and_atomic_failure_preserves_prior(tmp_path: 
     row = transform.normalize_owner_record(chow_owner_record)
     assert row is not None
     assert row["enrollee_pac_id"] == "0840107850"
+    assert row["enrollee_org_name"] == "HICKORY CREEK HEALTHCARE FOUNDATION INC"
     assert row["owner_pac_id"] == "0143493197"
     assert row["is_holding_company"] is True
     assert row["is_nonprofit"] is True
@@ -477,6 +479,81 @@ def test_chow_owner_optional_flags_and_atomic_failure_preserves_prior(tmp_path: 
     assert prior.read_bytes() == b"prior-owners"
 
 
+def test_enrollment_lookup_disambiguates_same_id_across_provider_types(tmp_path: Path) -> None:
+    """Identical enrollment_id across distinct provider_types never cross-contaminates CCN/NPI."""
+    shared_id = "O20050101000001"
+    enr_records = [
+        {
+            "raw": {
+                "ENROLLMENT ID": shared_id,
+                "ASSOCIATE ID": "1000000001",
+                "CCN": "110001",
+                "NPI": "1111111111",
+                "ORGANIZATION NAME": "ALPHA HOSPITAL INC",
+                "DOING BUSINESS AS NAME": "",
+                "INCORPORATION DATE": "",
+                "INCORPORATION STATE": "",
+                "PROPRIETARY NONPROFIT": "N",
+                "CITY": "ATLANTA",
+                "STATE": "GA",
+                "ZIP CODE": "30301",
+            },
+            "selection": {"dataset_id": "ds-h", "release_date": "2026-11-01"},
+            "provider_type": "hospital",
+            "source_locator": {"ordinal": 0},
+        },
+        {
+            "raw": {
+                "ENROLLMENT ID": shared_id,
+                "ASSOCIATE ID": "2000000002",
+                "CCN": "115002",
+                "NPI": "2222222222",
+                "ORGANIZATION NAME": "BETA SNF LLC",
+                "DOING BUSINESS AS NAME": "",
+                "INCORPORATION DATE": "",
+                "INCORPORATION STATE": "",
+                "PROPRIETARY NONPROFIT": "P",
+                "CITY": "ATLANTA",
+                "STATE": "GA",
+                "ZIP CODE": "30301",
+            },
+            "selection": {"dataset_id": "ds-s", "release_date": "2026-11-01"},
+            "provider_type": "snf",
+            "source_locator": {"ordinal": 0},
+        },
+    ]
+    _, lookup = transform.build_cms_enrollments(enr_records, tmp_path)
+    assert lookup == {
+        ("hospital", shared_id): ("110001", "1111111111"),
+        ("snf", shared_id): ("115002", "2222222222"),
+    }
+    owner_rec = {
+        "raw": {
+            "ENROLLMENT ID": shared_id,
+            "ASSOCIATE ID": "2000000002",
+            "ORGANIZATION NAME": "BETA SNF LLC",
+            "ASSOCIATE ID - OWNER": "3000000003",
+            "TYPE - OWNER": "O",
+            "ROLE CODE - OWNER": "34",
+            "ROLE TEXT - OWNER": "5% OR GREATER DIRECT OWNERSHIP INTEREST",
+            "ASSOCIATION DATE - OWNER": "",
+            "ORGANIZATION NAME - OWNER": "BETA PARENT LLC",
+            "PERCENTAGE OWNERSHIP": "100",
+            "CITY - OWNER": "ATLANTA",
+            "STATE - OWNER": "GA",
+            "ZIP CODE - OWNER": "30301",
+        },
+        "selection": {"dataset_id": "ds-o", "release_date": "2026-11-01"},
+        "dataset_kind": "owner",
+        "provider_type": "snf",
+        "source_locator": {"ordinal": 0},
+    }
+    norm = transform.normalize_owner_record(owner_rec, enrollment_lookup=lookup)
+    assert norm is not None
+    assert norm["enrollee_ccn"] == "115002"
+    assert norm["enrollee_npi"] == "2222222222"
+
+
 def test_stream_3a_meta_fragment_matches_schemas() -> None:
     frag = json.loads(FRAGMENT_PATH.read_text(encoding="utf-8"))
     assert frag["family"] == transform.FAMILY
@@ -484,3 +561,16 @@ def test_stream_3a_meta_fragment_matches_schemas() -> None:
     for table_name, schema in transform.SCHEMAS_BY_TABLE.items():
         meta = frag["table_metadata"][table_name]
         assert [c["column_name"] for c in meta["columns"]] == schema.names
+        assert meta["identity_columns"] and meta["subject"] and meta["grain"]
+        assert "recordIdentity" not in meta
+    for join in frag["table_joins"]:
+        for req_key in (
+            "child",
+            "child_columns",
+            "parent",
+            "parent_columns",
+            "kind",
+            "baseline_keys",
+            "baseline_missing",
+        ):
+            assert req_key in join

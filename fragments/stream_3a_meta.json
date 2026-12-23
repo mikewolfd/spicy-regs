@@ -25,9 +25,9 @@
       "kind": "snapshot",
       "measured_on": "2026-12-23",
       "data_quality": null,
-      "recordIdentity": {
-        "columns": ["provider_type", "enrollment_id"]
-      },
+      "subject": "healthcare",
+      "grain": "One pinned PECOS provider enrollment record keyed by (provider_type, enrollment_id). CCN identifies a facility certification slot and is never a legal-entity merge key.",
+      "identity_columns": ["provider_type", "enrollment_id"],
       "columns": [
         {"column_name": "enrollment_id", "column_type": "VARCHAR", "description": "CMS PECOS enrollment identifier."},
         {"column_name": "pac_id", "column_type": "VARCHAR", "description": "10-digit zero-padded PECOS Associate Control (PAC) ID (non-zero; raw string preserved in source_locator_json)."},
@@ -54,16 +54,17 @@
       "kind": "snapshot",
       "measured_on": "2026-12-23",
       "data_quality": null,
-      "recordIdentity": {
-        "columns": ["ownership_record_id"]
-      },
+      "subject": "healthcare",
+      "grain": "One PECOS ownership or managerial control disclosure row keyed by ownership_record_id. Blank percentages stay NULL and individual owner PII is segregated.",
+      "identity_columns": ["ownership_record_id"],
       "columns": [
         {"column_name": "ownership_record_id", "column_type": "VARCHAR", "description": "Deterministic SHA-256 identifier of the source ownership disclosure row."},
         {"column_name": "enrollment_id", "column_type": "VARCHAR", "description": "Enrollee PECOS enrollment identifier."},
         {"column_name": "provider_type", "column_type": "VARCHAR", "description": "Provider facility category: hospital, snf, hha, or hospice."},
         {"column_name": "enrollee_pac_id", "column_type": "VARCHAR", "description": "10-digit zero-padded PAC ID of the enrolled healthcare provider."},
-        {"column_name": "enrollee_ccn", "column_type": "VARCHAR", "description": "6-character CCN enriched from matching enrollment_id when present."},
-        {"column_name": "enrollee_npi", "column_type": "VARCHAR", "description": "10-digit NPI enriched from matching enrollment_id when present."},
+        {"column_name": "enrollee_org_name", "column_type": "VARCHAR", "description": "Literal ORGANIZATION NAME of the enrolled healthcare provider from the owner disclosure row."},
+        {"column_name": "enrollee_ccn", "column_type": "VARCHAR", "description": "6-character CCN enriched from matching (provider_type, enrollment_id) when present."},
+        {"column_name": "enrollee_npi", "column_type": "VARCHAR", "description": "10-digit NPI enriched from matching (provider_type, enrollment_id) when present."},
         {"column_name": "owner_pac_id", "column_type": "VARCHAR", "description": "10-digit zero-padded PAC ID of the owning or managing party."},
         {"column_name": "type_owner", "column_type": "VARCHAR", "description": "Literal CMS owner type code: 'O' (Organization) or 'I' (Individual)."},
         {"column_name": "owner_org_name", "column_type": "VARCHAR", "description": "Organization owner legal name; strictly NULL when type_owner = 'I'."},
@@ -95,9 +96,9 @@
       "kind": "snapshot",
       "measured_on": "2026-12-23",
       "data_quality": null,
-      "recordIdentity": {
-        "columns": ["chow_id"]
-      },
+      "subject": "healthcare",
+      "grain": "One PECOS change-of-ownership seller-to-buyer transition event keyed by chow_id.",
+      "identity_columns": ["chow_id"],
       "columns": [
         {"column_name": "chow_id", "column_type": "VARCHAR", "description": "Deterministic SHA-256 identifier of the CHOW transition row."},
         {"column_name": "provider_type", "column_type": "VARCHAR", "description": "Provider facility category: hospital, snf, hha, or hospice."},
@@ -125,9 +126,9 @@
       "kind": "snapshot",
       "measured_on": "2026-12-23",
       "data_quality": null,
-      "recordIdentity": {
-        "columns": ["contract_id", "plan_year"]
-      },
+      "subject": "healthcare",
+      "grain": "One CMS Medicare Advantage or Part D contract legal-entity-to-parent crosswalk keyed by (contract_id, plan_year).",
+      "identity_columns": ["contract_id", "plan_year"],
       "columns": [
         {"column_name": "contract_id", "column_type": "VARCHAR", "description": "5-character CMS MA/Part D contract identifier matching ^[HEMRS][0-9]{4}$."},
         {"column_name": "plan_year", "column_type": "INTEGER", "description": "Contract plan year."},
@@ -142,30 +143,43 @@
   },
   "table_joins": [
     {
-      "child_table": "cms_provider_owners",
-      "child_column": "enrollment_id",
-      "parent_table": "cms_provider_enrollments",
-      "parent_column": "enrollment_id",
-      "expected_cardinality": "many",
-      "note": "Links PECOS ownership disclosures to enrolled healthcare facility metadata by enrollment_id."
-    },
-    {
-      "child_table": "cms_provider_enrollments",
-      "child_column": "npi",
-      "parent_table": "cms_medicare_provider",
-      "parent_column": "npi",
+      "child": "cms_provider_owners",
+      "child_columns": ["provider_type", "enrollment_id"],
+      "parent": "cms_provider_enrollments",
+      "parent_columns": ["provider_type", "enrollment_id"],
+      "kind": "scope",
+      "baseline_keys": 0,
+      "baseline_missing": 0,
       "expected_cardinality": "one",
-      "child_transforms": "nonempty",
-      "parent_transforms": "nonempty",
-      "note": "Crosswalk from PECOS facility enrollments to Part B cms_medicare_provider (restrict downstream to entity_type = 'O'; multi-PAC NPIs require disambiguation)."
+      "child_transforms": [],
+      "parent_transforms": [],
+      "reason": "Links PECOS ownership disclosures to enrolled healthcare facility metadata by composite (provider_type, enrollment_id); CHOW-owner historical enrollments may be absent from the current enrollment snapshot. Baselines measured in 3-INT upon live generation build."
     },
     {
-      "child_table": "cms_provider_chows",
-      "child_column": "buyer_pac_id",
-      "parent_table": "cms_provider_enrollments",
-      "parent_column": "pac_id",
+      "child": "cms_provider_enrollments",
+      "child_columns": ["npi"],
+      "parent": "cms_medicare_provider",
+      "parent_columns": ["npi"],
+      "kind": "scope",
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "expected_cardinality": "one",
+      "child_transforms": ["nonempty"],
+      "parent_transforms": ["nonempty"],
+      "reason": "Crosswalk from PECOS facility enrollments to Part B cms_medicare_provider (filter downstream to entity_type = 'O'; Part A-only facilities stay unjoined and multi-PAC NPIs require disambiguation). Baselines measured in 3-INT upon live generation build."
+    },
+    {
+      "child": "cms_provider_chows",
+      "child_columns": ["buyer_pac_id"],
+      "parent": "cms_provider_enrollments",
+      "parent_columns": ["pac_id"],
+      "kind": "scope",
+      "baseline_keys": 0,
+      "baseline_missing": 0,
       "expected_cardinality": "many",
-      "note": "Links CHOW buyers to PECOS enrolled operators by 10-digit PAC ID (never join operators on facility CCN alone)."
+      "child_transforms": [],
+      "parent_transforms": [],
+      "reason": "Links CHOW buyers to PECOS enrolled operators by 10-digit PAC ID (never join operators on facility CCN alone). Baselines measured in 3-INT upon live generation build."
     }
   ]
 }
