@@ -307,7 +307,7 @@ dependencies = [
     { name = "referencing" },
 ]
 wheels = [
-    { filename = "data_design_kit-0.3.4-py3-none-any.whl", hash = "sha256:b8cd1f710629528c7ac74985201497a2367be36531b32fb8d8352e4dd9b9922a" },
+    { filename = "data_design_kit-0.3.4-py3-none-any.whl", hash = "sha256:0ba7d6b49844f2f6bcec2219e5bbbb0b571973080798c8c284bfac2513c99ddc" },
 ]
 
 [package.optional-dependencies]

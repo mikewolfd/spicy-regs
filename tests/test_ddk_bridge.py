@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import fields as dataclass_fields, make_dataclass, replace
+from dataclasses import replace
 from hashlib import sha256
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib.util import find_spec
@@ -844,25 +844,6 @@ def test_every_enrolled_table_with_sources_fits_the_discovery_limits() -> None:
     assert len(json.dumps(stated)) + 350 * len(stated["records"]) < 512 * 1024
 
 
-@pytest.mark.parametrize("takes_dates", [False, True])
-def test_publish_dates_are_sent_once_ddk_takes_them(monkeypatch: pytest.MonkeyPatch, takes_dates: bool) -> None:
-    pytest.importorskip("ddk")
-    dp = ddk_bridge._load_ddk_publication()
-    names = [field.name for field in dataclass_fields(dp.ExternalTableSpec) if field.name != "dates"]
-    spec = make_dataclass("Spec", [(name, Any, None) for name in [*names, *(["dates"] if takes_dates else [])]])
-    monkeypatch.setattr(ddk_bridge, "_load_ddk_publication", lambda: SimpleNamespace(ExternalTableSpec=spec))
-    table = ddk_bridge.CollectedTable(
-        family="members", table_name="members", domain="spicygov", contract={}, contract_path=Path("x"),
-        contract_sha256="0" * 64, schema_obj={"name": "members", "dataGranularityDescription": "One member."},
-        arrow_schema=pa.schema([]), partition_keys=(), members=(), generation_digest="0" * 64,
-        published_at="2026-12-22T03:00:00Z",
-    )
-    collection: Any = SimpleNamespace(tables=(table, replace(table, published_at=None)))
-    dated, undated = ddk_bridge._to_ddk_external_tables(collection)
-    assert getattr(dated, "dates", None) == ({"publishedAt": "2026-12-22T03:00:00Z"} if takes_dates else None)
-    assert getattr(undated, "dates", None) is None
-
-
 def test_derivations_and_read_presets_reference_known_tables_and_columns() -> None:
     all_derivs = ddk_bridge._all_derivations()
     assert len(all_derivs) >= 120
@@ -1645,6 +1626,8 @@ def test_e2e_loopback_pilot_subset_dry_run_publish_full_and_range_readback() -> 
         named = {
             record["target"]["datasetId"]: record for record in extensions["urn:ddk:publisher:discovery"]["records"]
         }
+        published = [version.get("dates", {}).get("publishedAt") for version in catalog_doc["versions"]]
+        assert all(published)
         # Each record must carry the published contract's own fingerprint, or the site refuses it.
         for alias in ("bill-sections", "cbo-cost-estimates", "proceedings"):
             dataset = ds_by_alias[alias]
@@ -1670,26 +1653,26 @@ def test_e2e_loopback_pilot_subset_dry_run_publish_full_and_range_readback() -> 
         assert [preset["dataset"] for preset in extensions["urn:ddk:read-presets"]] == ["rulemaking-lifecycles"]
         assert ds_by_alias["bill-family-document-file-outcomes"]["role"] == "evidence"
         assert ds_by_alias["bill-family-document-file-outcomes"]["origin"] == "rule"
-        assert "layer:original" in ds_by_alias["bill-family-document-file-outcomes"]["tags"]
+        assert ds_by_alias["bill-family-document-file-outcomes"]["layer"] == "original"
         assert ds_by_alias["members"]["role"] == "source_record"
         assert ds_by_alias["members"]["origin"] == "third_party"
-        assert "layer:source" in ds_by_alias["members"]["tags"]
+        assert ds_by_alias["members"]["layer"] == "source"
         assert ds_by_alias["bill-sections"]["role"] == "derived"
         assert ds_by_alias["bill-sections"]["origin"] == "rule"
-        assert "layer:extracted" in ds_by_alias["bill-sections"]["tags"]
+        assert ds_by_alias["bill-sections"]["layer"] == "extracted"
         assert ds_by_alias["section-classifications"]["role"] == "derived"
         assert ds_by_alias["section-classifications"]["origin"] == "model"
-        assert "layer:extracted" in ds_by_alias["section-classifications"]["tags"]
+        assert ds_by_alias["section-classifications"]["layer"] == "extracted"
         assert ds_by_alias["cbo-cost-estimates"]["role"] == "derived"
-        assert "layer:linked" in ds_by_alias["cbo-cost-estimates"]["tags"]
+        assert ds_by_alias["cbo-cost-estimates"]["layer"] == "linked"
         assert ds_by_alias["proceedings"]["role"] == "derived"
-        assert "layer:linked" in ds_by_alias["proceedings"]["tags"]
+        assert ds_by_alias["proceedings"]["layer"] == "linked"
         assert ds_by_alias["agency-lifecycle-stats"]["role"] == "application"
         assert ds_by_alias["agency-lifecycle-stats"]["origin"] == "rule"
-        assert "layer:answers" in ds_by_alias["agency-lifecycle-stats"]["tags"]
+        assert ds_by_alias["agency-lifecycle-stats"]["layer"] == "answers"
         assert ds_by_alias["bill-summaries"]["role"] == "application"
         assert ds_by_alias["bill-summaries"]["origin"] == "model"
-        assert "layer:answers" in ds_by_alias["bill-summaries"]["tags"]
+        assert ds_by_alias["bill-summaries"]["layer"] == "answers"
 
         for snap in manifest_doc["iceberg_snapshots"]:
             meta_bytes, _ = fetcher.fetch_url(snap["metadata_location"])

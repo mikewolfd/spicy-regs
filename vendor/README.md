@@ -53,10 +53,14 @@ name, so their digests are recorded here, hashed from the bytes at `000770ea`:
 - **Prior reader provider** `spicy_docs-0.85.0+readers.20261203.5` (paired with `spicy_docs_citations-1.2.3-py3-none-any.whl`, `sha256:c43bff00...`, unchanged from `.4`) is built offline (`sha256:f8521e9b...`) from `spicy-docs` `fork/main` commit `223f0999`. It adds spicy-docs#103 (GPO `BGsddV01` bold minus mapped to hyphen-minus; body-text derivation `007`, with htm/xml/uslm/txt reading as `006`) atop `.4` (`28d74f90`: `spicy-docs-citations==1.2.3` `ss-h2fh`, `ss-paxv`, `ss-balb`, `ss-3u95`). CRPT/CHRG rule versions carry `text=007`, so PDF bodies re-read on their next rollup. Paired RefSpec wheel `refspec-0.1.0.dev31` (`sha256:56d1cf48...`) is built from RefSpec `60983de0`.
 
 - **Optional DDK catalog bridge wheel** `data_design_kit-0.3.4-py3-none-any.whl` was built
-  from `data-design-kit` commit `8666a13475bcf4f4cc8531be8d1ba8d6c3e3f242` with
+  from `data-design-kit` commit `f5e45c6ed7ba6a6861a9631f6f9fe8c01f3997d3` with
   `SOURCE_DATE_EPOCH=1700000000`
-  (`sha256:b8cd1f710629528c7ac74985201497a2367be36531b32fb8d8352e4dd9b9922a`, 746,576 bytes).
-  It supersedes `data_design_kit-0.3.3-py3-none-any.whl` (`d0c5c092`,
+  (`sha256:0ba7d6b49844f2f6bcec2219e5bbbb0b571973080798c8c284bfac2513c99ddc`, 916,224 bytes).
+  It supersedes the earlier build with the same name and version (`8666a134`,
+  `sha256:b8cd1f710629528c7ac74985201497a2367be36531b32fb8d8352e4dd9b9922a`, 746,576 bytes):
+  a table's publish date reaches the catalog, its level is the `layer` field instead of a `layer:` tag,
+  and DDK prints warnings about what could mislead a reader before it publishes.
+  That build superseded `data_design_kit-0.3.3-py3-none-any.whl` (`d0c5c092`,
   `sha256:46aad1e1aef2f2e4a9e3c1291668d056a8d282fc2e9aacbfd3dd4cbdf46ff00b`, 745,779 bytes):
   removes packaged `deploy/spicygov/federation.json` from the wheel, adds `prior_checks` / `ddk`
   CLI `--prior-checks` reuse for unchanged federation links when pins and checks match, and picks up
