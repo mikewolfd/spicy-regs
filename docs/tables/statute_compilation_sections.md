@@ -2,9 +2,13 @@
 
 # `statute_compilation_sections`
 
-**Compiled federal statute sections (GovInfo COMPS)**
+**Text of major federal laws with their amendments**
 
-Native amended statutory sections extracted from GovInfo COMPS.zip compilations, preserving both USLM and legacy House Legislative Counsel DTD sections with XPath locators and container hierarchy.
+The words of selected federal laws with later changes worked in, from the House office that drafts legislation. These are for reference. They aren't the official text.
+
+**One row.** One section of one law.
+
+**Technical notes.** Native amended statutory sections extracted from GovInfo COMPS.zip compilations, preserving both USLM and legacy House Legislative Counsel DTD sections with XPath locators and container hierarchy. Grain: One native section occurrence within a compiled Act (`compilation_id`, `seq`).
 
 **Coverage.** Derived. Every native `<section>` and `<comps-dtd:section>` occurrence inside `<main>` across all parsed compilations in the captured GovInfo `COMPS.zip` archive. Unsectioned compilations and empty stubs emit zero rows here and retain their full text in `statute_compilations.body_remainder` and `statute_compilations.preface_text`. *(measured 2026-12-03)*
 

@@ -2,9 +2,13 @@
 
 # `executive_disclosure_transactions`
 
-**Executive disclosure securities transactions**
+**Trades by executive branch officials**
 
-Executive disclosure securities transaction observations from OGE Form 278e Part 7 (and future qualified Form 278-T periodic transaction reports) for an explicitly selected public filing cohort.
+Stock and other trades that selected executive branch officials reported on their financial disclosures. Amounts are usually given as ranges. Covers only the reports in this catalog that could be read.
+
+**One row.** One trade on one report.
+
+**Technical notes.** Executive disclosure securities transaction observations from OGE Form 278e Part 7 (and future qualified Form 278-T periodic transaction reports) for an explicitly selected public filing cohort. Grain: One populated securities transaction row on a qualified PDF page and source version.
 
 **Coverage.** Not a range. Explicitly selected publicly posted OGE Form 278e packages from official White House archives and public OGE collections, excluding Form 201 agency-gated filings. Deterministic extraction covers qualified Form 278e Part 7 transactions; Form 278-T and scanned or amended packages remain lookup-only until visually qualified. No complete executive, amendment, historical or personal-profile coverage. See docs/executive-disclosures.md. *(measured 2026-11-28)*
 

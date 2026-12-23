@@ -2,9 +2,13 @@
 
 # `fec_financial_profiles`
 
-**Reported candidate and committee financial profiles**
+**Money raised and spent by candidates and committees, 2026**
 
-Exact source-reported money for an explicitly selected candidate and committee CSV snapshot, with visible missing dates and unresolved conflicts.
+Totals that candidates and committees reported for the 2026 election cycle, from the Federal Election Commission's summary files. Candidate and committee totals overlap, so don't add them together.
+
+**One row.** One candidate or committee.
+
+**Technical notes.** Exact source-reported money for an explicitly selected candidate and committee CSV snapshot, with visible missing dates and unresolved conflicts. Grain: One native entity, kind, cycle and explicit snapshot scope. Equivalent witnesses select once; conflicting facts remain visible without choosing a winner.
 
 **Coverage.** Not a range. Every row of one captured pair of the FEC's 2026 candidate and committee summary CSVs, which FEC rewrites daily; captured_at and period_end say how current each profile is. Each refresh replaces the published pair; earlier pairs are in earlier generations and source evidence, not in this table. The fec-query tables keep their own, older captures. The date records this design statement, not a source measurement. *(measured 2026-11-10)*
 

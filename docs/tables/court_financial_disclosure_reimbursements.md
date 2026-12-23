@@ -2,9 +2,13 @@
 
 # `court_financial_disclosure_reimbursements`
 
-**CourtListener AO-10 travel reimbursements**
+**Trips paid for by others, reported by federal judges**
 
-Privately funded travel, lodging, meal, and conference reimbursements disclosed by federal judges on AO-10 Part IV.
+Travel, meals and lodging paid for by outside groups, as judges listed them on their financial disclosure reports.
+
+**One row.** One paid trip or event on one report.
+
+**Technical notes.** Privately funded travel, lodging, meal, and conference reimbursements disclosed by federal judges on AO-10 Part IV. Grain: One AO-10 Part IV travel or event reimbursement entry in the pinned CourtListener bulk export (`reimbursement_id`).
 
 **Coverage.** Not a range. Complete CourtListener AO-10 Part IV judicial travel and event reimbursements table from the pinned quarterly bulk export (`2026-09-30`), refreshed quarterly. *(measured 2026-12-03)*
 

@@ -2,9 +2,13 @@
 
 # `fcc_filings`
 
-**FCC filings**
+**Comments and filings sent to the Federal Communications Commission**
 
-One FCC ECFS submission, including comments, replies, ex-parte notices and letters, keyed by `id_submission`. The public API requires an api.data.gov key. Incremental received-date windows reconcile unique filing IDs with FCC's total response header; crowded selections use reconciled submission-timestamp partitions. A first run defaults to the trailing 30 days; earlier history requires an explicit date or proceeding scope.
+Comments, replies, letters and other papers sent to the Federal Communications Commission. Covers filings received from August 24, 2026. Older ones appear only for some proceedings.
+
+**One row.** One filing.
+
+**Technical notes.** One FCC ECFS submission, including comments, replies, ex-parte notices and letters, keyed by `id_submission`. The public API requires an api.data.gov key. Incremental received-date windows reconcile unique filing IDs with FCC's total response header; crowded selections use reconciled submission-timestamp partitions. A first run defaults to the trailing 30 days; earlier history requires an explicit date or proceeding scope.
 
 **Coverage.** Window. FCC ECFS filings received from 2026-08-24 onward, extended daily; earlier filings appear only in explicitly backfilled proceedings. Daily runs reread the trailing seven received-date days, so later dissemination can be missed. The newest day is partial. Proceedings reflect the last read and may retain a placeholder later reassigned by ECFS. PDF text extraction covers selected documents only; a held proceeding's count is not its ECFS total. *(measured 2026-09-28)*
 

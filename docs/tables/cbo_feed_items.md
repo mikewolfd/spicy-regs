@@ -2,9 +2,13 @@
 
 # `cbo_feed_items`
 
-**CBO cost-estimate feed items**
+**Congressional Budget Office cost estimates, full list**
 
-One row per CBO publication as its feed lists it: the Congress, the date as `cbo_cost_estimates.pub_date` spells it, the title, link and description, and the `Bill_Number` exactly as stated (empty where CBO names no bill). Joined to `cbo_cost_estimates` on `publication_id`, the items with no estimate row are the ones naming no bill: CBO's weekly estimates of the bills the House takes up under suspension of the rules, a committee's reconciliation recommendations, and estimates filed under no number.
+Every cost estimate in the Congressional Budget Office's lists for the Congresses collected, including those that name no bill. Starts with the 108th Congress (2003).
+
+**One row.** One published estimate.
+
+**Technical notes.** One row per CBO publication as its feed lists it: the Congress, the date as `cbo_cost_estimates.pub_date` spells it, the title, link and description, and the `Bill_Number` exactly as stated (empty where CBO names no bill). Joined to `cbo_cost_estimates` on `publication_id`, the items with no estimate row are the ones naming no bill: CBO's weekly estimates of the bills the House takes up under suspension of the rules, a committee's reconciliation recommendations, and estimates filed under no number.
 
 **Coverage.** Sampled: every item of CBO's keyless per-Congress cost-estimate feed for each Congress a bill-family run has read the feed of, from the 108th on, whether or not the item names a bill. A run reads each scoped Congress's feed whole and its items replace that Congress's prior items; a feed it could not read keeps them. The scheduled run reads the sitting Congress's feed; earlier Congresses fill only by a bill-family dispatch scoped to them. *(measured 2026-10-03)*
 

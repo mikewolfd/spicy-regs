@@ -2,9 +2,13 @@
 
 # `court_citations`
 
-**Court reporter citations**
+**Citations for court decisions**
 
-Every reporter citation CourtListener records for a decision, such as "410 U.S. 113", "93 S. Ct. 705" or a WestLaw or neutral cite. Join cluster_id to court_opinion_clusters.cluster_id to reach the decision; a U.S. Reports citation found in a document (SpicyDocs' us_reports_cite rule) resolves through the rows with reporter 'U.S.', to every cluster carrying it (often two for a recent Supreme Court decision). Rebuilt whole from each quarterly export. All columns are VARCHAR, copied as the publisher wrote them.
+The published citations for each court decision, such as 410 U.S. 113. Based on CourtListener's June 30, 2026 file.
+
+**One row.** One citation for one decision. A decision can have several.
+
+**Technical notes.** Every reporter citation CourtListener records for a decision, such as "410 U.S. 113", "93 S. Ct. 705" or a WestLaw or neutral cite. Join cluster_id to court_opinion_clusters.cluster_id to reach the decision; a U.S. Reports citation found in a document (SpicyDocs' us_reports_cite rule) resolves through the rows with reporter 'U.S.', to every cluster carrying it (often two for a recent Supreme Court decision). Rebuilt whole from each quarterly export. All columns are VARCHAR, copied as the publisher wrote them. Grain: One reporter citation of one CourtListener decision (cluster); a decision can have several.
 
 **Coverage.** Not a range. The complete 2026-06-30 CourtListener citations export, copied field for field: every (cluster_id, volume, reporter, page) unique as the publisher's schema requires. The publisher cut this export hours after the cluster export, so a few citations name a cluster court_opinion_clusters lacks (63 on 2026-09-26, 43 of them added by the clusters' catch-up; receipt join-gaps-2026-09-26/i/). *(measured 2026-09-22)*
 

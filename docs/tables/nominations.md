@@ -2,9 +2,13 @@
 
 # `nominations`
 
-**Nominations**
+**Nominations sent to the Senate**
 
-One row per observed Congress.gov nomination revision, physically keyed `(congress, citation, update_date, source_revision_sha256)`; `citation` carries the part number.
+People the president nominated for federal posts, and where each nomination stands, from the 108th Congress (2003) onward. Older versions are kept, so a nomination can appear more than once.
+
+**One row.** One version of one nomination.
+
+**Technical notes.** One row per observed Congress.gov nomination revision, physically keyed `(congress, citation, update_date, source_revision_sha256)`; `citation` carries the part number. Grain: One observed nomination revision, keyed by (congress, citation, update_date, source_revision_sha256); citation carries the part number.
 
 **Coverage.** Sampled. Retained 119th-Congress nomination revision history, including partitioned nominations. Repeated list entries mean pagination totals alone do not prove completeness. Optional committee and hearing lists are recorded and digested only after their relationship reads complete. Read outcomes distinguish unread, failed and successfully empty responses. *(measured 2026-09-21)*
 

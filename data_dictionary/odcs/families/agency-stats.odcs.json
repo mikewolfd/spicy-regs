@@ -23,8 +23,8 @@
       "physicalName": "agency_stats.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "Agency totals",
-      "description": "A per-agency dimension table — one row per agency with docket, document, and comment counts. Powers agency directory and profile pages. Built by `build_agency_rollups`, sorted by comment then document count descending.",
+      "businessName": "Agency totals for dockets, documents and comments",
+      "description": "How many dockets, documents and public comments each agency has in this catalog. Totals cover only what the catalog holds.",
       "properties": [
         {
           "name": "agency_code",
@@ -120,7 +120,7 @@
           "description": "Posted comments on the agency's dockets, summed from `comments_index`, less those on a posting Regulations.gov removed. These are posted comment records, not comments received: an agency posts one record for a mass-mail campaign that can stand for thousands of submissions (EPA-HQ-OW-2022-0114 has 1,629 posted records for about 122,200 comments EPA received). To estimate submissions received, sum `comments.duplicate_comments` as its description says; this table does not carry it."
         }
       ],
-      "dataGranularityDescription": "A per-agency dimension table — one row per agency with docket, document, and comment counts. Powers agency directory and profile pages. Built by `build_agency_rollups`, sorted by comment then document count descending.",
+      "dataGranularityDescription": "One federal agency.",
       "tags": [
         "subject:rulemaking",
         "coverage:derived"
@@ -140,6 +140,11 @@
           "vendor": "spicy-regs",
           "property": "parquetFooterVerified",
           "value": false
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "A per-agency dimension table — one row per agency with docket, document, and comment counts. Powers agency directory and profile pages. Built by `build_agency_rollups`, sorted by comment then document count descending."
         },
         {
           "vendor": "ddk",
@@ -180,7 +185,7 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "6a0ebf0914e9b32453272beb0fce077b026262f72900bf9244344963eeab4765"
+      "value": "66705e0c69ddcc609be375e181f28451c7498444c8486428df57a80cc70fc8bf"
     },
     {
       "vendor": "spicy-regs",

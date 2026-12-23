@@ -26,7 +26,7 @@
       "logicalType": "object",
       "physicalType": "parquet",
       "businessName": "Federal Register documents",
-      "description": "One row per dated Federal Register record, keyed by (`document_number`, `publication_date`), ingested from the federalregister.gov REST API by `build_federal_register`. The authoritative rule-publication record — proposed rules, final rules, and notices — complementary to the regulations.gov `dockets`/`documents` view. `regulation_id_numbers` (RIN) and `cfr_references` are the join keys to the Unified Agenda and the CFR.",
+      "description": "Proposed rules, final rules, notices and other documents published in the Federal Register, the government's daily journal. Runs from January 3, 1994.",
       "properties": [
         {
           "name": "document_number",
@@ -1015,7 +1015,7 @@
           "description": "The Register's own statement of the regulations.gov docket and document it matched this document to (the API's `regulations_dot_gov_info`), a JSON object exactly as stated: `{}` where the Register states nothing, the time of its check alone where it checked and found nothing, otherwise any of the docket, the document, the comment count, the supporting documents and their titles. NULL on a row not read since the field was first requested (2026-10-03)."
         }
       ],
-      "dataGranularityDescription": "One dated Federal Register document of any type, including rules, proposed rules, notices, presidential documents and corrections.",
+      "dataGranularityDescription": "One published document.",
       "tags": [
         "subject:rulemaking",
         "coverage:true_range"
@@ -1082,6 +1082,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "One row per dated Federal Register record, keyed by (`document_number`, `publication_date`), ingested from the federalregister.gov REST API by `build_federal_register`. The authoritative rule-publication record — proposed rules, final rules, and notices — complementary to the regulations.gov `dockets`/`documents` view. `regulation_id_numbers` (RIN) and `cfr_references` are the join keys to the Unified Agenda and the CFR."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -1123,7 +1128,7 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "6a0ebf0914e9b32453272beb0fce077b026262f72900bf9244344963eeab4765"
+      "value": "66705e0c69ddcc609be375e181f28451c7498444c8486428df57a80cc70fc8bf"
     },
     {
       "vendor": "spicy-regs",

@@ -2,9 +2,13 @@
 
 # `bill_committee_actions`
 
-**Committee-print bill actions**
+**Committee actions on bills, from printed reports**
 
-One row per action phrase a committee print states about one bill it names in the same sentence: the print's own phrasing, the sealed stage and BILLSTATUS action codes it maps to, and how reliable the pairing is. Joins `document_citations` through `document_key`, `text_sha256` and `mention_span_start` = `span_start`.
+What committees said they did on each bill in their printed activity reports. Covers only the reports in this catalog, not every committee action.
+
+**One row.** One action on one bill, as printed.
+
+**Technical notes.** One row per action phrase a committee print states about one bill it names in the same sentence: the print's own phrasing, the sealed stage and BILLSTATUS action codes it maps to, and how reliable the pairing is. Joins `document_citations` through `document_key`, `text_sha256` and `mention_span_start` = `span_start`.
 
 **Coverage.** Derived: the committee actions printed in the accepted House activity reports (`house_activity_reports`), not all committee actions. *(measured 2026-09-28)*
 

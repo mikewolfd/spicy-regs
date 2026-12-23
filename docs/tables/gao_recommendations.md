@@ -2,9 +2,13 @@
 
 # `gao_recommendations`
 
-**GAO recommendations**
+**Government Accountability Office recommendations**
 
-One recommendation per agency, retaining GAO's last-listed text, status, priority and progress comments. Daily validated export reads accumulate records rather than delete them. Identity uses product, kind, agency and stated recommendation number, or text when unnumbered. `report_id` connects its product. `listed_open=false` means absent from the latest export; closure, edits or reassignment may explain it. Priority counts are limited by this observation window. Director phone numbers are removed from retained evidence.
+What the Government Accountability Office told agencies to fix, with the latest status it listed. A recommendation that has left GAO's open list may be closed, edited or moved, so don't report it as done without checking.
+
+**One row.** One recommendation to one agency.
+
+**Technical notes.** One recommendation per agency, retaining GAO's last-listed text, status, priority and progress comments. Daily validated export reads accumulate records rather than delete them. Identity uses product, kind, agency and stated recommendation number, or text when unnumbered. `report_id` connects its product. `listed_open=false` means absent from the latest export; closure, edits or reassignment may explain it. Priority counts are limited by this observation window. Director phone numbers are removed from retained evidence.
 
 **Coverage.** Window. Daily whole reads of GAO's open-recommendations export, including recommendations on products issued from 2001 onward. Coverage starts at `min(first_seen)`; earlier closures never appear. Entries leaving the export remain with `listed_open=false` and their last-seen date. Removal does not state a closure reason. `first_seen` records when this table observed the recommendation open, not when GAO made it. *(measured 2026-09-28)*
 

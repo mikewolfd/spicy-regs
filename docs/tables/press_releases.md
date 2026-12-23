@@ -2,9 +2,13 @@
 
 # `press_releases`
 
-**Appropriations press releases**
+**House and Senate Appropriations press releases**
 
-One row per item in one appropriations committee press-release feed capture. `bill_id` is an inferred candidate when a pattern matches a published bill identifier in the title or description.
+Press releases from the House and Senate Appropriations committees since September 19, 2026. Links to bills are guessed from the wording, so check them.
+
+**One row.** One press release.
+
+**Technical notes.** One row per item in one appropriations committee press-release feed capture. `bill_id` is an inferred candidate when a pattern matches a published bill identifier in the title or description.
 
 **Coverage.** Window. Releases from the House and Senate Appropriations committees' feeds as captured since September 19, 2026, including items that later rotated out of a feed; bill links are inferred from release text. Not all committees, earlier history or release-page bodies. See `press-release-qualification/` and `press-link-repair/` in the fork execution receipts. *(measured 2026-09-28)*
 

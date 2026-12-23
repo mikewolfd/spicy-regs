@@ -23,8 +23,8 @@
       "physicalName": "house_communications.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "House executive communications",
-      "description": "One row per House executive communication, as the Congress.gov house-communication list and detail routes state it, keyed on the publisher's own address. The regulatory bridge: `is_rulemaking`, the cited `legal_authority`, the committee referral, the matching House requirement and the RIN read from `report_nature`. A Federal Register RIN join must unnest `regulation_id_numbers` (the scalar `federal_register.rin` is the first value only) and retain number plus publication date. The Register API lists no RIN on many `Rule` documents, including some whose printed text states one, and sometimes prints the RIN inside `docket_ids`, so a RIN join misses those and can land on a correction or effective-date notice that shares the rule's RIN, docket and title; `federal_register.action` tells such a notice from its rule.",
+      "businessName": "Reports and notices sent to the House",
+      "description": "Agency reports, presidential messages, petitions and other papers sent to the House in the 119th Congress. Agencies send new rules this way, and those are marked.",
       "properties": [
         {
           "name": "communication_id",
@@ -486,7 +486,7 @@
           "description": "`true` where the Congress.gov detail route was read for this row, `false` where the row holds the list route's record only (a detail not yet reached under a run's cap, or refused). The one test of whether a detail was read: a list column cannot say it, because a read detail omits a list it does not state and the column is then NULL as for an unread one. `false` on a `congressional-record-granule` row, which no detail route serves."
         }
       ],
-      "dataGranularityDescription": "One row per House executive communication: the Congress.gov house-communication routes where the publisher decomposes it, the Congressional Record entry it printed where the publisher does not.",
+      "dataGranularityDescription": "One communication.",
       "tags": [
         "subject:congress",
         "coverage:window"
@@ -596,6 +596,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "One row per House executive communication, as the Congress.gov house-communication list and detail routes state it, keyed on the publisher's own address. The regulatory bridge: `is_rulemaking`, the cited `legal_authority`, the committee referral, the matching House requirement and the RIN read from `report_nature`. A Federal Register RIN join must unnest `regulation_id_numbers` (the scalar `federal_register.rin` is the first value only) and retain number plus publication date. The Register API lists no RIN on many `Rule` documents, including some whose printed text states one, and sometimes prints the RIN inside `docket_ids`, so a RIN join misses those and can land on a correction or effective-date notice that shares the rule's RIN, docket and title; `federal_register.action` tells such a notice from its rule."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -610,8 +615,8 @@
       "physicalName": "house_communications_detail_reads.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "House communication source reads",
-      "description": "Recorded House communication detail reads, including failed responses. A missing attempt remains unread.",
+      "businessName": "Which House communications have full details",
+      "description": "A maintenance log of attempts to fetch the full details of papers sent to the House, including attempts that failed.",
       "properties": [
         {
           "name": "generation_id",
@@ -973,7 +978,7 @@
           "description": "Why the native key was refused; null when its source identity is valid."
         }
       ],
-      "dataGranularityDescription": "Recorded House communication detail reads, including failed responses. A missing attempt remains unread.",
+      "dataGranularityDescription": "One attempt to fetch one communication's details.",
       "tags": [
         "subject:congress",
         "coverage:not_a_range"
@@ -995,6 +1000,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Recorded House communication detail reads, including failed responses. A missing attempt remains unread."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -1010,8 +1020,8 @@
       "physicalName": "house_record_enrichment_results.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "House communication Record matches",
-      "description": "Recorded attempts to match a House communication to an exact Congressional Record passage. Partial issue scopes cannot establish a match.",
+      "businessName": "House communications matched to the Congressional Record",
+      "description": "Shows whether each paper sent to the House was found in the Congressional Record, the official account of what Congress did. Only exact matches count.",
       "properties": [
         {
           "name": "generation_id",
@@ -1410,7 +1420,7 @@
           "description": "Why the native key was refused; null when its source identity is valid."
         }
       ],
-      "dataGranularityDescription": "Recorded attempts to match a House communication to an exact Congressional Record passage. Partial issue scopes cannot establish a match.",
+      "dataGranularityDescription": "One attempt to match one communication.",
       "tags": [
         "subject:congress",
         "coverage:not_a_range"
@@ -1430,6 +1440,11 @@
           "vendor": "spicy-regs",
           "property": "parquetFooterVerified",
           "value": false
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Recorded attempts to match a House communication to an exact Congressional Record passage. Partial issue scopes cannot establish a match."
         },
         {
           "vendor": "ddk",
@@ -1471,7 +1486,7 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "6a0ebf0914e9b32453272beb0fce077b026262f72900bf9244344963eeab4765"
+      "value": "66705e0c69ddcc609be375e181f28451c7498444c8486428df57a80cc70fc8bf"
     },
     {
       "vendor": "spicy-regs",

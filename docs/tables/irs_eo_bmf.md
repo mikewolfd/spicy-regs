@@ -2,9 +2,13 @@
 
 # `irs_eo_bmf`
 
-**IRS exempt organizations roster (EO BMF)**
+**Tax-exempt organizations recognized by the IRS**
 
-Current IRS-recognized tax-exempt organizations from the four regional Exempt Organizations Business Master File CSV extracts, one row per EIN with literal codes and source-line locators.
+Charities and other groups that the IRS currently lists as tax-exempt, with their name, location and type. Organizations that have lost their status, or that don't have to apply, may be missing.
+
+**One row.** One organization.
+
+**Technical notes.** Current IRS-recognized tax-exempt organizations from the four regional Exempt Organizations Business Master File CSV extracts, one row per EIN with literal codes and source-line locators. Grain: One IRS-recognized exempt organization EIN per dated EO BMF snapshot.
 
 **Coverage.** Not a range. Complete single-snapshot roster of organizations currently recognized by the IRS as tax-exempt across all four regional EO BMF extracts (eo1 through eo4), polled weekly and replaced atomically when a complete reconciled monthly posting arrives. Earlier snapshots live in earlier generations rather than as historical rows here; use dated returns in irs990_filings for historical names and return-level finances. Excludes organizations not currently listed on the active EO BMF extract. *(measured 2026-12-13)*
 

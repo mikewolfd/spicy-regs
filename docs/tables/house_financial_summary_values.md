@@ -2,9 +2,13 @@
 
 # `house_financial_summary_values`
 
-**House financial summary values**
+**House office spending summary amounts**
 
-Typed numeric cells with explicit metric, unit, precision and blank-cell status.
+The dollar amounts and other figures printed in House spending summary tables. Covers selected pages of reports from July 2009 through June 2026.
+
+**One row.** One figure on one printed line.
+
+**Technical notes.** Typed numeric cells with explicit metric, unit, precision and blank-cell status.
 
 **Coverage.** Window. Selected native financial statement pages from House reports covering July 2009 through June 2026. Unselected pages, unread image or scan content, and unsupported layouts remain outside the qualified reading. *(measured 2026-11-28)*
 

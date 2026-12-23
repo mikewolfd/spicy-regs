@@ -2,9 +2,13 @@
 
 # `fec_reference_source_pages`
 
-**FEC source documentation pages**
+**FEC help pages about forms and data**
 
-One source-documentation page, read from the whole retained original, with build-extracted body text, content status and links contained in that body. Source documentation explains forms and access routes without becoming financial transactions or legal events. Only captures whose acquisition receipt shows a complete response below HTTP 400 and whose page body extracts cleanly are published; the 6 visually reviewed HTTP-200 pages excluded for unsupported body boundaries (4 Oversight.gov search/filter portals covered by fec_oversight_recommendations, 1 DocQuery PDF image-viewer frame shell, and 1 C00341529 committee filing-directory table) are recorded with explicit per-SHA dispositions in fec_original_selection.json (docs/fec-source-pages-visual-review.md, ss-j4vz).
+Text of Federal Election Commission web pages that explain its forms and data. It holds instructions, not financial records or cases.
+
+**One row.** One web page.
+
+**Technical notes.** One source-documentation page, read from the whole retained original, with build-extracted body text, content status and links contained in that body. Source documentation explains forms and access routes without becoming financial transactions or legal events. Only captures whose acquisition receipt shows a complete response below HTTP 400 and whose page body extracts cleanly are published; the 6 visually reviewed HTTP-200 pages excluded for unsupported body boundaries (4 Oversight.gov search/filter portals covered by fec_oversight_recommendations, 1 DocQuery PDF image-viewer frame shell, and 1 C00341529 committee filing-directory table) are recorded with explicit per-SHA dispositions in fec_original_selection.json (docs/fec-source-pages-visual-review.md, ss-j4vz). Grain: One supported source-documentation page from its retained original.
 
 **Coverage.** Sampled. Supported observations from retained form pages and other useful structured source documentation. The retained originals are named in fec_original_selection.json with their acquisition receipts; this declaration does not establish complete FEC history or current publication. *(measured 2026-10-01)*
 

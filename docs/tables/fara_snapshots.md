@@ -2,9 +2,13 @@
 
 # `fara_snapshots`
 
-**FARA bulk export accounting**
+**When the foreign agent files were downloaded**
 
-One exact DOJ FARA bulk export capture with scanned, selected, omitted and requested-empty population accounting.
+A maintenance log of each Justice Department file used for the foreign agent datasets, with the number of records found.
+
+**One row.** One downloaded file.
+
+**Technical notes.** One exact DOJ FARA bulk export capture with scanned, selected, omitted and requested-empty population accounting. Grain: One exact DOJ bulk export capture with scanned, selected, omitted and requested-empty population accounting.
 
 **Coverage.** Not a range. Full DOJ production FARA bulk export population refreshed weekly across Registrants, ForeignPrincipals, RegistrantDocs and ShortForms. One row per captured DOJ export records exact ZIP SHA-256, observation timestamp, scope and row accounting; separate exports are not an atomic publisher release. *(measured 2026-12-03)*
 

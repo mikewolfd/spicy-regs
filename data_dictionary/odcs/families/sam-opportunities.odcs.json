@@ -23,8 +23,8 @@
       "physicalName": "sam_opportunity_observations.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "SAM contract opportunity observations",
-      "description": "SAM contract opportunity observations with exact original evidence and complete native cells.",
+      "businessName": "Federal contract opportunities",
+      "description": "Notices of contracts the federal government wants to award, from SAM.gov. Updated notices are kept, so one contract can appear more than once. Attachments aren't included.",
       "properties": [
         {
           "name": "snapshot_id",
@@ -521,7 +521,7 @@
           "description": "Final physical line of the native CSV record, preserving multiline fields."
         }
       ],
-      "dataGranularityDescription": "One selected capture and native CSV record ordinal.",
+      "dataGranularityDescription": "One version of one notice.",
       "tags": [
         "subject:reference",
         "coverage:not_a_range"
@@ -643,6 +643,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "SAM contract opportunity observations with exact original evidence and complete native cells. Grain: One selected capture and native CSV record ordinal."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -658,8 +663,8 @@
       "physicalName": "sam_opportunity_snapshots.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "SAM opportunities source snapshots",
-      "description": "Exact selected original, declared scope and observed population counts.",
+      "businessName": "When the contract opportunities list was downloaded",
+      "description": "A maintenance log of each SAM.gov contract opportunities file used in this catalog, with the number of notices.",
       "properties": [
         {
           "name": "snapshot_id",
@@ -845,7 +850,7 @@
           "description": "Selected observations with at least one unqualified non-ASCII field. Identify affected fields and records through the observation table."
         }
       ],
-      "dataGranularityDescription": "One original capture, scope and explicit text encoding.",
+      "dataGranularityDescription": "One downloaded file.",
       "tags": [
         "subject:reference",
         "coverage:not_a_range"
@@ -865,6 +870,11 @@
           "vendor": "spicy-regs",
           "property": "parquetFooterVerified",
           "value": false
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Exact selected original, declared scope and observed population counts. Grain: One original capture, scope and explicit text encoding."
         },
         {
           "vendor": "ddk",
@@ -905,7 +915,7 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "6a0ebf0914e9b32453272beb0fce077b026262f72900bf9244344963eeab4765"
+      "value": "66705e0c69ddcc609be375e181f28451c7498444c8486428df57a80cc70fc8bf"
     },
     {
       "vendor": "spicy-regs",

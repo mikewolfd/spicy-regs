@@ -24,8 +24,8 @@
       "physicalName": "census_acs_congressional_district_observations.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "ACS congressional district population and household income",
-      "description": "One row per congressional district (including at-large, delegate, and undefined-area codes) and measure across all 52 U.S. jurisdictions (50 states, District of Columbia, and Puerto Rico) in an American Community Survey five-year vintage, with estimates, margins of error and exact source cells.",
+      "businessName": "Population and household income by congressional district",
+      "description": "Census Bureau estimates of population and median household income for each district in the 119th Congress, from surveys taken 2020 to 2024. Each estimate has a margin of error.",
       "properties": [
         {
           "name": "dataset",
@@ -441,7 +441,7 @@
           "description": "Per-variable metadata URL, response digest, observation time and JSON pointer."
         }
       ],
-      "dataGranularityDescription": "One vintage, congressional district, and measure.",
+      "dataGranularityDescription": "One measure for one congressional district.",
       "tags": [
         "subject:reference",
         "coverage:window"
@@ -463,6 +463,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "One row per congressional district (including at-large, delegate, and undefined-area codes) and measure across all 52 U.S. jurisdictions (50 states, District of Columbia, and Puerto Rico) in an American Community Survey five-year vintage, with estimates, margins of error and exact source cells. Grain: One vintage, congressional district, and measure."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -479,8 +484,8 @@
       "physicalName": "census_acs_county_observations.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "ACS county population and household income",
-      "description": "One row per county or county-equivalent and measure across all 52 U.S. jurisdictions (50 states, District of Columbia, and Puerto Rico) in an American Community Survey five-year vintage, with estimates, margins of error and exact source cells.",
+      "businessName": "Population and household income by county",
+      "description": "Census Bureau estimates of population and median household income for every county in the 50 states, D.C. and Puerto Rico, from surveys taken 2020 to 2024. Each estimate has a margin of error.",
       "properties": [
         {
           "name": "dataset",
@@ -896,7 +901,7 @@
           "description": "Digest of the original Census guidance span retained by RefSpec."
         }
       ],
-      "dataGranularityDescription": "One vintage, county or county-equivalent, and measure.",
+      "dataGranularityDescription": "One measure for one county.",
       "tags": [
         "subject:reference",
         "coverage:window"
@@ -916,6 +921,11 @@
           "vendor": "spicy-regs",
           "property": "parquetFooterVerified",
           "value": false
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "One row per county or county-equivalent and measure across all 52 U.S. jurisdictions (50 states, District of Columbia, and Puerto Rico) in an American Community Survey five-year vintage, with estimates, margins of error and exact source cells. Grain: One vintage, county or county-equivalent, and measure."
         },
         {
           "vendor": "ddk",
@@ -960,7 +970,7 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "6a0ebf0914e9b32453272beb0fce077b026262f72900bf9244344963eeab4765"
+      "value": "66705e0c69ddcc609be375e181f28451c7498444c8486428df57a80cc70fc8bf"
     },
     {
       "vendor": "spicy-regs",

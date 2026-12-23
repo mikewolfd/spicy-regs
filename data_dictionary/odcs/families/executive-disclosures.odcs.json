@@ -24,8 +24,8 @@
       "physicalName": "executive_disclosure_facts.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "Executive disclosure Form 278e asset and income observations",
-      "description": "Executive disclosure Form 278e asset and income observations (Parts 2, 5, and 6) for an explicitly selected public filing cohort.",
+      "businessName": "Assets and income of executive branch officials",
+      "description": "What selected executive branch officials reported owning and earning. Values are usually given as ranges. Covers only the reports in this catalog that could be read.",
       "properties": [
         {
           "name": "cohort_id",
@@ -422,7 +422,7 @@
           "description": "Exact printed USD decimal string (for example 234.13 or 8254) when income_status is exact_amount, preserving cents without integer truncation; NULL otherwise."
         }
       ],
-      "dataGranularityDescription": "One populated asset or income row in a qualified Form 278e section, page, and source version.",
+      "dataGranularityDescription": "One asset or source of income on one report.",
       "tags": [
         "subject:oversight",
         "coverage:not_a_range"
@@ -489,6 +489,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Executive disclosure Form 278e asset and income observations (Parts 2, 5, and 6) for an explicitly selected public filing cohort. Grain: One populated asset or income row in a qualified Form 278e section, page, and source version."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -503,8 +508,8 @@
       "physicalName": "executive_disclosure_filings.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "Executive disclosure filing lookup",
-      "description": "Executive disclosure filing lookup for an explicitly selected public filing cohort.",
+      "businessName": "Financial disclosure reports by executive branch officials",
+      "description": "Selected financial reports posted publicly for White House and other executive branch officials. Reports that must be requested from an agency aren't included.",
       "properties": [
         {
           "name": "cohort_id",
@@ -923,7 +928,7 @@
           "description": "JSON array of qualified section codes extracted for this filing (for example part2, part5, part6, part7), or empty array when unsupported or unavailable."
         }
       ],
-      "dataGranularityDescription": "One reviewed report/access outcome in a declared cohort.",
+      "dataGranularityDescription": "One report and whether it could be read.",
       "tags": [
         "subject:oversight",
         "coverage:not_a_range"
@@ -945,6 +950,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Executive disclosure filing lookup for an explicitly selected public filing cohort. Grain: One reviewed report/access outcome in a declared cohort."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -960,8 +970,8 @@
       "physicalName": "executive_disclosure_pages.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "Executive disclosure interpreted pages",
-      "description": "Executive disclosure interpreted pages for an explicitly selected public filing cohort.",
+      "businessName": "Pages of executive branch financial disclosures",
+      "description": "The text of each page read from selected executive branch financial disclosure reports. Use it to check a figure against the original.",
       "properties": [
         {
           "name": "cohort_id",
@@ -1187,7 +1197,7 @@
           "description": "Structured JSON array of in-table or page-scoped endnotes extracted on this page with raw text and bounding boxes."
         }
       ],
-      "dataGranularityDescription": "One interpreted PDF page for a qualified source version.",
+      "dataGranularityDescription": "One page of one report.",
       "tags": [
         "subject:oversight",
         "coverage:not_a_range"
@@ -1254,6 +1264,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Executive disclosure interpreted pages for an explicitly selected public filing cohort. Grain: One interpreted PDF page for a qualified source version."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -1270,8 +1285,8 @@
       "physicalName": "executive_disclosure_transactions.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "Executive disclosure securities transactions",
-      "description": "Executive disclosure securities transaction observations from OGE Form 278e Part 7 (and future qualified Form 278-T periodic transaction reports) for an explicitly selected public filing cohort.",
+      "businessName": "Trades by executive branch officials",
+      "description": "Stock and other trades that selected executive branch officials reported on their financial disclosures. Amounts are usually given as ranges. Covers only the reports in this catalog that could be read.",
       "properties": [
         {
           "name": "cohort_id",
@@ -1639,7 +1654,7 @@
           "description": "Parsed printed transaction calendar date when transaction_date_status is parsed; NULL otherwise."
         }
       ],
-      "dataGranularityDescription": "One populated securities transaction row on a qualified PDF page and source version.",
+      "dataGranularityDescription": "One trade on one report.",
       "tags": [
         "subject:oversight",
         "coverage:not_a_range"
@@ -1706,6 +1721,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Executive disclosure securities transaction observations from OGE Form 278e Part 7 (and future qualified Form 278-T periodic transaction reports) for an explicitly selected public filing cohort. Grain: One populated securities transaction row on a qualified PDF page and source version."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -1746,7 +1766,7 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "6a0ebf0914e9b32453272beb0fce077b026262f72900bf9244344963eeab4765"
+      "value": "66705e0c69ddcc609be375e181f28451c7498444c8486428df57a80cc70fc8bf"
     },
     {
       "vendor": "spicy-regs",

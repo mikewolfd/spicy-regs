@@ -2,9 +2,13 @@
 
 # `cbo_automatic_stabilizers`
 
-**CBO automatic budget stabilizers**
+**How the economy moves the federal budget**
 
-Cyclical budget adjustments, revenues, outlays, and deficits with and without automatic stabilizers (`automatic_stabilizers`, Pub 51139).
+Estimates of how much ups and downs in the economy add to or cut the federal deficit without any change in law, known as automatic stabilizers. From the Congressional Budget Office.
+
+**One row.** One measure for one fiscal year, from one update.
+
+**Technical notes.** Cyclical budget adjustments, revenues, outlays, and deficits with and without automatic stabilizers (`automatic_stabilizers`, Pub 51139). Grain: One variable observation in one fiscal year and vintage.
 
 **Coverage.** Sampled. Complete published CSV vintages from the pinned US-CBO/cbo-data commit only; earlier unarchived CBO editions are excluded. *(measured 2026-11-27)*
 

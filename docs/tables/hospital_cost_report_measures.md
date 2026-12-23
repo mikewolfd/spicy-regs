@@ -2,9 +2,13 @@
 
 # `hospital_cost_report_measures`
 
-**Selected hospital cost report measures**
+**Key figures from hospital cost reports**
 
-Explicit beds, costs, charges and net patient revenue at their original worksheet locations.
+Beds, costs, charges and patient revenue that hospitals reported to Medicare, for reporting years that began in fiscal year 2010. The figures are as the hospitals stated them.
+
+**One row.** One figure on one report.
+
+**Technical notes.** Explicit beds, costs, charges and net patient revenue at their original worksheet locations. Grain: One pinned original, report record number and explicitly selected measure.
 
 **Coverage.** Sampled by design. Local candidate scope is CMS-2552-10 fiscal-year-start 2010. CMS publishes the highest status available for a facility/period; superseded submissions absent from its extract are unavailable. Every available filing and cell survives. No public delivery or wider historical coverage is implied. Costs, charges, revenue and Medicare settlement are distinct; settlement is not a selected measure. *(measured 2026-11-13)*
 

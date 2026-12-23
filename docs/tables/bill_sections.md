@@ -2,9 +2,13 @@
 
 # `bill_sections`
 
-**Bill sections**
+**Text of bills by section**
 
-One row per content-bearing node of one bill version, in document order. Published as one file per Congress; the server and the publication readers present them as one table, but a raw download holds one file for each Congress.
+The words of each bill, split into its sections. Only bills whose text has been collected are here.
+
+**One row.** One section or other piece of one printing of a bill.
+
+**Technical notes.** One row per content-bearing node of one bill version, in document order. Published as one file per Congress; the server and the publication readers present them as one table, but a raw download holds one file for each Congress.
 
 **Coverage.** Sampled: the sections parsed from printings whose bodies the bill family acquired (source govinfo in bill_versions). *(measured 2026-09-28)*
 

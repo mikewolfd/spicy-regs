@@ -2,9 +2,13 @@
 
 # `senate_financial_summary_pages`
 
-**Senate financial summary pages**
+**Pages read for Senate office spending summaries**
 
-Selected original summary pages, including unread or unrecognized content.
+The report pages behind the Senate spending summary datasets, including pages that couldn't be read.
+
+**One row.** One page of one Senate spending report.
+
+**Technical notes.** Selected original summary pages, including unread or unrecognized content.
 
 **Coverage.** Window. Selected financial summary pages from native Senate reports covering April 2011 through March 2026, plus reviewed office-summary pages from April–September 2008 and October 2010–March 2011 Part I scans. Other scan pages and unread portions of native and mixed pages remain outside the qualified reading. *(measured 2026-11-28)*
 

@@ -23,8 +23,8 @@
       "physicalName": "discovery_signals.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "Agency activity spikes",
-      "description": "Per-agency document-output spike signal that powers the feed's discovery panel — agencies whose document count in the trailing 30 days is at least 2× their prior-year monthly mean, requiring ≥24 documents in the prior year to suppress tiny-denominator noise. Recomputed relative to the run date, so rows turn over on every rebuild; it is a current-state signal, not a time series. Built by `build_discovery_signals` from `documents`, less postings Regulations.gov removed (`documents.publisher_status`).",
+      "businessName": "Agencies posting far more than usual",
+      "description": "Agencies that posted at least twice their usual number of documents in the last 30 days, compared with their monthly average over the year before. Only agencies with 24 or more documents that year can appear. The list is replaced each time it is worked out, so it isn't a history.",
       "properties": [
         {
           "name": "agency_code",
@@ -120,7 +120,7 @@
           "description": "`recent_30d` divided by `baseline` — the spike multiple."
         }
       ],
-      "dataGranularityDescription": "Per-agency document-output spike signal that powers the feed's discovery panel — agencies whose document count in the trailing 30 days is at least 2× their prior-year monthly mean, requiring ≥24 documents in the prior year to suppress tiny-denominator noise. Recomputed relative to the run date, so rows turn over on every rebuild; it is a current-state signal, not a time series. Built by `build_discovery_signals` from `documents`, less postings Regulations.gov removed (`documents.publisher_status`).",
+      "dataGranularityDescription": "One agency with an unusual jump.",
       "tags": [
         "subject:rulemaking",
         "coverage:not_a_range"
@@ -187,6 +187,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Per-agency document-output spike signal that powers the feed's discovery panel — agencies whose document count in the trailing 30 days is at least 2× their prior-year monthly mean, requiring ≥24 documents in the prior year to suppress tiny-denominator noise. Recomputed relative to the run date, so rows turn over on every rebuild; it is a current-state signal, not a time series. Built by `build_discovery_signals` from `documents`, less postings Regulations.gov removed (`documents.publisher_status`)."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -225,7 +230,7 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "6a0ebf0914e9b32453272beb0fce077b026262f72900bf9244344963eeab4765"
+      "value": "66705e0c69ddcc609be375e181f28451c7498444c8486428df57a80cc70fc8bf"
     },
     {
       "vendor": "spicy-regs",

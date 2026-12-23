@@ -2,9 +2,13 @@
 
 # `gsa_iolp_properties`
 
-**GSA IOLP property observations**
+**Buildings the federal government owns or leases**
 
-Each GSA IOLP property in one declared buildings distribution, with native location identity, address, source units and original row evidence.
+Buildings managed by the General Services Administration, the government's landlord, with address and size. Buildings run by other agencies aren't included. A missing building hasn't necessarily been sold.
+
+**One row.** One building in one saved copy of the list.
+
+**Technical notes.** Each GSA IOLP property in one declared buildings distribution, with native location identity, address, source units and original row evidence. Grain: One snapshot and native Location Code.
 
 **Coverage.** Not a range. Complete caller-selected dated GSA IOLP workbook pair. A replacement selects a new complete snapshot; earlier immutable generations and originals remain retained. A missing row does not establish disposal, lease termination or source deletion. Coverage is GSA inventory, not government-wide FRPP. *(measured 2026-11-13)*
 

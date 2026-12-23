@@ -2,9 +2,13 @@
 
 # `house_disclosure_reports`
 
-**House disclosure report readings**
+**House members' trade reports**
 
-One explicitly selected P filing PDF reading, including refusals and the exact source/backend version.
+Selected reports of stock and other trades filed with the House, and whether each could be read. Scanned forms often can't be.
+
+**One row.** One report and the result of reading it.
+
+**Technical notes.** One explicitly selected P filing PDF reading, including refusals and the exact source/backend version.
 
 **Coverage.** Sampled. One declared retained index snapshot and explicitly selected periodic transaction report originals. Other categories are discovery only; image-form extraction and source-wide completeness remain unqualified. *(measured 2026-11-13)*
 

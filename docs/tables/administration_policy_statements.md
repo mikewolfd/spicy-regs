@@ -2,9 +2,13 @@
 
 # `administration_policy_statements`
 
-**Archived administration policy statements**
+**White House policy statements on bills**
 
-One source statement observation in pinned administration metadata. Unlinked and rescinded statements remain separate; advertised PDFs are metadata references.
+Statements of administration policy, in which the White House tells Congress its view of a bill. Covers selected archives, not every statement. The text of the PDFs isn't included.
+
+**One row.** One statement.
+
+**Technical notes.** One source statement observation in pinned administration metadata. Unlinked and rescinded statements remain separate; advertised PDFs are metadata references.
 
 **Coverage.** Sampled. Selected retained administration metadata only. Archive periods, literal dates and source record order remain distinct; PDF holdings and broader publisher completeness require separate evidence. *(measured 2026-10-10)*
 

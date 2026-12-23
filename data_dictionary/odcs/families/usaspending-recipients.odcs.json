@@ -24,8 +24,8 @@
       "physicalName": "usaspending_recipients.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "Federal award recipients",
-      "description": "One USAspending recipient and rollup level, keyed by `recipient_id`. The public recipient API ranks trailing-12-month federal awards: daily reads refresh the top 10,000 and weekly walks select the positive-amount tail. Rows outside a selection retain prior amounts. UEI supports related SAM registrations; names are matching candidates. Parent, child and recipient levels must not be added together.",
+      "businessName": "Organizations receiving federal awards",
+      "description": "Organizations and others that received federal awards, with their total over 12 months, from USAspending. Totals were read at different times. Don't add a parent company's row to its subsidiaries' rows, because the money overlaps.",
       "properties": [
         {
           "name": "recipient_id",
@@ -136,7 +136,7 @@
           "description": "Trailing-12-month federal award dollars reported by the recipient-list endpoint at its last read. Rows outside the latest selection can retain older amounts. Observation time and source digest are in retained capture evidence when available, not main columns."
         }
       ],
-      "dataGranularityDescription": "One USAspending recipient and rollup level, keyed by `recipient_id`. The public recipient API ranks trailing-12-month federal awards: daily reads refresh the top 10,000 and weekly walks select the positive-amount tail. Rows outside a selection retain prior amounts. UEI supports related SAM registrations; names are matching candidates. Parent, child and recipient levels must not be added together.",
+      "dataGranularityDescription": "One recipient, listed as a parent, a subsidiary or on its own.",
       "tags": [
         "subject:spending",
         "coverage:not_a_range"
@@ -203,6 +203,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "One USAspending recipient and rollup level, keyed by `recipient_id`. The public recipient API ranks trailing-12-month federal awards: daily reads refresh the top 10,000 and weekly walks select the positive-amount tail. Rows outside a selection retain prior amounts. UEI supports related SAM registrations; names are matching candidates. Parent, child and recipient levels must not be added together."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -243,7 +248,7 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "6a0ebf0914e9b32453272beb0fce077b026262f72900bf9244344963eeab4765"
+      "value": "66705e0c69ddcc609be375e181f28451c7498444c8486428df57a80cc70fc8bf"
     },
     {
       "vendor": "spicy-regs",

@@ -24,8 +24,8 @@
       "physicalName": "court_citation_map.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "Court opinion citation map",
-      "description": "Which court opinion cites which, and how often, as CourtListener's citator resolved it. Both ids are opinion ids, not decision ids: join each to court_opinions.opinion_id, then court_opinions.cluster_id to court_opinion_clusters, to ask what cites a decision or which decisions are cited most. Rebuilt whole from each quarterly export.",
+      "businessName": "Which court opinions cite which",
+      "description": "Which court opinions cite each other, and how many times, as matched by CourtListener. Based on its June 30, 2026 file. A citation doesn't mean the later court agreed.",
       "properties": [
         {
           "name": "citing_opinion_id",
@@ -100,7 +100,7 @@
           "description": "SHA-256 of the CourtListener export file the row was read from (`sha256:` and 64 hex digits): the original, kept in the raw archive and the run's source evidence."
         }
       ],
-      "dataGranularityDescription": "One citing opinion's citation of one cited opinion, with how many times it cites it.",
+      "dataGranularityDescription": "One opinion citing another.",
       "tags": [
         "subject:courts",
         "coverage:not_a_range"
@@ -210,6 +210,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Which court opinion cites which, and how often, as CourtListener's citator resolved it. Both ids are opinion ids, not decision ids: join each to court_opinions.opinion_id, then court_opinions.cluster_id to court_opinion_clusters, to ask what cites a decision or which decisions are cited most. Rebuilt whole from each quarterly export. Grain: One citing opinion's citation of one cited opinion, with how many times it cites it."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -225,8 +230,8 @@
       "physicalName": "court_citations.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "Court reporter citations",
-      "description": "Every reporter citation CourtListener records for a decision, such as \"410 U.S. 113\", \"93 S. Ct. 705\" or a WestLaw or neutral cite. Join cluster_id to court_opinion_clusters.cluster_id to reach the decision; a U.S. Reports citation found in a document (SpicyDocs' us_reports_cite rule) resolves through the rows with reporter 'U.S.', to every cluster carrying it (often two for a recent Supreme Court decision). Rebuilt whole from each quarterly export. All columns are VARCHAR, copied as the publisher wrote them.",
+      "businessName": "Citations for court decisions",
+      "description": "The published citations for each court decision, such as 410 U.S. 113. Based on CourtListener's June 30, 2026 file.",
       "properties": [
         {
           "name": "citation_id",
@@ -381,7 +386,7 @@
           "description": "SHA-256 of the CourtListener export file the row was read from (`sha256:` and 64 hex digits): the original, kept in the raw archive and the run's source evidence."
         }
       ],
-      "dataGranularityDescription": "One reporter citation of one CourtListener decision (cluster); a decision can have several.",
+      "dataGranularityDescription": "One citation for one decision. A decision can have several.",
       "tags": [
         "subject:courts",
         "coverage:not_a_range"
@@ -448,6 +453,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Every reporter citation CourtListener records for a decision, such as \"410 U.S. 113\", \"93 S. Ct. 705\" or a WestLaw or neutral cite. Join cluster_id to court_opinion_clusters.cluster_id to reach the decision; a U.S. Reports citation found in a document (SpicyDocs' us_reports_cite rule) resolves through the rows with reporter 'U.S.', to every cluster carrying it (often two for a recent Supreme Court decision). Rebuilt whole from each quarterly export. All columns are VARCHAR, copied as the publisher wrote them. Grain: One reporter citation of one CourtListener decision (cluster); a decision can have several."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -462,8 +472,8 @@
       "physicalName": "court_parentheticals.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "Court opinion parentheticals",
-      "description": "Short summaries of a decision written by the courts that later cite it, the text in parentheses after a citation, such as \"(holding that an agency must explain a change in position)\". described_opinion_id is the opinion summarized and describing_opinion_id the one that wrote it; join either to court_opinions.opinion_id to reach its decision. score is the publisher's estimate of how descriptive the text is. Rebuilt whole from each quarterly export.",
+      "businessName": "How later courts summed up earlier decisions",
+      "description": "Short summaries that judges wrote in parentheses when citing an earlier decision. From CourtListener's June 30, 2026 file.",
       "properties": [
         {
           "name": "parenthetical_id",
@@ -575,7 +585,7 @@
           "description": "SHA-256 of the CourtListener export file the row was read from (`sha256:` and 64 hex digits): the original, kept in the raw archive and the run's source evidence."
         }
       ],
-      "dataGranularityDescription": "One parenthetical summary one opinion wrote about another.",
+      "dataGranularityDescription": "One summary of one opinion, written in another.",
       "tags": [
         "subject:courts",
         "coverage:not_a_range"
@@ -685,6 +695,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Short summaries of a decision written by the courts that later cite it, the text in parentheses after a citation, such as \"(holding that an agency must explain a change in position)\". described_opinion_id is the opinion summarized and describing_opinion_id the one that wrote it; join either to court_opinions.opinion_id to reach its decision. score is the publisher's estimate of how descriptive the text is. Rebuilt whole from each quarterly export. Grain: One parenthetical summary one opinion wrote about another."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -725,7 +740,7 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "6a0ebf0914e9b32453272beb0fce077b026262f72900bf9244344963eeab4765"
+      "value": "66705e0c69ddcc609be375e181f28451c7498444c8486428df57a80cc70fc8bf"
     },
     {
       "vendor": "spicy-regs",

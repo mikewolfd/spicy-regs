@@ -2,9 +2,13 @@
 
 # `house_communications`
 
-**House executive communications**
+**Reports and notices sent to the House**
 
-One row per House executive communication, as the Congress.gov house-communication list and detail routes state it, keyed on the publisher's own address. The regulatory bridge: `is_rulemaking`, the cited `legal_authority`, the committee referral, the matching House requirement and the RIN read from `report_nature`. A Federal Register RIN join must unnest `regulation_id_numbers` (the scalar `federal_register.rin` is the first value only) and retain number plus publication date. The Register API lists no RIN on many `Rule` documents, including some whose printed text states one, and sometimes prints the RIN inside `docket_ids`, so a RIN join misses those and can land on a correction or effective-date notice that shares the rule's RIN, docket and title; `federal_register.action` tells such a notice from its rule.
+Agency reports, presidential messages, petitions and other papers sent to the House in the 119th Congress. Agencies send new rules this way, and those are marked.
+
+**One row.** One communication.
+
+**Technical notes.** One row per House executive communication, as the Congress.gov house-communication list and detail routes state it, keyed on the publisher's own address. The regulatory bridge: `is_rulemaking`, the cited `legal_authority`, the committee referral, the matching House requirement and the RIN read from `report_nature`. A Federal Register RIN join must unnest `regulation_id_numbers` (the scalar `federal_register.rin` is the first value only) and retain number plus publication date. The Register API lists no RIN on many `Rule` documents, including some whose printed text states one, and sometimes prints the RIN inside `docket_ids`, so a RIN join misses those and can land on a correction or effective-date notice that shares the rule's RIN, docket and title; `federal_register.action` tells such a notice from its rule.
 
 **Coverage.** Window: the sitting Congress (the 119th), every communication the Congress.gov house-communication list declares for each type (`ec`, `ml`, `pm`, `pt`), the list walked whole each run and refused short of the publisher's declared total, with every detail read. A later run reads new details newest first under its per-run cap, so a row it has not reached is list-only (`detail_read` false), not absent. The output ledger records the declared counts beside what is held. *(measured 2026-10-03)*
 

@@ -2,9 +2,13 @@
 
 # `bill_cosponsors`
 
-**Bill cosponsor source occurrences**
+**Cosponsors of bills**
 
-One cosponsor occurrence in one retained BILLSTATUS observation, keyed by the bill, the input digest and the list ordinal. A member listed twice keeps two rows; a successfully read absent or empty list replaces the bill's prior rows.
+Members who signed on to each bill, including those who later withdrew. Some Congresses haven't been added yet, so a bill missing here may still have cosponsors.
+
+**One row.** One cosponsor on one bill.
+
+**Technical notes.** One cosponsor occurrence in one retained BILLSTATUS observation, keyed by the bill, the input digest and the list ordinal. A member listed twice keeps two rows; a successfully read absent or empty list replaces the bill's prior rows.
 
 **Coverage.** Sampled: cosponsors from the BILLSTATUS archives replayed for the held bill edition; some Congresses are not yet replayed, and a bill outside a replay has no rows here. Every native field reconciles, including positive withdrawal dates. *(measured 2026-09-28)*
 

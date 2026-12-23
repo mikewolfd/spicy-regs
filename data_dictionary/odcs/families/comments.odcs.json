@@ -23,8 +23,8 @@
       "physicalName": "comments.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "Public comments",
-      "description": "One posted public-comment record, linked to its stated docket and parent document when those references are supplied. Null docket references remain in the table and agency totals. Attachments, source text and extraction results are separate observations; missing text or file URLs do not prove the publisher received no attachment. Agency-partitioned publication supports scoped record queries. For historical attachment metadata, join comment_attachments and comment_attachment_coverage on both comment_id and modify_date.",
+      "businessName": "Public comments on federal rules",
+      "description": "What people and organizations told federal agencies through Regulations.gov. Dates run from 1990. A comment with no attachment listed here may still have had one, so check the original before you say it didn't.",
       "properties": [
         {
           "name": "comment_id",
@@ -559,7 +559,7 @@
           "description": "`comment` read as plain text, derived from it each time the mirror is exported and never stored in the catalog. The publisher serves `comment` as an HTML fragment (`I&#39;m`, `<br/>`); this column decodes each character reference once, makes `<br>` and the end of a block element a newline and a no-break space a space, drops every other tag and trims the ends. Search and quote this column; `comment` keeps the publisher's bytes. The projection loses link targets, list bullets and table layout. One decode only: a body the publisher escaped twice keeps one level (`&amp;#39;` reads `&#39;`), and markup a commenter typed as text (`&lt;br&gt;`) reads as that text. NULL exactly where `comment` is NULL."
         }
       ],
-      "dataGranularityDescription": "One posted public-comment record, linked to its stated docket and parent document when those references are supplied. Null docket references remain in the table and agency totals. Attachments, source text and extraction results are separate observations; missing text or file URLs do not prove the publisher received no attachment. Agency-partitioned publication supports scoped record queries. For historical attachment metadata, join comment_attachments and comment_attachment_coverage on both comment_id and modify_date.",
+      "dataGranularityDescription": "One comment posted on Regulations.gov. One posting can stand for many submissions.",
       "tags": [
         "subject:rulemaking",
         "coverage:true_range"
@@ -631,6 +631,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "One posted public-comment record, linked to its stated docket and parent document when those references are supplied. Null docket references remain in the table and agency totals. Attachments, source text and extraction results are separate observations; missing text or file URLs do not prove the publisher received no attachment. Agency-partitioned publication supports scoped record queries. For historical attachment metadata, join comment_attachments and comment_attachment_coverage on both comment_id and modify_date."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -645,8 +650,8 @@
       "physicalName": "comments_index.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "Public comment counts",
-      "description": "A small row-count index over `comments`. Each row counts the comments of one agency, docket and posting month, so consumers can compute comment totals without scanning the full table. It is rebuilt from the same catalog snapshot as each comments publication. Its rows are groups, not files: no Parquet file exists per row. Months are posting months: an agency posts in batches, so a spike here dates postings, and `comments.receive_date`, the agency's stated receipt date, dates receipt.",
+      "businessName": "Monthly comment counts by docket",
+      "description": "How many public comments were posted to each docket each month. Agencies often post in batches, so a jump shows when comments were posted, not when people sent them.",
       "properties": [
         {
           "name": "agency_code",
@@ -786,7 +791,7 @@
           "description": "Number of posted comment records in the group. These are posted comment records, not comments received: an agency posts one record for a mass-mail campaign that can stand for thousands of submissions (EPA-HQ-OW-2022-0114 has 1,629 posted records for about 122,200 comments EPA received). To estimate submissions received, sum `comments.duplicate_comments` as its description says; this table does not carry it."
         }
       ],
-      "dataGranularityDescription": "A small row-count index over `comments`. Each row counts the comments of one agency, docket and posting month, so consumers can compute comment totals without scanning the full table. It is rebuilt from the same catalog snapshot as each comments publication. Its rows are groups, not files: no Parquet file exists per row. Months are posting months: an agency posts in batches, so a spike here dates postings, and `comments.receive_date`, the agency's stated receipt date, dates receipt.",
+      "dataGranularityDescription": "One agency, docket and month.",
       "tags": [
         "subject:rulemaking",
         "coverage:derived"
@@ -896,6 +901,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "A small row-count index over `comments`. Each row counts the comments of one agency, docket and posting month, so consumers can compute comment totals without scanning the full table. It is rebuilt from the same catalog snapshot as each comments publication. Its rows are groups, not files: no Parquet file exists per row. Months are posting months: an agency posts in batches, so a spike here dates postings, and `comments.receive_date`, the agency's stated receipt date, dates receipt."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -914,7 +924,7 @@
       "logicalType": "object",
       "physicalType": "parquet",
       "businessName": "Daily comment counts by docket",
-      "description": "One row per docket and UTC day on which Regulations.gov posted at least one comment record. Filter by `docket_id` and order by `day` to chart posting activity. An agency may post comments in batches after receipt. One posted record can represent many submissions.",
+      "description": "How many public comments Regulations.gov posted to each docket each day. Agencies often post in batches, and one posting can stand for many submissions. Don't read a jump as the number of people who wrote that day.",
       "properties": [
         {
           "name": "docket_id",
@@ -1034,7 +1044,7 @@
           "description": "Posted records for that docket and day, counting each row once regardless of `duplicate_comments`."
         }
       ],
-      "dataGranularityDescription": "One row per docket and UTC day on which Regulations.gov posted at least one comment record. Filter by `docket_id` and order by `day` to chart posting activity. An agency may post comments in batches after receipt. One posted record can represent many submissions.",
+      "dataGranularityDescription": "One docket on one day when at least one comment was posted.",
       "tags": [
         "subject:rulemaking",
         "coverage:derived"
@@ -1096,6 +1106,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "One row per docket and UTC day on which Regulations.gov posted at least one comment record. Filter by `docket_id` and order by `day` to chart posting activity. An agency may post comments in batches after receipt. One posted record can represent many submissions."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -1135,7 +1150,7 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "6a0ebf0914e9b32453272beb0fce077b026262f72900bf9244344963eeab4765"
+      "value": "66705e0c69ddcc609be375e181f28451c7498444c8486428df57a80cc70fc8bf"
     },
     {
       "vendor": "spicy-regs",

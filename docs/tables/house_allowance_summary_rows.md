@@ -2,9 +2,13 @@
 
 # `house_allowance_summary_rows`
 
-**House annual allowance summary rows**
+**Yearly budgets for House members' offices**
 
-Distinct annual allowance table rows with original recipient, jurisdiction, district and governed-year evidence.
+Lines from the tables that show how much each House member could spend on running an office for a year. This is the limit, not what was spent. The same yearly table repeats in several reports, so don't add them. Covers reports from July 2009 through June 2026.
+
+**One row.** One printed line. Its amounts are in House office budget amounts.
+
+**Technical notes.** Distinct annual allowance table rows with original recipient, jurisdiction, district and governed-year evidence.
 
 **Coverage.** Window. Selected native annual allowance pages from House reports covering July 2009 through June 2026. Historical scanned tables, unread images, and unselected pages remain outside normalized allowance coverage. *(measured 2026-11-28)*
 

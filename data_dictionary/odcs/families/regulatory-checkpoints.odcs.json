@@ -23,8 +23,8 @@
       "physicalName": "failed_keys.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "Regulatory failed key checkpoints",
-      "description": "Unresolved Mirrulations S3 object keys queued for retry after empty responses, fetch errors, or parse errors.",
+      "businessName": "Regulations.gov files waiting to be tried again",
+      "description": "A maintenance log of files that couldn't be downloaded or read. It is empty when nothing is waiting. A file leaves the list once it has been read.",
       "properties": [
         {
           "name": "agency",
@@ -123,7 +123,7 @@
           "description": "Cumulative recorded retry attempts for this object key."
         }
       ],
-      "dataGranularityDescription": "Unresolved Mirrulations S3 object keys queued for retry after empty responses, fetch errors, or parse errors.",
+      "dataGranularityDescription": "One file waiting for another try.",
       "tags": [
         "subject:rulemaking",
         "coverage:not_a_range"
@@ -145,6 +145,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Unresolved Mirrulations S3 object keys queued for retry after empty responses, fetch errors, or parse errors."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -159,8 +164,8 @@
       "physicalName": "pending_comment_text.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "Pending comment text extractions",
-      "description": "Regulatory comments whose attachment or body text extraction was deferred or failed and remains queued for retry.",
+      "businessName": "Comments whose text is still missing",
+      "description": "A maintenance log of public comments whose text or attached files couldn't be read yet. It is empty when nothing is waiting.",
       "properties": [
         {
           "name": "agency_code",
@@ -378,7 +383,7 @@
           "description": "Cumulative recorded extraction retry attempts for this comment."
         }
       ],
-      "dataGranularityDescription": "Regulatory comments whose attachment or body text extraction was deferred or failed and remains queued for retry.",
+      "dataGranularityDescription": "One comment waiting for another try.",
       "tags": [
         "subject:rulemaking",
         "coverage:not_a_range"
@@ -398,6 +403,11 @@
           "vendor": "spicy-regs",
           "property": "parquetFooterVerified",
           "value": false
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Regulatory comments whose attachment or body text extraction was deferred or failed and remains queued for retry."
         },
         {
           "vendor": "ddk",
@@ -438,7 +448,7 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "6a0ebf0914e9b32453272beb0fce077b026262f72900bf9244344963eeab4765"
+      "value": "66705e0c69ddcc609be375e181f28451c7498444c8486428df57a80cc70fc8bf"
     },
     {
       "vendor": "spicy-regs",

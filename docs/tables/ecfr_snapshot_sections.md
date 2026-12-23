@@ -2,9 +2,13 @@
 
 # `ecfr_snapshot_sections`
 
-**Dated eCFR snapshot content nodes**
+**Text of federal regulations on selected dates**
 
-One native content node within a retained dated eCFR response, linked to its snapshot. Node text, heading, XML position and attributes remain source observations.
+The words of selected parts of the Code of Federal Regulations as they stood on certain dates, from the government's online edition. Many parts and dates aren't included.
+
+**One row.** One section or other piece of the regulations on one date.
+
+**Technical notes.** One native content node within a retained dated eCFR response, linked to its snapshot. Node text, heading, XML position and attributes remain source observations.
 
 **Coverage.** Sampled. Native content nodes in selected retained dated snapshots. Missing source periods and unselected titles remain outside the evidenced scope. *(measured 2026-10-10)*
 

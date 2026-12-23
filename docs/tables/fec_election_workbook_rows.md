@@ -2,9 +2,13 @@
 
 # `fec_election_workbook_rows`
 
-**Official election workbook rows**
+**Official election results spreadsheets, as published**
 
-Official election workbook rows with exact source coordinates and explicit interpretation limits.
+Every line of the Federal Election Commission's election results spreadsheets from 2016 to 2024. Totals and overlapping tables are included, so don't add up a whole column. For votes, use Federal election results.
+
+**One row.** One line of one spreadsheet.
+
+**Technical notes.** Official election workbook rows with exact source coordinates and explicit interpretation limits. Grain: One physical row in one retained worksheet.
 
 **Coverage.** Window. Literal official FEC Federal Elections workbook rows across reviewed editions (2016-2024), including Presidential, Senate, House, summary tables, and overlapping special-election appendices. *(measured 2026-11-27)*
 

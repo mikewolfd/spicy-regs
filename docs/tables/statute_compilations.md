@@ -2,9 +2,13 @@
 
 # `statute_compilations`
 
-**Compiled federal statutes (GovInfo COMPS)**
+**Major federal laws with their amendments**
 
-One row per House Office of the Legislative Counsel statute compilation in GovInfo COMPS.zip, providing up-to-date amended metadata, popular short titles, amendment currency, and Public Law join keys for non-positive-law federal Acts.
+Selected federal laws kept up to date by the House office that drafts legislation, with their common names and how current each one is. Not every law is included.
+
+**One row.** One law as amended.
+
+**Technical notes.** One row per House Office of the Legislative Counsel statute compilation in GovInfo COMPS.zip, providing up-to-date amended metadata, popular short titles, amendment currency, and Public Law join keys for non-positive-law federal Acts. Grain: One statute compilation file (`COMPS-{file_id}`) from GovInfo COMPS.zip.
 
 **Coverage.** Not a range. Full snapshot of every USLM XML compilation included in the captured keyless GovInfo bulkdata/COMPS/COMPS.zip archive. Compilations cover selected non-positive-law federal Acts maintained by the House Office of the Legislative Counsel and are not an exhaustive index of all enacted public laws or positive-law U.S. Code titles. *(measured 2026-12-03)*
 

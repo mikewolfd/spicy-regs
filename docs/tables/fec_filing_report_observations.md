@@ -2,9 +2,13 @@
 
 # `fec_filing_report_observations`
 
-**FEC filing cover and summary observations**
+**Summary pages of FEC filings**
 
-One source filing report/statement/cover record version. Keeps every native field with definition positions and supported financial measures. Source totals, subtotals and period bases stay named in reported_measures; ambiguous source layouts retain native values without fabricated monetary/date interpretation. Resolve collection_id and source_record_id against fec_source_records in the captured source generation, using source_locator_json and source_sha256 to distinguish repeated witnesses. Stored or release-matched derived evidence routes preserve the same exact source coordinates. For original-filing rows, definition_set_id joins fec_filing_definitions.record_id and its fec_filing_definition_evidence context witnesses; filing_header_record_id and filing_header_locator_json identify the separate actual header witness. Other source layouts retain their own dictionary evidence.
+The cover and summary pages of reports filed with the Federal Election Commission, with the totals each committee stated. Amended versions are separate, so don't add them together.
+
+**One row.** One cover or summary page in one filing.
+
+**Technical notes.** One source filing report/statement/cover record version. Keeps every native field with definition positions and supported financial measures. Source totals, subtotals and period bases stay named in reported_measures; ambiguous source layouts retain native values without fabricated monetary/date interpretation. Resolve collection_id and source_record_id against fec_source_records in the captured source generation, using source_locator_json and source_sha256 to distinguish repeated witnesses. Stored or release-matched derived evidence routes preserve the same exact source coordinates. For original-filing rows, definition_set_id joins fec_filing_definitions.record_id and its fec_filing_definition_evidence context witnesses; filing_header_record_id and filing_header_locator_json identify the separate actual header witness. Other source layouts retain their own dictionary evidence.
 
 **Coverage.** Sampled. Supported observations from retained electronic, paper and unofficial Senate cover, summary and supplement layouts. The retained selection is explicit in fec_collections and its source-generation evidence; this declaration does not establish complete FEC history or current publication. *(measured 2026-10-01)*
 

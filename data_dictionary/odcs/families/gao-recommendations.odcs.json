@@ -24,8 +24,8 @@
       "physicalName": "gao_recommendations.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "GAO recommendations",
-      "description": "One recommendation per agency, retaining GAO's last-listed text, status, priority and progress comments. Daily validated export reads accumulate records rather than delete them. Identity uses product, kind, agency and stated recommendation number, or text when unnumbered. `report_id` connects its product. `listed_open=false` means absent from the latest export; closure, edits or reassignment may explain it. Priority counts are limited by this observation window. Director phone numbers are removed from retained evidence.",
+      "businessName": "Government Accountability Office recommendations",
+      "description": "What the Government Accountability Office told agencies to fix, with the latest status it listed. A recommendation that has left GAO's open list may be closed, edited or moved, so don't report it as done without checking.",
       "properties": [
         {
           "name": "recommendation_id",
@@ -342,7 +342,7 @@
           "description": "The export's own status-as-of stamp, verbatim, from the latest export that listed it; GAO labels it EST year round, though it is Eastern local time. Text in GAO's spelling (`Sep 30, 2026 at 1:18 PM EST`), not sortable: last_seen carries the same stamp's date in ISO form, so order and filter by it."
         }
       ],
-      "dataGranularityDescription": "One row per recommendation per agency that GAO's open-recommendations export has listed, with its status as last listed.",
+      "dataGranularityDescription": "One recommendation to one agency.",
       "tags": [
         "subject:oversight",
         "coverage:window"
@@ -409,6 +409,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "One recommendation per agency, retaining GAO's last-listed text, status, priority and progress comments. Daily validated export reads accumulate records rather than delete them. Identity uses product, kind, agency and stated recommendation number, or text when unnumbered. `report_id` connects its product. `listed_open=false` means absent from the latest export; closure, edits or reassignment may explain it. Priority counts are limited by this observation window. Director phone numbers are removed from retained evidence."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -449,7 +454,7 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "6a0ebf0914e9b32453272beb0fce077b026262f72900bf9244344963eeab4765"
+      "value": "66705e0c69ddcc609be375e181f28451c7498444c8486428df57a80cc70fc8bf"
     },
     {
       "vendor": "spicy-regs",

@@ -23,8 +23,8 @@
       "physicalName": "scdb_cases.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "Supreme Court Database cases (SCDB)",
-      "description": "Authoritative Penn State Law / Washington University Law Supreme Court Database (`caseId` / `scdb_id`) covering vote splits (`maj_votes`, `min_votes`), ideological decision direction, issue areas, legal authority, precedent alteration, declarations of unconstitutionality, lower-court provenance, reporter citations (`us_cite`, `sct_cite`, `led_cite`, `lexis_cite`), and opinion writer/assigner codes. Resolves all historical `court_opinion_clusters.scdb_id` values and eliminates CourtListener's post-2019 NULL gap in SCOTUS `scdb_id` and vote counts.",
+      "businessName": "Supreme Court cases since 1791",
+      "description": "Every case in the Supreme Court Database, from the October 1791 term to the October 2025 term, with the vote split, issue and outcome. Labels such as liberal or conservative were assigned by the database's researchers.",
       "properties": [
         {
           "name": "case_id",
@@ -967,7 +967,7 @@
           "description": "SHA-256 digest (`sha256:` and 64 hex digits) of the retained raw SCDB ZIP archive."
         }
       ],
-      "dataGranularityDescription": "One U.S. Supreme Court decision organized by citation across the combined Legacy and Modern SCDB releases (`case_id`).",
+      "dataGranularityDescription": "One Supreme Court decision.",
       "tags": [
         "subject:courts",
         "coverage:true_range"
@@ -989,6 +989,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Authoritative Penn State Law / Washington University Law Supreme Court Database (`caseId` / `scdb_id`) covering vote splits (`maj_votes`, `min_votes`), ideological decision direction, issue areas, legal authority, precedent alteration, declarations of unconstitutionality, lower-court provenance, reporter citations (`us_cite`, `sct_cite`, `led_cite`, `lexis_cite`), and opinion writer/assigner codes. Resolves all historical `court_opinion_clusters.scdb_id` values and eliminates CourtListener's post-2019 NULL gap in SCOTUS `scdb_id` and vote counts. Grain: One U.S. Supreme Court decision organized by citation across the combined Legacy and Modern SCDB releases (`case_id`)."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -1003,8 +1008,8 @@
       "physicalName": "scdb_justice_votes.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "Supreme Court Database justice votes (SCDB)",
-      "description": "Per-justice voting, opinion authorship, ideological vote direction, majority/minority alignment, and co-opinion agreement records from the Penn State Law / Washington University Law Supreme Court Database. Join to `scdb_cases` on `case_id`.",
+      "businessName": "How each Supreme Court justice voted",
+      "description": "Each justice's vote in every case in the Supreme Court Database, from the October 1791 term to the October 2025 term. Labels such as liberal or conservative were assigned by the database's researchers.",
       "properties": [
         {
           "name": "case_id",
@@ -1491,7 +1496,7 @@
           "description": "SHA-256 digest (`sha256:` and 64 hex digits) of the retained raw SCDB ZIP archive."
         }
       ],
-      "dataGranularityDescription": "One justice's vote in one Supreme Court decision across the combined Legacy and Modern SCDB releases (`case_id`, `justice`).",
+      "dataGranularityDescription": "One justice's vote in one case.",
       "tags": [
         "subject:courts",
         "coverage:true_range"
@@ -1558,6 +1563,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Per-justice voting, opinion authorship, ideological vote direction, majority/minority alignment, and co-opinion agreement records from the Penn State Law / Washington University Law Supreme Court Database. Join to `scdb_cases` on `case_id`. Grain: One justice's vote in one Supreme Court decision across the combined Legacy and Modern SCDB releases (`case_id`, `justice`)."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -1597,7 +1607,7 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "6a0ebf0914e9b32453272beb0fce077b026262f72900bf9244344963eeab4765"
+      "value": "66705e0c69ddcc609be375e181f28451c7498444c8486428df57a80cc70fc8bf"
     },
     {
       "vendor": "spicy-regs",

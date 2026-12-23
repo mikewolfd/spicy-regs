@@ -2,9 +2,13 @@
 
 # `failed_keys`
 
-**Regulatory failed key checkpoints**
+**Regulations.gov files waiting to be tried again**
 
-Unresolved Mirrulations S3 object keys queued for retry after empty responses, fetch errors, or parse errors.
+A maintenance log of files that couldn't be downloaded or read. It is empty when nothing is waiting. A file leaves the list once it has been read.
+
+**One row.** One file waiting for another try.
+
+**Technical notes.** Unresolved Mirrulations S3 object keys queued for retry after empty responses, fetch errors, or parse errors.
 
 **Coverage.** Not a range. Active retry queue in the selected generation only; holds zero rows when caught up and one row per unresolved object key awaiting bounded retry, while resolved keys leave and unobserved keys remain unknown. *(measured 2026-12-01)*
 

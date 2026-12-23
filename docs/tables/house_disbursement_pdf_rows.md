@@ -2,9 +2,13 @@
 
 # `house_disbursement_pdf_rows`
 
-**House PDF financial rows**
+**Older House of Representatives spending from printed reports**
 
-Monetary lines from selected historical House report PDFs, with transaction amounts separate from printed summaries and totals.
+Payments and totals read from selected House spending reports in PDF. Some periods may also be in House of Representatives spending, payment by payment, so don't add the two together.
+
+**One row.** One payment or one total, as printed.
+
+**Technical notes.** Monetary lines from selected historical House report PDFs, with transaction amounts separate from printed summaries and totals.
 
 **Coverage.** Window. Explicitly selected retained House PDFs. Each physical page is visited; images and other financial grids have explicit pending page outcomes. These PDF occurrences are distinct from official CSV occurrences. Do not combine overlapping PDF and CSV periods without a source-qualified selection. *(measured 2026-11-06)*
 

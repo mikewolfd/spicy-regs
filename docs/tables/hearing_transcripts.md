@@ -4,7 +4,11 @@
 
 **Hearing transcripts**
 
-One row per dated revision of a captured GovInfo hearing transcript. bill_id is always NULL: a hearing can concern several bills, represented in hearing_bill_links.
+Published records of selected congressional hearings from GovInfo. This isn't every hearing, and the text isn't split by speaker.
+
+**One row.** One version of one hearing's transcript.
+
+**Technical notes.** One row per dated revision of a captured GovInfo hearing transcript. bill_id is always NULL: a hearing can concern several bills, represented in hearing_bill_links.
 
 **Coverage.** Sampled. Selected hearing packages from GovInfo, each with its native event identifiers checked: package and body metadata, not speaker turns or complete hearing history. *(measured 2026-09-28)*
 

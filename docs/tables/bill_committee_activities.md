@@ -2,9 +2,13 @@
 
 # `bill_committee_activities`
 
-**Bill committee activities**
+**What committees did on each bill**
 
-One committee or subcommittee activity a bill's BILLSTATUS document lists: the committee, the activity's name and timestamp as written, and an occurrence number for exact repeats. Not a complete record of what committees did: a report can appear in `bill_actions` only (119-s-545 lists Markup By and no Reported By). A re-read merges on the key and keeps the newer document's row, so an activity the publisher later drops is not removed.
+Referrals, hearings, markups and reports listed in each bill's official record. The lists can leave things out, so check Steps taken on bills too.
+
+**One row.** One committee's action on one bill.
+
+**Technical notes.** One committee or subcommittee activity a bill's BILLSTATUS document lists: the committee, the activity's name and timestamp as written, and an occurrence number for exact repeats. Not a complete record of what committees did: a report can appear in `bill_actions` only (119-s-545 lists Markup By and no Reported By). A re-read merges on the key and keeps the newer document's row, so an activity the publisher later drops is not removed.
 
 **Coverage.** Sampled, and filling: what each committee and subcommittee a BILLSTATUS document lists did and when, for the bills the bill family has read under spicy-docs 0.54.0. A bill read before that has no rows here until its Congress is read again, so an absent bill is unread, not inactive. The scheduled run reads the sitting Congress; earlier Congresses fill only by a bill-family dispatch scoped to them. *(measured 2026-10-03)*
 

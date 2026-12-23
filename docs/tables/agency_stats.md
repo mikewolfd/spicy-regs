@@ -2,9 +2,13 @@
 
 # `agency_stats`
 
-**Agency totals**
+**Agency totals for dockets, documents and comments**
 
-A per-agency dimension table — one row per agency with docket, document, and comment counts. Powers agency directory and profile pages. Built by `build_agency_rollups`, sorted by comment then document count descending.
+How many dockets, documents and public comments each agency has in this catalog. Totals cover only what the catalog holds.
+
+**One row.** One federal agency.
+
+**Technical notes.** A per-agency dimension table — one row per agency with docket, document, and comment counts. Powers agency directory and profile pages. Built by `build_agency_rollups`, sorted by comment then document count descending.
 
 **Coverage.** Derived. Totals over `dockets`, `documents` and `comments`; it covers exactly what those cover. *(measured 2026-09-06)*
 

@@ -2,9 +2,13 @@
 
 # `senate_disclosure_reports`
 
-**Senate transaction report observations**
+**Senators' trade reports**
 
-One row per native filing UUID, retaining original and amended observations separately.
+Reports of stock and other trades filed with the Senate. Covers a single filing year. Paper reports are listed but can't be read. Yearly financial reports aren't included.
+
+**One row.** One report. An amended report is a separate row.
+
+**Technical notes.** One row per native filing UUID, retaining original and amended observations separately.
 
 **Coverage.** Sampled. A declared calendar filing year from the public Senate eFD PTR search. Electronic reports are qualified; listed paper reports remain unsupported observations. Annual reports are outside this selection. *(measured 2026-11-13)*
 

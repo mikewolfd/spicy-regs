@@ -25,7 +25,7 @@
       "logicalType": "object",
       "physicalType": "parquet",
       "businessName": "Government Accountability Office legal decisions",
-      "description": "One GAO legal decision page, identified by its stated number and URL. A page can list several B-numbers, and one number can have several pages. Completed listing walks refresh named decisions; retained page captions can add the full number list and decision date. `outcome` classifies source decision-status text. Rows expose `listing_page`.",
+      "description": "Legal decisions listed by the Government Accountability Office since 2009, such as rulings on contract protests. Entries that GAO listed without a number aren't included.",
       "properties": [
         {
           "name": "decision_number",
@@ -213,7 +213,7 @@
           "description": "`true` where GAO's listing cut the decision's numbers -- the list ends `et al` or in a separator, or fills the listing's number field (64 characters for decisions released 2009-2011, 252 from 2012) -- and no decision page has completed it, so b_numbers holds only what the listing names; `false` otherwise."
         }
       ],
-      "dataGranularityDescription": "One row per legal decision page GAO's own Month in Review or Annual Index lists with a number: every B-numbered decision and every docket- or P-numbered other. Federal Agency Major Rule Reports, B-numbered from April 2017, are products, not rows here.",
+      "dataGranularityDescription": "One page with a decision. A decision can have more than one page.",
       "tags": [
         "subject:oversight",
         "coverage:true_range"
@@ -235,6 +235,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "One GAO legal decision page, identified by its stated number and URL. A page can list several B-numbers, and one number can have several pages. Completed listing walks refresh named decisions; retained page captions can add the full number list and decision date. `outcome` classifies source decision-status text. Rows expose `listing_page`."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -251,7 +256,7 @@
       "logicalType": "object",
       "physicalType": "parquet",
       "businessName": "Government Accountability Office reports",
-      "description": "One GAO report or testimony, keyed by product ID. GovInfo, GAO listings/RSS, retained package data and explicit repairs supply records. The table retains earlier observations and fills missing cells; source routes have different periods and metadata. Rows expose product URL and source route. Major-rule letters provide separate source-stated agency, date and RIN fields, with reading evidence in retained capture evidence. For Congressional Review Act disapproval resolutions introduced in Congress (as distinct from GAO's major-rule reports), query `congress_bills` (`bill_type` `hjres`/`sjres`, titles mentioning \"congressional disapproval under chapter 8\").",
+      "description": "Reports and testimony from the Government Accountability Office, the agency that audits the government for Congress. Pieced together from several GAO and GovInfo lists, so detail varies by year.",
       "properties": [
         {
           "name": "report_id",
@@ -644,7 +649,7 @@
           "description": "Uppercase report number, falling back to the product-page ID only when the number is NULL. Blank numbers stay blank. This is a citation lookup key; report_id remains the record identity."
         }
       ],
-      "dataGranularityDescription": "One GAO report or testimony, keyed by product ID. GovInfo, GAO listings/RSS, retained package data and explicit repairs supply records. The table retains earlier observations and fills missing cells; source routes have different periods and metadata. Rows expose product URL and source route. Major-rule letters provide separate source-stated agency, date and RIN fields, with reading evidence in retained capture evidence. For Congressional Review Act disapproval resolutions introduced in Congress (as distinct from GAO's major-rule reports), query `congress_bills` (`bill_type` `hjres`/`sjres`, titles mentioning \"congressional disapproval under chapter 8\").",
+      "dataGranularityDescription": "One report or testimony.",
       "tags": [
         "subject:oversight",
         "coverage:true_range"
@@ -664,6 +669,11 @@
           "vendor": "spicy-regs",
           "property": "parquetFooterVerified",
           "value": false
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "One GAO report or testimony, keyed by product ID. GovInfo, GAO listings/RSS, retained package data and explicit repairs supply records. The table retains earlier observations and fills missing cells; source routes have different periods and metadata. Rows expose product URL and source route. Major-rule letters provide separate source-stated agency, date and RIN fields, with reading evidence in retained capture evidence. For Congressional Review Act disapproval resolutions introduced in Congress (as distinct from GAO's major-rule reports), query `congress_bills` (`bill_type` `hjres`/`sjres`, titles mentioning \"congressional disapproval under chapter 8\")."
         },
         {
           "vendor": "ddk",
@@ -706,7 +716,7 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "6a0ebf0914e9b32453272beb0fce077b026262f72900bf9244344963eeab4765"
+      "value": "66705e0c69ddcc609be375e181f28451c7498444c8486428df57a80cc70fc8bf"
     },
     {
       "vendor": "spicy-regs",

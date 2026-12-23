@@ -24,7 +24,7 @@
       "logicalType": "object",
       "physicalType": "parquet",
       "businessName": "Rulemaking dockets",
-      "description": "One row per regulations.gov docket. A docket is the top-level folder a federal agency opens for a rulemaking or other action; it groups the documents the agency posts and the public comments it receives.",
+      "description": "The folders federal agencies open on Regulations.gov for a new rule or other action. Each one groups the agency's documents and the public comments on them. Built up from several collections, so some dockets may be missing or out of date.",
       "properties": [
         {
           "name": "docket_id",
@@ -256,7 +256,7 @@
           "description": "SHA-256 of the retained Regulations.gov docket detail response that supplied this docket."
         }
       ],
-      "dataGranularityDescription": "One row per regulations.gov docket. A docket is the top-level folder a federal agency opens for a rulemaking or other action; it groups the documents the agency posts and the public comments it receives.",
+      "dataGranularityDescription": "One docket on Regulations.gov.",
       "tags": [
         "subject:rulemaking",
         "coverage:sampled"
@@ -323,6 +323,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "One row per regulations.gov docket. A docket is the top-level folder a federal agency opens for a rulemaking or other action; it groups the documents the agency posts and the public comments it receives."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -361,7 +366,7 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "6a0ebf0914e9b32453272beb0fce077b026262f72900bf9244344963eeab4765"
+      "value": "66705e0c69ddcc609be375e181f28451c7498444c8486428df57a80cc70fc8bf"
     },
     {
       "vendor": "spicy-regs",

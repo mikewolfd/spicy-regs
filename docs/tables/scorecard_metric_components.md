@@ -2,9 +2,13 @@
 
 # `scorecard_metric_components`
 
-**Scorecard metric components**
+**Scorecard scores made up of other scores**
 
-One source-stated relationship between a component metric and its parent metric. Values and preferred actions belong to the named publisher. Source evidence defaults to metadata and hashes; original bodies are retained publicly only under an established redistribution policy. The current native schema includes the publisher's web address in `source_url` and the location within it in `source_path`.
+Shows how some groups combine smaller scores into an overall one. Most groups don't say, so few scorecards appear here.
+
+**One row.** One smaller score that feeds one larger score.
+
+**Technical notes.** One source-stated relationship between a component metric and its parent metric. Values and preferred actions belong to the named publisher. Source evidence defaults to metadata and hashes; original bodies are retained publicly only under an established redistribution policy. The current native schema includes the publisher's web address in `source_url` and the location within it in `source_path`.
 
 **Coverage.** Sampled publisher editions selected by the scorecard source registry, with rows only where an edition states how its metrics combine; most editions state no component-to-parent relationship. Complete edition reads replace that edition; failed or incomplete reads preserve prior observations. *(measured 2026-10-04)*
 

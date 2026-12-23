@@ -2,9 +2,13 @@
 
 # `cms_medicaid_drug_spending`
 
-**Medicaid drug spending**
+**Medicaid spending on drugs**
 
-Source-reported drug and manufacturer spending for one explicitly selected benefit year, with separate Overall rows and literal source evidence.
+What Medicaid spent on each drug in one year. Each drug has an overall line and a line for each manufacturer, so use one or the other when you add.
+
+**One row.** One drug and manufacturer, or one drug overall, in one year.
+
+**Technical notes.** Source-reported drug and manufacturer spending for one explicitly selected benefit year, with separate Overall rows and literal source evidence. Grain: One selected source release, benefit year, brand name, generic name and manufacturer. Overall and named manufacturers are alternative aggregation levels and must not be added together.
 
 **Coverage.** Sampled by design; source coverage is not measured by this schema. The date records this design statement, not a source measurement. The mapper requires one complete admitted Medicaid release and selects its benefit year. Original rows retain other supplied years. This does not establish current prices, net spending, all Medicaid services or beneficiaries or all historical releases. CMS excludes drugs with fewer than 11 claims in the latest year and redacts earlier-year cells below that threshold. A missing drug is not evidence of zero spending. Actual qualification is recorded by the selected generation and retained source evidence. *(measured 2026-10-20)*
 

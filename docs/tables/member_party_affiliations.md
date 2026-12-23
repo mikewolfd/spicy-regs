@@ -2,9 +2,13 @@
 
 # `member_party_affiliations`
 
-**Member party affiliation source intervals**
+**Members' parties over time**
 
-One member, input digest, term index and affiliation index. Literal dates and their parsing states remain separate from any dated membership decision.
+The party each member of Congress belonged to, with dates, including changes within a term. From a public list kept by volunteers, not an official one, as of September 25, 2026.
+
+**One row.** One party entry within one member's term.
+
+**Technical notes.** One member, input digest, term index and affiliation index. Literal dates and their parsing states remain separate from any dated membership decision.
 
 **Coverage.** Sampled. The complete retained September 25 community crosswalk captures, replayed and published on September 27; every source affiliation occurrence was reconciled. This is the selected community crosswalk, not an official or newly acquired roster. Receipt: spicy-regs-t19-members-20260927/public-readback.json. *(measured 2026-09-27)*
 

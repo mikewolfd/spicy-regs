@@ -24,8 +24,8 @@
       "physicalName": "table3_historical_records.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "Historical Table III classification placements",
-      "description": "One native act-record placement from an original Table III member. Blank labels, source order and repeated placements retain their native meanings.",
+      "businessName": "Where past laws were placed in the U.S. Code",
+      "description": "Entries from older editions of Table III, the official table that shows which U.S. Code section each part of a law went to. Covers selected editions only.",
       "properties": [
         {
           "name": "id",
@@ -524,7 +524,7 @@
           "description": "Position of this record within its source fragment."
         }
       ],
-      "dataGranularityDescription": "One native act-record placement from an original Table III member. Blank labels, source order and repeated placements retain their native meanings.",
+      "dataGranularityDescription": "One part of one law and where it went.",
       "tags": [
         "subject:reference",
         "coverage:sampled"
@@ -603,6 +603,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "One native act-record placement from an original Table III member. Blank labels, source order and repeated placements retain their native meanings."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -646,7 +651,7 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "6a0ebf0914e9b32453272beb0fce077b026262f72900bf9244344963eeab4765"
+      "value": "66705e0c69ddcc609be375e181f28451c7498444c8486428df57a80cc70fc8bf"
     },
     {
       "vendor": "spicy-regs",

@@ -24,8 +24,8 @@
       "physicalName": "fec_committee_relationship_profiles.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "Disclosed committee affiliations and sponsors",
-      "description": "Disclosed committee affiliations and sponsors with exact source coordinates and explicit interpretation limits.",
+      "businessName": "Sponsors and affiliates of selected committees",
+      "description": "The connected organizations and affiliated committees that selected political committees disclosed. It doesn't show who owns a committee or that money changed hands.",
       "properties": [
         {
           "name": "profile_id",
@@ -222,7 +222,7 @@
           "description": "Explicit population, timing, attribution and financial limits of this named output."
         }
       ],
-      "dataGranularityDescription": "One selected committee occurrence.",
+      "dataGranularityDescription": "One selected committee.",
       "tags": [
         "subject:campaign_finance",
         "coverage:sampled"
@@ -289,6 +289,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Disclosed committee affiliations and sponsors with exact source coordinates and explicit interpretation limits. Grain: One selected committee occurrence."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -303,8 +308,8 @@
       "physicalName": "fec_contribution_decisions.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "Contribution inclusion and exclusion evidence",
-      "description": "Contribution inclusion and exclusion evidence with exact source coordinates and explicit interpretation limits.",
+      "businessName": "Which contributions were counted, and why",
+      "description": "Shows whether each contribution in selected campaign finance reports was counted in the totals, with the reason.",
       "properties": [
         {
           "name": "profile_id",
@@ -745,7 +750,7 @@
           "description": "Selected two-year FEC cycle or completed result edition."
         }
       ],
-      "dataGranularityDescription": "One existing financial-mapper observation.",
+      "dataGranularityDescription": "One contribution and the decision about it.",
       "tags": [
         "subject:campaign_finance",
         "coverage:window"
@@ -855,6 +860,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Contribution inclusion and exclusion evidence with exact source coordinates and explicit interpretation limits. Grain: One existing financial-mapper observation."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -869,8 +879,8 @@
       "physicalName": "fec_contribution_profiles.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "Qualified selected-report contributions",
-      "description": "Qualified selected-report contributions with exact source coordinates and explicit interpretation limits.",
+      "businessName": "Contribution totals from selected campaign reports",
+      "description": "Contributions added up from selected campaign finance reports, with refunds and small gifts kept separate. Covers single reports, not a whole election cycle.",
       "properties": [
         {
           "name": "profile_id",
@@ -1278,7 +1288,7 @@
           "description": "Preserved source memo observations excluded from additive money."
         }
       ],
-      "dataGranularityDescription": "One effective report and contribution family.",
+      "dataGranularityDescription": "One report and type of contribution.",
       "tags": [
         "subject:campaign_finance",
         "coverage:window"
@@ -1394,6 +1404,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Qualified selected-report contributions with exact source coordinates and explicit interpretation limits. Grain: One effective report and contribution family."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -1408,8 +1423,8 @@
       "physicalName": "fec_outside_spending_profiles.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "Candidate support and opposition spending",
-      "description": "Candidate support and opposition spending with exact source coordinates and explicit interpretation limits.",
+      "businessName": "Independent spending totals by candidate",
+      "description": "How much outside groups spent for or against each candidate in an election cycle, from Federal Election Commission totals. Covers selected candidates and cycles.",
       "properties": [
         {
           "name": "profile_id",
@@ -1664,7 +1679,7 @@
           "description": "Rows without supported filer identity, separately visible."
         }
       ],
-      "dataGranularityDescription": "One candidate, cycle and support/oppose indicator.",
+      "dataGranularityDescription": "One candidate, election cycle and side (for or against).",
       "tags": [
         "subject:campaign_finance",
         "coverage:window"
@@ -1737,6 +1752,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Candidate support and opposition spending with exact source coordinates and explicit interpretation limits. Grain: One candidate, cycle and support/oppose indicator."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -1751,8 +1771,8 @@
       "physicalName": "fec_outside_spending_spenders.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "Reported independent expenditure filers",
-      "description": "Reported independent expenditure filers with exact source coordinates and explicit interpretation limits.",
+      "businessName": "Independent spending totals by group",
+      "description": "How much each outside group spent for or against each candidate in an election cycle. Covers selected candidates and cycles. Some spenders couldn't be identified.",
       "properties": [
         {
           "name": "profile_id",
@@ -2030,7 +2050,7 @@
           "description": "Publisher number of transactions behind one group; never a spender count."
         }
       ],
-      "dataGranularityDescription": "One filer, candidate, cycle and support/oppose group.",
+      "dataGranularityDescription": "One group, candidate, election cycle and side (for or against).",
       "tags": [
         "subject:campaign_finance",
         "coverage:window"
@@ -2140,6 +2160,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Reported independent expenditure filers with exact source coordinates and explicit interpretation limits. Grain: One filer, candidate, cycle and support/oppose group."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -2180,7 +2205,7 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "6a0ebf0914e9b32453272beb0fce077b026262f72900bf9244344963eeab4765"
+      "value": "66705e0c69ddcc609be375e181f28451c7498444c8486428df57a80cc70fc8bf"
     },
     {
       "vendor": "spicy-regs",

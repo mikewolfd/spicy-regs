@@ -2,9 +2,13 @@
 
 # `cbo_trust_fund`
 
-**CBO federal trust fund projections**
+**Social Security, Medicare and other trust fund projections**
 
-Projected balances, income, and outlays for Social Security, Medicare, Highway, and other federal trust funds (`trust_fund`, Pub 51136).
+What the Congressional Budget Office expected federal trust funds to take in, pay out and hold, including Social Security, Medicare and highways. These are estimates.
+
+**One row.** One measure for one fund and period, from one projection.
+
+**Technical notes.** Projected balances, income, and outlays for Social Security, Medicare, Highway, and other federal trust funds (`trust_fund`, Pub 51136). Grain: One source row in one trust-fund CSV vintage.
 
 **Coverage.** Sampled. Complete published CSV vintages from the pinned US-CBO/cbo-data commit only; repeated `(date, variable)` rows in source CSVs remain distinct. *(measured 2026-11-27)*
 

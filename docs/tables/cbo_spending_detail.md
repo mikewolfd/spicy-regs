@@ -2,9 +2,13 @@
 
 # `cbo_spending_detail`
 
-**CBO spending projections by budget account**
+**Spending projections for each federal budget account**
 
-Account-level 10-year federal budget authority and outlay projections with agency, bureau, and function codes (`spending_detail`, Pub 51142).
+What the Congressional Budget Office expected each part of the federal government to spend over ten years. These are estimates. Some lines are income that offsets spending.
+
+**One row.** One budget account line for one fiscal year, from one projection.
+
+**Technical notes.** Account-level 10-year federal budget authority and outlay projections with agency, bureau, and function codes (`spending_detail`, Pub 51142). Grain: One budget-account line in one fiscal year and vintage.
 
 **Coverage.** Sampled. Complete published CSV vintages from the pinned US-CBO/cbo-data commit only; offsetting receipts and other spending rows for the same account remain distinct. *(measured 2026-11-27)*
 

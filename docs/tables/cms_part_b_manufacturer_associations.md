@@ -2,9 +2,13 @@
 
 # `cms_part_b_manufacturer_associations`
 
-**Medicare Part B drug manufacturer associations**
+**Makers of drugs covered by Medicare Part B**
 
-Literal HCPCS-to-brand, generic, and manufacturer association rows from the CMS Part B supporting workbook, kept separate from spending totals so manufacturer multiplicity never inflates spending.
+Which brands and manufacturers share each Medicare billing code for drugs given by doctors. It holds no spending, because spending is reported for the code as a whole.
+
+**One row.** One brand and manufacturer under one billing code.
+
+**Technical notes.** Literal HCPCS-to-brand, generic, and manufacturer association rows from the CMS Part B supporting workbook, kept separate from spending totals so manufacturer multiplicity never inflates spending. Grain: One literal worksheet row (source_sheet, source_row_number) in the selected benefit year's CMS Part B supporting workbook; many-to-one with cms_part_b_drug_spending on (benefit_year, hcpcs_code). Aggregate or navigate associations separately rather than summing spending across a flat join.
 
 **Coverage.** Sampled by design; source coverage is not measured by this schema. Each generation maps one explicitly selected benefit year's CMS Part B supporting Manufacturer Summary worksheet linked to the pinned Part B spending release. Multiple brand, generic, and manufacturer rows can share one HCPCS code, and some skin-substitute or wound-dressing codes carry blank brand, generic, and manufacturer cells in CMS's workbook. No manufacturer spending allocation is reported or inferred. Actual qualification is recorded by the selected generation and retained source evidence. *(measured 2026-11-27)*
 

@@ -2,9 +2,13 @@
 
 # `historical_veto_snapshots`
 
-**Historical veto summary snapshots**
+**Notes and totals for presidential vetoes**
 
-Publisher category totals, merged headers, scope and footnotes for one selected Senate summary snapshot.
+The totals, column headings and footnotes from the Senate's veto summary. Read this for what the Senate counted and left out.
+
+**One row.** One saved copy of the Senate's page.
+
+**Technical notes.** Publisher category totals, merged headers, scope and footnotes for one selected Senate summary snapshot. Grain: One selected original HTML snapshot; each generation replaces the selected observation.
 
 **Coverage.** Not a range. The complete selected Senate summary table as captured, including its footer and footnotes. Counts follow the publisher scope and disputed exclusions. No linked detail documents, individual bill population or per-term breakdown of a multi-term administration is inferred. A current administration label does not establish completed future coverage. *(measured 2026-11-13)*
 

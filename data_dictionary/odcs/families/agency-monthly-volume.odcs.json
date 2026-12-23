@@ -23,8 +23,8 @@
       "physicalName": "agency_monthly_volume.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "Agency monthly volume",
-      "description": "Per-agency monthly document volume, broken out by document type — one row per (agency, year, month, document_type). Feeds activity sparklines and profile activity panels. Built by `build_agency_monthly_volume` from document `posted_date`; missing, uncastable and year-zero dates are omitted.",
+      "businessName": "Monthly document counts by agency",
+      "description": "How many documents of each type each agency posted to Regulations.gov each month. Documents with no usable date, or later removed by Regulations.gov, aren't counted. A few dates before 1990 or in the future come from the source.",
       "properties": [
         {
           "name": "agency_code",
@@ -139,7 +139,7 @@
           "description": "Number of documents the agency posted of that type in that month."
         }
       ],
-      "dataGranularityDescription": "Per-agency monthly document volume, broken out by document type — one row per (agency, year, month, document_type). Feeds activity sparklines and profile activity panels. Built by `build_agency_monthly_volume` from document `posted_date`; missing, uncastable and year-zero dates are omitted.",
+      "dataGranularityDescription": "One agency, month and document type.",
       "tags": [
         "subject:rulemaking",
         "coverage:derived"
@@ -206,6 +206,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Per-agency monthly document volume, broken out by document type — one row per (agency, year, month, document_type). Feeds activity sparklines and profile activity panels. Built by `build_agency_monthly_volume` from document `posted_date`; missing, uncastable and year-zero dates are omitted."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -247,7 +252,7 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "6a0ebf0914e9b32453272beb0fce077b026262f72900bf9244344963eeab4765"
+      "value": "66705e0c69ddcc609be375e181f28451c7498444c8486428df57a80cc70fc8bf"
     },
     {
       "vendor": "spicy-regs",

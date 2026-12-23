@@ -2,9 +2,13 @@
 
 # `house_disclosure_transactions`
 
-**House reported transaction observations**
+**Trades reported by House members**
 
-One qualified native PTR row with reported brackets, native blanks and every source-page fragment.
+Stock and other trades listed in selected reports filed with the House. Amounts are given as ranges. Reports that were scanned or not selected are missing, so no trade here doesn't mean none was made.
+
+**One row.** One trade on one report.
+
+**Technical notes.** One qualified native PTR row with reported brackets, native blanks and every source-page fragment.
 
 **Coverage.** Sampled. One declared retained index snapshot and explicitly selected periodic transaction report originals. Other categories are discovery only; image-form extraction and source-wide completeness remain unqualified. *(measured 2026-11-13)*
 

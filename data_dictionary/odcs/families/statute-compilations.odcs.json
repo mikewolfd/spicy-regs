@@ -24,8 +24,8 @@
       "physicalName": "statute_compilation_sections.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "Compiled federal statute sections (GovInfo COMPS)",
-      "description": "Native amended statutory sections extracted from GovInfo COMPS.zip compilations, preserving both USLM and legacy House Legislative Counsel DTD sections with XPath locators and container hierarchy.",
+      "businessName": "Text of major federal laws with their amendments",
+      "description": "The words of selected federal laws with later changes worked in, from the House office that drafts legislation. These are for reference. They aren't the official text.",
       "properties": [
         {
           "name": "compilation_id",
@@ -307,7 +307,7 @@
           "description": "UTC timestamp when `COMPS.zip` was captured."
         }
       ],
-      "dataGranularityDescription": "One native section occurrence within a compiled Act (`compilation_id`, `seq`).",
+      "dataGranularityDescription": "One section of one law.",
       "tags": [
         "subject:congress",
         "coverage:derived"
@@ -374,6 +374,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Native amended statutory sections extracted from GovInfo COMPS.zip compilations, preserving both USLM and legacy House Legislative Counsel DTD sections with XPath locators and container hierarchy. Grain: One native section occurrence within a compiled Act (`compilation_id`, `seq`)."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -389,8 +394,8 @@
       "physicalName": "statute_compilations.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "Compiled federal statutes (GovInfo COMPS)",
-      "description": "One row per House Office of the Legislative Counsel statute compilation in GovInfo COMPS.zip, providing up-to-date amended metadata, popular short titles, amendment currency, and Public Law join keys for non-positive-law federal Acts.",
+      "businessName": "Major federal laws with their amendments",
+      "description": "Selected federal laws kept up to date by the House office that drafts legislation, with their common names and how current each one is. Not every law is included.",
       "properties": [
         {
           "name": "compilation_id",
@@ -906,7 +911,7 @@
           "description": "UTC timestamp when `COMPS.zip` was captured."
         }
       ],
-      "dataGranularityDescription": "One statute compilation file (`COMPS-{file_id}`) from GovInfo COMPS.zip.",
+      "dataGranularityDescription": "One law as amended.",
       "tags": [
         "subject:congress",
         "coverage:not_a_range"
@@ -1157,6 +1162,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "One row per House Office of the Legislative Counsel statute compilation in GovInfo COMPS.zip, providing up-to-date amended metadata, popular short titles, amendment currency, and Public Law join keys for non-positive-law federal Acts. Grain: One statute compilation file (`COMPS-{file_id}`) from GovInfo COMPS.zip."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -1197,7 +1207,7 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "6a0ebf0914e9b32453272beb0fce077b026262f72900bf9244344963eeab4765"
+      "value": "66705e0c69ddcc609be375e181f28451c7498444c8486428df57a80cc70fc8bf"
     },
     {
       "vendor": "spicy-regs",

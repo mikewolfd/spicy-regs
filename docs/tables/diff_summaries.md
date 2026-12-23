@@ -2,9 +2,13 @@
 
 # `diff_summaries`
 
-**Change summaries (model)**
+**Summaries of bill changes, written by a computer model**
 
-One row per model-written summary of the change between two printings of a bill.
+Meant to hold summaries, written by a language model, of what changed between two versions of a bill. It is empty because the model isn't being run.
+
+**One row.** One summary of one change.
+
+**Technical notes.** One row per model-written summary of the change between two printings of a bill.
 
 **Coverage.** Empty by owner decision 34: written only by a language model during bill-family runs, which no scheduled run enables, so no row is produced. *(measured 2026-10-03)*
 

@@ -2,9 +2,13 @@
 
 # `court_financial_disclosure_spousal_income`
 
-**CourtListener AO-10 spousal income**
+**Spouses' income reported by federal judges**
 
-Spousal non-investment income sources (employer or income source and type) disclosed by federal judges on AO-10 Part IIIB.
+Where judges' spouses earned income, from the judges' financial disclosure reports.
+
+**One row.** One source of a spouse's income on one report.
+
+**Technical notes.** Spousal non-investment income sources (employer or income source and type) disclosed by federal judges on AO-10 Part IIIB. Grain: One AO-10 Part IIIB spousal non-investment income entry in the pinned CourtListener bulk export (`spousal_income_id`).
 
 **Coverage.** Not a range. Complete CourtListener AO-10 Part IIIB spousal non-investment income table from the pinned quarterly bulk export (`2026-09-30`), refreshed quarterly. *(measured 2026-12-03)*
 

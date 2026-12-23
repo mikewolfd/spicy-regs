@@ -2,9 +2,13 @@
 
 # `state_program_approvals`
 
-**Federal Register actions on state programs**
+**Federal actions on state programs**
 
-Find rules and proposed rules about a state's own program, such as a Virginia air plan. Each matching jurisdiction gets a row. Check `document_type` and `action` before interpreting the result. Proposals, disapprovals, corrections and other actions can all match.
+Federal rules and proposals about a state's own program, such as an air quality plan. Found by matching titles, so some may not belong. Proposals and rejections are included too.
+
+**One row.** One state named in one rule or proposed rule.
+
+**Technical notes.** Find rules and proposed rules about a state's own program, such as a Virginia air plan. Each matching jurisdiction gets a row. Check `document_type` and `action` before interpreting the result. Proposals, disapprovals, corrections and other actions can all match. Grain: One dated Federal Register rule or proposed rule per jurisdiction identified in its title.
 
 **Coverage.** Derived from `federal_register` using selected Code of Federal Regulations (CFR) parts and title patterns adapted from Eugene Kim's civictechdc/spicy-regs pull request 230. Excludes notices and titles with no recognized state, district or territory. The coverage date records an offline fixture check. Text searches use only the selected `federal_register_document_bodies` collection, which normally covers significant rules and proposed rules published from 2021 onward. *(measured 2026-12-15)*
 

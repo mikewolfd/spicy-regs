@@ -24,8 +24,8 @@
       "physicalName": "member_votes.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "Member vote positions",
-      "description": "One row per member's position on one roll call. `position` keeps the publisher's own word (the Clerk spells both Aye/No and Yea/Nay) and `position_normalized` carries the fold, so a count and a quotation are both answerable. All columns are stored as VARCHAR.",
+      "businessName": "How each member voted",
+      "description": "Each member's recorded position on each House and Senate roll-call vote in this catalog. Some votes are still missing, so don't work out attendance from it without checking.",
       "properties": [
         {
           "name": "vote_id",
@@ -273,7 +273,7 @@
           "description": "SHA-256 of the retained chamber roll-call file supplying this member's position. Null when the exact original is unresolved."
         }
       ],
-      "dataGranularityDescription": "One row per member's position on one roll call.",
+      "dataGranularityDescription": "One member's position on one vote.",
       "tags": [
         "subject:congress",
         "coverage:sampled"
@@ -378,6 +378,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "One row per member's position on one roll call. `position` keeps the publisher's own word (the Clerk spells both Aye/No and Yea/Nay) and `position_normalized` carries the fold, so a count and a quotation are both answerable. All columns are stored as VARCHAR."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -394,7 +399,7 @@
       "logicalType": "object",
       "physicalType": "parquet",
       "businessName": "House and Senate roll-call votes",
-      "description": "One row per roll call: the publisher's own tally, and the bill it refers to. The four tally columns are the publisher's own counts, NULL on a candidate election (a Speaker vote), whose choices `tallies` keeps under their own labels. A Senate count element the file leaves empty or omits (`<present/>`, `<absent/>`) is read as 0, which is what the Senate means by it (119-senate-1-15: 50 yea, 50 nay, 0 present, 0 absent).",
+      "description": "Votes in the U.S. House and Senate, with the official count and the bill where one is named. Votes are still being added and some are missing. Elections for Speaker have no yes or no count.",
       "properties": [
         {
           "name": "vote_id",
@@ -1055,7 +1060,7 @@
           "description": "SHA-256 of the retained chamber roll-call file supplying the result and member positions. Null when the exact original is unresolved."
         }
       ],
-      "dataGranularityDescription": "One row per roll call: the publisher's own tally, and the bill it refers to.",
+      "dataGranularityDescription": "One vote held in one chamber.",
       "tags": [
         "subject:congress",
         "coverage:sampled"
@@ -1180,6 +1185,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "One row per roll call: the publisher's own tally, and the bill it refers to. The four tally columns are the publisher's own counts, NULL on a candidate election (a Speaker vote), whose choices `tallies` keeps under their own labels. A Senate count element the file leaves empty or omits (`<present/>`, `<absent/>`) is read as 0, which is what the Senate means by it (119-senate-1-15: 50 yea, 50 nay, 0 present, 0 absent)."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -1218,7 +1228,7 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "6a0ebf0914e9b32453272beb0fce077b026262f72900bf9244344963eeab4765"
+      "value": "66705e0c69ddcc609be375e181f28451c7498444c8486428df57a80cc70fc8bf"
     },
     {
       "vendor": "spicy-regs",

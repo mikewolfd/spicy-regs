@@ -24,8 +24,8 @@
       "physicalName": "fec_financial_profiles.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "Reported candidate and committee financial profiles",
-      "description": "Exact source-reported money for an explicitly selected candidate and committee CSV snapshot, with visible missing dates and unresolved conflicts.",
+      "businessName": "Money raised and spent by candidates and committees, 2026",
+      "description": "Totals that candidates and committees reported for the 2026 election cycle, from the Federal Election Commission's summary files. Candidate and committee totals overlap, so don't add them together.",
       "properties": [
         {
           "name": "profile_id",
@@ -588,7 +588,7 @@
           "description": "Exact reported coverage end when one snapshot is selected. Cash and debt refer to this reported end; unresolved dates remain explicitly unqualified."
         }
       ],
-      "dataGranularityDescription": "One native entity, kind, cycle and explicit snapshot scope. Equivalent witnesses select once; conflicting facts remain visible without choosing a winner.",
+      "dataGranularityDescription": "One candidate or committee.",
       "tags": [
         "subject:campaign_finance",
         "coverage:not_a_range"
@@ -774,6 +774,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Exact source-reported money for an explicitly selected candidate and committee CSV snapshot, with visible missing dates and unresolved conflicts. Grain: One native entity, kind, cycle and explicit snapshot scope. Equivalent witnesses select once; conflicting facts remain visible without choosing a winner."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -814,7 +819,7 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "6a0ebf0914e9b32453272beb0fce077b026262f72900bf9244344963eeab4765"
+      "value": "66705e0c69ddcc609be375e181f28451c7498444c8486428df57a80cc70fc8bf"
     },
     {
       "vendor": "spicy-regs",

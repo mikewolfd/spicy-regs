@@ -2,9 +2,13 @@
 
 # `laws_document_file_outcomes`
 
-**Laws file conversion results**
+**Files behind the law datasets**
 
-Recorded original producer members and their exact native conversion mappings. Empty partition states have a state witness, without a physical file digest.
+A maintenance log showing how each saved file of laws was turned into the published datasets. It doesn't list laws.
+
+**One row.** One file and the result of converting it.
+
+**Technical notes.** Recorded original producer members and their exact native conversion mappings. Empty partition states have a state witness, without a physical file digest.
 
 **Coverage.** Not a range. Recorded attempts or producer outputs in the selected generation only; absent checkpoints and unobserved responses remain unknown. *(measured 2026-10-06)*
 

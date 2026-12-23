@@ -2,9 +2,13 @@
 
 # `court_financial_disclosure_investments`
 
-**CourtListener AO-10 investments**
+**Investments reported by federal judges**
 
-Federal judge asset holdings, income codes, gross value codes, and purchase/sale/redemption transactions extracted from AO-10 Part VII financial disclosures and linked to `court_financial_disclosures`.
+What judges said they owned, bought and sold, from their financial disclosure reports. Values are given as ranges, not exact amounts. The entries were read from the forms by CourtListener.
+
+**One row.** One investment or trade on one report.
+
+**Technical notes.** Federal judge asset holdings, income codes, gross value codes, and purchase/sale/redemption transactions extracted from AO-10 Part VII financial disclosures and linked to `court_financial_disclosures`. Grain: One AO-10 Part VII investment or transaction line item in the pinned CourtListener bulk export (`investment_id`).
 
 **Coverage.** Not a range. Complete CourtListener AO-10 Part VII judicial investment and securities transaction disclosures from the pinned quarterly bulk export (`2026-09-30`), refreshed quarterly. *(measured 2026-12-03)*
 

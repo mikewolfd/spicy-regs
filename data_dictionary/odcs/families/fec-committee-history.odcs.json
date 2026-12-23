@@ -24,8 +24,8 @@
       "physicalName": "fec_committee_history.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "FEC committees by cycle",
-      "description": "One row per FEC committee per two-year cycle, as that cycle's bulk committee master states it: name, treasurer, address, designation, type, party, filing frequency, interest-group category, connected organization and linked candidate. Read by the `fec-committee-history` rollup through SpicyDocs' committee-master reader, which verifies each file by digest and checks the publisher's header. Codes stay literal. `fec_committees` is the current registry from the API; this is the history, keyed on (`committee_id`, `cycle`).",
+      "businessName": "Political committees by election cycle",
+      "description": "How each political committee described itself in each two-year election cycle since 1980: its name, treasurer, type and party. Use Political committees for current details.",
       "properties": [
         {
           "name": "committee_id",
@@ -605,7 +605,7 @@
           "description": "The candidate the committee is linked to that cycle (`CAND_ID`); NULL when none."
         }
       ],
-      "dataGranularityDescription": "One row per FEC committee per two-year cycle, as that cycle's bulk committee master states it.",
+      "dataGranularityDescription": "One committee in one two-year cycle.",
       "tags": [
         "subject:campaign_finance",
         "coverage:true_range"
@@ -715,6 +715,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "One row per FEC committee per two-year cycle, as that cycle's bulk committee master states it: name, treasurer, address, designation, type, party, filing frequency, interest-group category, connected organization and linked candidate. Read by the `fec-committee-history` rollup through SpicyDocs' committee-master reader, which verifies each file by digest and checks the publisher's header. Codes stay literal. `fec_committees` is the current registry from the API; this is the history, keyed on (`committee_id`, `cycle`)."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -756,7 +761,7 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "6a0ebf0914e9b32453272beb0fce077b026262f72900bf9244344963eeab4765"
+      "value": "66705e0c69ddcc609be375e181f28451c7498444c8486428df57a80cc70fc8bf"
     },
     {
       "vendor": "spicy-regs",

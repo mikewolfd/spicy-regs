@@ -24,8 +24,8 @@
       "physicalName": "hospital_cost_report_cells.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "Hospital cost report worksheet cells",
-      "description": "All numeric and alphanumeric worksheet observations from one pinned annual CMS extract.",
+      "businessName": "Every entry in hospital cost reports",
+      "description": "All the numbers and text that hospitals entered on their Medicare cost report worksheets, for reporting years that began in fiscal year 2010. You need the form's instructions to read it. For common figures, use Key figures from hospital cost reports.",
       "properties": [
         {
           "name": "report_id",
@@ -199,7 +199,7 @@
           "description": "Exact original record byte length including source line endings."
         }
       ],
-      "dataGranularityDescription": "One pinned original, member and source CSV occurrence.",
+      "dataGranularityDescription": "One entry on one worksheet.",
       "tags": [
         "subject:spending",
         "coverage:sampled"
@@ -266,6 +266,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "All numeric and alphanumeric worksheet observations from one pinned annual CMS extract. Grain: One pinned original, member and source CSV occurrence."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -282,8 +287,8 @@
       "physicalName": "hospital_cost_report_measures.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "Selected hospital cost report measures",
-      "description": "Explicit beds, costs, charges and net patient revenue at their original worksheet locations.",
+      "businessName": "Key figures from hospital cost reports",
+      "description": "Beds, costs, charges and patient revenue that hospitals reported to Medicare, for reporting years that began in fiscal year 2010. The figures are as the hospitals stated them.",
       "properties": [
         {
           "name": "report_id",
@@ -579,7 +584,7 @@
           "description": "Exact original record byte length including source line endings."
         }
       ],
-      "dataGranularityDescription": "One pinned original, report record number and explicitly selected measure.",
+      "dataGranularityDescription": "One figure on one report.",
       "tags": [
         "subject:spending",
         "coverage:sampled"
@@ -646,6 +651,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Explicit beds, costs, charges and net patient revenue at their original worksheet locations. Grain: One pinned original, report record number and explicitly selected measure."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -663,7 +673,7 @@
       "logicalType": "object",
       "physicalType": "parquet",
       "businessName": "Hospital cost reports",
-      "description": "Native CMS-2552-10 report identities, versions and fiscal periods.",
+      "description": "Yearly cost reports that hospitals sent to Medicare, for reporting years that began in fiscal year 2010. The government keeps only the latest status of each report, so earlier versions are missing.",
       "properties": [
         {
           "name": "report_id",
@@ -963,7 +973,7 @@
           "description": "Exact original record byte length including source line endings."
         }
       ],
-      "dataGranularityDescription": "One pinned original and HCRIS report record number.",
+      "dataGranularityDescription": "One report by one hospital.",
       "tags": [
         "subject:spending",
         "coverage:sampled"
@@ -983,6 +993,11 @@
           "vendor": "spicy-regs",
           "property": "parquetFooterVerified",
           "value": false
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Native CMS-2552-10 report identities, versions and fiscal periods. Grain: One pinned original and HCRIS report record number."
         },
         {
           "vendor": "ddk",
@@ -1026,7 +1041,7 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "6a0ebf0914e9b32453272beb0fce077b026262f72900bf9244344963eeab4765"
+      "value": "66705e0c69ddcc609be375e181f28451c7498444c8486428df57a80cc70fc8bf"
     },
     {
       "vendor": "spicy-regs",

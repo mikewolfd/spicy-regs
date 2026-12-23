@@ -2,9 +2,13 @@
 
 # `fec_coordinated_party_expenditures`
 
-**Reported coordinated party expenditure observations**
+**Party spending coordinated with candidates**
 
-One Schedule F expenditure record version. Preserves party authorization roles, candidate, payee, reported amount and accompanying aggregates. Coordinated spending remains distinct from independent spending and receipts. Resolve collection_id and source_record_id against fec_source_records in the captured source generation, using source_locator_json and source_sha256 to distinguish repeated witnesses. Stored or release-matched derived evidence routes preserve the same exact source coordinates. For original-filing rows, definition_set_id joins fec_filing_definitions.record_id and its fec_filing_definition_evidence context witnesses; filing_header_record_id and filing_header_locator_json identify the separate actual header witness. Other source layouts retain their own dictionary evidence. Every row has the amount status `exact`.
+What political parties reported spending in coordination with their candidates. This is separate from independent spending. Covers only the filings collected for this catalog.
+
+**One row.** One payment, as reported in one filing.
+
+**Technical notes.** One Schedule F expenditure record version. Preserves party authorization roles, candidate, payee, reported amount and accompanying aggregates. Coordinated spending remains distinct from independent spending and receipts. Resolve collection_id and source_record_id against fec_source_records in the captured source generation, using source_locator_json and source_sha256 to distinguish repeated witnesses. Stored or release-matched derived evidence routes preserve the same exact source coordinates. For original-filing rows, definition_set_id joins fec_filing_definitions.record_id and its fec_filing_definition_evidence context witnesses; filing_header_record_id and filing_header_locator_json identify the separate actual header witness. Other source layouts retain their own dictionary evidence. Every row has the amount status `exact`.
 
 **Coverage.** Sampled. Supported observations from retained coordinated party expenditure filing layouts. The retained selection is explicit in fec_collections and its source-generation evidence; this declaration does not establish complete FEC history or current publication. *(measured 2026-10-01)*
 

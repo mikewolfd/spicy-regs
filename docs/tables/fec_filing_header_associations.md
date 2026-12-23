@@ -2,9 +2,13 @@
 
 # `fec_filing_header_associations`
 
-**FEC header-to-filing matches**
+**Original FEC files matched to their filings**
 
-One evidenced association decision for one retained original-file header observation. Retains all matching filing observations and explicit ambiguity. A source header, archive filename or image number is not treated as a native financial file number; association does not select an amendment or replacement scope. Resolve collection_id and source_record_id against fec_source_records in the captured source generation, using source_locator_json and source_sha256 to distinguish repeated witnesses. Stored or release-matched derived evidence routes preserve the same exact source coordinates.
+Shows which filing each saved original file belongs to, based on its web address. Where more than one could fit, all are kept.
+
+**One row.** One original file and the match decision.
+
+**Technical notes.** One evidenced association decision for one retained original-file header observation. Retains all matching filing observations and explicit ambiguity. A source header, archive filename or image number is not treated as a native financial file number; association does not select an amendment or replacement scope. Resolve collection_id and source_record_id against fec_source_records in the captured source generation, using source_locator_json and source_sha256 to distinguish repeated witnesses. Stored or release-matched derived evidence routes preserve the same exact source coordinates.
 
 **Coverage.** Sampled. Supported observations from retained original-file headers matched through supported captured original URLs to filing metadata. The retained selection is explicit in fec_collections and its source-generation evidence; this declaration does not establish complete FEC history or current publication. *(measured 2026-10-01)*
 

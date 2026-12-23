@@ -2,9 +2,13 @@
 
 # `sam_opportunity_snapshots`
 
-**SAM opportunities source snapshots**
+**When the contract opportunities list was downloaded**
 
-Exact selected original, declared scope and observed population counts.
+A maintenance log of each SAM.gov contract opportunities file used in this catalog, with the number of notices.
+
+**One row.** One downloaded file.
+
+**Technical notes.** Exact selected original, declared scope and observed population counts. Grain: One original capture, scope and explicit text encoding.
 
 **Coverage.** Not a range. Either all rows of an explicitly selected public active-opportunities CSV (all-rows-in-public-extract) or one declared agency and inclusive posted-date window. All matching rows and revisions remain; API-only attachments and all-version history are explicitly omitted pending SAM API access (ss-vf7b). Source deadlines retain their original precision and time zone spelling. *(measured 2026-11-27)*
 

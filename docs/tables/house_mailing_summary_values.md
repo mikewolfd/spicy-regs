@@ -2,9 +2,13 @@
 
 # `house_mailing_summary_values`
 
-**House mailing summary values**
+**House members' mass mailing amounts**
 
-Typed numeric cells with explicit metric, unit, precision and blank-cell status.
+How many mass mailings and other mass messages House offices sent and what they cost, as printed. Covers selected pages of reports from July 2009 through June 2026.
+
+**One row.** One figure on one printed line.
+
+**Technical notes.** Typed numeric cells with explicit metric, unit, precision and blank-cell status.
 
 **Coverage.** Window. Selected native mailing and communications pages from House reports covering July 2009 through June 2026. Legacy postage-only tables, unread image or scan content, and unselected pages remain outside the qualified reading. *(measured 2026-11-28)*
 

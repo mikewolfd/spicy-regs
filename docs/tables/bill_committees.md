@@ -2,9 +2,13 @@
 
 # `bill_committees`
 
-**Bill committee referrals**
+**Committees that handled each bill**
 
-One row per committee or subcommittee named in a bill's BILLSTATUS document. Activities and dates are in `bill_committee_activities`; an action missing from that list may still appear in `bill_actions`. `bill_committee_actions` describes a separate source: House committee activity-report prints.
+Committees and subcommittees named in each bill's official record. Covers bills collected from the 108th Congress (2003) onward.
+
+**One row.** One committee on one bill.
+
+**Technical notes.** One row per committee or subcommittee named in a bill's BILLSTATUS document. Activities and dates are in `bill_committee_activities`; an action missing from that list may still appear in `bill_actions`. `bill_committee_actions` describes a separate source: House committee activity-report prints.
 
 **Coverage.** Sampled: bills the bill family has read from GovInfo BILLSTATUS, Congress by Congress from the 108th on; group by the Congress in bill_id to see which Congresses are filled. *(measured 2026-09-28)*
 

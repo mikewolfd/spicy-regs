@@ -2,9 +2,13 @@
 
 # `fara_filings`
 
-**FARA filing evidence**
+**Documents filed by registered foreign agents**
 
-One historical filing metadata observation from DOJ's full production FARA RegistrantDocs bulk export, with optional retained PDF hashes and explicitly limited principal-label associations.
+A list of documents filed with the Justice Department under the Foreign Agents Registration Act, with links to the PDFs that are online. The documents' text isn't included.
+
+**One row.** One filed document.
+
+**Technical notes.** One historical filing metadata observation from DOJ's full production FARA RegistrantDocs bulk export, with optional retained PDF hashes and explicitly limited principal-label associations. Grain: One historical filing metadata observation, with optional retained PDF hashes and explicitly limited principal-label associations.
 
 **Coverage.** Not a range. Full DOJ production FARA bulk export population refreshed weekly across Registrants, ForeignPrincipals, RegistrantDocs and ShortForms. Per-URL PDF downloads are decoupled from the weekly bulk index; online PDF links without retained bytes carry document_status=not_selected, while pre-digitization paper filings carrying DOJ's Available-FARA-Public-Office sentinel record document_status=public_office_only. Separate DOJ bulk exports are not an atomic publisher release; no financial or activity extraction is performed. *(measured 2026-12-03)*
 

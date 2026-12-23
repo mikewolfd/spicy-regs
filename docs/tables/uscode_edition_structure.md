@@ -2,9 +2,13 @@
 
 # `uscode_edition_structure`
 
-**Retained U.S. Code structural observations**
+**Table of contents for the U.S. Code**
 
-One native structural occurrence linked to its edition member. Source positions, labels, status and native context remain distinct from section text.
+How the U.S. Code is divided into titles, chapters and sections. Covers three editions: 2000, and the versions current through Public Laws 119-102 and 119-138.
+
+**One row.** One heading in one edition.
+
+**Technical notes.** One native structural occurrence linked to its edition member. Source positions, labels, status and native context remain distinct from section text.
 
 **Coverage.** Sampled. Native structural observations in the selected editions' members (the 2000 annual XHTML archive; release points 119-102 and 119-138). Section-body coverage requires separate content qualification. *(measured 2026-11-11)*
 

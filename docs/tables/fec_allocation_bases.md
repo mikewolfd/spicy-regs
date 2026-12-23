@@ -2,9 +2,13 @@
 
 # `fec_allocation_bases`
 
-**Reported allocation basis observations**
+**How committees split shared expenses**
 
-One source-reported allocation method, ratio or supporting-basis record version. Makes source ratios, percentage text, ballot points and supporting amounts inspectable. These are allocation bases and do not create additional payment events. Resolve collection_id and source_record_id against fec_source_records in the captured source generation, using source_locator_json and source_sha256 to distinguish repeated witnesses. Stored or release-matched derived evidence routes preserve the same exact source coordinates. For original-filing rows, definition_set_id joins fec_filing_definitions.record_id and its fec_filing_definition_evidence context witnesses; filing_header_record_id and filing_header_locator_json identify the separate actual header witness. Other source layouts retain their own dictionary evidence. Every row comes from `fec-electronic-filing-schedule`.
+The percentages and methods that committees reported using to split costs between federal and other accounts. These explain payments. They aren't payments themselves.
+
+**One row.** One reported method or percentage.
+
+**Technical notes.** One source-reported allocation method, ratio or supporting-basis record version. Makes source ratios, percentage text, ballot points and supporting amounts inspectable. These are allocation bases and do not create additional payment events. Resolve collection_id and source_record_id against fec_source_records in the captured source generation, using source_locator_json and source_sha256 to distinguish repeated witnesses. Stored or release-matched derived evidence routes preserve the same exact source coordinates. For original-filing rows, definition_set_id joins fec_filing_definitions.record_id and its fec_filing_definition_evidence context witnesses; filing_header_record_id and filing_header_locator_json identify the separate actual header witness. Other source layouts retain their own dictionary evidence. Every row comes from `fec-electronic-filing-schedule`.
 
 **Coverage.** Sampled. Supported observations from retained Schedule H1/H2 allocation layouts. The retained selection is explicit in fec_collections and its source-generation evidence; this declaration does not establish complete FEC history or current publication. *(measured 2026-10-01)*
 

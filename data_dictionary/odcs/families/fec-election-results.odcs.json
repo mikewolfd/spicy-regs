@@ -24,8 +24,8 @@
       "physicalName": "fec_election_results.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "Official federal election results",
-      "description": "Official FEC Presidential, U.S. Senate, and U.S. House election results with exact source coordinates and explicit interpretation limits.",
+      "businessName": "Federal election results",
+      "description": "Official votes for president (2016 to 2024) and for Senate and House (2016 to 2022), from the Federal Election Commission. Includes primaries and runoffs. A candidate on several party lines can have several rows, so check before you add.",
       "properties": [
         {
           "name": "record_id",
@@ -475,7 +475,7 @@
           "description": "Exact integer votes where supplied; zero survives and missing or annotated nonnumeric text stays null."
         }
       ],
-      "dataGranularityDescription": "One native result row and vote column across reviewed Presidential, Senate, and House worksheets.",
+      "dataGranularityDescription": "One candidate's votes of one kind in one contest.",
       "tags": [
         "subject:campaign_finance",
         "coverage:window"
@@ -654,6 +654,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Official FEC Presidential, U.S. Senate, and U.S. House election results with exact source coordinates and explicit interpretation limits. Grain: One native result row and vote column across reviewed Presidential, Senate, and House worksheets."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -668,8 +673,8 @@
       "physicalName": "fec_election_workbook_rows.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "Official election workbook rows",
-      "description": "Official election workbook rows with exact source coordinates and explicit interpretation limits.",
+      "businessName": "Official election results spreadsheets, as published",
+      "description": "Every line of the Federal Election Commission's election results spreadsheets from 2016 to 2024. Totals and overlapping tables are included, so don't add up a whole column. For votes, use Federal election results.",
       "properties": [
         {
           "name": "record_id",
@@ -797,7 +802,7 @@
           "description": "Selected two-year FEC cycle or completed result edition."
         }
       ],
-      "dataGranularityDescription": "One physical row in one retained worksheet.",
+      "dataGranularityDescription": "One line of one spreadsheet.",
       "tags": [
         "subject:campaign_finance",
         "coverage:window"
@@ -817,6 +822,11 @@
           "vendor": "spicy-regs",
           "property": "parquetFooterVerified",
           "value": false
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Official election workbook rows with exact source coordinates and explicit interpretation limits. Grain: One physical row in one retained worksheet."
         },
         {
           "vendor": "ddk",
@@ -859,7 +869,7 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "6a0ebf0914e9b32453272beb0fce077b026262f72900bf9244344963eeab4765"
+      "value": "66705e0c69ddcc609be375e181f28451c7498444c8486428df57a80cc70fc8bf"
     },
     {
       "vendor": "spicy-regs",

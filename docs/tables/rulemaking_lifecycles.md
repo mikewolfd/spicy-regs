@@ -2,9 +2,13 @@
 
 # `rulemaking_lifecycles`
 
-**Rulemaking lifecycles**
+**How long rules took from proposal to final**
 
-One docketed proceeding's proposal-to-final history and survival outcome. The earliest Register-dated proposal takes precedence over an upload-dated proposal; the final must follow it strictly. Other events determine the outcome or censor date. Docket-less Register records cannot pair and are excluded. Unified Agenda status and routine strata remain separate context. These are docketed proceedings, not a count of distinct RINs or regulations.
+The first proposal in each rulemaking and what became of it: made final, withdrawn or still open. Rulemakings with no docket aren't included, so this isn't a count of all federal rules.
+
+**One row.** One rulemaking that has a docket.
+
+**Technical notes.** One docketed proceeding's proposal-to-final history and survival outcome. The earliest Register-dated proposal takes precedence over an upload-dated proposal; the final must follow it strictly. Other events determine the outcome or censor date. Docket-less Register records cannot pair and are excluded. Unified Agenda status and routine strata remain separate context. These are docketed proceedings, not a count of distinct RINs or regulations. Grain: One lifecycle per docketed proceeding.
 
 **Coverage.** Derived, and bounded by its inputs: every docketed proceeding, paired from its cleaned `lifecycle_events` and censored at the day its inputs end. *(measured 2026-09-28)*
 

@@ -2,9 +2,13 @@
 
 # `historical_veto_administrations`
 
-**Historical presidential veto totals by administration**
+**Presidential vetoes by administration**
 
-Senate veto counts by publisher-stated administration span, with literal cells, footnotes and source coordinates.
+How many bills each president vetoed and how many vetoes Congress overrode, as counted by the Senate. The latest administration's count runs only to the date of the saved page.
+
+**One row.** One president's administration. Terms that weren't back to back are separate.
+
+**Technical notes.** Senate veto counts by publisher-stated administration span, with literal cells, footnotes and source coordinates. Grain: One publisher administration span in one selected original snapshot.
 
 **Coverage.** Not a range. Complete administration rows within one selected dated Senate summary capture, with all category sums reconciled to its footer. Administration spans may cover multiple terms. Nonconsecutive administrations stay separate. Current-administration counts reflect observation time; no individual veto-event or bill population is inferred. Snapshot and footnote evidence state scope and disputed exclusions. *(measured 2026-11-13)*
 

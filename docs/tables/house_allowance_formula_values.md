@@ -2,9 +2,13 @@
 
 # `house_allowance_formula_values`
 
-**House allowance formula values**
+**Figures used to set House office budgets**
 
-Exact observed formula quantities, mileage bounds and rates with their own units; no replacement annual allowances are calculated.
+The amounts, distances and rates in the printed rules for House office budgets. These are parts of the calculation, not the final budgets.
+
+**One row.** One figure in one printed rule.
+
+**Technical notes.** Exact observed formula quantities, mileage bounds and rates with their own units; no replacement annual allowances are calculated.
 
 **Coverage.** Window. Selected native formula occurrences and adjacent context from House reports covering July 2009 through June 2026. Unread images, historical scanned formulas, and unselected pages remain outside the qualified reading. *(measured 2026-11-28)*
 

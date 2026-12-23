@@ -861,7 +861,6 @@ def test_derivations_and_read_presets_reference_known_tables_and_columns() -> No
 
     for table, guidance in ddk_bridge._TABLE_SCOPE_GUIDANCE.items():
         assert table in ddk_bridge.TABLE_LAYERS
-        assert guidance.get("purpose")
         assert guidance.get("limitations")
 
 

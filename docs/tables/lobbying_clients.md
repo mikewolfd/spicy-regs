@@ -2,9 +2,13 @@
 
 # `lobbying_clients`
 
-**Lobbying clients (profile as last captured)**
+**Lobbying clients**
 
-The client record LDA embeds in each filing, kept once per `client_id` (the latest capture wins). An LDA client id is one registrant's record of one client, not an organization: an organization hired by several firms has one row per firm (see `lobbying_filings.client_id`). Joins from `lobbying_filings.client_id`; `registrant_id` joins to `lobbying_registrants`.
+Clients named by lobbying firms, with their latest details on record. An organization that hired three firms appears three times, so don't count rows as organizations.
+
+**One row.** One client as recorded by one lobbying firm.
+
+**Technical notes.** The client record LDA embeds in each filing, kept once per `client_id` (the latest capture wins). An LDA client id is one registrant's record of one client, not an organization: an organization hired by several firms has one row per firm (see `lobbying_filings.client_id`). Joins from `lobbying_filings.client_id`; `registrant_id` joins to `lobbying_registrants`.
 
 **Coverage.** Not a range: one row per LDA client id named on any filing in `lobbying_filings`, holding the client record as LDA served it at the latest capture spicy-regs holds (`captured_at`). LDA serves its current record inside every filing, not the one filed, so this is never the client as it stood when a given filing was made. *(measured 2026-10-30)*
 

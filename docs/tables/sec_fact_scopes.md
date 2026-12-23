@@ -2,9 +2,13 @@
 
 # `sec_fact_scopes`
 
-**SEC selected fact outcomes**
+**Which company figures were looked for**
 
-Explicit acquired-source outcomes for selected CIKs, concepts and fact-end dates.
+Shows whether each requested figure was found for each selected company. It lets you tell "not reported" from "not looked for".
+
+**One row.** One figure looked for at one company.
+
+**Technical notes.** Explicit acquired-source outcomes for selected CIKs, concepts and fact-end dates. Grain: One CIK and taxonomy/concept in the selected fact-end window.
 
 **Coverage.** Window. Explicit CIK cohort and date/concept selection only. SEC submissions continuation inventories are checked for the filing-date window. Companyfacts covers standard-taxonomy whole-entity facts; custom taxonomies, original XBRL contextRef and dimensional detail are outside this API scope. Comparative reports and amendments remain separate observations. The generation evidence records the selection; no publisher-wide completeness is inferred. *(measured 2026-11-13)*
 

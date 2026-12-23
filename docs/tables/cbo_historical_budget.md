@@ -2,9 +2,13 @@
 
 # `cbo_historical_budget`
 
-**CBO historical budget data**
+**Federal budget history**
 
-Historical federal revenues, outlays, deficits, and debt from CBO Open Data (`historical_budget`, Pub 51134).
+Past federal revenue, spending, deficits and debt, from the Congressional Budget Office. Each update is kept, so pick one publication date before you add or chart.
+
+**One row.** One measure for one fiscal year, from one update.
+
+**Technical notes.** Historical federal revenues, outlays, deficits, and debt from CBO Open Data (`historical_budget`, Pub 51134). Grain: One variable observation in one fiscal year and vintage.
 
 **Coverage.** Sampled. Complete published CSV vintages from the pinned US-CBO/cbo-data commit only; earlier unarchived CBO editions are excluded. *(measured 2026-11-27)*
 

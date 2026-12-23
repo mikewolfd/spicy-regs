@@ -2,9 +2,13 @@
 
 # `bill_versions`
 
-**Bill printings**
+**Published versions of each bill**
 
-One row per printing of a bill, per source that supplied it. The full text is deliberately not a column here: `bill_sections.body` carries it at the grain people query, and the body is re-fetchable by package id and digest.
+Each printing of a bill as it moved through Congress, such as introduced or passed by the House. Covers bills collected from the 108th Congress (2003) onward. The text is in Text of bills by section.
+
+**One row.** One printing of one bill.
+
+**Technical notes.** One row per printing of a bill, per source that supplied it. The full text is deliberately not a column here: `bill_sections.body` carries it at the grain people query, and the body is re-fetchable by package id and digest.
 
 **Coverage.** Sampled: bills the bill family has read from GovInfo BILLSTATUS, Congress by Congress from the 108th on; group by the Congress in bill_id to see which Congresses are filled. source is govinfo for a printing whose body was acquired; other rows are printings the publisher lists without an acquired body. *(measured 2026-09-28)*
 

@@ -24,8 +24,8 @@
       "physicalName": "federal_register_document_bodies.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "Federal Register significant rule text",
-      "description": "Offline full text and L1-05 source provenance for EO 12866 significant Federal Register Rules and Proposed Rules, derived from retained official publisher XML or GovInfo HTML renditions.",
+      "businessName": "Text of significant federal rules",
+      "description": "The full text of proposed and final rules marked \"significant\" under Executive Order 12866, published since January 1, 2021. Other rules and notices aren't included.",
       "properties": [
         {
           "name": "document_number",
@@ -281,7 +281,7 @@
           "description": "Extracted plain text produced by SpicyDocs `body_text` from the validated XML or HTML rendition; null when not acquired."
         }
       ],
-      "dataGranularityDescription": "One dated EO 12866 significant Federal Register Rule or Proposed Rule (`document_number`, `publication_date`) in the declared population; refused acquisitions and missing canonical locators stay explicit rows rather than being omitted.",
+      "dataGranularityDescription": "One proposed or final rule.",
       "tags": [
         "subject:rulemaking",
         "coverage:window"
@@ -354,6 +354,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Offline full text and L1-05 source provenance for EO 12866 significant Federal Register Rules and Proposed Rules, derived from retained official publisher XML or GovInfo HTML renditions. Grain: One dated EO 12866 significant Federal Register Rule or Proposed Rule (`document_number`, `publication_date`) in the declared population; refused acquisitions and missing canonical locators stay explicit rows rather than being omitted."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -395,7 +400,7 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "6a0ebf0914e9b32453272beb0fce077b026262f72900bf9244344963eeab4765"
+      "value": "66705e0c69ddcc609be375e181f28451c7498444c8486428df57a80cc70fc8bf"
     },
     {
       "vendor": "spicy-regs",

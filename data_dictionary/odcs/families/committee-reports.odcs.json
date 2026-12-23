@@ -23,8 +23,8 @@
       "physicalName": "committee_report_cbo_letters.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "CBO letters in committee reports",
-      "description": "One row per CBO cost-estimate letter reprinted in one committee report part, keyed `(package_id, part_id, last_modified, letter_seq)`. The span indexes into the text the parent row's text_sha256 digests; letter_date is the letterhead's dateline.",
+      "businessName": "Cost estimates printed in committee reports",
+      "description": "Letters from the Congressional Budget Office that committees reprinted in their reports. Covers only the reports in this catalog. One report can reprint several.",
       "properties": [
         {
           "name": "package_id",
@@ -182,7 +182,7 @@
           "description": "The parent report's last_modified, carried so this table versions with the package it came from."
         }
       ],
-      "dataGranularityDescription": "One row per CBO letter in a report part at one package revision whose cover declares the estimate.",
+      "dataGranularityDescription": "One letter in one report.",
       "tags": [
         "subject:congress",
         "coverage:sampled"
@@ -257,6 +257,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "One row per CBO cost-estimate letter reprinted in one committee report part, keyed `(package_id, part_id, last_modified, letter_seq)`. The span indexes into the text the parent row's text_sha256 digests; letter_date is the letterhead's dateline."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -274,8 +279,8 @@
       "physicalName": "committee_report_read_outcomes.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "Committee report read results",
-      "description": "Recorded report and hearing package read results. Complete, pending, and refused remain separate.",
+      "businessName": "Which committee reports and hearings have been read",
+      "description": "A maintenance log showing whether each committee report and hearing was read in full, is waiting, or couldn't be used.",
       "properties": [
         {
           "name": "generation_id",
@@ -380,7 +385,7 @@
           "description": "UTC time the checkpoint was recorded."
         }
       ],
-      "dataGranularityDescription": "Recorded report and hearing package read results. Complete, pending, and refused remain separate.",
+      "dataGranularityDescription": "One report or hearing and the result.",
       "tags": [
         "subject:congress",
         "coverage:not_a_range"
@@ -402,6 +407,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Recorded report and hearing package read results. Complete, pending, and refused remain separate."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -418,7 +428,7 @@
       "logicalType": "object",
       "physicalType": "parquet",
       "businessName": "Committee reports",
-      "description": "One row per published part of a captured GovInfo committee report package, keyed `(package_id, part_id, last_modified)`. `bill_id` is the measure the report accompanies, read from the package's own MODS metadata.",
+      "description": "Reports that congressional committees published, often to explain a bill. This is a growing selection from GovInfo, not all of them.",
       "properties": [
         {
           "name": "package_id",
@@ -708,7 +718,7 @@
           "description": "How many reprinted CBO letters were located in this part, each a committee_report_cbo_letters row keyed (package_id, part_id, last_modified, letter_seq).  0 where the cover declares an estimate and no letter's both ends were found, or where it declares none; NULL where no estimate rule was run, which is not the same as a count of zero."
         }
       ],
-      "dataGranularityDescription": "One row per published part at one dated GovInfo package revision, with the CBO estimate it reprints or refuses.",
+      "dataGranularityDescription": "One part of one published report.",
       "tags": [
         "subject:congress",
         "coverage:sampled"
@@ -856,6 +866,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "One row per published part of a captured GovInfo committee report package, keyed `(package_id, part_id, last_modified)`. `bill_id` is the measure the report accompanies, read from the package's own MODS metadata."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -872,8 +887,8 @@
       "physicalName": "committee_reports_document_file_outcomes.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "Committee reports file conversion results",
-      "description": "Recorded original producer members and their exact native conversion mappings. Empty partition states have a state witness, without a physical file digest.",
+      "businessName": "Files behind the committee report datasets",
+      "description": "A maintenance log showing how each saved file of committee reports was turned into the published datasets. It doesn't list reports.",
       "properties": [
         {
           "name": "generation_id",
@@ -1107,7 +1122,7 @@
           "description": "Exact admitted native member mappings, including relative path, byte digest, size, and row count. Processing-only members have none."
         }
       ],
-      "dataGranularityDescription": "Recorded original producer members and their exact native conversion mappings. Empty partition states have a state witness, without a physical file digest.",
+      "dataGranularityDescription": "One file and the result of converting it.",
       "tags": [
         "subject:congress",
         "coverage:not_a_range"
@@ -1129,6 +1144,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Recorded original producer members and their exact native conversion mappings. Empty partition states have a state witness, without a physical file digest."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -1145,8 +1165,8 @@
       "physicalName": "hearing_bill_links.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "Hearing-to-bill links",
-      "description": "One row per package revision, bill and link source, keyed by package_id, last_modified, bill_id and link source.",
+      "businessName": "Bills discussed at hearings",
+      "description": "Bills listed on the cover of selected published hearings. A hearing may have covered other bills that aren't on its cover.",
       "properties": [
         {
           "name": "package_id",
@@ -1400,7 +1420,7 @@
           "description": "The parent hearing package's publisher modification timestamp. Joins the exact dated transcript revision; neither held_date nor link_rule_version supplies this source coordinate."
         }
       ],
-      "dataGranularityDescription": "One row per bill one source states a dated hearing package revision was held on or noticed for: the pair, the source that stated it, and the committee-and-date key the statement was checked against.",
+      "dataGranularityDescription": "One bill linked to one hearing.",
       "tags": [
         "subject:congress",
         "coverage:sampled"
@@ -1549,6 +1569,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "One row per package revision, bill and link source, keyed by package_id, last_modified, bill_id and link source."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -1567,7 +1592,7 @@
       "logicalType": "object",
       "physicalType": "parquet",
       "businessName": "Hearing transcripts",
-      "description": "One row per dated revision of a captured GovInfo hearing transcript. bill_id is always NULL: a hearing can concern several bills, represented in hearing_bill_links.",
+      "description": "Published records of selected congressional hearings from GovInfo. This isn't every hearing, and the text isn't split by speaker.",
       "properties": [
         {
           "name": "package_id",
@@ -1956,7 +1981,7 @@
           "description": "JSON pointer locating the associatedMeeting value within the retained hearing detail response; its absence or null value remains explicit in detail_state."
         }
       ],
-      "dataGranularityDescription": "One row per dated revision of a captured GovInfo hearing transcript package.",
+      "dataGranularityDescription": "One version of one hearing's transcript.",
       "tags": [
         "subject:congress",
         "coverage:sampled"
@@ -2125,6 +2150,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "One row per dated revision of a captured GovInfo hearing transcript. bill_id is always NULL: a hearing can concern several bills, represented in hearing_bill_links."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -2140,8 +2170,8 @@
       "physicalName": "report_sections.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "Committee report heading and text blocks",
-      "description": "One row per heading or unheaded text block in one part of a committee report, keyed `(package_id, part_id, last_modified, seq)`. `heading` preserves the source title; agency identity fields remain unresolved. `pattern` records which header pattern fired, which is this table's provenance column.",
+      "businessName": "Text of committee reports by section",
+      "description": "The words of the committee reports in this catalog, split by heading. Some blocks have no heading.",
       "properties": [
         {
           "name": "package_id",
@@ -2302,7 +2332,7 @@
           "description": "The report part this block was parsed from, spelled as `committee_reports.part_id`, so (package_id, part_id, last_modified) is the parent row.  Appended last."
         }
       ],
-      "dataGranularityDescription": "One row per heading block of one report part at one package revision.",
+      "dataGranularityDescription": "One heading and its text, or one block without a heading.",
       "tags": [
         "subject:congress",
         "coverage:sampled"
@@ -2377,6 +2407,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "One row per heading or unheaded text block in one part of a committee report, keyed `(package_id, part_id, last_modified, seq)`. `heading` preserves the source title; agency identity fields remain unresolved. `pattern` records which header pattern fired, which is this table's provenance column."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -2418,7 +2453,7 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "6a0ebf0914e9b32453272beb0fce077b026262f72900bf9244344963eeab4765"
+      "value": "66705e0c69ddcc609be375e181f28451c7498444c8486428df57a80cc70fc8bf"
     },
     {
       "vendor": "spicy-regs",

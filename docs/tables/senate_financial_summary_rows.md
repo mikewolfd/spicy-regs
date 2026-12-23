@@ -2,9 +2,13 @@
 
 # `senate_financial_summary_rows`
 
-**Senate financial summary rows**
+**Senate office spending summaries**
 
-Distinct printed summary rows with exact labels, periods and complete raw evidence.
+Lines from the summary tables in the Senate's spending reports, with labels as printed. Covers April 2011 through March 2026, plus a few earlier pages.
+
+**One row.** One printed line. Its amounts are in Senate office spending summary amounts.
+
+**Technical notes.** Distinct printed summary rows with exact labels, periods and complete raw evidence.
 
 **Coverage.** Window. Selected financial summary pages from native Senate reports covering April 2011 through March 2026, plus reviewed office-summary pages from April–September 2008 and October 2010–March 2011 Part I scans. Other scan pages and unread portions of native and mixed pages remain outside the qualified reading. *(measured 2026-11-28)*
 

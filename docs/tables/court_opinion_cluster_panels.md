@@ -2,9 +2,13 @@
 
 # `court_opinion_cluster_panels`
 
-**CourtListener opinion cluster judge panels**
+**Judges who sat on each case**
 
-Many-to-many bridge linking judicial opinion clusters (`court_opinion_clusters.cluster_id`) to the structured panel judges (`court_people.person_id`) who sat on each case.
+Which judges heard each case, where CourtListener has matched them to a person. A missing judge may simply not have been matched.
+
+**One row.** One judge on one decision.
+
+**Technical notes.** Many-to-many bridge linking judicial opinion clusters (`court_opinion_clusters.cluster_id`) to the structured panel judges (`court_people.person_id`) who sat on each case. Grain: One opinion-cluster-to-panel-judge assignment in the pinned CourtListener bulk export (`panel_id`).
 
 **Coverage.** Not a range. Complete CourtListener opinion-cluster panel table from the pinned quarterly bulk export (`2026-09-30`), aligned with `court_opinion_clusters` and refreshed quarterly. *(measured 2026-12-03)*
 

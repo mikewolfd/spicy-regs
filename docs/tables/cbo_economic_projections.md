@@ -2,9 +2,13 @@
 
 # `cbo_economic_projections`
 
-**CBO 10-year economic projections**
+**Ten-year economic projections**
 
-Ten-year quarterly, calendar-year, and fiscal-year macroeconomic projections (`economic_projections`, Pub 51135).
+What the Congressional Budget Office expected for growth, jobs, prices and interest rates over ten years. These are estimates. Quarterly and yearly figures are both here, so don't mix them.
+
+**One row.** One measure for one quarter or year, from one projection.
+
+**Technical notes.** Ten-year quarterly, calendar-year, and fiscal-year macroeconomic projections (`economic_projections`, Pub 51135). Grain: One source row in one economic-projections CSV vintage.
 
 **Coverage.** Sampled. Complete published CSV vintages from the pinned US-CBO/cbo-data commit only; repeated `(date, variable)` rows in `2024-06` and distinct calendar/fiscal files stay separate via `file_type` and `source_row_index`. *(measured 2026-11-27)*
 

@@ -2,9 +2,13 @@
 
 # `court_people_races`
 
-**CourtListener judge race links**
+**Race recorded for judges**
 
-Link table associating `court_people.person_id` with CourtListener's 8-entry race lookup ID (`race_id`: `1` White, `2` Black/African American, `3` American Indian/Alaska Native, `4` Asian American, `5` Pacific Islander, `6` Hispanic, `7` Arab American, `8` Other).
+The race or ethnicity CourtListener records for each judge, using its list of eight groups. A person can have more than one. A judge missing here has none recorded.
+
+**One row.** One race or ethnicity recorded for one person.
+
+**Technical notes.** Link table associating `court_people.person_id` with CourtListener's 8-entry race lookup ID (`race_id`: `1` White, `2` Black/African American, `3` American Indian/Alaska Native, `4` Asian American, `5` Pacific Islander, `6` Hispanic, `7` Arab American, `8` Other). Grain: One person-to-race link row in the pinned CourtListener bulk export (`person_race_id`).
 
 **Coverage.** Not a range. Complete CourtListener People Database person-race link table from the pinned quarterly bulk export (`2026-09-30`), refreshed quarterly. *(measured 2026-12-03)*
 

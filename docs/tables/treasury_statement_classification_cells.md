@@ -2,9 +2,13 @@
 
 # `treasury_statement_classification_cells`
 
-**Treasury budget results and financing by classification**
+**Federal revenue, spending and borrowing by type**
 
-Monthly Treasury Statement Table 2 cells, one per native line and measure, with literal amounts, per-field units and explicit No Transactions, zero and null markers.
+The Treasury's monthly summary of the federal budget, line by line. Totals and their parts are both here, so don't add up a whole column. Covers selected months between March 2015 and September 2026.
+
+**One row.** One figure on one line of one monthly statement.
+
+**Technical notes.** Monthly Treasury Statement Table 2 cells, one per native line and measure, with literal amounts, per-field units and explicit No Transactions, zero and null markers. Grain: One source release, report issue, native source line and measure.
 
 **Coverage.** Sampled: explicitly selected MTS issues (2015-03-31, 2025-09-30, 2025-10-31, 2026-03-31 and 2026-09-30 qualified locally). Every issue must carry the 15-line native layout; each 0.00 estimate needs a page-5 review entry in treasury_units.json, and the on/off, receipts-outlays, financing and means-of-financing identities plus the Table 1 month, FYTD and prior-FYTD values refuse on mismatch. Identities skip cells without a number, so editions whose estimates print No Transactions verify fewer estimate identities. One publisher inconsistency ships under a digest-pinned exception: in 2025-09-30 the prior-FYTD means of financing (lines 13-15) exceed financing (line 11), as printed on page 5; the values are unchanged and the gap is pinned in treasury_units.json. Estimates are stated in $ millions; amount_usd scales them to dollars without adding precision. *(measured 2026-10-31)*
 

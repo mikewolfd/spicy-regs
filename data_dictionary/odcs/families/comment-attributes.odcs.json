@@ -23,8 +23,8 @@
       "physicalName": "comment_attributes.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "Regulations.gov comment attributes",
-      "description": "Additional source attributes for each Regulations.gov comment, linked by `comment_id`: address, representative, government body, tracking and legacy identifiers, page/postmark details, withdrawal/restriction state and content-file renditions. Direct email, phone and fax attributes are deliberately excluded. Text entered into other published fields remains as stated. Fields absent from the retained source stay NULL; native and legacy representations use their declared types.",
+      "businessName": "Extra details for public comments",
+      "description": "More about each public comment: the commenter's stated address or representative, tracking numbers, page counts and whether the comment was withdrawn. Email, phone and fax fields are left out.",
       "properties": [
         {
           "name": "comment_id",
@@ -440,7 +440,7 @@
           "description": "The submitter's postal code."
         }
       ],
-      "dataGranularityDescription": "One row per Regulations.gov comment: the attributes the thin comments table does not carry.",
+      "dataGranularityDescription": "One comment posted on Regulations.gov.",
       "tags": [
         "subject:rulemaking",
         "coverage:true_range"
@@ -507,6 +507,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Additional source attributes for each Regulations.gov comment, linked by `comment_id`: address, representative, government body, tracking and legacy identifiers, page/postmark details, withdrawal/restriction state and content-file renditions. Direct email, phone and fax attributes are deliberately excluded. Text entered into other published fields remains as stated. Fields absent from the retained source stay NULL; native and legacy representations use their declared types."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -545,7 +550,7 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "6a0ebf0914e9b32453272beb0fce077b026262f72900bf9244344963eeab4765"
+      "value": "66705e0c69ddcc609be375e181f28451c7498444c8486428df57a80cc70fc8bf"
     },
     {
       "vendor": "spicy-regs",

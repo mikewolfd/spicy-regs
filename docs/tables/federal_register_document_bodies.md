@@ -2,9 +2,13 @@
 
 # `federal_register_document_bodies`
 
-**Federal Register significant rule text**
+**Text of significant federal rules**
 
-Offline full text and L1-05 source provenance for EO 12866 significant Federal Register Rules and Proposed Rules, derived from retained official publisher XML or GovInfo HTML renditions.
+The full text of proposed and final rules marked "significant" under Executive Order 12866, published since January 1, 2021. Other rules and notices aren't included.
+
+**One row.** One proposed or final rule.
+
+**Technical notes.** Offline full text and L1-05 source provenance for EO 12866 significant Federal Register Rules and Proposed Rules, derived from retained official publisher XML or GovInfo HTML renditions. Grain: One dated EO 12866 significant Federal Register Rule or Proposed Rule (`document_number`, `publication_date`) in the declared population; refused acquisitions and missing canonical locators stay explicit rows rather than being omitted.
 
 **Coverage.** Window. Every dated Federal Register Rule or Proposed Rule flagged significant (`document_type IN ('Rule', 'Proposed Rule') AND significant = true`) published on or after 2021-01-01, extended on weekdays. Explicitly excludes Notices, Presidential Documents (Executive Orders are held separately in `executive_order_observations`), non-significant or unflagged rules, and pre-2021 significant rules. Batch completion and population metadata are recorded in Parquet file metadata (`parquet_kv_metadata`, key `spicy_regs.federal_register_bodies.coverage`). *(measured 2026-11-28)*
 

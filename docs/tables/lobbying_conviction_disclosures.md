@@ -2,9 +2,13 @@
 
 # `lobbying_conviction_disclosures`
 
-**Lobbyist conviction disclosures on lobbying filings**
+**Convictions reported in lobbying filings**
 
-The convictions an LDA filing discloses for a lobbyist it names: the lobbyist, the conviction date and the description the registrant filed. A disclosure is the registrant's statement on a public filing, not a court record; the same conviction recurs on each later filing that names the lobbyist. Keyed `(filing_uuid, conviction_disclosure_index)`, the entry's position in the filing's own list; joins to `lobbying_filings` on `filing_uuid`.
+Criminal convictions that lobbying filings disclosed about named lobbyists. This is what the filer stated, not a court record. The same conviction can repeat in later filings, so don't count rows as convictions.
+
+**One row.** One conviction reported in one filing.
+
+**Technical notes.** The convictions an LDA filing discloses for a lobbyist it names: the lobbyist, the conviction date and the description the registrant filed. A disclosure is the registrant's statement on a public filing, not a court record; the same conviction recurs on each later filing that names the lobbyist. Keyed `(filing_uuid, conviction_disclosure_index)`, the entry's position in the filing's own list; joins to `lobbying_filings` on `filing_uuid`.
 
 **Coverage.** Sampled from the filings held in `lobbying_filings`. One row per conviction a filing discloses. Very few filings disclose one; the rest have no rows here. Pre-LDA and conflicting conviction dates are kept verbatim as filed by the registrant (a registration/filing disclosure statement rather than a court docket record) pending authoritative publisher corrections (see `data_quality`). *(measured 2026-12-01)*
 

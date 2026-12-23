@@ -2,9 +2,13 @@
 
 # `fec_outside_spending_profiles`
 
-**Candidate support and opposition spending**
+**Independent spending totals by candidate**
 
-Candidate support and opposition spending with exact source coordinates and explicit interpretation limits.
+How much outside groups spent for or against each candidate in an election cycle, from Federal Election Commission totals. Covers selected candidates and cycles.
+
+**One row.** One candidate, election cycle and side (for or against).
+
+**Technical notes.** Candidate support and opposition spending with exact source coordinates and explicit interpretation limits. Grain: One candidate, cycle and support/oppose indicator.
 
 **Coverage.** Window. Observed publisher aggregate groups reconcile to separately captured official totals. Specific elections and observed date extrema are not supplied. *(measured 2026-11-13)*
 

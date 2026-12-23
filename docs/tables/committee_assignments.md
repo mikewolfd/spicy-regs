@@ -2,9 +2,13 @@
 
 # `committee_assignments`
 
-**Committee assignments**
+**Who sits on each committee**
 
-One row per member per committee or subcommittee seat: today's from the House Clerk's MemberData.xml and the Senate's cvc_member_data.xml, the 113th-118th Congresses' from one Congressional Directory edition each (the 118th beside archived chamber files).
+Members' seats on House and Senate committees. Current seats come from the chambers. Those for the 113th to 118th Congresses come from one printed directory each, so mid-term changes may be missing.
+
+**One row.** One member's seat on one committee in one Congress.
+
+**Technical notes.** One row per member per committee or subcommittee seat: today's from the House Clerk's MemberData.xml and the Senate's cvc_member_data.xml, the 113th-118th Congresses' from one Congressional Directory edition each (the 118th beside archived chamber files).
 
 **Coverage.** Sampled. Today's seats: the House Clerk's and the Senate's committee files are captured whole each run, for the current Congress only, and each capture replaces its chamber's rows for that Congress; an earlier Congress keeps its last capture. Vacant and placeholder seats appear as the Clerk's file states them. The 113th-117th Congresses come from one GovInfo Congressional Directory edition each (`congress_basis` = `directory`), read once: CDIR-2014-02-18, -2016-02-12, -2018-10-01, -2020-07-22 and -2022-10-26. The 118th combines a reviewed reading of CDIR-2024-04-25's PDF (`directory-manual`) with Internet Archive captures of the House file (published 2024-05-01, `file`) and the Senate file (2024-09-11, `caller`): a seat both list is the chamber file's row. *(measured 2026-11-08)*
 

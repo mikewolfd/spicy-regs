@@ -24,8 +24,8 @@
       "physicalName": "historical_veto_administrations.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "Historical presidential veto totals by administration",
-      "description": "Senate veto counts by publisher-stated administration span, with literal cells, footnotes and source coordinates.",
+      "businessName": "Presidential vetoes by administration",
+      "description": "How many bills each president vetoed and how many vetoes Congress overrode, as counted by the Senate. The latest administration's count runs only to the date of the saved page.",
       "properties": [
         {
           "name": "snapshot_id",
@@ -228,7 +228,7 @@
           "description": "Every source cell with literal text, HTML, attributes, coordinates and footnote references."
         }
       ],
-      "dataGranularityDescription": "One publisher administration span in one selected original snapshot.",
+      "dataGranularityDescription": "One president's administration. Terms that weren't back to back are separate.",
       "tags": [
         "subject:congress",
         "coverage:not_a_range"
@@ -250,6 +250,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Senate veto counts by publisher-stated administration span, with literal cells, footnotes and source coordinates. Grain: One publisher administration span in one selected original snapshot."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -266,8 +271,8 @@
       "physicalName": "historical_veto_snapshots.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "Historical veto summary snapshots",
-      "description": "Publisher category totals, merged headers, scope and footnotes for one selected Senate summary snapshot.",
+      "businessName": "Notes and totals for presidential vetoes",
+      "description": "The totals, column headings and footnotes from the Senate's veto summary. Read this for what the Senate counted and left out.",
       "properties": [
         {
           "name": "snapshot_id",
@@ -469,7 +474,7 @@
           "description": "Literal footer cells, their coordinates and footnote references; blank Congress cell remains blank."
         }
       ],
-      "dataGranularityDescription": "One selected original HTML snapshot; each generation replaces the selected observation.",
+      "dataGranularityDescription": "One saved copy of the Senate's page.",
       "tags": [
         "subject:congress",
         "coverage:not_a_range"
@@ -489,6 +494,11 @@
           "vendor": "spicy-regs",
           "property": "parquetFooterVerified",
           "value": false
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Publisher category totals, merged headers, scope and footnotes for one selected Senate summary snapshot. Grain: One selected original HTML snapshot; each generation replaces the selected observation."
         },
         {
           "vendor": "ddk",
@@ -531,7 +541,7 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "6a0ebf0914e9b32453272beb0fce077b026262f72900bf9244344963eeab4765"
+      "value": "66705e0c69ddcc609be375e181f28451c7498444c8486428df57a80cc70fc8bf"
     },
     {
       "vendor": "spicy-regs",

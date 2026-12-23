@@ -9,6 +9,13 @@ Entries link to the pull request that introduced the change.
 
 ### Changed
 
+- **Every dataset has a plain title, description and row meaning.** All 362
+  dictionary entries have a new `label`, `summary` and `grain`, written for a
+  reader who has never seen the data. The former summary is kept word for word
+  in `technical_notes`, which the docs, `catalog.json`, the MCP metadata and the
+  ODCS contracts (as `technicalNotes`) carry. `grain` is now required. Table
+  names, columns and keys are unchanged.
+
 - **The Unified Agenda and CFR sections tables publish without per-row
   receipts** (ss-vse3). `unified_agenda` and `cfr_sections` are marked
   `receipts_retired`. Their receipts held the builder's text row, which maps to

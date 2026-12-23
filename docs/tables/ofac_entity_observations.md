@@ -2,9 +2,13 @@
 
 # `ofac_entity_observations`
 
-**OFAC sanctions entity observations**
+**People and organizations under U.S. sanctions**
 
-Literal OFAC enhanced-export observations with selected-list context and retained source history.
+People, companies, ships and aircraft on the Treasury Department's sanctions lists. Someone can have several names, and a matching name isn't proof that it is the same person.
+
+**One row.** One entry on one sanctions list.
+
+**Technical notes.** Literal OFAC enhanced-export observations with selected-list context and retained source history. Grain: One selected source release and native entity ID.
 
 **Coverage.** Not a range. Every entity in each explicitly admitted selected export is retained. Selected SDN and consolidated exports need not share an update time. Each refresh replaces the published snapshots with the exports it selects; earlier snapshots are in earlier generations, not in this table. Absence does not establish delisting, and no history before these captures is inferred. Qualification and public selection are recorded by the generation evidence. *(measured 2026-10-20)*
 

@@ -2,9 +2,13 @@
 
 # `fec_inaugural_donations`
 
-**Reported itemized inaugural donations**
+**Donations to presidential inaugurations**
 
-One itemized Form 13 donation or refund record version. Keeps inaugural reporting entities, contributor details, date and amount separate from campaign committee receipts. Inaugural contributor aggregates stay in fec_contribution_aggregates. Resolve collection_id and source_record_id against fec_source_records in the captured source generation, using source_locator_json and source_sha256 to distinguish repeated witnesses. Stored or release-matched derived evidence routes preserve the same exact source coordinates. For original-filing rows, definition_set_id joins fec_filing_definitions.record_id and its fec_filing_definition_evidence context witnesses; filing_header_record_id and filing_header_locator_json identify the separate actual header witness. Other source layouts retain their own dictionary evidence.
+Donations and refunds that inaugural committees reported to the Federal Election Commission, with the donor and amount. These aren't campaign contributions. Covers only the filings collected for this catalog.
+
+**One row.** One donation or refund, as reported in one filing.
+
+**Technical notes.** One itemized Form 13 donation or refund record version. Keeps inaugural reporting entities, contributor details, date and amount separate from campaign committee receipts. Inaugural contributor aggregates stay in fec_contribution_aggregates. Resolve collection_id and source_record_id against fec_source_records in the captured source generation, using source_locator_json and source_sha256 to distinguish repeated witnesses. Stored or release-matched derived evidence routes preserve the same exact source coordinates. For original-filing rows, definition_set_id joins fec_filing_definitions.record_id and its fec_filing_definition_evidence context witnesses; filing_header_record_id and filing_header_locator_json identify the separate actual header witness. Other source layouts retain their own dictionary evidence.
 
 **Coverage.** Sampled. Supported observations from retained inaugural donation/refund filing layouts and donor API observations. The retained selection is explicit in fec_collections and its source-generation evidence; this declaration does not establish complete FEC history or current publication. *(measured 2026-10-01)*
 

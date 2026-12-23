@@ -24,8 +24,8 @@
       "physicalName": "cms_medicare_provider.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "Medicare provider payments and utilization",
-      "description": "Source-defined Original Medicare fee-for-service provider totals, utilization and drug/medical subsets for one selected calendar-year release.",
+      "businessName": "Medicare payments to doctors and other providers",
+      "description": "What Medicare paid each doctor or other provider in one year, with the number of patients and services. Private Medicare Advantage plans aren't included, so this isn't a provider's full practice.",
       "properties": [
         {
           "name": "observation_id",
@@ -646,7 +646,7 @@
           "description": "Complete literal CSV row including beneficiary demographics, risk scores, source blanks and unknown fields. CSV does not encode JSON null separately."
         }
       ],
-      "dataGranularityDescription": "One selected source release, calendar year and rendering NPI. Provider totals and drug/medical subsets are alternative columns; beneficiaries and HCPCS counts overlap. Do not add releases, rows from service/geographic products, or directory join duplicates. Filter year, source selection, specialty and geography before a comparison; no risk-adjusted quality ranking.",
+      "dataGranularityDescription": "One provider in one year.",
       "tags": [
         "subject:spending",
         "coverage:window"
@@ -666,6 +666,11 @@
           "vendor": "spicy-regs",
           "property": "parquetFooterVerified",
           "value": false
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Source-defined Original Medicare fee-for-service provider totals, utilization and drug/medical subsets for one selected calendar-year release. Grain: One selected source release, calendar year and rendering NPI. Provider totals and drug/medical subsets are alternative columns; beneficiaries and HCPCS counts overlap. Do not add releases, rows from service/geographic products, or directory join duplicates. Filter year, source selection, specialty and geography before a comparison; no risk-adjusted quality ranking."
         },
         {
           "vendor": "ddk",
@@ -708,7 +713,7 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "6a0ebf0914e9b32453272beb0fce077b026262f72900bf9244344963eeab4765"
+      "value": "66705e0c69ddcc609be375e181f28451c7498444c8486428df57a80cc70fc8bf"
     },
     {
       "vendor": "spicy-regs",

@@ -2,9 +2,13 @@
 
 # `cbo_eval_actuals`
 
-**CBO historical budget actuals and GDP**
+**Actual federal budget results used to check projections**
 
-Historical realized federal outlays, revenues, deficits, debt, and nominal GDP used in CBO projection evaluations.
+What the federal government took in, spent and owed in fiscal years 1982 to 2025. The Congressional Budget Office used these figures to test its projections. Detailed spending starts in 1989.
+
+**One row.** One budget item in one fiscal year.
+
+**Technical notes.** Historical realized federal outlays, revenues, deficits, debt, and nominal GDP used in CBO projection evaluations. Grain: One component, category, subcategory, and fiscal year actual observation.
 
 **Coverage.** True range. Complete US-CBO/eval-projections input actuals from FY1982 through FY2025 (revenues from FY1982; Total outlays, deficits, and debt from FY1984; detailed outlay categories from FY1989), joined with nominal fiscal-year GDP. *(measured 2026-11-27)*
 

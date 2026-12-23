@@ -2,9 +2,13 @@
 
 # `congress_party_control`
 
-**Chamber party control and seat divisions by Congress**
+**Party control of the House and Senate**
 
-House and Senate chamber party seat divisions and majority control intervals from official House Historian and Senate Historical Office history pages.
+How many seats each party held, and which had the majority, from the 1st Congress to the current one. House figures are from the start of each Congress. Senate figures also show changes during it.
+
+**One row.** One chamber for one stretch of time.
+
+**Technical notes.** House and Senate chamber party seat divisions and majority control intervals from official House Historian and Senate Historical Office history pages. Grain: One chamber, Congress, and effective start date interval.
 
 **Coverage.** Window. House initial-election divisions per Congress and Senate session/mid-session division changes from the 1st Congress through the current Congress as of the captured pages. *(measured 2026-11-25)*
 

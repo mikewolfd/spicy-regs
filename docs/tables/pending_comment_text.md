@@ -2,9 +2,13 @@
 
 # `pending_comment_text`
 
-**Pending comment text extractions**
+**Comments whose text is still missing**
 
-Regulatory comments whose attachment or body text extraction was deferred or failed and remains queued for retry.
+A maintenance log of public comments whose text or attached files couldn't be read yet. It is empty when nothing is waiting.
+
+**One row.** One comment waiting for another try.
+
+**Technical notes.** Regulatory comments whose attachment or body text extraction was deferred or failed and remains queued for retry.
 
 **Coverage.** Not a range. Active retry queue in the selected generation only; holds zero rows when caught up and one row per comment awaiting bounded text extraction retry, while completed comments leave and unobserved comments remain unknown. *(measured 2026-12-01)*
 

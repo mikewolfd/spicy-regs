@@ -2,9 +2,13 @@
 
 # `committee_meetings_detail_reads`
 
-**Meeting source reads**
+**Which committee meetings have full details**
 
-Recorded committee-meeting detail reads and the field states the response supports. Cached meetings do not invent attempts.
+A maintenance log of attempts to fetch the full details of each committee meeting. A meeting not listed here hasn't been looked up.
+
+**One row.** One attempt to fetch one meeting's details.
+
+**Technical notes.** Recorded committee-meeting detail reads and the field states the response supports. Cached meetings do not invent attempts.
 
 **Coverage.** Not a range. Recorded attempts or producer outputs in the selected generation only; absent checkpoints and unobserved responses remain unknown. *(measured 2026-10-06)*
 

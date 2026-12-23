@@ -2,9 +2,13 @@
 
 # `sec_filings`
 
-**SEC issuer filings**
+**Filings by selected public companies**
 
-Filing history for explicit CIKs and filing dates, with separate amendment accessions.
+Reports that selected companies filed with the Securities and Exchange Commission. Covers chosen companies and dates, not the whole market. Amended filings are separate rows.
+
+**One row.** One filing by one company.
+
+**Technical notes.** Filing history for explicit CIKs and filing dates, with separate amendment accessions. Grain: One CIK and accession in the selected filing-date window.
 
 **Coverage.** Window. Explicit CIK cohort and date/concept selection only. SEC submissions continuation inventories are checked for the filing-date window. Companyfacts covers standard-taxonomy whole-entity facts; custom taxonomies, original XBRL contextRef and dimensional detail are outside this API scope. Comparative reports and amendments remain separate observations. The generation evidence records the selection; no publisher-wide completeness is inferred. *(measured 2026-11-13)*
 

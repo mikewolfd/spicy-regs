@@ -23,8 +23,8 @@
       "physicalName": "foreign_assistance_observations.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "Foreign assistance country and fiscal-period measures",
-      "description": "Reported recipient-country, regional and global assistance with distinct financial measures and dollar bases.",
+      "businessName": "U.S. foreign aid by country and year",
+      "description": "How much foreign aid the United States reported for each country, region or worldwide program each fiscal year. Money promised and money spent are separate measures, and so are current and constant dollars, so don't add them.",
       "properties": [
         {
           "name": "snapshot_id",
@@ -396,7 +396,7 @@
           "description": "All original cells with native column names, preserving NULL, blanks, errors and original values."
         }
       ],
-      "dataGranularityDescription": "One source summary row and dollar basis per retained snapshot.",
+      "dataGranularityDescription": "One country or program, year and measure.",
       "tags": [
         "subject:spending",
         "coverage:window"
@@ -418,6 +418,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Reported recipient-country, regional and global assistance with distinct financial measures and dollar bases. Grain: One source summary row and dollar basis per retained snapshot."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -434,8 +439,8 @@
       "physicalName": "foreign_assistance_snapshots.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "Foreign assistance retained summary observations",
-      "description": "Retained country-summary versions and their separately pinned official dictionary.",
+      "businessName": "When the foreign aid files were downloaded",
+      "description": "A maintenance log of each copy of the government's foreign aid summary used in this catalog.",
       "properties": [
         {
           "name": "snapshot_id",
@@ -622,7 +627,7 @@
           "description": "Complete replay selection binding every original by URL, digest, size and observation time."
         }
       ],
-      "dataGranularityDescription": "One retained country-summary and dictionary capture selection.",
+      "dataGranularityDescription": "One downloaded file.",
       "tags": [
         "subject:spending",
         "coverage:window"
@@ -642,6 +647,11 @@
           "vendor": "spicy-regs",
           "property": "parquetFooterVerified",
           "value": false
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Retained country-summary versions and their separately pinned official dictionary. Grain: One retained country-summary and dictionary capture selection."
         },
         {
           "vendor": "ddk",
@@ -682,7 +692,7 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "6a0ebf0914e9b32453272beb0fce077b026262f72900bf9244344963eeab4765"
+      "value": "66705e0c69ddcc609be375e181f28451c7498444c8486428df57a80cc70fc8bf"
     },
     {
       "vendor": "spicy-regs",

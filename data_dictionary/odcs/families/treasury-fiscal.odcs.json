@@ -23,8 +23,8 @@
       "physicalName": "treasury_debt_observations.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "Treasury daily debt balances",
-      "description": "Treasury Debt to the Penny stock balances for explicitly selected dates, retaining exact dollars and source release identity.",
+      "businessName": "National debt on selected days",
+      "description": "The total federal debt at the end of selected days, to the penny, from the Treasury. A day's balance is what was owed in all, not what was borrowed that day. Many days aren't included.",
       "properties": [
         {
           "name": "record_date",
@@ -199,7 +199,7 @@
           "description": "Complete original string/null mapping before typed derivation."
         }
       ],
-      "dataGranularityDescription": "One captured daily observation per source release; refreshed releases remain distinguishable.",
+      "dataGranularityDescription": "One day's balance, from one Treasury update.",
       "tags": [
         "subject:spending",
         "coverage:sampled"
@@ -219,6 +219,11 @@
           "vendor": "spicy-regs",
           "property": "parquetFooterVerified",
           "value": false
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Treasury Debt to the Penny stock balances for explicitly selected dates, retaining exact dollars and source release identity. Grain: One captured daily observation per source release; refreshed releases remain distinguishable."
         }
       ]
     },
@@ -228,8 +233,8 @@
       "physicalName": "treasury_statement_classification_cells.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "Treasury budget results and financing by classification",
-      "description": "Monthly Treasury Statement Table 2 cells, one per native line and measure, with literal amounts, per-field units and explicit No Transactions, zero and null markers.",
+      "businessName": "Federal revenue, spending and borrowing by type",
+      "description": "The Treasury's monthly summary of the federal budget, line by line. Totals and their parts are both here, so don't add up a whole column. Covers selected months between March 2015 and September 2026.",
       "properties": [
         {
           "name": "report_date",
@@ -614,7 +619,7 @@
           "description": "Complete native row with every measure and native code."
         }
       ],
-      "dataGranularityDescription": "One source release, report issue, native source line and measure.",
+      "dataGranularityDescription": "One figure on one line of one monthly statement.",
       "tags": [
         "subject:spending",
         "coverage:sampled"
@@ -634,6 +639,11 @@
           "vendor": "spicy-regs",
           "property": "parquetFooterVerified",
           "value": false
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Monthly Treasury Statement Table 2 cells, one per native line and measure, with literal amounts, per-field units and explicit No Transactions, zero and null markers. Grain: One source release, report issue, native source line and measure."
         }
       ]
     },
@@ -643,8 +653,8 @@
       "physicalName": "treasury_statement_periods.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "Treasury monthly and fiscal-year budget actuals",
-      "description": "Monthly Treasury Statement Table 1 receipts, outlays and deficit, with separate report and economic periods and preserved revisions.",
+      "businessName": "Federal revenue, spending and deficit by month",
+      "description": "What the federal government took in and spent, by month and by year, from the Treasury's monthly statement. Monthly and yearly figures are both here, so don't add them together. Covers selected statements.",
       "properties": [
         {
           "name": "report_date",
@@ -971,7 +981,7 @@
           "description": "Complete native row including original gross-named fields, hierarchy and report fiscal context."
         }
       ],
-      "dataGranularityDescription": "One report issue, source release and economic monthly or fiscal-year-to-date period.",
+      "dataGranularityDescription": "One month or fiscal-year period in one monthly statement.",
       "tags": [
         "subject:spending",
         "coverage:sampled"
@@ -1036,6 +1046,11 @@
           "vendor": "spicy-regs",
           "property": "parquetFooterVerified",
           "value": false
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Monthly Treasury Statement Table 1 receipts, outlays and deficit, with separate report and economic periods and preserved revisions. Grain: One report issue, source release and economic monthly or fiscal-year-to-date period."
         }
       ]
     }
@@ -1069,7 +1084,7 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "6a0ebf0914e9b32453272beb0fce077b026262f72900bf9244344963eeab4765"
+      "value": "66705e0c69ddcc609be375e181f28451c7498444c8486428df57a80cc70fc8bf"
     },
     {
       "vendor": "spicy-regs",

@@ -2,9 +2,13 @@
 
 # `federal_register_docket_candidates`
 
-**Federal Register normalized docket candidates (Layer 1)**
+**Possible dockets named in Federal Register documents**
 
-Physical typed child table (`federal_register_docket_candidates.parquet`) extracting normalized Regulations.gov docket candidates from each literal `docket_ids` label using SpicyDocs' shared plural docket normalizer (`normalize_docket_references` / `linked_docket_ids`), preserving both the zero-based `label_position` and zero-based `candidate_position` within multi-docket labels.
+Docket numbers read from the labels printed on Federal Register documents and put into the Regulations.gov format. These are possible matches. Some may not be real Regulations.gov dockets.
+
+**One row.** One possible docket read from one printed label.
+
+**Technical notes.** Physical typed child table (`federal_register_docket_candidates.parquet`) extracting normalized Regulations.gov docket candidates from each literal `docket_ids` label using SpicyDocs' shared plural docket normalizer (`normalize_docket_references` / `linked_docket_ids`), preserving both the zero-based `label_position` and zero-based `candidate_position` within multi-docket labels. Grain: One row per normalized docket candidate (`document_number`, `publication_date`, `label_position`, `candidate_position`).
 
 **Coverage.** Derived: every normalized Regulations.gov docket candidate extracted from `docket_ids` across `federal_register_documents` (from 1994-01-03 onward). *(measured 2026-11-28)*
 

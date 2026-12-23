@@ -2,9 +2,13 @@
 
 # `court_people_educations`
 
-**CourtListener judge educations**
+**Where judges studied**
 
-Educational degrees, degree years, and alma mater references linking `court_people.person_id` to `court_people_schools.school_id`.
+Degrees earned by people in the judges dataset, with the school and year where recorded by CourtListener.
+
+**One row.** One degree held by one person.
+
+**Technical notes.** Educational degrees, degree years, and alma mater references linking `court_people.person_id` to `court_people_schools.school_id`. Grain: One education degree record in the pinned CourtListener bulk export (`education_id`).
 
 **Coverage.** Not a range. Complete CourtListener People Database education history from the pinned quarterly bulk export (`2026-09-30`), refreshed quarterly. *(measured 2026-12-03)*
 

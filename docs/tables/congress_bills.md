@@ -2,9 +2,13 @@
 
 # `congress_bills`
 
-**Congressional bills**
+**Bills and resolutions in Congress**
 
-One bill or resolution. Full BILLSTATUS records, older API details and retained archive-list rows provide different amounts of detail. An explicitly selected 82nd–107th Congress bill may have a completed API action list and publisher summaries. The `child_routes` inventory separates the detail's advertised links and counts from child observations and their page pins. A detail's `cosponsor_count` is a declaration. Its acquired cosponsor population requires a separate read. Main identifiers support navigation. Source method and processing evidence are inspected separately.
+Bills and resolutions introduced in Congress, with their titles, sponsors and latest actions. The list reaches back to the earliest Congresses, but older bills carry much less detail than those from 2003 onward.
+
+**One row.** One bill or resolution.
+
+**Technical notes.** One bill or resolution. Full BILLSTATUS records, older API details and retained archive-list rows provide different amounts of detail. An explicitly selected 82nd–107th Congress bill may have a completed API action list and publisher summaries. The `child_routes` inventory separates the detail's advertised links and counts from child observations and their page pins. A detail's `cosponsor_count` is a declaration. Its acquired cosponsor population requires a separate read. Main identifiers support navigation. Source method and processing evidence are inspected separately.
 
 **Coverage.** True range on the archive index, mixed on enrichment. The index reaches the earliest Congresses, with latest actions from 1799-12-16. Scoped bill-family runs enrich the 108th Congress onward from GovInfo BILLSTATUS and the 82nd–107th from Congress.gov details. Older list-only rows can remain where enrichment has not run. Missing child records or CBO estimates do not prove source absence. *(measured 2026-09-29)*
 

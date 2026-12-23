@@ -2,9 +2,13 @@
 
 # `irs527_contributions`
 
-**IRS Form 8872 Schedule A contributions**
+**Contributions to political organizations**
 
-Itemized contributions (record type A) reported on IRS Form 8872 Schedule A in PolOrgsFullData.zip, retaining literal amounts, dates, and ISO-8859-1 text.
+Contributions that political organizations (527 groups) reported to the IRS, with the contributor and amount. A contribution can repeat in an amended report.
+
+**One row.** One contribution on one report.
+
+**Technical notes.** Itemized contributions (record type A) reported on IRS Form 8872 Schedule A in PolOrgsFullData.zip, retaining literal amounts, dates, and ISO-8859-1 text. Grain: One Schedule A contribution record line in the captured IRS 527 archive.
 
 **Coverage.** Not a range. All Schedule A contribution records present in the captured IRS Section 527 PolOrgsFullData.zip archive. *(measured 2026-11-25)*
 

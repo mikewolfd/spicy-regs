@@ -2,9 +2,13 @@
 
 # `scorecard_snapshots`
 
-**Scorecard snapshots**
+**When each congressional scorecard was collected**
 
-One complete accepted edition capture and parse; unsuccessful attempts remain in the run journal. Values and preferred actions belong to the named publisher. Source evidence defaults to metadata and hashes; original bodies are retained publicly only under an established redistribution policy.
+A maintenance log of each time a scorecard edition was saved and read in full. Attempts that failed aren't listed.
+
+**One row.** One saved copy of one scorecard edition.
+
+**Technical notes.** One complete accepted edition capture and parse; unsuccessful attempts remain in the run journal. Values and preferred actions belong to the named publisher. Source evidence defaults to metadata and hashes; original bodies are retained publicly only under an established redistribution policy.
 
 **Coverage.** Sampled publisher editions selected by the scorecard source registry. Complete edition reads replace that edition; failed or incomplete reads preserve prior observations. Coverage varies by publisher and historical source format. *(measured 2026-10-03)*
 

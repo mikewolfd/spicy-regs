@@ -2,9 +2,13 @@
 
 # `congress_sessions`
 
-**Congressional session dates reconciled across House and Senate**
+**Dates of each session of Congress**
 
-Official Congress session beginning and adjournment dates reconciled between the House Historian session-dates page and the Senate Historical Office party-division page.
+When each session of Congress began and ended, from the 1st Congress to the current one. Compiled from the House and Senate history offices.
+
+**One row.** One session of one Congress.
+
+**Technical notes.** Official Congress session beginning and adjournment dates reconciled between the House Historian session-dates page and the Senate Historical Office party-division page. Grain: One Congress and reconciled session label.
 
 **Coverage.** Window. Reconciled House Historian and Senate Historical Office session tables from the 1st Congress through the current Congress as of the captured pages. *(measured 2026-11-25)*
 

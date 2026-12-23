@@ -2,9 +2,13 @@
 
 # `gsa_iolp_snapshots`
 
-**GSA IOLP declared snapshots**
+**When the federal building lists were downloaded**
 
-The exact selected GSA IOLP buildings/leases pair, its timing limits, source pins and population reconciliation.
+A maintenance log of the General Services Administration files behind the buildings and leases datasets.
+
+**One row.** One pair of downloaded files.
+
+**Technical notes.** The exact selected GSA IOLP buildings/leases pair, its timing limits, source pins and population reconciliation. Grain: One exact catalog and buildings/leases distribution selection.
 
 **Coverage.** Not a range. Complete caller-selected dated GSA IOLP workbook pair. A replacement selects a new complete snapshot; earlier immutable generations and originals remain retained. A missing row does not establish disposal, lease termination or source deletion. Coverage is GSA inventory, not government-wide FRPP. *(measured 2026-11-13)*
 

@@ -2,9 +2,13 @@
 
 # `comment_attachment_coverage`
 
-**Historical comment attachment coverage**
+**Attachment list status for older public comments**
 
-Join to comments or comment_attachments using both comment_id and modify_date. A missing coverage row means this release has no observation for that version.
+Shows whether we know which files came with each past version of a public comment. Some versions have no stated list, or have copies that disagree. A version missing from this dataset hasn't been checked.
+
+**One row.** One version of one comment.
+
+**Technical notes.** Join to comments or comment_attachments using both comment_id and modify_date. A missing coverage row means this release has no observation for that version. Grain: One observed comment version.
 
 **Coverage.** Derived. Every comment version observed in the staged historical release, including versions with an unstated list or conflicting copies. *(measured 2026-11-30)*
 

@@ -2,9 +2,13 @@
 
 # `house_record_enrichment_results`
 
-**House communication Record matches**
+**House communications matched to the Congressional Record**
 
-Recorded attempts to match a House communication to an exact Congressional Record passage. Partial issue scopes cannot establish a match.
+Shows whether each paper sent to the House was found in the Congressional Record, the official account of what Congress did. Only exact matches count.
+
+**One row.** One attempt to match one communication.
+
+**Technical notes.** Recorded attempts to match a House communication to an exact Congressional Record passage. Partial issue scopes cannot establish a match.
 
 **Coverage.** Not a range. Recorded attempts or producer outputs in the selected generation only; absent checkpoints and unobserved responses remain unknown. *(measured 2026-10-06)*
 

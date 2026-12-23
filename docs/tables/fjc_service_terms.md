@@ -2,9 +2,13 @@
 
 # `fjc_service_terms`
 
-**FJC judicial service terms**
+**When federal judges served**
 
-FJC judicial service terms with exact retained FJC source evidence.
+When each federal judge's service on a court began and ended, and why it ended, from the Federal Judicial Center.
+
+**One row.** One period of service by one judge on one court.
+
+**Technical notes.** FJC judicial service terms with exact retained FJC source evidence. Grain: One FJC snapshot, native nid and occupied source service group.
 
 **Coverage.** Not a range. Each selected complete FJC Article III flat export retains its native judge population and repeated service groups, including listed historical courts and recess appointees. Acquisition time identifies an observation, not a frozen publisher revision. Other federal judges and vacancy histories are outside this export. Earlier observations survive only when selected together or retained in prior generations. Missing later rows do not prove deletion; cross-source identities remain unresolved. *(measured 2026-11-13)*
 

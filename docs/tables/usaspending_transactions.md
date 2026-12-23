@@ -2,9 +2,13 @@
 
 # `usaspending_transactions`
 
-**USAspending award transactions**
+**Changes to Denali Commission awards**
 
-Native transactions for one declared agency, fiscal year and award family, retaining exact obligations and original row coordinates.
+Each award, increase or cut to awards made by the Denali Commission, a small federal agency for Alaska, in fiscal year 2025. From USAspending. No other agency is covered yet. The amounts are money promised, not money paid out.
+
+**One row.** One change to one award.
+
+**Technical notes.** Native transactions for one declared agency, fiscal year and award family, retaining exact obligations and original row coordinates. Grain: One archive and native transaction key.
 
 **Coverage.** Sampled. Explicit selected full agency/year/family snapshots only. Local qualification and publication are separate. Never combine full snapshots or append an all-year delta. Contracts, funding rows, subawards and unselected agencies/years are outside the first qualified Denali FY2025 assistance cohort. See docs/usaspending-awards.md. *(measured 2026-11-13)*
 

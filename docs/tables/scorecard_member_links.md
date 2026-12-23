@@ -2,9 +2,13 @@
 
 # `scorecard_member_links`
 
-**Scorecard member links**
+**Scorecard names matched to members of Congress**
 
-One resolution disposition per publisher member. Normalized state, district and party use accepted, period-qualified congressional terms after identity resolution. Exact reviewed source corrections retain their evidence; original publisher literals remain in scorecard_members and input pins are recorded at the generation level.
+Shows which official member record each scorecard name belongs to, using exact details only. Names that couldn't be matched stay in the list and are marked.
+
+**One row.** One scorecard name and its match decision.
+
+**Technical notes.** One resolution disposition per publisher member. Normalized state, district and party use accepted, period-qualified congressional terms after identity resolution. Exact reviewed source corrections retain their evidence; original publisher literals remain in scorecard_members and input pins are recorded at the generation level.
 
 **Coverage.** Derived exact identity links over pinned scorecard and congressional tables. Historical context constrains member matches; unresolved and ambiguous identities remain visible. No fuzzy matching or score conversion is applied. *(measured 2026-11-26)*
 

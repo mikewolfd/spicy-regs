@@ -2,9 +2,13 @@
 
 # `irs527_transmissions`
 
-**IRS Section 527 bulk archive transmission metadata**
+**When the IRS political organizations file was downloaded**
 
-Header and footer transmission metadata from the IRS PolOrgsFullData.zip Section 527 bulk export, comparing footer counts with observed data records.
+A maintenance log of the IRS file behind the political organization (Section 527) datasets, with the number of records expected and found.
+
+**One row.** One downloaded file.
+
+**Technical notes.** Header and footer transmission metadata from the IRS PolOrgsFullData.zip Section 527 bulk export, comparing footer counts with observed data records. Grain: One captured PolOrgsFullData.zip transmission.
 
 **Coverage.** Not a range. Complete single-snapshot header and footer summary for the captured IRS Section 527 PolOrgsFullData.zip archive. *(measured 2026-11-25)*
 

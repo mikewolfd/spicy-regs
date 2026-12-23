@@ -2,9 +2,13 @@
 
 # `comments`
 
-**Public comments**
+**Public comments on federal rules**
 
-One posted public-comment record, linked to its stated docket and parent document when those references are supplied. Null docket references remain in the table and agency totals. Attachments, source text and extraction results are separate observations; missing text or file URLs do not prove the publisher received no attachment. Agency-partitioned publication supports scoped record queries. For historical attachment metadata, join comment_attachments and comment_attachment_coverage on both comment_id and modify_date.
+What people and organizations told federal agencies through Regulations.gov. Dates run from 1990. A comment with no attachment listed here may still have had one, so check the original before you say it didn't.
+
+**One row.** One comment posted on Regulations.gov. One posting can stand for many submissions.
+
+**Technical notes.** One posted public-comment record, linked to its stated docket and parent document when those references are supplied. Null docket references remain in the table and agency totals. Attachments, source text and extraction results are separate observations; missing text or file URLs do not prove the publisher received no attachment. Agency-partitioned publication supports scoped record queries. For historical attachment metadata, join comment_attachments and comment_attachment_coverage on both comment_id and modify_date.
 
 **Coverage.** True range, floored and open-ended. Posted dates are stated from 1990-01-01 rather than from the raw minimum of year 0000, on the same publisher defect as `documents`; the mirror is rebuilt from the catalog, so the latest posted date is a query (`SELECT max(posted_date)`), not a stated bound. See the data-quality note. *(measured 2026-10-03)*
 

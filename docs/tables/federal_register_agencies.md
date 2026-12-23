@@ -2,9 +2,13 @@
 
 # `federal_register_agencies`
 
-**Federal Register typed document agencies (Layer 1)**
+**Agencies named on Federal Register documents**
 
-Physical typed child table (`federal_register_agencies.parquet`) holding one row per publisher agency entry on a Federal Register document in zero-based source order, including `id`, `parent_id`, `raw_name`, `name`, `slug`, `url`, `json_url`, and `member_names`. Distinct from the legacy MCP SQL relationship views `federal_register_agencies_occurrences` and `federal_register_agencies_pairs` over `federal_register`, which expose only `(document_number, publication_date, source_ordinal, target_key)` without full agency attributes or URLs.
+The agencies each Federal Register document lists as its publisher. A document from two agencies appears twice, so count documents, not rows. Runs from January 3, 1994.
+
+**One row.** One agency listed on one document.
+
+**Technical notes.** Physical typed child table (`federal_register_agencies.parquet`) holding one row per publisher agency entry on a Federal Register document in zero-based source order, including `id`, `parent_id`, `raw_name`, `name`, `slug`, `url`, `json_url`, and `member_names`. Distinct from the legacy MCP SQL relationship views `federal_register_agencies_occurrences` and `federal_register_agencies_pairs` over `federal_register`, which expose only `(document_number, publication_date, source_ordinal, target_key)` without full agency attributes or URLs. Grain: One row per publisher agency entry (`document_number`, `publication_date`, `position`).
 
 **Coverage.** Derived: one row per element of `agencies` on every document in `federal_register_documents` (from 1994-01-03 onward). *(measured 2026-11-28)*
 

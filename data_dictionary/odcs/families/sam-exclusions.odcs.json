@@ -24,8 +24,8 @@
       "physicalName": "sam_exclusion_observations.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "SAM detailed exclusion observations",
-      "description": "SAM detailed exclusion observations with exact original evidence and complete native cells.",
+      "businessName": "People and companies barred from federal contracts",
+      "description": "Active entries on the government's list of people and organizations excluded from federal contracts or aid, from SAM.gov. Past exclusions aren't included, so a missing name doesn't mean it was never listed.",
       "properties": [
         {
           "name": "snapshot_id",
@@ -578,7 +578,7 @@
           "description": "Final physical line of the native CSV record, preserving multiline fields."
         }
       ],
-      "dataGranularityDescription": "One selected capture and native CSV record ordinal.",
+      "dataGranularityDescription": "One entry on the list.",
       "tags": [
         "subject:reference",
         "coverage:not_a_range"
@@ -920,6 +920,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "SAM detailed exclusion observations with exact original evidence and complete native cells. Grain: One selected capture and native CSV record ordinal."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -935,8 +940,8 @@
       "physicalName": "sam_exclusion_snapshots.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "SAM exclusions source snapshots",
-      "description": "Exact selected original, declared scope and observed population counts.",
+      "businessName": "When the federal exclusions list was downloaded",
+      "description": "A maintenance log of each SAM.gov exclusions file used in this catalog, with the number of entries.",
       "properties": [
         {
           "name": "snapshot_id",
@@ -1122,7 +1127,7 @@
           "description": "Selected observations with at least one unqualified non-ASCII field. Identify affected fields and records through the observation table."
         }
       ],
-      "dataGranularityDescription": "One original capture, scope and explicit text encoding.",
+      "dataGranularityDescription": "One downloaded file.",
       "tags": [
         "subject:reference",
         "coverage:not_a_range"
@@ -1142,6 +1147,11 @@
           "vendor": "spicy-regs",
           "property": "parquetFooterVerified",
           "value": false
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Exact selected original, declared scope and observed population counts. Grain: One original capture, scope and explicit text encoding."
         },
         {
           "vendor": "ddk",
@@ -1184,7 +1194,7 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "6a0ebf0914e9b32453272beb0fce077b026262f72900bf9244344963eeab4765"
+      "value": "66705e0c69ddcc609be375e181f28451c7498444c8486428df57a80cc70fc8bf"
     },
     {
       "vendor": "spicy-regs",

@@ -2,9 +2,13 @@
 
 # `treasury_debt_observations`
 
-**Treasury daily debt balances**
+**National debt on selected days**
 
-Treasury Debt to the Penny stock balances for explicitly selected dates, retaining exact dollars and source release identity.
+The total federal debt at the end of selected days, to the penny, from the Treasury. A day's balance is what was owed in all, not what was borrowed that day. Many days aren't included.
+
+**One row.** One day's balance, from one Treasury update.
+
+**Technical notes.** Treasury Debt to the Penny stock balances for explicitly selected dates, retaining exact dollars and source release identity. Grain: One captured daily observation per source release; refreshed releases remain distinguishable.
 
 **Coverage.** Sampled: explicitly selected Debt to the Penny observation dates for United States federal debt. A balance is a stock, not borrowing during the day or a budget deficit. Missing requested dates refuse rather than substituting the latest observation. *(measured 2026-10-20)*
 

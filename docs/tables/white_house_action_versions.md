@@ -2,9 +2,13 @@
 
 # `white_house_action_versions`
 
-**White House action source versions**
+**White House nominations and appointments**
 
-One exact retained White House action-page version with source text, native category and literal dates. Related official-document facts may overlap; equivalence remains unresolved.
+Announcements of nominations and appointments from the White House website, with their text. Covers selected dates. Edited pages are kept as separate versions.
+
+**One row.** One version of one web page.
+
+**Technical notes.** One exact retained White House action-page version with source text, native category and literal dates. Related official-document facts may overlap; equivalence remains unresolved.
 
 **Coverage.** Window. Explicitly selected nominations and appointments category pages and article HTML within a declared publication-date window. Changed HTML remains a separate version. This does not establish historical completeness or current legal effect. *(measured 2026-11-13)*
 

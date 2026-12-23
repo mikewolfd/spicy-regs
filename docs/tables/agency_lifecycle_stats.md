@@ -2,9 +2,13 @@
 
 # `agency_lifecycle_stats`
 
-**Time to final rule by agency**
+**Typical time to a final rule by agency**
 
-Estimated days to a final rule by agency and stratum, using Aalen–Johansen cumulative incidence with withdrawal as a competing outcome and 95% intervals. Cells pool all proposal years; fewer than 30 rules suppress estimates. NULL quartiles mean the estimate never reaches that probability. Routine families exist only for FAA, EPA and USCG. Each docketed proceeding counts separately, including proposals naming several dockets. Cohort estimates require filtering and recomputing the underlying lifecycles.
+Estimates of how many days agencies take to turn a proposed rule into a final one. All years are pooled together. Groups of fewer than 30 rules have no estimate.
+
+**One row.** One agency, or all agencies together, and one group of rules.
+
+**Technical notes.** Estimated days to a final rule by agency and stratum, using Aalen–Johansen cumulative incidence with withdrawal as a competing outcome and 95% intervals. Cells pool all proposal years; fewer than 30 rules suppress estimates. NULL quartiles mean the estimate never reaches that probability. Routine families exist only for FAA, EPA and USCG. Each docketed proceeding counts separately, including proposals naming several dockets. Cohort estimates require filtering and recomputing the underlying lifecycles. Grain: One agency (or all agencies) and one stratum of rules.
 
 **Coverage.** Derived from `rulemaking_lifecycles` with a survival outcome, every proposal year together (no cohort window), per `agency_code` as the proceeding states it (no department roll-up: HHS, CMS and FDA are separate cells). A cell covering fewer than 30 rules is suppressed. *(measured 2026-09-27)*
 

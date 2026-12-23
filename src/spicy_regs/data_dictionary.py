@@ -226,7 +226,7 @@ def data_quality_prose_errors(table: str, data_quality: str) -> list[str]:
 
 def _prose_sentences(entry: dict | None) -> list[tuple[str, str]]:
     """``(field, sentence)`` for each sentence of one entry's prose; ``field`` as ``pinned_sentences`` names it."""
-    fields = {name: (entry or {}).get(name) for name in ("summary", "coverage", "data_quality")}
+    fields = {name: (entry or {}).get(name) for name in ("summary", "technical_notes", "coverage", "data_quality")}
     fields |= {f"columns.{name}": text for name, text in ((entry or {}).get("columns") or {}).items()}
     return [
         (field, sentence)
@@ -1792,6 +1792,8 @@ def check_descriptions(
         entry = descriptions[table] or {}
         if not (entry.get("summary") or "").strip():
             errors.append(f"[{table}] missing a 'summary' in descriptions.yaml")
+        if not (entry.get("grain") or "").strip():
+            errors.append(f"[{table}] missing a 'grain' (what one row is) in descriptions.yaml")
         if not (entry.get("label") or "").strip():
             errors.append(f"[{table}] missing a 'label' in descriptions.yaml")
         if not (entry.get("coverage") or "").strip():
@@ -1926,7 +1928,7 @@ def table_labels(descriptions: dict) -> dict[str, str]:
 
 
 def table_coverage(descriptions: dict) -> dict[str, dict[str, str]]:
-    """Return ``{table: {label, coverage, data_quality, summary}}`` for a catalog.
+    """Return ``{table: {label, summary, grain, technical_notes, coverage, data_quality}}`` for a catalog.
 
     ``coverage`` is a written statement, not a computed min/max, because a
     computed range lies for three of these classes in three different ways: a
@@ -1947,6 +1949,8 @@ def table_coverage(descriptions: dict) -> dict[str, dict[str, str]]:
             "measured_on": str((entry or {}).get("measured_on", "")),
             "data_quality": (entry or {}).get("data_quality", ""),
             "summary": (entry or {}).get("summary", ""),
+            "grain": (entry or {}).get("grain", ""),
+            "technical_notes": (entry or {}).get("technical_notes", ""),
         }
         for table, entry in descriptions.items()
     }
@@ -1971,6 +1975,10 @@ def _render_table_page(
         lines += [f"**{label}**", ""]
     if summary:
         lines += [summary, ""]
+    if grain := (entry.get("grain") or "").strip():
+        lines += [f"**One row.** {grain}", ""]
+    if technical_notes := (entry.get("technical_notes") or "").strip():
+        lines += [f"**Technical notes.** {technical_notes}", ""]
     coverage = (entry.get("coverage") or "").strip()
     if coverage:
         measured_on = str(entry.get("measured_on") or "").strip()
@@ -2259,6 +2267,8 @@ def build_catalog(descriptions: dict, schemas: dict[str, list[tuple[str, str]]])
                 **({"category": descriptions[table]["category"]} if descriptions[table].get("category") else {}),
                 **({"category": table_category(table)} if table_category(table) else {}),
                 "summary": coverage[table]["summary"],
+                "grain": coverage[table]["grain"],
+                "technical_notes": coverage[table]["technical_notes"] or None,
                 "coverage": coverage[table]["coverage"],
                 "kind": coverage_kind(coverage[table]["coverage"]),
                 "measured_on": coverage[table]["measured_on"],

@@ -2,9 +2,13 @@
 
 # `docket_attributes`
 
-**Regulations.gov docket attributes**
+**Extra details for rulemaking dockets**
 
-One row per Regulations.gov docket, keyed by `docket_id`, with the attributes the thin `dockets` table does not carry: keywords, short title, program, organization, subtypes, status, effective date and the agency's display properties. `effective_date` is TIMESTAMPTZ and `keywords` a string list (decision 67). Projected from each record's API attributes by SpicyDocs' contract.
+More about each Regulations.gov docket: keywords, short title, program, status and effective date. Use it with Rulemaking dockets.
+
+**One row.** One docket on Regulations.gov.
+
+**Technical notes.** One row per Regulations.gov docket, keyed by `docket_id`, with the attributes the thin `dockets` table does not carry: keywords, short title, program, organization, subtypes, status, effective date and the agency's display properties. `effective_date` is TIMESTAMPTZ and `keywords` a string list (decision 67). Projected from each record's API attributes by SpicyDocs' contract.
 
 **Coverage.** True range. Every docket record in the Mirrulations mirror, read whole by `run-attributes-sweep` and kept current by the daily regulations ETL. DocSpec's API capture of 2026-09-02 is the input baseline (receipt `regulations-attributes-20260926/`); the published count is the live pin. *(measured 2026-09-27)*
 

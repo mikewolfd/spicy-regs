@@ -2,9 +2,13 @@
 
 # `fec_agency_mapping_dispositions`
 
-**FEC agency processing results**
+**How FEC agency reports were read**
 
-Records whether each saved agency source record produced data, contained only structure, or could not be interpreted.
+A maintenance log showing which parts of the Federal Election Commission's own reports were turned into data, and which couldn't be read.
+
+**One row.** One saved piece of an agency report and what happened to it.
+
+**Technical notes.** Records whether each saved agency source record produced data, contained only structure, or could not be interpreted. Grain: One explicit mapping disposition for one native agency source record.
 
 **Coverage.** Sampled. Supported observations from retained agency XML, HTML and Word native observations. The retained selection is explicit in fec_collections and its source-generation evidence; this declaration does not establish complete FEC history or current publication. *(measured 2026-10-01)*
 

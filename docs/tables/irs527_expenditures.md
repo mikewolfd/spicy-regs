@@ -2,9 +2,13 @@
 
 # `irs527_expenditures`
 
-**IRS Form 8872 Schedule B expenditures**
+**Spending by political organizations**
 
-Itemized expenditures (record type B) reported on IRS Form 8872 Schedule B in PolOrgsFullData.zip, retaining literal amounts, dates, and ISO-8859-1 text.
+Payments that political organizations (527 groups) reported to the IRS, with who was paid and why. A payment can repeat in an amended report.
+
+**One row.** One payment on one report.
+
+**Technical notes.** Itemized expenditures (record type B) reported on IRS Form 8872 Schedule B in PolOrgsFullData.zip, retaining literal amounts, dates, and ISO-8859-1 text. Grain: One Schedule B expenditure record line in the captured IRS 527 archive.
 
 **Coverage.** Not a range. All Schedule B expenditure records present in the captured IRS Section 527 PolOrgsFullData.zip archive. *(measured 2026-11-25)*
 

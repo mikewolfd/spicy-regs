@@ -2,9 +2,13 @@
 
 # `house_disclosure_pages`
 
-**House disclosure source pages**
+**Pages of House members' trade reports**
 
-One visited original PDF page, preserving native text and explicit image/layout failures.
+The text of each page read from selected House trade reports, with pages that couldn't be read marked.
+
+**One row.** One page of one report.
+
+**Technical notes.** One visited original PDF page, preserving native text and explicit image/layout failures.
 
 **Coverage.** Sampled. One declared retained index snapshot and explicitly selected periodic transaction report originals. Other categories are discovery only; image-form extraction and source-wide completeness remain unqualified. *(measured 2026-11-13)*
 
