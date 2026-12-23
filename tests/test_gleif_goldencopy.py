@@ -197,9 +197,17 @@ def test_gleif_goldencopy_pipeline_builds_all_8_tables_and_enforces_invariants(
 
 
 def test_stream_3b_meta_fragment_valid() -> None:
+    from spicy_regs.transforms.build_gleif_goldencopy import SCHEMAS as GLEIF_SCHEMAS
+    from spicy_regs.transforms.build_pudl_ex21 import SCHEMA as PUDL_SCHEMA, TABLE as PUDL_TABLE
+
     frag_path = Path(__file__).resolve().parents[1] / "fragments" / "stream_3b_meta.json"
     doc = json.loads(frag_path.read_text(encoding="utf-8"))
     assert doc["stream"] == "3B"
     assert len(doc["family_tables"]["gleif-goldencopy"]) == 8
     assert doc["family_tables"]["pudl-sec-ex21"] == ["pudl_ex21_subsidiaries"]
-    assert set(doc["tables"]) == set(doc["family_tables"]["gleif-goldencopy"]) | {"pudl_ex21_subsidiaries"}
+    all_schemas = {**GLEIF_SCHEMAS, PUDL_TABLE: PUDL_SCHEMA}
+    assert set(doc["tables"]) == set(all_schemas)
+    # P2-5: verify 1:1 column parity between stream_3b_meta.json and Arrow schemas for all 9 tables!
+    for tbl_name, schema in all_schemas.items():
+        meta_cols = [c["column_name"] for c in doc["tables"][tbl_name]["columns"]]
+        assert meta_cols == schema.names, f"Column mismatch in stream_3b_meta.json for {tbl_name}"

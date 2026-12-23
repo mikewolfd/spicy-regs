@@ -42,6 +42,11 @@
         {"column_name": "registration_authority_id", "column_type": "VARCHAR", "description": "GLEIF Registration Authority code (e.g. RA000744 FDIC, RA000665 SEC EDGAR, RA000599 Colorado SOS, RA000608 Illinois SOS)."},
         {"column_name": "registration_authority_entity_id", "column_type": "VARCHAR", "description": "Raw local registry identifier as published; never merge bare against fdic_cert or sec."},
         {"column_name": "gleif_ra_entity", "column_type": "VARCHAR", "description": "Composite RefSpec gleif-ra-entity-id (<ra_code>|<jurisdiction>|<native_id>), NULL for sentinel RA888888/RA999999 or malformed values."},
+        {"column_name": "validation_sources", "column_type": "VARCHAR", "description": "GLEIF L1 Registration.ValidationSources corroboration level."},
+        {"column_name": "validation_authority_id", "column_type": "VARCHAR", "description": "GLEIF L1 Registration.ValidationAuthority.ValidationAuthorityID."},
+        {"column_name": "validation_authority_entity_id", "column_type": "VARCHAR", "description": "GLEIF L1 Registration.ValidationAuthority.ValidationAuthorityEntityID."},
+        {"column_name": "initial_registration_date", "column_type": "VARCHAR", "description": "ISO-8601 Registration.InitialRegistrationDate timestamp."},
+        {"column_name": "last_update_date", "column_type": "VARCHAR", "description": "ISO-8601 Registration.LastUpdateDate timestamp."},
         {"column_name": "is_fund", "column_type": "BOOLEAN", "description": "True when entity matches gleif_profile fund exclusion (FUND category or SEC series/805- registry ID)."},
         {"column_name": "snapshot_date", "column_type": "DATE", "description": "UTC date of the coherent 08:00 UTC Golden Copy publish."},
         {"column_name": "source_locator_json", "column_type": "VARCHAR", "description": "Compact JSON locator naming archive member, SHA-256, and CSV record number."}
@@ -56,7 +61,9 @@
       "identity_columns": ["child_lei", "parent_lei", "relationship_type", "relationship_period_start"],
       "columns": [
         {"column_name": "child_lei", "column_type": "VARCHAR", "description": "StartNode LEI (child / subsidiary / fund)."},
+        {"column_name": "child_node_type", "column_type": "VARCHAR", "description": "Relationship.StartNode.NodeIDType (expected LEI)."},
         {"column_name": "parent_lei", "column_type": "VARCHAR", "description": "EndNode LEI (direct or ultimate consolidating parent)."},
+        {"column_name": "parent_node_type", "column_type": "VARCHAR", "description": "Relationship.EndNode.NodeIDType (expected LEI)."},
         {"column_name": "relationship_type", "column_type": "VARCHAR", "description": "RR-CDF RelationshipType (IS_DIRECTLY_CONSOLIDATED_BY, IS_ULTIMATELY_CONSOLIDATED_BY, fund relations, branches)."},
         {"column_name": "relationship_status", "column_type": "VARCHAR", "description": "RR-CDF RelationshipStatus (ACTIVE, INACTIVE)."},
         {"column_name": "registration_status", "column_type": "VARCHAR", "description": "RR-CDF RegistrationStatus (PUBLISHED, LAPSED, RETIRED, etc.)."},
@@ -69,6 +76,9 @@
         {"column_name": "accounting_period_end", "column_type": "VARCHAR", "description": "ACCOUNTING_PERIOD endDate."},
         {"column_name": "document_filing_period_start", "column_type": "VARCHAR", "description": "DOCUMENT_FILING_PERIOD startDate."},
         {"column_name": "document_filing_period_end", "column_type": "VARCHAR", "description": "DOCUMENT_FILING_PERIOD endDate."},
+        {"column_name": "initial_registration_date", "column_type": "VARCHAR", "description": "ISO-8601 Registration.InitialRegistrationDate timestamp."},
+        {"column_name": "last_update_date", "column_type": "VARCHAR", "description": "ISO-8601 Registration.LastUpdateDate timestamp."},
+        {"column_name": "managing_lou", "column_type": "VARCHAR", "description": "LEI of the Managing Local Operating Unit (Registration.ManagingLOU)."},
         {"column_name": "snapshot_date", "column_type": "DATE", "description": "UTC date of the Golden Copy publish."},
         {"column_name": "source_locator_json", "column_type": "VARCHAR", "description": "Compact JSON locator."}
       ]
@@ -96,7 +106,13 @@
       "summary": "Official GLEIF ISO 9362 BIC to ISO 17442 LEI crosswalk.",
       "subject": "corporate_identity",
       "kind": "snapshot",
-      "identity_columns": ["bic", "lei"]
+      "identity_columns": ["bic", "lei"],
+      "columns": [
+        {"column_name": "bic", "column_type": "VARCHAR", "description": "ISO 9362 8- or 11-character Business Identifier Code."},
+        {"column_name": "lei", "column_type": "VARCHAR", "description": "ISO 17442 20-character Legal Entity Identifier."},
+        {"column_name": "snapshot_date", "column_type": "DATE", "description": "UTC snapshot date."},
+        {"column_name": "source_locator_json", "column_type": "VARCHAR", "description": "Compact JSON locator."}
+      ]
     },
     "gleif_crosswalk_isin": {
       "table": "gleif_crosswalk_isin",
@@ -104,7 +120,14 @@
       "summary": "Official GLEIF ISO 6166 ISIN security-to-issuer LEI mapping. Strictly a SpicyRegs security reference table, never an organization identity merge key.",
       "subject": "corporate_identity",
       "kind": "snapshot",
-      "identity_columns": ["isin", "lei"]
+      "identity_columns": ["isin", "lei"],
+      "columns": [
+        {"column_name": "isin", "column_type": "VARCHAR", "description": "ISO 6166 12-character security International Securities Identification Number."},
+        {"column_name": "lei", "column_type": "VARCHAR", "description": "Issuer ISO 17442 20-character Legal Entity Identifier."},
+        {"column_name": "security_mapping_only", "column_type": "BOOLEAN", "description": "Constant TRUE; security-to-issuer reference only, never an org identity merge key."},
+        {"column_name": "snapshot_date", "column_type": "DATE", "description": "UTC snapshot date."},
+        {"column_name": "source_locator_json", "column_type": "VARCHAR", "description": "Compact JSON locator."}
+      ]
     },
     "gleif_crosswalk_mic": {
       "table": "gleif_crosswalk_mic",
@@ -112,7 +135,13 @@
       "summary": "Official GLEIF ISO 10383 MIC to ISO 17442 LEI crosswalk.",
       "subject": "corporate_identity",
       "kind": "snapshot",
-      "identity_columns": ["mic", "lei"]
+      "identity_columns": ["mic", "lei"],
+      "columns": [
+        {"column_name": "mic", "column_type": "VARCHAR", "description": "ISO 10383 4-character Market Identifier Code."},
+        {"column_name": "lei", "column_type": "VARCHAR", "description": "Operating entity ISO 17442 20-character Legal Entity Identifier."},
+        {"column_name": "snapshot_date", "column_type": "DATE", "description": "UTC snapshot date."},
+        {"column_name": "source_locator_json", "column_type": "VARCHAR", "description": "Compact JSON locator."}
+      ]
     },
     "gleif_crosswalk_oc": {
       "table": "gleif_crosswalk_oc",
@@ -120,7 +149,16 @@
       "summary": "Official GLEIF OpenCorporates-to-LEI crosswalk carrying license_tier='odbl_restricted'; consumers must honor export_tier before exporting.",
       "subject": "corporate_identity",
       "kind": "snapshot",
-      "identity_columns": ["oc_id", "lei"]
+      "identity_columns": ["oc_id", "lei"],
+      "columns": [
+        {"column_name": "oc_jurisdiction_code", "column_type": "VARCHAR", "description": "OpenCorporates lowercase jurisdiction code (e.g. us_de)."},
+        {"column_name": "oc_company_number", "column_type": "VARCHAR", "description": "OpenCorporates registry company number."},
+        {"column_name": "oc_id", "column_type": "VARCHAR", "description": "OpenCorporates canonical entity identifier or URL."},
+        {"column_name": "lei", "column_type": "VARCHAR", "description": "ISO 17442 20-character Legal Entity Identifier."},
+        {"column_name": "license_tier", "column_type": "VARCHAR", "description": "License tier tag (odbl_restricted); never export into public_clean tables."},
+        {"column_name": "snapshot_date", "column_type": "DATE", "description": "UTC snapshot date."},
+        {"column_name": "source_locator_json", "column_type": "VARCHAR", "description": "Compact JSON locator."}
+      ]
     },
     "gleif_crosswalk_gem": {
       "table": "gleif_crosswalk_gem",
@@ -128,7 +166,13 @@
       "summary": "Official GLEIF Global Energy Monitor entity ID to LEI crosswalk.",
       "subject": "corporate_identity",
       "kind": "snapshot",
-      "identity_columns": ["gem_id", "lei"]
+      "identity_columns": ["gem_id", "lei"],
+      "columns": [
+        {"column_name": "gem_id", "column_type": "VARCHAR", "description": "Global Energy Monitor entity identifier."},
+        {"column_name": "lei", "column_type": "VARCHAR", "description": "ISO 17442 20-character Legal Entity Identifier."},
+        {"column_name": "snapshot_date", "column_type": "DATE", "description": "UTC snapshot date."},
+        {"column_name": "source_locator_json", "column_type": "VARCHAR", "description": "Compact JSON locator."}
+      ]
     },
     "pudl_ex21_subsidiaries": {
       "table": "pudl_ex21_subsidiaries",
