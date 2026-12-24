@@ -13,6 +13,10 @@ Entries link to the pull request that introduced the change.
   in row groups of 8,000 rows instead of 32,000, so spicygov.ai can read one
   bill's cosponsors straight from the table. Rows, order and columns are
   unchanged.
+- **Comment counts open by saying they are posted records.** The notes on
+  `feed_summary`, `agency_stats` and `comments_index` now start with "not comments
+  received", because the DDK site shows the first sentence beside the number. No
+  value changes.
 
 - **The DDK catalog says where each table comes from and when it was published.**
   339 of 352 tables name their original sources, with links, from

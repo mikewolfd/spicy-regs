@@ -579,7 +579,7 @@
       {
         "column_name": "row_count",
         "column_type": "BIGINT",
-        "description": "Number of posted comment records in the group. These are posted comment records, not comments received: an agency posts one record for a mass-mail campaign that can stand for thousands of submissions (EPA-HQ-OW-2022-0114 has 1,629 posted records for about 122,200 comments EPA received). To estimate submissions received, sum `comments.duplicate_comments` as its description says; this table does not carry it."
+        "description": "Posted comment records in the group, not comments received. An agency posts one record for a mass-mail campaign that can stand for thousands of submissions (EPA-HQ-OW-2022-0114 has 1,629 posted records for about 122,200 comments EPA received). To estimate submissions received, sum `comments.duplicate_comments` as its description says; this table does not carry it."
       }
     ],
     "subject": "rulemaking",
@@ -710,7 +710,7 @@
       {
         "column_name": "comment_count",
         "column_type": "BIGINT",
-        "description": "Posted comments on the docket, summed from `comments_index`, less those on a posting Regulations.gov removed (`documents.publisher_status`). 0 when none. These are posted comment records, not comments received: an agency posts one record for a mass-mail campaign that can stand for thousands of submissions (EPA-HQ-OW-2022-0114 has 1,629 posted records for about 122,200 comments EPA received). To estimate submissions received, sum `comments.duplicate_comments` as its description says; this table does not carry it."
+        "description": "Comment records posted on the docket, not comments received. An agency posts one record for a mass-mail campaign that can stand for thousands of submissions (EPA-HQ-OW-2022-0114 has 1,629 posted records for about 122,200 comments EPA received). Summed from `comments_index`, less those on a posting Regulations.gov removed (`documents.publisher_status`). 0 when none. To estimate submissions received, sum `comments.duplicate_comments` as its description says; this table does not carry it."
       },
       {
         "column_name": "comment_end_date",
@@ -781,7 +781,7 @@
       {
         "column_name": "comment_count",
         "column_type": "BIGINT",
-        "description": "Posted comments on the agency's dockets, summed from `comments_index`, less those on a posting Regulations.gov removed. These are posted comment records, not comments received: an agency posts one record for a mass-mail campaign that can stand for thousands of submissions (EPA-HQ-OW-2022-0114 has 1,629 posted records for about 122,200 comments EPA received). To estimate submissions received, sum `comments.duplicate_comments` as its description says; this table does not carry it."
+        "description": "Comment records posted on the agency's dockets, not comments received. An agency posts one record for a mass-mail campaign that can stand for thousands of submissions (EPA-HQ-OW-2022-0114 has 1,629 posted records for about 122,200 comments EPA received). Summed from `comments_index`, less those on a posting Regulations.gov removed. To estimate submissions received, sum `comments.duplicate_comments` as its description says; this table does not carry it."
       }
     ],
     "subject": "rulemaking",

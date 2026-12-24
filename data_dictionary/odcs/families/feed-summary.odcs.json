@@ -175,7 +175,7 @@
               "value": "BIGINT"
             }
           ],
-          "description": "Posted comments on the docket, summed from `comments_index`, less those on a posting Regulations.gov removed (`documents.publisher_status`). 0 when none. These are posted comment records, not comments received: an agency posts one record for a mass-mail campaign that can stand for thousands of submissions (EPA-HQ-OW-2022-0114 has 1,629 posted records for about 122,200 comments EPA received). To estimate submissions received, sum `comments.duplicate_comments` as its description says; this table does not carry it."
+          "description": "Comment records posted on the docket, not comments received. An agency posts one record for a mass-mail campaign that can stand for thousands of submissions (EPA-HQ-OW-2022-0114 has 1,629 posted records for about 122,200 comments EPA received). Summed from `comments_index`, less those on a posting Regulations.gov removed (`documents.publisher_status`). 0 when none. To estimate submissions received, sum `comments.duplicate_comments` as its description says; this table does not carry it."
         },
         {
           "name": "comment_end_date",
@@ -314,7 +314,7 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "21c329453690de3a2327b4f2a719612b34cc90d54d2a7cb3640b6fb4c457eeb1"
+      "value": "db458695b512529bf5a100f40bb64ef5f6c615fd704a3ec60a407c7d94cf75a3"
     },
     {
       "vendor": "spicy-regs",
