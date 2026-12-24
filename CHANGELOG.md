@@ -7,8 +7,20 @@ Entries link to the pull request that introduced the change.
 
 ## [Unreleased]
 
+### Fixed
+
+- **A changed record left for a later night is no longer forgotten.** When a
+  House communication or committee meeting had changed at Congress.gov but its
+  detail was not read that night, nothing recorded that. After January 3, when
+  the 119th Congress becomes the previous one, such a record might never have
+  been listed again. Each run now names these records for the next one.
+
 ### Changed
 
+- **Nominations save a night's progress when Congress.gov is slow.** The
+  nominations job stops asking for details 20 minutes into a run and publishes
+  what it read; the next run takes the rest, newest first. From December 20 to
+  24 the nominations job hit its 30-minute limit each night and published nothing.
 - **Bill cosponsors download in smaller pieces.** `bill_cosponsors` is written
   in row groups of 8,000 rows instead of 32,000, so spicygov.ai can read one
   bill's cosponsors straight from the table. Rows, order and columns are
