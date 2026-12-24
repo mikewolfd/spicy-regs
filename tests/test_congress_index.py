@@ -110,6 +110,29 @@ def test_a_run_publishes_every_listed_record_and_details_only_the_sampled_ones(t
     assert len(reader.details) == len(DETAILED[table])
 
 
+def test_a_run_past_its_deadline_publishes_what_it_read_and_the_next_run_takes_the_rest(tmp_path):
+    ticks = iter([0, 1, 100, 101, 102, 103, 104, 105, 106])
+    rows, reader = _run(tmp_path, "house_communications", max_details=3, deadline_seconds=50, clock=lambda: next(ticks))
+    first = reader.details
+    assert len(first) == 1, "the build starts at 0, one detail begins at 1, and none after 50"
+    marker = INDEX_SPECS["house_communications"].detail_marker
+    assert sum(row[marker] is not None for row in rows) == 1
+    assert len(rows) > 3, "every listed record is still published"
+
+    seed(tmp_path, "house_communications", rows)
+    _, reader = _run(tmp_path, "house_communications", max_details=2)
+    assert len(reader.details) == 2 and not set(first) & set(reader.details)
+
+
+def test_nominations_deferred_by_the_deadline_are_read_by_the_next_run(tmp_path):
+    ticks = iter([0] + [100] * 50)
+    rows, reader = _run(tmp_path, "nominations", deadline_seconds=50, clock=lambda: next(ticks))
+    assert reader.details == [] and rows and all(row["detail_read"] == "false" for row in rows)
+    seed(tmp_path, "nominations", rows)
+    _, reader = _run(tmp_path, "nominations")
+    assert len(reader.details) == len(rows)
+
+
 def test_nominations_preserve_list_rows_when_relationship_details_are_unavailable(tmp_path):
     rows, reader = _run(tmp_path, "nominations")
     listed = json.loads((FIXTURES / "nomination-119.json").read_text())["nominations"]

@@ -9,6 +9,10 @@ Entries link to the pull request that introduced the change.
 
 ### Changed
 
+- **Nominations save a night's progress when Congress.gov is slow.** The
+  Congress index tables stop asking for details 20 minutes into a run and publish
+  what they read; the next run takes the rest, newest first. From December 20 to
+  24 the nominations job hit its 30-minute limit each night and published nothing.
 - **Bill cosponsors download in smaller pieces.** `bill_cosponsors` is written
   in row groups of 8,000 rows instead of 32,000, so spicygov.ai can read one
   bill's cosponsors straight from the table. Rows, order and columns are
