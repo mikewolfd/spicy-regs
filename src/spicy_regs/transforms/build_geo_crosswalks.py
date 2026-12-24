@@ -335,20 +335,28 @@ def verify_corpus_file(parquet_path: Path) -> VerifiedCorpusFile:
         )
 
     actual_size = parquet_path.stat().st_size
-    expected_size = meta.get("size_bytes")
-    if expected_size is not None and int(expected_size) != actual_size:
+    for required_field in ("size_bytes", "row_count", "col_count"):
+        raw_val = meta.get(required_field)
+        if isinstance(raw_val, bool) or not isinstance(raw_val, int) or raw_val < 0:
+            raise ValueError(
+                f"Missing or invalid non-negative integer {required_field!r} in {meta_path.name}: {raw_val!r}"
+            )
+    if meta["size_bytes"] != actual_size:
         raise ValueError(
-            f"Byte size mismatch for {parquet_path.name}: expected {expected_size}, got {actual_size}"
+            f"Byte size mismatch for {parquet_path.name}: expected {meta['size_bytes']}, got {actual_size}"
         )
 
-    pf = pq.ParquetFile(parquet_path)
+    try:
+        pf = pq.ParquetFile(parquet_path)
+    except (pa.ArrowException, OSError, ValueError) as error:
+        raise ValueError(f"Corrupt or unreadable Parquet file {parquet_path.name}: {error}") from error
     actual_rows = pf.metadata.num_rows
     actual_cols = pf.metadata.num_columns
-    if meta.get("row_count") is not None and int(meta["row_count"]) != actual_rows:
+    if meta["row_count"] != actual_rows:
         raise ValueError(
             f"Row count mismatch for {parquet_path.name}: expected {meta['row_count']}, got {actual_rows}"
         )
-    if meta.get("col_count") is not None and int(meta["col_count"]) != actual_cols:
+    if meta["col_count"] != actual_cols:
         raise ValueError(
             f"Column count mismatch for {parquet_path.name}: expected {meta['col_count']}, got {actual_cols}"
         )
@@ -435,12 +443,14 @@ def validate_cd119_geoid(value: str) -> str:
         return value
     if state not in VOTING_STATE_FIPS:
         raise ValueError(f"Non-voting jurisdiction {state!r} must use Census '98' delegate code, got {value!r}")
-    if cd == "00":
-        if state not in AT_LARGE_STATE_FIPS_119:
-            raise ValueError(f"State {state!r} is not a 119th Congress at-large state: {value!r}")
+    if state in AT_LARGE_STATE_FIPS_119:
+        if cd != "00":
+            raise ValueError(f"119th Congress at-large state {state!r} must use '00' district code, got {value!r}")
         return value
-    if not (1 <= int(cd) <= 53):
-        raise ValueError(f"Voting 119th Congress district number out of range: {value!r}")
+    if cd == "00":
+        raise ValueError(f"State {state!r} is not a 119th Congress at-large state: {value!r}")
+    if not (1 <= int(cd) <= 52):
+        raise ValueError(f"Voting 119th Congress district number out of range (01-52): {value!r}")
     return value
 
 
@@ -495,12 +505,27 @@ def _check_ratio(value: Any, label: str) -> float:
     return max(0.0, min(1.0, num))
 
 
+def _check_nonnegative_int(value: Any, label: str) -> int:
+    if value is None or isinstance(value, bool) or not isinstance(value, int):
+        raise ValueError(f"{label} must be a non-negative integer, got {value!r}")
+    if value < 0:
+        raise ValueError(f"{label} must be non-negative, got {value!r}")
+    return value
+
+
 def _check_period(year_raw: Any, quarter_raw: Any) -> tuple[int, int, str]:
-    year = int(year_raw)
-    quarter = int(quarter_raw)
-    if year < 2010 or year > 2100 or quarter not in {1, 2, 3, 4}:
+    if (
+        year_raw is None
+        or quarter_raw is None
+        or isinstance(year_raw, bool)
+        or isinstance(quarter_raw, bool)
+        or not isinstance(year_raw, int)
+        or not isinstance(quarter_raw, int)
+    ):
         raise ValueError(f"Invalid HUD release period year={year_raw!r}, quarter={quarter_raw!r}")
-    return year, quarter, f"{year}Q{quarter}"
+    if year_raw < 2010 or year_raw > 2100 or quarter_raw not in {1, 2, 3, 4}:
+        raise ValueError(f"Invalid HUD release period year={year_raw!r}, quarter={quarter_raw!r}")
+    return year_raw, quarter_raw, f"{year_raw}Q{quarter_raw}"
 
 
 def _build_hud_zip_table(
@@ -508,6 +533,7 @@ def _build_hud_zip_table(
     *,
     kind: str,
     destination: Path,
+    expected_period: str | None = None,
     tolerance: float = RATIO_SUM_TOLERANCE,
 ) -> dict[str, Any]:
     """Validate, enrich, audit split-ZIP ratios, and write one HUD ZIP crosswalk table."""
@@ -528,6 +554,10 @@ def _build_hud_zip_table(
 
     for raw in table.to_pylist():
         year, quarter, period = _check_period(raw["year"], raw["quarter"])
+        if expected_period is not None and period != expected_period:
+            raise ValueError(
+                f"{verified.path.name} row period {period!r} differs from declared hud_period {expected_period!r}"
+            )
         zip5 = validate_zip5(raw["zip5"])
         zip3 = zip5[:3]
         if _ZIP3_RE.fullmatch(zip3) is None:
@@ -702,7 +732,7 @@ def _build_cd119_county_table(
     *,
     destination: Path,
     tolerance: float = RATIO_SUM_TOLERANCE,
-) -> dict[str, Any]:
+) -> tuple[dict[str, Any], dict[tuple[int, str, str], tuple[int, int]]]:
     """Validate and write Census 119th CD -> 2022+ County (including CT Planning Regions)."""
     raw_sha = verified.raw_sha256
     if isinstance(raw_sha, dict):
@@ -726,12 +756,14 @@ def _build_cd119_county_table(
     county_share_sums: dict[str, float] = defaultdict(float)
     cd_share_sums: dict[str, float] = defaultdict(float)
     ct_regions: set[str] = set()
+    ct_bridge_areas: dict[tuple[int, str, str], tuple[int, int]] = {}
     water_only_rows = 0
 
     for raw in table.to_pylist():
-        congress = int(raw["congress"])
-        if congress != 119:
-            raise ValueError(f"Expected 119th Congress rows only, got congress={congress}")
+        raw_congress = raw["congress"]
+        if isinstance(raw_congress, bool) or not isinstance(raw_congress, int) or raw_congress != 119:
+            raise ValueError(f"Expected 119th Congress rows only, got congress={raw_congress!r}")
+        congress = raw_congress
         district_geoid = validate_cd119_geoid(str(raw["cd_geoid_119"]))
         county_geoid = validate_county_fips_2022(str(raw["county_fips_2022"]))
         if district_geoid[:2] != county_geoid[:2]:
@@ -743,18 +775,55 @@ def _build_cd119_county_table(
         seen_keys.add(key)
 
         via_ct = bool(raw["via_ct_town_bridge"])
-        if district_geoid[:2] == "09":
-            if not via_ct:
-                raise ValueError(f"Connecticut row {key!r} must carry via_ct_town_bridge=True")
+        is_ct = district_geoid[:2] == "09"
+        if via_ct != is_ct:
+            raise ValueError(
+                f"via_ct_town_bridge must equal (state_fips == '09') on {key!r}, got via_ct_town_bridge={via_ct!r}"
+            )
+        if is_ct:
             ct_regions.add(county_geoid)
+
+        arealand_cd = _check_nonnegative_int(raw["arealand_cd"], "arealand_cd")
+        areawater_cd = _check_nonnegative_int(raw["areawater_cd"], "areawater_cd")
+        arealand_county = _check_nonnegative_int(raw["arealand_county"], "arealand_county")
+        areawater_county = _check_nonnegative_int(raw["areawater_county"], "areawater_county")
+        arealand_part = _check_nonnegative_int(raw["arealand_part"], "arealand_part")
+        areawater_part = _check_nonnegative_int(raw["areawater_part"], "areawater_part")
+        county_cd_count = _check_nonnegative_int(raw["county_cd_count"], "county_cd_count")
 
         is_water_only = district_geoid[2:] == "ZZ"
         if is_water_only:
+            if arealand_part != 0 or arealand_cd != 0:
+                raise ValueError(
+                    f"Water-only district {key!r} must have zero land area, got arealand_part={arealand_part}, arealand_cd={arealand_cd}"
+                )
             water_only_rows += 1
 
         county_share = _check_ratio(raw["county_land_share_in_cd"], "county_land_share_in_cd")
         cd_share = _check_ratio(raw["cd_land_share_from_county"], "cd_land_share_from_county")
         exact_share = _check_ratio(raw["cd_exact_land_share"], "cd_exact_land_share")
+
+        expected_county_share = (arealand_part / arealand_county) if arealand_county > 0 else 0.0
+        if abs(county_share - expected_county_share) > tolerance:
+            raise ValueError(
+                f"cd119_county county_land_share_in_cd mismatch on {key!r}: "
+                f"reported={county_share:.6f}, area_ratio={expected_county_share:.6f}"
+            )
+        if arealand_cd > 0:
+            expected_cd_share = arealand_part / arealand_cd
+        elif areawater_cd > 0:
+            expected_cd_share = areawater_part / areawater_cd
+        else:
+            expected_cd_share = 0.0
+        if abs(cd_share - expected_cd_share) > tolerance:
+            raise ValueError(
+                f"cd119_county cd_land_share_from_county mismatch on {key!r}: "
+                f"reported={cd_share:.6f}, area_ratio={expected_cd_share:.6f}"
+            )
+
+        if is_ct:
+            ct_bridge_areas[key] = (arealand_part, areawater_part)
+
         county_share_sums[county_geoid] += county_share
         cd_share_sums[district_geoid] += cd_share
 
@@ -770,15 +839,15 @@ def _build_cd119_county_table(
             "county_name": str(raw["county_name"]).strip(),
             "via_ct_town_bridge": via_ct,
             "is_water_only_district": is_water_only,
-            "arealand_cd_sqm": int(raw["arealand_cd"]),
-            "areawater_cd_sqm": int(raw["areawater_cd"]),
-            "arealand_county_sqm": int(raw["arealand_county"]),
-            "areawater_county_sqm": int(raw["areawater_county"]),
-            "arealand_part_sqm": int(raw["arealand_part"]),
-            "areawater_part_sqm": int(raw["areawater_part"]),
+            "arealand_cd_sqm": arealand_cd,
+            "areawater_cd_sqm": areawater_cd,
+            "arealand_county_sqm": arealand_county,
+            "areawater_county_sqm": areawater_county,
+            "arealand_part_sqm": arealand_part,
+            "areawater_part_sqm": areawater_part,
             "county_land_share_in_cd": county_share,
             "cd_land_share_from_county": cd_share,
-            "county_cd_count": int(raw["county_cd_count"]),
+            "county_cd_count": county_cd_count,
             "is_split_county": bool(raw["is_split_county"]),
             "cd_exact_land_share": exact_share,
             "requires_manski_bounds": bool(raw["requires_manski_bounds"]),
@@ -810,7 +879,7 @@ def _build_cd119_county_table(
 
     rows.sort(key=lambda r: (r["congress"], r["district_geoid"], r["county_geoid"]))
     write_rows(rows, destination, CD119_COUNTY_SCHEMA)
-    return {
+    audit = {
         "rows": len(rows),
         "distinct_cds": len(cd_share_sums),
         "distinct_counties": len(county_share_sums),
@@ -821,6 +890,7 @@ def _build_cd119_county_table(
         "output_bytes": destination.stat().st_size,
         "source_sha256": verified.sha256,
     }
+    return audit, ct_bridge_areas
 
 
 def _build_ct_town_bridge_table(
@@ -828,7 +898,7 @@ def _build_ct_town_bridge_table(
     *,
     destination: Path,
     tolerance: float = RATIO_SUM_TOLERANCE,
-) -> dict[str, Any]:
+) -> tuple[dict[str, Any], dict[tuple[int, str, str], tuple[int, int]]]:
     """Validate and write Connecticut 119th CD -> Town -> Legacy 2020 County -> 2022 Planning Region bridge."""
     raw_sha = verified.raw_sha256
     if not isinstance(raw_sha, str):
@@ -852,13 +922,17 @@ def _build_ct_town_bridge_table(
     rows: list[dict[str, Any]] = []
     seen_keys: set[tuple[int, str, str]] = set()
     town_share_sums: dict[str, float] = defaultdict(float)
+    cd_share_sums: dict[str, float] = defaultdict(float)
+    town_to_region: dict[str, str] = {}
+    ct_agg_areas: dict[tuple[int, str, str], list[int]] = defaultdict(lambda: [0, 0])
     planning_regions: set[str] = set()
     legacy_counties: set[str] = set()
 
     for raw in raw_rows:
-        congress = int(raw["congress"])
-        if congress != 119:
-            raise ValueError(f"Expected 119th Congress rows only, got congress={congress}")
+        raw_congress = raw["congress"]
+        if isinstance(raw_congress, bool) or not isinstance(raw_congress, int) or raw_congress != 119:
+            raise ValueError(f"Expected 119th Congress rows only, got congress={raw_congress!r}")
+        congress = raw_congress
         district_geoid = validate_cd119_geoid(str(raw["cd_geoid_119"]))
         if district_geoid[:2] != "09":
             raise ValueError(f"CT town bridge row must belong to state FIPS '09', got {district_geoid!r}")
@@ -872,14 +946,42 @@ def _build_ct_town_bridge_table(
         # the Planning Region prefix while preserving the exact 5-digit FIPS 55 town suffix.
         town_2022 = validate_ct_town_fips(county_2022 + town_2020[5:], expected_county=county_2022)
 
+        prior_region = town_to_region.get(town_2020)
+        if prior_region is not None and prior_region != county_2022:
+            raise ValueError(
+                f"CT town {town_2020!r} maps to inconsistent Planning Regions: {prior_region!r} vs {county_2022!r}"
+            )
+        town_to_region[town_2020] = county_2022
+
         key = (congress, district_geoid, town_2020)
         if key in seen_keys:
             raise ValueError(f"Duplicate ct_town_bridge key: {key!r}")
         seen_keys.add(key)
 
+        arealand_cd = _check_nonnegative_int(raw["arealand_cd"], "arealand_cd")
+        arealand_town = _check_nonnegative_int(raw["arealand_cousub"], "arealand_cousub")
+        arealand_part = _check_nonnegative_int(raw["arealand_part"], "arealand_part")
+        areawater_part = _check_nonnegative_int(raw["areawater_part"], "areawater_part")
+
         town_share = _check_ratio(raw["town_land_share_in_cd"], "town_land_share_in_cd")
         cd_share = _check_ratio(raw["cd_land_share_from_town"], "cd_land_share_from_town")
+
+        if arealand_town > 0 and abs(town_share - (arealand_part / arealand_town)) > tolerance:
+            raise ValueError(
+                f"ct_town_bridge town_land_share_in_cd mismatch on {key!r}: "
+                f"reported={town_share:.6f}, area_ratio={arealand_part / arealand_town:.6f}"
+            )
+        if arealand_cd > 0 and abs(cd_share - (arealand_part / arealand_cd)) > tolerance:
+            raise ValueError(
+                f"ct_town_bridge cd_land_share_from_town mismatch on {key!r}: "
+                f"reported={cd_share:.6f}, area_ratio={arealand_part / arealand_cd:.6f}"
+            )
+
         town_share_sums[town_2020] += town_share
+        cd_share_sums[district_geoid] += cd_share
+        agg_key = (congress, district_geoid, county_2022)
+        ct_agg_areas[agg_key][0] += arealand_part
+        ct_agg_areas[agg_key][1] += areawater_part
         planning_regions.add(county_2022)
         legacy_counties.add(county_2020)
 
@@ -895,10 +997,10 @@ def _build_ct_town_bridge_table(
             "town_name": str(raw["town_name"]).strip(),
             "county_geoid_2020": county_2020,
             "county_geoid": county_2022,
-            "arealand_cd_sqm": int(raw["arealand_cd"]),
-            "arealand_town_sqm": int(raw["arealand_cousub"]),
-            "arealand_part_sqm": int(raw["arealand_part"]),
-            "areawater_part_sqm": int(raw["areawater_part"]),
+            "arealand_cd_sqm": arealand_cd,
+            "arealand_town_sqm": arealand_town,
+            "arealand_part_sqm": arealand_part,
+            "areawater_part_sqm": areawater_part,
             "town_land_share_in_cd": town_share,
             "cd_land_share_from_town": cd_share,
             "is_split_town": town_counts[town_2020] > 1,
@@ -919,18 +1021,29 @@ def _build_ct_town_bridge_table(
             )
         max_town_dev = max(max_town_dev, dev)
 
+    max_cd_dev = 0.0
+    for district_geoid, total in cd_share_sums.items():
+        dev = abs(total - 1.0)
+        if dev > tolerance:
+            raise ValueError(
+                f"ct_town_bridge cd_land_share_from_town conservation failure for district={district_geoid}: sum={total:.6f}"
+            )
+        max_cd_dev = max(max_cd_dev, dev)
+
     rows.sort(key=lambda r: (r["congress"], r["district_geoid"], r["ct_town_fips_2020"]))
     write_rows(rows, destination, CT_TOWN_BRIDGE_SCHEMA)
-    return {
+    audit = {
         "rows": len(rows),
         "distinct_towns": len(town_share_sums),
         "split_towns": sum(1 for c in town_counts.values() if c > 1),
         "legacy_counties": len(legacy_counties),
         "planning_regions": len(planning_regions),
         "max_town_share_deviation": max_town_dev,
+        "max_cd_share_deviation": max_cd_dev,
         "output_bytes": destination.stat().st_size,
         "source_sha256": verified.sha256,
     }
+    return audit, {k: (v[0], v[1]) for k, v in ct_agg_areas.items()}
 
 
 def build_geo_crosswalks(
@@ -941,9 +1054,15 @@ def build_geo_crosswalks(
     cd119_county_source: Path,
     ct_town_bridge_source: Path,
     output_dir: Path,
+    expected_hud_period: str | None = None,
     max_family_bytes: int = MAX_FAMILY_BYTES,
 ) -> tuple[dict[str, Path], dict[str, VerifiedCorpusFile], dict[str, Any]]:
     """Verify local inputs, build all 5 tabular Parquet tables atomically, and enforce < 5 MB ceiling."""
+    if isinstance(max_family_bytes, bool) or not isinstance(max_family_bytes, int) or max_family_bytes <= 0:
+        raise ValueError(f"max_family_bytes must be a positive integer, got {max_family_bytes!r}")
+    if expected_hud_period is not None and not re.fullmatch(r"[0-9]{4}Q[1-4]", expected_hud_period):
+        raise ValueError(f"expected_hud_period must match YYYYQ[1-4], got {expected_hud_period!r}")
+
     output_dir = Path(output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
 
@@ -958,22 +1077,39 @@ def build_geo_crosswalks(
     with TemporaryDirectory(dir=output_dir) as scratch:
         scratch_dir = Path(scratch)
         tmp_paths = {name: scratch_dir / f"{name}.parquet" for name in TABLES}
+        cd119_audit, cd119_ct_areas = _build_cd119_county_table(
+            verified[CD119_COUNTY_TABLE], destination=tmp_paths[CD119_COUNTY_TABLE]
+        )
+        ct_audit, ct_town_agg_areas = _build_ct_town_bridge_table(
+            verified[CT_TOWN_BRIDGE_TABLE], destination=tmp_paths[CT_TOWN_BRIDGE_TABLE]
+        )
+        if cd119_ct_areas != ct_town_agg_areas:
+            raise ValueError(
+                "Cross-table Connecticut bridge mismatch: geo_cd119_ct_town_bridge land/water area sums "
+                "do not match via_ct_town_bridge rows in geo_cd119_county"
+            )
+
         audits = {
             ZIP_CD119_TABLE: _build_hud_zip_table(
-                verified[ZIP_CD119_TABLE], kind="zip_cd119", destination=tmp_paths[ZIP_CD119_TABLE]
+                verified[ZIP_CD119_TABLE],
+                kind="zip_cd119",
+                destination=tmp_paths[ZIP_CD119_TABLE],
+                expected_period=expected_hud_period,
             ),
             ZIP_COUNTY_TABLE: _build_hud_zip_table(
-                verified[ZIP_COUNTY_TABLE], kind="zip_county", destination=tmp_paths[ZIP_COUNTY_TABLE]
+                verified[ZIP_COUNTY_TABLE],
+                kind="zip_county",
+                destination=tmp_paths[ZIP_COUNTY_TABLE],
+                expected_period=expected_hud_period,
             ),
             ZIP_CBSA_TABLE: _build_hud_zip_table(
-                verified[ZIP_CBSA_TABLE], kind="zip_cbsa", destination=tmp_paths[ZIP_CBSA_TABLE]
+                verified[ZIP_CBSA_TABLE],
+                kind="zip_cbsa",
+                destination=tmp_paths[ZIP_CBSA_TABLE],
+                expected_period=expected_hud_period,
             ),
-            CD119_COUNTY_TABLE: _build_cd119_county_table(
-                verified[CD119_COUNTY_TABLE], destination=tmp_paths[CD119_COUNTY_TABLE]
-            ),
-            CT_TOWN_BRIDGE_TABLE: _build_ct_town_bridge_table(
-                verified[CT_TOWN_BRIDGE_TABLE], destination=tmp_paths[CT_TOWN_BRIDGE_TABLE]
-            ),
+            CD119_COUNTY_TABLE: cd119_audit,
+            CT_TOWN_BRIDGE_TABLE: ct_audit,
         }
 
         total_bytes = sum(tmp_paths[name].stat().st_size for name in TABLES)

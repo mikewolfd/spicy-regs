@@ -30612,7 +30612,7 @@
       {
         "column_name": "county_cd_count",
         "column_type": "INTEGER",
-        "description": "Number of 119th Congressional Districts intersecting this county or Planning Region."
+        "description": "Number of positive-land-area (arealand_part_sqm > 0) 119th Congressional District intersections for this county or Planning Region (excluding zero-land water-only intersections such as 17ZZ, 33ZZ, and zero-land slivers 1212 and 4106)."
       },
       {
         "column_name": "is_split_county",
@@ -30627,7 +30627,7 @@
       {
         "column_name": "requires_manski_bounds",
         "column_type": "BOOLEAN",
-        "description": "TRUE when the district includes split-county land area where county-only statistics require ecological-inference bounds."
+        "description": "TRUE when cd_exact_land_share < 0.50 (more than half of the 119th Congressional District's land area lies in split counties, where county-only statistics require ecological-inference bounds; districts with 0.50 <= cd_exact_land_share < 1.0 still contain split-county land even though requires_manski_bounds is FALSE)."
       },
       {
         "column_name": "source_sha256",

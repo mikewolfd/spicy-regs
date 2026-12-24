@@ -38,10 +38,10 @@ Offline Census 2020 relationship table linking every 119th U.S. Congressional Di
 | `areawater_part_sqm` | `BIGINT` | Water area of the intersection between this district and county in square meters. |
 | `county_land_share_in_cd` | `DOUBLE` | Fraction of the county's land area inside this 119th Congressional District (in [0, 1]; sums to 1.0 per county; 0.0 on water-only ZZ rows). |
 | `cd_land_share_from_county` | `DOUBLE` | Fraction of the 119th Congressional District's land area contributed by this county (or water-area fraction on zero-land ZZ rows; sums to 1.0 per district). |
-| `county_cd_count` | `INTEGER` | Number of 119th Congressional Districts intersecting this county or Planning Region. |
+| `county_cd_count` | `INTEGER` | Number of positive-land-area (arealand_part_sqm > 0) 119th Congressional District intersections for this county or Planning Region (excluding zero-land water-only intersections such as 17ZZ, 33ZZ, and zero-land slivers 1212 and 4106). |
 | `is_split_county` | `BOOLEAN` | TRUE when this county or Planning Region intersects more than one 119th Congressional District. |
 | `cd_exact_land_share` | `DOUBLE` | Fraction of the 119th Congressional District's land area contained within unsplit single-district counties. |
-| `requires_manski_bounds` | `BOOLEAN` | TRUE when the district includes split-county land area where county-only statistics require ecological-inference bounds. |
+| `requires_manski_bounds` | `BOOLEAN` | TRUE when cd_exact_land_share < 0.50 (more than half of the 119th Congressional District's land area lies in split counties, where county-only statistics require ecological-inference bounds; districts with 0.50 <= cd_exact_land_share < 1.0 still contain split-county land even though requires_manski_bounds is FALSE). |
 | `source_sha256` | `VARCHAR` | Exact SHA-256 digest (sha256:<hex>) of the verified local Census relationship Parquet input file. |
 | `raw_source_sha256_json` | `VARCHAR` | Compact JSON object recording the SHA-256 digests of the upstream Census rel2020 national text files (cd119_county and cd119_cousub). |
 | `geography_authority` | `VARCHAR` | RefSpec geography authority resource identifier governing the GEOID composition rules. |

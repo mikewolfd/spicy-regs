@@ -415,594 +415,6 @@
       "measurement": null
     },
     {
-      "child": "geo_cd119_ct_town_bridge",
-      "child_columns": [
-        "congress",
-        "district_geoid",
-        "county_geoid"
-      ],
-      "parent": "geo_cd119_county",
-      "parent_columns": [
-        "congress",
-        "district_geoid",
-        "county_geoid"
-      ],
-      "kind": "unmeasured",
-      "reason": "Connecticut town bridge rows aggregate into the corresponding (congress, district_geoid, county_geoid) 2022 Planning Region rows in geo_cd119_county.",
-      "measured_via": null,
-      "baseline_keys": 0,
-      "baseline_missing": 0,
-      "floor_pct": null,
-      "expected_cardinality": "one",
-      "measurement": null
-    },
-    {
-      "child": "geo_zip_cd119",
-      "child_columns": [
-        "district_geoid"
-      ],
-      "parent": "geo_cd119_county",
-      "parent_columns": [
-        "district_geoid"
-      ],
-      "kind": "unmeasured",
-      "reason": "Canonical RefSpec 119th congressional district GEOIDs in geo_zip_cd119 (after delegate 98 normalization; excluding null HUD unassigned or non-represented rows) match geo_cd119_county.district_geoid.",
-      "measured_via": null,
-      "baseline_keys": 0,
-      "baseline_missing": 0,
-      "floor_pct": null,
-      "expected_cardinality": "many",
-      "measurement": null
-    },
-    {
-      "child": "geo_zip_county",
-      "child_columns": [
-        "county_geoid"
-      ],
-      "parent": "geo_cd119_county",
-      "parent_columns": [
-        "county_geoid"
-      ],
-      "kind": "unmeasured",
-      "reason": "Canonical Census 2022 county and Connecticut Planning Region GEOIDs in geo_zip_county (excluding null HUD Pacific placeholder rows) match geo_cd119_county.county_geoid.",
-      "measured_via": null,
-      "baseline_keys": 0,
-      "baseline_missing": 0,
-      "floor_pct": null,
-      "expected_cardinality": "many",
-      "measurement": null
-    },
-    {
-      "child": "geo_cd119_county",
-      "child_columns": [
-        "district_geoid"
-      ],
-      "parent": "census_acs_congressional_district_observations",
-      "parent_columns": [
-        "district_geoid"
-      ],
-      "kind": "unmeasured",
-      "reason": "Census 119th congressional district GEOIDs join directly to census_acs_congressional_district_observations.district_geoid across the 50 states, DC, and PR; AS/GU/MP/VI territories in geo_cd119_county are outside the 52-jurisdiction ACS 5-year scope.",
-      "measured_via": null,
-      "baseline_keys": 0,
-      "baseline_missing": 0,
-      "floor_pct": null,
-      "expected_cardinality": "many",
-      "measurement": null
-    },
-    {
-      "child": "geo_cd119_county",
-      "child_columns": [
-        "county_geoid"
-      ],
-      "parent": "census_acs_county_observations",
-      "parent_columns": [
-        "county_geoid"
-      ],
-      "kind": "unmeasured",
-      "reason": "Census 2022 county and Connecticut Planning Region GEOIDs join directly to census_acs_county_observations.county_geoid across the 50 states, DC, and PR; AS/GU/MP/VI territories in geo_cd119_county are outside the 52-jurisdiction ACS 5-year scope.",
-      "measured_via": null,
-      "baseline_keys": 0,
-      "baseline_missing": 0,
-      "floor_pct": null,
-      "expected_cardinality": "many",
-      "measurement": null
-    },
-    {
-      "child": "fec_receipts",
-      "child_columns": [
-        "contributor_zip"
-      ],
-      "parent": "geo_zip_cd119",
-      "parent_columns": [
-        "zip5"
-      ],
-      "kind": "unmeasured",
-      "reason": "FEC receipt contributor postal codes truncated to 5 digits via zip5 join to HUD USPS 119th congressional district crosswalk rows (many-to-many for split ZIPs; weight by res_ratio or tot_ratio).",
-      "measured_via": null,
-      "baseline_keys": 0,
-      "baseline_missing": 0,
-      "floor_pct": null,
-      "expected_cardinality": "many",
-      "measurement": null,
-      "normalization": {
-        "child_transforms": [
-          "zip5"
-        ],
-        "parent_transforms": [
-          "identity"
-        ]
-      }
-    },
-    {
-      "child": "fec_receipts",
-      "child_columns": [
-        "contributor_zip"
-      ],
-      "parent": "geo_zip_county",
-      "parent_columns": [
-        "zip5"
-      ],
-      "kind": "unmeasured",
-      "reason": "FEC receipt contributor postal codes truncated to 5 digits via zip5 join to HUD USPS 2022 county crosswalk rows (many-to-many for split ZIPs; weight by res_ratio or tot_ratio).",
-      "measured_via": null,
-      "baseline_keys": 0,
-      "baseline_missing": 0,
-      "floor_pct": null,
-      "expected_cardinality": "many",
-      "measurement": null,
-      "normalization": {
-        "child_transforms": [
-          "zip5"
-        ],
-        "parent_transforms": [
-          "identity"
-        ]
-      }
-    },
-    {
-      "child": "fec_receipts",
-      "child_columns": [
-        "contributor_zip"
-      ],
-      "parent": "geo_zip_cbsa",
-      "parent_columns": [
-        "zip5"
-      ],
-      "kind": "unmeasured",
-      "reason": "FEC receipt contributor postal codes truncated to 5 digits via zip5 join to HUD USPS CBSA crosswalk rows (many-to-many for split ZIPs; weight by res_ratio or tot_ratio).",
-      "measured_via": null,
-      "baseline_keys": 0,
-      "baseline_missing": 0,
-      "floor_pct": null,
-      "expected_cardinality": "many",
-      "measurement": null,
-      "normalization": {
-        "child_transforms": [
-          "zip5"
-        ],
-        "parent_transforms": [
-          "identity"
-        ]
-      }
-    },
-    {
-      "child": "fec_disbursements",
-      "child_columns": [
-        "payee_zip"
-      ],
-      "parent": "geo_zip_cd119",
-      "parent_columns": [
-        "zip5"
-      ],
-      "kind": "unmeasured",
-      "reason": "FEC disbursement payee postal codes truncated to 5 digits via zip5 join to HUD USPS 119th congressional district crosswalk rows (weight split ZIPs by bus_ratio or tot_ratio).",
-      "measured_via": null,
-      "baseline_keys": 0,
-      "baseline_missing": 0,
-      "floor_pct": null,
-      "expected_cardinality": "many",
-      "measurement": null,
-      "normalization": {
-        "child_transforms": [
-          "zip5"
-        ],
-        "parent_transforms": [
-          "identity"
-        ]
-      }
-    },
-    {
-      "child": "fec_disbursements",
-      "child_columns": [
-        "payee_zip"
-      ],
-      "parent": "geo_zip_county",
-      "parent_columns": [
-        "zip5"
-      ],
-      "kind": "unmeasured",
-      "reason": "FEC disbursement payee postal codes truncated to 5 digits via zip5 join to HUD USPS 2022 county crosswalk rows (weight split ZIPs by bus_ratio or tot_ratio).",
-      "measured_via": null,
-      "baseline_keys": 0,
-      "baseline_missing": 0,
-      "floor_pct": null,
-      "expected_cardinality": "many",
-      "measurement": null,
-      "normalization": {
-        "child_transforms": [
-          "zip5"
-        ],
-        "parent_transforms": [
-          "identity"
-        ]
-      }
-    },
-    {
-      "child": "fec_committee_master_observations",
-      "child_columns": [
-        "zip"
-      ],
-      "parent": "geo_zip_cd119",
-      "parent_columns": [
-        "zip5"
-      ],
-      "kind": "unmeasured",
-      "reason": "FEC committee master postal codes truncated to 5 digits via zip5 join to HUD USPS 119th congressional district crosswalk rows.",
-      "measured_via": null,
-      "baseline_keys": 0,
-      "baseline_missing": 0,
-      "floor_pct": null,
-      "expected_cardinality": "many",
-      "measurement": null,
-      "normalization": {
-        "child_transforms": [
-          "zip5"
-        ],
-        "parent_transforms": [
-          "identity"
-        ]
-      }
-    },
-    {
-      "child": "fec_committee_master_observations",
-      "child_columns": [
-        "zip"
-      ],
-      "parent": "geo_zip_county",
-      "parent_columns": [
-        "zip5"
-      ],
-      "kind": "unmeasured",
-      "reason": "FEC committee master postal codes truncated to 5 digits via zip5 join to HUD USPS 2022 county crosswalk rows.",
-      "measured_via": null,
-      "baseline_keys": 0,
-      "baseline_missing": 0,
-      "floor_pct": null,
-      "expected_cardinality": "many",
-      "measurement": null,
-      "normalization": {
-        "child_transforms": [
-          "zip5"
-        ],
-        "parent_transforms": [
-          "identity"
-        ]
-      }
-    },
-    {
-      "child": "irs_eo_bmf",
-      "child_columns": [
-        "zip_code"
-      ],
-      "parent": "geo_zip_cd119",
-      "parent_columns": [
-        "zip5"
-      ],
-      "kind": "unmeasured",
-      "reason": "IRS Exempt Organizations Business Master File postal codes truncated to 5 digits via zip5 bridge irs990_filings (via ein) to 119th congressional districts using HUD USPS split-ZIP ratios.",
-      "measured_via": null,
-      "baseline_keys": 0,
-      "baseline_missing": 0,
-      "floor_pct": null,
-      "expected_cardinality": "many",
-      "measurement": null,
-      "normalization": {
-        "child_transforms": [
-          "zip5"
-        ],
-        "parent_transforms": [
-          "identity"
-        ]
-      }
-    },
-    {
-      "child": "irs_eo_bmf",
-      "child_columns": [
-        "zip_code"
-      ],
-      "parent": "geo_zip_county",
-      "parent_columns": [
-        "zip5"
-      ],
-      "kind": "unmeasured",
-      "reason": "IRS Exempt Organizations Business Master File postal codes truncated to 5 digits via zip5 bridge irs990_filings (via ein) to Census 2022 counties using HUD USPS split-ZIP ratios.",
-      "measured_via": null,
-      "baseline_keys": 0,
-      "baseline_missing": 0,
-      "floor_pct": null,
-      "expected_cardinality": "many",
-      "measurement": null,
-      "normalization": {
-        "child_transforms": [
-          "zip5"
-        ],
-        "parent_transforms": [
-          "identity"
-        ]
-      }
-    },
-    {
-      "child": "irs_eo_bmf",
-      "child_columns": [
-        "zip_code"
-      ],
-      "parent": "geo_zip_cbsa",
-      "parent_columns": [
-        "zip5"
-      ],
-      "kind": "unmeasured",
-      "reason": "IRS Exempt Organizations Business Master File postal codes truncated to 5 digits via zip5 bridge irs990_filings (via ein) to OMB CBSAs using HUD USPS split-ZIP ratios.",
-      "measured_via": null,
-      "baseline_keys": 0,
-      "baseline_missing": 0,
-      "floor_pct": null,
-      "expected_cardinality": "many",
-      "measurement": null,
-      "normalization": {
-        "child_transforms": [
-          "zip5"
-        ],
-        "parent_transforms": [
-          "identity"
-        ]
-      }
-    },
-    {
-      "child": "irs527_form8871",
-      "child_columns": [
-        "mailing_address_zip_code"
-      ],
-      "parent": "geo_zip_cd119",
-      "parent_columns": [
-        "zip5"
-      ],
-      "kind": "unmeasured",
-      "reason": "IRS Section 527 political organization mailing postal codes truncated to 5 digits via zip5 join to HUD USPS 119th congressional district crosswalk rows.",
-      "measured_via": null,
-      "baseline_keys": 0,
-      "baseline_missing": 0,
-      "floor_pct": null,
-      "expected_cardinality": "many",
-      "measurement": null,
-      "normalization": {
-        "child_transforms": [
-          "zip5"
-        ],
-        "parent_transforms": [
-          "identity"
-        ]
-      }
-    },
-    {
-      "child": "irs527_contributions",
-      "child_columns": [
-        "contributor_address_zip_code"
-      ],
-      "parent": "geo_zip_cd119",
-      "parent_columns": [
-        "zip5"
-      ],
-      "kind": "unmeasured",
-      "reason": "IRS Section 527 contributor postal codes truncated to 5 digits via zip5 join to HUD USPS 119th congressional district crosswalk rows.",
-      "measured_via": null,
-      "baseline_keys": 0,
-      "baseline_missing": 0,
-      "floor_pct": null,
-      "expected_cardinality": "many",
-      "measurement": null,
-      "normalization": {
-        "child_transforms": [
-          "zip5"
-        ],
-        "parent_transforms": [
-          "identity"
-        ]
-      }
-    },
-    {
-      "child": "sam_entities",
-      "child_columns": [
-        "zip_code"
-      ],
-      "parent": "geo_zip_cd119",
-      "parent_columns": [
-        "zip5"
-      ],
-      "kind": "unmeasured",
-      "reason": "SAM.gov entity registration postal codes truncated to 5 digits via zip5 bridge usaspending_recipients (via uei) to 119th congressional districts using HUD USPS split-ZIP ratios.",
-      "measured_via": null,
-      "baseline_keys": 0,
-      "baseline_missing": 0,
-      "floor_pct": null,
-      "expected_cardinality": "many",
-      "measurement": null,
-      "normalization": {
-        "child_transforms": [
-          "zip5"
-        ],
-        "parent_transforms": [
-          "identity"
-        ]
-      }
-    },
-    {
-      "child": "sam_entities",
-      "child_columns": [
-        "zip_code"
-      ],
-      "parent": "geo_zip_county",
-      "parent_columns": [
-        "zip5"
-      ],
-      "kind": "unmeasured",
-      "reason": "SAM.gov entity registration postal codes truncated to 5 digits via zip5 bridge usaspending_recipients (via uei) to Census 2022 counties using HUD USPS split-ZIP ratios.",
-      "measured_via": null,
-      "baseline_keys": 0,
-      "baseline_missing": 0,
-      "floor_pct": null,
-      "expected_cardinality": "many",
-      "measurement": null,
-      "normalization": {
-        "child_transforms": [
-          "zip5"
-        ],
-        "parent_transforms": [
-          "identity"
-        ]
-      }
-    },
-    {
-      "child": "sam_entities",
-      "child_columns": [
-        "zip_code"
-      ],
-      "parent": "geo_zip_cbsa",
-      "parent_columns": [
-        "zip5"
-      ],
-      "kind": "unmeasured",
-      "reason": "SAM.gov entity registration postal codes truncated to 5 digits via zip5 bridge usaspending_recipients (via uei) to OMB CBSAs using HUD USPS split-ZIP ratios.",
-      "measured_via": null,
-      "baseline_keys": 0,
-      "baseline_missing": 0,
-      "floor_pct": null,
-      "expected_cardinality": "many",
-      "measurement": null,
-      "normalization": {
-        "child_transforms": [
-          "zip5"
-        ],
-        "parent_transforms": [
-          "identity"
-        ]
-      }
-    },
-    {
-      "child": "lobbying_filings",
-      "child_columns": [
-        "registrant_zip"
-      ],
-      "parent": "geo_zip_cd119",
-      "parent_columns": [
-        "zip5"
-      ],
-      "kind": "unmeasured",
-      "reason": "Senate Lobbying Disclosure Act registrant postal codes truncated to 5 digits via zip5 join to HUD USPS 119th congressional district crosswalk rows.",
-      "measured_via": null,
-      "baseline_keys": 0,
-      "baseline_missing": 0,
-      "floor_pct": null,
-      "expected_cardinality": "many",
-      "measurement": null,
-      "normalization": {
-        "child_transforms": [
-          "zip5"
-        ],
-        "parent_transforms": [
-          "identity"
-        ]
-      }
-    },
-    {
-      "child": "lobbying_filings",
-      "child_columns": [
-        "registrant_zip"
-      ],
-      "parent": "geo_zip_county",
-      "parent_columns": [
-        "zip5"
-      ],
-      "kind": "unmeasured",
-      "reason": "Senate Lobbying Disclosure Act registrant postal codes truncated to 5 digits via zip5 join to HUD USPS 2022 county crosswalk rows.",
-      "measured_via": null,
-      "baseline_keys": 0,
-      "baseline_missing": 0,
-      "floor_pct": null,
-      "expected_cardinality": "many",
-      "measurement": null,
-      "normalization": {
-        "child_transforms": [
-          "zip5"
-        ],
-        "parent_transforms": [
-          "identity"
-        ]
-      }
-    },
-    {
-      "child": "gsa_iolp_leases",
-      "child_columns": [
-        "zip_code"
-      ],
-      "parent": "geo_zip_cd119",
-      "parent_columns": [
-        "zip5"
-      ],
-      "kind": "unmeasured",
-      "reason": "GSA leased building postal codes truncated to 5 digits via zip5 join to HUD USPS 119th congressional district crosswalk rows.",
-      "measured_via": null,
-      "baseline_keys": 0,
-      "baseline_missing": 0,
-      "floor_pct": null,
-      "expected_cardinality": "many",
-      "measurement": null,
-      "normalization": {
-        "child_transforms": [
-          "zip5"
-        ],
-        "parent_transforms": [
-          "identity"
-        ]
-      }
-    },
-    {
-      "child": "gsa_iolp_properties",
-      "child_columns": [
-        "zip_code"
-      ],
-      "parent": "geo_zip_cd119",
-      "parent_columns": [
-        "zip5"
-      ],
-      "kind": "unmeasured",
-      "reason": "GSA owned property postal codes truncated to 5 digits via zip5 join to HUD USPS 119th congressional district crosswalk rows.",
-      "measured_via": null,
-      "baseline_keys": 0,
-      "baseline_missing": 0,
-      "floor_pct": null,
-      "expected_cardinality": "many",
-      "measurement": null,
-      "normalization": {
-        "child_transforms": [
-          "zip5"
-        ],
-        "parent_transforms": [
-          "identity"
-        ]
-      }
-    },
-    {
       "child": "bill_actions",
       "child_columns": [
         "bill_id"
@@ -12320,6 +11732,594 @@
         "receipt": "docs/evidence/join-courtlistener-scdb-2026-12-03.json",
         "measured_expected_cardinality": "one"
       }
+    },
+    {
+      "child": "geo_cd119_ct_town_bridge",
+      "child_columns": [
+        "congress",
+        "district_geoid",
+        "county_geoid"
+      ],
+      "parent": "geo_cd119_county",
+      "parent_columns": [
+        "congress",
+        "district_geoid",
+        "county_geoid"
+      ],
+      "kind": "unmeasured",
+      "reason": "Connecticut town bridge rows aggregate into the corresponding (congress, district_geoid, county_geoid) 2022 Planning Region rows in geo_cd119_county.",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
+      "child": "geo_zip_cd119",
+      "child_columns": [
+        "district_geoid"
+      ],
+      "parent": "geo_cd119_county",
+      "parent_columns": [
+        "district_geoid"
+      ],
+      "kind": "unmeasured",
+      "reason": "Canonical RefSpec 119th congressional district GEOIDs in geo_zip_cd119 (after delegate 98 normalization; excluding null HUD unassigned or non-represented rows) match geo_cd119_county.district_geoid.",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "many",
+      "measurement": null
+    },
+    {
+      "child": "geo_zip_county",
+      "child_columns": [
+        "county_geoid"
+      ],
+      "parent": "geo_cd119_county",
+      "parent_columns": [
+        "county_geoid"
+      ],
+      "kind": "unmeasured",
+      "reason": "Canonical Census 2022 county and Connecticut Planning Region GEOIDs in geo_zip_county (excluding null HUD Pacific placeholder rows) match geo_cd119_county.county_geoid.",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "many",
+      "measurement": null
+    },
+    {
+      "child": "geo_cd119_county",
+      "child_columns": [
+        "district_geoid"
+      ],
+      "parent": "census_acs_congressional_district_observations",
+      "parent_columns": [
+        "district_geoid"
+      ],
+      "kind": "unmeasured",
+      "reason": "Census 119th congressional district GEOIDs join directly to census_acs_congressional_district_observations.district_geoid across the 50 states, DC, and PR; AS/GU/MP/VI territories in geo_cd119_county are outside the 52-jurisdiction ACS 5-year scope.",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "many",
+      "measurement": null
+    },
+    {
+      "child": "geo_cd119_county",
+      "child_columns": [
+        "county_geoid"
+      ],
+      "parent": "census_acs_county_observations",
+      "parent_columns": [
+        "county_geoid"
+      ],
+      "kind": "unmeasured",
+      "reason": "Census 2022 county and Connecticut Planning Region GEOIDs join directly to census_acs_county_observations.county_geoid across the 50 states, DC, and PR; AS/GU/MP/VI territories in geo_cd119_county are outside the 52-jurisdiction ACS 5-year scope.",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "many",
+      "measurement": null
+    },
+    {
+      "child": "fec_receipts",
+      "child_columns": [
+        "contributor_zip"
+      ],
+      "parent": "geo_zip_cd119",
+      "parent_columns": [
+        "zip5"
+      ],
+      "kind": "unmeasured",
+      "reason": "FEC receipt contributor postal codes truncated to 5 digits via zip5 join to HUD USPS 119th congressional district crosswalk rows (many-to-many for split ZIPs; weight by res_ratio or tot_ratio).",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "many",
+      "measurement": null,
+      "normalization": {
+        "child_transforms": [
+          "zip5"
+        ],
+        "parent_transforms": [
+          "identity"
+        ]
+      }
+    },
+    {
+      "child": "fec_receipts",
+      "child_columns": [
+        "contributor_zip"
+      ],
+      "parent": "geo_zip_county",
+      "parent_columns": [
+        "zip5"
+      ],
+      "kind": "unmeasured",
+      "reason": "FEC receipt contributor postal codes truncated to 5 digits via zip5 join to HUD USPS 2022 county crosswalk rows (many-to-many for split ZIPs; weight by res_ratio or tot_ratio).",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "many",
+      "measurement": null,
+      "normalization": {
+        "child_transforms": [
+          "zip5"
+        ],
+        "parent_transforms": [
+          "identity"
+        ]
+      }
+    },
+    {
+      "child": "fec_receipts",
+      "child_columns": [
+        "contributor_zip"
+      ],
+      "parent": "geo_zip_cbsa",
+      "parent_columns": [
+        "zip5"
+      ],
+      "kind": "unmeasured",
+      "reason": "FEC receipt contributor postal codes truncated to 5 digits via zip5 join to HUD USPS CBSA crosswalk rows (many-to-many for split ZIPs; weight by res_ratio or tot_ratio).",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "many",
+      "measurement": null,
+      "normalization": {
+        "child_transforms": [
+          "zip5"
+        ],
+        "parent_transforms": [
+          "identity"
+        ]
+      }
+    },
+    {
+      "child": "fec_disbursements",
+      "child_columns": [
+        "payee_zip"
+      ],
+      "parent": "geo_zip_cd119",
+      "parent_columns": [
+        "zip5"
+      ],
+      "kind": "unmeasured",
+      "reason": "FEC disbursement payee postal codes truncated to 5 digits via zip5 join to HUD USPS 119th congressional district crosswalk rows (weight split ZIPs by bus_ratio or tot_ratio).",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "many",
+      "measurement": null,
+      "normalization": {
+        "child_transforms": [
+          "zip5"
+        ],
+        "parent_transforms": [
+          "identity"
+        ]
+      }
+    },
+    {
+      "child": "fec_disbursements",
+      "child_columns": [
+        "payee_zip"
+      ],
+      "parent": "geo_zip_county",
+      "parent_columns": [
+        "zip5"
+      ],
+      "kind": "unmeasured",
+      "reason": "FEC disbursement payee postal codes truncated to 5 digits via zip5 join to HUD USPS 2022 county crosswalk rows (weight split ZIPs by bus_ratio or tot_ratio).",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "many",
+      "measurement": null,
+      "normalization": {
+        "child_transforms": [
+          "zip5"
+        ],
+        "parent_transforms": [
+          "identity"
+        ]
+      }
+    },
+    {
+      "child": "fec_committee_master_observations",
+      "child_columns": [
+        "zip"
+      ],
+      "parent": "geo_zip_cd119",
+      "parent_columns": [
+        "zip5"
+      ],
+      "kind": "unmeasured",
+      "reason": "FEC committee master postal codes truncated to 5 digits via zip5 join to HUD USPS 119th congressional district crosswalk rows.",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "many",
+      "measurement": null,
+      "normalization": {
+        "child_transforms": [
+          "zip5"
+        ],
+        "parent_transforms": [
+          "identity"
+        ]
+      }
+    },
+    {
+      "child": "fec_committee_master_observations",
+      "child_columns": [
+        "zip"
+      ],
+      "parent": "geo_zip_county",
+      "parent_columns": [
+        "zip5"
+      ],
+      "kind": "unmeasured",
+      "reason": "FEC committee master postal codes truncated to 5 digits via zip5 join to HUD USPS 2022 county crosswalk rows.",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "many",
+      "measurement": null,
+      "normalization": {
+        "child_transforms": [
+          "zip5"
+        ],
+        "parent_transforms": [
+          "identity"
+        ]
+      }
+    },
+    {
+      "child": "irs_eo_bmf",
+      "child_columns": [
+        "zip_code"
+      ],
+      "parent": "geo_zip_cd119",
+      "parent_columns": [
+        "zip5"
+      ],
+      "kind": "unmeasured",
+      "reason": "IRS Exempt Organizations Business Master File postal codes truncated to 5 digits via zip5 bridge irs990_filings (via ein) to 119th congressional districts using HUD USPS split-ZIP ratios.",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "many",
+      "measurement": null,
+      "normalization": {
+        "child_transforms": [
+          "zip5"
+        ],
+        "parent_transforms": [
+          "identity"
+        ]
+      }
+    },
+    {
+      "child": "irs_eo_bmf",
+      "child_columns": [
+        "zip_code"
+      ],
+      "parent": "geo_zip_county",
+      "parent_columns": [
+        "zip5"
+      ],
+      "kind": "unmeasured",
+      "reason": "IRS Exempt Organizations Business Master File postal codes truncated to 5 digits via zip5 bridge irs990_filings (via ein) to Census 2022 counties using HUD USPS split-ZIP ratios.",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "many",
+      "measurement": null,
+      "normalization": {
+        "child_transforms": [
+          "zip5"
+        ],
+        "parent_transforms": [
+          "identity"
+        ]
+      }
+    },
+    {
+      "child": "irs_eo_bmf",
+      "child_columns": [
+        "zip_code"
+      ],
+      "parent": "geo_zip_cbsa",
+      "parent_columns": [
+        "zip5"
+      ],
+      "kind": "unmeasured",
+      "reason": "IRS Exempt Organizations Business Master File postal codes truncated to 5 digits via zip5 bridge irs990_filings (via ein) to OMB CBSAs using HUD USPS split-ZIP ratios.",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "many",
+      "measurement": null,
+      "normalization": {
+        "child_transforms": [
+          "zip5"
+        ],
+        "parent_transforms": [
+          "identity"
+        ]
+      }
+    },
+    {
+      "child": "irs527_form8871",
+      "child_columns": [
+        "mailing_address_zip_code"
+      ],
+      "parent": "geo_zip_cd119",
+      "parent_columns": [
+        "zip5"
+      ],
+      "kind": "unmeasured",
+      "reason": "IRS Section 527 political organization mailing postal codes truncated to 5 digits via zip5 join to HUD USPS 119th congressional district crosswalk rows.",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "many",
+      "measurement": null,
+      "normalization": {
+        "child_transforms": [
+          "zip5"
+        ],
+        "parent_transforms": [
+          "identity"
+        ]
+      }
+    },
+    {
+      "child": "irs527_contributions",
+      "child_columns": [
+        "contributor_address_zip_code"
+      ],
+      "parent": "geo_zip_cd119",
+      "parent_columns": [
+        "zip5"
+      ],
+      "kind": "unmeasured",
+      "reason": "IRS Section 527 contributor postal codes truncated to 5 digits via zip5 join to HUD USPS 119th congressional district crosswalk rows.",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "many",
+      "measurement": null,
+      "normalization": {
+        "child_transforms": [
+          "zip5"
+        ],
+        "parent_transforms": [
+          "identity"
+        ]
+      }
+    },
+    {
+      "child": "sam_entities",
+      "child_columns": [
+        "zip_code"
+      ],
+      "parent": "geo_zip_cd119",
+      "parent_columns": [
+        "zip5"
+      ],
+      "kind": "unmeasured",
+      "reason": "SAM.gov entity registration postal codes truncated to 5 digits via zip5 bridge usaspending_recipients (via uei) to 119th congressional districts using HUD USPS split-ZIP ratios.",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "many",
+      "measurement": null,
+      "normalization": {
+        "child_transforms": [
+          "zip5"
+        ],
+        "parent_transforms": [
+          "identity"
+        ]
+      }
+    },
+    {
+      "child": "sam_entities",
+      "child_columns": [
+        "zip_code"
+      ],
+      "parent": "geo_zip_county",
+      "parent_columns": [
+        "zip5"
+      ],
+      "kind": "unmeasured",
+      "reason": "SAM.gov entity registration postal codes truncated to 5 digits via zip5 bridge usaspending_recipients (via uei) to Census 2022 counties using HUD USPS split-ZIP ratios.",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "many",
+      "measurement": null,
+      "normalization": {
+        "child_transforms": [
+          "zip5"
+        ],
+        "parent_transforms": [
+          "identity"
+        ]
+      }
+    },
+    {
+      "child": "sam_entities",
+      "child_columns": [
+        "zip_code"
+      ],
+      "parent": "geo_zip_cbsa",
+      "parent_columns": [
+        "zip5"
+      ],
+      "kind": "unmeasured",
+      "reason": "SAM.gov entity registration postal codes truncated to 5 digits via zip5 bridge usaspending_recipients (via uei) to OMB CBSAs using HUD USPS split-ZIP ratios.",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "many",
+      "measurement": null,
+      "normalization": {
+        "child_transforms": [
+          "zip5"
+        ],
+        "parent_transforms": [
+          "identity"
+        ]
+      }
+    },
+    {
+      "child": "lobbying_filings",
+      "child_columns": [
+        "registrant_zip"
+      ],
+      "parent": "geo_zip_cd119",
+      "parent_columns": [
+        "zip5"
+      ],
+      "kind": "unmeasured",
+      "reason": "Senate Lobbying Disclosure Act registrant postal codes truncated to 5 digits via zip5 join to HUD USPS 119th congressional district crosswalk rows.",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "many",
+      "measurement": null,
+      "normalization": {
+        "child_transforms": [
+          "zip5"
+        ],
+        "parent_transforms": [
+          "identity"
+        ]
+      }
+    },
+    {
+      "child": "lobbying_filings",
+      "child_columns": [
+        "registrant_zip"
+      ],
+      "parent": "geo_zip_county",
+      "parent_columns": [
+        "zip5"
+      ],
+      "kind": "unmeasured",
+      "reason": "Senate Lobbying Disclosure Act registrant postal codes truncated to 5 digits via zip5 join to HUD USPS 2022 county crosswalk rows.",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "many",
+      "measurement": null,
+      "normalization": {
+        "child_transforms": [
+          "zip5"
+        ],
+        "parent_transforms": [
+          "identity"
+        ]
+      }
+    },
+    {
+      "child": "gsa_iolp_leases",
+      "child_columns": [
+        "zip_code"
+      ],
+      "parent": "geo_zip_cd119",
+      "parent_columns": [
+        "zip5"
+      ],
+      "kind": "unmeasured",
+      "reason": "GSA leased building postal codes truncated to 5 digits via zip5 join to HUD USPS 119th congressional district crosswalk rows.",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "many",
+      "measurement": null,
+      "normalization": {
+        "child_transforms": [
+          "zip5"
+        ],
+        "parent_transforms": [
+          "identity"
+        ]
+      }
+    },
+    {
+      "child": "gsa_iolp_properties",
+      "child_columns": [
+        "zip_code"
+      ],
+      "parent": "geo_zip_cd119",
+      "parent_columns": [
+        "zip5"
+      ],
+      "kind": "unmeasured",
+      "reason": "GSA owned property postal codes truncated to 5 digits via zip5 join to HUD USPS 119th congressional district crosswalk rows.",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "many",
+      "measurement": null,
+      "normalization": {
+        "child_transforms": [
+          "zip5"
+        ],
+        "parent_transforms": [
+          "identity"
+        ]
+      }
     }
   ],
   "processing_joins": [
@@ -15978,435 +15978,6 @@
         ]
       }
     ],
-    "geo_cd119_ct_town_bridge": [
-      {
-        "child_columns": [
-          "congress",
-          "district_geoid",
-          "county_geoid"
-        ],
-        "parent_table": "geo_cd119_county",
-        "parent_columns": [
-          "congress",
-          "district_geoid",
-          "county_geoid"
-        ]
-      }
-    ],
-    "geo_zip_cd119": [
-      {
-        "child_columns": [
-          "district_geoid"
-        ],
-        "parent_table": "geo_cd119_county",
-        "parent_columns": [
-          "district_geoid"
-        ]
-      }
-    ],
-    "geo_zip_county": [
-      {
-        "child_columns": [
-          "county_geoid"
-        ],
-        "parent_table": "geo_cd119_county",
-        "parent_columns": [
-          "county_geoid"
-        ]
-      }
-    ],
-    "geo_cd119_county": [
-      {
-        "child_columns": [
-          "district_geoid"
-        ],
-        "parent_table": "census_acs_congressional_district_observations",
-        "parent_columns": [
-          "district_geoid"
-        ]
-      },
-      {
-        "child_columns": [
-          "county_geoid"
-        ],
-        "parent_table": "census_acs_county_observations",
-        "parent_columns": [
-          "county_geoid"
-        ]
-      }
-    ],
-    "fec_receipts": [
-      {
-        "child_columns": [
-          "contributor_zip"
-        ],
-        "parent_table": "geo_zip_cd119",
-        "parent_columns": [
-          "zip5"
-        ]
-      },
-      {
-        "child_columns": [
-          "contributor_zip"
-        ],
-        "parent_table": "geo_zip_county",
-        "parent_columns": [
-          "zip5"
-        ]
-      },
-      {
-        "child_columns": [
-          "contributor_zip"
-        ],
-        "parent_table": "geo_zip_cbsa",
-        "parent_columns": [
-          "zip5"
-        ]
-      }
-    ],
-    "fec_disbursements": [
-      {
-        "child_columns": [
-          "payee_zip"
-        ],
-        "parent_table": "geo_zip_cd119",
-        "parent_columns": [
-          "zip5"
-        ]
-      },
-      {
-        "child_columns": [
-          "payee_zip"
-        ],
-        "parent_table": "geo_zip_county",
-        "parent_columns": [
-          "zip5"
-        ]
-      }
-    ],
-    "fec_committee_master_observations": [
-      {
-        "child_columns": [
-          "zip"
-        ],
-        "parent_table": "geo_zip_cd119",
-        "parent_columns": [
-          "zip5"
-        ]
-      },
-      {
-        "child_columns": [
-          "zip"
-        ],
-        "parent_table": "geo_zip_county",
-        "parent_columns": [
-          "zip5"
-        ]
-      }
-    ],
-    "irs_eo_bmf": [
-      {
-        "child_columns": [
-          "zip_code"
-        ],
-        "parent_table": "geo_zip_cd119",
-        "parent_columns": [
-          "zip5"
-        ]
-      },
-      {
-        "child_columns": [
-          "zip_code"
-        ],
-        "parent_table": "geo_zip_county",
-        "parent_columns": [
-          "zip5"
-        ]
-      },
-      {
-        "child_columns": [
-          "zip_code"
-        ],
-        "parent_table": "geo_zip_cbsa",
-        "parent_columns": [
-          "zip5"
-        ]
-      },
-      {
-        "child_columns": [
-          "source_region"
-        ],
-        "parent_table": "irs_eo_bmf_region_files",
-        "parent_columns": [
-          "source_region"
-        ]
-      },
-      {
-        "child_columns": [
-          "ein"
-        ],
-        "parent_table": "irs990_filings",
-        "parent_columns": [
-          "ein"
-        ]
-      },
-      {
-        "child_columns": [
-          "ein"
-        ],
-        "parent_table": "irs990_grants",
-        "parent_columns": [
-          "recipient_ein"
-        ]
-      },
-      {
-        "child_columns": [
-          "ein"
-        ],
-        "parent_table": "irs527_form8871",
-        "parent_columns": [
-          "ein"
-        ]
-      }
-    ],
-    "irs527_form8871": [
-      {
-        "child_columns": [
-          "mailing_address_zip_code"
-        ],
-        "parent_table": "geo_zip_cd119",
-        "parent_columns": [
-          "zip5"
-        ]
-      },
-      {
-        "child_columns": [
-          "ein"
-        ],
-        "parent_table": "irs990_filings",
-        "parent_columns": [
-          "ein"
-        ]
-      },
-      {
-        "child_columns": [
-          "ein"
-        ],
-        "parent_table": "irs990_grants",
-        "parent_columns": [
-          "recipient_ein"
-        ]
-      }
-    ],
-    "irs527_contributions": [
-      {
-        "child_columns": [
-          "contributor_address_zip_code"
-        ],
-        "parent_table": "geo_zip_cd119",
-        "parent_columns": [
-          "zip5"
-        ]
-      },
-      {
-        "child_columns": [
-          "form_id_number"
-        ],
-        "parent_table": "irs527_form8872",
-        "parent_columns": [
-          "form_id_number"
-        ]
-      }
-    ],
-    "sam_entities": [
-      {
-        "child_columns": [
-          "zip_code"
-        ],
-        "parent_table": "geo_zip_cd119",
-        "parent_columns": [
-          "zip5"
-        ]
-      },
-      {
-        "child_columns": [
-          "zip_code"
-        ],
-        "parent_table": "geo_zip_county",
-        "parent_columns": [
-          "zip5"
-        ]
-      },
-      {
-        "child_columns": [
-          "zip_code"
-        ],
-        "parent_table": "geo_zip_cbsa",
-        "parent_columns": [
-          "zip5"
-        ]
-      },
-      {
-        "child_columns": [
-          "state",
-          "congressional_district"
-        ],
-        "parent_table": "fec_election_results",
-        "parent_columns": [
-          "state",
-          "district"
-        ]
-      }
-    ],
-    "lobbying_filings": [
-      {
-        "child_columns": [
-          "registrant_zip"
-        ],
-        "parent_table": "geo_zip_cd119",
-        "parent_columns": [
-          "zip5"
-        ]
-      },
-      {
-        "child_columns": [
-          "registrant_zip"
-        ],
-        "parent_table": "geo_zip_county",
-        "parent_columns": [
-          "zip5"
-        ]
-      },
-      {
-        "child_columns": [
-          "registrant_id"
-        ],
-        "parent_table": "lobbying_registrants",
-        "parent_columns": [
-          "registrant_id"
-        ]
-      },
-      {
-        "child_columns": [
-          "client_id"
-        ],
-        "parent_table": "lobbying_clients",
-        "parent_columns": [
-          "client_id"
-        ]
-      }
-    ],
-    "gsa_iolp_leases": [
-      {
-        "child_columns": [
-          "zip_code"
-        ],
-        "parent_table": "geo_zip_cd119",
-        "parent_columns": [
-          "zip5"
-        ]
-      },
-      {
-        "child_columns": [
-          "snapshot_id",
-          "location_code"
-        ],
-        "parent_table": "gsa_iolp_properties",
-        "parent_columns": [
-          "snapshot_id",
-          "location_code"
-        ]
-      },
-      {
-        "child_columns": [
-          "snapshot_id"
-        ],
-        "parent_table": "gsa_iolp_snapshots",
-        "parent_columns": [
-          "snapshot_id"
-        ]
-      },
-      {
-        "child_columns": [
-          "congressional_district"
-        ],
-        "parent_table": "census_acs_congressional_district_observations",
-        "parent_columns": [
-          "district_geoid"
-        ]
-      },
-      {
-        "child_columns": [
-          "state",
-          "congressional_district"
-        ],
-        "parent_table": "sam_entities",
-        "parent_columns": [
-          "state",
-          "congressional_district"
-        ]
-      },
-      {
-        "child_columns": [
-          "zip_code"
-        ],
-        "parent_table": "sam_entities",
-        "parent_columns": [
-          "zip_code"
-        ]
-      },
-      {
-        "child_columns": [
-          "state",
-          "congressional_district"
-        ],
-        "parent_table": "fec_election_results",
-        "parent_columns": [
-          "state",
-          "district"
-        ]
-      },
-      {
-        "child_columns": [
-          "state",
-          "congressional_district"
-        ],
-        "parent_table": "members",
-        "parent_columns": [
-          "current_term_state",
-          "current_term_district"
-        ]
-      }
-    ],
-    "gsa_iolp_properties": [
-      {
-        "child_columns": [
-          "zip_code"
-        ],
-        "parent_table": "geo_zip_cd119",
-        "parent_columns": [
-          "zip5"
-        ]
-      },
-      {
-        "child_columns": [
-          "snapshot_id"
-        ],
-        "parent_table": "gsa_iolp_snapshots",
-        "parent_columns": [
-          "snapshot_id"
-        ]
-      },
-      {
-        "child_columns": [
-          "congressional_district"
-        ],
-        "parent_table": "census_acs_congressional_district_observations",
-        "parent_columns": [
-          "district_geoid"
-        ]
-      }
-    ],
     "bill_actions": [
       {
         "child_columns": [
@@ -17728,6 +17299,44 @@
         ]
       }
     ],
+    "lobbying_filings": [
+      {
+        "child_columns": [
+          "registrant_id"
+        ],
+        "parent_table": "lobbying_registrants",
+        "parent_columns": [
+          "registrant_id"
+        ]
+      },
+      {
+        "child_columns": [
+          "client_id"
+        ],
+        "parent_table": "lobbying_clients",
+        "parent_columns": [
+          "client_id"
+        ]
+      },
+      {
+        "child_columns": [
+          "registrant_zip"
+        ],
+        "parent_table": "geo_zip_cd119",
+        "parent_columns": [
+          "zip5"
+        ]
+      },
+      {
+        "child_columns": [
+          "registrant_zip"
+        ],
+        "parent_table": "geo_zip_county",
+        "parent_columns": [
+          "zip5"
+        ]
+      }
+    ],
     "lobbying_clients": [
       {
         "child_columns": [
@@ -18588,6 +18197,100 @@
         ]
       }
     ],
+    "irs_eo_bmf": [
+      {
+        "child_columns": [
+          "source_region"
+        ],
+        "parent_table": "irs_eo_bmf_region_files",
+        "parent_columns": [
+          "source_region"
+        ]
+      },
+      {
+        "child_columns": [
+          "ein"
+        ],
+        "parent_table": "irs990_filings",
+        "parent_columns": [
+          "ein"
+        ]
+      },
+      {
+        "child_columns": [
+          "ein"
+        ],
+        "parent_table": "irs990_grants",
+        "parent_columns": [
+          "recipient_ein"
+        ]
+      },
+      {
+        "child_columns": [
+          "ein"
+        ],
+        "parent_table": "irs527_form8871",
+        "parent_columns": [
+          "ein"
+        ]
+      },
+      {
+        "child_columns": [
+          "zip_code"
+        ],
+        "parent_table": "geo_zip_cd119",
+        "parent_columns": [
+          "zip5"
+        ]
+      },
+      {
+        "child_columns": [
+          "zip_code"
+        ],
+        "parent_table": "geo_zip_county",
+        "parent_columns": [
+          "zip5"
+        ]
+      },
+      {
+        "child_columns": [
+          "zip_code"
+        ],
+        "parent_table": "geo_zip_cbsa",
+        "parent_columns": [
+          "zip5"
+        ]
+      }
+    ],
+    "irs527_form8871": [
+      {
+        "child_columns": [
+          "ein"
+        ],
+        "parent_table": "irs990_filings",
+        "parent_columns": [
+          "ein"
+        ]
+      },
+      {
+        "child_columns": [
+          "ein"
+        ],
+        "parent_table": "irs990_grants",
+        "parent_columns": [
+          "recipient_ein"
+        ]
+      },
+      {
+        "child_columns": [
+          "mailing_address_zip_code"
+        ],
+        "parent_table": "geo_zip_cd119",
+        "parent_columns": [
+          "zip5"
+        ]
+      }
+    ],
     "irs527_form8872": [
       {
         "child_columns": [
@@ -18625,6 +18328,26 @@
         "parent_table": "irs527_form8871",
         "parent_columns": [
           "form_id_number"
+        ]
+      }
+    ],
+    "irs527_contributions": [
+      {
+        "child_columns": [
+          "form_id_number"
+        ],
+        "parent_table": "irs527_form8872",
+        "parent_columns": [
+          "form_id_number"
+        ]
+      },
+      {
+        "child_columns": [
+          "contributor_address_zip_code"
+        ],
+        "parent_table": "geo_zip_cd119",
+        "parent_columns": [
+          "zip5"
         ]
       }
     ],
@@ -18768,6 +18491,157 @@
         "parent_columns": [
           "document_number",
           "publication_date"
+        ]
+      }
+    ],
+    "gsa_iolp_leases": [
+      {
+        "child_columns": [
+          "snapshot_id",
+          "location_code"
+        ],
+        "parent_table": "gsa_iolp_properties",
+        "parent_columns": [
+          "snapshot_id",
+          "location_code"
+        ]
+      },
+      {
+        "child_columns": [
+          "snapshot_id"
+        ],
+        "parent_table": "gsa_iolp_snapshots",
+        "parent_columns": [
+          "snapshot_id"
+        ]
+      },
+      {
+        "child_columns": [
+          "congressional_district"
+        ],
+        "parent_table": "census_acs_congressional_district_observations",
+        "parent_columns": [
+          "district_geoid"
+        ]
+      },
+      {
+        "child_columns": [
+          "state",
+          "congressional_district"
+        ],
+        "parent_table": "sam_entities",
+        "parent_columns": [
+          "state",
+          "congressional_district"
+        ]
+      },
+      {
+        "child_columns": [
+          "zip_code"
+        ],
+        "parent_table": "sam_entities",
+        "parent_columns": [
+          "zip_code"
+        ]
+      },
+      {
+        "child_columns": [
+          "state",
+          "congressional_district"
+        ],
+        "parent_table": "fec_election_results",
+        "parent_columns": [
+          "state",
+          "district"
+        ]
+      },
+      {
+        "child_columns": [
+          "state",
+          "congressional_district"
+        ],
+        "parent_table": "members",
+        "parent_columns": [
+          "current_term_state",
+          "current_term_district"
+        ]
+      },
+      {
+        "child_columns": [
+          "zip_code"
+        ],
+        "parent_table": "geo_zip_cd119",
+        "parent_columns": [
+          "zip5"
+        ]
+      }
+    ],
+    "gsa_iolp_properties": [
+      {
+        "child_columns": [
+          "snapshot_id"
+        ],
+        "parent_table": "gsa_iolp_snapshots",
+        "parent_columns": [
+          "snapshot_id"
+        ]
+      },
+      {
+        "child_columns": [
+          "congressional_district"
+        ],
+        "parent_table": "census_acs_congressional_district_observations",
+        "parent_columns": [
+          "district_geoid"
+        ]
+      },
+      {
+        "child_columns": [
+          "zip_code"
+        ],
+        "parent_table": "geo_zip_cd119",
+        "parent_columns": [
+          "zip5"
+        ]
+      }
+    ],
+    "sam_entities": [
+      {
+        "child_columns": [
+          "state",
+          "congressional_district"
+        ],
+        "parent_table": "fec_election_results",
+        "parent_columns": [
+          "state",
+          "district"
+        ]
+      },
+      {
+        "child_columns": [
+          "zip_code"
+        ],
+        "parent_table": "geo_zip_cd119",
+        "parent_columns": [
+          "zip5"
+        ]
+      },
+      {
+        "child_columns": [
+          "zip_code"
+        ],
+        "parent_table": "geo_zip_county",
+        "parent_columns": [
+          "zip5"
+        ]
+      },
+      {
+        "child_columns": [
+          "zip_code"
+        ],
+        "parent_table": "geo_zip_cbsa",
+        "parent_columns": [
+          "zip5"
         ]
       }
     ],
@@ -19776,6 +19650,132 @@
         "parent_table": "court_courts",
         "parent_columns": [
           "court_id"
+        ]
+      }
+    ],
+    "geo_cd119_ct_town_bridge": [
+      {
+        "child_columns": [
+          "congress",
+          "district_geoid",
+          "county_geoid"
+        ],
+        "parent_table": "geo_cd119_county",
+        "parent_columns": [
+          "congress",
+          "district_geoid",
+          "county_geoid"
+        ]
+      }
+    ],
+    "geo_zip_cd119": [
+      {
+        "child_columns": [
+          "district_geoid"
+        ],
+        "parent_table": "geo_cd119_county",
+        "parent_columns": [
+          "district_geoid"
+        ]
+      }
+    ],
+    "geo_zip_county": [
+      {
+        "child_columns": [
+          "county_geoid"
+        ],
+        "parent_table": "geo_cd119_county",
+        "parent_columns": [
+          "county_geoid"
+        ]
+      }
+    ],
+    "geo_cd119_county": [
+      {
+        "child_columns": [
+          "district_geoid"
+        ],
+        "parent_table": "census_acs_congressional_district_observations",
+        "parent_columns": [
+          "district_geoid"
+        ]
+      },
+      {
+        "child_columns": [
+          "county_geoid"
+        ],
+        "parent_table": "census_acs_county_observations",
+        "parent_columns": [
+          "county_geoid"
+        ]
+      }
+    ],
+    "fec_receipts": [
+      {
+        "child_columns": [
+          "contributor_zip"
+        ],
+        "parent_table": "geo_zip_cd119",
+        "parent_columns": [
+          "zip5"
+        ]
+      },
+      {
+        "child_columns": [
+          "contributor_zip"
+        ],
+        "parent_table": "geo_zip_county",
+        "parent_columns": [
+          "zip5"
+        ]
+      },
+      {
+        "child_columns": [
+          "contributor_zip"
+        ],
+        "parent_table": "geo_zip_cbsa",
+        "parent_columns": [
+          "zip5"
+        ]
+      }
+    ],
+    "fec_disbursements": [
+      {
+        "child_columns": [
+          "payee_zip"
+        ],
+        "parent_table": "geo_zip_cd119",
+        "parent_columns": [
+          "zip5"
+        ]
+      },
+      {
+        "child_columns": [
+          "payee_zip"
+        ],
+        "parent_table": "geo_zip_county",
+        "parent_columns": [
+          "zip5"
+        ]
+      }
+    ],
+    "fec_committee_master_observations": [
+      {
+        "child_columns": [
+          "zip"
+        ],
+        "parent_table": "geo_zip_cd119",
+        "parent_columns": [
+          "zip5"
+        ]
+      },
+      {
+        "child_columns": [
+          "zip"
+        ],
+        "parent_table": "geo_zip_county",
+        "parent_columns": [
+          "zip5"
         ]
       }
     ]

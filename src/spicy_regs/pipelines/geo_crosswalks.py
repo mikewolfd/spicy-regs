@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 from pathlib import Path
 from typing import Any
 
@@ -38,6 +39,9 @@ DEFAULT_CORPUS_FILENAMES: dict[str, str] = {
 }
 
 
+_HUD_PERIOD_RE = re.compile(r"^[0-9]{4}q[1-4]\Z")
+
+
 def resolve_corpus_inputs(
     corpus_dir: Path,
     *,
@@ -45,9 +49,11 @@ def resolve_corpus_inputs(
 ) -> dict[str, Path]:
     """Resolve the 5 required local corpus Parquet files for one HUD period slug (e.g. ``2026q3``)."""
     corpus_dir = Path(corpus_dir)
+    if not isinstance(hud_period, str):
+        raise ValueError(f"hud_period must match ^[0-9]{{4}}q[1-4]$, got {hud_period!r}")
     slug = hud_period.strip().lower()
-    if not slug:
-        raise ValueError("hud_period must be a non-empty period slug such as '2026q3'")
+    if _HUD_PERIOD_RE.fullmatch(slug) is None:
+        raise ValueError(f"hud_period must match ^[0-9]{{4}}q[1-4]$, got {hud_period!r}")
     return {
         ZIP_CD119_TABLE: corpus_dir / f"hud_zip_cd119_{slug}.parquet",
         ZIP_COUNTY_TABLE: corpus_dir / f"hud_zip_county_{slug}.parquet",
@@ -81,6 +87,7 @@ def build(
         raise ValueError("Use a fresh output directory for each geo-crosswalks generation")
 
     sources = resolve_corpus_inputs(corpus_dir, hud_period=hud_period)
+    canonical_period = hud_period.strip().upper()
     evidence = CaptureEvidence(output_dir, FAMILY)
     try:
         table_paths, verified, audit_summary = build_geo_crosswalks(
@@ -90,6 +97,7 @@ def build(
             cd119_county_source=sources[CD119_COUNTY_TABLE],
             ct_town_bridge_source=sources[CT_TOWN_BRIDGE_TABLE],
             output_dir=output_dir,
+            expected_hud_period=canonical_period,
             max_family_bytes=max_family_bytes,
         )
 
