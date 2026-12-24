@@ -25,22 +25,28 @@ import pyarrow.parquet as pq
 
 from spicy_regs.source_evidence import CaptureEvidence, JOURNAL, acquisition_evidence
 from spicy_regs.transforms.build_irs_form990 import (
+    ADDITIONAL_TABLES,
+    CHILD_TABLES,
     DEFAULT_BATCH_SIZE,
     DEFAULT_MAX_QUARANTINED_RATIO,
     DEFAULT_MAX_QUARANTINED_ROWS,
     FILINGS,
-    GRANTS,
     LEGACY_ARCHIVE_YEARS,
-    OFFICERS,
     PARTITIONED_TABLES,
+    SCHEDULE_R,
     SCHEMAS,
     XMLOnlyExclusion,
     build_irs_form990_year,
 )
 
 FAMILY = "irs-form990"
+# Keep the manual workflow on the existing form until the release owner
+# explicitly selects the enlarged population for an all-year migration.
+RETURN_TYPES = ("990",)
+ALL_RETURN_TYPES = ("990", "990EZ", "990PF", "990T")
 DEFAULT_USER_AGENT = "SpicyGov/1.0 (https://spicygov.ai; contact@spicygov.ai)"
 MIN_REQUEST_INTERVAL_SECONDS = 1.5
+MIN_FREE_DISK_BYTES = 20 * 1024**3
 INDEX_PUBLISHER_ID = "irs-form990-index"
 INDEX_POLICY_DECISION = "ss-umeo-irs990-annual-index-full"
 XML_ARCHIVES_PUBLISHER_ID = "irs-form990-xml-archives"
@@ -59,11 +65,46 @@ def _peak_rss_bytes() -> int:
     return ru_maxrss if sys.platform == "darwin" else ru_maxrss * 1024
 
 
+class IRS990DiskHeadroomError(ValueError):
+    """Raised when free disk space drops below the 20 GiB fail-closed safety floor."""
+
+
+def require_disk_headroom(work_root: Path | str, *, min_free_bytes: int = MIN_FREE_DISK_BYTES) -> int:
+    """Assert at least ``min_free_bytes`` free on ``work_root`` before downloading an archive."""
+    if isinstance(min_free_bytes, bool) or not isinstance(min_free_bytes, int) or min_free_bytes <= 0:
+        raise ValueError("min_free_bytes must be a positive integer")
+    probe = Path(work_root)
+    while not probe.exists() and probe.parent != probe:
+        probe = probe.parent
+    free_bytes = int(shutil.disk_usage(probe).free)
+    if free_bytes < min_free_bytes:
+        raise IRS990DiskHeadroomError(
+            f"Disk headroom below safety floor on {probe}: "
+            f"{free_bytes / (1024**3):.2f} GiB free < {min_free_bytes / (1024**3):.2f} GiB required"
+        )
+    return free_bytes
+
+
 def _parser_version() -> str:
     from spicy_docs.sources import irs_form990 as source
 
-    digest = hashlib.sha256(Path(source.__file__).read_bytes()).hexdigest()
-    return "irs-form990-v2:sha256:" + digest
+    from spicy_regs.transforms import build_irs_form990 as transform
+
+    digest = hashlib.sha256()
+    for module in (source, transform):
+        digest.update(hashlib.sha256(Path(module.__file__).read_bytes()).digest())
+    return "irs-form990-v3:sha256:" + digest.hexdigest()
+
+
+def _select_forms(selection: Sequence[str]) -> tuple[str, ...]:
+    chosen = tuple(name for name in ALL_RETURN_TYPES if name in selection)
+    if "990" not in chosen or len(chosen) != len(selection):
+        raise ValueError("Select Form 990 and optionally 990EZ, 990PF and 990T, each once")
+    return chosen
+
+
+def _same_interpretation(prior: Mapping[str, Any], parser_version: str, return_types: Sequence[str]) -> bool:
+    return prior.get("parser_version") == parser_version and prior.get("return_types") == list(return_types)
 
 
 def _validate_years(years: Sequence[int]) -> list[int]:
@@ -361,8 +402,12 @@ def _year_fingerprint_matches(
     *,
     submission_year: int | None = None,
     legacy_indexes: Mapping[str, Any] | None = None,
+    parser_version: str | None = None,
+    return_types: Sequence[str] = RETURN_TYPES,
 ) -> bool:
-    """Match each required index and ZIP against the prior year's source fingerprints."""
+    """Reuse only matching parsers, return selection, indexes and ZIPs."""
+    if not _same_interpretation(prior_year_summary, parser_version or _parser_version(), return_types):
+        return False
     year = submission_year if submission_year is not None else prior_year_summary.get("submission_year")
     is_legacy = type(year) is int and year in LEGACY_ARCHIVE_YEARS
     if is_legacy and (legacy_indexes is None or not _legacy_indexes_match(prior_year_summary, legacy_indexes)):
@@ -396,7 +441,9 @@ def _parse_partition_year(directory_name: str) -> int | None:
     return int(match.group(1)) if match else None
 
 
-def _discover_prior_partition_years(carry_forward_dir: Path | None) -> list[int]:
+def _discover_prior_partition_years(
+    carry_forward_dir: Path | None, requested_years: Sequence[int] = (),
+) -> list[int]:
     if carry_forward_dir is None or not carry_forward_dir.is_dir():
         return []
     year_sets: dict[str, set[int]] = {}
@@ -412,6 +459,12 @@ def _discover_prior_partition_years(carry_forward_dir: Path | None) -> list[int]
                 if year is not None and any(child.glob("part-*.parquet")):
                     found.add(year)
         year_sets[table_name] = found
+    # Older generations lack the additive tables. Only a full rebuild can
+    # migrate them. _can_copy_year_partitions requires every physical table.
+    if year_sets[FILINGS].issubset(requested_years):
+        for table in (SCHEDULE_R, *ADDITIONAL_TABLES):
+            if not year_sets[table]:
+                del year_sets[table]
     unique_sets = list(year_sets.values())
     if not any(unique_sets):
         return []
@@ -470,7 +523,7 @@ def _validate_generation_keys(candidate_dir: Path) -> None:
         for table in SCHEMAS:
             files = sorted((candidate_dir / table).glob("submission_year=*/part-*.parquet"))
             con.read_parquet([str(path) for path in files], hive_partitioning=False).create_view(table)
-            child_key = table in (OFFICERS, GRANTS)
+            child_key = table in CHILD_TABLES
             ordinal_column = ", entry_ordinal" if child_key else ""
             ordinal_check = "OR entry_ordinal IS NULL" if child_key else ""
             invalid_key = con.execute(f"""
@@ -492,7 +545,7 @@ def _validate_generation_keys(candidate_dir: Path) -> None:
             filing_id, first_year, last_year = duplicate
             raise ValueError(f"Duplicate IRS filing_id {filing_id} in generation (submission years {first_year}–{last_year})")
 
-        for table in (OFFICERS, GRANTS):
+        for table in CHILD_TABLES:
             duplicate = con.execute(f"""
                 SELECT filing_id, entry_ordinal FROM {table}
                 GROUP BY filing_id, entry_ordinal HAVING count(*) > 1 LIMIT 1
@@ -835,6 +888,7 @@ def _stream_download_hash_only_zip(
     transport=None,
     pacer: _RequestPacer,
     user_agent: str,
+    min_free_disk_bytes: int = MIN_FREE_DISK_BYTES,
 ) -> tuple[dict[str, Any], str | None]:
     """Spool one hash-only ZIP and return its descriptor and the ETag actually sent on GET."""
     import httpx
@@ -848,6 +902,7 @@ def _stream_download_hash_only_zip(
     expected_etag = _entry_etag(entry)
     if expected_size is None and not expected_etag:
         raise source.IRS990Error(f"IRS archive manifest omitted both Content-Length and ETag for {url}")
+    require_disk_headroom(dest_path.parent, min_free_bytes=min_free_disk_bytes)
 
     pacer.wait()
     retained = zip_owner.transport(transport, stage="irs-form990-archive", max_bytes=source.MAX_ARCHIVE_BYTES)
@@ -925,6 +980,56 @@ def _index_return_type_counts(index_map) -> dict[str, int]:
     return dict(sorted(counts.items()))
 
 
+def expanded_refresh_report(summary: Mapping[str, Any], *, now: datetime | None = None) -> dict[str, Any]:
+    """Check an expanded monthly discovery independently of the time it was rebuilt."""
+    now = now or datetime.now(UTC)
+    blockers = []
+    if summary.get("return_types") != list(ALL_RETURN_TYPES):
+        blockers.append("incomplete form selection")
+    if summary.get("truncated") is not False:
+        blockers.append("limited archives")
+    if now.year not in summary.get("requested_years", ()):
+        blockers.append("current submission year was not checked")
+    try:
+        discovered = datetime.fromisoformat(summary.get("discovered_at"))
+        age = (now - discovered).total_seconds() / 86_400
+    except (ValueError, TypeError):
+        age = None
+    # A monthly check can span 31 days. Allow four days to complete a retry.
+    if age is None or not 0 <= age <= 35:
+        blockers.append("missing, future or stale discovery")
+    years = summary["years"]
+    missing = sorted(set(range(2019, now.year + 1)) - {int(k) for k in years})
+    if missing:
+        blockers.append("missing submission years")
+    totals: Counter[str] = Counter()
+    parser = _parser_version()
+    for key, yr in years.items():
+        counts = yr["admitted_by_return_type"]
+        if not _same_interpretation(yr, parser, ALL_RETURN_TYPES):
+            blockers.append(f"{key} parser or selection mismatch")
+        if sum(counts.values()) != yr["rows"][FILINGS] or set(counts) - set(ALL_RETURN_TYPES):
+            raise ValueError(f"IRS {key} annual returns disagree with filing count or selection")
+        if yr["quarantined_count"] or yr["excluded_by_return_type"]:
+            blockers.append(f"{key} unresolved exclusions or quarantine")
+        if not yr.get("source_archives") or not all(
+            _SHA256_RE.fullmatch(source.get("sha256") or "")
+            for source in [yr["source_index"], *yr["source_archives"]]
+        ):
+            blockers.append(f"{key} missing source fingerprints")
+        totals.update(counts)
+    for form in ALL_RETURN_TYPES:
+        if not totals[form]:
+            blockers.append(f"no {form} filings")
+    for table in (*ADDITIONAL_TABLES, SCHEDULE_R):
+        if not summary["rows"][table]:
+            blockers.append(f"no {table} rows")
+    return {
+        "as_of": now.isoformat(), "discovery_age_days": age,
+        "missing_submission_years": missing, "admitted_by_return_type": dict(totals), "blockers": blockers,
+    }
+
+
 def sync_build(
     manifest: Mapping[str, Any],
     output_dir: Path,
@@ -934,6 +1039,7 @@ def sync_build(
     carry_forward_generation: Path | None = None,
     carry_forward_summary: Path | None = None,
     carry_forward_unlisted: bool = True,
+    return_types: Sequence[str] = RETURN_TYPES,
     max_zips: int = 0,
     batch_size: int = DEFAULT_BATCH_SIZE,
     max_quarantined_rows: int = DEFAULT_MAX_QUARANTINED_ROWS,
@@ -941,6 +1047,7 @@ def sync_build(
     strict_versions: bool = False,
     offline: bool = False,
     min_interval: float = MIN_REQUEST_INTERVAL_SECONDS,
+    min_free_disk_bytes: int = MIN_FREE_DISK_BYTES,
     user_agent: str = DEFAULT_USER_AGENT,
     transport=None,
     clock: Callable[[], float] | None = None,
@@ -962,6 +1069,7 @@ def sync_build(
     from spicy_docs.sources import irs_form990 as source
     from spicy_regs.sources.irs990_reposts import Reviewed2020Reposts
 
+    return_types = _select_forms(return_types)
     if manifest.get("format") != "spicy-irs-form990-discovery" or manifest.get("version") != 1:
         raise ValueError("Unsupported IRS Form 990 discovery manifest")
     manifest_years = manifest.get("years")
@@ -1085,7 +1193,8 @@ def sync_build(
         unlisted_years = []
         if carry_forward_unlisted and carry_forward_generation is not None:
             unlisted_years = [
-                year for year in _discover_prior_partition_years(carry_forward_generation) if year not in requested_years
+                year for year in _discover_prior_partition_years(carry_forward_generation, requested_years)
+                if year not in requested_years
             ]
         unlisted_legacy_year = next((year for year in unlisted_years if year in LEGACY_ARCHIVE_YEARS), None)
         legacy_index_entries = None
@@ -1132,6 +1241,11 @@ def sync_build(
                     _require_unlisted_legacy_indexes(
                         prior_year, prior_year_meta, resolved_legacy_indexes, truncated=prior_truncated
                     )
+                if prior_truncated or not _same_interpretation(prior_year_meta, parser_ver, return_types):
+                    raise ValueError(
+                        f"Cannot carry forward unlisted closed year {prior_year}: incomplete build or changed "
+                        "parser_version/return_types. Include this year in the rebuild."
+                    )
                 if not _can_copy_year_partitions(carry_forward_generation, prior_year):
                     raise ValueError(
                         f"Prior carry-forward year {prior_year} failed schema verification in {carry_forward_generation}"
@@ -1170,9 +1284,10 @@ def sync_build(
                 max_zips == 0
                 and carry_forward_generation is not None
                 and isinstance(prior_meta, Mapping)
-                and (not is_legacy or not prior_truncated)
+                and not prior_truncated
                 and _year_fingerprint_matches(
-                    year_spec, prior_meta, submission_year=year, legacy_indexes=resolved_legacy_indexes
+                    year_spec, prior_meta, submission_year=year, legacy_indexes=resolved_legacy_indexes,
+                    parser_version=parser_ver, return_types=return_types,
                 )
                 and _can_copy_year_partitions(carry_forward_generation, year)
             ):
@@ -1255,6 +1370,7 @@ def sync_build(
                             _stream_download_hash_only_zip(
                                 zip_owner, evidence, archive_entries_by_identity[archive_url, archive_sha], spool_path,
                                 transport=transport, pacer=pacer, user_agent=user_agent,
+                                min_free_disk_bytes=min_free_disk_bytes,
                             )
                             archive_path = spool_path
                         with ZipFile(archive_path) as archive:
@@ -1324,6 +1440,7 @@ def sync_build(
                                     transport=transport,
                                     pacer=pacer,
                                     user_agent=user_agent,
+                                    min_free_disk_bytes=min_free_disk_bytes,
                                 )
                                 peak_temp_zip_bytes = max(peak_temp_zip_bytes, temp_zip.stat().st_size)
                                 stream_path = temp_zip
@@ -1356,7 +1473,7 @@ def sync_build(
                                 stream_path,
                                 index_by_oid=year_index_map,
                                 archive_sha256=archive_sha,
-                                return_types=("990",),
+                                return_types=return_types,
                                 on_anomaly="yield",
                                 **legacy_reader_options,
                             )
@@ -1446,6 +1563,8 @@ def sync_build(
             gc.collect()
             year_summary.update(
                 mode="built",
+                parser_version=parser_ver,
+                return_types=list(return_types),
                 source_index=_source_index_fingerprint(index_descriptor),
                 source_archives=source_archives_meta,
                 **legacy_source,
@@ -1485,6 +1604,9 @@ def sync_build(
             "version": 1,
             "family": FAMILY,
             "generated_at": datetime.now(UTC).isoformat(),
+            "return_types": list(return_types),
+            "discovered_at": manifest.get("discovered_at"),
+            "requested_years": requested_years,
             "submission_years": sorted(int(y) for y in years_summary),
             "max_zips": max_zips,
             "truncated": max_zips > 0,
@@ -1497,6 +1619,11 @@ def sync_build(
             },
             "years": {str(y): years_summary[str(y)] for y in sorted(int(k) for k in years_summary)},
         }
+        partial = max_zips > 0
+        if return_types != RETURN_TYPES:
+            report = expanded_refresh_report(population_summary)
+            population_summary["expanded_refresh"] = report
+            partial |= bool(report["blockers"])
         summary_path = output_dir / "irs990-population-summary.json"
         _write_json_atomic(summary_path, population_summary)
         evidence.retain_control(summary_path, stage="irs990-population-summary")
@@ -1531,7 +1658,7 @@ def sync_build(
             schemas={name: described_schema(schema) for name, schema in SCHEMAS.items()},
             inputs=evidence.inputs(),
             read_snapshot=read_snapshot,
-            publication_status="local-partial" if max_zips > 0 else "complete-family",
+            publication_status="local-partial" if partial else "complete-family",
             partitioned=PARTITIONED_TABLES,
             receipt_path=None,
             owned_output_root=output_dir,
@@ -1699,6 +1826,73 @@ def _parse_years_arg(raw: str) -> list[int]:
     return _validate_years([int(item) for item in items])
 
 
+def validate_two_year_canary(
+    summary: Mapping[str, Any],
+    generation_dir: Path,
+    *,
+    expected_years: Sequence[int],
+    min_free_disk_bytes: int = MIN_FREE_DISK_BYTES,
+) -> dict[str, Any]:
+    """Verify the mandatory 2-year IRS 990 ss-ff6a canary before any 71-archive rebuild."""
+    from spicy_regs.transforms.build_irs_form990 import OFFICERS, PF_GRANTS, SCHEDULE_C, SCHEDULE_F, SCHEDULE_J, SCHEDULE_R
+
+    years = sorted(set(expected_years))
+    if len(years) != 2:
+        raise ValueError(f"IRS 990 ss-ff6a canary requires exactly 2 submission years, got {years}")
+    if summary.get("return_types") != list(ALL_RETURN_TYPES):
+        raise ValueError(
+            f"IRS 990 ss-ff6a canary requires return_types={list(ALL_RETURN_TYPES)}, got {summary.get('return_types')}"
+        )
+    if summary.get("submission_years") != years:
+        raise ValueError(
+            f"IRS 990 ss-ff6a canary submission_years mismatch: expected {years}, got {summary.get('submission_years')}"
+        )
+    if summary.get("truncated") is not False:
+        raise ValueError(
+            f"IRS 990 ss-ff6a canary must not be truncated (truncated={summary.get('truncated')!r})"
+        )
+    free_bytes = require_disk_headroom(generation_dir, min_free_bytes=min_free_disk_bytes)
+
+    gen = Path(generation_dir)
+    for table_key in PARTITIONED_TABLES:
+        table_name = table_key.removesuffix(".parquet")
+        part_years = sorted(
+            year
+            for d in (gen / table_name).iterdir()
+            if d.is_dir() and (year := _parse_partition_year(d.name)) is not None
+        )
+        if part_years != years:
+            raise ValueError(
+                f"IRS 990 ss-ff6a canary partition mismatch on {table_name}: expected {years}, got {part_years}"
+            )
+
+    # Confirm EVERY irs990_pf_grants partition file withholds personal recipient name/address fields!
+    pf_parts = sorted((gen / PF_GRANTS).glob("submission_year=*/*.parquet"))
+    if not pf_parts:
+        raise ValueError("IRS 990 ss-ff6a canary missing irs990_pf_grants Parquet partition")
+    forbidden_pf_cols = {"person_name", "recipient_name", "recipient_person_name", "recipient_address", "street_address"}
+    for pf_part in pf_parts:
+        pf_cols = set(pq.read_schema(pf_part).names)
+        if leaked := sorted(pf_cols & forbidden_pf_cols):
+            raise ValueError(f"irs990_pf_grants ({pf_part.parent.name}) leaked personal recipient column(s): {leaked}")
+        if "recipient_name_field" not in pf_cols:
+            raise ValueError(f"irs990_pf_grants ({pf_part.parent.name}) missing recipient_name_field category column")
+
+    rows = summary.get("rows") or {}
+    for required_table in (FILINGS, OFFICERS, PF_GRANTS, SCHEDULE_C, SCHEDULE_F, SCHEDULE_J, SCHEDULE_R):
+        if int(rows.get(required_table, 0)) <= 0:
+            raise ValueError(f"IRS 990 ss-ff6a canary requires non-empty rows in {required_table}")
+
+    return {
+        "status": "passed",
+        "submission_years": years,
+        "return_types": list(ALL_RETURN_TYPES),
+        "partitioned_tables": sorted(PARTITIONED_TABLES),
+        "rows": dict(rows),
+        "disk_free_bytes": free_bytes,
+    }
+
+
 def main(argv: Sequence[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -1710,6 +1904,10 @@ def main(argv: Sequence[str] | None = None) -> None:
     disc.add_argument("--user-agent", default=DEFAULT_USER_AGENT)
 
     sync = commands.add_parser("sync-build", help="Stream multi-year IRS Form 990 ZIPs into a partitioned generation")
+    sync.add_argument(
+        "--return-types", default="990",
+        help="Comma-separated forms including 990. Use 990,990EZ,990PF,990T for the expanded refresh.",
+    )
     sync.add_argument("--manifest", type=Path, required=True, help="Discovery or pinned local replay manifest JSON")
     sync.add_argument("--output-dir", type=Path, required=True, help="Fresh build output directory")
     sync.add_argument("--archive-root", type=Path, default=None, help="Optional CentralRawArchiveStore root")
@@ -1775,6 +1973,7 @@ def main(argv: Sequence[str] | None = None) -> None:
             carry_forward_generation=args.carry_forward_generation,
             carry_forward_summary=args.carry_forward_summary,
             carry_forward_unlisted=not args.no_carry_forward_unlisted,
+            return_types=tuple(part.strip() for part in args.return_types.split(",")),
             max_zips=args.max_zips,
             batch_size=args.batch_size,
             max_quarantined_rows=args.max_quarantined_rows,
@@ -1790,6 +1989,8 @@ def main(argv: Sequence[str] | None = None) -> None:
             "sourceEvidence": str(evidence_dir),
             "rows": summary["rows"],
             "submissionYears": summary["submission_years"],
+            "returnTypes": summary["return_types"],
+            "expandedRefresh": summary.get("expanded_refresh"),
             "telemetry": summary["telemetry"],
         }, sort_keys=True))
     elif args.command == "acquire":
