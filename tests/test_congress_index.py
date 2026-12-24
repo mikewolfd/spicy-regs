@@ -29,7 +29,12 @@ from spicy_docs.transport.credentials import CredentialRefusedError
 
 from spicy_regs.congress_revisions import DATED_CONGRESS_TABLES
 from spicy_regs.congress_subjects import INPUT_COLUMNS
-from spicy_regs.transforms.build_congress_index import INDEX_SPECS, build_index_table
+from spicy_regs.transforms.build_congress_index import (
+    INDEX_SPECS,
+    NOMINATIONS_DEADLINE_SECONDS,
+    build_index_table,
+    build_nominations,
+)
 from spicy_regs.transforms.table_merge import prior_scratch_path
 from tests.test_incremental_rollups import PageStubReader, no_download, seed
 
@@ -108,6 +113,63 @@ def test_a_run_publishes_every_listed_record_and_details_only_the_sampled_ones(t
         assert row["url"], "the list row states the URL on every row"
         assert row["update_date"], "the resume stamp is on every row"
     assert len(reader.details) == len(DETAILED[table])
+
+
+class DatedNominations(FixtureReader):
+    """Serves the listed nominations at ``stamp``, each with a complete detail."""
+
+    def __init__(self, stamp: str):
+        super().__init__()
+        self.listed = [
+            {**record, "updateDate": stamp}
+            for record in json.loads((FIXTURES / "nomination-119.json").read_text())["nominations"]
+        ]
+
+    def records(self, route, url, *, max_pages=1):
+        self.urls.append(url)
+        if route.name == "nomination":
+            yield SimpleNamespace(records=tuple(self.listed), declared_count=len(self.listed))
+        elif route.name == "nomination-detail":
+            _, _, number, *part = _path_of(url).split("/")
+            citation = "-".join([f"PN{number}", *part])
+            yield SimpleNamespace(records=[r for r in self.listed if r["citation"] == citation], declared_count=None)
+        elif route.name == "nomination-committees":
+            yield SimpleNamespace(records=[{"systemCode": "ssju00", "name": "Judiciary"}], declared_count=1)
+        else:
+            yield SimpleNamespace(records=[], declared_count=0)
+
+
+def _nominations(tmp_path, reader, clock) -> list[dict]:
+    out = build_nominations(tmp_path, reader=reader, congresses=[119], download_prior=no_download, clock=clock)
+    rows = pq.read_table(out).to_pylist()
+    seed(tmp_path, "nominations", rows)
+    return rows
+
+
+def test_nominations_past_the_deadline_keep_their_rows_and_are_read_by_the_next_run(tmp_path):
+    old, new = "2026-12-18T12:00:00Z", "2026-12-20T12:00:00Z"
+    before = _nominations(tmp_path, DatedNominations(old), lambda: 0)
+    assert len(before) > 1 and all(row["detail_read"] == "true" for row in before)
+
+    # Every nomination changed at the source. The clock passes the deadline after one of them is begun.
+    ticks = iter([0, 1])
+    reader = DatedNominations(new)
+    stopped = _nominations(tmp_path, reader, lambda: next(ticks, NOMINATIONS_DEADLINE_SECONDS))
+    changed = [row for row in stopped if row["update_date"] == new]
+    assert [row for row in stopped if row["update_date"] == old] == before, "the rows already held are unchanged"
+    assert sorted(row["detail_read"] for row in changed) == ["false"] * (len(before) - 1) + ["true"]
+
+    reader = DatedNominations(new)
+    finished = _nominations(tmp_path, reader, lambda: 0)
+    waiting = {row["citation"] for row in changed if row["detail_read"] == "false"}
+    assert len([url for url in reader.urls if _path_of(url).endswith("/committees")]) == len(waiting)
+    assert all(row["detail_read"] == "true" for row in finished)
+    assert [row for row in finished if row["update_date"] == old] == before
+
+
+def test_only_nominations_have_a_deadline(tmp_path):
+    _, reader = _run(tmp_path, "house_communications", max_details=2, clock=iter([]).__next__)
+    assert len(reader.details) == 2, "no deadline, so the clock is never read"
 
 
 def test_nominations_preserve_list_rows_when_relationship_details_are_unavailable(tmp_path):
