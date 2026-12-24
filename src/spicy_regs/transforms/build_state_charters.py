@@ -198,9 +198,14 @@ _LEGAL_SUFFIX_TOKENS: frozenset[str] = frozenset(
 )
 _PO_BOX_OR_MAILDROP_RE = re.compile(
     r"(?:^|\b)(?:P\.?\s*O\.?\s*BOX|PO\s*BOX|POST\s+OFFICE\s+BOX|P\.?\s*O\.?\s*B\.?\s+\d|"
-    r"PMB\b|PRIVATE\s+MAIL\s*BOX|CMRA\b|LOCK\s*BOX|DRAWER\s+#?[A-Z0-9]|"
-    r"MAIL\s*STOP\s+#?[A-Z0-9]|PSC\s+\d+|APO\b|FPO\b|DPO\b|GENERAL\s+DELIVERY)(?:\b|$)|"
+    r"PMB\b|PRIVATE\s+MAIL\s*BOX|CMRA\b|COMMERCIAL\s+MAIL\s+RECEIVING|"
+    r"LOCK\s*BOX|DRAWER\s+#?[A-Z0-9]|MAIL\s*STOP\s+#?[A-Z0-9]|"
+    r"PSC\s+\d+|APO\b|FPO\b|DPO\b|GENERAL\s+DELIVERY)(?:\b|$)|"
     r"^\s*BOX\s+#?[0-9][A-Z0-9-]*\b",
+    re.IGNORECASE,
+)
+_EMBEDDED_PO_BOX_RE = re.compile(
+    r"(?:^|\b)(?:P\.?\s*O\.?\s*BOX|PO\s*BOX|BOX[\s.#-]*[0-9]|PMB[\s.#-]*[A-Z0-9]|CMRA\b)",
     re.IGNORECASE,
 )
 _WS_RE = re.compile(r"\s+")
@@ -251,7 +256,7 @@ def _matches_seed_name(norm_name: str | None) -> bool:
 
 
 def _is_mail_drop(addr_norm: str | None) -> bool:
-    return bool(addr_norm and _PO_BOX_OR_MAILDROP_RE.search(addr_norm))
+    return bool(addr_norm and (_PO_BOX_OR_MAILDROP_RE.search(addr_norm) or _EMBEDDED_PO_BOX_RE.search(addr_norm)))
 
 
 def _coerce_date(value: Any) -> date | None:
@@ -289,9 +294,11 @@ def _compute_stoplist_rows_duckdb(
         for row in charter_rows:
             cid = row["state_charter_id"]
             jur = row["jurisdiction"]
-            aname = row.get("registered_agent_name_norm")
+            aname = row.get("registered_agent_name_raw") or row.get("registered_agent_name_norm")
             if aname:
-                name_items.append((cid, jur, _norm_agent(aname)))
+                stripped_key = _norm_agent(aname, strip_suffixes=True)
+                if stripped_key:
+                    name_items.append((cid, jur, stripped_key))
             seen_addrs: set[str] = set()
             for col in ("registered_agent_address_norm", "principal_address_norm", "mailing_address_norm"):
                 aval = row.get(col)
@@ -339,7 +346,7 @@ def _compute_stoplist_rows_duckdb(
     flagged_addrs: set[str] = set()
 
     for seed in sorted(SEED_STATUTORY_AGENT_NAMES):
-        nk = _norm_agent(seed)
+        nk = _norm_agent(seed, strip_suffixes=True)
         entries[("agent_name", nk)] = {
             "entry_kind": "agent_name",
             "normalized_key": nk,
@@ -445,11 +452,13 @@ def build_state_charters(
 
         norm_name = str(rec.get("normalized_name") or normalize_legal_name(legal_name))
         agent_name_raw = rec.get("registered_agent_name_raw")
-        agent_name_norm = (
-            _norm_agent(rec.get("registered_agent_name_norm") or agent_name_raw)
-            if (rec.get("registered_agent_name_norm") or agent_name_raw)
-            else None
+        # Always recompute registered_agent_name_norm from raw when available so upstream drift never defeats stoplist matching!
+        raw_or_norm_agent = (
+            agent_name_raw
+            if (isinstance(agent_name_raw, str) and agent_name_raw.strip())
+            else rec.get("registered_agent_name_norm")
         )
+        agent_name_norm = _norm_agent(raw_or_norm_agent) if raw_or_norm_agent else None
         agent_addr_norm = rec.get("registered_agent_address_norm")
         if isinstance(agent_addr_norm, str):
             agent_addr_norm = agent_addr_norm.strip().upper() or None
@@ -499,7 +508,10 @@ def build_state_charters(
     )
     for row in validated_charters:
         anorm = row["registered_agent_name_norm"]
-        row["is_statutory_agent_name"] = bool(anorm and (_matches_seed_name(anorm) or anorm in flagged_names))
+        astripped = _norm_agent(anorm, strip_suffixes=True) if anorm else ""
+        row["is_statutory_agent_name"] = bool(
+            anorm and (_matches_seed_name(anorm) or anorm in flagged_names or astripped in flagged_names)
+        )
         aaddr = row["registered_agent_address_norm"]
         paddr = row["principal_address_norm"]
         row["is_statutory_agent_address"] = bool(
@@ -518,8 +530,9 @@ def build_state_charters(
         if not mname or not is_corporate_manager_name(mname):
             # Defense-in-depth natural-person wall: NEVER emit natural persons into state_corporate_managers!
             continue
-        mnorm = _norm_agent(mrec.get("manager_name_norm") or mname)
-        if _matches_seed_name(mnorm) or mnorm in flagged_names:
+        mnorm = _norm_agent(mname)
+        mstripped = _norm_agent(mname, strip_suffixes=True)
+        if _matches_seed_name(mnorm) or mnorm in flagged_names or mstripped in flagged_names:
             # Statutory registered agents are never corporate managers!
             continue
         mrole = str(mrec.get("manager_role_raw") or "MANAGER").strip()

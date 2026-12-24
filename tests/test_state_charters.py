@@ -45,7 +45,7 @@ def _write_ct_canary_csv(path: Path, *, fanout_rows: int = 22) -> Path:
         lines.append(
             f'000{i:04d},"Hartford Shell {i} LLC",LLC,Active,2020-01-15,CT,Domestic,'
             f'"500 Custom Mill Street, Suite {i}",Hartford,CT,06103,'
-            f'"Nutmeg Corporate Filing Agency","500 Custom Mill Street, Floor 3",Hartford,CT'
+            f'"Nutmeg Corporate Filing Agency LLC","500 Custom Mill Street, Floor 3",Hartford,CT'
         )
     # Seed CT Corp row + blank status row (must remain 'unknown'!) + clean corporate manager target
     lines.append(
@@ -69,7 +69,7 @@ def _write_ct_principals_csv(path: Path) -> Path:
         '0000001,"Smith, Robert A.",Manager,\n'
         '0000001,"John Trust",Organizer,\n'
         '0000001,"CT Corporation System",Agent,Business\n'
-        '0000001,"Nutmeg Corporate Filing Agency",Agent,Business\n'
+        '0000001,"Nutmeg Corporate Filing Agency LLC",Agent,Business\n'
         '0000001,"Nutmeg Precision Holdings LLC",Managing Member,Business\n',
         encoding="utf-8",
     )
@@ -157,18 +157,28 @@ def test_phase2_multi_state_requires_ct_canary_and_degrades_gracefully_on_captch
             ct_canary_receipt=None,
         )
 
-    # Run Phase-1 CT canary first, then unlock Phase-2 with healthy NY + CAPTCHA-blocked CO
+    # Run Phase-1 CT canary first, then unlock Phase-2 with healthy NY (with blocked principals!) + CAPTCHA-blocked CO
     _, _, canary_receipt = build_ct_canary(
         ct_csv,
         tmp_path / "ct-canary",
         charters_url=CT_URL,
         observed_at=OBSERVED_AT,
+        visual_review_ref="evaluation/visual-reviews/ct-canary-2026-12-24.md",
     )
+    ny_blocked_princ = tmp_path / "ny_principals_blocked.csv"
+    ny_blocked_princ.write_text("<html><body>cf-turnstile verify you are human</body></html>", encoding="utf-8")
     out_multi = tmp_path / "multi-out"
     artifact, _, summary = build_multi_state(
         [
             StateCharterInput("CT", ct_csv, CT_URL, OBSERVED_AT),
-            StateCharterInput("NY", ny_csv, NY_URL, OBSERVED_AT),
+            StateCharterInput(
+                "NY",
+                ny_csv,
+                NY_URL,
+                OBSERVED_AT,
+                principals_path=ny_blocked_princ,
+                principals_url="https://data.ny.gov/api/views/n9v6-gdp6/principals.csv",
+            ),
             StateCharterInput("CO", co_blocked_csv, CO_URL, OBSERVED_AT),
         ],
         out_multi,
@@ -179,9 +189,13 @@ def test_phase2_multi_state_requires_ct_canary_and_degrades_gracefully_on_captch
     assert (gen / CHARTERS_TABLE / "jurisdiction=US-CT" / "part-000000.parquet").is_file()
     assert (gen / CHARTERS_TABLE / "jurisdiction=US-NY" / "part-000000.parquet").is_file()
     assert not (gen / CHARTERS_TABLE / "jurisdiction=US-CO").exists()
-    assert len(summary["unavailable_gaps"]) == 1
-    assert summary["unavailable_gaps"][0]["jurisdiction"] == "US-CO"
-    assert summary["unavailable_gaps"][0]["reason"] == "captcha_or_waf_gate"
+    # Both CO blocked charters AND NY blocked principals degrade cleanly into unavailable_gaps (P2-2)!
+    assert len(summary["unavailable_gaps"]) == 2
+    gap_map = {(g["jurisdiction"], g.get("stage")): g["reason"] for g in summary["unavailable_gaps"]}
+    assert gap_map == {
+        ("US-NY", "principals"): "captcha_or_waf_gate",
+        ("US-CO", None): "captcha_or_waf_gate",
+    }
 
 
 def test_transform_rejects_float_coerced_id_and_blank_status_coercion(tmp_path: Path) -> None:
@@ -217,7 +231,84 @@ def test_transform_rejects_float_coerced_id_and_blank_status_coercion(tmp_path: 
         )
 
 
+def test_p1_2_normalizer_parity_and_p1_4_suffix_variant_fanout(tmp_path: Path) -> None:
+    """Verify LegalZoom.com, Incfile.com, 8 The Green, embedded Box 45, and LLC/Inc split-suffix >20 fanout."""
+    from spicy_docs.sources.state_charters import parse_state_charters_csv
+
+    csv_lines = [
+        "accountnumber,name,status,billingstreet,billingcity,billingstate,"
+        "agent_name,agent_business_address,agent_business_city,agent_business_state"
+    ]
+    # P1-2 seed parity probes
+    csv_lines.append(
+        '0000001,"Zoom Client LLC",Active,"100 Main St Box 45",Hartford,CT,'
+        '"LegalZoom.com, Inc.","8 The Green, Suite A",Dover,DE'
+    )
+    csv_lines.append(
+        '0000002,"Incfile Client LLC",Active,"50 Oak Ave",Hartford,CT,"Incfile.com LLC","8 The Green, Ste B",Dover,DE'
+    )
+    # P1-4 split legal suffix fanout: 15 "SPLIT MILL LLC" + 10 "SPLIT MILL INC" = 25 > 20!
+    for i in range(1, 16):
+        csv_lines.append(
+            f'001{i:04d},"Split LLC Tenant {i} LLC",Active,"200 River Rd",Hartford,CT,'
+            f'"Split Mill LLC","200 River Rd",Hartford,CT'
+        )
+    for j in range(1, 11):
+        csv_lines.append(
+            f'002{j:04d},"Split Inc Tenant {j} LLC",Active,"201 River Rd",Hartford,CT,'
+            f'"Split Mill Inc.","201 River Rd",Hartford,CT'
+        )
+
+    csv_path = tmp_path / "p1_probes.csv"
+    csv_path.write_text("\n".join(csv_lines) + "\n", encoding="utf-8")
+    _, parsed = parse_state_charters_csv(csv_path, state="CT", source_url=CT_URL, observed_at=OBSERVED_AT)
+    # Simulate stale/drifted upstream registered_agent_name_norm on row 0 to ensure build_state_charters recomputes from raw!
+    parsed[0]["registered_agent_name_norm"] = "LEGALZOOMCOM INC"
+
+    charters_dir, mgrs_path, sl_path = build_state_charters(
+        parsed,
+        [
+            {"charter_id": "US-CT|0000001", "manager_name_raw": "Split Mill Inc", "manager_role_raw": "Manager"},
+            {
+                "charter_id": "US-CT|0000001",
+                "manager_name_raw": "Nutmeg Legit Parent LLC",
+                "manager_role_raw": "Manager",
+            },
+        ],
+        tmp_path / "out",
+    )
+    rows = {
+        r["state_charter_id"]: r
+        for r in pq.read_table(
+            charters_dir / "jurisdiction=US-CT" / "part-000000.parquet", partitioning=None
+        ).to_pylist()
+    }
+    # P1-2: LegalZoom.com, Incfile.com, 8 The Green Dover DE, and embedded Box 45 ALL flag True!
+    assert rows["US-CT|0000001"]["registered_agent_name_norm"] == "LEGALZOOM COM INC"
+    assert rows["US-CT|0000001"]["is_statutory_agent_name"] is True
+    assert rows["US-CT|0000001"]["is_statutory_agent_address"] is True
+    assert rows["US-CT|0000001"]["registered_agent_address_norm"] == "8 THE GREEN | DOVER | DE"
+    assert rows["US-CT|0000001"]["principal_address_norm"] == "PO BOX 45 | HARTFORD | CT"
+    assert rows["US-CT|0000002"]["is_statutory_agent_name"] is True
+    assert rows["US-CT|0000002"]["is_statutory_agent_address"] is True
+
+    # P1-4: All 25 Split Mill LLC + Split Mill Inc rows flagged via combined suffix-stripped key "SPLIT MILL"!
+    assert rows["US-CT|0010001"]["is_statutory_agent_name"] is True
+    assert rows["US-CT|0020001"]["is_statutory_agent_name"] is True
+    sl_rows = {(r["entry_kind"], r["normalized_key"]): r for r in pq.read_table(sl_path).to_pylist()}
+    assert sl_rows[("agent_name", "SPLIT MILL")]["distinct_charter_count"] == 25
+    assert sl_rows[("agent_name", "SPLIT MILL")]["source_basis"] == "dynamic_fanout_gt_20"
+    # Statutory agent "Split Mill Inc" stripped from corporate managers while legit parent kept!
+    mgr_names = [r["manager_name_raw"] for r in pq.read_table(mgrs_path).to_pylist()]
+    assert mgr_names == ["Nutmeg Legit Parent LLC"]
+
+
 def test_stream_4a_meta_fragment_matches_arrow_schemas_and_table_joins() -> None:
+    from datetime import date as _date
+
+    from spicy_regs.data_dictionary import SUBJECTS, coverage_prose_errors
+    from spicy_regs.table_joins import KINDS
+
     frag_path = Path(__file__).resolve().parents[1] / "fragments" / "stream_4a_meta.json"
     doc = json.loads(frag_path.read_text(encoding="utf-8"))
     assert doc["stream"] == "4A"
@@ -226,14 +317,23 @@ def test_stream_4a_meta_fragment_matches_arrow_schemas_and_table_joins() -> None
         MANAGERS_TABLE,
         STOPLIST_TABLE,
     ]
+    assert doc["generations"]["partitioned_tables"] == {CHARTERS_TABLE: ["jurisdiction"]}
     assert set(doc["tables"]) == set(SCHEMAS)
     for tbl_name, schema in SCHEMAS.items():
         meta = doc["tables"][tbl_name]
         assert meta["identity_columns"]
-        assert meta["subject"]
+        assert meta["subject"] in SUBJECTS and meta["subject"] == "reference"
+        assert meta["kind"] == "not_a_range"
+        assert meta["data_quality"] is None
+        assert _date.fromisoformat(meta["measured_on"])
+        assert coverage_prose_errors(tbl_name, meta["coverage"], meta["measured_on"]) == []
         assert meta["grain"]
+        assert "partition_columns" not in meta
+        assert "ddk_domain" not in meta
         meta_cols = [c["column_name"] for c in meta["columns"]]
         assert meta_cols == schema.names, f"Column mismatch for {tbl_name}"
-    assert doc["tables"][CHARTERS_TABLE]["partition_columns"] == ["jurisdiction"]
     assert len(doc["table_joins"]) == 2
-    assert all(j["kind"] == "unmeasured" for j in doc["table_joins"])
+    for j in doc["table_joins"]:
+        assert j["kind"] in KINDS and j["kind"] == "unmeasured"
+        assert j["baseline_keys"] == 0
+        assert j["baseline_missing"] == 0

@@ -239,23 +239,38 @@ def build(
                 if not inp.principals_url:
                     raise ValueError(f"principals_url required when principals_path is set for {adapter.jurisdiction}")
                 official_url(adapter.state, inp.principals_url)
-                p_scope, m_rows = parse_state_principals_csv(
-                    inp.principals_path,
-                    state=adapter.state,
-                    source_url=inp.principals_url,
-                    observed_at=inp.observed_at,
-                )
-                ret_p = evidence.retain_file(
-                    Path(inp.principals_path),
-                    stage=f"{adapter.jurisdiction.lower()}-principals",
-                    raw_source=True,
-                    source_url=inp.principals_url,
-                    original_location=inp.principals_url,
-                )
-                if ret_p["sha256"] != p_scope["response_sha256"]:
-                    raise ValueError(f"Retained {adapter.jurisdiction} principals bytes differ from parsed scope")
-                all_manager_rows.extend(m_rows)
-                parsed_scopes.append(p_scope)
+                try:
+                    p_scope, m_rows = parse_state_principals_csv(
+                        inp.principals_path,
+                        state=adapter.state,
+                        source_url=inp.principals_url,
+                        observed_at=inp.observed_at,
+                    )
+                except StateCharterBlockedError as exc:
+                    if adapter.phase == 1:
+                        raise
+                    recorded_gaps.append(
+                        {
+                            "jurisdiction": adapter.jurisdiction,
+                            "stage": "principals",
+                            "url": exc.url,
+                            "status_code": exc.status_code,
+                            "reason": exc.reason,
+                            "detail": str(exc),
+                        }
+                    )
+                else:
+                    ret_p = evidence.retain_file(
+                        Path(inp.principals_path),
+                        stage=f"{adapter.jurisdiction.lower()}-principals",
+                        raw_source=True,
+                        source_url=inp.principals_url,
+                        original_location=inp.principals_url,
+                    )
+                    if ret_p["sha256"] != p_scope["response_sha256"]:
+                        raise ValueError(f"Retained {adapter.jurisdiction} principals bytes differ from parsed scope")
+                    all_manager_rows.extend(m_rows)
+                    parsed_scopes.append(p_scope)
 
         if not all_charter_rows:
             raise ValueError("All state charter inputs failed or were blocked; zero rows produced")
@@ -296,6 +311,7 @@ def main() -> None:
     parser.add_argument("--charters-url", help="Official HTTPS URL for CT charters CSV")
     parser.add_argument("--principals", type=Path, default=None, help="Optional CT principals CSV path")
     parser.add_argument("--principals-url", default=None, help="Optional HTTPS URL for CT principals CSV")
+    parser.add_argument("--visual-review-ref", default=None, help="Repo-relative path to CT canary visual review doc")
     parser.add_argument("--observed-at", help="Timezone-aware ISO-8601 observation timestamp")
     parser.add_argument("--manifest", type=Path, help="JSON manifest of state inputs (multi-state mode)")
     parser.add_argument("--ct-canary-receipt", type=Path, default=None, help="Path to passing ct_canary_receipt.json")
@@ -312,6 +328,7 @@ def main() -> None:
             observed_at=args.observed_at,
             principals_path=args.principals,
             principals_url=args.principals_url,
+            visual_review_ref=args.visual_review_ref,
         )
         print(
             json.dumps(
