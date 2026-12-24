@@ -537,6 +537,156 @@
       ],
       "relationships": [
         {
+          "id": "fk-irs_eo_bmf-zip_code-to-geo_zip_cbsa-zip5",
+          "type": "foreignKey",
+          "from": "irs_eo_bmf.zip_code",
+          "to": "geo_zip_cbsa.zip5",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "unmeasured"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "many"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "geo-crosswalks"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "keyNormalization",
+              "value": {
+                "child_transforms": [
+                  "zip5"
+                ],
+                "parent_transforms": [
+                  "identity"
+                ]
+              }
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "IRS Exempt Organizations Business Master File postal codes truncated to 5 digits via zip5 bridge irs990_filings (via ein) to OMB CBSAs using HUD USPS split-ZIP ratios."
+            }
+          ]
+        },
+        {
+          "id": "fk-irs_eo_bmf-zip_code-to-geo_zip_cd119-zip5",
+          "type": "foreignKey",
+          "from": "irs_eo_bmf.zip_code",
+          "to": "geo_zip_cd119.zip5",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "unmeasured"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "many"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "geo-crosswalks"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "keyNormalization",
+              "value": {
+                "child_transforms": [
+                  "zip5"
+                ],
+                "parent_transforms": [
+                  "identity"
+                ]
+              }
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "IRS Exempt Organizations Business Master File postal codes truncated to 5 digits via zip5 bridge irs990_filings (via ein) to 119th congressional districts using HUD USPS split-ZIP ratios."
+            }
+          ]
+        },
+        {
+          "id": "fk-irs_eo_bmf-zip_code-to-geo_zip_county-zip5",
+          "type": "foreignKey",
+          "from": "irs_eo_bmf.zip_code",
+          "to": "geo_zip_county.zip5",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "unmeasured"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "many"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "geo-crosswalks"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "keyNormalization",
+              "value": {
+                "child_transforms": [
+                  "zip5"
+                ],
+                "parent_transforms": [
+                  "identity"
+                ]
+              }
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "IRS Exempt Organizations Business Master File postal codes truncated to 5 digits via zip5 bridge irs990_filings (via ein) to Census 2022 counties using HUD USPS split-ZIP ratios."
+            }
+          ]
+        },
+        {
           "id": "fk-irs_eo_bmf-ein-to-irs527_form8871-ein",
           "type": "foreignKey",
           "from": "irs_eo_bmf.ein",
@@ -1070,12 +1220,12 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "44f8dda57eba6eff789eba464cc7951d3f2d512f5417148c5ee148cfc8ccb40a"
+      "value": "023956bd53af5db3dc6a4b7117506cf403fa1932541f27587f77574e18c3d929"
     },
     {
       "vendor": "spicy-regs",
       "property": "tableJoinsSha256",
-      "value": "2458df86003f49603a98afe9ff9df4f0bed7d11fa9d365297105447f06e86659"
+      "value": "a4a90c8b04a009e8b1ba087985b5b51c483bb01c773c83a24619fe1d3d222013"
     }
   ]
 }

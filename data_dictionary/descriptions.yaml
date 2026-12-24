@@ -20844,3 +20844,263 @@ tables:
         (0 for unobserved deterministic seeds).
       jurisdictions: JSON array of ISO 3166-2 jurisdictions (e.g. ['US-CT','US-DE']) where this key was observed.
       source_basis: 'Basis for stoplisting: ''seed_known_ra'', ''dynamic_fanout_gt_20'', ''both'', or ''mail_drop_pobox''.'
+  geo_zip_cd119:
+    label: USPS ZIP to 119th Congressional District crosswalk
+    subject: reference
+    identity_columns:
+    - year
+    - quarter
+    - zip5
+    - source_cd_geoid
+    summary: >-
+      Offline HUD USPS crosswalk mapping 5-digit USPS ZIP codes to 119th U.S.
+      Congressional Districts with residential, business, other, and total
+      address allocation ratios. Enables plain SQL geographic aggregation of
+      donors, nonprofits, lobbyists, and federal award recipients without
+      per-row geocoding API calls or spatial extensions.
+    coverage: >-
+      Not a range. Quarterly HUD USPS ZIP-to-Congressional-District crosswalk
+      release scoped to the 119th Congress across the 50 states, District of
+      Columbia, and U.S. territories; refreshed on a quarterly HUD cadence.
+    data_quality: >-
+      Measured 2026-12-24 on the 2026Q3 local build: tot_ratio sums to 1.0
+      within 0.001 for all 39,336 ZIP codes (max deviation 1.11e-16); 3,444
+      PO-box-only or business-only ZIP codes have res_ratio = 0.0 and
+      is_non_residential_zip = TRUE. HUD delegate aliases (1100, 6600, 7200,
+      7800; 418 rows) are normalized to Census 98 delegate codes (1198, 6698,
+      7298, 7898) in district_geoid while retaining source_cd_geoid verbatim;
+      5 tiny-share HUD unassigned-district rows (0012, 0045, 0048) and 1
+      non-represented Wake Island row (6800) are preserved with district_geoid
+      = NULL so per-ZIP tot_ratio conservation holds exactly.
+    measured_on: '2026-12-24'
+    grain: >-
+      One (year, quarter, zip5, source_cd_geoid) address-allocation row from
+      one quarterly HUD USPS crosswalk release.
+    columns:
+      year: Four-digit calendar year of the HUD USPS crosswalk release.
+      quarter: Calendar quarter (1 to 4) of the HUD USPS crosswalk release.
+      period: Compact HUD release period label formatted as YYYYQn (for example, 2026Q3).
+      zip5: Five-digit zero-padded USPS ZIP code stored strictly as text (distinct from Census ZCTA5).
+      zip3: Three-digit zero-padded USPS ZIP prefix derived from the first three digits of zip5.
+      source_cd_geoid: Verbatim four-character HUD congressional district code prior to delegate normalization or anomaly nulling.
+      district_geoid: Canonical four-character RefSpec cd-119 GEOID (STATE + CD, using 00 for at-large states and 98 for non-voting delegates; NULL for HUD unassigned 00xx or non-represented 6800 rows).
+      state_fips: Two-digit zero-padded Census/ANSI state or territory FIPS code derived from district_geoid (NULL when district_geoid is NULL).
+      congressional_district: Two-character 119th Congressional District code derived from district_geoid, preserving 00 at-large and 98 delegate codes (NULL when district_geoid is NULL).
+      geoid_status: Normalization and validation status ('canonical_119', 'normalized_delegate_98', 'hud_unassigned_district', or 'non_represented_territory').
+      city: USPS preferred city name reported by HUD for the ZIP code.
+      state_abbr: Two-letter uppercase USPS/ANSI state or territory postal abbreviation.
+      res_ratio: Share of residential USPS addresses in this ZIP located in this 119th Congressional District (in [0, 1]; sums to 1.0 per ZIP/period or exact 0.0 for non-residential ZIPs).
+      bus_ratio: Share of business USPS addresses in this ZIP located in this 119th Congressional District (in [0, 1]; sums to 1.0 per ZIP/period or exact 0.0 for ZIPs without business addresses).
+      oth_ratio: Share of other USPS addresses (such as PO boxes) in this ZIP located in this 119th Congressional District (in [0, 1]; sums to 1.0 per ZIP/period or exact 0.0).
+      tot_ratio: Share of all USPS addresses in this ZIP located in this 119th Congressional District (in [0, 1]; strictly sums to 1.0 +/- 0.001 for every ZIP/period).
+      is_split_zip: TRUE when this ZIP spans more than one 119th Congressional District row in the period.
+      is_primary_cd: TRUE for the single highest-weight district row per (year, quarter, zip5) using deterministic tie-breaking on tot_ratio, res_ratio, bus_ratio, and source_cd_geoid.
+      is_non_residential_zip: TRUE when total res_ratio across the ZIP/period is exact 0.0 (PO-box-only, military, or unique-organization business ZIPs).
+      source_sha256: Exact SHA-256 digest (sha256:<hex>) of the verified local HUD USPS Parquet input file.
+      raw_source_sha256: Exact SHA-256 digest (sha256:<hex>) of the upstream HUD User API JSON response recorded in the companion receipt.
+      geography_authority: RefSpec geography authority resource identifier governing the GEOID composition rules.
+  geo_zip_county:
+    label: USPS ZIP to Census 2022 county crosswalk
+    subject: reference
+    identity_columns:
+    - year
+    - quarter
+    - zip5
+    - source_county_geoid
+    summary: >-
+      Offline HUD USPS crosswalk mapping 5-digit USPS ZIP codes to Census 2022+
+      counties, county-equivalents, and Connecticut's nine Planning Regions
+      (09110-09190) with residential, business, other, and total address
+      allocation ratios.
+    coverage: >-
+      Not a range. Quarterly HUD USPS ZIP-to-County crosswalk release adopting
+      Census 2022+ county and Connecticut Planning Region geography across the
+      50 states, District of Columbia, U.S. territories, and Freely Associated
+      States; refreshed on a quarterly HUD cadence.
+    data_quality: >-
+      Measured 2026-12-24 on the 2026Q3 local build: tot_ratio sums to 1.0
+      within 0.001 for all 39,474 ZIP codes (max deviation 1.11e-16); 3,526
+      non-residential ZIP codes carry res_ratio = 0.0. All Connecticut rows use
+      2022+ Planning Regions (09110-09190) with zero retired legacy CT county
+      codes; 8 Pacific Island rows carrying HUD placeholders (00060 AS, 00064
+      FM, 00068 MH, 00070 PW) remain verbatim in source_county_geoid with
+      county_geoid = NULL and geoid_status = 'hud_pacific_placeholder'.
+    measured_on: '2026-12-24'
+    grain: >-
+      One (year, quarter, zip5, source_county_geoid) address-allocation row
+      from one quarterly HUD USPS crosswalk release.
+    columns:
+      year: Four-digit calendar year of the HUD USPS crosswalk release.
+      quarter: Calendar quarter (1 to 4) of the HUD USPS crosswalk release.
+      period: Compact HUD release period label formatted as YYYYQn (for example, 2026Q3).
+      zip5: Five-digit zero-padded USPS ZIP code stored strictly as text (distinct from Census ZCTA5).
+      zip3: Three-digit zero-padded USPS ZIP prefix derived from the first three digits of zip5.
+      source_county_geoid: Verbatim five-character HUD county GEOID including Connecticut Planning Regions and Pacific placeholder codes.
+      county_geoid: Canonical five-digit RefSpec county-fips-2022 GEOID (STATE + COUNTY or CT Planning Region; NULL for the HUD Pacific placeholder codes 00060, 00064, 00068, 00070).
+      state_fips: Two-digit zero-padded Census/ANSI state or territory FIPS code derived from county_geoid (NULL when county_geoid is NULL).
+      county_code: Three-digit zero-padded Census county or Connecticut Planning Region code derived from county_geoid (NULL when county_geoid is NULL).
+      geoid_status: Validation status ('canonical_2022' or 'hud_pacific_placeholder').
+      city: USPS preferred city name reported by HUD for the ZIP code.
+      state_abbr: Two-letter uppercase USPS/ANSI state, territory, or Freely Associated State postal abbreviation.
+      res_ratio: Share of residential USPS addresses in this ZIP located in this county (in [0, 1]; sums to 1.0 per ZIP/period or exact 0.0 for non-residential ZIPs).
+      bus_ratio: Share of business USPS addresses in this ZIP located in this county (in [0, 1]; sums to 1.0 per ZIP/period or exact 0.0).
+      oth_ratio: Share of other USPS addresses in this ZIP located in this county (in [0, 1]; sums to 1.0 per ZIP/period or exact 0.0).
+      tot_ratio: Share of all USPS addresses in this ZIP located in this county (in [0, 1]; strictly sums to 1.0 +/- 0.001 for every ZIP/period).
+      is_split_zip: TRUE when this ZIP spans more than one county or Planning Region row in the period.
+      is_primary_county: TRUE for the single highest-weight county row per (year, quarter, zip5) using deterministic tie-breaking on tot_ratio, res_ratio, bus_ratio, and source_county_geoid.
+      is_non_residential_zip: TRUE when total res_ratio across the ZIP/period is exact 0.0 (PO-box-only, military, or unique-organization business ZIPs).
+      source_sha256: Exact SHA-256 digest (sha256:<hex>) of the verified local HUD USPS Parquet input file.
+      raw_source_sha256: Exact SHA-256 digest (sha256:<hex>) of the upstream HUD User API JSON response recorded in the companion receipt.
+      geography_authority: RefSpec geography authority resource identifier governing the GEOID composition rules.
+  geo_zip_cbsa:
+    label: USPS ZIP to OMB Core-Based Statistical Area (CBSA) crosswalk
+    subject: reference
+    identity_columns:
+    - year
+    - quarter
+    - zip5
+    - source_cbsa_code
+    summary: >-
+      Offline HUD USPS crosswalk mapping 5-digit USPS ZIP codes to OMB
+      Metropolitan and Micropolitan Core-Based Statistical Areas (CBSAs) with
+      address allocation ratios, separating HUD's 99999 rural non-CBSA sentinel
+      from valid CBSA codes.
+    coverage: >-
+      Not a range. Quarterly HUD USPS ZIP-to-CBSA crosswalk release across the
+      50 states, District of Columbia, and U.S. territories; refreshed on a
+      quarterly HUD cadence.
+    data_quality: >-
+      Measured 2026-12-24 on the 2026Q3 local build: tot_ratio sums to 1.0
+      within 0.001 for all 39,463 ZIP codes (max deviation 1.11e-16); 11,196
+      rural non-CBSA rows carry source_cbsa_code = '99999' with is_non_cbsa =
+      TRUE and cbsa_code = NULL so rural addresses never aggregate into a
+      synthetic metro code.
+    measured_on: '2026-12-24'
+    grain: >-
+      One (year, quarter, zip5, source_cbsa_code) address-allocation row from
+      one quarterly HUD USPS crosswalk release.
+    columns:
+      year: Four-digit calendar year of the HUD USPS crosswalk release.
+      quarter: Calendar quarter (1 to 4) of the HUD USPS crosswalk release.
+      period: Compact HUD release period label formatted as YYYYQn (for example, 2026Q3).
+      zip5: Five-digit zero-padded USPS ZIP code stored strictly as text (distinct from Census ZCTA5).
+      zip3: Three-digit zero-padded USPS ZIP prefix derived from the first three digits of zip5.
+      source_cbsa_code: Verbatim five-digit HUD CBSA code, including '99999' for addresses outside any Metropolitan or Micropolitan Statistical Area.
+      cbsa_code: Five-digit OMB/Census Core-Based Statistical Area code (NULL when source_cbsa_code = '99999').
+      is_non_cbsa: TRUE when source_cbsa_code = '99999' (rural / outside any CBSA).
+      city: USPS preferred city name reported by HUD for the ZIP code.
+      state_abbr: Two-letter uppercase USPS/ANSI state or territory postal abbreviation.
+      res_ratio: Share of residential USPS addresses in this ZIP located in this CBSA or non-CBSA bucket (in [0, 1]).
+      bus_ratio: Share of business USPS addresses in this ZIP located in this CBSA or non-CBSA bucket (in [0, 1]).
+      oth_ratio: Share of other USPS addresses in this ZIP located in this CBSA or non-CBSA bucket (in [0, 1]).
+      tot_ratio: Share of all USPS addresses in this ZIP located in this CBSA or non-CBSA bucket (in [0, 1]; strictly sums to 1.0 +/- 0.001 per ZIP/period).
+      is_split_zip: TRUE when this ZIP spans more than one CBSA or non-CBSA row in the period.
+      is_primary_cbsa: TRUE for the single highest-weight CBSA or non-CBSA row per (year, quarter, zip5).
+      is_non_residential_zip: TRUE when total res_ratio across the ZIP/period is exact 0.0.
+      source_sha256: Exact SHA-256 digest (sha256:<hex>) of the verified local HUD USPS Parquet input file.
+      raw_source_sha256: Exact SHA-256 digest (sha256:<hex>) of the upstream HUD User API JSON response recorded in the companion receipt.
+      geography_authority: RefSpec geography authority resource identifier governing the GEOID composition rules.
+  geo_cd119_county:
+    label: 119th Congressional District to Census 2022 county relationship crosswalk
+    subject: reference
+    identity_columns:
+    - congress
+    - district_geoid
+    - county_geoid
+    summary: >-
+      Offline Census 2020 relationship table linking every 119th U.S.
+      Congressional District (voting districts, at-large states, non-voting
+      delegates, and water-only ZZ remainders) to Census 2022+ counties,
+      including Connecticut's nine Planning Regions bridged via town
+      subdivisions, with land/water areas and split-county shares.
+    coverage: >-
+      Not a range. Complete national 119th Congress (2025-2027) relationship
+      table across all 50 states, District of Columbia, and five inhabited U.S.
+      territories, bridged to Census 2022+ county and Connecticut Planning
+      Region geography.
+    data_quality: >-
+      Measured 2026-12-24 on the local build: county_land_share_in_cd sums to
+      1.0 within 2.22e-16 across all 3,235 counties and Planning Regions, and
+      cd_land_share_from_county sums to 1.0 within 4.44e-16 across all 443
+      119th districts. Water-only unassigned districts (17ZZ in IL, 33ZZ in NH;
+      3 rows) have arealand_part_sqm = 0, county_land_share_in_cd = 0.0, and
+      cd_land_share_from_county computed from water area; filter WHERE NOT
+      is_water_only_district before land-based district rollups.
+    measured_on: '2026-12-24'
+    grain: >-
+      One (congress, district_geoid, county_geoid) geographic intersection row
+      in the 119th Congress map.
+    columns:
+      congress: Congress number (119).
+      state_fips: Two-digit zero-padded Census/ANSI state or territory FIPS code.
+      state_abbr: Two-letter uppercase USPS/ANSI state or territory postal abbreviation.
+      congressional_district: Two-character 119th Congressional District code (00 at-large, 01-52 numbered, 98 non-voting delegate, ZZ water-only unassigned area).
+      district_geoid: Canonical four-character RefSpec cd-119 GEOID (STATE + CD).
+      cd_name: Census geographic area name for the 119th Congressional District.
+      county_code: Three-digit zero-padded Census 2022+ county or Connecticut Planning Region code.
+      county_geoid: Canonical five-digit RefSpec county-fips-2022 GEOID (STATE + COUNTY or CT Planning Region 09110-09190).
+      county_name: Census county, county-equivalent, or Connecticut Planning Region name.
+      via_ct_town_bridge: TRUE for Connecticut rows aggregated from Census 2020 town intersections to 2022+ Planning Regions via geo_cd119_ct_town_bridge.
+      is_water_only_district: TRUE for zero-land ZZ unassigned water districts (17ZZ, 33ZZ); exclude before land-based district rollups.
+      arealand_cd_sqm: Total land area of the 119th Congressional District in square meters.
+      areawater_cd_sqm: Total water area of the 119th Congressional District in square meters.
+      arealand_county_sqm: Total land area of the Census 2022+ county or Planning Region in square meters.
+      areawater_county_sqm: Total water area of the Census 2022+ county or Planning Region in square meters.
+      arealand_part_sqm: Land area of the intersection between this district and county in square meters.
+      areawater_part_sqm: Water area of the intersection between this district and county in square meters.
+      county_land_share_in_cd: Fraction of the county's land area inside this 119th Congressional District (in [0, 1]; sums to 1.0 per county; 0.0 on water-only ZZ rows).
+      cd_land_share_from_county: Fraction of the 119th Congressional District's land area contributed by this county (or water-area fraction on zero-land ZZ rows; sums to 1.0 per district).
+      county_cd_count: Number of 119th Congressional Districts intersecting this county or Planning Region.
+      is_split_county: TRUE when this county or Planning Region intersects more than one 119th Congressional District.
+      cd_exact_land_share: Fraction of the 119th Congressional District's land area contained within unsplit single-district counties.
+      requires_manski_bounds: TRUE when the district includes split-county land area where county-only statistics require ecological-inference bounds.
+      source_sha256: Exact SHA-256 digest (sha256:<hex>) of the verified local Census relationship Parquet input file.
+      raw_source_sha256_json: Compact JSON object recording the SHA-256 digests of the upstream Census rel2020 national text files (cd119_county and cd119_cousub).
+      geography_authority: RefSpec geography authority resource identifier governing the GEOID composition rules.
+  geo_cd119_ct_town_bridge:
+    label: Connecticut 119th Congressional District town bridge (2020 counties to 2022 Planning Regions)
+    subject: reference
+    identity_columns:
+    - congress
+    - district_geoid
+    - ct_town_fips_2020
+    summary: >-
+      Exact Connecticut town-level bridge linking 119th Congressional Districts
+      and all 169 Connecticut towns across both Census 2020 legacy counties
+      (09001-09015) and Census 2022+ Planning Regions (09110-09190), including
+      the six towns split across two congressional districts.
+    coverage: >-
+      Not a range. Complete Connecticut bridge for the 119th Congress covering
+      all five congressional districts, all eight legacy 2020 counties, all
+      nine 2022+ Planning Regions, and all 169 Connecticut towns.
+    data_quality: >-
+      Measured 2026-12-24 on the local build: town_land_share_in_cd sums to
+      exact 1.0 (0.0 deviation) across all 169 towns (175 rows total, including
+      6 split towns across 12 rows: Danbury, Shelton, Glastonbury, Torrington,
+      Middletown, and Waterbury).
+    measured_on: '2026-12-24'
+    grain: >-
+      One (congress, district_geoid, ct_town_fips_2020) Connecticut town
+      intersection row in the 119th Congress map.
+    columns:
+      congress: Congress number (119).
+      state_fips: Two-digit Census state FIPS code for Connecticut ('09').
+      state_abbr: Two-letter postal abbreviation for Connecticut ('CT').
+      congressional_district: Two-character 119th Congressional District code ('01' through '05').
+      district_geoid: Canonical four-character RefSpec cd-119 GEOID ('0901' through '0905').
+      cd_name: Census geographic area name for the Connecticut 119th Congressional District.
+      ct_town_fips_2020: Ten-digit Census 2020 legacy-county-prefixed Connecticut town COUSUB GEOID (09 + 3-digit legacy county + 5-digit FIPS 55 town code).
+      ct_town_fips_2022: Ten-digit Census 2022+ Planning-Region-prefixed Connecticut town COUSUB GEOID (09 + 3-digit Planning Region + identical 5-digit FIPS 55 town code).
+      town_name: Connecticut town name from the Census rel2020 county-subdivision relationship file.
+      county_geoid_2020: Five-digit Census 2020 legacy Connecticut county FIPS GEOID (09001-09015; RefSpec county-fips-2020).
+      county_geoid: Five-digit Census 2022+ Connecticut Planning Region FIPS GEOID (09110-09190; RefSpec county-fips-2022).
+      arealand_cd_sqm: Total land area of the 119th Congressional District in square meters.
+      arealand_town_sqm: Total land area of the Connecticut town in square meters.
+      arealand_part_sqm: Land area of the intersection between this district and Connecticut town in square meters.
+      areawater_part_sqm: Water area of the intersection between this district and Connecticut town in square meters.
+      town_land_share_in_cd: Fraction of the town's land area inside this 119th Congressional District (in [0, 1]; sums to 1.0 per town).
+      cd_land_share_from_town: Fraction of the 119th Congressional District's land area contributed by this town (in [0, 1]).
+      is_split_town: TRUE when the Connecticut town spans more than one 119th Congressional District.
+      source_sha256: Exact SHA-256 digest (sha256:<hex>) of the verified local CT town bridge Parquet input file.
+      raw_source_sha256: Exact SHA-256 digest (sha256:<hex>) of the upstream Census rel2020 cd119-cousub national text file.
+      geography_authority: RefSpec geography authority resource identifier governing the GEOID composition rules.

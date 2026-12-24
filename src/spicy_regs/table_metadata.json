@@ -30123,6 +30123,659 @@
       "normalized_key"
     ]
   },
+  "geo_zip_cd119": {
+    "table": "geo_zip_cd119",
+    "label": "USPS ZIP to 119th Congressional District crosswalk",
+    "summary": "Offline HUD USPS crosswalk mapping 5-digit USPS ZIP codes to 119th U.S. Congressional Districts with residential, business, other, and total address allocation ratios. Enables plain SQL geographic aggregation of donors, nonprofits, lobbyists, and federal award recipients without per-row geocoding API calls or spatial extensions.",
+    "grain": "One (year, quarter, zip5, source_cd_geoid) address-allocation row from one quarterly HUD USPS crosswalk release.",
+    "technical_notes": null,
+    "coverage": "Not a range. Quarterly HUD USPS ZIP-to-Congressional-District crosswalk release scoped to the 119th Congress across the 50 states, District of Columbia, and U.S. territories; refreshed on a quarterly HUD cadence.",
+    "kind": "not_a_range",
+    "measured_on": "2026-12-24",
+    "data_quality": "Measured 2026-12-24 on the 2026Q3 local build: tot_ratio sums to 1.0 within 0.001 for all 39,336 ZIP codes (max deviation 1.11e-16); 3,444 PO-box-only or business-only ZIP codes have res_ratio = 0.0 and is_non_residential_zip = TRUE. HUD delegate aliases (1100, 6600, 7200, 7800; 418 rows) are normalized to Census 98 delegate codes (1198, 6698, 7298, 7898) in district_geoid while retaining source_cd_geoid verbatim; 5 tiny-share HUD unassigned-district rows (0012, 0045, 0048) and 1 non-represented Wake Island row (6800) are preserved with district_geoid = NULL so per-ZIP tot_ratio conservation holds exactly.",
+    "columns": [
+      {
+        "column_name": "year",
+        "column_type": "INTEGER",
+        "description": "Four-digit calendar year of the HUD USPS crosswalk release."
+      },
+      {
+        "column_name": "quarter",
+        "column_type": "INTEGER",
+        "description": "Calendar quarter (1 to 4) of the HUD USPS crosswalk release."
+      },
+      {
+        "column_name": "period",
+        "column_type": "VARCHAR",
+        "description": "Compact HUD release period label formatted as YYYYQn (for example, 2026Q3)."
+      },
+      {
+        "column_name": "zip5",
+        "column_type": "VARCHAR",
+        "description": "Five-digit zero-padded USPS ZIP code stored strictly as text (distinct from Census ZCTA5)."
+      },
+      {
+        "column_name": "zip3",
+        "column_type": "VARCHAR",
+        "description": "Three-digit zero-padded USPS ZIP prefix derived from the first three digits of zip5."
+      },
+      {
+        "column_name": "source_cd_geoid",
+        "column_type": "VARCHAR",
+        "description": "Verbatim four-character HUD congressional district code prior to delegate normalization or anomaly nulling."
+      },
+      {
+        "column_name": "district_geoid",
+        "column_type": "VARCHAR",
+        "description": "Canonical four-character RefSpec cd-119 GEOID (STATE + CD, using 00 for at-large states and 98 for non-voting delegates; NULL for HUD unassigned 00xx or non-represented 6800 rows)."
+      },
+      {
+        "column_name": "state_fips",
+        "column_type": "VARCHAR",
+        "description": "Two-digit zero-padded Census/ANSI state or territory FIPS code derived from district_geoid (NULL when district_geoid is NULL)."
+      },
+      {
+        "column_name": "congressional_district",
+        "column_type": "VARCHAR",
+        "description": "Two-character 119th Congressional District code derived from district_geoid, preserving 00 at-large and 98 delegate codes (NULL when district_geoid is NULL)."
+      },
+      {
+        "column_name": "geoid_status",
+        "column_type": "VARCHAR",
+        "description": "Normalization and validation status ('canonical_119', 'normalized_delegate_98', 'hud_unassigned_district', or 'non_represented_territory')."
+      },
+      {
+        "column_name": "city",
+        "column_type": "VARCHAR",
+        "description": "USPS preferred city name reported by HUD for the ZIP code."
+      },
+      {
+        "column_name": "state_abbr",
+        "column_type": "VARCHAR",
+        "description": "Two-letter uppercase USPS/ANSI state or territory postal abbreviation."
+      },
+      {
+        "column_name": "res_ratio",
+        "column_type": "DOUBLE",
+        "description": "Share of residential USPS addresses in this ZIP located in this 119th Congressional District (in [0, 1]; sums to 1.0 per ZIP/period or exact 0.0 for non-residential ZIPs)."
+      },
+      {
+        "column_name": "bus_ratio",
+        "column_type": "DOUBLE",
+        "description": "Share of business USPS addresses in this ZIP located in this 119th Congressional District (in [0, 1]; sums to 1.0 per ZIP/period or exact 0.0 for ZIPs without business addresses)."
+      },
+      {
+        "column_name": "oth_ratio",
+        "column_type": "DOUBLE",
+        "description": "Share of other USPS addresses (such as PO boxes) in this ZIP located in this 119th Congressional District (in [0, 1]; sums to 1.0 per ZIP/period or exact 0.0)."
+      },
+      {
+        "column_name": "tot_ratio",
+        "column_type": "DOUBLE",
+        "description": "Share of all USPS addresses in this ZIP located in this 119th Congressional District (in [0, 1]; strictly sums to 1.0 +/- 0.001 for every ZIP/period)."
+      },
+      {
+        "column_name": "is_split_zip",
+        "column_type": "BOOLEAN",
+        "description": "TRUE when this ZIP spans more than one 119th Congressional District row in the period."
+      },
+      {
+        "column_name": "is_primary_cd",
+        "column_type": "BOOLEAN",
+        "description": "TRUE for the single highest-weight district row per (year, quarter, zip5) using deterministic tie-breaking on tot_ratio, res_ratio, bus_ratio, and source_cd_geoid."
+      },
+      {
+        "column_name": "is_non_residential_zip",
+        "column_type": "BOOLEAN",
+        "description": "TRUE when total res_ratio across the ZIP/period is exact 0.0 (PO-box-only, military, or unique-organization business ZIPs)."
+      },
+      {
+        "column_name": "source_sha256",
+        "column_type": "VARCHAR",
+        "description": "Exact SHA-256 digest (sha256:<hex>) of the verified local HUD USPS Parquet input file."
+      },
+      {
+        "column_name": "raw_source_sha256",
+        "column_type": "VARCHAR",
+        "description": "Exact SHA-256 digest (sha256:<hex>) of the upstream HUD User API JSON response recorded in the companion receipt."
+      },
+      {
+        "column_name": "geography_authority",
+        "column_type": "VARCHAR",
+        "description": "RefSpec geography authority resource identifier governing the GEOID composition rules."
+      }
+    ],
+    "subject": "reference",
+    "identity_columns": [
+      "year",
+      "quarter",
+      "zip5",
+      "source_cd_geoid"
+    ]
+  },
+  "geo_zip_county": {
+    "table": "geo_zip_county",
+    "label": "USPS ZIP to Census 2022 county crosswalk",
+    "summary": "Offline HUD USPS crosswalk mapping 5-digit USPS ZIP codes to Census 2022+ counties, county-equivalents, and Connecticut's nine Planning Regions (09110-09190) with residential, business, other, and total address allocation ratios.",
+    "grain": "One (year, quarter, zip5, source_county_geoid) address-allocation row from one quarterly HUD USPS crosswalk release.",
+    "technical_notes": null,
+    "coverage": "Not a range. Quarterly HUD USPS ZIP-to-County crosswalk release adopting Census 2022+ county and Connecticut Planning Region geography across the 50 states, District of Columbia, U.S. territories, and Freely Associated States; refreshed on a quarterly HUD cadence.",
+    "kind": "not_a_range",
+    "measured_on": "2026-12-24",
+    "data_quality": "Measured 2026-12-24 on the 2026Q3 local build: tot_ratio sums to 1.0 within 0.001 for all 39,474 ZIP codes (max deviation 1.11e-16); 3,526 non-residential ZIP codes carry res_ratio = 0.0. All Connecticut rows use 2022+ Planning Regions (09110-09190) with zero retired legacy CT county codes; 8 Pacific Island rows carrying HUD placeholders (00060 AS, 00064 FM, 00068 MH, 00070 PW) remain verbatim in source_county_geoid with county_geoid = NULL and geoid_status = 'hud_pacific_placeholder'.",
+    "columns": [
+      {
+        "column_name": "year",
+        "column_type": "INTEGER",
+        "description": "Four-digit calendar year of the HUD USPS crosswalk release."
+      },
+      {
+        "column_name": "quarter",
+        "column_type": "INTEGER",
+        "description": "Calendar quarter (1 to 4) of the HUD USPS crosswalk release."
+      },
+      {
+        "column_name": "period",
+        "column_type": "VARCHAR",
+        "description": "Compact HUD release period label formatted as YYYYQn (for example, 2026Q3)."
+      },
+      {
+        "column_name": "zip5",
+        "column_type": "VARCHAR",
+        "description": "Five-digit zero-padded USPS ZIP code stored strictly as text (distinct from Census ZCTA5)."
+      },
+      {
+        "column_name": "zip3",
+        "column_type": "VARCHAR",
+        "description": "Three-digit zero-padded USPS ZIP prefix derived from the first three digits of zip5."
+      },
+      {
+        "column_name": "source_county_geoid",
+        "column_type": "VARCHAR",
+        "description": "Verbatim five-character HUD county GEOID including Connecticut Planning Regions and Pacific placeholder codes."
+      },
+      {
+        "column_name": "county_geoid",
+        "column_type": "VARCHAR",
+        "description": "Canonical five-digit RefSpec county-fips-2022 GEOID (STATE + COUNTY or CT Planning Region; NULL for the HUD Pacific placeholder codes 00060, 00064, 00068, 00070)."
+      },
+      {
+        "column_name": "state_fips",
+        "column_type": "VARCHAR",
+        "description": "Two-digit zero-padded Census/ANSI state or territory FIPS code derived from county_geoid (NULL when county_geoid is NULL)."
+      },
+      {
+        "column_name": "county_code",
+        "column_type": "VARCHAR",
+        "description": "Three-digit zero-padded Census county or Connecticut Planning Region code derived from county_geoid (NULL when county_geoid is NULL)."
+      },
+      {
+        "column_name": "geoid_status",
+        "column_type": "VARCHAR",
+        "description": "Validation status ('canonical_2022' or 'hud_pacific_placeholder')."
+      },
+      {
+        "column_name": "city",
+        "column_type": "VARCHAR",
+        "description": "USPS preferred city name reported by HUD for the ZIP code."
+      },
+      {
+        "column_name": "state_abbr",
+        "column_type": "VARCHAR",
+        "description": "Two-letter uppercase USPS/ANSI state, territory, or Freely Associated State postal abbreviation."
+      },
+      {
+        "column_name": "res_ratio",
+        "column_type": "DOUBLE",
+        "description": "Share of residential USPS addresses in this ZIP located in this county (in [0, 1]; sums to 1.0 per ZIP/period or exact 0.0 for non-residential ZIPs)."
+      },
+      {
+        "column_name": "bus_ratio",
+        "column_type": "DOUBLE",
+        "description": "Share of business USPS addresses in this ZIP located in this county (in [0, 1]; sums to 1.0 per ZIP/period or exact 0.0)."
+      },
+      {
+        "column_name": "oth_ratio",
+        "column_type": "DOUBLE",
+        "description": "Share of other USPS addresses in this ZIP located in this county (in [0, 1]; sums to 1.0 per ZIP/period or exact 0.0)."
+      },
+      {
+        "column_name": "tot_ratio",
+        "column_type": "DOUBLE",
+        "description": "Share of all USPS addresses in this ZIP located in this county (in [0, 1]; strictly sums to 1.0 +/- 0.001 for every ZIP/period)."
+      },
+      {
+        "column_name": "is_split_zip",
+        "column_type": "BOOLEAN",
+        "description": "TRUE when this ZIP spans more than one county or Planning Region row in the period."
+      },
+      {
+        "column_name": "is_primary_county",
+        "column_type": "BOOLEAN",
+        "description": "TRUE for the single highest-weight county row per (year, quarter, zip5) using deterministic tie-breaking on tot_ratio, res_ratio, bus_ratio, and source_county_geoid."
+      },
+      {
+        "column_name": "is_non_residential_zip",
+        "column_type": "BOOLEAN",
+        "description": "TRUE when total res_ratio across the ZIP/period is exact 0.0 (PO-box-only, military, or unique-organization business ZIPs)."
+      },
+      {
+        "column_name": "source_sha256",
+        "column_type": "VARCHAR",
+        "description": "Exact SHA-256 digest (sha256:<hex>) of the verified local HUD USPS Parquet input file."
+      },
+      {
+        "column_name": "raw_source_sha256",
+        "column_type": "VARCHAR",
+        "description": "Exact SHA-256 digest (sha256:<hex>) of the upstream HUD User API JSON response recorded in the companion receipt."
+      },
+      {
+        "column_name": "geography_authority",
+        "column_type": "VARCHAR",
+        "description": "RefSpec geography authority resource identifier governing the GEOID composition rules."
+      }
+    ],
+    "subject": "reference",
+    "identity_columns": [
+      "year",
+      "quarter",
+      "zip5",
+      "source_county_geoid"
+    ]
+  },
+  "geo_zip_cbsa": {
+    "table": "geo_zip_cbsa",
+    "label": "USPS ZIP to OMB Core-Based Statistical Area (CBSA) crosswalk",
+    "summary": "Offline HUD USPS crosswalk mapping 5-digit USPS ZIP codes to OMB Metropolitan and Micropolitan Core-Based Statistical Areas (CBSAs) with address allocation ratios, separating HUD's 99999 rural non-CBSA sentinel from valid CBSA codes.",
+    "grain": "One (year, quarter, zip5, source_cbsa_code) address-allocation row from one quarterly HUD USPS crosswalk release.",
+    "technical_notes": null,
+    "coverage": "Not a range. Quarterly HUD USPS ZIP-to-CBSA crosswalk release across the 50 states, District of Columbia, and U.S. territories; refreshed on a quarterly HUD cadence.",
+    "kind": "not_a_range",
+    "measured_on": "2026-12-24",
+    "data_quality": "Measured 2026-12-24 on the 2026Q3 local build: tot_ratio sums to 1.0 within 0.001 for all 39,463 ZIP codes (max deviation 1.11e-16); 11,196 rural non-CBSA rows carry source_cbsa_code = '99999' with is_non_cbsa = TRUE and cbsa_code = NULL so rural addresses never aggregate into a synthetic metro code.",
+    "columns": [
+      {
+        "column_name": "year",
+        "column_type": "INTEGER",
+        "description": "Four-digit calendar year of the HUD USPS crosswalk release."
+      },
+      {
+        "column_name": "quarter",
+        "column_type": "INTEGER",
+        "description": "Calendar quarter (1 to 4) of the HUD USPS crosswalk release."
+      },
+      {
+        "column_name": "period",
+        "column_type": "VARCHAR",
+        "description": "Compact HUD release period label formatted as YYYYQn (for example, 2026Q3)."
+      },
+      {
+        "column_name": "zip5",
+        "column_type": "VARCHAR",
+        "description": "Five-digit zero-padded USPS ZIP code stored strictly as text (distinct from Census ZCTA5)."
+      },
+      {
+        "column_name": "zip3",
+        "column_type": "VARCHAR",
+        "description": "Three-digit zero-padded USPS ZIP prefix derived from the first three digits of zip5."
+      },
+      {
+        "column_name": "source_cbsa_code",
+        "column_type": "VARCHAR",
+        "description": "Verbatim five-digit HUD CBSA code, including '99999' for addresses outside any Metropolitan or Micropolitan Statistical Area."
+      },
+      {
+        "column_name": "cbsa_code",
+        "column_type": "VARCHAR",
+        "description": "Five-digit OMB/Census Core-Based Statistical Area code (NULL when source_cbsa_code = '99999')."
+      },
+      {
+        "column_name": "is_non_cbsa",
+        "column_type": "BOOLEAN",
+        "description": "TRUE when source_cbsa_code = '99999' (rural / outside any CBSA)."
+      },
+      {
+        "column_name": "city",
+        "column_type": "VARCHAR",
+        "description": "USPS preferred city name reported by HUD for the ZIP code."
+      },
+      {
+        "column_name": "state_abbr",
+        "column_type": "VARCHAR",
+        "description": "Two-letter uppercase USPS/ANSI state or territory postal abbreviation."
+      },
+      {
+        "column_name": "res_ratio",
+        "column_type": "DOUBLE",
+        "description": "Share of residential USPS addresses in this ZIP located in this CBSA or non-CBSA bucket (in [0, 1])."
+      },
+      {
+        "column_name": "bus_ratio",
+        "column_type": "DOUBLE",
+        "description": "Share of business USPS addresses in this ZIP located in this CBSA or non-CBSA bucket (in [0, 1])."
+      },
+      {
+        "column_name": "oth_ratio",
+        "column_type": "DOUBLE",
+        "description": "Share of other USPS addresses in this ZIP located in this CBSA or non-CBSA bucket (in [0, 1])."
+      },
+      {
+        "column_name": "tot_ratio",
+        "column_type": "DOUBLE",
+        "description": "Share of all USPS addresses in this ZIP located in this CBSA or non-CBSA bucket (in [0, 1]; strictly sums to 1.0 +/- 0.001 per ZIP/period)."
+      },
+      {
+        "column_name": "is_split_zip",
+        "column_type": "BOOLEAN",
+        "description": "TRUE when this ZIP spans more than one CBSA or non-CBSA row in the period."
+      },
+      {
+        "column_name": "is_primary_cbsa",
+        "column_type": "BOOLEAN",
+        "description": "TRUE for the single highest-weight CBSA or non-CBSA row per (year, quarter, zip5)."
+      },
+      {
+        "column_name": "is_non_residential_zip",
+        "column_type": "BOOLEAN",
+        "description": "TRUE when total res_ratio across the ZIP/period is exact 0.0."
+      },
+      {
+        "column_name": "source_sha256",
+        "column_type": "VARCHAR",
+        "description": "Exact SHA-256 digest (sha256:<hex>) of the verified local HUD USPS Parquet input file."
+      },
+      {
+        "column_name": "raw_source_sha256",
+        "column_type": "VARCHAR",
+        "description": "Exact SHA-256 digest (sha256:<hex>) of the upstream HUD User API JSON response recorded in the companion receipt."
+      },
+      {
+        "column_name": "geography_authority",
+        "column_type": "VARCHAR",
+        "description": "RefSpec geography authority resource identifier governing the GEOID composition rules."
+      }
+    ],
+    "subject": "reference",
+    "identity_columns": [
+      "year",
+      "quarter",
+      "zip5",
+      "source_cbsa_code"
+    ]
+  },
+  "geo_cd119_county": {
+    "table": "geo_cd119_county",
+    "label": "119th Congressional District to Census 2022 county relationship crosswalk",
+    "summary": "Offline Census 2020 relationship table linking every 119th U.S. Congressional District (voting districts, at-large states, non-voting delegates, and water-only ZZ remainders) to Census 2022+ counties, including Connecticut's nine Planning Regions bridged via town subdivisions, with land/water areas and split-county shares.",
+    "grain": "One (congress, district_geoid, county_geoid) geographic intersection row in the 119th Congress map.",
+    "technical_notes": null,
+    "coverage": "Not a range. Complete national 119th Congress (2025-2027) relationship table across all 50 states, District of Columbia, and five inhabited U.S. territories, bridged to Census 2022+ county and Connecticut Planning Region geography.",
+    "kind": "not_a_range",
+    "measured_on": "2026-12-24",
+    "data_quality": "Measured 2026-12-24 on the local build: county_land_share_in_cd sums to 1.0 within 2.22e-16 across all 3,235 counties and Planning Regions, and cd_land_share_from_county sums to 1.0 within 4.44e-16 across all 443 119th districts. Water-only unassigned districts (17ZZ in IL, 33ZZ in NH; 3 rows) have arealand_part_sqm = 0, county_land_share_in_cd = 0.0, and cd_land_share_from_county computed from water area; filter WHERE NOT is_water_only_district before land-based district rollups.",
+    "columns": [
+      {
+        "column_name": "congress",
+        "column_type": "INTEGER",
+        "description": "Congress number (119)."
+      },
+      {
+        "column_name": "state_fips",
+        "column_type": "VARCHAR",
+        "description": "Two-digit zero-padded Census/ANSI state or territory FIPS code."
+      },
+      {
+        "column_name": "state_abbr",
+        "column_type": "VARCHAR",
+        "description": "Two-letter uppercase USPS/ANSI state or territory postal abbreviation."
+      },
+      {
+        "column_name": "congressional_district",
+        "column_type": "VARCHAR",
+        "description": "Two-character 119th Congressional District code (00 at-large, 01-52 numbered, 98 non-voting delegate, ZZ water-only unassigned area)."
+      },
+      {
+        "column_name": "district_geoid",
+        "column_type": "VARCHAR",
+        "description": "Canonical four-character RefSpec cd-119 GEOID (STATE + CD)."
+      },
+      {
+        "column_name": "cd_name",
+        "column_type": "VARCHAR",
+        "description": "Census geographic area name for the 119th Congressional District."
+      },
+      {
+        "column_name": "county_code",
+        "column_type": "VARCHAR",
+        "description": "Three-digit zero-padded Census 2022+ county or Connecticut Planning Region code."
+      },
+      {
+        "column_name": "county_geoid",
+        "column_type": "VARCHAR",
+        "description": "Canonical five-digit RefSpec county-fips-2022 GEOID (STATE + COUNTY or CT Planning Region 09110-09190)."
+      },
+      {
+        "column_name": "county_name",
+        "column_type": "VARCHAR",
+        "description": "Census county, county-equivalent, or Connecticut Planning Region name."
+      },
+      {
+        "column_name": "via_ct_town_bridge",
+        "column_type": "BOOLEAN",
+        "description": "TRUE for Connecticut rows aggregated from Census 2020 town intersections to 2022+ Planning Regions via geo_cd119_ct_town_bridge."
+      },
+      {
+        "column_name": "is_water_only_district",
+        "column_type": "BOOLEAN",
+        "description": "TRUE for zero-land ZZ unassigned water districts (17ZZ, 33ZZ); exclude before land-based district rollups."
+      },
+      {
+        "column_name": "arealand_cd_sqm",
+        "column_type": "BIGINT",
+        "description": "Total land area of the 119th Congressional District in square meters."
+      },
+      {
+        "column_name": "areawater_cd_sqm",
+        "column_type": "BIGINT",
+        "description": "Total water area of the 119th Congressional District in square meters."
+      },
+      {
+        "column_name": "arealand_county_sqm",
+        "column_type": "BIGINT",
+        "description": "Total land area of the Census 2022+ county or Planning Region in square meters."
+      },
+      {
+        "column_name": "areawater_county_sqm",
+        "column_type": "BIGINT",
+        "description": "Total water area of the Census 2022+ county or Planning Region in square meters."
+      },
+      {
+        "column_name": "arealand_part_sqm",
+        "column_type": "BIGINT",
+        "description": "Land area of the intersection between this district and county in square meters."
+      },
+      {
+        "column_name": "areawater_part_sqm",
+        "column_type": "BIGINT",
+        "description": "Water area of the intersection between this district and county in square meters."
+      },
+      {
+        "column_name": "county_land_share_in_cd",
+        "column_type": "DOUBLE",
+        "description": "Fraction of the county's land area inside this 119th Congressional District (in [0, 1]; sums to 1.0 per county; 0.0 on water-only ZZ rows)."
+      },
+      {
+        "column_name": "cd_land_share_from_county",
+        "column_type": "DOUBLE",
+        "description": "Fraction of the 119th Congressional District's land area contributed by this county (or water-area fraction on zero-land ZZ rows; sums to 1.0 per district)."
+      },
+      {
+        "column_name": "county_cd_count",
+        "column_type": "INTEGER",
+        "description": "Number of 119th Congressional Districts intersecting this county or Planning Region."
+      },
+      {
+        "column_name": "is_split_county",
+        "column_type": "BOOLEAN",
+        "description": "TRUE when this county or Planning Region intersects more than one 119th Congressional District."
+      },
+      {
+        "column_name": "cd_exact_land_share",
+        "column_type": "DOUBLE",
+        "description": "Fraction of the 119th Congressional District's land area contained within unsplit single-district counties."
+      },
+      {
+        "column_name": "requires_manski_bounds",
+        "column_type": "BOOLEAN",
+        "description": "TRUE when the district includes split-county land area where county-only statistics require ecological-inference bounds."
+      },
+      {
+        "column_name": "source_sha256",
+        "column_type": "VARCHAR",
+        "description": "Exact SHA-256 digest (sha256:<hex>) of the verified local Census relationship Parquet input file."
+      },
+      {
+        "column_name": "raw_source_sha256_json",
+        "column_type": "VARCHAR",
+        "description": "Compact JSON object recording the SHA-256 digests of the upstream Census rel2020 national text files (cd119_county and cd119_cousub)."
+      },
+      {
+        "column_name": "geography_authority",
+        "column_type": "VARCHAR",
+        "description": "RefSpec geography authority resource identifier governing the GEOID composition rules."
+      }
+    ],
+    "subject": "reference",
+    "identity_columns": [
+      "congress",
+      "district_geoid",
+      "county_geoid"
+    ]
+  },
+  "geo_cd119_ct_town_bridge": {
+    "table": "geo_cd119_ct_town_bridge",
+    "label": "Connecticut 119th Congressional District town bridge (2020 counties to 2022 Planning Regions)",
+    "summary": "Exact Connecticut town-level bridge linking 119th Congressional Districts and all 169 Connecticut towns across both Census 2020 legacy counties (09001-09015) and Census 2022+ Planning Regions (09110-09190), including the six towns split across two congressional districts.",
+    "grain": "One (congress, district_geoid, ct_town_fips_2020) Connecticut town intersection row in the 119th Congress map.",
+    "technical_notes": null,
+    "coverage": "Not a range. Complete Connecticut bridge for the 119th Congress covering all five congressional districts, all eight legacy 2020 counties, all nine 2022+ Planning Regions, and all 169 Connecticut towns.",
+    "kind": "not_a_range",
+    "measured_on": "2026-12-24",
+    "data_quality": "Measured 2026-12-24 on the local build: town_land_share_in_cd sums to exact 1.0 (0.0 deviation) across all 169 towns (175 rows total, including 6 split towns across 12 rows: Danbury, Shelton, Glastonbury, Torrington, Middletown, and Waterbury).",
+    "columns": [
+      {
+        "column_name": "congress",
+        "column_type": "INTEGER",
+        "description": "Congress number (119)."
+      },
+      {
+        "column_name": "state_fips",
+        "column_type": "VARCHAR",
+        "description": "Two-digit Census state FIPS code for Connecticut ('09')."
+      },
+      {
+        "column_name": "state_abbr",
+        "column_type": "VARCHAR",
+        "description": "Two-letter postal abbreviation for Connecticut ('CT')."
+      },
+      {
+        "column_name": "congressional_district",
+        "column_type": "VARCHAR",
+        "description": "Two-character 119th Congressional District code ('01' through '05')."
+      },
+      {
+        "column_name": "district_geoid",
+        "column_type": "VARCHAR",
+        "description": "Canonical four-character RefSpec cd-119 GEOID ('0901' through '0905')."
+      },
+      {
+        "column_name": "cd_name",
+        "column_type": "VARCHAR",
+        "description": "Census geographic area name for the Connecticut 119th Congressional District."
+      },
+      {
+        "column_name": "ct_town_fips_2020",
+        "column_type": "VARCHAR",
+        "description": "Ten-digit Census 2020 legacy-county-prefixed Connecticut town COUSUB GEOID (09 + 3-digit legacy county + 5-digit FIPS 55 town code)."
+      },
+      {
+        "column_name": "ct_town_fips_2022",
+        "column_type": "VARCHAR",
+        "description": "Ten-digit Census 2022+ Planning-Region-prefixed Connecticut town COUSUB GEOID (09 + 3-digit Planning Region + identical 5-digit FIPS 55 town code)."
+      },
+      {
+        "column_name": "town_name",
+        "column_type": "VARCHAR",
+        "description": "Connecticut town name from the Census rel2020 county-subdivision relationship file."
+      },
+      {
+        "column_name": "county_geoid_2020",
+        "column_type": "VARCHAR",
+        "description": "Five-digit Census 2020 legacy Connecticut county FIPS GEOID (09001-09015; RefSpec county-fips-2020)."
+      },
+      {
+        "column_name": "county_geoid",
+        "column_type": "VARCHAR",
+        "description": "Five-digit Census 2022+ Connecticut Planning Region FIPS GEOID (09110-09190; RefSpec county-fips-2022)."
+      },
+      {
+        "column_name": "arealand_cd_sqm",
+        "column_type": "BIGINT",
+        "description": "Total land area of the 119th Congressional District in square meters."
+      },
+      {
+        "column_name": "arealand_town_sqm",
+        "column_type": "BIGINT",
+        "description": "Total land area of the Connecticut town in square meters."
+      },
+      {
+        "column_name": "arealand_part_sqm",
+        "column_type": "BIGINT",
+        "description": "Land area of the intersection between this district and Connecticut town in square meters."
+      },
+      {
+        "column_name": "areawater_part_sqm",
+        "column_type": "BIGINT",
+        "description": "Water area of the intersection between this district and Connecticut town in square meters."
+      },
+      {
+        "column_name": "town_land_share_in_cd",
+        "column_type": "DOUBLE",
+        "description": "Fraction of the town's land area inside this 119th Congressional District (in [0, 1]; sums to 1.0 per town)."
+      },
+      {
+        "column_name": "cd_land_share_from_town",
+        "column_type": "DOUBLE",
+        "description": "Fraction of the 119th Congressional District's land area contributed by this town (in [0, 1])."
+      },
+      {
+        "column_name": "is_split_town",
+        "column_type": "BOOLEAN",
+        "description": "TRUE when the Connecticut town spans more than one 119th Congressional District."
+      },
+      {
+        "column_name": "source_sha256",
+        "column_type": "VARCHAR",
+        "description": "Exact SHA-256 digest (sha256:<hex>) of the verified local CT town bridge Parquet input file."
+      },
+      {
+        "column_name": "raw_source_sha256",
+        "column_type": "VARCHAR",
+        "description": "Exact SHA-256 digest (sha256:<hex>) of the upstream Census rel2020 cd119-cousub national text file."
+      },
+      {
+        "column_name": "geography_authority",
+        "column_type": "VARCHAR",
+        "description": "RefSpec geography authority resource identifier governing the GEOID composition rules."
+      }
+    ],
+    "subject": "reference",
+    "identity_columns": [
+      "congress",
+      "district_geoid",
+      "ct_town_fips_2020"
+    ]
+  },
   "hospital_cost_reports": {
     "table": "hospital_cost_reports",
     "label": "Hospital cost reports",

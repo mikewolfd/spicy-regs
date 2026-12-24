@@ -526,6 +526,20 @@
       "url": "https://data.ct.gov/Business/Business-Registry/n7gp-d28j",
       "kind": "government",
       "note": "Leading-zero-preserving composite state charter filings (US-<STATE>|<charter_number>), corporate-only managers (natural persons stripped at ingest), and dynamic >20-fanout statutory-agent / mail-drop stoplist."
+    },
+    "hud-usps-crosswalks": {
+      "id": "hud-usps-crosswalks",
+      "name": "HUD Office of Policy Development and Research USPS ZIP Code Crosswalk Files",
+      "url": "https://www.huduser.gov/portal/datasets/usps_crosswalk.html",
+      "kind": "government",
+      "note": "Quarterly USPS 5-digit ZIP to 119th Congressional District, 2022+ County/Planning Region, and CBSA crosswalk tables with residential, business, other, and total address allocation ratios."
+    },
+    "census-rel2020-cd119": {
+      "id": "census-rel2020-cd119",
+      "name": "U.S. Census Bureau 2020 Relationship Files (119th Congressional Districts to Counties and County Subdivisions)",
+      "url": "https://www2.census.gov/geo/docs/maps-data/data/rel2020/cd-sld/",
+      "kind": "government",
+      "note": "National land- and water-area relationship files linking 119th Congressional Districts to 2022+ counties, including Connecticut's 9 Planning Regions bridged from 169 town subdivisions."
     }
   },
   "families": {
@@ -1222,6 +1236,12 @@
     "state-charters": {
       "sources": [
         "state-charters"
+      ]
+    },
+    "geo-crosswalks": {
+      "sources": [
+        "hud-usps-crosswalks",
+        "census-rel2020-cd119"
       ]
     }
   },
@@ -2188,6 +2208,31 @@
     "state_statutory_agent_stoplist": {
       "sources": [
         "state-charters"
+      ]
+    },
+    "geo_zip_cd119": {
+      "sources": [
+        "hud-usps-crosswalks"
+      ]
+    },
+    "geo_zip_county": {
+      "sources": [
+        "hud-usps-crosswalks"
+      ]
+    },
+    "geo_zip_cbsa": {
+      "sources": [
+        "hud-usps-crosswalks"
+      ]
+    },
+    "geo_cd119_county": {
+      "sources": [
+        "census-rel2020-cd119"
+      ]
+    },
+    "geo_cd119_ct_town_bridge": {
+      "sources": [
+        "census-rel2020-cd119"
       ]
     }
   }

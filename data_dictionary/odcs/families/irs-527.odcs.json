@@ -439,6 +439,56 @@
       ],
       "relationships": [
         {
+          "id": "fk-irs527_contributions-contributor_address_zip_code-to-geo_zip_cd119-zip5",
+          "type": "foreignKey",
+          "from": "irs527_contributions.contributor_address_zip_code",
+          "to": "geo_zip_cd119.zip5",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "unmeasured"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "many"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "geo-crosswalks"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "keyNormalization",
+              "value": {
+                "child_transforms": [
+                  "zip5"
+                ],
+                "parent_transforms": [
+                  "identity"
+                ]
+              }
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "IRS Section 527 contributor postal codes truncated to 5 digits via zip5 join to HUD USPS 119th congressional district crosswalk rows."
+            }
+          ]
+        },
+        {
           "id": "fk-irs527_contributions-form_id_number-to-irs527_form8872-form_id_number",
           "type": "foreignKey",
           "from": "irs527_contributions.form_id_number",
@@ -2383,6 +2433,56 @@
       ],
       "relationships": [
         {
+          "id": "fk-irs527_form8871-mailing_address_zip_code-to-geo_zip_cd119-zip5",
+          "type": "foreignKey",
+          "from": "irs527_form8871.mailing_address_zip_code",
+          "to": "geo_zip_cd119.zip5",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "unmeasured"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "many"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "geo-crosswalks"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "keyNormalization",
+              "value": {
+                "child_transforms": [
+                  "zip5"
+                ],
+                "parent_transforms": [
+                  "identity"
+                ]
+              }
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "IRS Section 527 political organization mailing postal codes truncated to 5 digits via zip5 join to HUD USPS 119th congressional district crosswalk rows."
+            }
+          ]
+        },
+        {
           "id": "fk-irs527_form8871-ein-to-irs990_filings-ein",
           "type": "foreignKey",
           "from": "irs527_form8871.ein",
@@ -4244,12 +4344,12 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "44f8dda57eba6eff789eba464cc7951d3f2d512f5417148c5ee148cfc8ccb40a"
+      "value": "023956bd53af5db3dc6a4b7117506cf403fa1932541f27587f77574e18c3d929"
     },
     {
       "vendor": "spicy-regs",
       "property": "tableJoinsSha256",
-      "value": "2458df86003f49603a98afe9ff9df4f0bed7d11fa9d365297105447f06e86659"
+      "value": "a4a90c8b04a009e8b1ba087985b5b51c483bb01c773c83a24619fe1d3d222013"
     }
   ]
 }

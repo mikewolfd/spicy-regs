@@ -69,6 +69,7 @@ LOCAL_FAMILIES = frozenset({
     "executive-disclosures",
     "fec-election-results",
     "fec-research-profiles",
+    "geo-crosswalks",
     "gleif-goldencopy",
     "lobbying-quarterly-profiles",
     "historical-vetoes",
@@ -174,6 +175,9 @@ def _family_schemas(family: str) -> dict | None:
         return SCHEMAS
     if family == "foreign-assistance":
         from spicy_regs.transforms.build_foreign_assistance import SCHEMAS
+        return SCHEMAS
+    if family == "geo-crosswalks":
+        from spicy_regs.transforms.build_geo_crosswalks import SCHEMAS
         return SCHEMAS
     if family == "gleif-goldencopy":
         from spicy_regs.transforms.build_gleif_goldencopy import SCHEMAS

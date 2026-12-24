@@ -661,6 +661,11 @@ TABLES: tuple[str, ...] = (
     "state_business_charters",
     "state_corporate_managers",
     "state_statutory_agent_stoplist",
+    "geo_zip_cd119",
+    "geo_zip_county",
+    "geo_zip_cbsa",
+    "geo_cd119_county",
+    "geo_cd119_ct_town_bridge",
     "hospital_cost_reports", "hospital_cost_report_cells", "hospital_cost_report_measures",
     "grants_opportunity_observations",
     "fara_registrants",
@@ -898,6 +903,11 @@ MCP_QUERYABLE: frozenset[str] = frozenset(
         "state_business_charters",
         "state_corporate_managers",
         "state_statutory_agent_stoplist",
+        "geo_zip_cd119",
+        "geo_zip_county",
+        "geo_zip_cbsa",
+        "geo_cd119_county",
+        "geo_cd119_ct_town_bridge",
         "hospital_cost_reports", "hospital_cost_report_cells", "hospital_cost_report_measures",
         "grants_opportunity_observations",
         "fara_registrants",
@@ -1234,6 +1244,7 @@ def expected_schemas(*, native: bool = True) -> dict[str, list[tuple[str, str]]]
     from spicy_regs.transforms.build_epa_tri import SCHEMAS as EPA_TRI_SCHEMAS
     from spicy_regs.transforms.build_opm_plumbook import SCHEMAS as OPM_PLUMBOOK_SCHEMAS
     from spicy_regs.transforms.build_state_charters import SCHEMAS as STATE_CHARTERS_SCHEMAS
+    from spicy_regs.transforms.build_geo_crosswalks import SCHEMAS as GEO_CROSSWALKS_SCHEMAS
     from spicy_regs.transforms.build_hospital_cost_reports import SCHEMAS as HOSPITAL_SCHEMAS
     from spicy_regs.transforms.build_treasury_fiscal import SCHEMAS as TREASURY_SCHEMAS
     from spicy_regs.transforms.build_cbo_data import SCHEMAS as CBO_DATA_SCHEMAS
@@ -1398,6 +1409,7 @@ def expected_schemas(*, native: bool = True) -> dict[str, list[tuple[str, str]]]
         **EPA_TRI_SCHEMAS,
         **OPM_PLUMBOOK_SCHEMAS,
         **STATE_CHARTERS_SCHEMAS,
+        **GEO_CROSSWALKS_SCHEMAS,
         **HOSPITAL_SCHEMAS,
         **TREASURY_SCHEMAS,
         **CBO_DATA_SCHEMAS,
