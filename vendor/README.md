@@ -38,7 +38,9 @@ name, so their digests are recorded here, hashed from the bytes at `000770ea`:
 | `spicy_docs-0.63.0-py3-none-any.whl` | `7e5786e93d2bd8dc9773313b6b4dcc5f8d96513da02de734f9011097b44d82e4` | 2,587,129 |
 | `spicy_docs-0.64.0-py3-none-any.whl` | `fbe34056c040b624c00b38117eb57f8b945e9ce5d188ec59de46454e2141ff0e` | 2,613,712 |
 
-- **Current reader provider** `spicy_docs-0.85.0+readers.20261223.1` is built from `49312f53` (tree `aad5e22b...`,
+- **Current reader provider** `spicy_docs-0.85.0+readers.20261224.1` is built deterministically (`SOURCE_DATE_EPOCH=1700000000`) from `mikewolfd/spicy-docs` `origin/main` commit `62034a62` (tree `61450cc0...`). It retains the `.20261223.1` GAO recommendations fix (`49312f53`) and adds the Wave 3/4A and Frontier 1 entity readers (`cms_ownership`, `epa_tri`, `gleif_goldencopy`, `openstates_people`, `opm_plumbook`, `pudl_ex21`, `sec_dera_bulk`, `sec_foia_adv`, `state_charters`, `usac_erate`, `sec_edgar_submissions`, `state_lobbying`). The reader wheel SHA-256 is `3daa93a7dde19b42076ebe84f21d34cfdaf01709a159d3d0792d1b915428ba33`. [Reader receipt](spicy_docs-0.85.0+readers.20261224.1.json)
+
+- **Prior reader provider** `spicy_docs-0.85.0+readers.20261223.1` is built from `49312f53` (tree `aad5e22b...`,
   `mikewolfd/spicy-docs` branch `claude/project-thread-lqjkx4`), the `.20261207.1` source plus one change: the GAO
   recommendations reader accepts the export with or without its Director Phone column, which GAO dropped between
   2026-12-21 and 2026-12-22, and still refuses any other header. Two clean `git archive` builds with
