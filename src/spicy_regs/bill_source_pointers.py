@@ -40,6 +40,9 @@ _SOURCE_CHECKPOINTS = {
     "bill_vote_references": ("url",),
 }
 _BATCH = 32_000
+# spicygov.ai reads one bill's rows from the row group that holds them. Smaller groups mean a smaller
+# download, and a larger footer for every other reader, so only the tables it reads this way have them.
+_ROW_GROUP_ROWS = {"bill_cosponsors": 8_000}
 
 
 def published_schema_matches(dataset: str, selected: pa.Schema, base: pa.Schema) -> bool:
@@ -184,7 +187,7 @@ def write_pointers(
                 writer.add_key_value_metadata(metadata)
             start = 0
             match = next(matches, None)
-            for batch in current.iter_batches(batch_size=_BATCH):
+            for batch in current.iter_batches(batch_size=_ROW_GROUP_ROWS.get(dataset, _BATCH)):
                 end = start + batch.num_rows
                 pointers = [None] * batch.num_rows
                 while match is not None and match[0] < end:
