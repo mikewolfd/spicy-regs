@@ -1878,13 +1878,6 @@ JOINS += (
           1, 0, "complete",
           f"CBO spending detail rows resolve 100% to their CBO data publication snapshot (1 of 1). {_SS1Z3L}",
           expected_cardinality="many"),
-    _join("grants_opportunity_observations", "agency_code", "agency_stats", "agency_code",
-          713, 682, "scope",
-          "Grants.gov top-level agency codes matched to Regulations.gov agency_stats (31 of 713 codes = 4.35%, 1:1 "
-          "parent, covering 7,694 grant rows; sub-agency hyphenated codes like DHS-DHS or DOI-FWS remain unjoined). "
-          "Assistance Listing Number (CFDA) bridges to USAspending transactions are exposed via the "
-          f"grants_usaspending_assistance_links MCP relationship view. {_SS1Z3L}",
-          expected_cardinality="one"),
     _join("crs_report_files", "report_id", "crs_reports", "report_id",
           1, 0, "complete",
           f"Captured CRS report file observations resolve 100% to crs_reports on report_id (1 of 1). {_SS1Z3L}",
