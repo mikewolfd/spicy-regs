@@ -96,9 +96,7 @@ MAX_PAGES = 100
 MAX_DETAILS_PER_RUN = 1_000
 
 #: Seconds from the start of a nominations build after which no further detail is requested.
-#: The other index tables have no such limit: in ``house_communications``, ``committee_meetings`` and
-#: ``record_issues`` a changed row left for later keeps its old stamp, and once its Congress is no longer
-#: the current one ``_windows`` may not list it again. The request pacing is only a floor: on 2026-12-24 Congress.gov took about
+#: The other index tables have no such limit. The request pacing is only a floor: on 2026-12-24 Congress.gov took about
 #: 2.4 s a request, a nomination takes three, and the job was killed at its 30
 #: minutes, as on the four nights before. A killed job publishes nothing, so the
 #: next night starts over; 20 minutes leaves the merge and the upload their room.
@@ -508,6 +506,20 @@ def _unevidenced(held: Mapping[tuple, _Held], spec: IndexSpec, evidence: Capture
     return remainder
 
 
+def _changed_unread(held: Mapping[tuple, _Held], spec: IndexSpec, evidence: CaptureEvidence | None) -> set[tuple]:
+    """Held rows the last run saw listed at another stamp and did not read: past the cap, or refused.
+
+    Such a row keeps its old stamp and still says its detail was read, so nothing in the table shows that it is
+    behind. In an earlier Congress, listed only from its newest held stamp, it could go unlisted for good; the journal
+    names it so :func:`_windows` lists it again. A revision-tracked table publishes the new list revision as an unread
+    row instead, and needs no such mark.
+    """
+    if evidence is None or spec.table in DATED_CONGRESS_TABLES:
+        return set()
+    selection = evidence.inherited_event("congress-index-selection", table=spec.table) or {}
+    return {key for key in map(tuple, selection.get("changed_unread") or ()) if key in held and held[key].read}
+
+
 def _read_flags(table: Any, marker: str) -> list[bool]:
     """Whether each row of an in-memory table had its detail read, by :func:`_read_sql`, in row order."""
     import duckdb
@@ -556,7 +568,8 @@ def _windows(
 
     The current Congress is walked whole. An earlier one is listed
     from the day before its newest held stamp, or before its oldest row whose
-    detail is unread or unevidenced, so a row deferred by the detail cap is
+    detail is unread or in ``unevidenced`` (which the caller joins with
+    :func:`_changed_unread`), so a row deferred by the detail cap is
     listed again until it is read (except ``nominations``, whose unread held
     rows already carry their detail query columns and list digest in the prior
     table and are queued directly from ``prior`` without re-walking the
@@ -890,7 +903,8 @@ def build_index_table(
         resolved, replay_ambiguous = replay_meeting_references(
             prior, unevidenced, evidence, base_url=os.getenv("R2_PUBLIC_URL", ""))
         unevidenced -= resolved
-    windows = _windows(held, congresses, unevidenced=unevidenced, table=spec.table)
+    changed_unread = _changed_unread(held, spec, evidence)
+    windows = _windows(held, congresses, unevidenced=unevidenced | changed_unread, table=spec.table)
     listed = _walk(reader, spec, congresses, identity, windows)
     if spec.table == "nominations" and prior is not None:
         listed.extend(_unread_prior_nominations(prior, held, unevidenced, congresses, {entry.key for entry in listed}))
@@ -970,6 +984,10 @@ def build_index_table(
             )
         else:
             reread = state is not None and state.read and state.stamp == stamp
+            if state is not None and state.read and not reread:
+                changed_unread.add(entry.key)  # until its detail is read below
+            else:
+                changed_unread.discard(entry.key)
         if reread and entry.key in replay_ambiguous:
             outcomes["ambiguous_replay"] += 1
             continue
@@ -989,6 +1007,7 @@ def build_index_table(
             # No route addresses this detail; the list row is the whole fact.
             outcomes["list_only"] += 1
             unevidenced.discard(entry.key)
+            changed_unread.discard(entry.key)
             if is_revision:
                 if held_rev is None:
                     rows.append(entry.row)
@@ -1019,7 +1038,7 @@ def build_index_table(
         if position >= wanted:
             # Not reached this run: a new record is indexed list-only so the
             # next run finds it by its NULL marker; a held one keeps its row,
-            # and an unevidenced one stays in the journaled remainder.
+            # and a changed or unevidenced one stays named in the journal.
             if is_revision:
                 if entry.from_list and _entry_held_rev(entry) is None:
                     rows.append(entry.row)
@@ -1062,6 +1081,7 @@ def build_index_table(
                       field_states=states)
         outcomes["reread" if reread else "read"] += 1
         unevidenced.discard(entry.key)
+        changed_unread.discard(entry.key)
 
     logger.info("{}: {:,} listed; {}", spec.table, len(listed), dict(outcomes) or "every row complete from the list")
     if evidence is not None:
@@ -1070,7 +1090,8 @@ def build_index_table(
         evidence.event("congress-index-selection", table=spec.table, congresses=list(congresses),
                        windows={str(congress): start for congress, start in windows.items()},
                        max_details=max_details, listed=len(listed), outcomes=dict(outcomes),
-                       unevidenced=sorted(list(key) for key in unevidenced), shape_version=spec.shape_version)
+                       unevidenced=sorted(list(key) for key in unevidenced),
+                       changed_unread=sorted(list(key) for key in changed_unread), shape_version=spec.shape_version)
     if is_revision:
         output = merge_table(
             output_dir,

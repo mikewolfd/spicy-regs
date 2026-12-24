@@ -7,6 +7,14 @@ Entries link to the pull request that introduced the change.
 
 ## [Unreleased]
 
+### Fixed
+
+- **A changed record left for a later night is no longer forgotten.** When a
+  House communication or committee meeting had changed at Congress.gov but its
+  detail was not read that night, nothing recorded that. After January 3, when
+  the 119th Congress becomes the previous one, such a record might never have
+  been listed again. Each run now names these records for the next one.
+
 ### Changed
 
 - **Nominations save a night's progress when Congress.gov is slow.** The
