@@ -74,6 +74,8 @@ def test_build_server_registers_expected_tools():
         "entity_six_degrees",
         "entity_dossier",
         "entity_power_diff",
+        "entity_search",
+        "entity_shared_neighbors",
         "witness_disclosures",
         "fec_committee_insights",
         "lookup_agency",

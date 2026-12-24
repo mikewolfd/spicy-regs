@@ -9,7 +9,7 @@ reading either the public R2 bucket or an explicitly configured local directory
 from __future__ import annotations
 
 from spicy_regs.subject_catalog import subject_tables
-from spicy_regs.spicyentities_remote_client import RelationshipFamily, RelationshipType
+from spicy_regs.spicyentities_remote_client import RelationshipFamily
 from spicy_regs.disbursement_summary_tables import TABLES as DISBURSEMENT_SUMMARY_TABLES
 from spicy_regs.fec_query_catalog import FEC_INSIGHTS_PUBLIC_TABLES
 from spicy_regs.fec_research_tables import TABLES as FEC_RESEARCH_TABLES
@@ -4185,17 +4185,13 @@ def _tools() -> list[Tool]:
     ) -> dict[str, Any]:
         """Resolve a person, organization or government unit with SpicyEntities.
 
-        On the public server, set mode='candidate'. Use system='name' with identifier set to the name,
-        or pass an exact source system and ID. Returns MATCH, AMBIGUOUS, ABSTAIN or status='unavailable'
-        while the pack is absent, loading or refused. Optional state, role (primary role or organization
-        kind) and as_of_date (snapshot date only) apply to this mode. Use entity_kind='gov_unit' for
-        states, counties and state courts. Preserve leading zeros for system='census_county_fips'.
-
-        The default mode='catalog' requires a locally mounted catalog. It supports system='name',
-        'entity_id' (person:... or org:...), 'witness_key', 'lda_lobbyist' or native schemes such as
-        bioguide, uei, cik, ein, fec_candidate, fec_committee, fr_agency, regulations_gov_agency,
-        wikidata, ror, lei or fjc. Results can include canonical identities, historical labels,
-        agency succession, cross-system IDs and relationships. The default audience is publishable.
+        On the public server, set mode='candidate' for the pinned resolver pack, or use default
+        mode='catalog' which uses a local catalog when mounted and transparently falls back to the
+        verified remote public release (publication.v2.json) otherwise. Supports system='name',
+        'entity_id' (person:... or org:...), 'witness_key', 'lda_lobbyist', or 75+ native schemes
+        (bioguide, uei, cik, ein, lei, state_charter, cms_pac_id, sec_crd, fara_reg, ofac_uid,
+        fcc_frn, epa_frs, fec_candidate, fec_committee, ror, wikidata, fjc, etc.). Optional state,
+        role, as_of_date, and entity_kind='gov_unit' require mode='candidate'.
         """
         from spicy_regs.spicyentities_client import (
             SpicyEntitiesCatalog,
@@ -4233,6 +4229,36 @@ def _tools() -> list[Tool]:
         try:
             catalog = SpicyEntitiesCatalog.open(expected_lock_sha256=pinned_lock)
         except SpicyEntitiesCatalogError as exc:
+            if audience == "publishable":
+                from spicy_regs.spicyentities_power_tools import query_remote_resolve_entity
+                from spicy_regs.spicyentities_remote_client import (
+                    DEFAULT_STATUTORY_NOTICE,
+                    SpicyEntitiesRemoteError,
+                )
+
+                try:
+                    return query_remote_resolve_entity(
+                        system=system,
+                        identifier=identifier,
+                        entity_kind=entity_kind,
+                        limit=limit,
+                        expected_lock_sha256=pinned_lock,
+                    )
+                except SpicyEntitiesRemoteError as remote_exc:
+                    return {
+                        "status": "unavailable",
+                        "resolved": False,
+                        "error_kind": type(remote_exc).__name__,
+                        "reason": str(remote_exc),
+                        "system": system,
+                        "identifier": identifier,
+                        "privacy": {
+                            "audience": "publishable",
+                            "privacy_audit_passed": False,
+                            "contains_private_individuals": False,
+                            "statutory_notice": DEFAULT_STATUTORY_NOTICE,
+                        },
+                    }
             return {
                 "status": "unavailable",
                 "resolved": False,
@@ -4258,7 +4284,7 @@ def _tools() -> list[Tool]:
     @tool
     def entity_relationships(
         entity_id: Annotated[str | None, Field(min_length=1, max_length=128)] = None,
-        relationship_type: RelationshipType | None = None,
+        relationship_type: Annotated[str | None, Field(min_length=1, max_length=64)] = None,
         direction: Literal["both", "outgoing", "incoming"] = "both",
         counterparty_name: Annotated[str | None, Field(min_length=1, max_length=200)] = None,
         current_only: bool = False,
@@ -4266,22 +4292,27 @@ def _tools() -> list[Tool]:
     ) -> dict[str, Any]:
         """Find SpicyEntities relationships for a person:... or org:... ID, type or counterparty name.
 
-        Follows redirects. Filter by direction or current_only. Returns roles, counts, dates, episode
-        evidence and release hashes. Only exact_day supports a specific day. Spans may include gaps.
-        Check assumed_open and conflict. source_is_current is the raw interval flag. current_only
-        excludes undated hearings, prior-role filings and confirmations carried forward without
-        an end. A testified_representing listing alone cannot prove testimony. Its year can be a
-        Congress or URL estimate, returned as unknown. An appointed_to confirmation cannot prove
-        current employment. former_official_of dates refer to filings, not employment dates.
-        judge_of identifies the court and appointed_by identifies the appointing president.
+        Supports all 57 canonical relationship predicates (lobbying, corporate ownership, boards,
+        sanctions, exclusions, appointments, hearings, state charters) plus forward-compatible
+        predicates published in newer releases. Follows redirects. Filter by direction or
+        current_only. Returns roles, counts, dates, episode evidence and release hashes. Only
+        exact_day supports a specific day. Spans may include gaps. Check assumed_open and conflict.
+        source_is_current is the raw interval flag. current_only excludes undated hearings,
+        prior-role filings and confirmations carried forward without an end.
 
         Only audience='publishable' rows are eligible. Excludes private individuals, contributions
         and financial disclosures. Use query_sql on spicyentities_projected_relationships for raw rows.
         """
         from spicy_regs.spicyentities_remote_client import (
             DEFAULT_STATUTORY_NOTICE,
+            STANDING_RELATIONSHIP_TYPES,
+            STANDING_RELATIONSHIP_TYPE_SET,
             SpicyEntitiesRemoteError,
+            is_forbidden_relationship_type,
+            load_spicyentities_publication,
             normalize_entity_id,
+            normalize_relationship_type,
+            publication_relationship_types,
             query_entity_relationships,
         )
 
@@ -4313,10 +4344,61 @@ def _tools() -> list[Tool]:
                     retry_hint="Retry with a valid 'person:...' or 'org:...' entity_id, or omit entity_id and filter by relationship_type/counterparty_name.",
                 ) from exc
 
+        normalized_rel_type: str | None = None
+        if relationship_type is not None:
+            cleaned_rt = relationship_type.strip().lower()
+            try:
+                normalized_rel_type = normalize_relationship_type(cleaned_rt, allow_unknown=True)
+            except ValueError as exc:
+                suggestions = (
+                    ()
+                    if is_forbidden_relationship_type(cleaned_rt)
+                    else tuple(nearest_names(cleaned_rt, STANDING_RELATIONSHIP_TYPES, limit=5))
+                )
+                raise build_parameter_error(
+                    "entity_relationships",
+                    str(exc),
+                    hints=(
+                        ParameterHint(
+                            kind="invalid_relationship_type",
+                            parameter="relationship_type",
+                            invalid_value=relationship_type,
+                            suggestions=suggestions,
+                            hint="Pass a valid SpicyEntities standing relationship predicate (e.g. 'lobbies_for', 'gleif_direct_parent', 'director_of', 'testified_representing').",
+                        ),
+                    ),
+                    accepted_arguments=accepted_args,
+                    retry_hint="Retry entity_relationships with a valid relationship_type or omit relationship_type.",
+                ) from exc
+            if normalized_rel_type not in STANDING_RELATIONSHIP_TYPE_SET:
+                advertised: frozenset[str] = frozenset()
+                try:
+                    advertised = publication_relationship_types(load_spicyentities_publication())
+                except SpicyEntitiesRemoteError:
+                    advertised = frozenset()
+                if normalized_rel_type not in advertised:
+                    all_known = (*STANDING_RELATIONSHIP_TYPES, *sorted(advertised - STANDING_RELATIONSHIP_TYPE_SET))
+                    suggestions = tuple(nearest_names(normalized_rel_type, all_known, limit=5))
+                    raise build_parameter_error(
+                        "entity_relationships",
+                        f"Unsupported relationship_type {relationship_type!r}.",
+                        hints=(
+                            ParameterHint(
+                                kind="invalid_relationship_type",
+                                parameter="relationship_type",
+                                invalid_value=relationship_type,
+                                suggestions=suggestions,
+                                hint="Pass one of the canonical SpicyEntities relationship predicates or omit relationship_type.",
+                            ),
+                        ),
+                        accepted_arguments=accepted_args,
+                        retry_hint="Retry entity_relationships with a supported relationship_type or omit it.",
+                    )
+
         cleaned_counterparty = counterparty_name.strip() if counterparty_name is not None else None
         if cleaned_counterparty == "":
             cleaned_counterparty = None
-        if normalized_entity is None and relationship_type is None and cleaned_counterparty is None:
+        if normalized_entity is None and normalized_rel_type is None and cleaned_counterparty is None:
             raise build_parameter_error(
                 "entity_relationships",
                 "Provide at least one filter: entity_id, relationship_type, or counterparty_name.",
@@ -4334,7 +4416,7 @@ def _tools() -> list[Tool]:
         try:
             return query_entity_relationships(
                 entity_id=normalized_entity,
-                relationship_type=relationship_type,
+                relationship_type=normalized_rel_type,
                 direction=direction,
                 counterparty_name=cleaned_counterparty,
                 current_only=current_only,
@@ -4347,7 +4429,7 @@ def _tools() -> list[Tool]:
                 "error_kind": type(exc).__name__,
                 "reason": str(exc),
                 "entity_id": normalized_entity,
-                "relationship_type": relationship_type,
+                "relationship_type": normalized_rel_type,
                 "privacy": {
                     "audience": "publishable",
                     "privacy_audit_passed": False,
@@ -4483,7 +4565,8 @@ def _tools() -> list[Tool]:
     ) -> dict[str, Any]:
         """Build a publishable SpicyEntities dossier for an org, person, gov_unit, or Tier-2 ref ID.
 
-        Resolves 1-hop redirects, crosswalks, identifiers, labels, bounded cycle-safe ownership
+        Resolves 1-hop redirects, crosswalks, identifiers, labels, positive evidence-graded
+        judgements (E1-E5 with method version and rationale), bounded cycle-safe ownership
         parents/subsidiaries, categorized relationships, lifecycle events, and verbatim primary
         locators. Includes derived_ultimate_controller (badged assertion_basis='derived' with
         supporting filing locators) when published. Strictly audience='publishable' only.
@@ -4649,6 +4732,202 @@ def _tools() -> list[Tool]:
                 "reason": str(exc),
                 "prev_release_id": prev_release_id,
                 "curr_release_id": curr_release_id,
+                "privacy": {
+                    "audience": "publishable",
+                    "privacy_audit_passed": False,
+                    "contains_private_individuals": False,
+                    "statutory_notice": DEFAULT_STATUTORY_NOTICE,
+                },
+            }
+
+    @tool
+    def entity_search(
+        query: Annotated[str, Field(min_length=1, max_length=200)],
+        entity_kind: Literal["person", "organization", "gov_unit"] | None = None,
+        source_system: Annotated[str | None, Field(min_length=1, max_length=64)] = None,
+        state: Annotated[str | None, Field(min_length=2, max_length=2)] = None,
+        limit: Annotated[int, Field(strict=True, ge=1, le=50)] = 10,
+    ) -> dict[str, Any]:
+        """Search public SpicyEntities records across organizations, people, government units, identifiers, and aliases.
+
+        Queries verified sharded search packs when published and falls back to core public tables
+        otherwise. Optionally narrow results by entity kind, identifier scheme, or two-letter state
+        code. Returns ranked matches with canonical names, entity IDs, match reasons, and release
+        provenance. Only public records are eligible; private individuals and internal review queues
+        are excluded.
+        """
+        from spicy_regs.spicyentities_power_tools import _normalize_optional_state, query_entity_search
+        from spicy_regs.spicyentities_remote_client import (
+            DEFAULT_STATUTORY_NOTICE,
+            SpicyEntitiesRemoteError,
+        )
+
+        accepted_args = (
+            "entity_kind",
+            "limit",
+            "query",
+            "source_system",
+            "state",
+        )
+        if not query.strip():
+            raise build_parameter_error(
+                "entity_search",
+                "query must not be blank.",
+                hints=(
+                    ParameterHint(
+                        kind="invalid_query",
+                        parameter="query",
+                        invalid_value=query,
+                        hint="Pass a non-empty organization name, person name, alias, or identifier.",
+                    ),
+                ),
+                accepted_arguments=accepted_args,
+                retry_hint="Retry entity_search with a non-empty query.",
+            )
+        if state is not None:
+            try:
+                _normalize_optional_state(state)
+            except ValueError as exc:
+                raise build_parameter_error(
+                    "entity_search",
+                    str(exc),
+                    hints=(
+                        ParameterHint(
+                            kind="invalid_state",
+                            parameter="state",
+                            invalid_value=state,
+                            hint="Pass a 2-letter U.S. state code (e.g. 'DE', 'CT', 'NY').",
+                        ),
+                    ),
+                    accepted_arguments=accepted_args,
+                    retry_hint="Retry entity_search with a 2-letter U.S. state code or omit state.",
+                ) from exc
+
+        try:
+            return query_entity_search(
+                query=query,
+                entity_kind=entity_kind,
+                source_system=source_system,
+                state=state,
+                limit=limit,
+            )
+        except SpicyEntitiesRemoteError as exc:
+            return {
+                "status": "unavailable",
+                "audience": "publishable",
+                "error_kind": type(exc).__name__,
+                "reason": str(exc),
+                "query": query.strip(),
+                "privacy": {
+                    "audience": "publishable",
+                    "privacy_audit_passed": False,
+                    "contains_private_individuals": False,
+                    "statutory_notice": DEFAULT_STATUTORY_NOTICE,
+                },
+            }
+
+    @tool
+    def entity_shared_neighbors(
+        entity_id_a: Annotated[str, Field(min_length=3, max_length=128)],
+        entity_id_b: Annotated[str | None, Field(min_length=3, max_length=128)] = None,
+        relationship_families: list[RelationshipFamily] | None = None,
+        include_assumed_open: Annotated[bool, Field(strict=True)] = False,
+        max_connector_degree: Annotated[int, Field(strict=True, ge=10, le=5000)] = 250,
+        limit: Annotated[int, Field(strict=True, ge=1, le=50)] = 20,
+    ) -> dict[str, Any]:
+        """Find shared connectors or peer entities linked through the public SpicyEntities graph.
+
+        Give one entity ID to discover peers sharing a parent, ultimate controller, board member,
+        or lobbyist. Give two entity IDs to list every common connector directly linking both
+        entities. Traverses verified current non-conflicted links by default, caps connector degree
+        to skip megahubs, supports optional relationship family filters, and returns supporting
+        primary source locators. Only public entities and links are eligible.
+        """
+        from spicy_regs.spicyentities_power_tools import query_entity_shared_neighbors
+        from spicy_regs.spicyentities_remote_client import (
+            DEFAULT_STATUTORY_NOTICE,
+            SpicyEntitiesRemoteError,
+            normalize_entity_id,
+        )
+
+        accepted_args = (
+            "entity_id_a",
+            "entity_id_b",
+            "include_assumed_open",
+            "limit",
+            "max_connector_degree",
+            "relationship_families",
+        )
+        try:
+            norm_a = normalize_entity_id(entity_id_a)
+        except ValueError as exc:
+            raise build_parameter_error(
+                "entity_shared_neighbors",
+                str(exc),
+                hints=(
+                    ParameterHint(
+                        kind="invalid_entity_id",
+                        parameter="entity_id_a",
+                        invalid_value=entity_id_a,
+                        hint="Pass a canonical SpicyEntities ID (org:, person:, gov_unit:, ref_org:, or ref_person:).",
+                    ),
+                ),
+                accepted_arguments=accepted_args,
+                retry_hint="Retry entity_shared_neighbors with a valid entity_id_a.",
+            ) from exc
+
+        norm_b: str | None = None
+        if entity_id_b is not None:
+            try:
+                norm_b = normalize_entity_id(entity_id_b)
+            except ValueError as exc:
+                raise build_parameter_error(
+                    "entity_shared_neighbors",
+                    str(exc),
+                    hints=(
+                        ParameterHint(
+                            kind="invalid_entity_id",
+                            parameter="entity_id_b",
+                            invalid_value=entity_id_b,
+                            hint="Pass a canonical SpicyEntities ID (org:, person:, gov_unit:, ref_org:, or ref_person:).",
+                        ),
+                    ),
+                    accepted_arguments=accepted_args,
+                    retry_hint="Retry entity_shared_neighbors with a valid entity_id_b or omit it.",
+                ) from exc
+            if norm_b == norm_a:
+                raise build_parameter_error(
+                    "entity_shared_neighbors",
+                    "entity_id_a and entity_id_b must be distinct entities.",
+                    hints=(
+                        ParameterHint(
+                            kind="invalid_entity_id",
+                            parameter="entity_id_b",
+                            invalid_value=entity_id_b,
+                            hint="Pass a different entity ID for entity_id_b, or omit entity_id_b to find peers of entity_id_a.",
+                        ),
+                    ),
+                    accepted_arguments=accepted_args,
+                    retry_hint="Retry with distinct entity IDs or omit entity_id_b.",
+                )
+
+        try:
+            return query_entity_shared_neighbors(
+                entity_id_a=norm_a,
+                entity_id_b=norm_b,
+                relationship_families=relationship_families,
+                include_assumed_open=include_assumed_open,
+                max_connector_degree=max_connector_degree,
+                limit=limit,
+            )
+        except SpicyEntitiesRemoteError as exc:
+            return {
+                "status": "unavailable",
+                "audience": "publishable",
+                "error_kind": type(exc).__name__,
+                "reason": str(exc),
+                "entity_id_a": norm_a,
+                "entity_id_b": norm_b,
                 "privacy": {
                     "audience": "publishable",
                     "privacy_audit_passed": False,

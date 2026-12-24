@@ -1,11 +1,13 @@
 """Strictly read-only remote client for public SpicyEntities releases.
 
 Consumes the published public HTTPS pointer
-(``https://data.spicygov.ai/spicyentities/publication.v1.json`` by default,
+(``https://data.spicygov.ai/spicyentities/publication.v2.json`` by default,
 optionally overridden via ``SPICYENTITIES_PUBLICATION_URL`` within the strict
-HTTPS origin allowlist) through its cryptographic verification chain:
+HTTPS origin allowlist, with full backward compatibility when a caller passes
+``publication.v1.json``) through its cryptographic verification chain:
 
-1. ``publication.v1.json`` (``spicyentities.publication.v1``) — verified against
+1. ``publication.v2.json`` (``spicyentities.publication.v2``) or
+   ``publication.v1.json`` (``spicyentities.publication.v1``) — verified against
    the HTTPS origin allowlist (``https://data.spicygov.ai``), with
    ``privacyAudit.passed == true`` and every required table entry declaring
    ``audience == "publishable"``, exact 64-hex SHA-256, byte size, and
@@ -27,11 +29,12 @@ Privacy & runtime boundary:
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Iterator, Mapping, Sequence
+from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import date, datetime
 from decimal import Decimal
+import fnmatch
 import hashlib
 import json
 import logging
@@ -53,9 +56,11 @@ from spicy_regs.runtime_bounds import RequestBound, bounded_connection, checkpoi
 
 logger = logging.getLogger(__name__)
 
-DEFAULT_SPICYENTITIES_PUBLICATION_URL = "https://data.spicygov.ai/spicyentities/publication.v1.json"
+DEFAULT_SPICYENTITIES_PUBLICATION_URL = "https://data.spicygov.ai/spicyentities/publication.v2.json"
+LEGACY_V1_SPICYENTITIES_PUBLICATION_URL = "https://data.spicygov.ai/spicyentities/publication.v1.json"
 ALLOWED_HTTPS_ORIGINS: frozenset[str] = frozenset({"https://data.spicygov.ai"})
 EXPECTED_SCHEMA_VERSION = "spicyentities.publication.v1"
+DEFAULT_SCHEMA_VERSION = "spicyentities.publication.v2"
 SUPPORTED_SCHEMA_VERSIONS: frozenset[str] = frozenset(
     {
         "spicyentities.publication.v1",
@@ -146,7 +151,22 @@ _OPTIONAL_AUDIENCE_TABLE_REQUIRED_COLS: Mapping[str, frozenset[str]] = {
     "entity_labels": frozenset({"entity_id", "label_kind", "label"}),
     "entity_redirects": frozenset({"entity_kind", "superseded_id", "current_id"}),
     "entity_lifecycle_events": frozenset({"event_id", "entity_id", "event_kind"}),
+    "search_entities": frozenset({"source_id", "member_key", "entity_id"}),
 }
+
+#: Statutorily prohibited predicate patterns (52 U.S.C. 30111(a)(4), 5 U.S.C. 13107).
+_FORBIDDEN_PREDICATE_PATTERNS: tuple[str, ...] = (
+    "*contribut*",
+    "*donor*",
+    "*donation*",
+    "*financial_disclosure*",
+    "*disclosure*",
+    "*receipt*",
+    "*itcont*",
+    "*small_donor*",
+    "*campaign_gift*",
+)
+_RELATIONSHIP_TYPE_RE = re.compile(r"^[a-z][a-z0-9_]{1,63}$")
 
 #: Allowed ``derivedTables`` keys in ``publication.v2.json``.
 ALLOWED_DERIVED_TABLES: frozenset[str] = frozenset({"ultimate_controllers"})
@@ -174,26 +194,69 @@ VALID_RELATIONSHIP_FAMILIES: tuple[RelationshipFamily, ...] = get_args(Relations
 #: Public DuckDB SQL views exposed lazily from this verified publication.
 SPICYENTITIES_PUBLIC_VIEWS: tuple[str, ...] = ("spicyentities_projected_relationships",)
 
+#: All 57 canonical SpicyEntities standing relationship predicates (parity with spicyentities/guards.py seed-v71).
 RelationshipType = Literal[
-    "testified_representing",
     "principal_campaign_committee",
-    "former_official_of",
+    "authorized_committee",
+    "joint_fundraising_participant",
+    "leadership_pac_sponsor",
+    "linked_candidate_committee",
+    "connected_organization",
+    "lobbies_for",
+    "lobbyist_at",
+    "lobbied_for",
+    "affiliated_organization",
+    "foreign_entity_interest",
     "committee_member",
-    "appointed_to",
     "judge_of",
     "appointed_by",
-    "connected_organization",
-    "ten_percent_owner_of",
-    "authorized_committee",
-    "ultimate_parent",
-    "joint_fundraising_participant",
-    "linked_candidate_committee",
     "director_of",
-    "leadership_pac_sponsor",
     "officer_of",
+    "ten_percent_owner_of",
+    "insider_other_role_of",
+    "former_insider_role_of",
+    "ultimate_parent",
+    "appointed_to",
+    "former_official_of",
+    "testified_representing",
+    "nonprofit_officer_or_director_of",
+    "political_org_director_of",
+    "fara_represents_principal",
+    "fara_agent_at",
+    "ofac_related_to",
+    "excluded_by_agency",
+    "oira_meeting_with",
+    "affiliated_committee",
+    "leases_facility_from",
+    "ror_parent_of",
+    "ror_successor_of",
+    "listed_affiliation_at_hearing",
+    "employed_by",
+    "fiduciary_of",
+    "affiliated_exempt_org",
+    "controlled_by_exempt_org",
+    "fiscally_sponsored_by",
+    "related_taxable_org",
+    "cms_direct_owner_of",
+    "cms_indirect_owner_of",
+    "cms_managing_control_of",
+    "cms_chow_successor_of",
+    "cms_ma_parent_of",
+    "gleif_direct_parent",
+    "gleif_ultimate_parent",
+    "pudl_ex21_subsidiary_of",
+    "sec_adv_direct_owner_of",
+    "sec_adv_indirect_owner_of",
+    "sec_13f_manager_of",
+    "sec_ncen_adviser_of",
+    "state_legislator_in",
+    "state_chamber_of",
+    "epa_tri_parent_of",
+    "state_corporate_manager_of",
 ]
 
 STANDING_RELATIONSHIP_TYPES: tuple[RelationshipType, ...] = get_args(RelationshipType)
+STANDING_RELATIONSHIP_TYPE_SET: frozenset[str] = frozenset(STANDING_RELATIONSHIP_TYPES)
 
 Direction = Literal["both", "outgoing", "incoming"]
 VALID_DIRECTIONS: frozenset[str] = frozenset({"both", "outgoing", "incoming"})
@@ -392,6 +455,7 @@ class SpicyEntitiesPublication:
     tables: dict[str, SpicyEntitiesTablePin]
     fetched_at: float
     schema_version: str = EXPECTED_SCHEMA_VERSION
+    search_entities: SpicyEntitiesTablePin | None = None
     graph_artifacts: SpicyEntitiesGraphArtifactsPin | None = None
     derived_tables: Mapping[str, SpicyEntitiesDerivedTablePin] = field(default_factory=dict)
     power_diff: SpicyEntitiesPowerDiffPin | None = None
@@ -585,7 +649,7 @@ def resolve_spicyentities_publication_url(
     Precedence:
     1. Explicit ``pointer_url`` argument.
     2. ``SPICYENTITIES_PUBLICATION_URL`` environment variable.
-    3. Default ``https://data.spicygov.ai/spicyentities/publication.v1.json``.
+    3. Default ``https://data.spicygov.ai/spicyentities/publication.v2.json``.
     """
     if pointer_url is not None and pointer_url.strip():
         return _validate_pointer_url(pointer_url, allow_loopback_http=allow_loopback_http)
@@ -626,15 +690,60 @@ def normalize_person_id(person_id: str) -> str:
     return cleaned
 
 
-def normalize_relationship_type(relationship_type: str) -> str:
-    """Normalize and validate a standing relationship predicate."""
+def is_forbidden_relationship_type(relationship_type: str) -> bool:
+    """Return True if ``relationship_type`` matches a statutorily forbidden predicate pattern."""
     cleaned = relationship_type.strip().lower()
-    if cleaned not in STANDING_RELATIONSHIP_TYPES:
-        allowed = ", ".join(STANDING_RELATIONSHIP_TYPES)
+    return any(fnmatch.fnmatchcase(cleaned, pat) for pat in _FORBIDDEN_PREDICATE_PATTERNS)
+
+
+def publication_relationship_types(publication: SpicyEntitiesPublication) -> frozenset[str]:
+    """Return relationship_type partition values advertised by a verified publication (excluding forbidden patterns)."""
+    pin = publication.tables.get("projected_relationships")
+    if pin is None or "relationship_type" not in pin.partition_keys:
+        return frozenset()
+    advertised: set[str] = set()
+    for part in pin.parts:
+        raw_val = part.partition_values.get("relationship_type")
+        if not isinstance(raw_val, str):
+            continue
+        cleaned = raw_val.strip().lower()
+        if _RELATIONSHIP_TYPE_RE.fullmatch(cleaned) and not is_forbidden_relationship_type(cleaned):
+            advertised.add(cleaned)
+    return frozenset(advertised)
+
+
+def normalize_relationship_type(
+    relationship_type: str,
+    *,
+    allowed_types: Collection[str] | None = None,
+    allow_unknown: bool = False,
+) -> str:
+    """Normalize and validate a standing relationship predicate.
+
+    Supports all 57 canonical SpicyEntities predicates in ``STANDING_RELATIONSHIP_TYPES``
+    plus any non-forbidden predicates advertised by a verified ``publication.v2`` release
+    (via ``allowed_types``), while rejecting statutorily forbidden predicates fail-closed.
+    """
+    cleaned = relationship_type.strip().lower()
+    if not _RELATIONSHIP_TYPE_RE.fullmatch(cleaned):
         raise ValueError(
-            f"Unsupported relationship_type {relationship_type!r}; expected one of: {allowed}."
+            f"Invalid relationship_type {relationship_type!r}; expected lowercase snake_case predicate identifier."
         )
-    return cleaned
+    if is_forbidden_relationship_type(cleaned):
+        raise ValueError(
+            f"Forbidden relationship_type {relationship_type!r}; campaign contribution and financial-disclosure "
+            "predicates are excluded fail-closed."
+        )
+    if cleaned in STANDING_RELATIONSHIP_TYPE_SET:
+        return cleaned
+    if allowed_types is not None and cleaned in allowed_types:
+        return cleaned
+    if allow_unknown:
+        return cleaned
+    allowed = ", ".join(STANDING_RELATIONSHIP_TYPES)
+    raise ValueError(
+        f"Unsupported relationship_type {relationship_type!r}; expected one of: {allowed}."
+    )
 
 
 def _escape_like(value: str) -> str:
@@ -1401,6 +1510,17 @@ def _parse_and_verify_publication(pointer_url: str, *, expected_sha256: str | No
             base_url=base_url,
         )
 
+    search_entities = (
+        _parse_table_entry(
+            "search_entities",
+            doc["searchEntities"],
+            schema_version=schema_version,
+            prefix=prefix,
+            base_url=base_url,
+        )
+        if "searchEntities" in doc
+        else None
+    )
     graph_artifacts = (
         _parse_graph_artifacts(doc["graphArtifacts"], prefix=prefix, base_url=base_url)
         if "graphArtifacts" in doc
@@ -1430,6 +1550,7 @@ def _parse_and_verify_publication(pointer_url: str, *, expected_sha256: str | No
         tables=tables,
         fetched_at=monotonic(),
         schema_version=schema_version,
+        search_entities=search_entities,
         graph_artifacts=graph_artifacts,
         derived_tables=derived_tables,
         power_diff=power_diff,
@@ -1878,6 +1999,23 @@ def _verify_single_parquet_publishable_audience(path: Path, table_name: str) -> 
                 raise SpicyEntitiesAudienceError(
                     f"Refusing SpicyEntities table {table_name!r}: found {non_pub} row(s) with audience != 'publishable'."
                 )
+            if table_name == "entity_judgements":
+                if "judgement" in column_types:
+                    jrow = con.execute(
+                        f"SELECT COUNT(*) FROM {scan} WHERE judgement IS DISTINCT FROM 'positive'"
+                    ).fetchone()
+                    if jrow is not None and int(jrow[0]) > 0:
+                        raise SpicyEntitiesAudienceError(
+                            f"Refusing SpicyEntities table 'entity_judgements': found {int(jrow[0])} non-positive judgement(s)."
+                        )
+                if "retracted_at" in column_types:
+                    rrow = con.execute(
+                        f"SELECT COUNT(*) FROM {scan} WHERE retracted_at IS NOT NULL"
+                    ).fetchone()
+                    if rrow is not None and int(rrow[0]) > 0:
+                        raise SpicyEntitiesAudienceError(
+                            f"Refusing SpicyEntities table 'entity_judgements': found {int(rrow[0])} retracted judgement(s)."
+                        )
         elif table_name in _OPTIONAL_AUDIENCE_TABLE_REQUIRED_COLS:
             required_cols = _OPTIONAL_AUDIENCE_TABLE_REQUIRED_COLS[table_name]
             missing = sorted(required_cols - set(column_types))
@@ -1898,6 +2036,19 @@ def _verify_single_parquet_publishable_audience(path: Path, table_name: str) -> 
                 if non_pub > 0:
                     raise SpicyEntitiesAudienceError(
                         f"Refusing SpicyEntities table {table_name!r}: found {non_pub} row(s) with audience != 'publishable'."
+                    )
+            if table_name == "search_entities":
+                bad_row = con.execute(
+                    f"""
+                    SELECT COUNT(*) FROM {scan}
+                    WHERE entity_id IS NULL
+                       OR NOT regexp_full_match(CAST(entity_id AS VARCHAR), ?)
+                    """,
+                    [_ENTITY_ID_SQL_PATTERN],
+                ).fetchone()
+                if bad_row is not None and int(bad_row[0]) > 0:
+                    raise SpicyEntitiesIntegrityError(
+                        f"Refusing SpicyEntities 'search_entities': found {int(bad_row[0])} row(s) with invalid entity_id."
                     )
 
 
@@ -2056,6 +2207,52 @@ def ensure_spicyentities_table_parts_cached(
             part_key = hashlib.sha256(part.part_id.encode("utf-8")).hexdigest()[:12]
             dest = lock_dir / f"{table_name}-{part_key}-{part.sha256[:16]}.parquet"
         cached_paths.append(_download_verified_parquet(part, dest, table_name=table_name))
+    return tuple(cached_paths)
+
+
+def ensure_spicyentities_search_entities_cached(
+    publication: SpicyEntitiesPublication,
+    *,
+    source_ids: Iterable[str] | None = None,
+    cache_dir: Path | str | None = None,
+) -> tuple[Path, ...]:
+    """Download (if needed), SHA-256-verify, and schema-verify matching ``searchEntities`` Parquet shards."""
+    if publication.privacy_audit.get("passed") is not True:
+        raise SpicyEntitiesAudienceError("Refusing SpicyEntities publication whose privacyAudit did not pass.")
+    pin = publication.search_entities
+    if pin is None:
+        return ()
+    if pin.audience != REQUIRED_AUDIENCE:
+        raise SpicyEntitiesAudienceError(
+            f"Refusing non-publishable SpicyEntities searchEntities (audience={pin.audience!r})."
+        )
+
+    allowed_sources: frozenset[str] | None = None
+    if source_ids is not None and "source_id" in pin.partition_keys:
+        allowed_sources = frozenset(str(s).strip() for s in source_ids if str(s).strip())
+
+    selected_parts = tuple(
+        part
+        for part in pin.parts
+        if allowed_sources is None or part.partition_values.get("source_id") in allowed_sources
+    )
+    if not selected_parts:
+        return ()
+
+    root = resolve_cache_dir(cache_dir)
+    _ensure_private_dir(root)
+    lock_dir = root / publication.lock_sha256
+    _ensure_private_dir(lock_dir)
+
+    single_legacy = len(pin.parts) == 1 and not pin.partition_keys and pin.parts[0].part_id == "single"
+    cached_paths: list[Path] = []
+    for part in selected_parts:
+        if single_legacy:
+            dest = lock_dir / f"search_entities-{part.sha256[:16]}.parquet"
+        else:
+            part_key = hashlib.sha256(part.part_id.encode("utf-8")).hexdigest()[:12]
+            dest = lock_dir / f"search_entities-{part_key}-{part.sha256[:16]}.parquet"
+        cached_paths.append(_download_verified_parquet(part, dest, table_name="search_entities"))
     return tuple(cached_paths)
 
 
@@ -2301,7 +2498,9 @@ def query_entity_relationships(
 ) -> dict[str, Any]:
     """Query publishable SpicyEntities standing relationships with counterparty metadata and date spans."""
     normalized_entity = normalize_entity_id(entity_id) if entity_id is not None else None
-    normalized_rel_type = normalize_relationship_type(relationship_type) if relationship_type is not None else None
+    prevalidated_rel_type: str | None = None
+    if relationship_type is not None:
+        prevalidated_rel_type = normalize_relationship_type(relationship_type, allow_unknown=True)
     normalized_dir = direction.strip().lower() if isinstance(direction, str) else ""
     if normalized_dir not in VALID_DIRECTIONS:
         raise ValueError(f"Invalid direction {direction!r}; expected one of: both, outgoing, incoming.")
@@ -2312,12 +2511,18 @@ def query_entity_relationships(
         raise ValueError("Invalid current_only; expected a boolean.")
     if isinstance(limit, bool) or not isinstance(limit, int) or not (1 <= limit <= 100):
         raise ValueError(f"Invalid limit {limit!r}; expected an integer between 1 and 100.")
-    if normalized_entity is None and normalized_rel_type is None and cleaned_counterparty is None:
+    if normalized_entity is None and prevalidated_rel_type is None and cleaned_counterparty is None:
         raise ValueError(
             "Provide at least one filter: entity_id (person:... or org:...), relationship_type, or counterparty_name."
         )
 
     pub = load_spicyentities_publication(pointer_url=pointer_url, allow_loopback_http=allow_loopback_http)
+    normalized_rel_type: str | None = None
+    if prevalidated_rel_type is not None:
+        normalized_rel_type = normalize_relationship_type(
+            prevalidated_rel_type,
+            allowed_types=publication_relationship_types(pub),
+        )
     rel_filter = {"relationship_type": normalized_rel_type} if normalized_rel_type is not None else None
     rel_paths = ensure_spicyentities_table_parts_cached(
         pub,

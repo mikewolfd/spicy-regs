@@ -65,6 +65,22 @@ EXPOSED_TOOLS: tuple[ToolCapability, ...] = (
         ),
     ),
     ToolCapability(
+        name="entity_search",
+        capability_id="entities.search",
+        summary=(
+            "Search public SpicyEntities records across organizations, people, government units, "
+            "identifiers, and historical aliases using verified remote search shards."
+        ),
+    ),
+    ToolCapability(
+        name="entity_shared_neighbors",
+        capability_id="entities.shared_neighbors",
+        summary=(
+            "Traverse the public SpicyEntities graph to find common connectors between two entities "
+            "or peer entities sharing a parent, ultimate controller, board member, or lobbyist."
+        ),
+    ),
+    ToolCapability(
         name="witness_disclosures",
         capability_id="witnesses.disclosures",
         summary=(

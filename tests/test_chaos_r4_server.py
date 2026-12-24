@@ -45,6 +45,7 @@ def test_every_registered_description_fits_the_client_cap_without_indentation():
     # Named, so a tool that failed to register cannot pass by not being measured.
     assert [tool.name for tool in tools] == [
         "resolve_entity", "entity_relationships", "entity_six_degrees", "entity_dossier", "entity_power_diff",
+        "entity_search", "entity_shared_neighbors",
         "witness_disclosures", "fec_committee_insights",
         "lookup_agency", "lookup_concept", "explain_identifier",
         "list_sources", "describe_table", "query_sql",

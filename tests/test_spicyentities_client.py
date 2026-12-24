@@ -58,6 +58,67 @@ def test_ref_086_scheme_metadata_entries():
     assert ("nominations", "nomination_id") in nom["spicygov_tables"]
 
 
+def test_wave34_scheme_metadata_parity_and_aliases():
+    """Verify SCHEME_METADATA covers all 77 canonical seed-v71 schemes and Wave 2/3/4 aliases."""
+    assert len(SCHEME_METADATA) >= 77
+    wave34_schemes = (
+        "state_charter",
+        "pudl_ex21_sub",
+        "fcc_frn",
+        "cms_pac_id",
+        "gleif_ra_entity",
+        "cms_ccn",
+        "sec_crd",
+        "sec_adv_file",
+        "sam_exclusion_id",
+        "ocd_person",
+        "bic",
+        "dotgov_domain",
+        "cisa_dotgov_org",
+        "ofac_uid",
+        "fara_reg",
+        "ocd_organization",
+        "epa_tri_facility",
+        "epa_frs",
+        "opm_plum_appointee",
+        "mic",
+        "npi",
+        "congressional_institution",
+        "epa_tri_org",
+        "sec_series",
+        "google_entity_id",
+        "maplight",
+        "pictorial",
+        "ipeds_system",
+        "ipeds_unitid_previous",
+        "ecfr_agency",
+        "opm_subelement",
+        "fjc_court_label",
+    )
+    for scheme in wave34_schemes:
+        assert scheme in SCHEME_METADATA, f"Missing scheme metadata for {scheme!r}"
+        meta = SCHEME_METADATA[scheme]
+        assert isinstance(meta.get("label"), str) and meta["label"].strip()
+        assert meta.get("multiplicity") in ("once_per_entity", "multiple")
+
+    assert normalize_scheme("charter") == "state_charter"
+    assert normalize_scheme("state-charter-id") == "state_charter"
+    assert normalize_scheme("crd") == "sec_crd"
+    assert normalize_scheme("adv-file") == "sec_adv_file"
+    assert normalize_scheme("pac_id") == "cms_pac_id"
+    assert normalize_scheme("ccn") == "cms_ccn"
+    assert normalize_scheme("fara") == "fara_reg"
+    assert normalize_scheme("ofac") == "ofac_uid"
+    assert normalize_scheme("frn") == "fcc_frn"
+    assert normalize_scheme("frs") == "epa_frs"
+    assert normalize_scheme("swift") == "bic"
+    assert normalize_scheme("npi") == "npi"
+    assert normalize_scheme("nppes-npi") == "nppes"
+    assert resolve_external_url("sec_crd", "123456") == "https://adviserinfo.sec.gov/firm/summary/123456"
+    assert resolve_external_url("dotgov_domain", "epa.gov") == "https://epa.gov"
+    assert resolve_external_url("ofac_uid", "42") == "https://sanctionssearch.ofac.treas.gov/Details.aspx?id=42"
+
+
 @pytest.mark.skipif(not (LOCAL_CATALOG / "catalog.lock.json").is_file(), reason="Local compiled spicyentities catalog not present")
 def test_open_verifies_catalog_and_resolves_pinned_generation():
     # Open current generation and dynamically test .generations auto-discovery against any retained older sibling
