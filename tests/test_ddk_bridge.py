@@ -20,7 +20,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
-from spicy_regs import ddk_bridge, generation_retention as retention, key_index, odcs_contracts
+from spicy_regs import ddk_bridge, generation_retention as retention, key_index, odcs_contracts, table_joins
 from spicy_regs.sources import cloudflare, publication as pub, r2
 
 
@@ -923,6 +923,16 @@ def test_linking_tables_are_known_and_their_copied_ids_link_to_a_single_key() ->
     assert resolved["scorecard-member-links"] == {"field": "resolution_status", "equals": "resolved"}
     # A release without the other table, or without the column, states no link.
     assert not list(ddk_bridge._copied_id_relationships({"member_vote_terms": props["member_vote_terms"]}))
+
+
+def test_other_agency_code_lists_are_not_linked_as_regulations_gov_codes() -> None:
+    """Unified Agenda and OIRA use White House codes, and Grants.gov has its own, so a match can be another agency."""
+    other_lists = {"unified_agenda", "oira_reviews", "oira_meetings", "grants_opportunity_observations"}
+    assert not [
+        link for link in ddk_bridge.CROSS_CATALOG_LINKS
+        if link.source_table in other_lists and link.source_column == "agency_code"
+    ]
+    assert not [join for join in table_joins.JOINS if join.child in other_lists and join.parent == "agency_stats"]
 
 
 def test_e2e_scope_guidance_and_lookup_keys_published_into_catalog() -> None:

@@ -7,6 +7,14 @@ Entries link to the pull request that introduced the change.
 
 ## [Unreleased]
 
+### Removed
+
+- **Two agency links that could lead to the wrong agency.** `unified_agenda` uses
+  the White House's agency codes, so its link to SpicyEntities as a
+  Regulations.gov agency code is gone: `OST` there is "Office of the Secretary".
+  `grants_opportunity_observations` no longer links to `agency_stats`: only 31 of
+  its 713 Grants.gov codes were found there. No table, column or value changes.
+
 ### Changed
 
 - **Nominations save a night's progress when Congress.gov is slow.** The
