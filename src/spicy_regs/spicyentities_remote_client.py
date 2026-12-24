@@ -2000,22 +2000,43 @@ def _verify_single_parquet_publishable_audience(path: Path, table_name: str) -> 
                     f"Refusing SpicyEntities table {table_name!r}: found {non_pub} row(s) with audience != 'publishable'."
                 )
             if table_name == "entity_judgements":
-                if "judgement" in column_types:
-                    jrow = con.execute(
-                        f"SELECT COUNT(*) FROM {scan} WHERE judgement IS DISTINCT FROM 'positive'"
-                    ).fetchone()
-                    if jrow is not None and int(jrow[0]) > 0:
-                        raise SpicyEntitiesAudienceError(
-                            f"Refusing SpicyEntities table 'entity_judgements': found {int(jrow[0])} non-positive judgement(s)."
-                        )
+                if "judgement" not in column_types or column_types["judgement"] != "VARCHAR":
+                    raise SpicyEntitiesAudienceError(
+                        "Refusing SpicyEntities table 'entity_judgements': missing required VARCHAR 'judgement' column."
+                    )
+                jrow = con.execute(
+                    f"""
+                    SELECT COUNT(*) FROM {scan}
+                    WHERE judgement IS NULL OR LOWER(TRIM(CAST(judgement AS VARCHAR))) <> 'positive'
+                    """
+                ).fetchone()
+                if jrow is not None and int(jrow[0]) > 0:
+                    raise SpicyEntitiesAudienceError(
+                        f"Refusing SpicyEntities table 'entity_judgements': found {int(jrow[0])} non-positive, null, or empty judgement(s)."
+                    )
                 if "retracted_at" in column_types:
                     rrow = con.execute(
-                        f"SELECT COUNT(*) FROM {scan} WHERE retracted_at IS NOT NULL"
+                        f"""
+                        SELECT COUNT(*) FROM {scan}
+                        WHERE retracted_at IS NOT NULL AND TRIM(CAST(retracted_at AS VARCHAR)) <> ''
+                        """
                     ).fetchone()
                     if rrow is not None and int(rrow[0]) > 0:
                         raise SpicyEntitiesAudienceError(
                             f"Refusing SpicyEntities table 'entity_judgements': found {int(rrow[0])} retracted judgement(s)."
                         )
+                for side_col in ("left_source_system", "right_source_system"):
+                    if side_col in column_types:
+                        mrow = con.execute(
+                            f"""
+                            SELECT COUNT(*) FROM {scan}
+                            WHERE LOWER(COALESCE(CAST({side_col} AS VARCHAR), '')) IN ('org_mention', 'person_mention')
+                            """
+                        ).fetchone()
+                        if mrow is not None and int(mrow[0]) > 0:
+                            raise SpicyEntitiesAudienceError(
+                                f"Refusing SpicyEntities table 'entity_judgements': found {int(mrow[0])} mention-system judgement(s) in {side_col}."
+                            )
         elif table_name in _OPTIONAL_AUDIENCE_TABLE_REQUIRED_COLS:
             required_cols = _OPTIONAL_AUDIENCE_TABLE_REQUIRED_COLS[table_name]
             missing = sorted(required_cols - set(column_types))

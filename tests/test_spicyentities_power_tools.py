@@ -2410,3 +2410,211 @@ def test_wavea_tools_execute_with_pyarrow_and_spicyentities_blocked(tmp_path: Pa
             check=False,
         )
         assert result.returncode == 0, f"STDOUT:\n{result.stdout}\nSTDERR:\n{result.stderr}"
+
+
+def test_ownership_direction_epa_tri_and_cms_ma_parent_of_are_child_to_parent(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """Cross-repo blind review regression: epa_tri_parent_of and cms_ma_parent_of are child->parent edges."""
+    assert "epa_tri_parent_of" in power.CHILD_TO_PARENT_PREDICATES
+    assert "cms_ma_parent_of" in power.CHILD_TO_PARENT_PREDICATES
+    assert "epa_tri_parent_of" not in power.PARENT_TO_CHILD_PREDICATES
+    assert "cms_ma_parent_of" not in power.PARENT_TO_CHILD_PREDICATES
+
+    monkeypatch.setenv("SPICYENTITIES_ALLOW_LOOPBACK_HTTP", "1")
+    remote.clear_spicyentities_remote_cache()
+
+    srv_root = tmp_path / "srv"
+    cache_dir = tmp_path / "cache"
+    with _serve_root(srv_root) as (origin, _):
+        ptr, _ = _write_rich_v2_publication(srv_root, base_url=origin)
+        se_root = srv_root / "spicyentities"
+        pub_path = se_root / "publication.v2.json"
+        doc = json.loads(pub_path.read_text(encoding="utf-8"))
+        prefix = doc["prefix"]
+        rel_dir = se_root / prefix
+        pub_base = f"{origin.rstrip('/')}/spicyentities"
+
+        rel_cols = (
+            "relationship_key, as_of, relationship_type, "
+            "subject_kind, subject_system, subject_identifier, subject_entity_id, "
+            "object_kind, object_system, object_identifier, object_entity_id, "
+            "role_detail, valid_from, valid_through, "
+            "is_current, assumed_open, asserted_by, episode_count, conflict, audience"
+        )
+        pr_epa_p = rel_dir / "projected_relationships" / "relationship_type=epa_tri_parent_of" / "part-00.parquet"
+        pr_cma_p = rel_dir / "projected_relationships" / "relationship_type=cms_ma_parent_of" / "part-00.parquet"
+        pr_epa_p.parent.mkdir(parents=True, exist_ok=True)
+        pr_cma_p.parent.mkdir(parents=True, exist_ok=True)
+
+        with duckdb.connect() as con:
+            # Canonical spicyentities direction: subject = child (facility / MA plan), object = parent org!
+            con.execute(
+                f"""
+                COPY (
+                    SELECT * FROM (VALUES (
+                        'k_epa_1'::VARCHAR, DATE '2026-12-23', 'epa_tri_parent_of'::VARCHAR,
+                        'organization'::VARCHAR, 'epa_tri_org'::VARCHAR, 'tri-fac:202500001'::VARCHAR, 'ref_org:ct0001234'::VARCHAR,
+                        'organization'::VARCHAR, 'sec'::VARCHAR, '0000999999'::VARCHAR, 'org:top1'::VARCHAR,
+                        'corroboration=exact_name'::VARCHAR, DATE '2025-01-01', NULL::DATE,
+                        TRUE::BOOLEAN, FALSE::BOOLEAN, 'epa:tri-basic'::VARCHAR, 1::BIGINT, FALSE::BOOLEAN, 'publishable'::VARCHAR
+                    )) AS t({rel_cols})
+                ) TO '{pr_epa_p}' (FORMAT PARQUET)
+                """
+            )
+            con.execute(
+                f"""
+                COPY (
+                    SELECT * FROM (VALUES (
+                        'k_cma_1'::VARCHAR, DATE '2026-12-23', 'cms_ma_parent_of'::VARCHAR,
+                        'organization'::VARCHAR, 'cms_pac_id'::VARCHAR, '0000123456'::VARCHAR, 'org:sub1'::VARCHAR,
+                        'organization'::VARCHAR, 'sam'::VARCHAR, 'UEITOP000001'::VARCHAR, 'org:top1'::VARCHAR,
+                        'contract=H0001'::VARCHAR, DATE '2025-01-01', NULL::DATE,
+                        TRUE::BOOLEAN, FALSE::BOOLEAN, 'cms:ma-plan-parents'::VARCHAR, 1::BIGINT, FALSE::BOOLEAN, 'publishable'::VARCHAR
+                    )) AS t({rel_cols})
+                ) TO '{pr_cma_p}' (FORMAT PARQUET)
+                """
+            )
+
+        for pred, fpath in (("epa_tri_parent_of", pr_epa_p), ("cms_ma_parent_of", pr_cma_p)):
+            raw = fpath.read_bytes()
+            rel_path = f"{prefix}/projected_relationships/relationship_type={pred}/part-00.parquet"
+            doc["tables"]["projected_relationships"]["parts"].append(
+                {
+                    "partId": f"relationship_type={pred}",
+                    "partitionValues": {"relationship_type": pred},
+                    "path": rel_path,
+                    "url": f"{pub_base}/{rel_path}",
+                    "sha256": sha256(raw).hexdigest(),
+                    "bytes": len(raw),
+                    "rows": 1,
+                    "rowGroups": 1,
+                }
+            )
+        doc["tables"]["projected_relationships"]["bytes"] = sum(
+            p["bytes"] for p in doc["tables"]["projected_relationships"]["parts"]
+        )
+        doc["tables"]["projected_relationships"]["rows"] = sum(
+            p["rows"] for p in doc["tables"]["projected_relationships"]["parts"]
+        )
+        pub_path.write_bytes(json.dumps(doc, indent=2).encode("utf-8"))
+
+        # 1. Facility child dossier lists parent org:top1 under parents (NOT subsidiaries)!
+        fac_doc = power.query_entity_dossier(entity_id="ref_org:ct0001234", pointer_url=ptr, cache_dir=cache_dir)
+        assert any(
+            p["entity_id"] == "org:top1" and p["relationship_type"] == "epa_tri_parent_of"
+            for p in fac_doc["ownership_tree"]["parents"]
+        )
+        assert not any(s["entity_id"] == "org:top1" for s in fac_doc["ownership_tree"]["subsidiaries"])
+
+        # 2. MA plan child dossier lists parent org:top1 under parents (at depth 1 via cms_ma_parent_of)!
+        ma_doc = power.query_entity_dossier(
+            entity_id="org:sub1",
+            max_ownership_depth=1,
+            pointer_url=ptr,
+            cache_dir=cache_dir,
+        )
+        assert any(
+            p["entity_id"] == "org:top1" and p["relationship_type"] == "cms_ma_parent_of" and p["depth"] == 1
+            for p in ma_doc["ownership_tree"]["parents"]
+        )
+
+        # 3. Parent org:top1 dossier lists BOTH children under subsidiaries (NOT parents)!
+        top_doc = power.query_entity_dossier(entity_id="org:top1", pointer_url=ptr, cache_dir=cache_dir)
+        sub_pairs = {(s["entity_id"], s["relationship_type"]) for s in top_doc["ownership_tree"]["subsidiaries"]}
+        assert ("ref_org:ct0001234", "epa_tri_parent_of") in sub_pairs
+        assert ("org:sub1", "cms_ma_parent_of") in sub_pairs
+        assert top_doc["ownership_tree"]["parents"] == []
+
+
+def test_matching_alias_excluded_everywhere_and_judgements_fail_closed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """Cross-repo blind review regression: exclude matching_alias in dossier & fallback search, and harden entity_judgements."""
+    monkeypatch.setenv("SPICYENTITIES_ALLOW_LOOPBACK_HTTP", "1")
+    remote.clear_spicyentities_remote_cache()
+
+    srv_root = tmp_path / "srv"
+    with _serve_root(srv_root) as (origin, _):
+        _write_rich_v2_publication(srv_root, base_url=origin)
+        ptr = _attach_wavea_artifacts(srv_root, base_url=origin, include_search_entities=False, include_judgements=True)
+        se_root = srv_root / "spicyentities"
+        pub_path = se_root / "publication.v2.json"
+        doc = json.loads(pub_path.read_text(encoding="utf-8"))
+        prefix = doc["prefix"]
+        rel_dir = se_root / prefix
+
+        # Plant a matching_alias row in entity_labels alongside the public dba label
+        lbl_o_p = rel_dir / "entity_labels" / "entity_kind=organization" / "part-00.parquet"
+        with duckdb.connect() as con:
+            con.execute(
+                f"""
+                COPY (
+                    SELECT * FROM (VALUES
+                        ('org:sub1'::VARCHAR, 'dba'::VARCHAR, 'Acme Sub'::VARCHAR, 1::INT, DATE '2022-01-01', NULL::DATE, 'publishable'::VARCHAR),
+                        ('org:sub1'::VARCHAR, 'matching_alias'::VARCHAR, 'HIDDEN_MATCH_ONLY'::VARCHAR, 1::INT, DATE '2022-01-01', NULL::DATE, 'publishable'::VARCHAR)
+                    ) AS t(entity_id, label_kind, label, tenure, valid_from, valid_through, audience)
+                ) TO '{lbl_o_p}' (FORMAT PARQUET)
+                """
+            )
+        raw_lbl = lbl_o_p.read_bytes()
+        for part in doc["tables"]["entity_labels"]["parts"]:
+            if part["partId"] == "entity_kind=organization":
+                part["sha256"] = sha256(raw_lbl).hexdigest()
+                part["bytes"] = len(raw_lbl)
+                part["rows"] = 2
+        doc["tables"]["entity_labels"]["bytes"] = sum(p["bytes"] for p in doc["tables"]["entity_labels"]["parts"])
+        doc["tables"]["entity_labels"]["rows"] = sum(p["rows"] for p in doc["tables"]["entity_labels"]["parts"])
+        pub_path.write_bytes(json.dumps(doc, indent=2).encode("utf-8"))
+
+        # 1. Core-table fallback entity_search never returns matching_alias; public dba still matches
+        fb_hidden = power.query_entity_search(query="HIDDEN_MATCH_ONLY", pointer_url=ptr, cache_dir=tmp_path / "c1")
+        assert fb_hidden["search_backend"] == "core_tables_fallback"
+        assert fb_hidden["count"] == 0
+        fb_visible = power.query_entity_search(query="Acme Sub", pointer_url=ptr, cache_dir=tmp_path / "c1")
+        assert fb_visible["count"] == 1
+
+        # 2. entity_dossier labels never display matching_alias
+        dos = power.query_entity_dossier(entity_id="org:sub1", pointer_url=ptr, cache_dir=tmp_path / "c1")
+        assert [lbl["label"] for lbl in dos["labels"]] == ["Acme Sub"]
+
+        # 3. entity_judgements fails closed on NULL judgement, empty judgement, unsure, retracted, and mention systems
+        ej_o_p = rel_dir / "entity_judgements" / "entity_kind=organization" / "part-00.parquet"
+        bad_cases = [
+            ("null_judgement", "NULL::VARCHAR", "'sam'::VARCHAR", "NULL::DATE", "'publishable'::VARCHAR", "non-positive, null, or empty"),
+            ("empty_judgement", "''::VARCHAR", "'sam'::VARCHAR", "NULL::DATE", "'publishable'::VARCHAR", "non-positive, null, or empty"),
+            ("unsure_judgement", "'unsure'::VARCHAR", "'sam'::VARCHAR", "NULL::DATE", "'publishable'::VARCHAR", "non-positive, null, or empty"),
+            ("retracted", "'positive'::VARCHAR", "'sam'::VARCHAR", "DATE '2026-12-10'", "'publishable'::VARCHAR", "retracted"),
+            ("mention_system", "'positive'::VARCHAR", "'org_mention'::VARCHAR", "NULL::DATE", "'publishable'::VARCHAR", "mention-system"),
+            ("non_publishable", "'positive'::VARCHAR", "'sam'::VARCHAR", "NULL::DATE", "'internal_evidence_only'::VARCHAR", "audience != 'publishable'"),
+        ]
+        for case_name, j_sql, lsys_sql, ret_sql, aud_sql, err_pat in bad_cases:
+            with duckdb.connect() as con:
+                con.execute(
+                    f"""
+                    COPY (
+                        SELECT 'j_bad'::VARCHAR AS judgement_id, 'organization'::VARCHAR AS entity_kind,
+                               {lsys_sql} AS left_source_system, 'UEISUB000001'::VARCHAR AS left_source_identifier,
+                               'lei'::VARCHAR AS right_source_system, '549300SUB1LEI0000001'::VARCHAR AS right_source_identifier,
+                               {j_sql} AS judgement, 'E2'::VARCHAR AS evidence_grade,
+                               'test@v1'::VARCHAR AS method_version, 'operator'::VARCHAR AS actor,
+                               DATE '2026-12-01' AS created_at, {ret_sql} AS retracted_at,
+                               'Bad row'::VARCHAR AS rationale, {aud_sql} AS audience
+                    ) TO '{ej_o_p}' (FORMAT PARQUET)
+                    """
+                )
+            raw_ej = ej_o_p.read_bytes()
+            doc["tables"]["entity_judgements"]["parts"][0]["sha256"] = sha256(raw_ej).hexdigest()
+            doc["tables"]["entity_judgements"]["parts"][0]["bytes"] = len(raw_ej)
+            doc["tables"]["entity_judgements"]["parts"][0]["rows"] = 1
+            doc["tables"]["entity_judgements"]["bytes"] = len(raw_ej)
+            doc["tables"]["entity_judgements"]["rows"] = 1
+            pub_path.write_bytes(json.dumps(doc, indent=2).encode("utf-8"))
+
+            remote.clear_spicyentities_remote_cache()
+            with pytest.raises(remote.SpicyEntitiesAudienceError, match=err_pat):
+                power.query_entity_dossier(
+                    entity_id="org:sub1",
+                    pointer_url=ptr,
+                    cache_dir=tmp_path / f"cache-{case_name}",
+                )

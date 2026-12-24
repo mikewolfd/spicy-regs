@@ -228,6 +228,8 @@ CHILD_TO_PARENT_PREDICATES: frozenset[str] = frozenset(
         "pudl_ex21_subsidiary_of",
         "ror_parent_of",
         "controlled_by_exempt_org",
+        "cms_ma_parent_of",
+        "epa_tri_parent_of",
         "subsidiary_of",
         "owned_by",
         "majority_owned_by",
@@ -238,10 +240,8 @@ PARENT_TO_CHILD_PREDICATES: frozenset[str] = frozenset(
         "parent_of",
         "cms_direct_owner_of",
         "cms_indirect_owner_of",
-        "cms_ma_parent_of",
         "sec_adv_direct_owner_of",
         "sec_adv_indirect_owner_of",
-        "epa_tri_parent_of",
     }
 )
 OWNERSHIP_TREE_PREDICATES: frozenset[str] = CHILD_TO_PARENT_PREDICATES | PARENT_TO_CHILD_PREDICATES
@@ -1647,6 +1647,7 @@ def query_entity_dossier(
                 "left_source_identifier",
                 "right_source_system",
                 "right_source_identifier",
+                "judgement",
                 "evidence_grade",
                 "method_version",
                 "rationale",
@@ -1659,9 +1660,11 @@ def query_entity_dossier(
                 id_col = "org_id" if entity_kind == "organization" else "person_id"
                 member_ids = sorted({resolved_id, *redirected_from})
                 m_ph = ", ".join("?" for _ in member_ids)
-                j_pos_clause = "AND j.judgement = 'positive'" if "judgement" in j_cols else ""
-                j_ret_clause = "AND j.retracted_at IS NULL" if "retracted_at" in j_cols else ""
-                j_val_expr = "j.judgement" if "judgement" in j_cols else "'positive'::VARCHAR"
+                j_ret_clause = (
+                    "AND (j.retracted_at IS NULL OR TRIM(CAST(j.retracted_at AS VARCHAR)) = '')"
+                    if "retracted_at" in j_cols
+                    else ""
+                )
                 j_created_expr = "CAST(j.created_at AS VARCHAR)" if "created_at" in j_cols else "NULL::VARCHAR"
                 j_rows = con.execute(
                     f"""
@@ -1678,12 +1681,15 @@ def query_entity_dossier(
                     SELECT j.judgement_id,
                            j.left_source_system, j.left_source_identifier,
                            j.right_source_system, j.right_source_identifier,
-                           {j_val_expr} AS judgement,
+                           j.judgement,
                            j.evidence_grade, j.method_version, j.rationale, {j_created_expr} AS created_at
                     FROM {j_scan} j
                     WHERE j.audience = 'publishable'
                       AND j.entity_kind = ?
-                      {j_pos_clause}
+                      AND j.judgement IS NOT NULL
+                      AND LOWER(TRIM(CAST(j.judgement AS VARCHAR))) = 'positive'
+                      AND LOWER(COALESCE(j.left_source_system, '')) NOT IN ('org_mention', 'person_mention')
+                      AND LOWER(COALESCE(j.right_source_system, '')) NOT IN ('org_mention', 'person_mention')
                       {j_ret_clause}
                       AND EXISTS (
                           SELECT 1 FROM pub_ids pl
@@ -1748,7 +1754,7 @@ def query_entity_dossier(
             vthru_col = "valid_through" if "valid_through" in lbl_cols else "NULL"
             for lkind, label_val, tenure, vfrom, vthru in con.execute(
                 f"SELECT label_kind, label, {tenure_col}, {vfrom_col}, {vthru_col} "
-                f"FROM {lbl_scan} WHERE entity_id = ? {aud_clause}",
+                f"FROM {lbl_scan} WHERE entity_id = ? AND LOWER(COALESCE(label_kind, '')) <> 'matching_alias' {aud_clause}",
                 [resolved_id],
             ).fetchall():
                 if explicit_as_of is not None and not include_historical:
@@ -2880,7 +2886,7 @@ def query_entity_search(
             if aud_clause:
                 where_parts.append("audience = 'publishable'")
             if "label_kind" in se_cols:
-                where_parts.append("COALESCE(label_kind, '') <> 'matching_alias'")
+                where_parts.append("LOWER(COALESCE(label_kind, '')) <> 'matching_alias'")
             if entity_kind is not None:
                 where_parts.append(
                     f"(COALESCE({ekind_col}, CASE "
@@ -3318,7 +3324,10 @@ def query_entity_search(
                 lbl_scan = _sql_parquet(label_paths)
                 lbl_cols = _table_columns(con, lbl_scan)
                 lbl_aud = "AND l.audience = 'publishable'" if "audience" in lbl_cols else ""
-                l_where = ["LOWER(l.label) LIKE ? ESCAPE '\\'"]
+                l_where = [
+                    "LOWER(l.label) LIKE ? ESCAPE '\\'",
+                    "LOWER(COALESCE(l.label_kind, '')) <> 'matching_alias'",
+                ]
                 l_params: list[Any] = [like_prefix, like_sub]
                 if entity_kind in ("person", "organization"):
                     l_where.append("er.entity_kind = ?")
