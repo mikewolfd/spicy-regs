@@ -1,0 +1,405 @@
+{
+  "apiVersion": "v3.2.0",
+  "kind": "DataContract",
+  "id": "urn:spicy-regs:odcs:family:usac-erate",
+  "version": "1.0.0",
+  "name": "spicy-regs usac-erate",
+  "status": "active",
+  "domain": "SpicyEntities",
+  "dataProduct": "SpicyEntities",
+  "description": {
+    "purpose": "Deterministic ODCS v3.2.0 DataContract for spicy-regs publication family 'usac-erate' (2 table(s)), targeting DDK domain 'SpicyEntities'.",
+    "usage": "Verify Parquet Arrow schema parity before publishing or consuming generations."
+  },
+  "tags": [
+    "ddk-domain:SpicyEntities",
+    "ddk-secondary-domain:spicygov",
+    "family:usac-erate",
+    "subject:reference"
+  ],
+  "schema": [
+    {
+      "id": "usac_erate_billed_entities",
+      "name": "usac_erate_billed_entities",
+      "physicalName": "usac_erate_billed_entities.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "USAC E-Rate schools and libraries",
+      "description": "E-Rate billed entities (BEN: schools, school districts, and libraries) from opendata.usac.org Socrata with 10-digit leading-zero-preserving TEXT FCC FRNs.",
+      "properties": [
+        {
+          "name": "ben",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "USAC Billed Entity Number (BEN)."
+        },
+        {
+          "name": "billed_entity_name",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Official school, district, or library name."
+        },
+        {
+          "name": "entity_type",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "USAC entity type classification (School, School District, Library, Consortium)."
+        },
+        {
+          "name": "fcc_frn",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "10-digit leading-zero-preserving TEXT FCC Registration Number (non-zero; NULL when invalid/absent)."
+        },
+        {
+          "name": "frn_status",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Validation status of the reported FCC FRN (valid, padded, invalid_all_zero, invalid_format, absent)."
+        },
+        {
+          "name": "city",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Billed entity city."
+        },
+        {
+          "name": "state",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Two-letter state abbreviation."
+        },
+        {
+          "name": "zip5",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Leading-zero-preserving 5-digit ZIP code."
+        },
+        {
+          "name": "status_raw",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal USAC entity status string."
+        },
+        {
+          "name": "source_locator_json",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "JSON provenance locator retaining Socrata dataset ID, raw FRN, SHA-256, and row ordinal."
+        }
+      ],
+      "dataGranularityDescription": "One E-Rate billed entity keyed by ben.",
+      "tags": [
+        "subject:reference",
+        "coverage:not_a_range"
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "0e9e6bf4c0c26cb08059809d7c80b9bd5d7244c5fd15f7fad1613ad4d7e36132"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "ben"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "usac_erate_service_providers",
+      "name": "usac_erate_service_providers",
+      "physicalName": "usac_erate_service_providers.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "USAC E-Rate telecom service providers",
+      "description": "E-Rate telecom service providers (SPIN) from opendata.usac.org Socrata with 10-digit leading-zero-preserving TEXT FCC FRNs.",
+      "properties": [
+        {
+          "name": "spin",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "USAC Service Provider Identification Number (SPIN)."
+        },
+        {
+          "name": "service_provider_name",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Official service provider legal name."
+        },
+        {
+          "name": "dba_name",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Doing-business-as name when reported."
+        },
+        {
+          "name": "fcc_frn",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "10-digit leading-zero-preserving TEXT FCC Registration Number (non-zero; NULL when invalid/absent)."
+        },
+        {
+          "name": "frn_status",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Validation status of the reported FCC FRN (valid, padded, invalid_all_zero, invalid_format, absent)."
+        },
+        {
+          "name": "city",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Service provider city."
+        },
+        {
+          "name": "state",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Two-letter state abbreviation."
+        },
+        {
+          "name": "zip5",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Leading-zero-preserving 5-digit ZIP code."
+        },
+        {
+          "name": "status_raw",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal USAC provider status string."
+        },
+        {
+          "name": "source_locator_json",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "JSON provenance locator retaining Socrata dataset ID, raw FRN, SHA-256, and row ordinal."
+        }
+      ],
+      "dataGranularityDescription": "One E-Rate telecom service provider keyed by spin.",
+      "tags": [
+        "subject:reference",
+        "coverage:not_a_range"
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "5680889dee68bb3826240e409856fd744cbd90889c3c7def5109b7a1ee634936"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "spin"
+          ]
+        }
+      ]
+    }
+  ],
+  "customProperties": [
+    {
+      "vendor": "ddk",
+      "property": "targetDomain",
+      "value": "SpicyEntities"
+    },
+    {
+      "vendor": "ddk",
+      "property": "secondaryDomains",
+      "value": [
+        "spicygov"
+      ]
+    },
+    {
+      "vendor": "ddk",
+      "property": "arrowSchemaProfile",
+      "value": "urn:ddk:odcs:arrow-declaration:3"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "family",
+      "value": "usac-erate"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "pilotWave",
+      "value": false
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "tableMetadataSha256",
+      "value": "44f8dda57eba6eff789eba464cc7951d3f2d512f5417148c5ee148cfc8ccb40a"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "tableJoinsSha256",
+      "value": "39a80c634d9b5d07dae5fb8474fdd7d264ed5f77ce930e22ee5a36400ed033b6"
+    }
+  ]
+}

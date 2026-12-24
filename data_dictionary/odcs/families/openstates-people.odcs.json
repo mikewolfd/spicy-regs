@@ -1,0 +1,699 @@
+{
+  "apiVersion": "v3.2.0",
+  "kind": "DataContract",
+  "id": "urn:spicy-regs:odcs:family:openstates-people",
+  "version": "1.0.0",
+  "name": "spicy-regs openstates-people",
+  "status": "active",
+  "domain": "SpicyEntities",
+  "dataProduct": "SpicyEntities",
+  "description": {
+    "purpose": "Deterministic ODCS v3.2.0 DataContract for spicy-regs publication family 'openstates-people' (3 table(s)), targeting DDK domain 'SpicyEntities'.",
+    "usage": "Verify Parquet Arrow schema parity before publishing or consuming generations."
+  },
+  "tags": [
+    "ddk-domain:SpicyEntities",
+    "ddk-secondary-domain:spicycongress",
+    "ddk-secondary-domain:spicygov",
+    "family:openstates-people",
+    "subject:reference"
+  ],
+  "schema": [
+    {
+      "id": "openstates_organizations",
+      "name": "openstates_organizations",
+      "physicalName": "openstates_organizations.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "OpenStates state legislatures, chambers, and committees",
+      "description": "CC0-1.0 state legislative bodies and committees keyed by ocd-organization UUID with parent chamber hierarchy.",
+      "properties": [
+        {
+          "name": "ocd_organization_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "Canonical Open Civic Data UUIDv4 organization identifier (ocd-organization/<uuid>)."
+        },
+        {
+          "name": "name",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Official name of the state legislature, chamber, or committee."
+        },
+        {
+          "name": "classification",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "OCD organization classification (legislature, upper, lower, committee)."
+        },
+        {
+          "name": "chamber",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Chamber classification when applicable (upper, lower, legislature)."
+        },
+        {
+          "name": "jurisdiction",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "OCD jurisdiction identifier (e.g. ocd-jurisdiction/country:us/state:ca/government)."
+        },
+        {
+          "name": "state_code",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Two-letter US state or territory postal code."
+        },
+        {
+          "name": "parent_organization_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Parent chamber or legislature ocd_organization_id when nested."
+        },
+        {
+          "name": "source_locator_json",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "JSON provenance locator retaining pinned git commit, YAML path, and SHA-256."
+        }
+      ],
+      "dataGranularityDescription": "One state legislative body, chamber, or committee keyed by ocd_organization_id.",
+      "tags": [
+        "subject:reference",
+        "coverage:not_a_range"
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "615c06cb8561a1e82804d73a7301834b01e9bbd7a38fad6df4eb6fd1d370ce7d"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "ocd_organization_id"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "openstates_people",
+      "name": "openstates_people",
+      "physicalName": "openstates_people.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "OpenStates 50-state legislators",
+      "description": "CC0-1.0 state legislators across all 50 states, DC, and PR keyed by ocd-person UUID with personal phone/email/residential addresses and full birth dates stripped.",
+      "properties": [
+        {
+          "name": "ocd_person_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "Canonical Open Civic Data UUIDv4 person identifier (ocd-person/<uuid>)."
+        },
+        {
+          "name": "name",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Full display name of the state legislator."
+        },
+        {
+          "name": "given_name",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Given name when reported in OpenStates YAML."
+        },
+        {
+          "name": "family_name",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Family name when reported in OpenStates YAML."
+        },
+        {
+          "name": "birth_year",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i32"
+          },
+          "physicalType": "Int32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "INTEGER"
+            }
+          ],
+          "description": "Four-digit birth year only (month and day stripped for privacy)."
+        },
+        {
+          "name": "primary_party",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Primary political party affiliation."
+        },
+        {
+          "name": "other_names_json",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "JSON array of alternate names or former spellings."
+        },
+        {
+          "name": "external_ids_json",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "JSON object of publisher-stated external identifiers (bioguide, wikidata, votesmart, ballotpedia)."
+        },
+        {
+          "name": "state_code",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Two-letter US state or territory postal code."
+        },
+        {
+          "name": "record_status",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "OpenStates directory bucket status (current or retired)."
+        },
+        {
+          "name": "role_bucket",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Normalized legislative role category."
+        },
+        {
+          "name": "source_locator_json",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "JSON provenance locator retaining pinned git commit, YAML path, and SHA-256."
+        }
+      ],
+      "dataGranularityDescription": "One state legislator record keyed by ocd_person_id.",
+      "tags": [
+        "subject:reference",
+        "coverage:not_a_range"
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "a18e8b1f3f0c748ab1414dca01d0d39a9371e5895d19905c97f9ce34bb3a35bf"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "ocd_person_id"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "openstates_roles",
+      "name": "openstates_roles",
+      "physicalName": "openstates_roles.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "OpenStates legislative and committee roles",
+      "description": "Dated state legislator chamber tenures and legislative committee memberships linking Open Civic Data person IDs to organization IDs.",
+      "properties": [
+        {
+          "name": "role_record_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "Deterministic SHA-256 identifier for the legislator role record."
+        },
+        {
+          "name": "ocd_person_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Canonical ocd-person UUID of the state legislator."
+        },
+        {
+          "name": "role_kind",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Broad role category (legislator or committee_member)."
+        },
+        {
+          "name": "role_type",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Chamber or committee role type (upper, lower, legislature, committee)."
+        },
+        {
+          "name": "ocd_organization_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Canonical ocd-organization UUID of the chamber or committee when resolved."
+        },
+        {
+          "name": "jurisdiction",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "OCD jurisdiction identifier."
+        },
+        {
+          "name": "state_code",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Two-letter US state or territory postal code."
+        },
+        {
+          "name": "district",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Legislative district label as reported."
+        },
+        {
+          "name": "party",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Party affiliation during the role."
+        },
+        {
+          "name": "role_title",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Title or committee position (e.g. Senator, Representative, Chair)."
+        },
+        {
+          "name": "start_date",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Stated ISO-8601 role start date when present."
+        },
+        {
+          "name": "end_date",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Stated ISO-8601 role end date when present."
+        },
+        {
+          "name": "source_locator_json",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "JSON provenance locator retaining pinned git commit, YAML path, and role index."
+        }
+      ],
+      "dataGranularityDescription": "One state legislative or committee tenure row keyed by role_record_id.",
+      "tags": [
+        "subject:reference",
+        "coverage:not_a_range"
+      ],
+      "relationships": [
+        {
+          "id": "fk-openstates_roles-ocd_organization_id-to-openstates_organizations-ocd_organization_id",
+          "type": "foreignKey",
+          "from": "openstates_roles.ocd_organization_id",
+          "to": "openstates_organizations.ocd_organization_id",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "unmeasured"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "openstates-people"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "OpenStates legislative chamber and committee roles reference canonical ocd-organization records when populated."
+            }
+          ]
+        },
+        {
+          "id": "fk-openstates_roles-ocd_person_id-to-openstates_people-ocd_person_id",
+          "type": "foreignKey",
+          "from": "openstates_roles.ocd_person_id",
+          "to": "openstates_people.ocd_person_id",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "unmeasured"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "openstates-people"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "OpenStates legislative and committee roles reference canonical ocd-person records from the same pinned snapshot."
+            }
+          ]
+        }
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "bcc299328280ac65b6bb4150506c8b90278759148a98aa9bbeaf1cbb6c7fc75b"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "role_record_id"
+          ]
+        }
+      ]
+    }
+  ],
+  "customProperties": [
+    {
+      "vendor": "ddk",
+      "property": "targetDomain",
+      "value": "SpicyEntities"
+    },
+    {
+      "vendor": "ddk",
+      "property": "secondaryDomains",
+      "value": [
+        "spicycongress",
+        "spicygov"
+      ]
+    },
+    {
+      "vendor": "ddk",
+      "property": "arrowSchemaProfile",
+      "value": "urn:ddk:odcs:arrow-declaration:3"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "family",
+      "value": "openstates-people"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "pilotWave",
+      "value": false
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "tableMetadataSha256",
+      "value": "44f8dda57eba6eff789eba464cc7951d3f2d512f5417148c5ee148cfc8ccb40a"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "tableJoinsSha256",
+      "value": "39a80c634d9b5d07dae5fb8474fdd7d264ed5f77ce930e22ee5a36400ed033b6"
+    }
+  ]
+}

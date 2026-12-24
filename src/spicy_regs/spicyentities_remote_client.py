@@ -29,7 +29,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date, datetime
 from decimal import Decimal
 import hashlib
@@ -42,6 +42,7 @@ import stat
 import tempfile
 import threading
 from time import monotonic
+from types import MappingProxyType
 from typing import Any, Literal, get_args
 from urllib.parse import urljoin, urlsplit
 
@@ -55,7 +56,15 @@ logger = logging.getLogger(__name__)
 DEFAULT_SPICYENTITIES_PUBLICATION_URL = "https://data.spicygov.ai/spicyentities/publication.v1.json"
 ALLOWED_HTTPS_ORIGINS: frozenset[str] = frozenset({"https://data.spicygov.ai"})
 EXPECTED_SCHEMA_VERSION = "spicyentities.publication.v1"
+SUPPORTED_SCHEMA_VERSIONS: frozenset[str] = frozenset(
+    {
+        "spicyentities.publication.v1",
+        "spicyentities.publication.v2",
+    }
+)
 REQUIRED_AUDIENCE = "publishable"
+MAX_TABLE_PARTS = 2048
+MAX_POWER_DIFF_HISTORY = 256
 
 REQUIRED_PUBLICATION_TABLES: tuple[str, ...] = (
     "projected_relationships",
@@ -65,6 +74,54 @@ REQUIRED_PUBLICATION_TABLES: tuple[str, ...] = (
     "entity_resolution",
 )
 
+#: Optional publishable tables that may be declared in ``publication.v1.json`` or ``publication.v2.json``.
+OPTIONAL_PUBLICATION_TABLES: tuple[str, ...] = (
+    "relationship_episodes",
+    "entity_labels",
+    "entity_redirects",
+    "entity_lifecycle_events",
+    "organization_crosswalk",
+    "person_crosswalk",
+    "government_units",
+    "government_unit_codes",
+    "government_unit_events",
+    "witness_appearance_decisions",
+    "entity_judgements",
+)
+
+#: Forbidden internal table names refused fail-closed if declared in any public manifest.
+_FORBIDDEN_INTERNAL_TABLES: frozenset[str] = frozenset(
+    {
+        "identity_review_events",
+        "identity-review-events",
+        "ct_witness_appearances",
+        "ct-witness-appearances",
+        "review_queue",
+        "review-queue",
+        "bundle_identifier_claims",
+        "bundle-identifier-claims",
+        "relationship_mentions",
+        "relationship-mentions",
+        "entity_overrides",
+        "entity-overrides",
+        "entity_matches",
+        "entity-matches",
+        "ct_meetings",
+        "ct-meetings",
+        "witness_public_mint_admissions",
+        "witness-public-mint-admissions",
+        "entity_relationships",
+        "entity-relationships",
+        "identifier_attributes",
+        "identifier-attributes",
+        "acquisitions",
+        "originals",
+        "normalized_entity_names",
+        "normalized-entity-names",
+    }
+)
+_FORBIDDEN_TABLE_PREFIXES: tuple[str, ...] = ("quarantine",)
+
 #: Tables whose Parquet files MUST carry a VARCHAR ``audience`` column with every row == 'publishable'.
 AUDIENCE_COLUMN_TABLES: frozenset[str] = frozenset(
     {
@@ -73,8 +130,46 @@ AUDIENCE_COLUMN_TABLES: frozenset[str] = frozenset(
         "organizations",
         "entity_resolution",
         "witness_appearance_decisions",
+        "relationship_episodes",
+        "organization_crosswalk",
+        "person_crosswalk",
+        "government_units",
+        "government_unit_codes",
+        "government_unit_events",
+        "entity_judgements",
     }
 )
+
+#: Optional-audience publishable tables validated for required key columns and publishable audience when present.
+_OPTIONAL_AUDIENCE_TABLE_REQUIRED_COLS: Mapping[str, frozenset[str]] = {
+    "entity_identifiers": frozenset({"entity_kind", "source_system", "source_identifier", "person_id", "org_id"}),
+    "entity_labels": frozenset({"entity_id", "label_kind", "label"}),
+    "entity_redirects": frozenset({"entity_kind", "superseded_id", "current_id"}),
+    "entity_lifecycle_events": frozenset({"event_id", "entity_id", "event_kind"}),
+}
+
+#: Allowed ``derivedTables`` keys in ``publication.v2.json``.
+ALLOWED_DERIVED_TABLES: frozenset[str] = frozenset({"ultimate_controllers"})
+
+#: Valid ``control_status`` values inside ``derived_ultimate_controllers.parquet``.
+DERIVED_ULTIMATE_CONTROLLERS_STATUSES: frozenset[str] = frozenset(
+    {
+        "sole_majority",
+        "blocking_minority_25",
+        "cycle_solved_majority",
+        "dispersed_or_cycle_unresolved",
+    }
+)
+
+#: Canonical relationship families supported by Six Degrees & family CSR shards.
+RelationshipFamily = Literal[
+    "lobbying_fara",
+    "boards_leadership",
+    "ownership_control",
+    "sanctions_exclusions",
+    "revolving_door_hearings",
+]
+VALID_RELATIONSHIP_FAMILIES: tuple[RelationshipFamily, ...] = get_args(RelationshipFamily)
 
 #: Public DuckDB SQL views exposed lazily from this verified publication.
 SPICYENTITIES_PUBLIC_VIEWS: tuple[str, ...] = ("spicyentities_projected_relationships",)
@@ -154,9 +249,12 @@ DEFAULT_STATUTORY_NOTICE = (
 
 _HEX64_RE = re.compile(r"^[0-9a-f]{64}$")
 _PREFIX_RE = re.compile(r"^releases/[A-Za-z0-9._-]+$")
-_REMOTE_PATH_RE = re.compile(r"^[A-Za-z0-9._/-]+$")
-_ENTITY_ID_RE = re.compile(r"^(?:person|org):[A-Za-z0-9._-]{1,64}$")
+_REMOTE_PATH_RE = re.compile(r"^[A-Za-z0-9._/=-]+$")
+_PART_ID_RE = re.compile(r"^[A-Za-z0-9._/=-]+$")
+_PARTITION_KEY_RE = re.compile(r"^[A-Za-z0-9_]+$")
+_ENTITY_ID_RE = re.compile(r"^(?:person|org|gov_unit|ref_person|ref_org):[A-Za-z0-9._-]{1,64}$")
 _PERSON_ID_RE = re.compile(r"^person:[A-Za-z0-9._-]{1,64}$")
+_ENTITY_ID_SQL_PATTERN = "^(person|org|gov_unit|ref_person|ref_org):[A-Za-z0-9._-]{1,64}$"
 _LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
 
 
@@ -177,8 +275,24 @@ class SpicyEntitiesUnavailableError(SpicyEntitiesRemoteError):
 
 
 @dataclass(frozen=True)
+class SpicyEntitiesTablePartPin:
+    """One immutable Parquet part pinned inside a SpicyEntities publication table."""
+
+    part_id: str
+    path: str
+    url: str
+    sha256: str
+    size: int
+    rows: int
+    partition_values: Mapping[str, str] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "partition_values", MappingProxyType(dict(self.partition_values)))
+
+
+@dataclass(frozen=True)
 class SpicyEntitiesTablePin:
-    """One immutable Parquet table pinned in ``publication.v1.json``."""
+    """One immutable Parquet table pinned in ``publication.v1.json`` or ``publication.v2.json``."""
 
     table_name: str
     path: str
@@ -187,6 +301,80 @@ class SpicyEntitiesTablePin:
     size: int
     rows: int
     audience: str
+    parts: tuple[SpicyEntitiesTablePartPin, ...] = ()
+    partition_keys: tuple[str, ...] = ()
+
+    def __post_init__(self) -> None:
+        if not self.parts:
+            object.__setattr__(
+                self,
+                "parts",
+                (
+                    SpicyEntitiesTablePartPin(
+                        part_id="single",
+                        path=self.path,
+                        url=self.url,
+                        sha256=self.sha256,
+                        size=self.size,
+                        rows=self.rows,
+                        partition_values={},
+                    ),
+                ),
+            )
+        else:
+            object.__setattr__(self, "parts", tuple(self.parts))
+        object.__setattr__(self, "partition_keys", tuple(self.partition_keys))
+
+
+@dataclass(frozen=True)
+class SpicyEntitiesGraphArtifactsPin:
+    """Verified CSR graph artifact pins declared under ``graphArtifacts`` in ``publication.v2.json``."""
+
+    topology: SpicyEntitiesTablePin
+    nodes: SpicyEntitiesTablePin
+    family_shards: Mapping[str, SpicyEntitiesTablePin] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "family_shards", MappingProxyType(dict(self.family_shards)))
+
+
+@dataclass(frozen=True)
+class SpicyEntitiesDerivedTablePin:
+    """Verified derived table pin declared under ``derivedTables`` in ``publication.v2.json``."""
+
+    table_name: str
+    path: str
+    url: str
+    sha256: str
+    size: int
+    rows: int
+    audience: str
+    assertion_basis: str
+    method_version: str
+
+
+@dataclass(frozen=True)
+class SpicyEntitiesJsonArtifactPin:
+    """Verified static JSON artifact pin (e.g. ``powerDiff.latest`` or ``powerDiff.index``)."""
+
+    path: str
+    url: str
+    sha256: str
+    size: int
+    prev_release_id: str | None = None
+    curr_release_id: str | None = None
+
+
+@dataclass(frozen=True)
+class SpicyEntitiesPowerDiffPin:
+    """Verified ``powerDiff`` block pinned in ``publication.v2.json``."""
+
+    latest: SpicyEntitiesJsonArtifactPin | None = None
+    index: SpicyEntitiesJsonArtifactPin | None = None
+    history: tuple[SpicyEntitiesJsonArtifactPin, ...] = ()
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "history", tuple(self.history))
 
 
 @dataclass(frozen=True)
@@ -203,6 +391,13 @@ class SpicyEntitiesPublication:
     privacy_audit: dict[str, Any]
     tables: dict[str, SpicyEntitiesTablePin]
     fetched_at: float
+    schema_version: str = EXPECTED_SCHEMA_VERSION
+    graph_artifacts: SpicyEntitiesGraphArtifactsPin | None = None
+    derived_tables: Mapping[str, SpicyEntitiesDerivedTablePin] = field(default_factory=dict)
+    power_diff: SpicyEntitiesPowerDiffPin | None = None
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "derived_tables", MappingProxyType(dict(self.derived_tables)))
 
     def privacy_metadata(self) -> dict[str, Any]:
         return {
@@ -220,15 +415,30 @@ class SpicyEntitiesPublication:
             pin = self.tables.get(name)
             if pin is None:
                 continue
-            table_pins[name] = {
+            entry: dict[str, Any] = {
                 "rows": pin.rows,
                 "sha256": pin.sha256,
                 "size": pin.size,
                 "path": pin.path,
                 "audience": pin.audience,
             }
+            if self.schema_version != EXPECTED_SCHEMA_VERSION or len(pin.parts) > 1 or pin.partition_keys:
+                entry["partition_keys"] = list(pin.partition_keys)
+                entry["part_count"] = len(pin.parts)
+                entry["parts"] = [
+                    {
+                        "part_id": part.part_id,
+                        "path": part.path,
+                        "sha256": part.sha256,
+                        "size": part.size,
+                        "rows": part.rows,
+                        "partition_values": dict(part.partition_values),
+                    }
+                    for part in pin.parts
+                ]
+            table_pins[name] = entry
         return {
-            "schema_version": EXPECTED_SCHEMA_VERSION,
+            "schema_version": self.schema_version,
             "release_id": self.release_id,
             "lock_sha256": self.lock_sha256,
             "published_at": self.published_at,
@@ -240,9 +450,39 @@ class SpicyEntitiesPublication:
     def mcp_description(self) -> dict[str, Any]:
         """JSON-serializable publication snapshot pinned inside MCP DuckDB connections."""
         rel_pin = self.tables["projected_relationships"]
+        rel_desc: dict[str, Any] = {
+            "table_name": "spicyentities_projected_relationships",
+            "source_table": "projected_relationships",
+            "description": (
+                "Publishable SpicyEntities standing relationships across people and organizations "
+                "(testified_representing, former_official_of, appointed_to, connected_organization, "
+                "principal_campaign_committee, ultimate_parent, etc.)."
+            ),
+            "row_meaning": "One publishable standing relationship edge between canonical SpicyEntities IDs.",
+            "purpose": self.statutory_notice,
+            "rows": rel_pin.rows,
+            "sha256": rel_pin.sha256,
+            "size": rel_pin.size,
+            "path": rel_pin.path,
+            "columns": [dict(c) for c in PROJECTED_RELATIONSHIPS_COLUMNS],
+        }
+        if self.schema_version != EXPECTED_SCHEMA_VERSION or len(rel_pin.parts) > 1 or rel_pin.partition_keys:
+            rel_desc["partition_keys"] = list(rel_pin.partition_keys)
+            rel_desc["part_count"] = len(rel_pin.parts)
+            rel_desc["parts"] = [
+                {
+                    "part_id": part.part_id,
+                    "path": part.path,
+                    "sha256": part.sha256,
+                    "size": part.size,
+                    "rows": part.rows,
+                    "partition_values": dict(part.partition_values),
+                }
+                for part in rel_pin.parts
+            ]
         return {
             "status": "bound",
-            "schema_version": EXPECTED_SCHEMA_VERSION,
+            "schema_version": self.schema_version,
             "release_id": self.release_id,
             "lock_sha256": self.lock_sha256,
             "published_at": self.published_at,
@@ -250,22 +490,7 @@ class SpicyEntitiesPublication:
             "pointer_url": self.pointer_url,
             "privacy": self.privacy_metadata(),
             "tables": {
-                "spicyentities_projected_relationships": {
-                    "table_name": "spicyentities_projected_relationships",
-                    "source_table": "projected_relationships",
-                    "description": (
-                        "Publishable SpicyEntities standing relationships across people and organizations "
-                        "(testified_representing, former_official_of, appointed_to, connected_organization, "
-                        "principal_campaign_committee, ultimate_parent, etc.)."
-                    ),
-                    "row_meaning": "One publishable standing relationship edge between canonical SpicyEntities IDs.",
-                    "purpose": self.statutory_notice,
-                    "rows": rel_pin.rows,
-                    "sha256": rel_pin.sha256,
-                    "size": rel_pin.size,
-                    "path": rel_pin.path,
-                    "columns": [dict(c) for c in PROJECTED_RELATIONSHIPS_COLUMNS],
-                }
+                "spicyentities_projected_relationships": rel_desc,
             },
         }
 
@@ -381,12 +606,12 @@ def resolve_cache_dir(cache_dir: Path | str | None = None) -> Path:
 
 
 def normalize_entity_id(entity_id: str) -> str:
-    """Validate a canonical SpicyEntities entity identifier (``person:...`` or ``org:...``)."""
+    """Validate a canonical SpicyEntities entity identifier (``person:``, ``org:``, ``gov_unit:``, ``ref_person:``, or ``ref_org:``)."""
     cleaned = entity_id.strip()
     if not _ENTITY_ID_RE.fullmatch(cleaned):
         raise ValueError(
-            f"Invalid entity_id {entity_id!r}; expected 'person:<id>' or 'org:<id>' "
-            "(e.g. 'person:0edded22acec60f3' or 'org:98a53980b128d093')."
+            f"Invalid entity_id {entity_id!r}; expected 'person:<id>', 'org:<id>', 'gov_unit:<id>', "
+            "'ref_person:<id>', or 'ref_org:<id>' (e.g. 'person:0edded22acec60f3' or 'org:98a53980b128d093')."
         )
     return cleaned
 
@@ -439,12 +664,20 @@ def _validate_prefix(value: Any) -> str:
     return value
 
 
+def _is_forbidden_table_name(name: str) -> bool:
+    low = name.strip().lower()
+    alt = low.replace("-", "_")
+    if low in _FORBIDDEN_INTERNAL_TABLES or alt in _FORBIDDEN_INTERNAL_TABLES:
+        return True
+    return any(low.startswith(pref) or alt.startswith(pref) for pref in _FORBIDDEN_TABLE_PREFIXES)
+
+
 def _validate_table_path(value: Any, *, prefix: str, label: str) -> str:
     if not isinstance(value, str) or not value:
         raise SpicyEntitiesIntegrityError(f"Invalid {label}: expected non-empty relative path.")
     if value.startswith("/") or not _REMOTE_PATH_RE.fullmatch(value):
         raise SpicyEntitiesIntegrityError(
-            f"Invalid {label}: path must match ^[A-Za-z0-9._/-]+$ without leading slash."
+            f"Invalid {label}: path must match ^[A-Za-z0-9._/=-]+$ without leading slash."
         )
     parts = value.split("/")
     if any(part in ("", ".", "..") for part in parts):
@@ -455,6 +688,87 @@ def _validate_table_path(value: Any, *, prefix: str, label: str) -> str:
             f"Invalid {label}: path must stay inside {expected_prefix!r} and end with '.parquet'."
         )
     return value
+
+
+def _validate_json_artifact_path(value: Any, *, prefix: str, label: str) -> str:
+    if not isinstance(value, str) or not value:
+        raise SpicyEntitiesIntegrityError(f"Invalid {label}: expected non-empty relative path.")
+    if value.startswith("/") or not _REMOTE_PATH_RE.fullmatch(value):
+        raise SpicyEntitiesIntegrityError(
+            f"Invalid {label}: path must match ^[A-Za-z0-9._/=-]+$ without leading slash."
+        )
+    parts = value.split("/")
+    if any(part in ("", ".", "..") for part in parts):
+        raise SpicyEntitiesIntegrityError(f"Invalid {label}: path contains traversal segments.")
+    allowed_prefixes = (f"{prefix}/", "power_diff/")
+    if not value.startswith(allowed_prefixes) or not value.endswith(".json"):
+        raise SpicyEntitiesIntegrityError(
+            f"Invalid {label}: path must stay inside {prefix + '/'!r} or 'power_diff/' and end with '.json'."
+        )
+    return value
+
+
+def _validate_part_id(value: Any, *, label: str) -> str:
+    if not isinstance(value, str) or not value:
+        raise SpicyEntitiesIntegrityError(f"Invalid {label}: expected non-empty partId.")
+    if value.startswith("/") or not _PART_ID_RE.fullmatch(value):
+        raise SpicyEntitiesIntegrityError(f"Invalid {label}: partId {value!r} contains illegal characters.")
+    if any(segment in ("", ".", "..") for segment in value.split("/")):
+        raise SpicyEntitiesIntegrityError(f"Invalid {label}: partId {value!r} contains traversal segments.")
+    return value
+
+
+def _validate_partition_keys(value: Any, *, label: str) -> tuple[str, ...]:
+    if not isinstance(value, (list, tuple)):
+        raise SpicyEntitiesIntegrityError(f"Invalid {label}: expected list of partition key names.")
+    seen: set[str] = set()
+    keys: list[str] = []
+    for raw_key in value:
+        if not isinstance(raw_key, str) or not _PARTITION_KEY_RE.fullmatch(raw_key):
+            raise SpicyEntitiesIntegrityError(f"Invalid {label}: invalid partition key {raw_key!r}.")
+        if raw_key in seen:
+            raise SpicyEntitiesIntegrityError(f"Invalid {label}: duplicate partition key {raw_key!r}.")
+        seen.add(raw_key)
+        keys.append(raw_key)
+    return tuple(keys)
+
+
+def _validate_partition_values(
+    value: Any,
+    *,
+    expected_keys: frozenset[str] | None,
+    label: str,
+) -> dict[str, str]:
+    if not isinstance(value, Mapping):
+        raise SpicyEntitiesIntegrityError(f"Invalid {label}: expected mapping of partitionValues.")
+    cleaned: dict[str, str] = {}
+    for k, v in value.items():
+        if not isinstance(k, str) or not _PARTITION_KEY_RE.fullmatch(k):
+            raise SpicyEntitiesIntegrityError(f"Invalid {label}: invalid partition key {k!r}.")
+        if not isinstance(v, str):
+            raise SpicyEntitiesIntegrityError(f"Invalid {label}: partition value for {k!r} must be a string.")
+        cleaned[k] = v
+    if expected_keys is not None and set(cleaned) != expected_keys:
+        raise SpicyEntitiesIntegrityError(
+            f"Invalid {label}: partitionValues keys {sorted(cleaned)} do not match "
+            f"declared partitionKeys {sorted(expected_keys)}."
+        )
+    return cleaned
+
+
+def _aggregate_parts_sha256(parts: Sequence[SpicyEntitiesTablePartPin]) -> str:
+    payload = [
+        [
+            part.part_id,
+            part.path,
+            part.sha256,
+            part.size,
+            part.rows,
+            sorted(part.partition_values.items()),
+        ]
+        for part in parts
+    ]
+    return hashlib.sha256(json.dumps(payload, separators=(",", ":")).encode("utf-8")).hexdigest()
 
 
 def _join_same_origin(base_url: str, rel_path: str, *, label: str) -> str:
@@ -556,6 +870,456 @@ def _parse_json_bytes(raw: bytes, label: str) -> dict[str, Any]:
     return parsed
 
 
+def _parse_single_parquet_pin(
+    entry: Any,
+    *,
+    table_name: str,
+    prefix: str,
+    base_url: str,
+    label: str,
+    require_entry_audience: bool = False,
+) -> SpicyEntitiesTablePin:
+    if not isinstance(entry, Mapping):
+        raise SpicyEntitiesIntegrityError(f"Invalid {label}: expected JSON object.")
+    if require_entry_audience or "audience" in entry:
+        entry_audience = entry.get("audience")
+        if entry_audience != REQUIRED_AUDIENCE:
+            raise SpicyEntitiesAudienceError(
+                f"Refusing {label}: expected audience={REQUIRED_AUDIENCE!r}, got {entry_audience!r}."
+            )
+    rel_path = _validate_table_path(entry.get("path"), prefix=prefix, label=f"{label}.path")
+    derived_url = _join_same_origin(base_url, rel_path, label=label)
+    if "url" in entry:
+        declared_url = entry["url"]
+        if declared_url != derived_url:
+            raise SpicyEntitiesIntegrityError(
+                f"{label} URL {declared_url!r} does not match verified same-origin URL {derived_url!r}."
+            )
+    sha = _validate_hex64(entry.get("sha256"), f"{label}.sha256")
+    size = _validate_non_negative_int(entry.get("bytes"), f"{label}.bytes")
+    if size > MAX_PARQUET_BYTES:
+        raise SpicyEntitiesIntegrityError(f"{label} declared size {size} exceeds {MAX_PARQUET_BYTES}-byte limit.")
+    rows = _validate_non_negative_int(entry.get("rows"), f"{label}.rows")
+    return SpicyEntitiesTablePin(
+        table_name=table_name,
+        path=rel_path,
+        url=derived_url,
+        sha256=sha,
+        size=size,
+        rows=rows,
+        audience=REQUIRED_AUDIENCE,
+    )
+
+
+def _parse_table_entry(
+    table_name: str,
+    entry: Any,
+    *,
+    schema_version: str,
+    prefix: str,
+    base_url: str,
+) -> SpicyEntitiesTablePin:
+    if not isinstance(entry, Mapping):
+        raise SpicyEntitiesIntegrityError(f"{schema_version} table {table_name!r} must be a JSON object.")
+    table_audience = entry.get("audience")
+    if table_audience != REQUIRED_AUDIENCE:
+        raise SpicyEntitiesAudienceError(
+            f"Refusing SpicyEntities table {table_name!r}: expected audience={REQUIRED_AUDIENCE!r}, "
+            f"got {table_audience!r}."
+        )
+
+    if schema_version == "spicyentities.publication.v1":
+        return _parse_single_parquet_pin(
+            entry,
+            table_name=table_name,
+            prefix=prefix,
+            base_url=base_url,
+            label=f"tables.{table_name}",
+            require_entry_audience=True,
+        )
+
+    raw_parts = entry.get("parts")
+    if not isinstance(raw_parts, (list, tuple)) or not raw_parts:
+        raise SpicyEntitiesIntegrityError(
+            f"Table {table_name!r} in {schema_version} requires a non-empty 'parts' list."
+        )
+    if len(raw_parts) > MAX_TABLE_PARTS:
+        raise SpicyEntitiesIntegrityError(
+            f"Table {table_name!r} declares {len(raw_parts)} parts, exceeding safety cap {MAX_TABLE_PARTS}."
+        )
+
+    raw_pkeys = entry.get("partitionKeys")
+    declared_pkeys: tuple[str, ...] | None = (
+        _validate_partition_keys(raw_pkeys, label=f"tables.{table_name}.partitionKeys")
+        if raw_pkeys is not None
+        else None
+    )
+    expected_pkey_set: frozenset[str] | None = frozenset(declared_pkeys) if declared_pkeys is not None else None
+
+    parts_list: list[SpicyEntitiesTablePartPin] = []
+    seen_part_ids: set[str] = set()
+    seen_part_paths: set[str] = set()
+    seen_partition_tuples: set[tuple[tuple[str, str], ...]] = set()
+    for idx, part_entry in enumerate(raw_parts):
+        part_label = f"tables.{table_name}.parts[{idx}]"
+        if not isinstance(part_entry, Mapping):
+            raise SpicyEntitiesIntegrityError(f"Invalid {part_label}: expected JSON object.")
+        part_id = _validate_part_id(part_entry.get("partId"), label=f"{part_label}.partId")
+        if part_id in seen_part_ids:
+            raise SpicyEntitiesIntegrityError(f"Duplicate partId {part_id!r} in table {table_name!r}.")
+        seen_part_ids.add(part_id)
+
+        raw_pv = part_entry.get("partitionValues")
+        if raw_pv is None:
+            raise SpicyEntitiesIntegrityError(f"Missing {part_label}.partitionValues.")
+        pv = _validate_partition_values(
+            raw_pv,
+            expected_keys=expected_pkey_set,
+            label=f"{part_label}.partitionValues",
+        )
+        if expected_pkey_set is None:
+            expected_pkey_set = frozenset(pv)
+            declared_pkeys = tuple(sorted(pv))
+        pv_tuple = tuple(sorted(pv.items()))
+        if pv_tuple in seen_partition_tuples:
+            raise SpicyEntitiesIntegrityError(f"Duplicate partitionValues {dict(pv_tuple)!r} in table {table_name!r}.")
+        seen_partition_tuples.add(pv_tuple)
+
+        part_path = _validate_table_path(
+            part_entry.get("path"),
+            prefix=prefix,
+            label=f"{part_label}.path",
+        )
+        if part_path in seen_part_paths:
+            raise SpicyEntitiesIntegrityError(f"Duplicate part path {part_path!r} in table {table_name!r}.")
+        seen_part_paths.add(part_path)
+
+        part_url = _join_same_origin(base_url, part_path, label=part_label)
+        declared_part_url = part_entry.get("url")
+        if declared_part_url is not None and declared_part_url != part_url:
+            raise SpicyEntitiesIntegrityError(
+                f"Part {part_label} URL {declared_part_url!r} does not match verified same-origin URL {part_url!r}."
+            )
+        part_sha = _validate_hex64(part_entry.get("sha256"), f"{part_label}.sha256")
+        part_size = _validate_non_negative_int(part_entry.get("bytes"), f"{part_label}.bytes")
+        if part_size > MAX_PARQUET_BYTES:
+            raise SpicyEntitiesIntegrityError(
+                f"Part {part_label} declared size {part_size} exceeds {MAX_PARQUET_BYTES}-byte limit."
+            )
+        part_rows = _validate_non_negative_int(part_entry.get("rows"), f"{part_label}.rows")
+        parts_list.append(
+            SpicyEntitiesTablePartPin(
+                part_id=part_id,
+                path=part_path,
+                url=part_url,
+                sha256=part_sha,
+                size=part_size,
+                rows=part_rows,
+                partition_values=pv,
+            )
+        )
+
+    total_size = _validate_non_negative_int(entry.get("bytes"), f"tables.{table_name}.bytes")
+    total_rows = _validate_non_negative_int(entry.get("rows"), f"tables.{table_name}.rows")
+    sum_size = sum(p.size for p in parts_list)
+    sum_rows = sum(p.rows for p in parts_list)
+    if sum_size != total_size:
+        raise SpicyEntitiesIntegrityError(
+            f"Table {table_name!r} sum(part.bytes)={sum_size} does not match declared bytes={total_size}."
+        )
+    if sum_rows != total_rows:
+        raise SpicyEntitiesIntegrityError(
+            f"Table {table_name!r} sum(part.rows)={sum_rows} does not match declared rows={total_rows}."
+        )
+
+    if len(parts_list) == 1:
+        only = parts_list[0]
+        if entry.get("path") is not None and entry.get("path") != only.path:
+            raise SpicyEntitiesIntegrityError(f"Table {table_name!r} top-level path does not match single part path.")
+        if entry.get("url") is not None and entry.get("url") != only.url:
+            raise SpicyEntitiesIntegrityError(
+                f"Table {table_name!r} top-level URL does not match verified same-origin URL {only.url!r}."
+            )
+        if entry.get("sha256") is not None and entry.get("sha256") != only.sha256:
+            raise SpicyEntitiesIntegrityError(
+                f"Table {table_name!r} top-level sha256 does not match single part sha256."
+            )
+        table_path, table_url, table_sha = only.path, only.url, only.sha256
+    else:
+        table_path = f"{prefix}/{table_name}"
+        table_url = _join_same_origin(base_url, table_path, label=f"tables.{table_name}")
+        table_sha = _aggregate_parts_sha256(parts_list)
+
+    return SpicyEntitiesTablePin(
+        table_name=table_name,
+        path=table_path,
+        url=table_url,
+        sha256=table_sha,
+        size=total_size,
+        rows=total_rows,
+        audience=REQUIRED_AUDIENCE,
+        parts=tuple(parts_list),
+        partition_keys=declared_pkeys or (),
+    )
+
+
+def _parse_graph_artifacts(
+    raw: Any,
+    *,
+    prefix: str,
+    base_url: str,
+) -> SpicyEntitiesGraphArtifactsPin:
+    if not isinstance(raw, Mapping):
+        raise SpicyEntitiesIntegrityError("Invalid graphArtifacts: expected JSON object.")
+    if raw.get("audience") != REQUIRED_AUDIENCE:
+        raise SpicyEntitiesAudienceError(
+            f"Refusing graphArtifacts: expected audience={REQUIRED_AUDIENCE!r}, got {raw.get('audience')!r}."
+        )
+    topology = _parse_single_parquet_pin(
+        raw.get("topology"),
+        table_name="graph_topology",
+        prefix=prefix,
+        base_url=base_url,
+        label="graphArtifacts.topology",
+    )
+    nodes = _parse_single_parquet_pin(
+        raw.get("nodes"),
+        table_name="graph_nodes",
+        prefix=prefix,
+        base_url=base_url,
+        label="graphArtifacts.nodes",
+    )
+    family_shards: dict[str, SpicyEntitiesTablePin] = {}
+    if "familyShards" in raw:
+        raw_shards = raw["familyShards"]
+        if not isinstance(raw_shards, Mapping) or not raw_shards:
+            raise SpicyEntitiesIntegrityError("Invalid graphArtifacts.familyShards: expected non-empty JSON object.")
+        valid_families = frozenset(VALID_RELATIONSHIP_FAMILIES)
+        for family_name, shard_entry in raw_shards.items():
+            if not isinstance(family_name, str) or family_name not in valid_families:
+                raise SpicyEntitiesIntegrityError(
+                    f"Unsupported graphArtifacts.familyShards key {family_name!r}; "
+                    f"expected one of: {', '.join(VALID_RELATIONSHIP_FAMILIES)}."
+                )
+            family_shards[family_name] = _parse_single_parquet_pin(
+                shard_entry,
+                table_name="graph_topology",
+                prefix=prefix,
+                base_url=base_url,
+                label=f"graphArtifacts.familyShards.{family_name}",
+            )
+    return SpicyEntitiesGraphArtifactsPin(
+        topology=topology,
+        nodes=nodes,
+        family_shards=family_shards,
+    )
+
+
+def _parse_derived_tables(
+    raw: Any,
+    *,
+    prefix: str,
+    base_url: str,
+) -> dict[str, SpicyEntitiesDerivedTablePin]:
+    if not isinstance(raw, Mapping):
+        raise SpicyEntitiesIntegrityError("Invalid derivedTables: expected JSON object.")
+    if raw.get("audience") != REQUIRED_AUDIENCE:
+        raise SpicyEntitiesAudienceError(
+            f"Refusing derivedTables: expected audience={REQUIRED_AUDIENCE!r}, got {raw.get('audience')!r}."
+        )
+    table_keys = [k for k in raw if k != "audience"]
+    if not table_keys:
+        raise SpicyEntitiesIntegrityError("derivedTables must declare at least one derived table.")
+    unknown = sorted(k for k in table_keys if k not in ALLOWED_DERIVED_TABLES)
+    if unknown:
+        raise SpicyEntitiesIntegrityError(f"Refusing disallowed derivedTables key(s): {', '.join(unknown)}.")
+    parsed: dict[str, SpicyEntitiesDerivedTablePin] = {}
+    for dkey in table_keys:
+        entry = raw[dkey]
+        if not isinstance(entry, Mapping):
+            raise SpicyEntitiesIntegrityError(f"Invalid derivedTables.{dkey}: expected JSON object.")
+        assertion_basis = entry.get("assertionBasis")
+        if assertion_basis != "derived":
+            raise SpicyEntitiesIntegrityError(
+                f"Refusing derivedTables.{dkey}: assertionBasis must be 'derived', got {assertion_basis!r}."
+            )
+        method_version = entry.get("methodVersion")
+        if not isinstance(method_version, str) or not method_version.strip():
+            raise SpicyEntitiesIntegrityError(f"Refusing derivedTables.{dkey}: missing non-empty methodVersion.")
+        pin = _parse_single_parquet_pin(
+            entry,
+            table_name=f"derived_{dkey}",
+            prefix=prefix,
+            base_url=base_url,
+            label=f"derivedTables.{dkey}",
+        )
+        parsed[dkey] = SpicyEntitiesDerivedTablePin(
+            table_name=f"derived_{dkey}",
+            path=pin.path,
+            url=pin.url,
+            sha256=pin.sha256,
+            size=pin.size,
+            rows=pin.rows,
+            audience=REQUIRED_AUDIENCE,
+            assertion_basis="derived",
+            method_version=method_version.strip(),
+        )
+    return parsed
+
+
+def _extract_optional_release_id(
+    entry: Mapping[str, Any],
+    *,
+    camel_key: str,
+    snake_key: str,
+    label: str,
+) -> str | None:
+    has_camel = camel_key in entry
+    has_snake = snake_key in entry
+    if not has_camel and not has_snake:
+        return None
+    values: list[str] = []
+    for key in (camel_key, snake_key):
+        if key not in entry:
+            continue
+        raw_val = entry[key]
+        if not isinstance(raw_val, str) or not raw_val.strip() or any(ord(ch) < 32 or ch.isspace() for ch in raw_val):
+            raise SpicyEntitiesIntegrityError(f"Invalid {label}.{key}.")
+        values.append(raw_val.strip())
+    if len(values) == 2 and values[0] != values[1]:
+        raise SpicyEntitiesIntegrityError(f"Conflicting {label}.{camel_key} and {label}.{snake_key} values.")
+    return values[0]
+
+
+def _parse_json_artifact_pin(
+    entry: Any,
+    *,
+    prefix: str,
+    base_url: str,
+    label: str,
+) -> SpicyEntitiesJsonArtifactPin:
+    if not isinstance(entry, Mapping):
+        raise SpicyEntitiesIntegrityError(f"Invalid {label}: expected JSON object.")
+    if "audience" in entry:
+        entry_audience = entry["audience"]
+        if entry_audience != REQUIRED_AUDIENCE:
+            raise SpicyEntitiesAudienceError(
+                f"Refusing {label}: expected audience={REQUIRED_AUDIENCE!r}, got {entry_audience!r}."
+            )
+    rel_path = _validate_json_artifact_path(entry.get("path"), prefix=prefix, label=f"{label}.path")
+    derived_url = _join_same_origin(base_url, rel_path, label=label)
+    if "url" in entry:
+        declared_url = entry["url"]
+        if declared_url != derived_url:
+            raise SpicyEntitiesIntegrityError(
+                f"{label} URL {declared_url!r} does not match verified same-origin URL {derived_url!r}."
+            )
+    sha = _validate_hex64(entry.get("sha256"), f"{label}.sha256")
+    size = _validate_non_negative_int(entry.get("bytes"), f"{label}.bytes")
+    if size > MAX_CONTROL_BYTES:
+        raise SpicyEntitiesIntegrityError(f"{label} declared size {size} exceeds {MAX_CONTROL_BYTES}-byte limit.")
+    prev_rel = _extract_optional_release_id(
+        entry,
+        camel_key="prevReleaseId",
+        snake_key="prev_release_id",
+        label=label,
+    )
+    curr_rel = _extract_optional_release_id(
+        entry,
+        camel_key="currReleaseId",
+        snake_key="curr_release_id",
+        label=label,
+    )
+    return SpicyEntitiesJsonArtifactPin(
+        path=rel_path,
+        url=derived_url,
+        sha256=sha,
+        size=size,
+        prev_release_id=prev_rel,
+        curr_release_id=curr_rel,
+    )
+
+
+def _parse_power_diff(
+    raw: Any,
+    *,
+    prefix: str,
+    base_url: str,
+) -> SpicyEntitiesPowerDiffPin:
+    if not isinstance(raw, Mapping):
+        raise SpicyEntitiesIntegrityError("Invalid powerDiff: expected JSON object.")
+    if raw.get("audience") != REQUIRED_AUDIENCE:
+        raise SpicyEntitiesAudienceError(
+            f"Refusing powerDiff: expected audience={REQUIRED_AUDIENCE!r}, got {raw.get('audience')!r}."
+        )
+    latest_pin = (
+        _parse_json_artifact_pin(raw["latest"], prefix=prefix, base_url=base_url, label="powerDiff.latest")
+        if "latest" in raw
+        else None
+    )
+    index_pin = (
+        _parse_json_artifact_pin(raw["index"], prefix=prefix, base_url=base_url, label="powerDiff.index")
+        if "index" in raw
+        else None
+    )
+    history_pins: list[SpicyEntitiesJsonArtifactPin] = []
+    if "history" in raw:
+        raw_history = raw["history"]
+        if isinstance(raw_history, (list, tuple)):
+            if len(raw_history) > MAX_POWER_DIFF_HISTORY:
+                raise SpicyEntitiesIntegrityError(
+                    f"powerDiff.history declares {len(raw_history)} entries, exceeding cap {MAX_POWER_DIFF_HISTORY}."
+                )
+            for idx, item in enumerate(raw_history):
+                history_pins.append(
+                    _parse_json_artifact_pin(
+                        item,
+                        prefix=prefix,
+                        base_url=base_url,
+                        label=f"powerDiff.history[{idx}]",
+                    )
+                )
+        elif isinstance(raw_history, Mapping):
+            if len(raw_history) > MAX_POWER_DIFF_HISTORY:
+                raise SpicyEntitiesIntegrityError(
+                    f"powerDiff.history declares {len(raw_history)} entries, exceeding cap {MAX_POWER_DIFF_HISTORY}."
+                )
+            for key, item in raw_history.items():
+                history_pins.append(
+                    _parse_json_artifact_pin(
+                        item,
+                        prefix=prefix,
+                        base_url=base_url,
+                        label=f"powerDiff.history[{key!r}]",
+                    )
+                )
+        else:
+            raise SpicyEntitiesIntegrityError("Invalid powerDiff.history: expected list or object.")
+
+    if latest_pin is None and index_pin is None and not history_pins:
+        raise SpicyEntitiesIntegrityError("powerDiff must declare at least one of latest, index, or history.")
+    return SpicyEntitiesPowerDiffPin(
+        latest=latest_pin,
+        index=index_pin,
+        history=tuple(history_pins),
+    )
+
+
+def parse_power_diff_index_pin(
+    entry: Mapping[str, Any],
+    *,
+    publication: SpicyEntitiesPublication,
+    label: str = "powerDiff.index.entry",
+) -> SpicyEntitiesJsonArtifactPin:
+    """Validate a candidate diff entry inside a verified ``powerDiff.index`` document."""
+    return _parse_json_artifact_pin(
+        entry,
+        prefix=publication.prefix,
+        base_url=publication.base_url,
+        label=label,
+    )
+
+
 def _parse_and_verify_publication(pointer_url: str, *, expected_sha256: str | None = None) -> SpicyEntitiesPublication:
     pointer_base_url = pointer_url.rsplit("/", 1)[0]
     pointer_parsed = urlsplit(pointer_url)
@@ -563,24 +1327,21 @@ def _parse_and_verify_publication(pointer_url: str, *, expected_sha256: str | No
     raw = _fetch_bytes(pointer_url, max_bytes=MAX_CONTROL_BYTES)
     if expected_sha256 is not None and hashlib.sha256(raw).hexdigest() != expected_sha256:
         raise SpicyEntitiesIntegrityError("Selected SpicyEntities publication differs from the approved snapshot")
-    doc = _parse_json_bytes(raw, "publication.v1.json")
+    doc = _parse_json_bytes(raw, "SpicyEntities publication")
 
-    if doc.get("schemaVersion") != EXPECTED_SCHEMA_VERSION:
-        raise SpicyEntitiesIntegrityError(
-            f"Unexpected SpicyEntities publication schemaVersion: {doc.get('schemaVersion')!r}"
-        )
+    schema_version = doc.get("schemaVersion")
+    if not isinstance(schema_version, str) or schema_version not in SUPPORTED_SCHEMA_VERSIONS:
+        raise SpicyEntitiesIntegrityError(f"Unexpected SpicyEntities publication schemaVersion: {schema_version!r}")
 
     release_id = doc.get("releaseId")
     if not isinstance(release_id, str) or not release_id.strip():
-        raise SpicyEntitiesIntegrityError("publication.v1.json is missing releaseId.")
+        raise SpicyEntitiesIntegrityError(f"{schema_version} is missing releaseId.")
     lock_sha256 = _validate_hex64(doc.get("lockSha256"), "publication.lockSha256")
     prefix = _validate_prefix(doc.get("prefix"))
 
     privacy_audit = doc.get("privacyAudit")
     if not isinstance(privacy_audit, Mapping) or privacy_audit.get("passed") is not True:
-        raise SpicyEntitiesAudienceError(
-            "Refusing SpicyEntities publication: privacyAudit.passed is not true."
-        )
+        raise SpicyEntitiesAudienceError("Refusing SpicyEntities publication: privacyAudit.passed is not true.")
 
     declared_base = doc.get("baseUrl")
     if isinstance(declared_base, str) and declared_base.strip():
@@ -608,44 +1369,47 @@ def _parse_and_verify_publication(pointer_url: str, *, expected_sha256: str | No
 
     raw_tables = doc.get("tables")
     if not isinstance(raw_tables, Mapping):
-        raise SpicyEntitiesIntegrityError("publication.v1.json is missing 'tables' object.")
+        raise SpicyEntitiesIntegrityError(f"{schema_version} is missing 'tables' object.")
+
+    for declared_name in raw_tables:
+        if isinstance(declared_name, str) and _is_forbidden_table_name(declared_name):
+            raise SpicyEntitiesAudienceError(
+                f"Refusing SpicyEntities publication: forbidden internal table {declared_name!r}."
+            )
 
     tables: dict[str, SpicyEntitiesTablePin] = {}
     for table_name in REQUIRED_PUBLICATION_TABLES:
         entry = raw_tables.get(table_name)
         if not isinstance(entry, Mapping):
-            raise SpicyEntitiesIntegrityError(
-                f"publication.v1.json is missing required table {table_name!r}."
-            )
-        table_audience = entry.get("audience")
-        if table_audience != REQUIRED_AUDIENCE:
-            raise SpicyEntitiesAudienceError(
-                f"Refusing SpicyEntities table {table_name!r}: expected audience={REQUIRED_AUDIENCE!r}, "
-                f"got {table_audience!r}."
-            )
-        rel_path = _validate_table_path(entry.get("path"), prefix=prefix, label=f"tables.{table_name}.path")
-        derived_url = _join_same_origin(base_url, rel_path, label=f"tables.{table_name}")
-        declared_url = entry.get("url")
-        if declared_url is not None and declared_url != derived_url:
-            raise SpicyEntitiesIntegrityError(
-                f"Table {table_name!r} URL {declared_url!r} does not match verified same-origin URL {derived_url!r}."
-            )
-        sha = _validate_hex64(entry.get("sha256"), f"tables.{table_name}.sha256")
-        size = _validate_non_negative_int(entry.get("bytes"), f"tables.{table_name}.bytes")
-        if size > MAX_PARQUET_BYTES:
-            raise SpicyEntitiesIntegrityError(
-                f"Table {table_name!r} declared size {size} exceeds {MAX_PARQUET_BYTES}-byte limit."
-            )
-        rows = _validate_non_negative_int(entry.get("rows"), f"tables.{table_name}.rows")
-        tables[table_name] = SpicyEntitiesTablePin(
-            table_name=table_name,
-            path=rel_path,
-            url=derived_url,
-            sha256=sha,
-            size=size,
-            rows=rows,
-            audience=REQUIRED_AUDIENCE,
+            raise SpicyEntitiesIntegrityError(f"{schema_version} is missing required table {table_name!r}.")
+        tables[table_name] = _parse_table_entry(
+            table_name,
+            entry,
+            schema_version=schema_version,
+            prefix=prefix,
+            base_url=base_url,
         )
+
+    for table_name in OPTIONAL_PUBLICATION_TABLES:
+        if table_name not in raw_tables:
+            continue
+        tables[table_name] = _parse_table_entry(
+            table_name,
+            raw_tables[table_name],
+            schema_version=schema_version,
+            prefix=prefix,
+            base_url=base_url,
+        )
+
+    graph_artifacts = (
+        _parse_graph_artifacts(doc["graphArtifacts"], prefix=prefix, base_url=base_url)
+        if "graphArtifacts" in doc
+        else None
+    )
+    derived_tables = (
+        _parse_derived_tables(doc["derivedTables"], prefix=prefix, base_url=base_url) if "derivedTables" in doc else {}
+    )
+    power_diff = _parse_power_diff(doc["powerDiff"], prefix=prefix, base_url=base_url) if "powerDiff" in doc else None
 
     published_at = doc.get("publishedAt")
     statutory_notice = (
@@ -665,6 +1429,10 @@ def _parse_and_verify_publication(pointer_url: str, *, expected_sha256: str | No
         privacy_audit=dict(privacy_audit),
         tables=tables,
         fetched_at=monotonic(),
+        schema_version=schema_version,
+        graph_artifacts=graph_artifacts,
+        derived_tables=derived_tables,
+        power_diff=power_diff,
     )
 
 
@@ -682,8 +1450,10 @@ def _install_resolver(directory: Path, publication_sha256: str, seal_sha256: str
     seal = _parse_json_bytes(raw, SEAL)
     size = _validate_non_negative_int(seal.get("bytes"), "resolver.bytes")
     if not 0 < size <= MAX_RESOLVER_BYTES or (
-        seal.get("format") != FORMAT or seal.get("runtime") != RUNTIME
-        or seal.get("privacy") != REQUIRED_AUDIENCE or seal.get("releaseId") != pub.release_id
+        seal.get("format") != FORMAT
+        or seal.get("runtime") != RUNTIME
+        or seal.get("privacy") != REQUIRED_AUDIENCE
+        or seal.get("releaseId") != pub.release_id
         or seal.get("publicationSha256") != publication_sha256
     ):
         raise SpicyEntitiesIntegrityError("Resolver seal does not match the approved public release or reader")
@@ -789,7 +1559,12 @@ def _open_hardened_duckdb(allowed_paths: Sequence[Path]) -> Iterator[duckdb.Duck
                 escaped_spill = spill_dir.replace("'", "''")
                 con.execute(f"SET temp_directory='{escaped_spill}'")
                 con.execute(f"SET memory_limit='{DEFAULT_DUCKDB_MEMORY_LIMIT}'")
-                con.execute("SET allowed_paths=?", [[str(path) for path in allowed_paths]])
+                allowed_list = list(
+                    dict.fromkeys(
+                        entry for path in allowed_paths for entry in (str(path), _escape_duckdb_glob(str(path)))
+                    )
+                )
+                con.execute("SET allowed_paths=?", [allowed_list])
                 con.execute("SET enable_external_access=false")
                 con.execute("SET lock_configuration=true")
                 yield con
@@ -822,9 +1597,254 @@ def _verify_cached_file(path: Path, *, expected_sha256: str, expected_size: int)
         os.close(fd)
 
 
-def _sql_parquet(path: Path) -> str:
-    escaped = str(path).replace("'", "''")
-    return f"read_parquet(['{escaped}'], hive_partitioning=false)"
+def _escape_duckdb_glob(path_str: str) -> str:
+    """Escape DuckDB glob metacharacters so literal local cache paths never expand as globs."""
+    return "".join(f"[{ch}]" if ch in "*?[" else ch for ch in path_str)
+
+
+def _normalize_parquet_paths(paths: Path | Sequence[Path]) -> tuple[Path, ...]:
+    if isinstance(paths, (Path, os.PathLike)):
+        normalized = (Path(paths),)
+    elif isinstance(paths, (str, bytes)):
+        raise SpicyEntitiesIntegrityError("Expected Path or sequence of Paths for Parquet scan.")
+    else:
+        normalized = tuple(Path(p) for p in paths)
+    if not normalized:
+        raise SpicyEntitiesIntegrityError("Expected at least one Parquet path.")
+    return normalized
+
+
+def _sql_parquet_literal(path: Path) -> str:
+    """Return a single-quoted SQL string literal for ``path`` with glob metacharacters escaped."""
+    return "'" + _escape_duckdb_glob(str(path)).replace("'", "''") + "'"
+
+
+def _sql_parquet(paths: Path | Sequence[Path]) -> str:
+    normalized = _normalize_parquet_paths(paths)
+    escaped_items = [_sql_parquet_literal(path) for path in normalized]
+    return f"read_parquet([{', '.join(escaped_items)}], hive_partitioning=false)"
+
+
+def _verify_graph_topology_parquet(
+    con: duckdb.DuckDBPyConnection,
+    path: Path,
+    scan: str,
+    column_types: Mapping[str, str],
+) -> None:
+    required_cols = {"edge_idx", "src_idx", "dst_idx", "rel_type_id", "flags", "episode_count"}
+    missing = sorted(required_cols - set(column_types))
+    if missing:
+        raise SpicyEntitiesIntegrityError(
+            f"Refusing SpicyEntities 'graph_topology': missing required column(s): {', '.join(missing)}."
+        )
+    row = con.execute(
+        f"""
+        SELECT
+            COUNT(*),
+            COALESCE(SUM(CASE WHEN flags IS NULL OR edge_idx IS NULL OR src_idx IS NULL
+                               OR dst_idx IS NULL OR rel_type_id IS NULL
+                               OR episode_count IS NULL OR episode_count < 1 THEN 1 ELSE 0 END), 0),
+            COALESCE(SUM(CASE WHEN (CAST(flags AS UINTEGER) & 128) <> 0 THEN 1 ELSE 0 END), 0),
+            COALESCE(SUM(CASE WHEN ((CAST(flags AS UINTEGER) & 16) <> 0)
+                                <> ((CAST(flags AS UINTEGER) & 12) <> 0) THEN 1 ELSE 0 END), 0),
+            COALESCE(SUM(CASE WHEN ((CAST(flags AS UINTEGER) & 32) <> 0)
+                                <> (((CAST(flags AS UINTEGER) & 1) <> 0)
+                                    AND ((CAST(flags AS UINTEGER) & 16) = 0)) THEN 1 ELSE 0 END), 0),
+            COALESCE(SUM(CASE WHEN ((CAST(flags AS UINTEGER) & 64) <> 0)
+                                <> (((CAST(flags AS UINTEGER) & 32) <> 0)
+                                    AND ((CAST(flags AS UINTEGER) & 2) = 0)) THEN 1 ELSE 0 END), 0),
+            MIN(rel_type_id),
+            MAX(rel_type_id)
+        FROM {scan}
+        """
+    ).fetchone()
+    if row is None:
+        raise SpicyEntitiesIntegrityError("Failed to inspect graph_topology bitmask invariants.")
+    total_rows, null_bad, bit7_bad, conflict_bad, link_bad, strict_bad = (int(x) for x in row[:6])
+    min_rtid, max_rtid = row[6], row[7]
+    if null_bad > 0:
+        raise SpicyEntitiesIntegrityError(f"Refusing graph_topology: found {null_bad} row(s) with NULL key/flag.")
+    if bit7_bad > 0:
+        raise SpicyEntitiesIntegrityError(
+            f"Refusing graph_topology: found {bit7_bad} row(s) with reserved bit7 set in flags."
+        )
+    if conflict_bad > 0 or link_bad > 0 or strict_bad > 0:
+        raise SpicyEntitiesIntegrityError(
+            "Refusing graph_topology: bitmask invariant violated "
+            f"(conflict={conflict_bad}, link={link_bad}, strict={strict_bad})."
+        )
+    if total_rows > 0:
+        lit = _sql_parquet_literal(path)
+        kv_rows = con.execute(
+            f"SELECT decode(value) FROM parquet_kv_metadata({lit}) "
+            "WHERE decode(key) = 'spicyentities.rel_type_vocab' LIMIT 1"
+        ).fetchall()
+        if not kv_rows:
+            raise SpicyEntitiesIntegrityError(
+                "Refusing graph_topology: non-empty topology is missing required "
+                "'spicyentities.rel_type_vocab' Parquet metadata."
+            )
+        try:
+            vocab = json.loads(kv_rows[0][0])
+        except (TypeError, json.JSONDecodeError) as exc:
+            raise SpicyEntitiesIntegrityError(
+                f"Refusing graph_topology: malformed 'spicyentities.rel_type_vocab' metadata: {exc}"
+            ) from exc
+        if not isinstance(vocab, list) or not vocab or not all(isinstance(v, str) and v.strip() for v in vocab):
+            raise SpicyEntitiesIntegrityError(
+                "Refusing graph_topology: 'spicyentities.rel_type_vocab' must be a non-empty list of strings."
+            )
+        if min_rtid is None or max_rtid is None or int(min_rtid) < 0 or int(max_rtid) >= len(vocab):
+            raise SpicyEntitiesIntegrityError(
+                f"Refusing graph_topology: rel_type_id range [{min_rtid}, {max_rtid}] exceeds "
+                f"rel_type_vocab size {len(vocab)}."
+            )
+
+
+def _verify_graph_nodes_parquet(con: duckdb.DuckDBPyConnection, scan: str, column_types: Mapping[str, str]) -> None:
+    required_cols = {"node_idx", "entity_id", "entity_kind", "link_degree", "strict_degree", "canonical_name"}
+    missing = sorted(required_cols - set(column_types))
+    if missing:
+        raise SpicyEntitiesIntegrityError(
+            f"Refusing SpicyEntities 'graph_nodes': missing required column(s): {', '.join(missing)}."
+        )
+    row = con.execute(
+        f"""
+        SELECT
+            COALESCE(SUM(CASE WHEN node_idx IS NULL OR entity_id IS NULL OR link_degree IS NULL
+                               OR strict_degree IS NULL OR link_degree < 0 OR strict_degree < 0
+                         THEN 1 ELSE 0 END), 0),
+            COALESCE(SUM(CASE WHEN NOT regexp_full_match(CAST(entity_id AS VARCHAR), ?) THEN 1 ELSE 0 END), 0)
+        FROM {scan}
+        """,
+        [_ENTITY_ID_SQL_PATTERN],
+    ).fetchone()
+    if row is None:
+        raise SpicyEntitiesIntegrityError("Failed to inspect graph_nodes invariants.")
+    bad_fields, bad_ids = int(row[0]), int(row[1])
+    if bad_fields > 0:
+        raise SpicyEntitiesIntegrityError(f"Refusing graph_nodes: found {bad_fields} row(s) with invalid degrees/keys.")
+    if bad_ids > 0:
+        raise SpicyEntitiesIntegrityError(f"Refusing graph_nodes: found {bad_ids} row(s) with invalid entity_id.")
+
+
+def _verify_derived_ultimate_controllers_parquet(
+    con: duckdb.DuckDBPyConnection,
+    scan: str,
+    column_types: Mapping[str, str],
+) -> None:
+    required_cols = {
+        "subject_entity_id",
+        "ultimate_controller_entity_id",
+        "assertion_basis",
+        "method_version",
+        "alpha_threshold",
+        "integrated_ownership_share",
+        "control_status",
+        "hop_count",
+        "crossed_cycle_scc",
+        "weights_normalized",
+        "conduit_entity_ids",
+        "supporting_relationship_keys",
+        "as_of",
+        "audience",
+    }
+    missing = sorted(required_cols - set(column_types))
+    if missing:
+        raise SpicyEntitiesIntegrityError(
+            f"Refusing derived_ultimate_controllers: missing required column(s): {', '.join(missing)}."
+        )
+    if column_types["audience"] != "VARCHAR":
+        raise SpicyEntitiesAudienceError(
+            f"Refusing derived_ultimate_controllers: expected VARCHAR 'audience', got {column_types['audience']!r}."
+        )
+    if column_types["assertion_basis"] != "VARCHAR":
+        raise SpicyEntitiesIntegrityError("Refusing derived_ultimate_controllers: expected VARCHAR 'assertion_basis'.")
+    valid_statuses = sorted(DERIVED_ULTIMATE_CONTROLLERS_STATUSES)
+    status_ph = ", ".join("?" for _ in valid_statuses)
+    row = con.execute(
+        f"""
+        SELECT
+            COALESCE(SUM(CASE WHEN audience IS DISTINCT FROM 'publishable' THEN 1 ELSE 0 END), 0),
+            COALESCE(SUM(CASE WHEN assertion_basis IS DISTINCT FROM 'derived' THEN 1 ELSE 0 END), 0),
+            COALESCE(SUM(CASE WHEN method_version IS NULL OR TRIM(CAST(method_version AS VARCHAR)) = ''
+                         THEN 1 ELSE 0 END), 0),
+            COALESCE(SUM(CASE WHEN control_status IS NULL OR control_status NOT IN ({status_ph})
+                         THEN 1 ELSE 0 END), 0),
+            COALESCE(SUM(CASE WHEN subject_entity_id IS NULL
+                               OR NOT regexp_full_match(CAST(subject_entity_id AS VARCHAR), ?)
+                         THEN 1 ELSE 0 END), 0),
+            COALESCE(SUM(CASE WHEN ultimate_controller_entity_id IS NOT NULL
+                               AND NOT regexp_full_match(CAST(ultimate_controller_entity_id AS VARCHAR), ?)
+                         THEN 1 ELSE 0 END), 0),
+            COALESCE(SUM(CASE WHEN ultimate_controller_entity_id IS NOT NULL
+                               AND ultimate_controller_entity_id = subject_entity_id THEN 1 ELSE 0 END), 0),
+            COALESCE(SUM(CASE WHEN conduit_entity_ids IS NULL OR supporting_relationship_keys IS NULL
+                         THEN 1 ELSE 0 END), 0),
+            COALESCE(SUM(CASE WHEN conduit_entity_ids IS NOT NULL
+                               AND len(list_filter(
+                                   conduit_entity_ids,
+                                   x -> x IS NULL OR NOT regexp_full_match(CAST(x AS VARCHAR), ?)
+                               )) > 0
+                         THEN 1 ELSE 0 END), 0),
+            COALESCE(SUM(CASE WHEN supporting_relationship_keys IS NOT NULL
+                               AND len(list_filter(
+                                   supporting_relationship_keys,
+                                   x -> x IS NULL OR TRIM(CAST(x AS VARCHAR)) = ''
+                               )) > 0
+                         THEN 1 ELSE 0 END), 0),
+            COALESCE(SUM(CASE WHEN conduit_entity_ids IS NOT NULL AND subject_entity_id IS NOT NULL
+                               AND COALESCE(list_contains(conduit_entity_ids, subject_entity_id), FALSE)
+                         THEN 1 ELSE 0 END), 0),
+            COALESCE(SUM(CASE WHEN ultimate_controller_entity_id IS NOT NULL
+                               AND len(supporting_relationship_keys) = 0 THEN 1 ELSE 0 END), 0)
+        FROM {scan}
+        """,
+        [*valid_statuses, _ENTITY_ID_SQL_PATTERN, _ENTITY_ID_SQL_PATTERN, _ENTITY_ID_SQL_PATTERN],
+    ).fetchone()
+    if row is None:
+        raise SpicyEntitiesIntegrityError("Failed to inspect derived_ultimate_controllers invariants.")
+    (
+        non_pub,
+        non_derived,
+        bad_method,
+        bad_status,
+        bad_subject,
+        bad_uc_id,
+        self_ctrl,
+        null_lists,
+        bad_conduit_el,
+        bad_supp_el,
+        self_conduit,
+        empty_supp,
+    ) = (int(x) for x in row)
+    if non_pub > 0:
+        raise SpicyEntitiesAudienceError(
+            f"Refusing derived_ultimate_controllers: found {non_pub} row(s) with audience != 'publishable'."
+        )
+    if non_derived > 0:
+        raise SpicyEntitiesIntegrityError(
+            f"Refusing derived_ultimate_controllers: found {non_derived} row(s) with assertion_basis != 'derived'."
+        )
+    if (
+        bad_method > 0
+        or bad_status > 0
+        or bad_subject > 0
+        or bad_uc_id > 0
+        or self_ctrl > 0
+        or null_lists > 0
+        or bad_conduit_el > 0
+        or bad_supp_el > 0
+        or self_conduit > 0
+        or empty_supp > 0
+    ):
+        raise SpicyEntitiesIntegrityError(
+            "Refusing derived_ultimate_controllers: invariant violated "
+            f"(method={bad_method}, status={bad_status}, subject={bad_subject}, controller_id={bad_uc_id}, "
+            f"self={self_ctrl}, null_lists={null_lists}, bad_conduit_elements={bad_conduit_el}, "
+            f"bad_supporting_elements={bad_supp_el}, self_conduit={self_conduit}, "
+            f"empty_supporting_keys={empty_supp})."
+        )
 
 
 def _verify_single_parquet_publishable_audience(path: Path, table_name: str) -> None:
@@ -833,6 +1853,15 @@ def _verify_single_parquet_publishable_audience(path: Path, table_name: str) -> 
     with _open_hardened_duckdb((path,)) as con:
         described = con.execute(f"DESCRIBE SELECT * FROM {scan}").fetchall()
         column_types = {row[0]: str(row[1]).upper() for row in described}
+        if table_name == "graph_topology":
+            _verify_graph_topology_parquet(con, path, scan, column_types)
+            return
+        if table_name == "graph_nodes":
+            _verify_graph_nodes_parquet(con, scan, column_types)
+            return
+        if table_name == "derived_ultimate_controllers":
+            _verify_derived_ultimate_controllers_parquet(con, scan, column_types)
+            return
         if table_name in AUDIENCE_COLUMN_TABLES:
             if "audience" not in column_types:
                 raise SpicyEntitiesAudienceError(
@@ -843,25 +1872,23 @@ def _verify_single_parquet_publishable_audience(path: Path, table_name: str) -> 
                     f"Refusing SpicyEntities table {table_name!r}: expected VARCHAR 'audience' column, "
                     f"got {column_types['audience']!r}."
                 )
-            row = con.execute(
-                f"SELECT COUNT(*) FROM {scan} WHERE audience IS DISTINCT FROM 'publishable'"
-            ).fetchone()
+            row = con.execute(f"SELECT COUNT(*) FROM {scan} WHERE audience IS DISTINCT FROM 'publishable'").fetchone()
             non_pub = int(row[0]) if row is not None else 0
             if non_pub > 0:
                 raise SpicyEntitiesAudienceError(
                     f"Refusing SpicyEntities table {table_name!r}: found {non_pub} row(s) with audience != 'publishable'."
                 )
-        elif table_name == "entity_identifiers":
-            required_cols = {"entity_kind", "source_system", "source_identifier", "person_id", "org_id"}
+        elif table_name in _OPTIONAL_AUDIENCE_TABLE_REQUIRED_COLS:
+            required_cols = _OPTIONAL_AUDIENCE_TABLE_REQUIRED_COLS[table_name]
             missing = sorted(required_cols - set(column_types))
             if missing:
                 raise SpicyEntitiesIntegrityError(
-                    f"Refusing SpicyEntities table 'entity_identifiers': missing required column(s): {', '.join(missing)}."
+                    f"Refusing SpicyEntities table {table_name!r}: missing required column(s): {', '.join(missing)}."
                 )
             if "audience" in column_types:
                 if column_types["audience"] != "VARCHAR":
                     raise SpicyEntitiesAudienceError(
-                        f"Refusing SpicyEntities table 'entity_identifiers': expected VARCHAR 'audience' column, "
+                        f"Refusing SpicyEntities table {table_name!r}: expected VARCHAR 'audience' column, "
                         f"got {column_types['audience']!r}."
                     )
                 row = con.execute(
@@ -870,16 +1897,20 @@ def _verify_single_parquet_publishable_audience(path: Path, table_name: str) -> 
                 non_pub = int(row[0]) if row is not None else 0
                 if non_pub > 0:
                     raise SpicyEntitiesAudienceError(
-                        f"Refusing SpicyEntities table 'entity_identifiers': found {non_pub} row(s) with audience != 'publishable'."
+                        f"Refusing SpicyEntities table {table_name!r}: found {non_pub} row(s) with audience != 'publishable'."
                     )
 
 
 def _download_verified_parquet(
-    pin: SpicyEntitiesTablePin,
+    pin: SpicyEntitiesTablePin | SpicyEntitiesTablePartPin,
     dest: Path,
     *,
+    table_name: str | None = None,
     timeout: float = DEFAULT_PARQUET_TIMEOUT_SECONDS,
 ) -> Path:
+    resolved_table_name = pin.table_name if isinstance(pin, SpicyEntitiesTablePin) else table_name
+    if not resolved_table_name:
+        raise SpicyEntitiesIntegrityError("table_name is required when downloading a Parquet part.")
     _ensure_private_dir(dest.parent)
     cache_key = (str(dest), pin.sha256)
     if _verify_cached_file(dest, expected_sha256=pin.sha256, expected_size=pin.size):
@@ -887,7 +1918,7 @@ def _download_verified_parquet(
             already_verified = cache_key in _verified_parquet_audience
         if not already_verified:
             try:
-                _verify_single_parquet_publishable_audience(dest, pin.table_name)
+                _verify_single_parquet_publishable_audience(dest, resolved_table_name)
             except (SpicyEntitiesAudienceError, SpicyEntitiesIntegrityError):
                 try:
                     dest.unlink(missing_ok=True)
@@ -943,7 +1974,7 @@ def _download_verified_parquet(
                 f"Parquet SHA-256 mismatch for {pin.path}: expected {pin.sha256}, got {actual_sha256}."
             )
         # Validate schema and publishable audience BEFORE promoting to dest.
-        _verify_single_parquet_publishable_audience(tmp_path, pin.table_name)
+        _verify_single_parquet_publishable_audience(tmp_path, resolved_table_name)
         os.replace(tmp_path, dest)
         tmp_path = None
         with _cache_lock:
@@ -963,13 +1994,20 @@ def _download_verified_parquet(
     return dest
 
 
-def ensure_spicyentities_table_cached(
+def ensure_spicyentities_table_parts_cached(
     publication: SpicyEntitiesPublication,
     table_name: str,
     *,
+    partition_filter: Mapping[str, str | Iterable[str]] | None = None,
     cache_dir: Path | str | None = None,
-) -> Path:
-    """Download (if needed), SHA-256-verify, and pre-commit audience-verify a public SpicyEntities table."""
+) -> tuple[Path, ...]:
+    """Download (if needed), SHA-256-verify, and pre-commit audience-verify matching parts of a table.
+
+    When ``partition_filter`` specifies keys declared in ``pin.partition_keys`` (for example
+    ``{"relationship_type": "testified_representing"}`` or a set of types on a ``publication.v2``
+    release), only matching parts are fetched and verified. Keys not present in ``pin.partition_keys``
+    (such as on unpartitioned ``v1`` tables) do not prune parts.
+    """
     if publication.privacy_audit.get("passed") is not True:
         raise SpicyEntitiesAudienceError("Refusing SpicyEntities publication whose privacyAudit did not pass.")
     pin = publication.tables.get(table_name)
@@ -980,18 +2018,165 @@ def ensure_spicyentities_table_cached(
             f"Refusing non-publishable SpicyEntities table {table_name!r} (audience={pin.audience!r})."
         )
 
+    active_filters: list[tuple[str, frozenset[str]]] = []
+    if partition_filter is not None:
+        pkey_set = set(pin.partition_keys)
+        for key, raw_value in partition_filter.items():
+            if not isinstance(key, str):
+                raise ValueError("partition_filter keys must be strings.")
+            if isinstance(raw_value, str):
+                allowed_vals = frozenset({raw_value})
+            elif isinstance(raw_value, Iterable) and not isinstance(raw_value, (bytes, bytearray)):
+                vals = list(raw_value)
+                if not all(isinstance(item, str) for item in vals):
+                    raise ValueError("partition_filter collections must contain only strings.")
+                allowed_vals = frozenset(vals)
+            else:
+                raise ValueError("partition_filter must map string partition keys to string(s).")
+            if key in pkey_set:
+                active_filters.append((key, allowed_vals))
+
+    selected_parts = tuple(
+        part for part in pin.parts if all(part.partition_values.get(k) in allowed for k, allowed in active_filters)
+    )
+    if not selected_parts:
+        return ()
+
     root = resolve_cache_dir(cache_dir)
     _ensure_private_dir(root)
     lock_dir = root / publication.lock_sha256
     _ensure_private_dir(lock_dir)
-    dest = lock_dir / f"{table_name}-{pin.sha256[:16]}.parquet"
-    return _download_verified_parquet(pin, dest)
+
+    single_legacy = len(pin.parts) == 1 and not pin.partition_keys and pin.parts[0].part_id == "single"
+    cached_paths: list[Path] = []
+    for part in selected_parts:
+        if single_legacy:
+            dest = lock_dir / f"{table_name}-{part.sha256[:16]}.parquet"
+        else:
+            part_key = hashlib.sha256(part.part_id.encode("utf-8")).hexdigest()[:12]
+            dest = lock_dir / f"{table_name}-{part_key}-{part.sha256[:16]}.parquet"
+        cached_paths.append(_download_verified_parquet(part, dest, table_name=table_name))
+    return tuple(cached_paths)
 
 
-def _relationship_scan(path: Path) -> str:
+def ensure_spicyentities_graph_artifacts_cached(
+    publication: SpicyEntitiesPublication,
+    *,
+    family_shard: str | None = None,
+    cache_dir: Path | str | None = None,
+) -> tuple[Path, Path, str]:
+    """Download, SHA-256-verify, and bitmask-verify cached ``graph_nodes`` + ``graph_topology`` Parquet files."""
+    if publication.privacy_audit.get("passed") is not True:
+        raise SpicyEntitiesAudienceError("Refusing SpicyEntities publication whose privacyAudit did not pass.")
+    ga = publication.graph_artifacts
+    if ga is None:
+        raise SpicyEntitiesUnavailableError("Current SpicyEntities publication does not publish graphArtifacts.")
+    topo_pin = ga.topology
+    shard_label = "full"
+    if family_shard is not None and family_shard in ga.family_shards:
+        topo_pin = ga.family_shards[family_shard]
+        shard_label = family_shard
+
+    root = resolve_cache_dir(cache_dir)
+    _ensure_private_dir(root)
+    lock_dir = root / publication.lock_sha256
+    _ensure_private_dir(lock_dir)
+
+    nodes_dest = lock_dir / f"graph_nodes-{ga.nodes.sha256[:16]}.parquet"
+    topo_suffix = "graph_topology" if shard_label == "full" else f"graph_topology_{shard_label}"
+    topo_dest = lock_dir / f"{topo_suffix}-{topo_pin.sha256[:16]}.parquet"
+
+    nodes_path = _download_verified_parquet(ga.nodes, nodes_dest, table_name="graph_nodes")
+    topo_path = _download_verified_parquet(topo_pin, topo_dest, table_name="graph_topology")
+    return nodes_path, topo_path, shard_label
+
+
+def ensure_spicyentities_derived_table_cached(
+    publication: SpicyEntitiesPublication,
+    table_key: str = "ultimate_controllers",
+    *,
+    cache_dir: Path | str | None = None,
+) -> Path | None:
+    """Download, SHA-256-verify, and invariant-verify a derived table pinned in ``derivedTables``."""
+    if publication.privacy_audit.get("passed") is not True:
+        raise SpicyEntitiesAudienceError("Refusing SpicyEntities publication whose privacyAudit did not pass.")
+    pin = publication.derived_tables.get(table_key)
+    if pin is None:
+        return None
+    if pin.audience != REQUIRED_AUDIENCE:
+        raise SpicyEntitiesAudienceError(
+            f"Refusing non-publishable derived table {table_key!r} (audience={pin.audience!r})."
+        )
+    if pin.assertion_basis != "derived":
+        raise SpicyEntitiesIntegrityError(
+            f"Refusing derived table {table_key!r} with assertion_basis={pin.assertion_basis!r}."
+        )
+    root = resolve_cache_dir(cache_dir)
+    _ensure_private_dir(root)
+    lock_dir = root / publication.lock_sha256
+    _ensure_private_dir(lock_dir)
+    dest = lock_dir / f"{pin.table_name}-{pin.sha256[:16]}.parquet"
+    table_pin = SpicyEntitiesTablePin(
+        table_name=pin.table_name,
+        path=pin.path,
+        url=pin.url,
+        sha256=pin.sha256,
+        size=pin.size,
+        rows=pin.rows,
+        audience=pin.audience,
+    )
+    return _download_verified_parquet(table_pin, dest, table_name=pin.table_name)
+
+
+def fetch_verified_json_artifact(
+    pin: SpicyEntitiesJsonArtifactPin,
+    *,
+    label: str = "SpicyEntities JSON artifact",
+    timeout: float = DEFAULT_CONTROL_TIMEOUT_SECONDS,
+) -> dict[str, Any]:
+    """Fetch a pinned static JSON artifact with strict byte-size and SHA-256 verification."""
+    cap = min(pin.size, MAX_CONTROL_BYTES)
+    raw = _fetch_bytes(pin.url, max_bytes=cap, timeout=timeout)
+    if len(raw) != pin.size:
+        raise SpicyEntitiesIntegrityError(f"{label} size mismatch for {pin.path}: expected {pin.size}, got {len(raw)}.")
+    actual_sha = hashlib.sha256(raw).hexdigest()
+    if actual_sha != pin.sha256:
+        raise SpicyEntitiesIntegrityError(
+            f"{label} SHA-256 mismatch for {pin.path}: expected {pin.sha256}, got {actual_sha}."
+        )
+    return _parse_json_bytes(raw, label)
+
+
+def ensure_spicyentities_table_cached(
+    publication: SpicyEntitiesPublication,
+    table_name: str,
+    *,
+    cache_dir: Path | str | None = None,
+) -> Path:
+    """Download (if needed), SHA-256-verify, and pre-commit audience-verify a single-part public table.
+
+    For multi-part ``spicyentities.publication.v2`` tables, call
+    :func:`ensure_spicyentities_table_parts_cached` instead.
+    """
+    pin = publication.tables.get(table_name)
+    if pin is not None and len(pin.parts) != 1:
+        raise SpicyEntitiesIntegrityError(
+            f"SpicyEntities table {table_name!r} has {len(pin.parts)} part(s); "
+            "use ensure_spicyentities_table_parts_cached() for multi-part tables."
+        )
+    paths = ensure_spicyentities_table_parts_cached(publication, table_name, cache_dir=cache_dir)
+    if len(paths) != 1:
+        raise SpicyEntitiesIntegrityError(
+            f"SpicyEntities table {table_name!r} has {len(paths)} part(s); "
+            "use ensure_spicyentities_table_parts_cached() for multi-part tables."
+        )
+    return paths[0]
+
+
+def _relationship_scan(paths: Path | Sequence[Path]) -> str:
     # Pre-v54 publications lack both columns. Add only their types, never a synthetic row.
     return (
-        f"(SELECT * FROM {_sql_parquet(path)} UNION ALL BY NAME "
+        f"(SELECT * FROM {_sql_parquet(paths)} UNION ALL BY NAME "
         "SELECT NULL::VARCHAR AS date_precision, NULL::VARCHAR AS episode_evidence WHERE FALSE)"
     )
 
@@ -1027,7 +2212,10 @@ def _relationship_date(value: str | None, precision: str | None) -> str | None:
 
 
 def _relationship_episodes(
-    evidence: str | None, count: int, *, hearing: bool = False,
+    evidence: str | None,
+    count: int,
+    *,
+    hearing: bool = False,
 ) -> list[dict[str, str | None]]:
     if evidence is None:
         return []
@@ -1038,22 +2226,24 @@ def _relationship_episodes(
             raise SpicyEntitiesIntegrityError("Malformed public relationship episode.")
         start, end, recorded, basis, source, locator = fields
         precision = _supported_precision(recorded, hearing=hearing)
-        episodes.append({
-            "valid_from": _relationship_date(start, precision),
-            "valid_through": _relationship_date(end, precision),
-            "date_precision": precision,
-            "validity_basis": basis,
-            "asserted_by": source,
-            "evidence_locator": locator,
-        })
+        episodes.append(
+            {
+                "valid_from": _relationship_date(start, precision),
+                "valid_through": _relationship_date(end, precision),
+                "date_precision": precision,
+                "validity_basis": basis,
+                "asserted_by": source,
+                "evidence_locator": locator,
+            }
+        )
     if len(episodes) != count:
         raise SpicyEntitiesIntegrityError("Public relationship episode count mismatch.")
     return episodes
 
 
-def view_sql_for_projected_relationships(path: Path) -> str:
+def view_sql_for_projected_relationships(paths: Path | Sequence[Path]) -> str:
     """Build a read-only DuckDB SELECT body projecting declared columns with ``audience = 'publishable'``."""
-    scan = _relationship_scan(path)
+    scan = _relationship_scan(paths)
     projected = ", ".join('"' + col["column_name"].replace('"', '""') + '"' for col in PROJECTED_RELATIONSHIPS_COLUMNS)
     return f"SELECT {projected} FROM {scan} WHERE audience = 'publishable'"
 
@@ -1128,26 +2318,59 @@ def query_entity_relationships(
         )
 
     pub = load_spicyentities_publication(pointer_url=pointer_url, allow_loopback_http=allow_loopback_http)
-    rel_path = ensure_spicyentities_table_cached(pub, "projected_relationships", cache_dir=cache_dir)
-    people_path = ensure_spicyentities_table_cached(pub, "people", cache_dir=cache_dir)
-    orgs_path = ensure_spicyentities_table_cached(pub, "organizations", cache_dir=cache_dir)
-    allowed_paths: list[Path] = [rel_path, people_path, orgs_path]
-    res_path: Path | None = None
-    if normalized_entity is not None:
-        res_path = ensure_spicyentities_table_cached(pub, "entity_resolution", cache_dir=cache_dir)
-        allowed_paths.append(res_path)
+    rel_filter = {"relationship_type": normalized_rel_type} if normalized_rel_type is not None else None
+    rel_paths = ensure_spicyentities_table_parts_cached(
+        pub,
+        "projected_relationships",
+        partition_filter=rel_filter,
+        cache_dir=cache_dir,
+    )
+    if not rel_paths and normalized_entity is None:
+        used_tables = ("projected_relationships", "people", "organizations")
+        return {
+            "status": "ok",
+            "found": False,
+            "entity": None,
+            "filters": {
+                "entity_id": normalized_entity,
+                "relationship_type": normalized_rel_type,
+                "direction": None,
+                "counterparty_name": cleaned_counterparty,
+                "current_only": current_only,
+                "limit": limit,
+            },
+            "total_matching_relationships": 0,
+            "relationship_type_counts": {},
+            "count": 0,
+            "truncated": False,
+            "relationships": [],
+            "privacy": pub.privacy_metadata(),
+            "provenance": pub.provenance(used_tables),
+        }
 
-    rel_scan = _qualified_relationships(_relationship_scan(rel_path))
-    people_scan = _sql_parquet(people_path)
-    orgs_scan = _sql_parquet(orgs_path)
+    people_paths = ensure_spicyentities_table_parts_cached(pub, "people", cache_dir=cache_dir)
+    orgs_paths = ensure_spicyentities_table_parts_cached(pub, "organizations", cache_dir=cache_dir)
+    gov_paths: tuple[Path, ...] = ()
+    if "government_units" in pub.tables and (
+        normalized_entity is not None and normalized_entity.startswith("gov_unit:")
+    ):
+        gov_paths = ensure_spicyentities_table_parts_cached(pub, "government_units", cache_dir=cache_dir)
+    allowed_paths: list[Path] = [*rel_paths, *people_paths, *orgs_paths, *gov_paths]
+    res_paths: tuple[Path, ...] = ()
+    if normalized_entity is not None:
+        res_paths = ensure_spicyentities_table_parts_cached(pub, "entity_resolution", cache_dir=cache_dir)
+        allowed_paths.extend(res_paths)
+
+    people_scan = _sql_parquet(people_paths)
+    orgs_scan = _sql_parquet(orgs_paths)
+    gov_scan = _sql_parquet(gov_paths) if gov_paths else None
 
     with _open_hardened_duckdb(allowed_paths) as con:
         focus_entity: dict[str, Any] | None = None
         match_entity_ids: list[str] = []
 
         if normalized_entity is not None:
-            assert res_path is not None
-            res_scan = _sql_parquet(res_path)
+            res_scan = _sql_parquet(res_paths)
             res_row = con.execute(
                 f"""
                 SELECT entity_id, entity_kind, status, resolution_status, current_entity_id,
@@ -1163,7 +2386,7 @@ def query_entity_relationships(
                 eid, ekind, status, res_status, cur_id, row_aud, as_of = res_row
                 resolved_id = str(cur_id) if cur_id else str(eid)
                 match_entity_ids = list(dict.fromkeys([normalized_entity, resolved_id]))
-                if ekind == "person" or resolved_id.startswith("person:"):
+                if ekind == "person" or resolved_id.startswith(("person:", "ref_person:")):
                     p_row = con.execute(
                         f"SELECT canonical_name, primary_role, birth_year, status "
                         f"FROM {people_scan} WHERE person_id = ? AND audience = 'publishable' LIMIT 1",
@@ -1177,6 +2400,28 @@ def query_entity_relationships(
                         "primary_role": p_row[1] if p_row else None,
                         "birth_year": int(p_row[2]) if p_row and p_row[2] is not None else None,
                         "status": p_row[3] if p_row else status,
+                        "resolution_status": res_status,
+                        "audience": row_aud,
+                        "as_of": as_of,
+                    }
+                elif ekind in ("gov_unit", "government_unit") or resolved_id.startswith("gov_unit:"):
+                    g_row = (
+                        con.execute(
+                            f"SELECT canonical_name, unit_kind, parent_gov_unit_id "
+                            f"FROM {gov_scan} WHERE gov_unit_id = ? AND audience = 'publishable' LIMIT 1",
+                            [resolved_id],
+                        ).fetchone()
+                        if gov_scan is not None
+                        else None
+                    )
+                    focus_entity = {
+                        "requested_entity_id": normalized_entity,
+                        "entity_id": resolved_id,
+                        "entity_kind": "government_unit",
+                        "canonical_name": g_row[0] if g_row else None,
+                        "unit_kind": g_row[1] if g_row else None,
+                        "parent_gov_unit_id": g_row[2] if g_row else None,
+                        "status": status,
                         "resolution_status": res_status,
                         "audience": row_aud,
                         "as_of": as_of,
@@ -1204,104 +2449,137 @@ def query_entity_relationships(
             else:
                 match_entity_ids = [normalized_entity]
 
-        where_clauses = ["r.audience = 'publishable'"]
-        params: list[Any] = []
+        if not rel_paths:
+            type_counts: dict[str, int] = {}
+            total_matching = 0
+            rows: list[Any] = []
+        else:
+            rel_scan = _qualified_relationships(_relationship_scan(rel_paths))
+            where_clauses = ["r.audience = 'publishable'"]
+            params: list[Any] = []
 
-        if match_entity_ids:
-            ph = ", ".join("?" for _ in match_entity_ids)
-            if normalized_dir == "outgoing":
-                where_clauses.append(f"r.subject_entity_id IN ({ph})")
-                params.extend(match_entity_ids)
-            elif normalized_dir == "incoming":
-                where_clauses.append(f"r.object_entity_id IN ({ph})")
-                params.extend(match_entity_ids)
-            else:
-                where_clauses.append(f"(r.subject_entity_id IN ({ph}) OR r.object_entity_id IN ({ph}))")
-                params.extend(match_entity_ids)
-                params.extend(match_entity_ids)
-
-        if normalized_rel_type is not None:
-            where_clauses.append("r.relationship_type = ?")
-            params.append(normalized_rel_type)
-
-        if current_only:
-            where_clauses.append("COALESCE(r.effective_current, FALSE) = TRUE")
-
-        if cleaned_counterparty is not None:
-            pattern = f"%{_escape_like(cleaned_counterparty)}%"
             if match_entity_ids:
                 ph = ", ".join("?" for _ in match_entity_ids)
-                # Filter the counterparty side (the side that is NOT the focus entity)
-                where_clauses.append(
-                    f"((r.subject_entity_id IN ({ph}) AND COALESCE(op.canonical_name, oo.canonical_name, '') ILIKE ? ESCAPE '\\') "
-                    f"OR (r.object_entity_id IN ({ph}) AND COALESCE(sp.canonical_name, so.canonical_name, '') ILIKE ? ESCAPE '\\'))"
-                )
-                params.extend(match_entity_ids)
-                params.append(pattern)
-                params.extend(match_entity_ids)
-                params.append(pattern)
-            else:
-                where_clauses.append(
-                    "(COALESCE(sp.canonical_name, so.canonical_name, '') ILIKE ? ESCAPE '\\' "
-                    "OR COALESCE(op.canonical_name, oo.canonical_name, '') ILIKE ? ESCAPE '\\')"
-                )
-                params.append(pattern)
-                params.append(pattern)
+                if normalized_dir == "outgoing":
+                    where_clauses.append(f"r.subject_entity_id IN ({ph})")
+                    params.extend(match_entity_ids)
+                elif normalized_dir == "incoming":
+                    where_clauses.append(f"r.object_entity_id IN ({ph})")
+                    params.extend(match_entity_ids)
+                else:
+                    where_clauses.append(f"(r.subject_entity_id IN ({ph}) OR r.object_entity_id IN ({ph}))")
+                    params.extend(match_entity_ids)
+                    params.extend(match_entity_ids)
 
-        joins_sql = (
-            f"FROM {rel_scan} r "
-            f"LEFT JOIN {people_scan} sp ON sp.person_id = r.subject_entity_id AND sp.audience = 'publishable' "
-            f"LEFT JOIN {orgs_scan} so ON so.org_id = r.subject_entity_id AND so.audience = 'publishable' "
-            f"LEFT JOIN {people_scan} op ON op.person_id = r.object_entity_id AND op.audience = 'publishable' "
-            f"LEFT JOIN {orgs_scan} oo ON oo.org_id = r.object_entity_id AND oo.audience = 'publishable' "
-        )
-        where_sql = " AND ".join(where_clauses)
+            if normalized_rel_type is not None:
+                where_clauses.append("r.relationship_type = ?")
+                params.append(normalized_rel_type)
 
-        type_rows = con.execute(
-            f"SELECT r.relationship_type, COUNT(*) {joins_sql} WHERE {where_sql} "
-            "GROUP BY r.relationship_type ORDER BY COUNT(*) DESC, r.relationship_type ASC",
-            params,
-        ).fetchall()
-        type_counts = {str(row[0]): int(row[1]) for row in type_rows}
-        total_matching = sum(type_counts.values())
+            if current_only:
+                where_clauses.append("COALESCE(r.effective_current, FALSE) = TRUE")
 
-        rows = con.execute(
-            "SELECT "
-            "  r.relationship_key, "
-            "  r.relationship_type, "
-            "  r.subject_kind, "
-            "  r.subject_system, "
-            "  r.subject_identifier, "
-            "  r.subject_entity_id, "
-            "  COALESCE(sp.canonical_name, so.canonical_name) AS subject_name, "
-            "  COALESCE(sp.primary_role, so.org_kind) AS subject_role_or_kind, "
-            "  so.state AS subject_state, "
-            "  so.country AS subject_country, "
-            "  r.object_kind, "
-            "  r.object_system, "
-            "  r.object_identifier, "
-            "  r.object_entity_id, "
-            "  COALESCE(op.canonical_name, oo.canonical_name) AS object_name, "
-            "  COALESCE(op.primary_role, oo.org_kind) AS object_role_or_kind, "
-            "  oo.state AS object_state, "
-            "  oo.country AS object_country, "
-            "  r.role_detail, "
-            "  CAST(r.valid_from AS VARCHAR) AS valid_from, "
-            "  CAST(r.valid_through AS VARCHAR) AS valid_through, "
-            "  r.effective_current, r.is_current, "
-            "  r.assumed_open, "
-            "  r.asserted_by, "
-            "  r.episode_count, r.date_precision, r.episode_evidence, "
-            "  r.conflict, "
-            "  CAST(r.as_of AS VARCHAR) AS as_of, "
-            "  r.audience "
-            f"{joins_sql} "
-            f"WHERE {where_sql} "
-            "ORDER BY COALESCE(r.effective_current, FALSE) DESC, r.valid_from DESC NULLS LAST, "
-            "         COALESCE(r.episode_count, 1) DESC, r.relationship_type ASC, r.relationship_key ASC "
-            "LIMIT ?",
-            [*params, limit],
-        ).fetchall()
+            if cleaned_counterparty is not None:
+                pattern = f"%{_escape_like(cleaned_counterparty)}%"
+                if match_entity_ids:
+                    ph = ", ".join("?" for _ in match_entity_ids)
+                    # Filter the counterparty side (the side that is NOT the focus entity)
+                    where_clauses.append(
+                        f"((r.subject_entity_id IN ({ph}) AND COALESCE(op.canonical_name, oo.canonical_name, '') ILIKE ? ESCAPE '\\') "
+                        f"OR (r.object_entity_id IN ({ph}) AND COALESCE(sp.canonical_name, so.canonical_name, '') ILIKE ? ESCAPE '\\'))"
+                    )
+                    params.extend(match_entity_ids)
+                    params.append(pattern)
+                    params.extend(match_entity_ids)
+                    params.append(pattern)
+                else:
+                    where_clauses.append(
+                        "(COALESCE(sp.canonical_name, so.canonical_name, '') ILIKE ? ESCAPE '\\' "
+                        "OR COALESCE(op.canonical_name, oo.canonical_name, '') ILIKE ? ESCAPE '\\')"
+                    )
+                    params.append(pattern)
+                    params.append(pattern)
+
+            gov_join_sql = (
+                f"LEFT JOIN {gov_scan} sg ON sg.gov_unit_id = r.subject_entity_id AND sg.audience = 'publishable' "
+                f"LEFT JOIN {gov_scan} og ON og.gov_unit_id = r.object_entity_id AND og.audience = 'publishable' "
+                if gov_scan is not None
+                else ""
+            )
+            subj_name_expr = (
+                "COALESCE(sp.canonical_name, so.canonical_name, sg.canonical_name)"
+                if gov_scan is not None
+                else "COALESCE(sp.canonical_name, so.canonical_name)"
+            )
+            obj_name_expr = (
+                "COALESCE(op.canonical_name, oo.canonical_name, og.canonical_name)"
+                if gov_scan is not None
+                else "COALESCE(op.canonical_name, oo.canonical_name)"
+            )
+            subj_role_expr = (
+                "COALESCE(sp.primary_role, so.org_kind, sg.unit_kind)"
+                if gov_scan is not None
+                else "COALESCE(sp.primary_role, so.org_kind)"
+            )
+            obj_role_expr = (
+                "COALESCE(op.primary_role, oo.org_kind, og.unit_kind)"
+                if gov_scan is not None
+                else "COALESCE(op.primary_role, oo.org_kind)"
+            )
+            joins_sql = (
+                f"FROM {rel_scan} r "
+                f"LEFT JOIN {people_scan} sp ON sp.person_id = r.subject_entity_id AND sp.audience = 'publishable' "
+                f"LEFT JOIN {orgs_scan} so ON so.org_id = r.subject_entity_id AND so.audience = 'publishable' "
+                f"LEFT JOIN {people_scan} op ON op.person_id = r.object_entity_id AND op.audience = 'publishable' "
+                f"LEFT JOIN {orgs_scan} oo ON oo.org_id = r.object_entity_id AND oo.audience = 'publishable' "
+                f"{gov_join_sql}"
+            )
+            where_sql = " AND ".join(where_clauses)
+
+            type_rows = con.execute(
+                f"SELECT r.relationship_type, COUNT(*) {joins_sql} WHERE {where_sql} "
+                "GROUP BY r.relationship_type ORDER BY COUNT(*) DESC, r.relationship_type ASC",
+                params,
+            ).fetchall()
+            type_counts = {str(row[0]): int(row[1]) for row in type_rows}
+            total_matching = sum(type_counts.values())
+
+            rows = con.execute(
+                "SELECT "
+                "  r.relationship_key, "
+                "  r.relationship_type, "
+                "  r.subject_kind, "
+                "  r.subject_system, "
+                "  r.subject_identifier, "
+                "  r.subject_entity_id, "
+                f"  {subj_name_expr} AS subject_name, "
+                f"  {subj_role_expr} AS subject_role_or_kind, "
+                "  so.state AS subject_state, "
+                "  so.country AS subject_country, "
+                "  r.object_kind, "
+                "  r.object_system, "
+                "  r.object_identifier, "
+                "  r.object_entity_id, "
+                f"  {obj_name_expr} AS object_name, "
+                f"  {obj_role_expr} AS object_role_or_kind, "
+                "  oo.state AS object_state, "
+                "  oo.country AS object_country, "
+                "  r.role_detail, "
+                "  CAST(r.valid_from AS VARCHAR) AS valid_from, "
+                "  CAST(r.valid_through AS VARCHAR) AS valid_through, "
+                "  r.effective_current, r.is_current, "
+                "  r.assumed_open, "
+                "  r.asserted_by, "
+                "  r.episode_count, r.date_precision, r.episode_evidence, "
+                "  r.conflict, "
+                "  CAST(r.as_of AS VARCHAR) AS as_of, "
+                "  r.audience "
+                f"{joins_sql} "
+                f"WHERE {where_sql} "
+                "ORDER BY COALESCE(r.effective_current, FALSE) DESC, r.valid_from DESC NULLS LAST, "
+                "         COALESCE(r.episode_count, 1) DESC, r.relationship_type ASC, r.relationship_key ASC "
+                "LIMIT ?",
+                [*params, limit],
+            ).fetchall()
 
     focus_id_set = set(match_entity_ids)
     edges: list[dict[str, Any]] = []
@@ -1401,8 +2679,10 @@ def query_entity_relationships(
             edge_payload["counterparty"] = counterparty
         edges.append(edge_payload)
 
-    used_tables = ("projected_relationships", "people", "organizations") + (
-        ("entity_resolution",) if normalized_entity is not None else ()
+    used_tables = (
+        ("projected_relationships", "people", "organizations")
+        + (("government_units",) if gov_paths else ())
+        + (("entity_resolution",) if normalized_entity is not None else ())
     )
     found = bool(edges) or (focus_entity is not None)
     return {
@@ -1437,15 +2717,19 @@ def resolve_person_witness_keys(
     """Resolve a canonical ``person:...`` ID to its publishable ``ct_witness_appearance`` witness keys."""
     normalized = normalize_person_id(person_id)
     pub = load_spicyentities_publication(pointer_url=pointer_url, allow_loopback_http=allow_loopback_http)
-    res_path = ensure_spicyentities_table_cached(pub, "entity_resolution", cache_dir=cache_dir)
-    people_path = ensure_spicyentities_table_cached(pub, "people", cache_dir=cache_dir)
-    ids_path = ensure_spicyentities_table_cached(pub, "entity_identifiers", cache_dir=cache_dir)
+    res_paths = ensure_spicyentities_table_parts_cached(pub, "entity_resolution", cache_dir=cache_dir)
+    people_paths = ensure_spicyentities_table_parts_cached(pub, "people", cache_dir=cache_dir)
+    ids_paths = ensure_spicyentities_table_parts_cached(
+        pub,
+        "entity_identifiers",
+        partition_filter={"entity_kind": "person"},
+        cache_dir=cache_dir,
+    )
 
-    res_scan = _sql_parquet(res_path)
-    people_scan = _sql_parquet(people_path)
-    ids_scan = _sql_parquet(ids_path)
+    res_scan = _sql_parquet(res_paths)
+    people_scan = _sql_parquet(people_paths)
 
-    with _open_hardened_duckdb((res_path, people_path, ids_path)) as con:
+    with _open_hardened_duckdb((*res_paths, *people_paths, *ids_paths)) as con:
         res_row = con.execute(
             f"""
             SELECT entity_id, entity_kind, status, resolution_status, current_entity_id
@@ -1494,26 +2778,30 @@ def resolve_person_witness_keys(
             }
 
         # Include identifiers attached to the current person_id or any superseded publishable ID resolving to it.
-        wit_rows = con.execute(
-            f"""
-            WITH member_ids AS (
-                SELECT ?::VARCHAR AS pid
-                UNION
-                SELECT entity_id AS pid
-                FROM {res_scan}
-                WHERE current_entity_id = ? AND audience = 'publishable'
-            )
-            SELECT DISTINCT LOWER(TRIM(i.source_identifier)) AS witness_key
-            FROM {ids_scan} i
-            JOIN member_ids m ON m.pid = i.person_id
-            WHERE i.source_system = 'ct_witness_appearance'
-              AND i.source_identifier IS NOT NULL
-              AND TRIM(i.source_identifier) <> ''
-            ORDER BY witness_key ASC
-            """,
-            [resolved_id, resolved_id],
-        ).fetchall()
-        witness_keys = [str(row[0]) for row in wit_rows]
+        if not ids_paths:
+            witness_keys: list[str] = []
+        else:
+            ids_scan = _sql_parquet(ids_paths)
+            wit_rows = con.execute(
+                f"""
+                WITH member_ids AS (
+                    SELECT ?::VARCHAR AS pid
+                    UNION
+                    SELECT entity_id AS pid
+                    FROM {res_scan}
+                    WHERE current_entity_id = ? AND audience = 'publishable'
+                )
+                SELECT DISTINCT LOWER(TRIM(i.source_identifier)) AS witness_key
+                FROM {ids_scan} i
+                JOIN member_ids m ON m.pid = i.person_id
+                WHERE i.source_system = 'ct_witness_appearance'
+                  AND i.source_identifier IS NOT NULL
+                  AND TRIM(i.source_identifier) <> ''
+                ORDER BY witness_key ASC
+                """,
+                [resolved_id, resolved_id],
+            ).fetchall()
+            witness_keys = [str(row[0]) for row in wit_rows]
 
     return {
         "found": True,
@@ -1547,16 +2835,23 @@ def resolve_witness_key_identities(
         return {}, {}
 
     pub = load_spicyentities_publication(pointer_url=pointer_url, allow_loopback_http=allow_loopback_http)
-    ids_path = ensure_spicyentities_table_cached(pub, "entity_identifiers", cache_dir=cache_dir)
-    res_path = ensure_spicyentities_table_cached(pub, "entity_resolution", cache_dir=cache_dir)
-    people_path = ensure_spicyentities_table_cached(pub, "people", cache_dir=cache_dir)
+    ids_paths = ensure_spicyentities_table_parts_cached(
+        pub,
+        "entity_identifiers",
+        partition_filter={"entity_kind": "person"},
+        cache_dir=cache_dir,
+    )
+    if not ids_paths:
+        return {}, pub.provenance(("entity_identifiers", "entity_resolution", "people"))
+    res_paths = ensure_spicyentities_table_parts_cached(pub, "entity_resolution", cache_dir=cache_dir)
+    people_paths = ensure_spicyentities_table_parts_cached(pub, "people", cache_dir=cache_dir)
 
-    ids_scan = _sql_parquet(ids_path)
-    res_scan = _sql_parquet(res_path)
-    people_scan = _sql_parquet(people_path)
+    ids_scan = _sql_parquet(ids_paths)
+    res_scan = _sql_parquet(res_paths)
+    people_scan = _sql_parquet(people_paths)
 
     ph = ", ".join("?" for _ in cleaned_keys)
-    with _open_hardened_duckdb((ids_path, res_path, people_path)) as con:
+    with _open_hardened_duckdb((*ids_paths, *res_paths, *people_paths)) as con:
         rows = con.execute(
             f"""
             SELECT LOWER(TRIM(i.source_identifier)) AS witness_key,

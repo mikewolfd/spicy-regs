@@ -19782,3 +19782,1065 @@ tables:
       source_url: Immutable raw GitHub URL for input_data/baseline_changes.csv at source_commit.
       source_sha256: SHA-256 digest of input_data/baseline_changes.csv bytes.
       observed_at: UTC capture timestamp with timezone.
+
+  cms_provider_enrollments:
+    label: CMS PECOS healthcare provider enrollments
+    subject: reference
+    identity_columns:
+    - provider_type
+    - enrollment_id
+    summary: Pinned CMS PECOS Medicare provider enrollments across Hospitals, Skilled Nursing Facilities
+      (SNF), Home Health Agencies (HHA), and Hospices with 10-digit zero-padded PAC IDs, 6-char CCNs, and
+      10-digit NPIs.
+    coverage: Not a range. Explicitly pinned DCAT-US 3 CSV releases from data.cms.gov verified against /data/stats
+      and full-body SHA-256. Leading zeros preserved on pac_id, ccn, npi, and zip5.
+    measured_on: '2026-12-23'
+    grain: One pinned PECOS provider enrollment record keyed by (provider_type, enrollment_id). CCN identifies
+      a facility certification slot and is never a legal-entity merge key.
+    columns:
+      enrollment_id: CMS PECOS enrollment identifier.
+      pac_id: 10-digit zero-padded PECOS Associate Control (PAC) ID (non-zero; raw string preserved in source_locator_json).
+      ccn: 6-character CMS Certification Number (facility slot, never a legal-entity merge key).
+      npi: 10-digit National Provider Identifier preserved as text.
+      provider_type: 'Provider facility category: hospital, snf, hha, or hospice.'
+      legal_name: Literal ORGANIZATION NAME reported in PECOS.
+      dba_name: Literal DOING BUSINESS AS NAME reported in PECOS.
+      city: Practice location city.
+      state: Two-letter practice location state abbreviation.
+      zip5: Leading-zero-preserving 5-digit ZIP prefix.
+      incorporation_state: Two-letter state of incorporation when reported.
+      incorporation_date: Incorporation date parsed from MM/DD/YYYY or YYYY-MM-DD.
+      proprietary_nonprofit: Literal PECOS proprietary/nonprofit indicator (P/N).
+      release_date: Catalog release startDate for the pinned PECOS drop.
+      source_locator_json: JSON provenance locator retaining raw_pac_id, raw_ccn, raw_npi, csv_record, and
+        response_sha256.
+  cms_provider_owners:
+    label: CMS PECOS healthcare provider ownership and managerial control
+    subject: reference
+    identity_columns:
+    - ownership_record_id
+    summary: Pinned CMS PECOS All-Owners and CHOW Owner disclosures across Hospitals, SNFs, HHAs, and Hospices,
+      preserving publisher PE/REIT/holding/chain flags and nullable Decimal(6,2) ownership percentages while
+      withholding individual owner PII.
+    coverage: Not a range. Individual owners (type_owner = 'I') have personal names and addresses withheld
+      from public columns (owner_org_name/city/state/zip5 = NULL; privacy_segregation = 'individual_owner_withheld').
+    measured_on: '2026-12-23'
+    grain: One PECOS ownership or managerial control disclosure row keyed by ownership_record_id. Blank
+      percentages stay NULL and individual owner PII is segregated.
+    columns:
+      ownership_record_id: Deterministic SHA-256 identifier of the source ownership disclosure row.
+      enrollment_id: Enrollee PECOS enrollment identifier.
+      provider_type: 'Provider facility category: hospital, snf, hha, or hospice.'
+      enrollee_pac_id: 10-digit zero-padded PAC ID of the enrolled healthcare provider.
+      enrollee_org_name: Literal ORGANIZATION NAME of the enrolled healthcare provider from the owner disclosure
+        row.
+      enrollee_ccn: 6-character CCN enriched from matching (provider_type, enrollment_id) when present.
+      enrollee_npi: 10-digit NPI enriched from matching (provider_type, enrollment_id) when present.
+      owner_pac_id: 10-digit zero-padded PAC ID of the owning or managing party.
+      type_owner: 'Literal CMS owner type code: ''O'' (Organization) or ''I'' (Individual).'
+      owner_org_name: Organization owner legal name; strictly NULL when type_owner = 'I'.
+      owner_role_code: Literal PECOS owner role code (e.g. 34 direct, 35 indirect, 43 operational/managerial
+        control, 72 SNF ADP).
+      owner_role_text: Literal PECOS owner role description.
+      association_date: Ownership or managerial association effective date.
+      percentage_ownership: Nullable stated ownership percentage; blank cells stay NULL and are never coerced
+        to 0.00.
+      is_private_equity: Nullable publisher PRIVATE EQUITY COMPANY - OWNER flag.
+      is_reit: Nullable publisher REIT - OWNER flag.
+      is_holding_company: Nullable publisher HOLDING COMPANY - OWNER flag.
+      is_investment_firm: Nullable publisher INVESTMENT FIRM - OWNER flag.
+      is_management_services_co: Nullable publisher MANAGEMENT SERVICES COMPANY - OWNER flag.
+      is_for_profit: Nullable publisher FOR PROFIT - OWNER flag.
+      is_nonprofit: Nullable publisher NON PROFIT - OWNER flag.
+      is_chain_home_office: Nullable publisher CHAIN HOME OFFICE - OWNER flag.
+      owner_city: Organization owner city; strictly NULL when type_owner = 'I'.
+      owner_state: Organization owner state; strictly NULL when type_owner = 'I'.
+      owner_zip5: Organization owner 5-digit ZIP; strictly NULL when type_owner = 'I'.
+      privacy_segregation: 'Privacy segregation marker: ''public_org'' for ''O'', ''individual_owner_withheld''
+        for ''I''.'
+      release_date: Catalog release startDate for the pinned PECOS drop.
+      source_locator_json: JSON provenance locator with raw PAC IDs, raw flags, and CSV record coordinates
+        (zero individual PII).
+  cms_provider_chows:
+    label: CMS PECOS healthcare provider changes of ownership (CHOW)
+    subject: reference
+    identity_columns:
+    - chow_id
+    summary: Historical and active CMS Change of Ownership transitions linking seller and buyer PAC IDs,
+      NPIs, and facility CCNs with exact effective dates.
+    coverage: Not a range. Preserves identical facility CCN slots across distinct seller and buyer legal
+      operators so downstream graphs bound CCN intervals without merging operators.
+    measured_on: '2026-12-23'
+    grain: One PECOS change-of-ownership seller-to-buyer transition event keyed by chow_id.
+    columns:
+      chow_id: Deterministic SHA-256 identifier of the CHOW transition row.
+      provider_type: 'Provider facility category: hospital, snf, hha, or hospice.'
+      ccn: Primary facility CCN (buyer CCN, falling back to seller CCN).
+      seller_ccn: 6-character CCN reported for the seller.
+      buyer_ccn: 6-character CCN reported for the buyer.
+      seller_pac_id: 10-digit zero-padded PAC ID of the selling operator.
+      seller_npi: 10-digit NPI reported for the seller.
+      seller_name: Legal organization name of the seller.
+      buyer_pac_id: 10-digit zero-padded PAC ID of the acquiring operator.
+      buyer_npi: 10-digit NPI reported for the buyer.
+      buyer_name: Legal organization name of the buyer.
+      effective_date: Stated CHOW effective date.
+      chow_type: CHOW type code (e.g. CH Change of Ownership, AM Acquisition/Merger).
+      chow_type_text: Literal CMS CHOW type description.
+      release_date: Catalog release startDate for the pinned PECOS drop.
+      source_locator_json: JSON provenance locator retaining raw buyer/seller PAC IDs, enrollment IDs, and
+        CSV coordinates.
+  cms_ma_plan_parents:
+    label: CMS Medicare Advantage and Part D contract parent organizations
+    subject: reference
+    identity_columns:
+    - contract_id
+    - plan_year
+    summary: Pinned CMS Medicare Advantage and Part D contract-to-legal-entity-to-parent-organization crosswalks
+      keyed by contract ID and plan year.
+    coverage: Not a range. Validated contract_id matching ^[HEMRS][0-9]{4}$ from pinned CMS CPSC Contract
+      Info CSV/ZIP drops.
+    measured_on: '2026-12-23'
+    grain: One CMS Medicare Advantage or Part D contract legal-entity-to-parent crosswalk keyed by (contract_id,
+      plan_year).
+    columns:
+      contract_id: 5-character CMS MA/Part D contract identifier matching ^[HEMRS][0-9]{4}$.
+      plan_year: Contract plan year.
+      legal_entity_name: Legal contracting organization name.
+      parent_organization_name: Parent holding/insurer organization name reported by CMS.
+      organization_type: CMS organization type classification (e.g. Local CCP, PDP).
+      plan_type: CMS plan type classification (e.g. HMO/HMOPOS, Local PPO).
+      release_date: Release date of the pinned CMS contract file.
+      source_locator_json: JSON provenance locator retaining raw_contract_id, member_name, csv_record, and
+        response_sha256.
+  gleif_lei_entities:
+    label: GLEIF Golden Copy Level 1 legal entities
+    subject: reference
+    identity_columns:
+    - lei
+    summary: 'One row per LEI in a coherent 08:00 UTC GLEIF Golden Copy Level 1 LEI-CDF snapshot. Namespaces
+      local registration-authority IDs as composite authority-jurisdiction-ID keys to prevent bare-number
+      collisions with FDIC RA000744 certificates.'
+    coverage: Not a range. Single coherent 08:00 UTC GLEIF Golden Copy Level 1 snapshot; daily deltas are
+      never mixed with Golden Copy snapshots.
+    measured_on: '2026-12-23'
+    grain: One ISO 17442 LEI entity record per coherent 08:00 UTC GLEIF Golden Copy snapshot.
+    columns:
+      lei: ISO 17442 20-character Legal Entity Identifier.
+      legal_name: Registered legal name from Entity.LegalName.
+      legal_jurisdiction: ISO 3166 legal jurisdiction code (e.g. US, US-DE, GB).
+      hq_country: ISO 3166-1 headquarters country code.
+      hq_region: ISO 3166-2 headquarters region/state code.
+      hq_city: Headquarters city.
+      entity_category: GLEIF EntityCategory (GENERAL, FUND, SOLE_PROPRIETOR, BRANCH, etc.).
+      entity_status: GLEIF EntityStatus (ACTIVE, INACTIVE).
+      registration_status: GLEIF RegistrationStatus (ISSUED, LAPSED, RETIRED, MERGED, DUPLICATE, ANNULLED,
+        TRANSFERRED).
+      registration_authority_id: GLEIF Registration Authority code (e.g. RA000744 FDIC, RA000665 SEC EDGAR,
+        RA000599 Colorado SOS, RA000608 Illinois SOS).
+      registration_authority_entity_id: Raw local registry identifier as published; never merge bare against
+        fdic_cert or sec.
+      gleif_ra_entity: Composite RefSpec gleif-ra-entity-id (<ra_code>|<jurisdiction>|<native_id>), NULL
+        for sentinel RA888888/RA999999 or malformed values.
+      validation_sources: GLEIF L1 Registration.ValidationSources corroboration level.
+      validation_authority_id: GLEIF L1 Registration.ValidationAuthority.ValidationAuthorityID.
+      validation_authority_entity_id: GLEIF L1 Registration.ValidationAuthority.ValidationAuthorityEntityID.
+      initial_registration_date: ISO-8601 Registration.InitialRegistrationDate timestamp.
+      last_update_date: ISO-8601 Registration.LastUpdateDate timestamp.
+      is_fund: True when entity matches gleif_profile fund exclusion (FUND category or SEC series/805- registry
+        ID).
+      snapshot_date: UTC date of the coherent 08:00 UTC Golden Copy publish.
+      source_locator_json: Compact JSON locator naming archive member, SHA-256, and CSV record number.
+  gleif_relationships:
+    label: GLEIF Golden Copy Level 2 RR-CDF relationships
+    subject: reference
+    identity_columns:
+    - child_lei
+    - parent_lei
+    - relationship_type
+    - relationship_period_start
+    summary: Level 2 relationship records from a coherent 08:00 UTC GLEIF RR-CDF snapshot with relationship
+      periods separated from accounting periods and document filing periods.
+    coverage: Not a range. Single coherent 08:00 UTC GLEIF Golden Copy Level 2 RR-CDF snapshot with RELATIONSHIP_PERIOD
+      kept separate from accounting and filing dates.
+    measured_on: '2026-12-23'
+    grain: One GLEIF RR-CDF Level 2 relationship record keyed by (child_lei, parent_lei, relationship_type,
+      relationship_period_start).
+    columns:
+      child_lei: StartNode LEI (child / subsidiary / fund).
+      child_node_type: Relationship.StartNode.NodeIDType (expected LEI).
+      parent_lei: EndNode LEI (direct or ultimate consolidating parent).
+      parent_node_type: Relationship.EndNode.NodeIDType (expected LEI).
+      relationship_type: RR-CDF RelationshipType (IS_DIRECTLY_CONSOLIDATED_BY, IS_ULTIMATELY_CONSOLIDATED_BY,
+        fund relations, branches).
+      relationship_status: RR-CDF RelationshipStatus (ACTIVE, INACTIVE).
+      registration_status: RR-CDF RegistrationStatus (PUBLISHED, LAPSED, RETIRED, etc.).
+      validation_sources: Corroboration level (FULLY_CORROBORATED, PARTIALLY_CORROBORATED, ENTITY_SUPPLIED_ONLY).
+      validation_documents: Evidence document class (ACCOUNTS_FILING, OTHER_OFFICIAL_DOCUMENTS, SUPPORTING_DOCUMENTS).
+      validation_reference: Citation/URL for the corroborating filing.
+      relationship_period_start: RELATIONSHIP_PERIOD startDate (kept distinct from accounting/filing dates).
+      relationship_period_end: RELATIONSHIP_PERIOD endDate.
+      accounting_period_start: ACCOUNTING_PERIOD startDate.
+      accounting_period_end: ACCOUNTING_PERIOD endDate.
+      document_filing_period_start: DOCUMENT_FILING_PERIOD startDate.
+      document_filing_period_end: DOCUMENT_FILING_PERIOD endDate.
+      initial_registration_date: ISO-8601 Registration.InitialRegistrationDate timestamp.
+      last_update_date: ISO-8601 Registration.LastUpdateDate timestamp.
+      managing_lou: LEI of the Managing Local Operating Unit (Registration.ManagingLOU).
+      snapshot_date: UTC date of the Golden Copy publish.
+      source_locator_json: Compact JSON locator.
+  gleif_reporting_exceptions:
+    label: GLEIF Level 2 reporting exceptions (audit-only)
+    subject: reference
+    identity_columns:
+    - lei
+    - exception_category
+    summary: Read-only audit coverage table of GLEIF Level 2 parent-reporting exceptions. Never infer corporate
+      parent links from reporting exceptions.
+    coverage: Not a range. Audit-only snapshot of GLEIF Level 2 parent-reporting exceptions; never used
+      to infer corporate parent links.
+    measured_on: '2026-12-23'
+    grain: One audit-only GLEIF Level 2 parent-reporting exception row keyed by (lei, exception_category).
+    columns:
+      lei: Reporting entity LEI.
+      exception_category: DIRECT_ACCOUNTING_CONSOLIDATION_PARENT or ULTIMATE_ACCOUNTING_CONSOLIDATION_PARENT.
+      reasons_json: JSON list of all non-empty Exception.Reason.{1..5} values.
+      references_json: JSON list of Exception.Reference.{1..5} values.
+      is_audit_only: Constant TRUE; reporting exceptions never emit parent relationship edges.
+      snapshot_date: UTC date of the Golden Copy publish.
+      source_locator_json: Compact JSON locator.
+  gleif_crosswalk_bic:
+    label: GLEIF BIC-to-LEI crosswalk
+    subject: reference
+    identity_columns:
+    - bic
+    - lei
+    summary: Official GLEIF ISO 9362 BIC to ISO 17442 LEI crosswalk.
+    coverage: Not a range. Official GLEIF BIC-to-LEI crosswalk snapshot.
+    measured_on: '2026-12-23'
+    grain: One ISO 9362 BIC-to-LEI crosswalk pair keyed by (bic, lei).
+    columns:
+      bic: ISO 9362 8- or 11-character Business Identifier Code.
+      lei: ISO 17442 20-character Legal Entity Identifier.
+      snapshot_date: UTC snapshot date.
+      source_locator_json: Compact JSON locator.
+  gleif_crosswalk_isin:
+    label: GLEIF ISIN-to-LEI security reference crosswalk
+    subject: reference
+    identity_columns:
+    - isin
+    - lei
+    summary: Official GLEIF ISO 6166 ISIN security-to-issuer LEI mapping. Strictly a SpicyRegs security
+      reference table, never an organization identity merge key.
+    coverage: Not a range. Official GLEIF ISIN-to-LEI security reference crosswalk snapshot; never used
+      as an organization merge key.
+    measured_on: '2026-12-23'
+    grain: One security-only ISO 6166 ISIN-to-LEI reference pair keyed by (isin, lei).
+    columns:
+      isin: ISO 6166 12-character security International Securities Identification Number.
+      lei: Issuer ISO 17442 20-character Legal Entity Identifier.
+      security_mapping_only: Constant TRUE; security-to-issuer reference only, never an org identity merge
+        key.
+      snapshot_date: UTC snapshot date.
+      source_locator_json: Compact JSON locator.
+  gleif_crosswalk_mic:
+    label: GLEIF MIC-to-LEI crosswalk
+    subject: reference
+    identity_columns:
+    - mic
+    - lei
+    summary: Official GLEIF ISO 10383 MIC to ISO 17442 LEI crosswalk.
+    coverage: Not a range. Official GLEIF MIC-to-LEI crosswalk snapshot.
+    measured_on: '2026-12-23'
+    grain: One ISO 10383 MIC-to-LEI crosswalk pair keyed by (mic, lei).
+    columns:
+      mic: ISO 10383 4-character Market Identifier Code.
+      lei: Operating entity ISO 17442 20-character Legal Entity Identifier.
+      snapshot_date: UTC snapshot date.
+      source_locator_json: Compact JSON locator.
+  gleif_crosswalk_oc:
+    label: GLEIF OpenCorporates-to-LEI crosswalk (ODbL-restricted)
+    subject: reference
+    identity_columns:
+    - oc_id
+    - lei
+    summary: Official GLEIF OpenCorporates-to-LEI crosswalk tagged as ODbL-restricted; consumers must honor
+      the export tier before exporting.
+    coverage: Not a range. Official GLEIF OpenCorporates-to-LEI crosswalk snapshot tagged odbl_restricted
+      and excluded from public_clean exports.
+    measured_on: '2026-12-23'
+    grain: One ODbL-restricted OpenCorporates-to-LEI crosswalk pair keyed by (oc_id, lei).
+    columns:
+      oc_jurisdiction_code: OpenCorporates lowercase jurisdiction code (e.g. us_de).
+      oc_company_number: OpenCorporates registry company number.
+      oc_id: OpenCorporates canonical entity identifier or URL.
+      lei: ISO 17442 20-character Legal Entity Identifier.
+      license_tier: License tier tag (odbl_restricted); never export into public_clean tables.
+      snapshot_date: UTC snapshot date.
+      source_locator_json: Compact JSON locator.
+  gleif_crosswalk_gem:
+    label: GLEIF Global Energy Monitor-to-LEI crosswalk
+    subject: reference
+    identity_columns:
+    - gem_id
+    - lei
+    summary: Official GLEIF Global Energy Monitor entity ID to LEI crosswalk.
+    coverage: Not a range. Official GLEIF Global Energy Monitor-to-LEI crosswalk snapshot.
+    measured_on: '2026-12-23'
+    grain: One Global Energy Monitor-to-LEI crosswalk pair keyed by (gem_id, lei).
+    columns:
+      gem_id: Global Energy Monitor entity identifier.
+      lei: ISO 17442 20-character Legal Entity Identifier.
+      snapshot_date: UTC snapshot date.
+      source_locator_json: Compact JSON locator.
+  pudl_ex21_subsidiaries:
+    label: Catalyst PUDL SEC 10-K Exhibit 21 subsidiaries (EIA/FERC quarantined)
+    subject: reference
+    identity_columns:
+    - parent_company_cik
+    - report_date
+    - subsidiary_company_name
+    - subsidiary_company_location
+    summary: Cleaned primary SEC 10-K Exhibit 21 parent-subsidiary disclosures from Catalyst Cooperative
+      PUDL with all EIA/FERC fuzzy utility linkage columns hard-quarantined, HTML/OCR garbage removed, and
+      bounded filing-period validity dates (coverage ends 2023).
+    coverage: Window. Primary SEC 10-K Exhibit 21 subsidiary extractions whose coverage ends in 2023 with
+      bounded filing_period validity and all EIA/FERC fuzzy linkage columns quarantined.
+    measured_on: '2026-12-23'
+    grain: One cleaned SEC 10-K Exhibit 21 subsidiary disclosure row keyed by (parent_company_cik, report_date,
+      subsidiary_company_name, subsidiary_company_location).
+    columns:
+      filename_sec10k: SEC EDGAR 10-K filing filename.
+      report_date: 10-K filing report_date (coverage ends 2023).
+      report_year: Calendar year of report_date.
+      valid_from: 'Filing period start date: make_date(report_year, 1, 1).'
+      valid_through: Bounded filing period end date equal to report_date (never open-ended).
+      validity_basis: Constant 'filing_period'.
+      parent_company_cik: 10-digit zero-padded SEC parent issuer CIK.
+      parent_company_name: Parent issuer name from 10-K header.
+      subsidiary_company_name: Cleaned subsidiary legal name after deterministic HTML/OCR garbage filter.
+      subsidiary_company_location: Reported subsidiary jurisdiction/state/country.
+      fraction_owned: Optional fractional ownership in (0, 1].
+      subsidiary_cik: Optional 10-digit zero-padded SEC CIK when subsidiary is itself an SEC filer (~1.97%
+        of rows).
+      source_locator_json: Compact JSON locator naming source file, SHA-256, ordinal, and filing.
+  irs990_schedule_c:
+    label: IRS Schedule C lobbying and political activity
+    subject: reference
+    identity_columns:
+    - filing_id
+    - entry_ordinal
+    summary: The source element identifies each disclosure. Keep filing organization and affiliated group
+      totals separate. An indicator or an amount in a different period cannot establish current lobbying
+      expenditures.
+    coverage: Window. Local review covers the retained 2023_TEOS_XML_01A archive. Annual coverage depends
+      on the selected forms and qualified versions. Missing groups cannot establish zero activity.
+    measured_on: '2026-12-20'
+    grain: One direct item on Schedule C, excluding supplemental narratives.
+    columns:
+      filing_id: IRS OBJECT_ID of the parent return. Amendments keep separate IDs.
+      ein: Filing organization EIN as nine-character text with leading zeros.
+      source_xpath: Exact positional XML path of this item in the original return.
+      source_element: Local IRS name of this direct XML item.
+      source_locator_json: Same archive, XML member and index evidence as the parent.
+      value_raw: Original text of the direct scalar item, including indicators or hours. Groups have no
+        scalar value.
+      organization_name: Name lines reported in OrganizationBusinessName. No match to a committee is inferred.
+      listed_ein_raw: Raw EIN in a reported group, separate from the filing organization.
+      listed_ein_status: Reported identifiers have nine digits. The values absent, empty, invalid_format,
+        all_zero, all_nines, and same_as_filer distinguish other cases. No status establishes identity.
+      native_entry_json: Source item with expanded XML names, attributes, children, literal values and positional
+        paths.
+      amount_raw: Original text of a direct Schedule C scalar ending in Amt.
+      amount_status: Exact values have status exact. Other states are absent or empty. Groups and nonamount
+        fields use not_applicable.
+      filing_organizations_raw: Original text of FilingOrganizationsTotalAmt.
+      filing_organizations_status: Exact values have status exact. Other states are absent or empty.
+      affiliated_group_raw: Original text of AffiliatedGroupTotalAmt.
+      affiliated_group_status: Exact values have status exact. Other states are absent or empty.
+      submission_year: IRS archive year partition, distinct from the filing period.
+      entry_ordinal: One-based child position within the source document or supplementary group, including
+        children outside scope.
+      amount_usd: Exact whole US dollars from a direct Schedule C scalar ending in Amt. Missing values stay
+        NULL.
+      filing_organizations_usd: Exact whole US dollars from FilingOrganizationsTotalAmt. Missing values
+        stay NULL.
+      affiliated_group_usd: Exact whole US dollars from AffiliatedGroupTotalAmt. Missing values stay NULL.
+  irs990_schedule_f:
+    label: IRS Schedule F foreign grant groups
+    subject: reference
+    identity_columns:
+    - filing_id
+    - entry_ordinal
+    summary: Region, grant purpose or assistance type, cash and noncash amounts. A group may cover several
+      recipients and supplies no recipient identity.
+    coverage: Window. Local review covers the retained 2023_TEOS_XML_01A archive. Annual coverage depends
+      on the selected forms and qualified versions. Missing groups cannot establish zero activity.
+    measured_on: '2026-12-20'
+    grain: One organization or individual grant group on Schedule F.
+    columns:
+      filing_id: IRS OBJECT_ID of the parent return. Amendments keep separate IDs.
+      ein: Filing organization EIN as nine-character text with leading zeros.
+      source_xpath: Exact positional XML path of this item in the original return.
+      source_element: Local IRS name of this direct XML item.
+      source_locator_json: Same archive, XML member and index evidence as the parent.
+      region: Literal RegionTxt. A region may cover multiple countries.
+      purpose: PurposeOfGrantTxt in the foreign organization group.
+      assistance_type: TypeOfAssistanceTxt in the foreign individuals group.
+      recipient_count_raw: Reported RecipientCnt in a group of foreign individuals. Missing stays unknown.
+      native_entry_json: Source item with expanded XML names, attributes, children, literal values and positional
+        paths.
+      cash_raw: Original text of CashGrantAmt.
+      cash_status: Exact values have status exact. Other states are absent or empty.
+      noncash_raw: Original text of NonCashAssistanceAmt.
+      noncash_status: Exact values have status exact. Other states are absent or empty.
+      submission_year: IRS archive year partition, distinct from the filing period.
+      entry_ordinal: One-based child position within the source document or supplementary group, including
+        children outside scope.
+      cash_usd: Exact whole US dollars from CashGrantAmt. Missing values stay NULL.
+      noncash_usd: Exact whole US dollars from NonCashAssistanceAmt. Missing values stay NULL.
+  irs990_schedule_j:
+    label: IRS Schedule J compensation groups
+    subject: reference
+    identity_columns:
+    - filing_id
+    - entry_ordinal
+    summary: Compensation from the filing organization and related organizations appears separately. The
+      report may overlap Part VII. Never sum the schedules together.
+    coverage: Window. Local review covers the retained 2023_TEOS_XML_01A archive. Annual coverage depends
+      on the selected forms and qualified versions. Missing groups cannot establish zero activity.
+    measured_on: '2026-12-20'
+    grain: One reported officer, trustee or key employee compensation group on Schedule J.
+    columns:
+      filing_id: IRS OBJECT_ID of the parent return. Amendments keep separate IDs.
+      ein: Filing organization EIN as nine-character text with leading zeros.
+      source_xpath: Exact positional XML path of this item in the original return.
+      source_element: Local IRS name of this direct XML item.
+      source_locator_json: Same archive, XML member and index evidence as the parent.
+      person_name: Reported PersonNm on the compensation group.
+      business_name: Reported BusinessName lines. This field alone cannot determine whether a party is a
+        person or organization.
+      title: Reported TitleTxt. This does not establish an appointment interval.
+      native_entry_json: Source item with expanded XML names, attributes, children, literal values and positional
+        paths.
+      filing_compensation_raw: Original text of TotalCompensationFilingOrgAmt.
+      filing_compensation_status: Exact values have status exact. Other states are absent or empty.
+      related_compensation_raw: Original text of TotalCompensationRltdOrgsAmt.
+      related_compensation_status: Exact values have status exact. Other states are absent or empty.
+      submission_year: IRS archive year partition, distinct from the filing period.
+      entry_ordinal: One-based child position within the source document or supplementary group, including
+        children outside scope.
+      filing_compensation_usd: Exact whole US dollars from TotalCompensationFilingOrgAmt. Missing values
+        stay NULL.
+      related_compensation_usd: Exact whole US dollars from TotalCompensationRltdOrgsAmt. Missing values
+        stay NULL.
+  irs990_pf_grants:
+    label: IRS Form 990-PF grants paid
+    subject: reference
+    identity_columns:
+    - filing_id
+    - entry_ordinal
+    summary: Reported payment groups, including references to attached statements. Future approvals stay
+      separate. Each source path preserves the original evidence without inferring a recipient identity.
+    coverage: Window. Local review covers the retained 2023_TEOS_XML_01A archive. Annual coverage depends
+      on the selected forms and qualified versions. Missing groups cannot establish zero activity.
+    measured_on: '2026-12-20'
+    grain: One GrantOrContributionPdDurYrGrp under SupplementaryInformationGrp.
+    columns:
+      filing_id: IRS OBJECT_ID of the parent return. Amendments keep separate IDs.
+      ein: Filing organization EIN as nine-character text with leading zeros.
+      source_xpath: Exact positional XML path of this item in the original return.
+      source_element: Local IRS name of this direct XML item.
+      source_locator_json: Same archive, XML member and index evidence as the parent.
+      recipient_name_field: Name of the XML field used by the filer, or NULL if missing. A business field
+        can refer to a person or attachment. No recipient names, addresses or narrative appear here.
+      paid_raw: Original text of Amt in the paid group.
+      paid_status: Exact values have status exact. Other states are absent or empty.
+      submission_year: IRS archive year partition, distinct from the filing period.
+      entry_ordinal: One-based child position within the source document or supplementary group, including
+        children outside scope.
+      paid_usd: Exact whole US dollars from Amt in the paid group. Missing values stay NULL.
+  irs990_schedule_r:
+    label: IRS Form 990 Schedule R related organizations and transactions
+    subject: reference
+    identity_columns:
+    - filing_id
+    - entry_ordinal
+    summary: Source reports from Schedule R Parts II through V. Organization entries, filing-level answers
+      and individual transactions remain separate. An employer identification number (EIN) cannot establish
+      a shared legal identity.
+    coverage: Window. Full Form 990 returns admitted by the selected submission-year build. Local review
+      covers the retained 2023_TEOS_XML_01A archive. The filing period can differ from the submission year.
+      Parts I, VI and VII are outside scope. A missing item establishes no negative finding.
+    measured_on: '2026-12-20'
+    grain: One direct Schedule R organization group, transaction group or Part V indicator in a filing.
+    columns:
+      filing_id: IRS OBJECT_ID of the parent return. Amendments keep separate IDs.
+      ein: Filing organization EIN as nine-character text with leading zeros.
+      source_xpath: Exact positional XML path of this item in the original return.
+      part: Roman numeral II for exempt organizations, III for partnerships, IV for corporations or trusts,
+        V for transaction details or filing-level indicators.
+      source_element: Local IRS XML element name identifying the group or indicator.
+      organization_name: Reported organization or transaction counterparty name lines joined with a space.
+        A filing-level indicator has no named party.
+      related_ein_raw: Original EIN text in Parts II through IV. Retain placeholders and repeated filer
+        identifiers for review.
+      related_ein_status: Reported identifiers have nine digits. The values absent, empty, invalid_format,
+        all_zero, all_nines, same_as_filer and not_applicable distinguish other cases. No status establishes
+        identity.
+      exempt_code_section_raw: Literal ExemptCodeSectionTxt from Part II.
+      direct_controller_name: Reported direct controlling entity name lines joined with a space. The named
+        controller can differ from the filer.
+      direct_controller_na_raw: Literal DirectControllingNACd when reported.
+      controlled_organization_raw: Literal ControlledOrganizationInd in Parts II or IV.
+      transaction_type_raw: TransactionTypeTxt on a Part V transaction.
+      transaction_indicator_raw: Literal Part V filing-level answer for source_element.
+      involved_raw: Original InvolvedAmt text on a Part V transaction.
+      involved_status: exact, absent or empty on a transaction, otherwise not_applicable.
+      native_entry_json: Source item with expanded XML names, attributes, children, literal values and positional
+        paths.
+      source_locator_json: Same archive, XML member and index evidence as the parent.
+      submission_year: IRS archive year partition, distinct from the filing period.
+      entry_ordinal: One-based position among all direct children of Schedule R. Positions may skip items
+        outside the covered parts.
+      controlled_organization: Reported true or false indicator. Missing, empty, unrecognized and inapplicable
+        values stay NULL.
+      transaction_indicator: Reported true or false answer. NULL for absent, empty, unrecognized or inapplicable
+        values.
+      involved_usd: Exact whole US dollars from InvolvedAmt. Missing values stay NULL.
+  sec_adv_firms:
+    label: SEC FOIA Form ADV Part 1 investment advisers (RIAs and ERAs)
+    subject: reference
+    identity_columns:
+    - crd_number
+    - source_locator_json
+    summary: Monthly SEC FOIA Form ADV Part 1 Base records for Registered Investment Advisers (801-*) and
+      Exempt Reporting Advisers (802-*).
+    coverage: Window. Populated by Stream 3C canary-gated builds.
+    measured_on: '2026-12-23'
+    grain: One SEC Form ADV Part 1 RIA or ERA firm record keyed by (crd_number, source_locator_json).
+    columns:
+      crd_number: SEC IAPD / FINRA organization CRD number (^[1-9][0-9]{0,7}$).
+      adv_file_number: SEC Form ADV file number (801-* RIA or 802-* ERA).
+      adviser_type: 'Adviser classification: RIA or ERA.'
+      legal_name: Adviser legal name as stated on Form ADV Part 1.
+      dba_name: Primary business DBA name when distinct from legal_name.
+      cik: Optional 10-digit zero-padded SEC CIK reported on Item 1.D.
+      lei: Optional 20-character ISO 17442 LEI reported on Item 1.N.
+      city: Main office city.
+      state: Main office state code.
+      country: Main office country code.
+      filing_date: Reported Form ADV submission date.
+      source_sha256: SHA-256 digest of the source FOIA ZIP archive.
+      source_url: Official SEC FOIA ZIP URL.
+      observed_at: UTC capture timestamp.
+      source_locator_json: JSON archive, CSV member, and row locator.
+  sec_adv_schedule_a:
+    label: SEC FOIA Form ADV Schedule A direct owners
+    subject: reference
+    identity_columns:
+    - crd_number
+    - owner_record_sha256
+    summary: Direct owners of SEC RIAs and ERAs from monthly FOIA Schedule A CSVs. Natural-person rows (DE/FE/I
+      = I) null out organization owner names and stay internal evidence only.
+    coverage: Window. Populated by Stream 3C canary-gated builds.
+    measured_on: '2026-12-23'
+    grain: One Form ADV Schedule A direct owner disclosure keyed by (crd_number, owner_record_sha256); natural
+      persons remain internal_evidence_only.
+    columns:
+      crd_number: Adviser organization CRD number.
+      adv_file_number: Adviser SEC Form ADV file number (801-* or 802-*).
+      adviser_type: 'Adviser classification: RIA or ERA.'
+      owner_type_code: SEC DE/FE/I owner type code (DE, FE, or I).
+      owner_org_name: Corporate owner name for DE/FE rows; strictly NULL for natural persons (I).
+      owner_crd_number: Corporate owner CRD number when reported for DE/FE; NULL for I.
+      owner_record_sha256: Deterministic SHA-256 provenance digest of the disclosure row.
+      ownership_code_raw: Literal SEC ownership band code (NA, A, B, C, D, E).
+      ownership_range: Decoded official ownership range without fabricated point percentages.
+      ownership_min_pct: Lower bound percentage of the official SEC ownership band.
+      ownership_max_pct: Upper bound percentage of the official SEC ownership band.
+      title_or_status: Reported owner title or status.
+      acquired_date_raw: Literal date status acquired string.
+      control_person: Whether the owner is flagged as a control person.
+      is_natural_person: TRUE iff owner_type_code == I.
+      audience: internal_evidence_only for natural persons (I); publishable for DE/FE entities.
+      source_sha256: SHA-256 digest of the source FOIA ZIP archive.
+      source_url: Official SEC FOIA ZIP URL.
+      observed_at: UTC capture timestamp.
+      source_locator_json: JSON archive, CSV member, and row locator.
+  sec_adv_schedule_b:
+    label: SEC FOIA Form ADV Schedule B indirect owners
+    subject: reference
+    identity_columns:
+    - crd_number
+    - owner_record_sha256
+    summary: Indirect owners of SEC RIAs and ERAs from monthly FOIA Schedule B CSVs. Natural-person rows
+      (DE/FE/I = I) null out organization owner names and stay internal evidence only.
+    coverage: Window. Populated by Stream 3C canary-gated builds.
+    measured_on: '2026-12-23'
+    grain: One Form ADV Schedule B indirect owner disclosure keyed by (crd_number, owner_record_sha256);
+      natural persons remain internal_evidence_only.
+    columns:
+      crd_number: Adviser organization CRD number.
+      adv_file_number: Adviser SEC Form ADV file number (801-* or 802-*).
+      adviser_type: 'Adviser classification: RIA or ERA.'
+      owner_type_code: SEC DE/FE/I owner type code (DE, FE, or I).
+      owner_org_name: Corporate indirect owner name for DE/FE rows; strictly NULL for I.
+      owner_crd_number: Corporate indirect owner CRD number when reported for DE/FE; NULL for I.
+      owner_record_sha256: Deterministic SHA-256 provenance digest of the disclosure row.
+      entity_owned_name: Intermediate entity in which interest is owned.
+      ownership_code_raw: Literal SEC ownership band code (NA, A, B, C, D, E).
+      ownership_range: Decoded official ownership range without fabricated point percentages.
+      ownership_min_pct: Lower bound percentage of the official SEC ownership band.
+      ownership_max_pct: Upper bound percentage of the official SEC ownership band.
+      title_or_status: Reported indirect owner status.
+      acquired_date_raw: Literal date status acquired string.
+      control_person: Whether the indirect owner is flagged as a control person.
+      is_natural_person: TRUE iff owner_type_code == I.
+      audience: internal_evidence_only for natural persons (I); publishable for DE/FE entities.
+      source_sha256: SHA-256 digest of the source FOIA ZIP archive.
+      source_url: Official SEC FOIA ZIP URL.
+      observed_at: UTC capture timestamp.
+      source_locator_json: JSON archive, CSV member, and row locator.
+  sec_dera_form345_owners:
+    label: SEC DERA Form 3/4/5 insider standing roles
+    subject: reference
+    identity_columns:
+    - quarter
+    - accession_number
+    - owner_cik
+    summary: Standing officer/director/10%-owner relationships from SUBMISSION.tsv and REPORTINGOWNER.tsv
+      only; zero dollar trades, holdings, or residential addresses.
+    coverage: Window. Populated by Stream 3C canary-gated builds.
+    measured_on: '2026-12-23'
+    grain: One Form 3/4/5 insider standing-role record keyed by (quarter, accession_number, owner_cik).
+    columns:
+      quarter: SEC DERA quarter identifier (YYYYq[1-4]).
+      accession_number: EDGAR accession number.
+      filing_date: Filing date reported in SUBMISSION.tsv.
+      document_type: SEC form type (3, 4, 5, or amendment).
+      issuer_cik: 10-digit zero-padded issuer CIK.
+      issuer_name: Issuer name.
+      issuer_trading_symbol: Issuer trading symbol.
+      owner_cik: 10-digit zero-padded reporting owner CIK.
+      owner_name: Reporting owner name.
+      is_director: Director standing-role flag.
+      is_officer: Officer standing-role flag.
+      is_ten_percent_owner: 10% owner standing-role flag.
+      is_other: Other relationship flag.
+      officer_title: Officer title when reported.
+      other_text: Literal other relationship text when reported.
+      source_sha256: SHA-256 digest of the source DERA quarter ZIP.
+      source_url: Official SEC DERA/DSI ZIP URL.
+      observed_at: UTC capture timestamp.
+      source_locator_json: JSON archive, quarter, accession, and row locator.
+  sec_dera_13f_managers:
+    label: SEC DERA Form 13F institutional managers and co-managers
+    subject: reference
+    identity_columns:
+    - quarter
+    - accession_number
+    - other_manager_source
+    - source_locator_json
+    summary: Institutional investment manager and co-manager hierarchy from SUBMISSION, COVERPAGE, OTHERMANAGER,
+      and OTHERMANAGER2 only (INFOTABLE excluded).
+    coverage: Window. Populated by Stream 3C canary-gated builds.
+    measured_on: '2026-12-23'
+    grain: One Form 13F filing manager or co-manager hierarchy row keyed by (quarter, accession_number,
+      other_manager_source, source_locator_json).
+    columns:
+      quarter: SEC DERA quarter identifier (YYYYq[1-4]).
+      accession_number: EDGAR accession number.
+      filing_date: Filing date.
+      report_period: Report calendar or quarter date.
+      submission_type: Form 13F submission type.
+      filing_manager_cik: 10-digit zero-padded filing manager CIK.
+      filing_manager_name: Filing manager legal name.
+      filing_manager_crd: Optional filing manager CRD number.
+      filing_manager_file_number: Optional Form 13F file number.
+      other_manager_source: OTHERMANAGER, OTHERMANAGER2, or COVERPAGE_ONLY.
+      other_manager_cik: Optional 10-digit zero-padded co-manager CIK.
+      other_manager_name: Co-manager name.
+      other_manager_crd: Optional co-manager CRD number.
+      other_manager_file_number: Optional co-manager Form 13F file number.
+      sequence_number: Other-manager sequence or surrogate key.
+      source_sha256: SHA-256 digest of the source DERA quarter ZIP.
+      source_url: Official SEC DERA/DSI ZIP URL.
+      observed_at: UTC capture timestamp.
+      source_locator_json: JSON archive, quarter, accession, and row locator.
+  sec_dera_ncen_funds:
+    label: SEC DERA Form N-CEN fund service provider linkages
+    subject: reference
+    identity_columns:
+    - quarter
+    - accession_number
+    - service_provider_role
+    - source_locator_json
+    summary: Registered fund and series links to investment advisers, sub-advisers, custodians, and underwriters.
+    coverage: Window. Populated by Stream 3C canary-gated builds.
+    measured_on: '2026-12-23'
+    grain: One Form N-CEN fund or series service-provider link keyed by (quarter, accession_number, service_provider_role,
+      source_locator_json).
+    columns:
+      quarter: SEC DERA quarter identifier (YYYYq[1-4]).
+      accession_number: EDGAR accession number.
+      filing_date: Filing date.
+      registrant_cik: 10-digit zero-padded fund registrant CIK.
+      registrant_name: Fund registrant name.
+      registrant_lei: Optional registrant LEI.
+      series_id: Optional SEC series ID (S[0-9]{9}).
+      series_name: Fund series name.
+      series_lei: Optional fund series LEI.
+      service_provider_role: adviser, sub_adviser, custodian, or underwriter.
+      provider_name: Service provider name.
+      provider_crd: Optional service provider CRD number.
+      provider_file_number: Optional service provider SEC ADV file number.
+      provider_lei: Optional service provider LEI.
+      provider_cik: Optional service provider 10-digit CIK.
+      source_sha256: SHA-256 digest of the source DERA quarter ZIP.
+      source_url: Official SEC DERA/DSI ZIP URL.
+      observed_at: UTC capture timestamp.
+      source_locator_json: JSON archive, quarter, accession, and row locator.
+  sec_dera_formd_issuers:
+    label: SEC DERA Form D issuers and temporal previous names
+    subject: reference
+    identity_columns:
+    - quarter
+    - accession_number
+    - issuer_cik
+    summary: Issuer CIK, jurisdiction, and PREVIOUSNAMES temporal aliases from FORMDSUBMISSION.tsv and ISSUERS.tsv
+      only (RELATEDPERSONS.tsv excluded).
+    coverage: Window. Populated by Stream 3C canary-gated builds.
+    measured_on: '2026-12-23'
+    grain: One Form D issuer and previous-names record keyed by (quarter, accession_number, issuer_cik);
+      RELATEDPERSONS excluded.
+    columns:
+      quarter: SEC DERA quarter identifier (YYYYq[1-4]).
+      accession_number: EDGAR accession number.
+      filing_date: Filing date.
+      issuer_cik: 10-digit zero-padded issuer CIK.
+      entity_name: Current issuer entity name.
+      previous_names_json: JSON array of distinct former names from PREVIOUSNAMES.
+      jurisdiction_of_inc: Jurisdiction of incorporation.
+      entity_type: Reported entity type.
+      year_of_inc: Reported year of incorporation or status.
+      state_or_country: Issuer state or country.
+      industry_group_type: Form D industry group.
+      is_primary_issuer: Primary issuer flag.
+      source_sha256: SHA-256 digest of the source DERA quarter ZIP.
+      source_url: Official SEC DERA/DSI ZIP URL.
+      observed_at: UTC capture timestamp.
+      source_locator_json: JSON archive, quarter, accession, and row locator.
+  cisa_dotgov_domains:
+    label: CISA GetGov (.gov) domains
+    subject: reference
+    identity_columns:
+    - domain_name
+    summary: Canonical lowercase .gov domains from CISA cisagov/dotgov-data with security contact email
+      PII stripped.
+    coverage: Not a range. Pinned snapshot of CISA GetGov cisagov/dotgov-data current-full.csv with security_contact_email
+      PII stripped.
+    measured_on: '2026-12-23'
+    grain: One canonical lowercase .gov domain keyed by domain_name.
+    columns:
+      domain_name: Canonical lowercase ASCII .gov domain name.
+      domain_status: Publisher registration status reported by CISA GetGov.
+      domain_type_raw: Literal Domain type value reported in current-full.csv.
+      domain_type_group: Normalized domain sector group (federal, state, local, tribal, interstate, or other).
+      agency: Federal agency name when reported for Federal domains.
+      organization_name: Domain-holding organization or municipal office name.
+      city: Reported registrant city.
+      state: Two-letter US state or territory code when reported.
+      has_security_contact_email: Boolean indicating whether a security contact email was present (address
+        itself stripped).
+      observed_at: UTC capture timestamp of the pinned CISA snapshot.
+      source_locator_json: JSON provenance locator retaining commit SHA, CSV SHA-256, and row ordinal.
+  openstates_people:
+    label: OpenStates 50-state legislators
+    subject: reference
+    identity_columns:
+    - ocd_person_id
+    summary: CC0-1.0 state legislators across all 50 states, DC, and PR keyed by ocd-person UUID with personal
+      phone/email/residential addresses and full birth dates stripped.
+    coverage: Not a range. Pinned CC0-1.0 snapshot of github.com/openstates/people across all 50 states,
+      DC, and Puerto Rico; personal phone, email, residential addresses, and full birth dates stripped.
+    measured_on: '2026-12-23'
+    grain: One state legislator record keyed by ocd_person_id.
+    columns:
+      ocd_person_id: Canonical Open Civic Data UUIDv4 person identifier (ocd-person/<uuid>).
+      name: Full display name of the state legislator.
+      given_name: Given name when reported in OpenStates YAML.
+      family_name: Family name when reported in OpenStates YAML.
+      birth_year: Four-digit birth year only (month and day stripped for privacy).
+      primary_party: Primary political party affiliation.
+      other_names_json: JSON array of alternate names or former spellings.
+      external_ids_json: JSON object of publisher-stated external identifiers (bioguide, wikidata, votesmart,
+        ballotpedia).
+      state_code: Two-letter US state or territory postal code.
+      record_status: OpenStates directory bucket status (current or retired).
+      role_bucket: Normalized legislative role category.
+      source_locator_json: JSON provenance locator retaining pinned git commit, YAML path, and SHA-256.
+  openstates_organizations:
+    label: OpenStates state legislatures, chambers, and committees
+    subject: reference
+    identity_columns:
+    - ocd_organization_id
+    summary: CC0-1.0 state legislative bodies and committees keyed by ocd-organization UUID with parent
+      chamber hierarchy.
+    coverage: Not a range. Pinned CC0-1.0 snapshot of state legislatures, chambers, and legislative committees
+      from github.com/openstates/people.
+    measured_on: '2026-12-23'
+    grain: One state legislative body, chamber, or committee keyed by ocd_organization_id.
+    columns:
+      ocd_organization_id: Canonical Open Civic Data UUIDv4 organization identifier (ocd-organization/<uuid>).
+      name: Official name of the state legislature, chamber, or committee.
+      classification: OCD organization classification (legislature, upper, lower, committee).
+      chamber: Chamber classification when applicable (upper, lower, legislature).
+      jurisdiction: OCD jurisdiction identifier (e.g. ocd-jurisdiction/country:us/state:ca/government).
+      state_code: Two-letter US state or territory postal code.
+      parent_organization_id: Parent chamber or legislature ocd_organization_id when nested.
+      source_locator_json: JSON provenance locator retaining pinned git commit, YAML path, and SHA-256.
+  openstates_roles:
+    label: OpenStates legislative and committee roles
+    subject: reference
+    identity_columns:
+    - role_record_id
+    summary: Dated state legislator chamber tenures and legislative committee memberships linking Open Civic
+      Data person IDs to organization IDs.
+    coverage: Not a range. Pinned CC0-1.0 snapshot of dated state legislator chamber tenures and legislative
+      committee memberships.
+    measured_on: '2026-12-23'
+    grain: One state legislative or committee tenure row keyed by role_record_id.
+    columns:
+      role_record_id: Deterministic SHA-256 identifier for the legislator role record.
+      ocd_person_id: Canonical ocd-person UUID of the state legislator.
+      role_kind: Broad role category (legislator or committee_member).
+      role_type: Chamber or committee role type (upper, lower, legislature, committee).
+      ocd_organization_id: Canonical ocd-organization UUID of the chamber or committee when resolved.
+      jurisdiction: OCD jurisdiction identifier.
+      state_code: Two-letter US state or territory postal code.
+      district: Legislative district label as reported.
+      party: Party affiliation during the role.
+      role_title: Title or committee position (e.g. Senator, Representative, Chair).
+      start_date: Stated ISO-8601 role start date when present.
+      end_date: Stated ISO-8601 role end date when present.
+      source_locator_json: JSON provenance locator retaining pinned git commit, YAML path, and role index.
+  usac_erate_service_providers:
+    label: USAC E-Rate telecom service providers
+    subject: reference
+    identity_columns:
+    - spin
+    summary: E-Rate telecom service providers (SPIN) from opendata.usac.org Socrata with 10-digit leading-zero-preserving
+      TEXT FCC FRNs.
+    coverage: Not a range. Pinned USAC Open Data Socrata snapshot of E-Rate telecom service providers (SPIN)
+      with 10-digit leading-zero-preserving TEXT FCC FRNs.
+    measured_on: '2026-12-23'
+    grain: One E-Rate telecom service provider keyed by spin.
+    columns:
+      spin: USAC Service Provider Identification Number (SPIN).
+      service_provider_name: Official service provider legal name.
+      dba_name: Doing-business-as name when reported.
+      fcc_frn: 10-digit leading-zero-preserving TEXT FCC Registration Number (non-zero; NULL when invalid/absent).
+      frn_status: Validation status of the reported FCC FRN (valid, padded, invalid_all_zero, invalid_format,
+        absent).
+      city: Service provider city.
+      state: Two-letter state abbreviation.
+      zip5: Leading-zero-preserving 5-digit ZIP code.
+      status_raw: Literal USAC provider status string.
+      source_locator_json: JSON provenance locator retaining Socrata dataset ID, raw FRN, SHA-256, and row
+        ordinal.
+  usac_erate_billed_entities:
+    label: USAC E-Rate schools and libraries
+    subject: reference
+    identity_columns:
+    - ben
+    summary: 'E-Rate billed entities (BEN: schools, school districts, and libraries) from opendata.usac.org
+      Socrata with 10-digit leading-zero-preserving TEXT FCC FRNs.'
+    coverage: Not a range. Pinned USAC Open Data Socrata snapshot of E-Rate billed entities (schools, school
+      districts, and libraries) with 10-digit leading-zero-preserving TEXT FCC FRNs.
+    measured_on: '2026-12-23'
+    grain: One E-Rate billed entity keyed by ben.
+    columns:
+      ben: USAC Billed Entity Number (BEN).
+      billed_entity_name: Official school, district, or library name.
+      entity_type: USAC entity type classification (School, School District, Library, Consortium).
+      fcc_frn: 10-digit leading-zero-preserving TEXT FCC Registration Number (non-zero; NULL when invalid/absent).
+      frn_status: Validation status of the reported FCC FRN (valid, padded, invalid_all_zero, invalid_format,
+        absent).
+      city: Billed entity city.
+      state: Two-letter state abbreviation.
+      zip5: Leading-zero-preserving 5-digit ZIP code.
+      status_raw: Literal USAC entity status string.
+      source_locator_json: JSON provenance locator retaining Socrata dataset ID, raw FRN, SHA-256, and row
+        ordinal.
+  epa_tri_facilities:
+    label: EPA TRI reporting facilities and parent companies
+    subject: reference
+    identity_columns:
+    - facility_year_id
+    summary: Annual Toxics Release Inventory facility registry metadata (TRIFD, FRS ID, NAICS, standardized
+      parent company, parent DUNS) from official EPA TRI Basic Data Files.
+    coverage: Window. Pinned annual EPA TRI Basic Data Files facility and standardized parent-company records
+      (broken mv_tri_basic_download endpoint forbidden).
+    measured_on: '2026-12-23'
+    grain: One EPA TRI reporting facility per reporting year keyed by facility_year_id.
+    columns:
+      facility_year_id: Deterministic identifier combining reporting_year and tri_facility_id.
+      reporting_year: EPA TRI calendar reporting year.
+      tri_facility_id: 15-character EPA TRI Facility ID (5-digit ZIP prefix plus 10 uppercase alphanumerics;
+        non-merge facility key).
+      frs_id: 12-digit EPA Facility Registry Service ID starting with 1100 when valid (non-merge facility
+        key).
+      frs_status: Validation status of frs_id (valid, invalid_format, absent).
+      facility_name: Reported industrial facility name.
+      city: Facility city.
+      county: Facility county.
+      state: Two-letter facility state code.
+      zip5: Leading-zero-preserving 5-digit facility ZIP code.
+      naics_primary: Primary 6-digit NAICS industry code.
+      industry_sector: EPA TRI industry sector label.
+      parent_company_name: Facility-reported parent company name.
+      standardized_parent_company_name: EPA-standardized corporate parent name.
+      parent_company_db_num: Reported parent company Dun & Bradstreet number when present.
+      source_locator_json: JSON provenance locator retaining TRI Basic ZIP URL, SHA-256, CSV member, and
+        row ordinal.
+  epa_tri_releases:
+    label: EPA TRI chemical release totals
+    subject: reference
+    identity_columns:
+    - release_record_id
+    summary: Facility-chemical release quantities kept strictly in spicy-regs (never exported into spicyentities).
+    coverage: Window. Pinned annual EPA TRI Basic Data Files chemical release quantities kept strictly in
+      spicy-regs (never exported to spicyentities).
+    measured_on: '2026-12-23'
+    grain: One facility-year-chemical release record keyed by release_record_id.
+    columns:
+      release_record_id: Deterministic SHA-256 identifier of the facility-chemical release record.
+      reporting_year: EPA TRI calendar reporting year.
+      tri_facility_id: 15-character EPA TRI Facility ID linking to epa_tri_facilities.
+      chemical_name: EPA TRI listed toxic chemical name.
+      unit_of_measure: Reported release unit (Pounds or Grams).
+      total_releases: Literal reported total releases string preserving publisher precision.
+      onsite_releases: Literal reported on-site releases string.
+      offsite_releases: Literal reported off-site releases string.
+      source_locator_json: JSON provenance locator retaining TRI Basic ZIP URL, SHA-256, CSV member, and
+        row ordinal.
+  opm_plum_positions:
+    label: OPM Plum Book political appointees
+    subject: reference
+    identity_columns:
+    - position_record_id
+    summary: Occupied statutory political-appointee executive positions (PAS, PA, NA, SC; excluding career
+      CA and vacant seats) from OPM Plum SPA CSV/JSON and GovInfo GPO-PLUMBOOK-2024.pdf.
+    coverage: Not a range. Pinned snapshot of occupied statutory political-appointee executive positions
+      (PAS, PA, NA, SC; career CA and vacant seats excluded) from OPM Plum Reporting and GovInfo GPO-PLUMBOOK-2024.
+    measured_on: '2026-12-23'
+    grain: One occupied political-appointee executive position row keyed by position_record_id.
+    columns:
+      position_record_id: Deterministic SHA-256 identifier for the occupied appointee position.
+      agency_name: Cabinet department or independent federal agency name.
+      organization_name: Sub-agency, bureau, or office name.
+      position_title: Official executive position title.
+      incumbent_name: Incumbent appointee name (vacant seats excluded).
+      appointment_type: Statutory appointment authority code (PAS, PA, NA, or SC; career CA excluded).
+      is_senior_publishable: True for PAS, PA, and NA senior political appointees; False for Schedule C
+        (SC) staff.
+      pay_plan: Federal pay plan code (e.g. EX, ES, GS).
+      level_or_grade: Executive level or pay grade.
+      tenure: Statutory term length when specified.
+      location: Duty station city and state.
+      incumbent_start_date: Reported incumbent start date when available.
+      expiration_date: Statutory term expiration date when fixed-term.
+      publication_date: Plum Book or SPA snapshot publication date.
+      source_format: Ingested source format (opm_spa_csv, opm_spa_json, or govinfo_pdf).
+      source_locator_json: JSON provenance locator retaining source URL, SHA-256, page or row index.
+  state_business_charters:
+    label: U.S. state business charters
+    subject: reference
+    identity_columns:
+    - state_charter_id
+    summary: One row per jurisdiction-scoped state corporate charter filing, partitioned by jurisdiction.
+      Preserves charter numbers strictly as text (including leading zeros), keeps blank publisher status
+      verbatim as 'unknown', and flags commercial registered-agent names and mail-drop or high-fanout addresses.
+    coverage: Not a range. Pinned public Secretary of State bulk registry snapshot starting with the Connecticut
+      Socrata canary (US-CT) and expanding to additional free bulk states; blocked endpoints are recorded
+      as explicit unavailable_gap receipts without bypassing WAF or CAPTCHA gates.
+    measured_on: '2026-12-24'
+    grain: One row per composite state_charter_id (US-<STATE>|<charter_number>) in the latest verified state
+      bulk snapshot.
+    columns:
+      state_charter_id: Composite RefSpec state-charter-id formatted as US-<STATE>|<charter_number> preserving
+        leading zeros verbatim.
+      jurisdiction: ISO 3166-2 US state/territory code (e.g. US-CT, US-NY, US-CO). Partition column.
+      charter_number_raw: State-issued filing/charter identifier preserved strictly as text (never integer/float
+        coerced).
+      legal_name: Registered legal entity name as published by the state registry.
+      normalized_name: Deterministic uppercase ASCII-normalized legal name for matching and deduplication.
+      entity_type_raw: Raw publisher legal-entity form (LLC, CORP, LP, LLP, NONPROFIT, FOREIGN_CORP, etc.).
+      domestic_or_foreign: Domestic vs foreign qualification indicator ('domestic', 'foreign', or 'unknown').
+      formation_jurisdiction: Normalized jurisdiction of formation (e.g. US-DE, US-CT) when reported.
+      status_raw: Verbatim publisher filing status text (NULL when blank).
+      status_norm: Normalized status ('active', 'dissolved', 'forfeited', 'merged', 'withdrawn', 'unknown');
+        blank status always stays 'unknown'.
+      formation_date: Date of initial state charter formation or registration.
+      dissolution_date: Date of dissolution, withdrawal, or termination when reported.
+      principal_address_norm: USPS building-level normalized principal office address ('STREET | CITY | ST',
+        suite/unit stripped).
+      principal_zip5: 5-digit US ZIP code for the principal office address (placeholders 00000/99999 nulled).
+      mailing_address_norm: USPS building-level normalized mailing address ('STREET | CITY | ST').
+      registered_agent_name_raw: Verbatim registered agent name as published by the state registry.
+      registered_agent_name_norm: Normalized registered agent name used by the statutory-agent stoplist brake.
+      registered_agent_address_norm: USPS building-level normalized registered agent office address.
+      is_statutory_agent_name: TRUE when registered_agent_name_norm matches a commercial RA seed or dynamic
+        >20-charter fanout brake; forbidden as a merge/blocking key.
+      is_statutory_agent_address: TRUE when registered agent or principal address matches a commercial RA
+        hub, PO_BOX/PMB/CMRA mail-drop, or dynamic >20-charter fanout brake; forbidden as a merge/blocking
+        key.
+      release_date: UTC date of the published state registry export snapshot.
+      source_locator_json: Compact JSON locator naming jurisdiction, request_url, response_sha256, observed_at,
+        ordinal, and raw charter number.
+  state_corporate_managers:
+    label: State charter corporate-only managers and officers
+    subject: reference
+    identity_columns:
+    - charter_id
+    - manager_name_norm
+    - manager_role_raw
+    summary: Corporate entities listed as managers, managing members, officers, or general partners of state-chartered
+      entities. Every natural-person LLC member, officer, director, or organizer and every commercial statutory
+      registered agent is stripped at ingest.
+    coverage: Not a range. Pinned public Secretary of State principals snapshot filtered strictly to corporate
+      managers; all natural-person LLC members, officers, directors, and organizers are excluded at ingest.
+    measured_on: '2026-12-24'
+    grain: One row per unique (charter_id, manager_name_norm, manager_role_raw) corporate manager assertion.
+    columns:
+      charter_id: Managed entity's composite state_charter_id (US-<STATE>|<charter_number>).
+      manager_name_raw: Verbatim corporate manager/officer legal name (strictly non-natural-person, non-statutory-agent).
+      manager_name_norm: Normalized uppercase corporate manager name.
+      manager_role_raw: Verbatim role/title reported by the state registry (e.g. Managing Member, Manager,
+        General Partner).
+      manager_charter_id_optional: Optional composite state_charter_id of the corporate manager when explicitly
+        reported by the state registry.
+      source_locator_json: Compact JSON locator pointing to the retained state principals/officers export
+        row.
+  state_statutory_agent_stoplist:
+    label: Statutory registered-agent and commercial mail-drop stoplist
+    subject: reference
+    identity_columns:
+    - entry_kind
+    - normalized_key
+    summary: Combined deterministic seed list and dynamic DuckDB >20-charter high-fanout brake for commercial
+      registered-agent names, commercial RA office buildings, and PO Box, PMB, or CMRA mail-drops. Consumed
+      read-only by SpicyEntities to forbid false merges and blocking collapses.
+    coverage: Not a range. Snapshot stoplist combining deterministic commercial registered-agent seeds with
+      dynamic >20-charter high-fanout keys mined over the corresponding state_business_charters build.
+    measured_on: '2026-12-24'
+    grain: One row per (entry_kind, normalized_key) stoplisted registered agent name or building address.
+    columns:
+      entry_kind: 'Stoplist key domain: ''agent_name'' or ''address''.'
+      normalized_key: Canonical uppercase suffix-stripped registered-agent name or USPS building key ('STREET
+        | CITY | ST').
+      distinct_charter_count: Count of distinct state_charter_id filings observed at this key in the corpus
+        (0 for unobserved deterministic seeds).
+      jurisdictions: JSON array of ISO 3166-2 jurisdictions (e.g. ['US-CT','US-DE']) where this key was observed.
+      source_basis: 'Basis for stoplisting: ''seed_known_ra'', ''dynamic_fanout_gt_20'', ''both'', or ''mail_drop_pobox''.'

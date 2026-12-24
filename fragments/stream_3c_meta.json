@@ -1,0 +1,1625 @@
+{
+  "schema_version": "wave3.spicy_regs_meta_fragment.v1",
+  "stream": "3C",
+  "tickets": [
+    "ss-ff6a",
+    "ss-8lov"
+  ],
+  "odcs_contracts_family_tables": {
+    "irs-form990": [
+      "irs990_filings",
+      "irs990_grants",
+      "irs990_officers",
+      "irs990_pf_grants",
+      "irs990_schedule_c",
+      "irs990_schedule_f",
+      "irs990_schedule_j",
+      "irs990_schedule_r"
+    ],
+    "sec-foia-adv": [
+      "sec_adv_firms",
+      "sec_adv_schedule_a",
+      "sec_adv_schedule_b"
+    ],
+    "sec-dera-bulk": [
+      "sec_dera_13f_managers",
+      "sec_dera_form345_owners",
+      "sec_dera_formd_issuers",
+      "sec_dera_ncen_funds"
+    ]
+  },
+  "data_dictionary_tables_additions": [
+    "irs990_schedule_c",
+    "irs990_schedule_f",
+    "irs990_schedule_j",
+    "irs990_pf_grants",
+    "irs990_schedule_r",
+    "sec_adv_firms",
+    "sec_adv_schedule_a",
+    "sec_adv_schedule_b",
+    "sec_dera_form345_owners",
+    "sec_dera_13f_managers",
+    "sec_dera_ncen_funds",
+    "sec_dera_formd_issuers"
+  ],
+  "mcp_server_tables_additions": [
+    "irs990_schedule_c",
+    "irs990_schedule_f",
+    "irs990_schedule_j",
+    "irs990_pf_grants",
+    "irs990_schedule_r",
+    "sec_adv_firms",
+    "sec_adv_schedule_a",
+    "sec_adv_schedule_b",
+    "sec_dera_form345_owners",
+    "sec_dera_13f_managers",
+    "sec_dera_ncen_funds",
+    "sec_dera_formd_issuers"
+  ],
+  "table_joins_additions": [
+    {
+      "from_table": "irs990_schedule_c",
+      "from_columns": [
+        "filing_id",
+        "ein"
+      ],
+      "to_table": "irs990_filings",
+      "to_columns": [
+        "filing_id",
+        "ein"
+      ],
+      "expected_cardinality": "one",
+      "note": "Each Schedule C item belongs to its source filing. No recipient identity is inferred."
+    },
+    {
+      "from_table": "irs990_schedule_f",
+      "from_columns": [
+        "filing_id",
+        "ein"
+      ],
+      "to_table": "irs990_filings",
+      "to_columns": [
+        "filing_id",
+        "ein"
+      ],
+      "expected_cardinality": "one",
+      "note": "Each Schedule F item belongs to its source filing. No recipient identity is inferred."
+    },
+    {
+      "from_table": "irs990_schedule_j",
+      "from_columns": [
+        "filing_id",
+        "ein"
+      ],
+      "to_table": "irs990_filings",
+      "to_columns": [
+        "filing_id",
+        "ein"
+      ],
+      "expected_cardinality": "one",
+      "note": "Each Schedule J item belongs to its source filing. No recipient identity is inferred."
+    },
+    {
+      "from_table": "irs990_pf_grants",
+      "from_columns": [
+        "filing_id",
+        "ein"
+      ],
+      "to_table": "irs990_filings",
+      "to_columns": [
+        "filing_id",
+        "ein"
+      ],
+      "expected_cardinality": "one",
+      "note": "Each Form 990-PF grant item belongs to its source filing. Personal recipient fields are withheld."
+    },
+    {
+      "from_table": "irs990_schedule_r",
+      "from_columns": [
+        "filing_id",
+        "ein"
+      ],
+      "to_table": "irs990_filings",
+      "to_columns": [
+        "filing_id",
+        "ein"
+      ],
+      "expected_cardinality": "one",
+      "note": "Each Schedule R item belongs to its source filing. Related entities require corroborated EIN hygiene."
+    },
+    {
+      "from_table": "sec_adv_schedule_a",
+      "from_columns": [
+        "crd_number"
+      ],
+      "to_table": "sec_adv_firms",
+      "to_columns": [
+        "crd_number"
+      ],
+      "expected_cardinality": "one",
+      "note": "Direct owner disclosures belong to the filing adviser CRD number."
+    },
+    {
+      "from_table": "sec_adv_schedule_b",
+      "from_columns": [
+        "crd_number"
+      ],
+      "to_table": "sec_adv_firms",
+      "to_columns": [
+        "crd_number"
+      ],
+      "expected_cardinality": "one",
+      "note": "Indirect owner disclosures belong to the filing adviser CRD number."
+    }
+  ],
+  "explorer_sources_additions": [
+    {
+      "family": "sec-foia-adv",
+      "label": "SEC FOIA Form ADV Part 1 & Schedule A/B",
+      "tables": [
+        "sec_adv_firms",
+        "sec_adv_schedule_a",
+        "sec_adv_schedule_b"
+      ]
+    },
+    {
+      "family": "sec-dera-bulk",
+      "label": "SEC DERA Bulk Ownership & Fund Filings (3/4/5, 13F, N-CEN, Form D)",
+      "tables": [
+        "sec_dera_form345_owners",
+        "sec_dera_13f_managers",
+        "sec_dera_ncen_funds",
+        "sec_dera_formd_issuers"
+      ]
+    }
+  ],
+  "table_metadata_additions": {
+    "irs990_filings": {
+      "table": "irs990_filings",
+      "label": "IRS Form 990 nonprofit filings",
+      "summary": "Selected Form 990, 990-EZ, 990-PF and 990-T headers. Financial totals depend on the form. Only Form 990 supports Parts VIII and IX reconciliation.",
+      "coverage": "Window. Check the return_types in the annual summary. The default is Form 990. The expanded local replay also covers Forms 990-EZ, 990-PF and 990-T from the retained 2023_TEOS_XML_01A batch. Excludes e-Postcards and separate political organization filings.",
+      "kind": "window",
+      "measured_on": "2026-12-20",
+      "data_quality": null,
+      "columns": [
+        {
+          "column_name": "filing_id",
+          "column_type": "VARCHAR",
+          "description": "Exact 18-digit IRS member OBJECT_ID, unique across all filing partitions. Distinct amended returns keep their own filing IDs."
+        },
+        {
+          "column_name": "ein",
+          "column_type": "VARCHAR",
+          "description": "Filing organization EIN as nine-character text with leading zeros retained."
+        },
+        {
+          "column_name": "organization_name",
+          "column_type": "VARCHAR",
+          "description": "Literal CSV TAXPAYER_NAME for a matched filing. For an XML-only filing, the available filer business-name lines joined with a space, or NULL if both are absent."
+        },
+        {
+          "column_name": "return_id",
+          "column_type": "VARCHAR",
+          "description": "Literal CSV RETURN_ID for a matched filing. SQL NULL for an XML-only legacy filing."
+        },
+        {
+          "column_name": "tax_period",
+          "column_type": "VARCHAR",
+          "description": "Literal CSV TAX_PERIOD for a matched filing, checked against the XML tax period end month. For an XML-only filing, YYYYMM from TaxPeriodEndDt."
+        },
+        {
+          "column_name": "return_type",
+          "column_type": "VARCHAR",
+          "description": "Canonical XML return type. The index may use 990O, 990EO or 990PR in legacy years. Keep the original code in index_native_json where present."
+        },
+        {
+          "column_name": "return_version",
+          "column_type": "VARCHAR",
+          "description": "Literal XML returnVersion. Additional forms require separate version review. An unqualified version is quarantined or refused."
+        },
+        {
+          "column_name": "tax_year",
+          "column_type": "VARCHAR",
+          "description": "Literal XML TaxYr; missing remains NULL."
+        },
+        {
+          "column_name": "tax_period_begin",
+          "column_type": "VARCHAR",
+          "description": "Literal XML TaxPeriodBeginDt; missing remains NULL."
+        },
+        {
+          "column_name": "tax_period_end",
+          "column_type": "VARCHAR",
+          "description": "Literal XML TaxPeriodEndDt, checked against the matched CSV tax period where available."
+        },
+        {
+          "column_name": "amended_raw",
+          "column_type": "VARCHAR",
+          "description": "Literal AmendedReturnInd. Absence is NULL and does not imply an original or unamended return."
+        },
+        {
+          "column_name": "amended_status",
+          "column_type": "VARCHAR",
+          "description": "absent, empty or reported. Source amendment labels do not establish which filing supersedes another."
+        },
+        {
+          "column_name": "document_cnt_status",
+          "column_type": "VARCHAR",
+          "description": "matched, redacted_fewer or absent comparing ReturnData/@documentCnt against observed direct child documents. Records IRS-redacted attachments explicitly; observed exceeding declared refuses."
+        },
+        {
+          "column_name": "revenue_raw",
+          "column_type": "VARCHAR",
+          "description": "Reported total revenue in Form 990 Part I or Form 990-EZ. See the corresponding status for missing values."
+        },
+        {
+          "column_name": "expenses_raw",
+          "column_type": "VARCHAR",
+          "description": "Reported total expenses in Form 990 Part I or Form 990-EZ. See the corresponding status for missing values."
+        },
+        {
+          "column_name": "grants_paid_raw",
+          "column_type": "VARCHAR",
+          "description": "Literal XML spelling of Part I current-year grants and similar amounts paid; NULL may mean absent or empty as its status records."
+        },
+        {
+          "column_name": "revenue_status",
+          "column_type": "VARCHAR",
+          "description": "exact, absent, empty or not_applicable. Only exact supplies a numeric amount. Unknown amount syntax quarantines or refuses the build."
+        },
+        {
+          "column_name": "expenses_status",
+          "column_type": "VARCHAR",
+          "description": "exact, absent, empty or not_applicable. Only exact supplies a numeric amount. Unknown amount syntax quarantines or refuses the build."
+        },
+        {
+          "column_name": "grants_paid_status",
+          "column_type": "VARCHAR",
+          "description": "exact, absent, empty or not_applicable. Only exact supplies a numeric amount. Unknown amount syntax quarantines or refuses the build."
+        },
+        {
+          "column_name": "revenue_reconciliation",
+          "column_type": "VARCHAR",
+          "description": "Part I compared with Part VIII. Values are matched, different or missing_field on Form 990 and not_applicable on other forms."
+        },
+        {
+          "column_name": "expenses_reconciliation",
+          "column_type": "VARCHAR",
+          "description": "Part I compared with Part IX. Values are matched, different or missing_field on Form 990 and not_applicable on other forms."
+        },
+        {
+          "column_name": "schedule_i_status",
+          "column_type": "VARCHAR",
+          "description": "Schedule I is present or absent on Form 990 and not_applicable on other forms. Absence does not establish zero grants."
+        },
+        {
+          "column_name": "index_native_json",
+          "column_type": "VARCHAR",
+          "description": "Complete literal CSV row for a matched filing, including DLN, SUB_DATE, and unrecognized columns. SQL NULL for an XML-only legacy filing."
+        },
+        {
+          "column_name": "source_locator_json",
+          "column_type": "VARCHAR",
+          "description": "Archive descriptor, member name, and original archive and member SHA-256 digests. For 2019–2020, archive_year and index_match describe same_year or adjacent_year matches with the actual CSV descriptor, index_year, and row ordinal. xml_only_unindexed uses JSON null for index, index_year, and index_row."
+        },
+        {
+          "column_name": "submission_year",
+          "column_type": "INTEGER",
+          "description": "Year under which the IRS lists the XML archive for 2019–2020. For 2021 onward, the archive and matched annual index share the same year. This partition column is distinct from the tax year and tax period."
+        },
+        {
+          "column_name": "revenue_usd",
+          "column_type": "DECIMAL(38,0)",
+          "description": "Exact whole US dollars of total revenue in Form 990 Part I or Form 990-EZ. NULL on PF and T."
+        },
+        {
+          "column_name": "expenses_usd",
+          "column_type": "DECIMAL(38,0)",
+          "description": "Exact whole US dollars of total expenses in Form 990 Part I or Form 990-EZ. NULL on PF and T."
+        },
+        {
+          "column_name": "grants_paid_usd",
+          "column_type": "DECIMAL(38,0)",
+          "description": "Part I current-year grants and similar amounts paid in reported whole US dollars as exact decimal(38,0); no scaling, currency conversion or invented zero."
+        }
+      ],
+      "subject": "reference",
+      "grain": "One Form 990 filing per filing_id across all submission years. Distinct amended returns remain separate rows.",
+      "identity_columns": [
+        "filing_id"
+      ]
+    },
+    "irs990_schedule_c": {
+      "table": "irs990_schedule_c",
+      "label": "IRS Schedule C lobbying and political activity",
+      "summary": "The source element identifies each disclosure. Keep filing organization and affiliated group totals separate. An indicator or an amount in a different period cannot establish current lobbying expenditures.",
+      "coverage": "Window. Local review covers the retained 2023_TEOS_XML_01A archive. Annual coverage depends on the selected forms and qualified versions. Missing groups cannot establish zero activity.",
+      "kind": "window",
+      "measured_on": "2026-12-20",
+      "data_quality": null,
+      "columns": [
+        {
+          "column_name": "filing_id",
+          "column_type": "VARCHAR",
+          "description": "IRS OBJECT_ID of the parent return. Amendments keep separate IDs."
+        },
+        {
+          "column_name": "ein",
+          "column_type": "VARCHAR",
+          "description": "Filing organization EIN as nine-character text with leading zeros."
+        },
+        {
+          "column_name": "source_xpath",
+          "column_type": "VARCHAR",
+          "description": "Exact positional XML path of this item in the original return."
+        },
+        {
+          "column_name": "source_element",
+          "column_type": "VARCHAR",
+          "description": "Local IRS name of this direct XML item."
+        },
+        {
+          "column_name": "source_locator_json",
+          "column_type": "VARCHAR",
+          "description": "Same archive, XML member and index evidence as the parent."
+        },
+        {
+          "column_name": "value_raw",
+          "column_type": "VARCHAR",
+          "description": "Original text of the direct scalar item, including indicators or hours. Groups have no scalar value."
+        },
+        {
+          "column_name": "organization_name",
+          "column_type": "VARCHAR",
+          "description": "Name lines reported in OrganizationBusinessName. No match to a committee is inferred."
+        },
+        {
+          "column_name": "listed_ein_raw",
+          "column_type": "VARCHAR",
+          "description": "Raw EIN in a reported group, separate from the filing organization."
+        },
+        {
+          "column_name": "listed_ein_status",
+          "column_type": "VARCHAR",
+          "description": "Reported identifiers have nine digits. The values absent, empty, invalid_format, all_zero, all_nines, and same_as_filer distinguish other cases. No status establishes identity."
+        },
+        {
+          "column_name": "native_entry_json",
+          "column_type": "VARCHAR",
+          "description": "Source item with expanded XML names, attributes, children, literal values and positional paths."
+        },
+        {
+          "column_name": "amount_raw",
+          "column_type": "VARCHAR",
+          "description": "Original text of a direct Schedule C scalar ending in Amt."
+        },
+        {
+          "column_name": "amount_status",
+          "column_type": "VARCHAR",
+          "description": "Exact values have status exact. Other states are absent or empty. Groups and nonamount fields use not_applicable."
+        },
+        {
+          "column_name": "filing_organizations_raw",
+          "column_type": "VARCHAR",
+          "description": "Original text of FilingOrganizationsTotalAmt."
+        },
+        {
+          "column_name": "filing_organizations_status",
+          "column_type": "VARCHAR",
+          "description": "Exact values have status exact. Other states are absent or empty."
+        },
+        {
+          "column_name": "affiliated_group_raw",
+          "column_type": "VARCHAR",
+          "description": "Original text of AffiliatedGroupTotalAmt."
+        },
+        {
+          "column_name": "affiliated_group_status",
+          "column_type": "VARCHAR",
+          "description": "Exact values have status exact. Other states are absent or empty."
+        },
+        {
+          "column_name": "submission_year",
+          "column_type": "INTEGER",
+          "description": "IRS archive year partition, distinct from the filing period."
+        },
+        {
+          "column_name": "entry_ordinal",
+          "column_type": "INTEGER",
+          "description": "One-based child position within the source document or supplementary group, including children outside scope."
+        },
+        {
+          "column_name": "amount_usd",
+          "column_type": "DECIMAL(38,0)",
+          "description": "Exact whole US dollars from a direct Schedule C scalar ending in Amt. Missing values stay NULL."
+        },
+        {
+          "column_name": "filing_organizations_usd",
+          "column_type": "DECIMAL(38,0)",
+          "description": "Exact whole US dollars from FilingOrganizationsTotalAmt. Missing values stay NULL."
+        },
+        {
+          "column_name": "affiliated_group_usd",
+          "column_type": "DECIMAL(38,0)",
+          "description": "Exact whole US dollars from AffiliatedGroupTotalAmt. Missing values stay NULL."
+        }
+      ],
+      "subject": "reference",
+      "grain": "One direct item on Schedule C, excluding supplemental narratives.",
+      "identity_columns": [
+        "filing_id",
+        "entry_ordinal"
+      ]
+    },
+    "irs990_schedule_f": {
+      "table": "irs990_schedule_f",
+      "label": "IRS Schedule F foreign grant groups",
+      "summary": "Region, grant purpose or assistance type, cash and noncash amounts. A group may cover several recipients and supplies no recipient identity.",
+      "coverage": "Window. Local review covers the retained 2023_TEOS_XML_01A archive. Annual coverage depends on the selected forms and qualified versions. Missing groups cannot establish zero activity.",
+      "kind": "window",
+      "measured_on": "2026-12-20",
+      "data_quality": null,
+      "columns": [
+        {
+          "column_name": "filing_id",
+          "column_type": "VARCHAR",
+          "description": "IRS OBJECT_ID of the parent return. Amendments keep separate IDs."
+        },
+        {
+          "column_name": "ein",
+          "column_type": "VARCHAR",
+          "description": "Filing organization EIN as nine-character text with leading zeros."
+        },
+        {
+          "column_name": "source_xpath",
+          "column_type": "VARCHAR",
+          "description": "Exact positional XML path of this item in the original return."
+        },
+        {
+          "column_name": "source_element",
+          "column_type": "VARCHAR",
+          "description": "Local IRS name of this direct XML item."
+        },
+        {
+          "column_name": "source_locator_json",
+          "column_type": "VARCHAR",
+          "description": "Same archive, XML member and index evidence as the parent."
+        },
+        {
+          "column_name": "region",
+          "column_type": "VARCHAR",
+          "description": "Literal RegionTxt. A region may cover multiple countries."
+        },
+        {
+          "column_name": "purpose",
+          "column_type": "VARCHAR",
+          "description": "PurposeOfGrantTxt in the foreign organization group."
+        },
+        {
+          "column_name": "assistance_type",
+          "column_type": "VARCHAR",
+          "description": "TypeOfAssistanceTxt in the foreign individuals group."
+        },
+        {
+          "column_name": "recipient_count_raw",
+          "column_type": "VARCHAR",
+          "description": "Reported RecipientCnt in a group of foreign individuals. Missing stays unknown."
+        },
+        {
+          "column_name": "native_entry_json",
+          "column_type": "VARCHAR",
+          "description": "Source item with expanded XML names, attributes, children, literal values and positional paths."
+        },
+        {
+          "column_name": "cash_raw",
+          "column_type": "VARCHAR",
+          "description": "Original text of CashGrantAmt."
+        },
+        {
+          "column_name": "cash_status",
+          "column_type": "VARCHAR",
+          "description": "Exact values have status exact. Other states are absent or empty."
+        },
+        {
+          "column_name": "noncash_raw",
+          "column_type": "VARCHAR",
+          "description": "Original text of NonCashAssistanceAmt."
+        },
+        {
+          "column_name": "noncash_status",
+          "column_type": "VARCHAR",
+          "description": "Exact values have status exact. Other states are absent or empty."
+        },
+        {
+          "column_name": "submission_year",
+          "column_type": "INTEGER",
+          "description": "IRS archive year partition, distinct from the filing period."
+        },
+        {
+          "column_name": "entry_ordinal",
+          "column_type": "INTEGER",
+          "description": "One-based child position within the source document or supplementary group, including children outside scope."
+        },
+        {
+          "column_name": "cash_usd",
+          "column_type": "DECIMAL(38,0)",
+          "description": "Exact whole US dollars from CashGrantAmt. Missing values stay NULL."
+        },
+        {
+          "column_name": "noncash_usd",
+          "column_type": "DECIMAL(38,0)",
+          "description": "Exact whole US dollars from NonCashAssistanceAmt. Missing values stay NULL."
+        }
+      ],
+      "subject": "reference",
+      "grain": "One organization or individual grant group on Schedule F.",
+      "identity_columns": [
+        "filing_id",
+        "entry_ordinal"
+      ]
+    },
+    "irs990_schedule_j": {
+      "table": "irs990_schedule_j",
+      "label": "IRS Schedule J compensation groups",
+      "summary": "Compensation from the filing organization and related organizations appears separately. The report may overlap Part VII. Never sum the schedules together.",
+      "coverage": "Window. Local review covers the retained 2023_TEOS_XML_01A archive. Annual coverage depends on the selected forms and qualified versions. Missing groups cannot establish zero activity.",
+      "kind": "window",
+      "measured_on": "2026-12-20",
+      "data_quality": null,
+      "columns": [
+        {
+          "column_name": "filing_id",
+          "column_type": "VARCHAR",
+          "description": "IRS OBJECT_ID of the parent return. Amendments keep separate IDs."
+        },
+        {
+          "column_name": "ein",
+          "column_type": "VARCHAR",
+          "description": "Filing organization EIN as nine-character text with leading zeros."
+        },
+        {
+          "column_name": "source_xpath",
+          "column_type": "VARCHAR",
+          "description": "Exact positional XML path of this item in the original return."
+        },
+        {
+          "column_name": "source_element",
+          "column_type": "VARCHAR",
+          "description": "Local IRS name of this direct XML item."
+        },
+        {
+          "column_name": "source_locator_json",
+          "column_type": "VARCHAR",
+          "description": "Same archive, XML member and index evidence as the parent."
+        },
+        {
+          "column_name": "person_name",
+          "column_type": "VARCHAR",
+          "description": "Reported PersonNm on the compensation group."
+        },
+        {
+          "column_name": "business_name",
+          "column_type": "VARCHAR",
+          "description": "Reported BusinessName lines. This field alone cannot determine whether a party is a person or organization."
+        },
+        {
+          "column_name": "title",
+          "column_type": "VARCHAR",
+          "description": "Reported TitleTxt. This does not establish an appointment interval."
+        },
+        {
+          "column_name": "native_entry_json",
+          "column_type": "VARCHAR",
+          "description": "Source item with expanded XML names, attributes, children, literal values and positional paths."
+        },
+        {
+          "column_name": "filing_compensation_raw",
+          "column_type": "VARCHAR",
+          "description": "Original text of TotalCompensationFilingOrgAmt."
+        },
+        {
+          "column_name": "filing_compensation_status",
+          "column_type": "VARCHAR",
+          "description": "Exact values have status exact. Other states are absent or empty."
+        },
+        {
+          "column_name": "related_compensation_raw",
+          "column_type": "VARCHAR",
+          "description": "Original text of TotalCompensationRltdOrgsAmt."
+        },
+        {
+          "column_name": "related_compensation_status",
+          "column_type": "VARCHAR",
+          "description": "Exact values have status exact. Other states are absent or empty."
+        },
+        {
+          "column_name": "submission_year",
+          "column_type": "INTEGER",
+          "description": "IRS archive year partition, distinct from the filing period."
+        },
+        {
+          "column_name": "entry_ordinal",
+          "column_type": "INTEGER",
+          "description": "One-based child position within the source document or supplementary group, including children outside scope."
+        },
+        {
+          "column_name": "filing_compensation_usd",
+          "column_type": "DECIMAL(38,0)",
+          "description": "Exact whole US dollars from TotalCompensationFilingOrgAmt. Missing values stay NULL."
+        },
+        {
+          "column_name": "related_compensation_usd",
+          "column_type": "DECIMAL(38,0)",
+          "description": "Exact whole US dollars from TotalCompensationRltdOrgsAmt. Missing values stay NULL."
+        }
+      ],
+      "subject": "reference",
+      "grain": "One reported officer, trustee or key employee compensation group on Schedule J.",
+      "identity_columns": [
+        "filing_id",
+        "entry_ordinal"
+      ]
+    },
+    "irs990_pf_grants": {
+      "table": "irs990_pf_grants",
+      "label": "IRS Form 990-PF grants paid",
+      "summary": "Reported payment groups, including references to attached statements. Future approvals stay separate. Each source path preserves the original evidence without inferring a recipient identity.",
+      "coverage": "Window. Local review covers the retained 2023_TEOS_XML_01A archive. Annual coverage depends on the selected forms and qualified versions. Missing groups cannot establish zero activity.",
+      "kind": "window",
+      "measured_on": "2026-12-20",
+      "data_quality": null,
+      "columns": [
+        {
+          "column_name": "filing_id",
+          "column_type": "VARCHAR",
+          "description": "IRS OBJECT_ID of the parent return. Amendments keep separate IDs."
+        },
+        {
+          "column_name": "ein",
+          "column_type": "VARCHAR",
+          "description": "Filing organization EIN as nine-character text with leading zeros."
+        },
+        {
+          "column_name": "source_xpath",
+          "column_type": "VARCHAR",
+          "description": "Exact positional XML path of this item in the original return."
+        },
+        {
+          "column_name": "source_element",
+          "column_type": "VARCHAR",
+          "description": "Local IRS name of this direct XML item."
+        },
+        {
+          "column_name": "source_locator_json",
+          "column_type": "VARCHAR",
+          "description": "Same archive, XML member and index evidence as the parent."
+        },
+        {
+          "column_name": "recipient_name_field",
+          "column_type": "VARCHAR",
+          "description": "Name of the XML field used by the filer, or NULL if missing. A business field can refer to a person or attachment. No recipient names, addresses or narrative appear here."
+        },
+        {
+          "column_name": "paid_raw",
+          "column_type": "VARCHAR",
+          "description": "Original text of Amt in the paid group."
+        },
+        {
+          "column_name": "paid_status",
+          "column_type": "VARCHAR",
+          "description": "Exact values have status exact. Other states are absent or empty."
+        },
+        {
+          "column_name": "submission_year",
+          "column_type": "INTEGER",
+          "description": "IRS archive year partition, distinct from the filing period."
+        },
+        {
+          "column_name": "entry_ordinal",
+          "column_type": "INTEGER",
+          "description": "One-based child position within the source document or supplementary group, including children outside scope."
+        },
+        {
+          "column_name": "paid_usd",
+          "column_type": "DECIMAL(38,0)",
+          "description": "Exact whole US dollars from Amt in the paid group. Missing values stay NULL."
+        }
+      ],
+      "subject": "reference",
+      "grain": "One GrantOrContributionPdDurYrGrp under SupplementaryInformationGrp.",
+      "identity_columns": [
+        "filing_id",
+        "entry_ordinal"
+      ]
+    },
+    "irs990_schedule_r": {
+      "table": "irs990_schedule_r",
+      "label": "IRS Form 990 Schedule R related organizations and transactions",
+      "summary": "Source reports from Schedule R Parts II through V. Organization entries, filing-level answers and individual transactions remain separate. An employer identification number (EIN) cannot establish a shared legal identity.",
+      "coverage": "Window. Full Form 990 returns admitted by the selected submission-year build. Local review covers the retained 2023_TEOS_XML_01A archive. The filing period can differ from the submission year. Parts I, VI and VII are outside scope. A missing item establishes no negative finding.",
+      "kind": "window",
+      "measured_on": "2026-12-20",
+      "data_quality": null,
+      "columns": [
+        {
+          "column_name": "filing_id",
+          "column_type": "VARCHAR",
+          "description": "IRS OBJECT_ID of the parent return. Amendments keep separate IDs."
+        },
+        {
+          "column_name": "ein",
+          "column_type": "VARCHAR",
+          "description": "Filing organization EIN as nine-character text with leading zeros."
+        },
+        {
+          "column_name": "source_xpath",
+          "column_type": "VARCHAR",
+          "description": "Exact positional XML path of this item in the original return."
+        },
+        {
+          "column_name": "part",
+          "column_type": "VARCHAR",
+          "description": "Roman numeral II for exempt organizations, III for partnerships, IV for corporations or trusts, V for transaction details or filing-level indicators."
+        },
+        {
+          "column_name": "source_element",
+          "column_type": "VARCHAR",
+          "description": "Local IRS XML element name identifying the group or indicator."
+        },
+        {
+          "column_name": "organization_name",
+          "column_type": "VARCHAR",
+          "description": "Reported organization or transaction counterparty name lines joined with a space. A filing-level indicator has no named party."
+        },
+        {
+          "column_name": "related_ein_raw",
+          "column_type": "VARCHAR",
+          "description": "Original EIN text in Parts II through IV. Retain placeholders and repeated filer identifiers for review."
+        },
+        {
+          "column_name": "related_ein_status",
+          "column_type": "VARCHAR",
+          "description": "Reported identifiers have nine digits. The values absent, empty, invalid_format, all_zero, all_nines, same_as_filer and not_applicable distinguish other cases. No status establishes identity."
+        },
+        {
+          "column_name": "exempt_code_section_raw",
+          "column_type": "VARCHAR",
+          "description": "Literal ExemptCodeSectionTxt from Part II."
+        },
+        {
+          "column_name": "direct_controller_name",
+          "column_type": "VARCHAR",
+          "description": "Reported direct controlling entity name lines joined with a space. The named controller can differ from the filer."
+        },
+        {
+          "column_name": "direct_controller_na_raw",
+          "column_type": "VARCHAR",
+          "description": "Literal DirectControllingNACd when reported."
+        },
+        {
+          "column_name": "controlled_organization_raw",
+          "column_type": "VARCHAR",
+          "description": "Literal ControlledOrganizationInd in Parts II or IV."
+        },
+        {
+          "column_name": "transaction_type_raw",
+          "column_type": "VARCHAR",
+          "description": "TransactionTypeTxt on a Part V transaction."
+        },
+        {
+          "column_name": "transaction_indicator_raw",
+          "column_type": "VARCHAR",
+          "description": "Literal Part V filing-level answer for source_element."
+        },
+        {
+          "column_name": "involved_raw",
+          "column_type": "VARCHAR",
+          "description": "Original InvolvedAmt text on a Part V transaction."
+        },
+        {
+          "column_name": "involved_status",
+          "column_type": "VARCHAR",
+          "description": "exact, absent or empty on a transaction, otherwise not_applicable."
+        },
+        {
+          "column_name": "native_entry_json",
+          "column_type": "VARCHAR",
+          "description": "Source item with expanded XML names, attributes, children, literal values and positional paths."
+        },
+        {
+          "column_name": "source_locator_json",
+          "column_type": "VARCHAR",
+          "description": "Same archive, XML member and index evidence as the parent."
+        },
+        {
+          "column_name": "submission_year",
+          "column_type": "INTEGER",
+          "description": "IRS archive year partition, distinct from the filing period."
+        },
+        {
+          "column_name": "entry_ordinal",
+          "column_type": "INTEGER",
+          "description": "One-based position among all direct children of Schedule R. Positions may skip items outside the covered parts."
+        },
+        {
+          "column_name": "controlled_organization",
+          "column_type": "BOOLEAN",
+          "description": "Reported true or false indicator. Missing, empty, unrecognized and inapplicable values stay NULL."
+        },
+        {
+          "column_name": "transaction_indicator",
+          "column_type": "BOOLEAN",
+          "description": "Reported true or false answer. NULL for absent, empty, unrecognized or inapplicable values."
+        },
+        {
+          "column_name": "involved_usd",
+          "column_type": "DECIMAL(38,0)",
+          "description": "Exact whole US dollars from InvolvedAmt. Missing values stay NULL."
+        }
+      ],
+      "subject": "reference",
+      "grain": "One direct Schedule R organization group, transaction group or Part V indicator in a filing.",
+      "identity_columns": [
+        "filing_id",
+        "entry_ordinal"
+      ]
+    },
+    "sec_adv_firms": {
+      "table": "sec_adv_firms",
+      "label": "SEC FOIA Form ADV Part 1 investment advisers (RIAs and ERAs)",
+      "summary": "Monthly SEC FOIA Form ADV Part 1 Base records for Registered Investment Advisers (801-*) and Exempt Reporting Advisers (802-*).",
+      "coverage": "Window. Populated by Stream 3C canary-gated builds.",
+      "kind": "window",
+      "measured_on": "2026-12-23",
+      "data_quality": null,
+      "columns": [
+        {
+          "column_name": "crd_number",
+          "column_type": "VARCHAR",
+          "description": "SEC IAPD / FINRA organization CRD number (^[1-9][0-9]{0,7}$)."
+        },
+        {
+          "column_name": "adv_file_number",
+          "column_type": "VARCHAR",
+          "description": "SEC Form ADV file number (801-* RIA or 802-* ERA)."
+        },
+        {
+          "column_name": "adviser_type",
+          "column_type": "VARCHAR",
+          "description": "Adviser classification: RIA or ERA."
+        },
+        {
+          "column_name": "legal_name",
+          "column_type": "VARCHAR",
+          "description": "Adviser legal name as stated on Form ADV Part 1."
+        },
+        {
+          "column_name": "dba_name",
+          "column_type": "VARCHAR",
+          "description": "Primary business DBA name when distinct from legal_name."
+        },
+        {
+          "column_name": "cik",
+          "column_type": "VARCHAR",
+          "description": "Optional 10-digit zero-padded SEC CIK reported on Item 1.D."
+        },
+        {
+          "column_name": "lei",
+          "column_type": "VARCHAR",
+          "description": "Optional 20-character ISO 17442 LEI reported on Item 1.N."
+        },
+        {
+          "column_name": "city",
+          "column_type": "VARCHAR",
+          "description": "Main office city."
+        },
+        {
+          "column_name": "state",
+          "column_type": "VARCHAR",
+          "description": "Main office state code."
+        },
+        {
+          "column_name": "country",
+          "column_type": "VARCHAR",
+          "description": "Main office country code."
+        },
+        {
+          "column_name": "filing_date",
+          "column_type": "VARCHAR",
+          "description": "Reported Form ADV submission date."
+        },
+        {
+          "column_name": "source_sha256",
+          "column_type": "VARCHAR",
+          "description": "SHA-256 digest of the source FOIA ZIP archive."
+        },
+        {
+          "column_name": "source_url",
+          "column_type": "VARCHAR",
+          "description": "Official SEC FOIA ZIP URL."
+        },
+        {
+          "column_name": "observed_at",
+          "column_type": "VARCHAR",
+          "description": "UTC capture timestamp."
+        },
+        {
+          "column_name": "source_locator_json",
+          "column_type": "VARCHAR",
+          "description": "JSON archive, CSV member, and row locator."
+        }
+      ],
+      "primary_key": [
+        "crd_number",
+        "source_locator_json"
+      ]
+    },
+    "sec_adv_schedule_a": {
+      "table": "sec_adv_schedule_a",
+      "label": "SEC FOIA Form ADV Schedule A direct owners",
+      "summary": "Direct owners of SEC RIAs and ERAs from monthly FOIA Schedule A CSVs. Natural-person rows (DE/FE/I = I) set owner_org_name=NULL and audience=internal_evidence_only.",
+      "coverage": "Window. Populated by Stream 3C canary-gated builds.",
+      "kind": "window",
+      "measured_on": "2026-12-23",
+      "data_quality": null,
+      "columns": [
+        {
+          "column_name": "crd_number",
+          "column_type": "VARCHAR",
+          "description": "Adviser organization CRD number."
+        },
+        {
+          "column_name": "adv_file_number",
+          "column_type": "VARCHAR",
+          "description": "Adviser SEC Form ADV file number (801-* or 802-*)."
+        },
+        {
+          "column_name": "adviser_type",
+          "column_type": "VARCHAR",
+          "description": "Adviser classification: RIA or ERA."
+        },
+        {
+          "column_name": "owner_type_code",
+          "column_type": "VARCHAR",
+          "description": "SEC DE/FE/I owner type code (DE, FE, or I)."
+        },
+        {
+          "column_name": "owner_org_name",
+          "column_type": "VARCHAR",
+          "description": "Corporate owner name for DE/FE rows; strictly NULL for natural persons (I)."
+        },
+        {
+          "column_name": "owner_crd_number",
+          "column_type": "VARCHAR",
+          "description": "Corporate owner CRD number when reported for DE/FE; NULL for I."
+        },
+        {
+          "column_name": "owner_record_sha256",
+          "column_type": "VARCHAR",
+          "description": "Deterministic SHA-256 provenance digest of the disclosure row."
+        },
+        {
+          "column_name": "ownership_code_raw",
+          "column_type": "VARCHAR",
+          "description": "Literal SEC ownership band code (NA, A, B, C, D, E)."
+        },
+        {
+          "column_name": "ownership_range",
+          "column_type": "VARCHAR",
+          "description": "Decoded official ownership range without fabricated point percentages."
+        },
+        {
+          "column_name": "ownership_min_pct",
+          "column_type": "DECIMAL(5,2)",
+          "description": "Lower bound percentage of the official SEC ownership band."
+        },
+        {
+          "column_name": "ownership_max_pct",
+          "column_type": "DECIMAL(5,2)",
+          "description": "Upper bound percentage of the official SEC ownership band."
+        },
+        {
+          "column_name": "title_or_status",
+          "column_type": "VARCHAR",
+          "description": "Reported owner title or status."
+        },
+        {
+          "column_name": "acquired_date_raw",
+          "column_type": "VARCHAR",
+          "description": "Literal date status acquired string."
+        },
+        {
+          "column_name": "control_person",
+          "column_type": "BOOLEAN",
+          "description": "Whether the owner is flagged as a control person."
+        },
+        {
+          "column_name": "is_natural_person",
+          "column_type": "BOOLEAN",
+          "description": "TRUE iff owner_type_code == I."
+        },
+        {
+          "column_name": "audience",
+          "column_type": "VARCHAR",
+          "description": "internal_evidence_only for natural persons (I); publishable for DE/FE entities."
+        },
+        {
+          "column_name": "source_sha256",
+          "column_type": "VARCHAR",
+          "description": "SHA-256 digest of the source FOIA ZIP archive."
+        },
+        {
+          "column_name": "source_url",
+          "column_type": "VARCHAR",
+          "description": "Official SEC FOIA ZIP URL."
+        },
+        {
+          "column_name": "observed_at",
+          "column_type": "VARCHAR",
+          "description": "UTC capture timestamp."
+        },
+        {
+          "column_name": "source_locator_json",
+          "column_type": "VARCHAR",
+          "description": "JSON archive, CSV member, and row locator."
+        }
+      ],
+      "primary_key": [
+        "crd_number",
+        "owner_record_sha256"
+      ]
+    },
+    "sec_adv_schedule_b": {
+      "table": "sec_adv_schedule_b",
+      "label": "SEC FOIA Form ADV Schedule B indirect owners",
+      "summary": "Indirect owners of SEC RIAs and ERAs from monthly FOIA Schedule B CSVs. Natural-person rows (DE/FE/I = I) set owner_org_name=NULL and audience=internal_evidence_only.",
+      "coverage": "Window. Populated by Stream 3C canary-gated builds.",
+      "kind": "window",
+      "measured_on": "2026-12-23",
+      "data_quality": null,
+      "columns": [
+        {
+          "column_name": "crd_number",
+          "column_type": "VARCHAR",
+          "description": "Adviser organization CRD number."
+        },
+        {
+          "column_name": "adv_file_number",
+          "column_type": "VARCHAR",
+          "description": "Adviser SEC Form ADV file number (801-* or 802-*)."
+        },
+        {
+          "column_name": "adviser_type",
+          "column_type": "VARCHAR",
+          "description": "Adviser classification: RIA or ERA."
+        },
+        {
+          "column_name": "owner_type_code",
+          "column_type": "VARCHAR",
+          "description": "SEC DE/FE/I owner type code (DE, FE, or I)."
+        },
+        {
+          "column_name": "owner_org_name",
+          "column_type": "VARCHAR",
+          "description": "Corporate indirect owner name for DE/FE rows; strictly NULL for I."
+        },
+        {
+          "column_name": "owner_crd_number",
+          "column_type": "VARCHAR",
+          "description": "Corporate indirect owner CRD number when reported for DE/FE; NULL for I."
+        },
+        {
+          "column_name": "owner_record_sha256",
+          "column_type": "VARCHAR",
+          "description": "Deterministic SHA-256 provenance digest of the disclosure row."
+        },
+        {
+          "column_name": "entity_owned_name",
+          "column_type": "VARCHAR",
+          "description": "Intermediate entity in which interest is owned."
+        },
+        {
+          "column_name": "ownership_code_raw",
+          "column_type": "VARCHAR",
+          "description": "Literal SEC ownership band code (NA, A, B, C, D, E)."
+        },
+        {
+          "column_name": "ownership_range",
+          "column_type": "VARCHAR",
+          "description": "Decoded official ownership range without fabricated point percentages."
+        },
+        {
+          "column_name": "ownership_min_pct",
+          "column_type": "DECIMAL(5,2)",
+          "description": "Lower bound percentage of the official SEC ownership band."
+        },
+        {
+          "column_name": "ownership_max_pct",
+          "column_type": "DECIMAL(5,2)",
+          "description": "Upper bound percentage of the official SEC ownership band."
+        },
+        {
+          "column_name": "title_or_status",
+          "column_type": "VARCHAR",
+          "description": "Reported indirect owner status."
+        },
+        {
+          "column_name": "acquired_date_raw",
+          "column_type": "VARCHAR",
+          "description": "Literal date status acquired string."
+        },
+        {
+          "column_name": "control_person",
+          "column_type": "BOOLEAN",
+          "description": "Whether the indirect owner is flagged as a control person."
+        },
+        {
+          "column_name": "is_natural_person",
+          "column_type": "BOOLEAN",
+          "description": "TRUE iff owner_type_code == I."
+        },
+        {
+          "column_name": "audience",
+          "column_type": "VARCHAR",
+          "description": "internal_evidence_only for natural persons (I); publishable for DE/FE entities."
+        },
+        {
+          "column_name": "source_sha256",
+          "column_type": "VARCHAR",
+          "description": "SHA-256 digest of the source FOIA ZIP archive."
+        },
+        {
+          "column_name": "source_url",
+          "column_type": "VARCHAR",
+          "description": "Official SEC FOIA ZIP URL."
+        },
+        {
+          "column_name": "observed_at",
+          "column_type": "VARCHAR",
+          "description": "UTC capture timestamp."
+        },
+        {
+          "column_name": "source_locator_json",
+          "column_type": "VARCHAR",
+          "description": "JSON archive, CSV member, and row locator."
+        }
+      ],
+      "primary_key": [
+        "crd_number",
+        "owner_record_sha256"
+      ]
+    },
+    "sec_dera_form345_owners": {
+      "table": "sec_dera_form345_owners",
+      "label": "SEC DERA Form 3/4/5 insider standing roles",
+      "summary": "Standing officer/director/10%-owner relationships from SUBMISSION.tsv and REPORTINGOWNER.tsv only; zero dollar trades, holdings, or residential addresses.",
+      "coverage": "Window. Populated by Stream 3C canary-gated builds.",
+      "kind": "window",
+      "measured_on": "2026-12-23",
+      "data_quality": null,
+      "columns": [
+        {
+          "column_name": "quarter",
+          "column_type": "VARCHAR",
+          "description": "SEC DERA quarter identifier (YYYYq[1-4])."
+        },
+        {
+          "column_name": "accession_number",
+          "column_type": "VARCHAR",
+          "description": "EDGAR accession number."
+        },
+        {
+          "column_name": "filing_date",
+          "column_type": "VARCHAR",
+          "description": "Filing date reported in SUBMISSION.tsv."
+        },
+        {
+          "column_name": "document_type",
+          "column_type": "VARCHAR",
+          "description": "SEC form type (3, 4, 5, or amendment)."
+        },
+        {
+          "column_name": "issuer_cik",
+          "column_type": "VARCHAR",
+          "description": "10-digit zero-padded issuer CIK."
+        },
+        {
+          "column_name": "issuer_name",
+          "column_type": "VARCHAR",
+          "description": "Issuer name."
+        },
+        {
+          "column_name": "issuer_trading_symbol",
+          "column_type": "VARCHAR",
+          "description": "Issuer trading symbol."
+        },
+        {
+          "column_name": "owner_cik",
+          "column_type": "VARCHAR",
+          "description": "10-digit zero-padded reporting owner CIK."
+        },
+        {
+          "column_name": "owner_name",
+          "column_type": "VARCHAR",
+          "description": "Reporting owner name."
+        },
+        {
+          "column_name": "is_director",
+          "column_type": "BOOLEAN",
+          "description": "Director standing-role flag."
+        },
+        {
+          "column_name": "is_officer",
+          "column_type": "BOOLEAN",
+          "description": "Officer standing-role flag."
+        },
+        {
+          "column_name": "is_ten_percent_owner",
+          "column_type": "BOOLEAN",
+          "description": "10% owner standing-role flag."
+        },
+        {
+          "column_name": "is_other",
+          "column_type": "BOOLEAN",
+          "description": "Other relationship flag."
+        },
+        {
+          "column_name": "officer_title",
+          "column_type": "VARCHAR",
+          "description": "Officer title when reported."
+        },
+        {
+          "column_name": "other_text",
+          "column_type": "VARCHAR",
+          "description": "Literal other relationship text when reported."
+        },
+        {
+          "column_name": "source_sha256",
+          "column_type": "VARCHAR",
+          "description": "SHA-256 digest of the source DERA quarter ZIP."
+        },
+        {
+          "column_name": "source_url",
+          "column_type": "VARCHAR",
+          "description": "Official SEC DERA/DSI ZIP URL."
+        },
+        {
+          "column_name": "observed_at",
+          "column_type": "VARCHAR",
+          "description": "UTC capture timestamp."
+        },
+        {
+          "column_name": "source_locator_json",
+          "column_type": "VARCHAR",
+          "description": "JSON archive, quarter, accession, and row locator."
+        }
+      ],
+      "primary_key": [
+        "quarter",
+        "accession_number",
+        "owner_cik"
+      ]
+    },
+    "sec_dera_13f_managers": {
+      "table": "sec_dera_13f_managers",
+      "label": "SEC DERA Form 13F institutional managers and co-managers",
+      "summary": "Institutional investment manager and co-manager hierarchy from SUBMISSION, COVERPAGE, OTHERMANAGER, and OTHERMANAGER2 only (INFOTABLE excluded).",
+      "coverage": "Window. Populated by Stream 3C canary-gated builds.",
+      "kind": "window",
+      "measured_on": "2026-12-23",
+      "data_quality": null,
+      "columns": [
+        {
+          "column_name": "quarter",
+          "column_type": "VARCHAR",
+          "description": "SEC DERA quarter identifier (YYYYq[1-4])."
+        },
+        {
+          "column_name": "accession_number",
+          "column_type": "VARCHAR",
+          "description": "EDGAR accession number."
+        },
+        {
+          "column_name": "filing_date",
+          "column_type": "VARCHAR",
+          "description": "Filing date."
+        },
+        {
+          "column_name": "report_period",
+          "column_type": "VARCHAR",
+          "description": "Report calendar or quarter date."
+        },
+        {
+          "column_name": "submission_type",
+          "column_type": "VARCHAR",
+          "description": "Form 13F submission type."
+        },
+        {
+          "column_name": "filing_manager_cik",
+          "column_type": "VARCHAR",
+          "description": "10-digit zero-padded filing manager CIK."
+        },
+        {
+          "column_name": "filing_manager_name",
+          "column_type": "VARCHAR",
+          "description": "Filing manager legal name."
+        },
+        {
+          "column_name": "filing_manager_crd",
+          "column_type": "VARCHAR",
+          "description": "Optional filing manager CRD number."
+        },
+        {
+          "column_name": "filing_manager_file_number",
+          "column_type": "VARCHAR",
+          "description": "Optional Form 13F file number."
+        },
+        {
+          "column_name": "other_manager_source",
+          "column_type": "VARCHAR",
+          "description": "OTHERMANAGER, OTHERMANAGER2, or COVERPAGE_ONLY."
+        },
+        {
+          "column_name": "other_manager_cik",
+          "column_type": "VARCHAR",
+          "description": "Optional 10-digit zero-padded co-manager CIK."
+        },
+        {
+          "column_name": "other_manager_name",
+          "column_type": "VARCHAR",
+          "description": "Co-manager name."
+        },
+        {
+          "column_name": "other_manager_crd",
+          "column_type": "VARCHAR",
+          "description": "Optional co-manager CRD number."
+        },
+        {
+          "column_name": "other_manager_file_number",
+          "column_type": "VARCHAR",
+          "description": "Optional co-manager Form 13F file number."
+        },
+        {
+          "column_name": "sequence_number",
+          "column_type": "VARCHAR",
+          "description": "Other-manager sequence or surrogate key."
+        },
+        {
+          "column_name": "source_sha256",
+          "column_type": "VARCHAR",
+          "description": "SHA-256 digest of the source DERA quarter ZIP."
+        },
+        {
+          "column_name": "source_url",
+          "column_type": "VARCHAR",
+          "description": "Official SEC DERA/DSI ZIP URL."
+        },
+        {
+          "column_name": "observed_at",
+          "column_type": "VARCHAR",
+          "description": "UTC capture timestamp."
+        },
+        {
+          "column_name": "source_locator_json",
+          "column_type": "VARCHAR",
+          "description": "JSON archive, quarter, accession, and row locator."
+        }
+      ],
+      "primary_key": [
+        "quarter",
+        "accession_number",
+        "other_manager_source",
+        "source_locator_json"
+      ]
+    },
+    "sec_dera_ncen_funds": {
+      "table": "sec_dera_ncen_funds",
+      "label": "SEC DERA Form N-CEN fund service provider linkages",
+      "summary": "Registered fund and series links to investment advisers, sub-advisers, custodians, and underwriters.",
+      "coverage": "Window. Populated by Stream 3C canary-gated builds.",
+      "kind": "window",
+      "measured_on": "2026-12-23",
+      "data_quality": null,
+      "columns": [
+        {
+          "column_name": "quarter",
+          "column_type": "VARCHAR",
+          "description": "SEC DERA quarter identifier (YYYYq[1-4])."
+        },
+        {
+          "column_name": "accession_number",
+          "column_type": "VARCHAR",
+          "description": "EDGAR accession number."
+        },
+        {
+          "column_name": "filing_date",
+          "column_type": "VARCHAR",
+          "description": "Filing date."
+        },
+        {
+          "column_name": "registrant_cik",
+          "column_type": "VARCHAR",
+          "description": "10-digit zero-padded fund registrant CIK."
+        },
+        {
+          "column_name": "registrant_name",
+          "column_type": "VARCHAR",
+          "description": "Fund registrant name."
+        },
+        {
+          "column_name": "registrant_lei",
+          "column_type": "VARCHAR",
+          "description": "Optional registrant LEI."
+        },
+        {
+          "column_name": "series_id",
+          "column_type": "VARCHAR",
+          "description": "Optional SEC series ID (S[0-9]{9})."
+        },
+        {
+          "column_name": "series_name",
+          "column_type": "VARCHAR",
+          "description": "Fund series name."
+        },
+        {
+          "column_name": "series_lei",
+          "column_type": "VARCHAR",
+          "description": "Optional fund series LEI."
+        },
+        {
+          "column_name": "service_provider_role",
+          "column_type": "VARCHAR",
+          "description": "adviser, sub_adviser, custodian, or underwriter."
+        },
+        {
+          "column_name": "provider_name",
+          "column_type": "VARCHAR",
+          "description": "Service provider name."
+        },
+        {
+          "column_name": "provider_crd",
+          "column_type": "VARCHAR",
+          "description": "Optional service provider CRD number."
+        },
+        {
+          "column_name": "provider_file_number",
+          "column_type": "VARCHAR",
+          "description": "Optional service provider SEC ADV file number."
+        },
+        {
+          "column_name": "provider_lei",
+          "column_type": "VARCHAR",
+          "description": "Optional service provider LEI."
+        },
+        {
+          "column_name": "provider_cik",
+          "column_type": "VARCHAR",
+          "description": "Optional service provider 10-digit CIK."
+        },
+        {
+          "column_name": "source_sha256",
+          "column_type": "VARCHAR",
+          "description": "SHA-256 digest of the source DERA quarter ZIP."
+        },
+        {
+          "column_name": "source_url",
+          "column_type": "VARCHAR",
+          "description": "Official SEC DERA/DSI ZIP URL."
+        },
+        {
+          "column_name": "observed_at",
+          "column_type": "VARCHAR",
+          "description": "UTC capture timestamp."
+        },
+        {
+          "column_name": "source_locator_json",
+          "column_type": "VARCHAR",
+          "description": "JSON archive, quarter, accession, and row locator."
+        }
+      ],
+      "primary_key": [
+        "quarter",
+        "accession_number",
+        "service_provider_role",
+        "source_locator_json"
+      ]
+    },
+    "sec_dera_formd_issuers": {
+      "table": "sec_dera_formd_issuers",
+      "label": "SEC DERA Form D issuers and temporal previous names",
+      "summary": "Issuer CIK, jurisdiction, and PREVIOUSNAMES temporal aliases from FORMDSUBMISSION.tsv and ISSUERS.tsv only (RELATEDPERSONS.tsv excluded).",
+      "coverage": "Window. Populated by Stream 3C canary-gated builds.",
+      "kind": "window",
+      "measured_on": "2026-12-23",
+      "data_quality": null,
+      "columns": [
+        {
+          "column_name": "quarter",
+          "column_type": "VARCHAR",
+          "description": "SEC DERA quarter identifier (YYYYq[1-4])."
+        },
+        {
+          "column_name": "accession_number",
+          "column_type": "VARCHAR",
+          "description": "EDGAR accession number."
+        },
+        {
+          "column_name": "filing_date",
+          "column_type": "VARCHAR",
+          "description": "Filing date."
+        },
+        {
+          "column_name": "issuer_cik",
+          "column_type": "VARCHAR",
+          "description": "10-digit zero-padded issuer CIK."
+        },
+        {
+          "column_name": "entity_name",
+          "column_type": "VARCHAR",
+          "description": "Current issuer entity name."
+        },
+        {
+          "column_name": "previous_names_json",
+          "column_type": "VARCHAR",
+          "description": "JSON array of distinct former names from PREVIOUSNAMES."
+        },
+        {
+          "column_name": "jurisdiction_of_inc",
+          "column_type": "VARCHAR",
+          "description": "Jurisdiction of incorporation."
+        },
+        {
+          "column_name": "entity_type",
+          "column_type": "VARCHAR",
+          "description": "Reported entity type."
+        },
+        {
+          "column_name": "year_of_inc",
+          "column_type": "VARCHAR",
+          "description": "Reported year of incorporation or status."
+        },
+        {
+          "column_name": "state_or_country",
+          "column_type": "VARCHAR",
+          "description": "Issuer state or country."
+        },
+        {
+          "column_name": "industry_group_type",
+          "column_type": "VARCHAR",
+          "description": "Form D industry group."
+        },
+        {
+          "column_name": "is_primary_issuer",
+          "column_type": "BOOLEAN",
+          "description": "Primary issuer flag."
+        },
+        {
+          "column_name": "source_sha256",
+          "column_type": "VARCHAR",
+          "description": "SHA-256 digest of the source DERA quarter ZIP."
+        },
+        {
+          "column_name": "source_url",
+          "column_type": "VARCHAR",
+          "description": "Official SEC DERA/DSI ZIP URL."
+        },
+        {
+          "column_name": "observed_at",
+          "column_type": "VARCHAR",
+          "description": "UTC capture timestamp."
+        },
+        {
+          "column_name": "source_locator_json",
+          "column_type": "VARCHAR",
+          "description": "JSON archive, quarter, accession, and row locator."
+        }
+      ],
+      "primary_key": [
+        "quarter",
+        "accession_number",
+        "issuer_cik"
+      ]
+    }
+  }
+}

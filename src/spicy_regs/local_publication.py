@@ -52,8 +52,10 @@ LOCAL_FAMILIES = frozenset({
     "cbo-data",
     "census-acs",
     "cbo-eval-projections",
+    "cisa-dotgov",
     "cms-medicaid",
     "cms-open-payments",
+    "cms-ownership",
     "cms-part-b",
     "cms-part-b-associations",
     "cms-part-d",
@@ -63,9 +65,11 @@ LOCAL_FAMILIES = frozenset({
     "courtlistener-reference",
     "crs-report-files",
     "cms-medicare-provider",
+    "epa-tri",
     "executive-disclosures",
     "fec-election-results",
     "fec-research-profiles",
+    "gleif-goldencopy",
     "lobbying-quarterly-profiles",
     "historical-vetoes",
     "hospital-cost-reports",
@@ -75,13 +79,20 @@ LOCAL_FAMILIES = frozenset({
     "irs-527",
     "irs-eo-bmf",
     "irs-form990",
+    "openstates-people",
+    "opm-plumbook",
+    "pudl-sec-ex21",
     "sam-exclusions",
     "sam-opportunities",
     "scdb-supreme-court",
+    "sec-dera-bulk",
     "sec-edgar",
+    "sec-foia-adv",
     "senate-disclosures",
+    "state-charters",
     "table3-history",
     "foreign-assistance",
+    "usac-erate",
     "usaspending-awards",
     "uscode-editions",
     "white-house-actions",
@@ -110,6 +121,9 @@ def _family_schemas(family: str) -> dict | None:
     if family == "census-acs":
         from spicy_regs.transforms.build_census_acs import SCHEMAS
         return SCHEMAS
+    if family == "cisa-dotgov":
+        from spicy_regs.transforms.build_cisa_dotgov import SCHEMAS
+        return SCHEMAS
     if family == "cms-medicaid":
         from spicy_regs.transforms.build_cms_medicaid import SCHEMA, TABLE
         return {TABLE: SCHEMA}
@@ -119,6 +133,9 @@ def _family_schemas(family: str) -> dict | None:
     if family == "cms-open-payments":
         from spicy_regs.transforms.build_cms_open_payments import SCHEMA, TABLE
         return {TABLE: SCHEMA}
+    if family == "cms-ownership":
+        from spicy_regs.transforms.build_cms_ownership import SCHEMAS_BY_TABLE
+        return SCHEMAS_BY_TABLE
     if family == "cms-part-b":
         from spicy_regs.transforms.build_cms_part_b import SCHEMA, TABLE
         return {TABLE: SCHEMA}
@@ -140,6 +157,9 @@ def _family_schemas(family: str) -> dict | None:
     if family == "crs-report-files":
         from spicy_regs.transforms.build_crs_report_files import DATASET, SCHEMA
         return {DATASET: SCHEMA}
+    if family == "epa-tri":
+        from spicy_regs.transforms.build_epa_tri import SCHEMAS
+        return SCHEMAS
     if family == "executive-disclosures":
         from spicy_regs.transforms.build_executive_disclosures import SCHEMAS
         return SCHEMAS
@@ -154,6 +174,9 @@ def _family_schemas(family: str) -> dict | None:
         return SCHEMAS
     if family == "foreign-assistance":
         from spicy_regs.transforms.build_foreign_assistance import SCHEMAS
+        return SCHEMAS
+    if family == "gleif-goldencopy":
+        from spicy_regs.transforms.build_gleif_goldencopy import SCHEMAS
         return SCHEMAS
     if family == "gsa-iolp":
         from spicy_regs.transforms.build_gsa_iolp import SCHEMAS
@@ -182,6 +205,15 @@ def _family_schemas(family: str) -> dict | None:
     if family == "lobbying-quarterly-profiles":
         from spicy_regs.transforms.build_lobbying_quarterly_profiles import SCHEMA, TABLE
         return {TABLE: SCHEMA}
+    if family == "openstates-people":
+        from spicy_regs.transforms.build_openstates_people import SCHEMAS
+        return SCHEMAS
+    if family == "opm-plumbook":
+        from spicy_regs.transforms.build_opm_plumbook import SCHEMAS
+        return SCHEMAS
+    if family == "pudl-sec-ex21":
+        from spicy_regs.transforms.build_pudl_ex21 import SCHEMA, TABLE
+        return {TABLE: SCHEMA}
     if family == "sam-exclusions":
         from spicy_regs.transforms.build_sam_sources import SCHEMAS, SNAPSHOTS, TABLES
         return {key: SCHEMAS[key] for key in (TABLES["exclusions"], SNAPSHOTS["exclusions"])}
@@ -191,8 +223,14 @@ def _family_schemas(family: str) -> dict | None:
     if family == "scdb-supreme-court":
         from spicy_regs.transforms.build_scdb import SCHEMAS
         return SCHEMAS
+    if family == "sec-dera-bulk":
+        from spicy_regs.transforms.build_sec_dera_bulk import SCHEMAS
+        return SCHEMAS
     if family == "sec-edgar":
         from spicy_regs.transforms.build_sec_edgar import SCHEMAS
+        return SCHEMAS
+    if family == "sec-foia-adv":
+        from spicy_regs.transforms.build_sec_foia_adv import SCHEMAS
         return SCHEMAS
     if family == "senate-disclosures":
         from spicy_regs.schemas.senate_disclosures import SCHEMAS
@@ -200,8 +238,14 @@ def _family_schemas(family: str) -> dict | None:
     if family == "senate-disbursements":
         from spicy_regs.schemas.senate_disbursements import SCHEMAS
         return SCHEMAS
+    if family == "state-charters":
+        from spicy_regs.transforms.build_state_charters import SCHEMAS
+        return SCHEMAS
     if family == "table3-history":
         from spicy_regs.sources.table3_history import SCHEMAS
+        return SCHEMAS
+    if family == "usac-erate":
+        from spicy_regs.transforms.build_usac_erate import SCHEMAS
         return SCHEMAS
     if family == "usaspending-awards":
         from spicy_regs.transforms.build_usaspending_awards import SCHEMAS

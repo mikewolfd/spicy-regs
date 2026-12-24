@@ -231,7 +231,7 @@
       "name": "Centers for Medicare & Medicaid Services",
       "url": "https://data.cms.gov/",
       "kind": "government",
-      "note": "Selected drug-spending releases retain their exact catalog, dictionary and original rows. Program-specific reimbursement definitions are documented by each table; manufacturer and Overall rows are alternative aggregation levels."
+      "note": "Selected drug-spending releases retain their exact catalog, dictionary and original rows. Program-specific reimbursement definitions are documented by each table; manufacturer and Overall rows are alternative aggregation levels. Also covers CMS PECOS Hospital/SNF/HHA/Hospice Enrollments, All Owners, Change of Ownership (CHOW), and Medicare Advantage / Part D Contract Parent Organizations under family cms-ownership."
     },
     "grants": {
       "id": "grants",
@@ -371,7 +371,7 @@
       "name": "Internal Revenue Service Form 990 series",
       "url": "https://www.irs.gov/charities-non-profits/form-990-series-downloads",
       "kind": "government",
-      "note": "Multi-year streaming IRS TEOS annual index and bulk XML Form 990 population (qualified 2016v3.*–2025v4.* cohorts), partitioned by submission_year. Covers Form 990 finances, Part VII personnel/corporate trustees, and Schedule I domestic organization grants; excludes 990-EZ, 990-PF, 990-T, 990-N, and Section 527 (irs-527)."
+      "note": "Multi-year streaming IRS TEOS annual index and bulk XML Form 990 series population (qualified 2016v3.*\u20132025v4.* cohorts), partitioned by submission_year. Covers Form 990/990-EZ/990-PF/990-T filings, Part VII personnel/corporate trustees, Schedule I domestic organization grants, Form 990-PF foundation grants (irs990_pf_grants), and Schedules C, F, J, and R; Form 990-N e-Postcards and Section 527 filings (irs-527) are separate."
     },
     "irs-eo-bmf": {
       "id": "irs-eo-bmf",
@@ -456,6 +456,76 @@
       "url": "https://scdb.la.psu.edu/",
       "kind": "academic",
       "note": "Authoritative case-centered and justice-centered U.S. Supreme Court Database (Modern SCDB_2026_01 covering OT1946-OT2025 plus Legacy SCDB_Legacy_07 covering OT1791-OT1945), acquired from the official SCDB distribution archive without modifying publisher numeric codes or historical sentinels."
+    },
+    "gleif-goldencopy": {
+      "id": "gleif-goldencopy",
+      "name": "GLEIF Golden Copy (LEI-CDF, RR-CDF, RepEx) and Official Crosswalks",
+      "url": "https://www.gleif.org/en/lei-data/gleif-golden-copy",
+      "kind": "community",
+      "note": "Coherent 08:00 UTC GLEIF Golden Copy snapshots and official BIC, ISIN, MIC, OpenCorporates (ODbL-restricted), and Global Energy Monitor crosswalks."
+    },
+    "pudl-sec-ex21": {
+      "id": "pudl-sec-ex21",
+      "name": "Catalyst Cooperative PUDL SEC Form 10-K Exhibit 21",
+      "url": "https://catalyst.coop/pudl/",
+      "kind": "community",
+      "note": "Primary SEC 10-K Exhibit 21 subsidiary extractions with all PUDL EIA/FERC fuzzy utility linkage columns quarantined and HTML/OCR garbage filtered."
+    },
+    "sec-foia-adv": {
+      "id": "sec-foia-adv",
+      "name": "SEC FOIA Form ADV Part 1 & Schedule A/B",
+      "url": "https://www.sec.gov/foia/docs/invafoia.htm",
+      "kind": "government",
+      "note": "Monthly SEC FOIA Registered Investment Adviser (801-*) and Exempt Reporting Adviser (802-*) base records and Schedule A/B ownership disclosures with natural persons kept internal."
+    },
+    "sec-dera-bulk": {
+      "id": "sec-dera-bulk",
+      "name": "SEC DERA / Data Standards Innovation Bulk Datasets",
+      "url": "https://www.sec.gov/data-research/sec-markets-data",
+      "kind": "government",
+      "note": "Quarterly SEC Form 3/4/5 insider standing roles, Form 13F manager hierarchies (INFOTABLE excluded), Form N-CEN fund advisers, and Form D issuers (RELATEDPERSONS excluded)."
+    },
+    "cisa-dotgov": {
+      "id": "cisa-dotgov",
+      "name": "CISA GetGov (.gov) Domain Registry",
+      "url": "https://get.gov/",
+      "kind": "government",
+      "note": "Official cisagov/dotgov-data CSV snapshots with security_contact_email stripped."
+    },
+    "openstates-people": {
+      "id": "openstates-people",
+      "name": "OpenStates People (CC0-1.0)",
+      "url": "https://github.com/openstates/people",
+      "kind": "civic",
+      "note": "CC0-1.0 50-state, DC, and PR state legislator, chamber, and committee YAML archive."
+    },
+    "usac-erate": {
+      "id": "usac-erate",
+      "name": "USAC E-Rate Open Data (Socrata)",
+      "url": "https://opendata.usac.org/",
+      "kind": "government",
+      "note": "E-Rate service providers (SPIN) and billed entities (BEN) carrying leading-zero-preserving 10-digit TEXT FCC FRNs."
+    },
+    "epa-tri": {
+      "id": "epa-tri",
+      "name": "EPA Toxics Release Inventory (TRI) Basic Data Files",
+      "url": "https://www.epa.gov/toxics-release-inventory-tri-program/tri-basic-data-files-calendar-years-1987-present",
+      "kind": "government",
+      "note": "Annual US TRI Basic CSV/ZIP releases (broken 500 mv_tri_basic_download endpoint forbidden)."
+    },
+    "opm-plumbook": {
+      "id": "opm-plumbook",
+      "name": "OPM Plum Book / GovInfo GPO-PLUMBOOK-2024",
+      "url": "https://www.opm.gov/about-us/open-government/plum-reporting/",
+      "kind": "government",
+      "note": "Occupied political-appointee executive positions (PAS, PA, NA, SC; career CA and vacant seats excluded)."
+    },
+    "state-charters": {
+      "id": "state-charters",
+      "name": "U.S. State Secretary of State Business Charters (CT Canary + 10 Free Bulk States)",
+      "url": "https://data.ct.gov/Business/Business-Registry/n7gp-d28j",
+      "kind": "government",
+      "note": "Leading-zero-preserving composite state charter filings (US-<STATE>|<charter_number>), corporate-only managers (natural persons stripped at ingest), and dynamic >20-fanout statutory-agent / mail-drop stoplist."
     }
   },
   "families": {
@@ -830,22 +900,37 @@
       ]
     },
     "house-allowance-formula": {
-      "sources": ["house-spending-pdf"]
+      "sources": [
+        "house-spending-pdf"
+      ]
     },
     "house-allowance-summary": {
-      "sources": ["house-spending-pdf"]
+      "sources": [
+        "house-spending-pdf"
+      ]
     },
     "house-financial-summary": {
-      "sources": ["house-spending-pdf"]
+      "sources": [
+        "house-spending-pdf"
+      ]
     },
     "house-mailing-summary": {
-      "sources": ["house-spending-pdf"]
+      "sources": [
+        "house-spending-pdf"
+      ]
     },
     "senate-disbursements": {
-      "sources": ["senate-spending", "govinfo-cdoc"]
+      "sources": [
+        "senate-spending",
+        "govinfo-cdoc"
+      ]
     },
     "senate-financial-summary": {
-      "sources": ["senate-spending", "govinfo-cdoc", "senate-spending-scans"]
+      "sources": [
+        "senate-spending",
+        "govinfo-cdoc",
+        "senate-spending-scans"
+      ]
     },
     "senate-expenditures": {
       "sources": [
@@ -1083,6 +1168,61 @@
       ],
       "transformation": "Retains selected publicly posted OGE Form 278e/278-T filings, qualified Form 278e Parts 2/5/6 asset and income observations, Part 7 securities transactions, and page/endnote reconciliation from digest-pinned PDFs without paid OCR, Form 201 requests, person profiles, or net-wealth estimates.",
       "evidence": "src/spicy_regs/pipelines/executive_disclosures.py"
+    },
+    "cms-ownership": {
+      "sources": [
+        "cms"
+      ]
+    },
+    "gleif-goldencopy": {
+      "sources": [
+        "gleif-goldencopy"
+      ]
+    },
+    "pudl-sec-ex21": {
+      "sources": [
+        "pudl-sec-ex21"
+      ]
+    },
+    "sec-foia-adv": {
+      "sources": [
+        "sec-foia-adv"
+      ]
+    },
+    "sec-dera-bulk": {
+      "sources": [
+        "sec-dera-bulk"
+      ]
+    },
+    "cisa-dotgov": {
+      "sources": [
+        "cisa-dotgov"
+      ]
+    },
+    "openstates-people": {
+      "sources": [
+        "openstates-people"
+      ]
+    },
+    "usac-erate": {
+      "sources": [
+        "usac-erate"
+      ]
+    },
+    "epa-tri": {
+      "sources": [
+        "epa-tri"
+      ]
+    },
+    "opm-plumbook": {
+      "sources": [
+        "opm-plumbook"
+      ]
+    },
+    "state-charters": {
+      "sources": [
+        "state-charters"
+      ]
     }
   },
   "tables": {
@@ -1863,6 +2003,191 @@
     "cbo_eval_baseline_changes": {
       "sources": [
         "cbo-eval-projections"
+      ]
+    },
+    "cms_provider_enrollments": {
+      "sources": [
+        "cms"
+      ]
+    },
+    "cms_provider_owners": {
+      "sources": [
+        "cms"
+      ]
+    },
+    "cms_provider_chows": {
+      "sources": [
+        "cms"
+      ]
+    },
+    "cms_ma_plan_parents": {
+      "sources": [
+        "cms"
+      ]
+    },
+    "gleif_lei_entities": {
+      "sources": [
+        "gleif-goldencopy"
+      ]
+    },
+    "gleif_relationships": {
+      "sources": [
+        "gleif-goldencopy"
+      ]
+    },
+    "gleif_reporting_exceptions": {
+      "sources": [
+        "gleif-goldencopy"
+      ]
+    },
+    "gleif_crosswalk_bic": {
+      "sources": [
+        "gleif-goldencopy"
+      ]
+    },
+    "gleif_crosswalk_isin": {
+      "sources": [
+        "gleif-goldencopy"
+      ]
+    },
+    "gleif_crosswalk_mic": {
+      "sources": [
+        "gleif-goldencopy"
+      ]
+    },
+    "gleif_crosswalk_oc": {
+      "sources": [
+        "gleif-goldencopy"
+      ]
+    },
+    "gleif_crosswalk_gem": {
+      "sources": [
+        "gleif-goldencopy"
+      ]
+    },
+    "pudl_ex21_subsidiaries": {
+      "sources": [
+        "pudl-sec-ex21"
+      ]
+    },
+    "irs990_schedule_c": {
+      "sources": [
+        "irs-form990"
+      ]
+    },
+    "irs990_schedule_f": {
+      "sources": [
+        "irs-form990"
+      ]
+    },
+    "irs990_schedule_j": {
+      "sources": [
+        "irs-form990"
+      ]
+    },
+    "irs990_pf_grants": {
+      "sources": [
+        "irs-form990"
+      ]
+    },
+    "irs990_schedule_r": {
+      "sources": [
+        "irs-form990"
+      ]
+    },
+    "sec_adv_firms": {
+      "sources": [
+        "sec-foia-adv"
+      ]
+    },
+    "sec_adv_schedule_a": {
+      "sources": [
+        "sec-foia-adv"
+      ]
+    },
+    "sec_adv_schedule_b": {
+      "sources": [
+        "sec-foia-adv"
+      ]
+    },
+    "sec_dera_form345_owners": {
+      "sources": [
+        "sec-dera-bulk"
+      ]
+    },
+    "sec_dera_13f_managers": {
+      "sources": [
+        "sec-dera-bulk"
+      ]
+    },
+    "sec_dera_ncen_funds": {
+      "sources": [
+        "sec-dera-bulk"
+      ]
+    },
+    "sec_dera_formd_issuers": {
+      "sources": [
+        "sec-dera-bulk"
+      ]
+    },
+    "cisa_dotgov_domains": {
+      "sources": [
+        "cisa-dotgov"
+      ]
+    },
+    "openstates_people": {
+      "sources": [
+        "openstates-people"
+      ]
+    },
+    "openstates_organizations": {
+      "sources": [
+        "openstates-people"
+      ]
+    },
+    "openstates_roles": {
+      "sources": [
+        "openstates-people"
+      ]
+    },
+    "usac_erate_service_providers": {
+      "sources": [
+        "usac-erate"
+      ]
+    },
+    "usac_erate_billed_entities": {
+      "sources": [
+        "usac-erate"
+      ]
+    },
+    "epa_tri_facilities": {
+      "sources": [
+        "epa-tri"
+      ]
+    },
+    "epa_tri_releases": {
+      "sources": [
+        "epa-tri"
+      ]
+    },
+    "opm_plum_positions": {
+      "sources": [
+        "opm-plumbook"
+      ]
+    },
+    "state_business_charters": {
+      "sources": [
+        "state-charters"
+      ]
+    },
+    "state_corporate_managers": {
+      "sources": [
+        "state-charters"
+      ]
+    },
+    "state_statutory_agent_stoplist": {
+      "sources": [
+        "state-charters"
       ]
     }
   }

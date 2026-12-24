@@ -3,13 +3,17 @@
 from __future__ import annotations
 
 import argparse
+from collections import Counter
+from collections.abc import Mapping
 from hashlib import sha256
 import json
 import os
 from pathlib import Path, PurePosixPath
 from typing import Any
 
+import pyarrow.parquet as pq
 from rulespec_artifacts import (
+    LocalFileState,
     LocalMemberSource,
     VerifiedArtifact,
     admit_artifact,
@@ -20,7 +24,7 @@ from rulespec_artifacts import (
 )
 
 from spicy_regs import local_publication
-from spicy_regs.pipelines.irs_form990 import _parse_partition_year
+from spicy_regs.pipelines.irs_form990 import RETURN_TYPES, _parse_partition_year, expanded_refresh_report
 from spicy_regs.source_evidence import INPUT_ROLE, JOURNAL, _is_valid_sha256, require_current_evidence_root
 from spicy_regs.sources import publication
 from spicy_regs.sources.irs990_reposts import (
@@ -33,7 +37,7 @@ from spicy_regs.sources.irs990_reposts import (
     canonical_repost_batch,
     verify_selected_filings,
 )
-from spicy_regs.transforms.build_irs_form990 import PARTITIONED_TABLES
+from spicy_regs.transforms.build_irs_form990 import FILINGS, PARTITIONED_TABLES, SCHEDULE_C, SCHEDULE_R
 
 _FAMILY = "irs-form990"
 _SUMMARY_STAGE = "irs990-population-summary"
@@ -217,12 +221,72 @@ def _reconcile_totals(
         raise ValueError("Build result telemetry differs from the population summary")
 
 
+def _verify_expanded_members(
+    admitted: VerifiedArtifact, generation: LocalMemberSource, summary: dict[str, Any],
+) -> dict[str, int]:
+    """Verify every annual total and the reported EINs before an expanded migration."""
+    try:
+        from refspec.spicyentities.keys import EinKey
+    except ImportError as exc:
+        raise ValueError("Expanded IRS validation requires the reviewed RefSpec wheel on PYTHONPATH") from exc
+
+    counts = {year: Counter() for year in summary["years"]}
+    amendments = {year: Counter() for year in counts}
+    totals = {year: Counter() for year in counts}
+    checked = Counter()
+    for member in iter_member_descriptors(admitted, generation):
+        key = member.object_key
+        if not key or publication.member_table(key) not in PARTITIONED_TABLES:
+            continue
+        table = publication.member_table(key).removesuffix(".parquet")
+        year = str(_parse_partition_year(PurePosixPath(key).parent.name))
+        with generation.open(key) as stream:
+            if (
+                admitted.local_member_states is None
+                or LocalFileState.from_stat(os.fstat(stream.fileno())) != admitted.local_member_states.get(key)
+            ):
+                raise ValueError(f"IRS member changed since admission: {key}")
+            with pq.ParquetFile(stream) as part:
+                totals[year][table] += part.metadata.num_rows
+                if table == FILINGS:
+                    columns = ["ein", "return_type", "amended_status"]
+                elif table in (SCHEDULE_C, SCHEDULE_R):
+                    prefix = "listed_ein" if table == SCHEDULE_C else "related_ein"
+                    columns = [prefix + "_raw", prefix + "_status"]
+                else:
+                    continue
+                for batch in part.iter_batches(columns=columns, batch_size=4096):
+                    for row in batch.to_pylist():
+                        if table == FILINGS:
+                            counts[year][row["return_type"]] += 1
+                            amendments[year][row["return_type"], row["amended_status"]] += 1
+                        elif row[columns[1]] != "reported":
+                            continue
+                        ein = row[columns[0]]
+                        if not isinstance(ein, str) or EinKey.parse(ein).canonical_id != ein:
+                            raise ValueError(f"Noncanonical IRS EIN on {key}")
+                        checked[table] += 1
+    for year, data in summary["years"].items():
+        expected = {
+            (form, status): n
+            for form, states in data["amendment_status_by_return_type"].items()
+            for status, n in states.items()
+        }
+        if (
+            dict(counts[year]) != data["admitted_by_return_type"]
+            or dict(amendments[year]) != expected or dict(totals[year]) != data["rows"]
+        ):
+            raise ValueError(f"Expanded IRS {year} summary differs from physical filings or child counts")
+    return dict(checked)
+
+
 def validate_candidate(
     build_result: Path,
     generation_dir: Path,
     *,
     prior_digest: str | None = None,
     skip_upload: bool = False,
+    odcs_contract: Path | Mapping[str, Any] | None = None,
 ) -> tuple[dict[str, Any], list[dict[str, Any]], Path]:
     """Return the receipt, authenticated comparisons and evidence path after all checks pass."""
     result = _build_result(build_result)
@@ -255,12 +319,21 @@ def validate_candidate(
 
     pair_count = _reconcile_batches(year, batches)
     selections = _selected_filings(batches)
-    local_publication._candidate(generation_dir, _FAMILY, (evidence_dir,))
+    local_publication._candidate(generation_dir, _FAMILY, (evidence_dir,), odcs_contract=odcs_contract)
     filing_parts = verify_selected_filings(admitted, generation, selections)
     table_rows = {key.removesuffix(".parquet"): table["rows"] for key, table in tables.items()}
     _reconcile_totals(table_rows, summary, result, admitted, generation)
 
+    expanded: dict[str, Any] = {}
+    if summary.get("return_types") != list(RETURN_TYPES):
+        report = expanded_refresh_report(summary)
+        if report["blockers"] and (spec["publicationStatus"] != "local-partial" or not skip_upload):
+            raise ValueError(f"Expanded IRS refresh is incomplete: {report['blockers']}")
+        expanded["expanded_refresh"] = report
+        expanded["verified_ein_counts"] = _verify_expanded_members(admitted, generation, summary)
+
     validation = {
+        **expanded,
         "status": "candidate_validated",
         "family": _FAMILY,
         "artifact_digest": admitted.pin.artifact_digest,
@@ -292,12 +365,16 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--build-result", required=True, type=Path)
     parser.add_argument("--generation", required=True, type=Path)
+    parser.add_argument("--odcs-contract", default=None, type=Path)
     args = parser.parse_args()
+    env_contract = os.environ.get("SPICYREGS_IRS990_ODCS_CONTRACT") or None
+    contract = args.odcs_contract or (Path(env_contract) if env_contract else None)
     try:
         validation, records, evidence_dir = validate_candidate(
             args.build_result, args.generation,
             prior_digest=os.environ.get("PRIOR_DIGEST") or None,
             skip_upload=os.environ.get("SKIP_UPLOAD") == "true",
+            odcs_contract=contract,
         )
         github_output = Path(os.environ["GITHUB_OUTPUT"])
     except (KeyError, OSError, ValueError) as exc:

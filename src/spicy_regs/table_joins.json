@@ -123,6 +123,298 @@
       }
     },
     {
+      "child": "irs990_schedule_c",
+      "child_columns": [
+        "filing_id",
+        "ein"
+      ],
+      "parent": "irs990_filings",
+      "parent_columns": [
+        "filing_id",
+        "ein"
+      ],
+      "kind": "unmeasured",
+      "reason": "Each Schedule C item belongs to its source filing. No recipient identity is inferred.",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
+      "child": "irs990_schedule_f",
+      "child_columns": [
+        "filing_id",
+        "ein"
+      ],
+      "parent": "irs990_filings",
+      "parent_columns": [
+        "filing_id",
+        "ein"
+      ],
+      "kind": "unmeasured",
+      "reason": "Each Schedule F item belongs to its source filing. No recipient identity is inferred.",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
+      "child": "irs990_schedule_j",
+      "child_columns": [
+        "filing_id",
+        "ein"
+      ],
+      "parent": "irs990_filings",
+      "parent_columns": [
+        "filing_id",
+        "ein"
+      ],
+      "kind": "unmeasured",
+      "reason": "Each Schedule J item belongs to its source filing. No recipient identity is inferred.",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
+      "child": "irs990_pf_grants",
+      "child_columns": [
+        "filing_id",
+        "ein"
+      ],
+      "parent": "irs990_filings",
+      "parent_columns": [
+        "filing_id",
+        "ein"
+      ],
+      "kind": "unmeasured",
+      "reason": "Each Form 990-PF grant item belongs to its source filing. Personal recipient fields are withheld.",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
+      "child": "irs990_schedule_r",
+      "child_columns": [
+        "filing_id",
+        "ein"
+      ],
+      "parent": "irs990_filings",
+      "parent_columns": [
+        "filing_id",
+        "ein"
+      ],
+      "kind": "unmeasured",
+      "reason": "Each Schedule R item belongs to its source filing. Related entities require corroborated EIN hygiene.",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
+      "child": "cms_provider_owners",
+      "child_columns": [
+        "provider_type",
+        "enrollment_id"
+      ],
+      "parent": "cms_provider_enrollments",
+      "parent_columns": [
+        "provider_type",
+        "enrollment_id"
+      ],
+      "kind": "unmeasured",
+      "reason": "Links PECOS ownership disclosures to enrolled healthcare facility metadata by composite (provider_type, enrollment_id); CHOW-owner historical enrollments may be absent from the current enrollment snapshot.",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
+      "child": "cms_provider_enrollments",
+      "child_columns": [
+        "npi"
+      ],
+      "parent": "cms_medicare_provider",
+      "parent_columns": [
+        "npi"
+      ],
+      "kind": "unmeasured",
+      "reason": "Crosswalk from PECOS facility enrollments to Part B cms_medicare_provider (filter downstream to entity_type = 'O'; Part A-only facilities stay unjoined and multi-PAC NPIs require disambiguation).",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "one",
+      "measurement": null,
+      "normalization": {
+        "child_transforms": [
+          "nonempty"
+        ],
+        "parent_transforms": [
+          "nonempty"
+        ]
+      }
+    },
+    {
+      "child": "cms_provider_chows",
+      "child_columns": [
+        "buyer_pac_id"
+      ],
+      "parent": "cms_provider_enrollments",
+      "parent_columns": [
+        "pac_id"
+      ],
+      "kind": "unmeasured",
+      "reason": "Links CHOW buyers to PECOS enrolled operators by 10-digit PAC ID (never join operators on facility CCN alone).",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "many",
+      "measurement": null
+    },
+    {
+      "child": "sec_adv_schedule_a",
+      "child_columns": [
+        "crd_number"
+      ],
+      "parent": "sec_adv_firms",
+      "parent_columns": [
+        "crd_number"
+      ],
+      "kind": "unmeasured",
+      "reason": "Direct owner disclosures belong to the filing adviser CRD number.",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
+      "child": "sec_adv_schedule_b",
+      "child_columns": [
+        "crd_number"
+      ],
+      "parent": "sec_adv_firms",
+      "parent_columns": [
+        "crd_number"
+      ],
+      "kind": "unmeasured",
+      "reason": "Indirect owner disclosures belong to the filing adviser CRD number.",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
+      "child": "openstates_roles",
+      "child_columns": [
+        "ocd_person_id"
+      ],
+      "parent": "openstates_people",
+      "parent_columns": [
+        "ocd_person_id"
+      ],
+      "kind": "unmeasured",
+      "reason": "OpenStates legislative and committee roles reference canonical ocd-person records from the same pinned snapshot.",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
+      "child": "openstates_roles",
+      "child_columns": [
+        "ocd_organization_id"
+      ],
+      "parent": "openstates_organizations",
+      "parent_columns": [
+        "ocd_organization_id"
+      ],
+      "kind": "unmeasured",
+      "reason": "OpenStates legislative chamber and committee roles reference canonical ocd-organization records when populated.",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
+      "child": "epa_tri_releases",
+      "child_columns": [
+        "reporting_year",
+        "tri_facility_id"
+      ],
+      "parent": "epa_tri_facilities",
+      "parent_columns": [
+        "reporting_year",
+        "tri_facility_id"
+      ],
+      "kind": "unmeasured",
+      "reason": "EPA TRI chemical release rows belong 1:1 to their (reporting_year, tri_facility_id) facility-year parent row.",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
+      "child": "state_corporate_managers",
+      "child_columns": [
+        "charter_id"
+      ],
+      "parent": "state_business_charters",
+      "parent_columns": [
+        "state_charter_id"
+      ],
+      "kind": "unmeasured",
+      "reason": "Corporate manager rows reference the managed entity's composite state_charter_id from the same state-charters snapshot.",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
+      "child": "state_corporate_managers",
+      "child_columns": [
+        "manager_charter_id_optional"
+      ],
+      "parent": "state_business_charters",
+      "parent_columns": [
+        "state_charter_id"
+      ],
+      "kind": "unmeasured",
+      "reason": "When a state registry supplies an explicit corporate manager charter ID within covered states, it references state_business_charters.state_charter_id.",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
       "child": "bill_actions",
       "child_columns": [
         "bill_id"
@@ -14938,6 +15230,181 @@
         "parent_table": "irs990_filings",
         "parent_columns": [
           "ein"
+        ]
+      }
+    ],
+    "irs990_schedule_c": [
+      {
+        "child_columns": [
+          "filing_id",
+          "ein"
+        ],
+        "parent_table": "irs990_filings",
+        "parent_columns": [
+          "filing_id",
+          "ein"
+        ]
+      }
+    ],
+    "irs990_schedule_f": [
+      {
+        "child_columns": [
+          "filing_id",
+          "ein"
+        ],
+        "parent_table": "irs990_filings",
+        "parent_columns": [
+          "filing_id",
+          "ein"
+        ]
+      }
+    ],
+    "irs990_schedule_j": [
+      {
+        "child_columns": [
+          "filing_id",
+          "ein"
+        ],
+        "parent_table": "irs990_filings",
+        "parent_columns": [
+          "filing_id",
+          "ein"
+        ]
+      }
+    ],
+    "irs990_pf_grants": [
+      {
+        "child_columns": [
+          "filing_id",
+          "ein"
+        ],
+        "parent_table": "irs990_filings",
+        "parent_columns": [
+          "filing_id",
+          "ein"
+        ]
+      }
+    ],
+    "irs990_schedule_r": [
+      {
+        "child_columns": [
+          "filing_id",
+          "ein"
+        ],
+        "parent_table": "irs990_filings",
+        "parent_columns": [
+          "filing_id",
+          "ein"
+        ]
+      }
+    ],
+    "cms_provider_owners": [
+      {
+        "child_columns": [
+          "provider_type",
+          "enrollment_id"
+        ],
+        "parent_table": "cms_provider_enrollments",
+        "parent_columns": [
+          "provider_type",
+          "enrollment_id"
+        ]
+      }
+    ],
+    "cms_provider_enrollments": [
+      {
+        "child_columns": [
+          "npi"
+        ],
+        "parent_table": "cms_medicare_provider",
+        "parent_columns": [
+          "npi"
+        ]
+      }
+    ],
+    "cms_provider_chows": [
+      {
+        "child_columns": [
+          "buyer_pac_id"
+        ],
+        "parent_table": "cms_provider_enrollments",
+        "parent_columns": [
+          "pac_id"
+        ]
+      }
+    ],
+    "sec_adv_schedule_a": [
+      {
+        "child_columns": [
+          "crd_number"
+        ],
+        "parent_table": "sec_adv_firms",
+        "parent_columns": [
+          "crd_number"
+        ]
+      }
+    ],
+    "sec_adv_schedule_b": [
+      {
+        "child_columns": [
+          "crd_number"
+        ],
+        "parent_table": "sec_adv_firms",
+        "parent_columns": [
+          "crd_number"
+        ]
+      }
+    ],
+    "openstates_roles": [
+      {
+        "child_columns": [
+          "ocd_person_id"
+        ],
+        "parent_table": "openstates_people",
+        "parent_columns": [
+          "ocd_person_id"
+        ]
+      },
+      {
+        "child_columns": [
+          "ocd_organization_id"
+        ],
+        "parent_table": "openstates_organizations",
+        "parent_columns": [
+          "ocd_organization_id"
+        ]
+      }
+    ],
+    "epa_tri_releases": [
+      {
+        "child_columns": [
+          "reporting_year",
+          "tri_facility_id"
+        ],
+        "parent_table": "epa_tri_facilities",
+        "parent_columns": [
+          "reporting_year",
+          "tri_facility_id"
+        ]
+      }
+    ],
+    "state_corporate_managers": [
+      {
+        "child_columns": [
+          "charter_id"
+        ],
+        "parent_table": "state_business_charters",
+        "parent_columns": [
+          "state_charter_id"
+        ]
+      },
+      {
+        "child_columns": [
+          "manager_charter_id_optional"
+        ],
+        "parent_table": "state_business_charters",
+        "parent_columns": [
+          "state_charter_id"
         ]
       }
     ],

@@ -9,7 +9,7 @@ reading either the public R2 bucket or an explicitly configured local directory
 from __future__ import annotations
 
 from spicy_regs.subject_catalog import subject_tables
-from spicy_regs.spicyentities_remote_client import RelationshipType
+from spicy_regs.spicyentities_remote_client import RelationshipFamily, RelationshipType
 from spicy_regs.disbursement_summary_tables import TABLES as DISBURSEMENT_SUMMARY_TABLES
 from spicy_regs.fec_query_catalog import FEC_INSIGHTS_PUBLIC_TABLES
 from spicy_regs.fec_research_tables import TABLES as FEC_RESEARCH_TABLES
@@ -138,6 +138,38 @@ TABLES = (
     "cms_part_b_drug_use_information",
     "cms_medicare_provider",
     "cms_open_payments_summaries",
+    "cms_provider_enrollments",
+    "cms_provider_owners",
+    "cms_provider_chows",
+    "cms_ma_plan_parents",
+    "gleif_lei_entities",
+    "gleif_relationships",
+    "gleif_reporting_exceptions",
+    "gleif_crosswalk_bic",
+    "gleif_crosswalk_isin",
+    "gleif_crosswalk_mic",
+    "gleif_crosswalk_oc",
+    "gleif_crosswalk_gem",
+    "pudl_ex21_subsidiaries",
+    "sec_adv_firms",
+    "sec_adv_schedule_a",
+    "sec_adv_schedule_b",
+    "sec_dera_form345_owners",
+    "sec_dera_13f_managers",
+    "sec_dera_ncen_funds",
+    "sec_dera_formd_issuers",
+    "cisa_dotgov_domains",
+    "openstates_people",
+    "openstates_organizations",
+    "openstates_roles",
+    "usac_erate_service_providers",
+    "usac_erate_billed_entities",
+    "epa_tri_facilities",
+    "epa_tri_releases",
+    "opm_plum_positions",
+    "state_business_charters",
+    "state_corporate_managers",
+    "state_statutory_agent_stoplist",
     "hospital_cost_reports", "hospital_cost_report_cells", "hospital_cost_report_measures",
     "grants_opportunity_observations",
     "fara_registrants",
@@ -154,6 +186,11 @@ TABLES = (
     "irs990_filings",
     "irs990_officers",
     "irs990_grants",
+    "irs990_schedule_c",
+    "irs990_schedule_f",
+    "irs990_schedule_j",
+    "irs990_pf_grants",
+    "irs990_schedule_r",
     "irs_eo_bmf",
     "irs_eo_bmf_region_files",
     "irs527_transmissions",
@@ -1281,7 +1318,7 @@ def _bind_spicyentities_public(query_scope, *, download_tables: bool = True):
     from spicy_regs.spicyentities_remote_client import (
         DEFAULT_STATUTORY_NOTICE,
         SpicyEntitiesRemoteError,
-        ensure_spicyentities_table_cached,
+        ensure_spicyentities_table_parts_cached,
         load_spicyentities_publication,
         resolve_spicyentities_publication_url,
         view_sql_for_projected_relationships,
@@ -1293,12 +1330,12 @@ def _bind_spicyentities_public(query_scope, *, download_tables: bool = True):
         pub = load_spicyentities_publication(pointer_url=pointer_url)
         view_specs: list[tuple[str, tuple[Path, ...], str]] = []
         if download_tables and "spicyentities_projected_relationships" in requested:
-            path = ensure_spicyentities_table_cached(pub, "projected_relationships")
+            paths = ensure_spicyentities_table_parts_cached(pub, "projected_relationships")
             view_specs.append(
                 (
                     "spicyentities_projected_relationships",
-                    (path,),
-                    view_sql_for_projected_relationships(path),
+                    tuple(paths),
+                    view_sql_for_projected_relationships(paths),
                 )
             )
         return pub, pub.mcp_description(), view_specs
@@ -1510,6 +1547,38 @@ def _build_connection_inputs(con, publication):
         "cms_part_b_drug_use_information",
         "cms_medicare_provider",
         "cms_open_payments_summaries",
+        "cms_provider_enrollments",
+        "cms_provider_owners",
+        "cms_provider_chows",
+        "cms_ma_plan_parents",
+        "gleif_lei_entities",
+        "gleif_relationships",
+        "gleif_reporting_exceptions",
+        "gleif_crosswalk_bic",
+        "gleif_crosswalk_isin",
+        "gleif_crosswalk_mic",
+        "gleif_crosswalk_oc",
+        "gleif_crosswalk_gem",
+        "pudl_ex21_subsidiaries",
+        "sec_adv_firms",
+        "sec_adv_schedule_a",
+        "sec_adv_schedule_b",
+        "sec_dera_form345_owners",
+        "sec_dera_13f_managers",
+        "sec_dera_ncen_funds",
+        "sec_dera_formd_issuers",
+        "cisa_dotgov_domains",
+        "openstates_people",
+        "openstates_organizations",
+        "openstates_roles",
+        "usac_erate_service_providers",
+        "usac_erate_billed_entities",
+        "epa_tri_facilities",
+        "epa_tri_releases",
+        "opm_plum_positions",
+        "state_business_charters",
+        "state_corporate_managers",
+        "state_statutory_agent_stoplist",
         "hospital_cost_reports", "hospital_cost_report_cells", "hospital_cost_report_measures",
         "treasury_debt_observations", "treasury_statement_periods", "treasury_statement_classification_cells",
         "cbo_historical_budget", "cbo_ten_year_budget", "cbo_long_term_budget", "cbo_trust_fund",
@@ -1536,6 +1605,11 @@ def _build_connection_inputs(con, publication):
         "irs990_filings",
         "irs990_officers",
         "irs990_grants",
+        "irs990_schedule_c",
+        "irs990_schedule_f",
+        "irs990_schedule_j",
+        "irs990_pf_grants",
+        "irs990_schedule_r",
         "irs_eo_bmf",
         "irs_eo_bmf_region_files",
         "irs527_transmissions",
@@ -1678,7 +1752,15 @@ def _build_connection_inputs(con, publication):
                     "tables": {},
                 }
             break
-        path_strs = [str(p) for p in paths]
+        from spicy_regs.spicyentities_remote_client import _escape_duckdb_glob
+
+        path_strs: list[str] = []
+        for p in paths:
+            raw_str = str(p)
+            path_strs.append(raw_str)
+            escaped_str = _escape_duckdb_glob(raw_str)
+            if escaped_str != raw_str:
+                path_strs.append(escaped_str)
         allowed_paths.extend(path_strs)
         for p_str in path_strs:
             extra_immutable_paths[p_str] = "spicyentities_publication"
@@ -4275,6 +4357,307 @@ def _tools() -> list[Tool]:
             }
 
     @tool
+    def entity_six_degrees(
+        src_entity_id: Annotated[str, Field(min_length=3, max_length=128)],
+        dst_entity_id: Annotated[str, Field(min_length=3, max_length=128)],
+        max_hops: Annotated[int, Field(strict=True, ge=1, le=6)] = 6,
+        relationship_families: list[RelationshipFamily] | None = None,
+        include_assumed_open: Annotated[bool, Field(strict=True)] = False,
+        tier1_hub_cap: Annotated[int, Field(strict=True, ge=10, le=1000)] = 250,
+        tier2_hub_cap: Annotated[int, Field(strict=True, ge=100, le=25000)] = 5000,
+        max_paths: Annotated[int, Field(strict=True, ge=1, le=10)] = 5,
+    ) -> dict[str, Any]:
+        """Find shortest publishable paths between two SpicyEntities IDs via hub-capped BiBFS.
+
+        Uses Two-Tier Progressive Hub-Capped BiBFS over verified CSR graph artifacts. Default
+        traverses strict_links only (verified current, no conflict, no cycle quarantine, no
+        assumed_open). Set include_assumed_open=true to opt in to inferred open SEC roles. Never
+        traverses conflicted or cycle-quarantined edges. Filter by relationship_families and inspect
+        verbatim per-hop locators. Only audience='publishable' entities and edges are eligible.
+        """
+        from spicy_regs.spicyentities_power_tools import query_entity_six_degrees
+        from spicy_regs.spicyentities_remote_client import (
+            DEFAULT_STATUTORY_NOTICE,
+            SpicyEntitiesRemoteError,
+            normalize_entity_id,
+        )
+
+        accepted_args = (
+            "dst_entity_id",
+            "include_assumed_open",
+            "max_hops",
+            "max_paths",
+            "relationship_families",
+            "src_entity_id",
+            "tier1_hub_cap",
+            "tier2_hub_cap",
+        )
+        normalized_src: str
+        normalized_dst: str
+        try:
+            normalized_src = normalize_entity_id(src_entity_id)
+        except ValueError as exc:
+            raise build_parameter_error(
+                "entity_six_degrees",
+                str(exc),
+                hints=(
+                    ParameterHint(
+                        kind="invalid_entity_id",
+                        parameter="src_entity_id",
+                        invalid_value=src_entity_id,
+                        hint="Pass a canonical SpicyEntities ID (person:, org:, gov_unit:, ref_person:, or ref_org:).",
+                    ),
+                ),
+                accepted_arguments=accepted_args,
+                retry_hint="Retry entity_six_degrees with a valid src_entity_id.",
+            ) from exc
+        try:
+            normalized_dst = normalize_entity_id(dst_entity_id)
+        except ValueError as exc:
+            raise build_parameter_error(
+                "entity_six_degrees",
+                str(exc),
+                hints=(
+                    ParameterHint(
+                        kind="invalid_entity_id",
+                        parameter="dst_entity_id",
+                        invalid_value=dst_entity_id,
+                        hint="Pass a canonical SpicyEntities ID (person:, org:, gov_unit:, ref_person:, or ref_org:).",
+                    ),
+                ),
+                accepted_arguments=accepted_args,
+                retry_hint="Retry entity_six_degrees with a valid dst_entity_id.",
+            ) from exc
+
+        if tier2_hub_cap < tier1_hub_cap:
+            raise build_parameter_error(
+                "entity_six_degrees",
+                f"tier2_hub_cap ({tier2_hub_cap}) must be >= tier1_hub_cap ({tier1_hub_cap}).",
+                hints=(
+                    ParameterHint(
+                        kind="invalid_hub_cap",
+                        parameter="tier2_hub_cap",
+                        invalid_value=str(tier2_hub_cap),
+                        hint=f"Set tier2_hub_cap >= tier1_hub_cap ({tier1_hub_cap}).",
+                    ),
+                ),
+                accepted_arguments=accepted_args,
+                retry_hint="Retry entity_six_degrees with tier2_hub_cap >= tier1_hub_cap.",
+            )
+
+        try:
+            return query_entity_six_degrees(
+                src_entity_id=normalized_src,
+                dst_entity_id=normalized_dst,
+                max_hops=max_hops,
+                relationship_families=relationship_families,
+                include_assumed_open=include_assumed_open,
+                tier1_hub_cap=tier1_hub_cap,
+                tier2_hub_cap=tier2_hub_cap,
+                max_paths=max_paths,
+            )
+        except SpicyEntitiesRemoteError as exc:
+            return {
+                "status": "unavailable",
+                "audience": "publishable",
+                "error_kind": type(exc).__name__,
+                "reason": str(exc),
+                "src_entity_id": normalized_src,
+                "dst_entity_id": normalized_dst,
+                "privacy": {
+                    "audience": "publishable",
+                    "privacy_audit_passed": False,
+                    "contains_private_individuals": False,
+                    "statutory_notice": DEFAULT_STATUTORY_NOTICE,
+                },
+            }
+
+    @tool
+    def entity_dossier(
+        entity_id: Annotated[str, Field(min_length=3, max_length=128)],
+        as_of: Annotated[str | None, Field(min_length=10, max_length=10)] = None,
+        include_assumed_open: Annotated[bool, Field(strict=True)] = False,
+        include_historical: Annotated[bool, Field(strict=True)] = False,
+        max_relationships_per_type: Annotated[int, Field(strict=True, ge=1, le=200)] = 50,
+        max_ownership_depth: Annotated[int, Field(strict=True, ge=0, le=8)] = 5,
+    ) -> dict[str, Any]:
+        """Build a publishable SpicyEntities dossier for an org, person, gov_unit, or Tier-2 ref ID.
+
+        Resolves 1-hop redirects, crosswalks, identifiers, labels, bounded cycle-safe ownership
+        parents/subsidiaries, categorized relationships, lifecycle events, and verbatim primary
+        locators. Includes derived_ultimate_controller (badged assertion_basis='derived' with
+        supporting filing locators) when published. Strictly audience='publishable' only.
+        """
+        from spicy_regs.spicyentities_power_tools import normalize_iso_date, query_entity_dossier
+        from spicy_regs.spicyentities_remote_client import (
+            DEFAULT_STATUTORY_NOTICE,
+            SpicyEntitiesRemoteError,
+            normalize_entity_id,
+        )
+
+        accepted_args = (
+            "as_of",
+            "entity_id",
+            "include_assumed_open",
+            "include_historical",
+            "max_ownership_depth",
+            "max_relationships_per_type",
+        )
+        try:
+            normalized_entity = normalize_entity_id(entity_id)
+        except ValueError as exc:
+            raise build_parameter_error(
+                "entity_dossier",
+                str(exc),
+                hints=(
+                    ParameterHint(
+                        kind="invalid_entity_id",
+                        parameter="entity_id",
+                        invalid_value=entity_id,
+                        hint="Pass a canonical SpicyEntities ID (org:, person:, gov_unit:, ref_org:, or ref_person:).",
+                    ),
+                ),
+                accepted_arguments=accepted_args,
+                retry_hint="Retry entity_dossier with a valid entity_id.",
+            ) from exc
+
+        if as_of is not None:
+            try:
+                normalize_iso_date(as_of)
+            except ValueError as exc:
+                raise build_parameter_error(
+                    "entity_dossier",
+                    str(exc),
+                    hints=(
+                        ParameterHint(
+                            kind="invalid_date",
+                            parameter="as_of",
+                            invalid_value=as_of,
+                            hint="Pass as_of as an ISO-8601 date YYYY-MM-DD (e.g. '2026-12-23').",
+                        ),
+                    ),
+                    accepted_arguments=accepted_args,
+                    retry_hint="Retry entity_dossier with as_of='YYYY-MM-DD' or omit as_of.",
+                ) from exc
+
+        try:
+            return query_entity_dossier(
+                entity_id=normalized_entity,
+                as_of=as_of,
+                include_assumed_open=include_assumed_open,
+                include_historical=include_historical,
+                max_relationships_per_type=max_relationships_per_type,
+                max_ownership_depth=max_ownership_depth,
+            )
+        except SpicyEntitiesRemoteError as exc:
+            return {
+                "status": "unavailable",
+                "audience": "publishable",
+                "error_kind": type(exc).__name__,
+                "reason": str(exc),
+                "entity_id": normalized_entity,
+                "privacy": {
+                    "audience": "publishable",
+                    "privacy_audit_passed": False,
+                    "contains_private_individuals": False,
+                    "statutory_notice": DEFAULT_STATUTORY_NOTICE,
+                },
+            }
+
+    @tool
+    def entity_power_diff(
+        prev_release_id: Annotated[str | None, Field(min_length=1, max_length=128)] = None,
+        curr_release_id: Annotated[str | None, Field(min_length=1, max_length=128)] = None,
+        entity_ids: Annotated[list[str] | None, Field(max_length=25)] = None,
+        bucket: Literal["all", "ownership", "leadership", "lobbying", "sanctions_exclusions"] = "all",
+        limit_per_category: Annotated[int, Field(strict=True, ge=1, le=200)] = 50,
+    ) -> dict[str, Any]:
+        """Read and filter a verified SpicyEntities release-to-release power diff snapshot.
+
+        Returns publishable entity additions/redirects/splits and relationship changes grouped by
+        ownership, leadership, lobbying, and sanctions_exclusions with verbatim primary locators.
+        Filter up to 25 entity_ids or one bucket. Degrades cleanly when no power diff is published.
+        """
+        from spicy_regs.spicyentities_power_tools import query_entity_power_diff
+        from spicy_regs.spicyentities_remote_client import (
+            DEFAULT_STATUTORY_NOTICE,
+            SpicyEntitiesRemoteError,
+            normalize_entity_id,
+        )
+
+        accepted_args = (
+            "bucket",
+            "curr_release_id",
+            "entity_ids",
+            "limit_per_category",
+            "prev_release_id",
+        )
+        for rel_param, rel_val in (("prev_release_id", prev_release_id), ("curr_release_id", curr_release_id)):
+            if rel_val is None:
+                continue
+            stripped = rel_val.strip()
+            if not stripped or any(ord(ch) < 32 or ch.isspace() for ch in stripped):
+                raise build_parameter_error(
+                    "entity_power_diff",
+                    f"Invalid {rel_param}: must be a non-empty release identifier without whitespace or control characters.",
+                    hints=(
+                        ParameterHint(
+                            kind="invalid_release_id",
+                            parameter=rel_param,
+                            invalid_value=rel_val,
+                            hint="Pass a clean release ID or slug without spaces (e.g. 'seed-v70' or 'urn:spicyentities:release:seed-v70').",
+                        ),
+                    ),
+                    accepted_arguments=accepted_args,
+                    retry_hint=f"Retry entity_power_diff with a valid {rel_param} or omit it.",
+                )
+        normalized_ids: list[str] | None = None
+        if entity_ids is not None:
+            normalized_ids = []
+            for raw_id in entity_ids:
+                try:
+                    normalized_ids.append(normalize_entity_id(raw_id))
+                except ValueError as exc:
+                    raise build_parameter_error(
+                        "entity_power_diff",
+                        str(exc),
+                        hints=(
+                            ParameterHint(
+                                kind="invalid_entity_id",
+                                parameter="entity_ids",
+                                invalid_value=str(raw_id),
+                                hint="Each entity_ids entry must start with person:, org:, gov_unit:, ref_person:, or ref_org:.",
+                            ),
+                        ),
+                        accepted_arguments=accepted_args,
+                        retry_hint="Retry entity_power_diff with valid SpicyEntities IDs in entity_ids.",
+                    ) from exc
+
+        try:
+            return query_entity_power_diff(
+                prev_release_id=prev_release_id,
+                curr_release_id=curr_release_id,
+                entity_ids=normalized_ids,
+                bucket=bucket,
+                limit_per_category=limit_per_category,
+            )
+        except SpicyEntitiesRemoteError as exc:
+            return {
+                "status": "unavailable",
+                "audience": "publishable",
+                "error_kind": type(exc).__name__,
+                "reason": str(exc),
+                "prev_release_id": prev_release_id,
+                "curr_release_id": curr_release_id,
+                "privacy": {
+                    "audience": "publishable",
+                    "privacy_audit_passed": False,
+                    "contains_private_individuals": False,
+                    "statutory_notice": DEFAULT_STATUTORY_NOTICE,
+                },
+            }
+
+    @tool
     def witness_disclosures(
         witness_key: Annotated[str | None, Field(min_length=1, max_length=32)] = None,
         person_id: Annotated[str | None, Field(min_length=1, max_length=128)] = None,
@@ -4287,11 +4670,13 @@ def _tools() -> list[Tool]:
             "education",
             "military_rank",
             "bar_admission",
-        ] | None = None,
+        ]
+        | None = None,
         disclosure_type: Literal[
             "federal_grant_contract",
             "foreign_gov_payment",
-        ] | None = None,
+        ]
+        | None = None,
         min_amount_usd: Annotated[float | None, Field(ge=0.0)] = None,
         limit: Annotated[int, Field(strict=True, ge=1, le=100)] = 25,
     ) -> dict[str, Any]:
@@ -4688,16 +5073,10 @@ def _tools() -> list[Tool]:
         )
         se_pub = _pinned_record(cursor, "_spicy_spicyentities_public")
         se_pub_tables = (
-            se_pub.get("tables", {})
-            if isinstance(se_pub, Mapping) and se_pub.get("status") == "bound"
-            else {}
+            se_pub.get("tables", {}) if isinstance(se_pub, Mapping) and se_pub.get("status") == "bound" else {}
         )
         wp_rel = _pinned_record(cursor, "_spicy_witness_profiles")
-        wp_tables = (
-            wp_rel.get("tables", {})
-            if isinstance(wp_rel, Mapping) and wp_rel.get("status") == "bound"
-            else {}
-        )
+        wp_tables = wp_rel.get("tables", {}) if isinstance(wp_rel, Mapping) and wp_rel.get("status") == "bound" else {}
         for name in available:
             if name in (archive or {}).get("views", {}):
                 continue
@@ -4741,12 +5120,26 @@ def _tools() -> list[Tool]:
             view = relationship.get("metadata", {})
             if not relationship or view.get("view_role") == "child_query":
                 entry = metadata.get(name, {})
-                subjects.setdefault(entry.get("subject", "campaign_finance" if view.get("view_role") == "child_query" else None), []).append(
-                    {"table": name, "label": entry.get("label", view.get("label")),
-                     "coverage": entry.get("kind", "derived"), **rows(name),
-                     **({"category": entry["category"]} if entry.get("category") and entry["category"] != "query_data" else {}),
-                     **({"role": "child_query", "source_tables": relationship["dependencies"]}
-                        if relationship else {})})
+                subjects.setdefault(
+                    entry.get("subject", "campaign_finance" if view.get("view_role") == "child_query" else None), []
+                ).append(
+                    {
+                        "table": name,
+                        "label": entry.get("label", view.get("label")),
+                        "coverage": entry.get("kind", "derived"),
+                        **rows(name),
+                        **(
+                            {"category": entry["category"]}
+                            if entry.get("category") and entry["category"] != "query_data"
+                            else {}
+                        ),
+                        **(
+                            {"role": "child_query", "source_tables": relationship["dependencies"]}
+                            if relationship
+                            else {}
+                        ),
+                    }
+                )
         if None in subjects:
             subjects[None] = subjects.pop(None)
         # Paged by subject (owner decision 2026-10-31, ss-ehe5): the whole catalog reached 39,135 of the 40,000-character
@@ -4755,25 +5148,32 @@ def _tools() -> list[Tool]:
         other_pages = ["views", *(["archive"] if archive else [])]
         # A disabled FEC release makes every qualified view unavailable (72 names), so view names stay on their page.
         present = set(available)
-        unavailable = dict.fromkeys(name for name in (*TABLES, *relationships)
-                                    if name not in present and relationships.get(name, {}).get("status") != "deferred")
+        unavailable = dict.fromkeys(
+            name
+            for name in (*TABLES, *relationships)
+            if name not in present and relationships.get(name, {}).get("status") != "deferred"
+        )
         declared = set(TABLES)
         unavailable_views = [name for name in unavailable if name not in declared]
         unavailable_tables = [name for name in unavailable if name in declared]
         identity = {**_source_details(cursor), "generation": _connection_generation(cursor)}
         if _pinned_record(cursor, _DISCOVERY_CATALOG) is not None:
-            identity["discovery_basis"] = "Selected publication for managed tables. SQL admission checks their files and schemas."
+            identity["discovery_basis"] = (
+                "Selected publication for managed tables. SQL admission checks their files and schemas."
+            )
 
         if subject is None:
             receipt_families = _receipt_families(index, local)
             visible_subjects = [
                 {"subject": UNASSIGNED_SUBJECT if name is None else name, "tables": names}
                 for name, tables in subjects.items()
-                if (names := [table["table"] for table in tables
-                              if table["table"] not in DEFAULT_DISCOVERY_EXCLUDED_TABLES])
+                if (
+                    names := [
+                        table["table"] for table in tables if table["table"] not in DEFAULT_DISCOVERY_EXCLUDED_TABLES
+                    ]
+                )
             ]
-            visible_unavailable = [name for name in unavailable_tables
-                                   if name not in DEFAULT_DISCOVERY_EXCLUDED_TABLES]
+            visible_unavailable = [name for name in unavailable_tables if name not in DEFAULT_DISCOVERY_EXCLUDED_TABLES]
             # Names only (owner decision 2026-10-31, ss-zt4p): one call shows what each subject holds;
             # its page adds label, coverage and rows. The default's budget is 12,000 characters (353 tables).
             return {
@@ -4783,8 +5183,10 @@ def _tools() -> list[Tool]:
                 "unavailable_table_count": len(visible_unavailable),
                 "relationship_views": {"available": sum(len(names) for names in views.values())},
                 "unavailable_views": len(unavailable_views),
-                "deferred_views": [{"count": len(names), "reason": reason, "query_admission": admission}
-                                   for (reason, admission), names in deferred.items()],
+                "deferred_views": [
+                    {"count": len(names), "reason": reason, "query_admission": admission}
+                    for (reason, admission), names in deferred.items()
+                ],
                 "etl_receipts": {
                     "available": "etl_receipts" in available,
                     "dataset_count": len(metadata.get("etl_receipts", {}).get("datasets", [])),
@@ -4793,7 +5195,11 @@ def _tools() -> list[Tool]:
                     "selection": "Receipt and subject versions must belong to the same selected generation; absence does not mean no processing history.",
                 },
                 "fec_release": {"status_counts": _fec_release_reply(cursor)["status_counts"]},
-                **({"archive": {"status": archive["status"], "views": len(archive.get("views", {}))}} if archive else {}),
+                **(
+                    {"archive": {"status": archive["status"], "views": len(archive.get("views", {}))}}
+                    if archive
+                    else {}
+                ),
                 **(
                     {
                         "fec_insights": {
@@ -4834,8 +5240,11 @@ def _tools() -> list[Tool]:
                 "details": "list_sources(subject) takes a subject above or one of pages.",
             }
         # A declared subject with no loaded table is empty here, not unknown (a partial or local server).
-        empty = [name for name in dict.fromkeys(entry.get("subject") for entry in metadata.values())
-                 if name is not None and name not in pages]
+        empty = [
+            name
+            for name in dict.fromkeys(entry.get("subject") for entry in metadata.values())
+            if name is not None and name not in pages
+        ]
         if subject in pages or subject in empty:
             key = pages.get(subject, subject)
             return {
@@ -4850,8 +5259,10 @@ def _tools() -> list[Tool]:
                 "relationship_view_details": "Call describe_table for group labels, full meanings, identities, dependencies and purpose limits.",
                 "unavailable_tables": unavailable_tables,
                 "unavailable_views": unavailable_views,
-                "deferred_views": [{"views": names, "reason": reason, "query_admission": admission}
-                                   for (reason, admission), names in deferred.items()],
+                "deferred_views": [
+                    {"views": names, "reason": reason, "query_admission": admission}
+                    for (reason, admission), names in deferred.items()
+                ],
                 "fec_release": _fec_release_reply(cursor),
             }
         if subject == "archive" and archive:
@@ -4918,10 +5329,18 @@ def _tools() -> list[Tool]:
             with _statement_timeout(cursor):
                 return _describe_archive_view(cursor, archive, table, available=table in status["tables"])
         fec_insights = _pinned_record(cursor, "_spicy_fec_insights")
-        if fec_insights is not None and fec_insights.get("status") == "bound" and table in fec_insights.get("tables", {}):
+        if (
+            fec_insights is not None
+            and fec_insights.get("status") == "bound"
+            and table in fec_insights.get("tables", {})
+        ):
             with _statement_timeout(cursor):
                 return _describe_fec_insights_table(cursor, fec_insights, table, available=table in status["tables"])
-        if fec_insights is not None and fec_insights.get("status") == "unavailable" and table in FEC_INSIGHTS_PUBLIC_TABLES:
+        if (
+            fec_insights is not None
+            and fec_insights.get("status") == "unavailable"
+            and table in FEC_INSIGHTS_PUBLIC_TABLES
+        ):
             return _describe_unavailable_fec_insights_table(cursor, fec_insights, table)
         se_pub = _pinned_record(cursor, "_spicy_spicyentities_public")
         if se_pub is not None and se_pub.get("status") == "bound" and table in se_pub.get("tables", {}):
@@ -4935,7 +5354,12 @@ def _tools() -> list[Tool]:
                 return _describe_witness_profiles_table(cursor, wp_rel, table, available=table in status["tables"])
         if wp_rel is not None and wp_rel.get("status") == "unavailable" and table in WITNESS_PROFILES_PUBLIC_TABLES:
             return _describe_unavailable_witness_profiles_table(cursor, wp_rel, table)
-        if table not in TABLES and table != "etl_receipts" and table not in status["tables"] and table not in relationships:
+        if (
+            table not in TABLES
+            and table != "etl_receipts"
+            and table not in status["tables"]
+            and table not in relationships
+        ):
             known = list(dict.fromkeys((*TABLES, *status["tables"], *relationships)))
             close = nearest_names(table, known, limit=5)
             hint = f" Close names: {', '.join(close)}." if close else ""
@@ -4970,8 +5394,13 @@ def _tools() -> list[Tool]:
                     published_columns = catalog["receipt_columns"]
                 elif descriptor := table_descriptor(_connection_index(cursor), f"{table}.parquet"):
                     published_columns = descriptor["columns"]
-            rows = (published_columns if published_columns is not None else
-                    cursor.execute(f'DESCRIBE "{table}"').fetchall() if available else [])
+            rows = (
+                published_columns
+                if published_columns is not None
+                else cursor.execute(f'DESCRIBE "{table}"').fetchall()
+                if available
+                else []
+            )
         entry: dict[str, Any]
         if table in relationships:
             from spicy_regs.relationship_views import view_columns
@@ -4979,9 +5408,18 @@ def _tools() -> list[Tool]:
             # A derived view declares its bound schema; it is described here, not at connection build.
             metadata = relationships[table]["metadata"]
             inherited = _lineage_meanings(metadata.get("column_lineage", {}), cursor=cursor)
-            entry = {"table": table, **metadata,
-                     "columns": view_columns(rows, {**_table_metadata().get(table, {}).get("column_descriptions", {}),
-                                                   **metadata.get("column_descriptions", {})}, inherited)}
+            entry = {
+                "table": table,
+                **metadata,
+                "columns": view_columns(
+                    rows,
+                    {
+                        **_table_metadata().get(table, {}).get("column_descriptions", {}),
+                        **metadata.get("column_descriptions", {}),
+                    },
+                    inherited,
+                ),
+            }
         else:
             entry = _selected_table_metadata(_connection_index(cursor)).get(table, {"table": table, "columns": []})
         declared = {column["column_name"]: column for column in entry["columns"]}
@@ -5002,12 +5440,14 @@ def _tools() -> list[Tool]:
             else None
         )
         relationship: dict[str, Any] = {
-            key: value for key, value in relationships.get(table, {}).items()
+            key: value
+            for key, value in relationships.get(table, {}).items()
             if key != "metadata" and (key != "release_compatibility" or not available)
         }
         publication: dict[str, Any] = (
             _reply_pins(cursor, status["publication"], [table])[table]
-            if table in status["publication"] else {"status": "unavailable"}
+            if table in status["publication"]
+            else {"status": "unavailable"}
         )
         omitted = [] if detail else list(DESCRIBE_DETAIL)
         if not detail:
@@ -5027,20 +5467,27 @@ def _tools() -> list[Tool]:
             "publication": publication,
             "qualification": scope if qualified is None else {**scope, **qualified[table]},
             "joins": _table_joins(table, measurements=detail),
-            "metadata": {key: [item["dataset"] for item in value] if table == "etl_receipts" and key == "datasets" else value
-                         for key, value in entry.items()
-                         if key not in {"table", "columns", "column_descriptions", "column_lineage",
-                                        "legacy_column_descriptions"}
-                         and (detail or key not in DESCRIBE_METADATA_DETAIL)},
+            "metadata": {
+                key: [item["dataset"] for item in value] if table == "etl_receipts" and key == "datasets" else value
+                for key, value in entry.items()
+                if key
+                not in {"table", "columns", "column_descriptions", "column_lineage", "legacy_column_descriptions"}
+                and (detail or key not in DESCRIBE_METADATA_DETAIL)
+            },
             "metadata_basis": "Dictionary declarations and dated coverage notes; not live population measurements.",
             "schema_matches_declared": not any(differences.values()) if differences is not None else None,
             "schema_differences": differences,
             **({"schema_basis": "selected_publication"} if published_columns is not None else {}),
             "columns": [
-                {"column_name": name, "column_type": dtype,
-                 "description": legacy_meanings.get(name) or declared.get(name, {}).get("description")}
+                {
+                    "column_name": name,
+                    "column_type": dtype,
+                    "description": legacy_meanings.get(name) or declared.get(name, {}).get("description"),
+                }
                 for name, dtype in actual.items()
-            ] if available else entry["columns"],
+            ]
+            if available
+            else entry["columns"],
         }
 
     @tool
@@ -5095,7 +5542,9 @@ def _tools() -> list[Tool]:
             columns = [desc[0] for desc in cursor.description] if cursor.description else []
             duplicates = [name for name, count in Counter(columns).items() if count > 1]
             if duplicates:
-                raise ValueError(f"Duplicate result column names: {duplicates}; use AS aliases to give each a unique name")
+                raise ValueError(
+                    f"Duplicate result column names: {duplicates}; use AS aliases to give each a unique name"
+                )
             rows = cursor.fetchmany(max_rows + 1)
             publication = _publication_status(cursor)["publication"]
             named = _tables_named(cursor, sql)
@@ -5126,7 +5575,9 @@ def _tools() -> list[Tool]:
         document_kind: Annotated[str, Field(description=DOCUMENT_KIND_TABLES)],
         document_key: str,
         # The maximum is a schema hint, as document_kind's enum is: a larger page is refused below with how to page.
-        max_occurrences: Annotated[int, Field(ge=1, json_schema_extra={"maximum": MAX_OCCURRENCES})] = DEFAULT_OCCURRENCES,
+        max_occurrences: Annotated[
+            int, Field(ge=1, json_schema_extra={"maximum": MAX_OCCURRENCES})
+        ] = DEFAULT_OCCURRENCES,
         cite_kind: str | None = None,
         offset: Annotated[int, Field(ge=0)] = 0,
     ) -> dict[str, Any]:
@@ -5152,22 +5603,31 @@ def _tools() -> list[Tool]:
         """
         from spicy_regs.acquisition_queue import build_missing_target_queue
         from spicy_regs.citation_receipts import (
-            READ_OUTCOMES, assert_citation_receipts_unchanged, ensure_citation_inputs, selected_citation_inputs,
+            READ_OUTCOMES,
+            assert_citation_receipts_unchanged,
+            ensure_citation_inputs,
+            selected_citation_inputs,
         )
         from spicy_regs.citation_resolution import CITE_KINDS, ROUTES, Route, resolve_citations
         from spicy_regs.citation_sources import TEXT_SOURCES
 
         document_kind = _document_kind(document_kind)
         if max_occurrences > MAX_OCCURRENCES:
-            raise ValueError(f"max_occurrences is at most {MAX_OCCURRENCES}; read a long document a page at a time "
-                             "with offset (and cite_kind for one kind). coverage.cite_kind_counts states every "
-                             "kind's rows.")
+            raise ValueError(
+                f"max_occurrences is at most {MAX_OCCURRENCES}; read a long document a page at a time "
+                "with offset (and cite_kind for one kind). coverage.cite_kind_counts states every "
+                "kind's rows."
+            )
         # Route names keep remote and receipt-free lookup views available.
         # Local receipt admission stays empty during source preparation.
-        requested = _requested_relations.set({
-            "document_citations", READ_OUTCOMES, SOURCE_TABLES[document_kind],
-            *(route.table for route in ROUTES.values()),
-        })
+        requested = _requested_relations.set(
+            {
+                "document_citations",
+                READ_OUTCOMES,
+                SOURCE_TABLES[document_kind],
+                *(route.table for route in ROUTES.values()),
+            }
+        )
         preparing = _preparing_citation_sources.set(True)
         try:
             connection = _get_connection()
@@ -5185,11 +5645,19 @@ def _tools() -> list[Tool]:
         # signatures in the statement contexts on both sides of preparation.
         with _diagnostic_phase("citation_preparation"):
             ensure_citation_inputs(
-                connection, cursor, _connection_index(cursor), R2_BASE_URL, status["tables"],
-                kind=document_kind, local_directory=local["directory"] if local else DATA_DIR,
-                local_selection=local, memory_limit=MEMORY_LIMIT, temp_directory=TEMP_DIR,
+                connection,
+                cursor,
+                _connection_index(cursor),
+                R2_BASE_URL,
+                status["tables"],
+                kind=document_kind,
+                local_directory=local["directory"] if local else DATA_DIR,
+                local_selection=local,
+                memory_limit=MEMORY_LIMIT,
+                temp_directory=TEMP_DIR,
             )
         with _statement_timeout(cursor), ExitStack() as target_reads:
+
             def prepare_targets(routes: set[Route]):
                 datasets = {route.pinned_by or route.table for route in routes}
                 if local is None or not datasets.intersection(local["receipt_datasets"]):
@@ -5211,13 +5679,17 @@ def _tools() -> list[Tool]:
             processing = selected_citation_inputs(cursor)
             citations = processing["tables"]["document_citations"]
             document = [document_kind, document_key]
-            kind_counts = dict(cursor.execute(
-                f'SELECT cite_kind, count(*) FROM "{citations}" WHERE document_kind = ? AND document_key = ? '
-                "GROUP BY cite_kind ORDER BY cite_kind", document,
-            ).fetchall())
+            kind_counts = dict(
+                cursor.execute(
+                    f'SELECT cite_kind, count(*) FROM "{citations}" WHERE document_kind = ? AND document_key = ? '
+                    "GROUP BY cite_kind ORDER BY cite_kind",
+                    document,
+                ).fetchall()
+            )
             parent, held_field = SOURCE_TABLES[document_kind], document_kind in TEXT_SOURCES
-            source_read, digest = _source_read(cursor, status["tables"], processing, document_kind, document_key,
-                                               cited=bool(kind_counts))
+            source_read, digest = _source_read(
+                cursor, status["tables"], processing, document_kind, document_key, cited=bool(kind_counts)
+            )
             if source_read["status"] == "not_held" and not kind_counts:
                 raise ValueError(_unheld_document(cursor, document_kind, document_key, parent, citations))
             if cite_kind is not None:
@@ -5260,18 +5732,20 @@ def _tools() -> list[Tool]:
                 f'SELECT * FROM "{citations}" WHERE document_kind = ? AND document_key = ?'
                 + (" AND cite_kind = ?" if cite_kind is not None else "")
                 + " ORDER BY cite_kind, CAST(span_start AS BIGINT), target_key, rule_version"
-                + (", text_sha256" if "text_sha256" in columns else "") + " LIMIT ? OFFSET ?",
+                + (", text_sha256" if "text_sha256" in columns else "")
+                + " LIMIT ? OFFSET ?",
                 [*document, *([cite_kind] if cite_kind is not None else []), max_occurrences + 1, offset],
             )
             rows = cursor.fetchall()
             # This tool reads text findings. A legacy file without the digest
             # column must not fall through the resolver's native-field API.
             occurrences = [
-                {"text_sha256": None, **dict(zip(columns, row, strict=True))}
-                for row in rows[:max_occurrences]
+                {"text_sha256": None, **dict(zip(columns, row, strict=True))} for row in rows[:max_occurrences]
             ]
             result = resolve_citations(
-                cursor, occurrences, status["publication"],
+                cursor,
+                occurrences,
+                status["publication"],
                 source_digests={(document_kind, document_key): digest} if digest else {},
                 max_target_keys=max_occurrences,
                 prepare_targets=prepare_targets if local is not None else None,
@@ -5280,7 +5754,9 @@ def _tools() -> list[Tool]:
             result["coverage"]["cite_kind_counts"] = kind_counts
             result["coverage"]["occurrence_selection"] = {
                 "status": "capped" if capped else "last_page" if offset else "complete_held_selection",
-                "cite_kind": cite_kind, "offset": offset, "max_occurrences": max_occurrences,
+                "cite_kind": cite_kind,
+                "offset": offset,
+                "max_occurrences": max_occurrences,
                 "meaning": "Held citation rows for this document; not extraction recall or source completeness.",
             }
             if capped or offset or source_read["status"] == "not_read":
@@ -5289,7 +5765,9 @@ def _tools() -> list[Tool]:
         # Each resolved target carries its own target_snapshot; publication names the tables the lookup read.
         reads = READ_OUTCOMES if READ_OUTCOMES in processing["publication"] else HELD_FIELD_READS
         input_tables = ("document_citations", parent, *([reads] if held_field else ()))
-        pins = _reply_pins(cursor, status["publication"], [name for name in input_tables if name in status["publication"]])
+        pins = _reply_pins(
+            cursor, status["publication"], [name for name in input_tables if name in status["publication"]]
+        )
         for name in input_tables:
             if name in processing["publication"]:
                 pins.setdefault(name, processing["publication"][name])
@@ -5301,16 +5779,28 @@ def _tools() -> list[Tool]:
             reply = _jsonify(selected)
             occurrences, fields = _compact_occurrences(reply.pop("occurrences"))
             return {
-                **_source_details(cursor), "occurrences": occurrences, "occurrence_fields": fields,
-                "target_status_meaning": {status: TARGET_STATUS_MEANINGS[status]
-                                          for status in sorted(reply["coverage"]["target_status_counts"])}, **reply,
-                "document_kind": document_kind, "document_key": document_key,
-                "max_occurrences": max_occurrences, "truncated": capped,
+                **_source_details(cursor),
+                "occurrences": occurrences,
+                "occurrence_fields": fields,
+                "target_status_meaning": {
+                    status: TARGET_STATUS_MEANINGS[status]
+                    for status in sorted(reply["coverage"]["target_status_counts"])
+                },
+                **reply,
+                "document_kind": document_kind,
+                "document_key": document_key,
+                "max_occurrences": max_occurrences,
+                "truncated": capped,
                 "source_read": source_read,
-                "acquisition_queue": _compact_queue(build_missing_target_queue(
-                    selected, input_snapshots={document_kind: source_pin},
-                    intended_query="Resolve the cited target for this held document", max_items=max_occurrences,
-                ), source_pin),
+                "acquisition_queue": _compact_queue(
+                    build_missing_target_queue(
+                        selected,
+                        input_snapshots={document_kind: source_pin},
+                        intended_query="Resolve the cited target for this held document",
+                        max_items=max_occurrences,
+                    ),
+                    source_pin,
+                ),
                 "publication": pins,
             }
 
@@ -5320,7 +5810,9 @@ def _tools() -> list[Tool]:
 
     @tool
     def resolve_usc_disposition(
-        former_title: Annotated[int | str, Field(description="Former U.S.C. title number (e.g. 42, 49, or '49A' for Appendix).")],
+        former_title: Annotated[
+            int | str, Field(description="Former U.S.C. title number (e.g. 42, 49, or '49A' for Appendix).")
+        ],
         former_section: Annotated[str, Field(min_length=1, max_length=128)],
         subsection: str | None = None,
         section_end: str | None = None,
@@ -5510,7 +6002,10 @@ class _SpicyMCPServer(MCPServer):
         except StructuredToolError as exc:
             if isinstance(exc.__cause__, ValidationError):
                 fields = sorted(
-                    {bound_text(".".join(str(part) for part in err["loc"]), MAX_ECHO_CHARS) for err in exc.__cause__.errors()}
+                    {
+                        bound_text(".".join(str(part) for part in err["loc"]), MAX_ECHO_CHARS)
+                        for err in exc.__cause__.errors()
+                    }
                 )[:20]
                 logger.info("Tool %r rejected arguments: %r", log_name, fields)
             else:
@@ -5524,7 +6019,10 @@ class _SpicyMCPServer(MCPServer):
             if isinstance(exc, ToolError) and not isinstance(exc, UnexpectedToolError):
                 if isinstance(exc.__cause__, ValidationError):
                     fields = sorted(
-                        {bound_text(".".join(str(part) for part in err["loc"]), MAX_ECHO_CHARS) for err in exc.__cause__.errors()}
+                        {
+                            bound_text(".".join(str(part) for part in err["loc"]), MAX_ECHO_CHARS)
+                            for err in exc.__cause__.errors()
+                        }
                     )[:20]
                     logger.info("Tool %r rejected arguments: %r", log_name, fields)
                 else:
