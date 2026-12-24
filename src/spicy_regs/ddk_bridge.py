@@ -2346,15 +2346,6 @@ CROSS_CATALOG_LINKS: tuple[CrossCatalogLinkSpec, ...] = (
         meaning="Resolve a Regulations.gov agency code into SpicyEntities canonical federal agency identity.",
     ),
     CrossCatalogLinkSpec(
-        source_table="unified_agenda",
-        source_column="agency_code",
-        peer_alias="spicyentities",
-        target_dataset="entity-identifiers",
-        target_column="source_identifier",
-        target_when={"all": [{"field": "entity_kind", "equals": "organization"}, {"field": "source_system", "equals": "regulations_gov_agency"}]},
-        meaning="Resolve a Unified Agenda agency code into SpicyEntities canonical federal agency identity.",
-    ),
-    CrossCatalogLinkSpec(
         source_table="court_courts",
         source_column="court_id",
         peer_alias="spicyentities",

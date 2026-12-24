@@ -612,51 +612,6 @@
         "subject:spending",
         "coverage:not_a_range"
       ],
-      "relationships": [
-        {
-          "id": "fk-grants_opportunity_observations-agency_code-to-agency_stats-agency_code",
-          "type": "foreignKey",
-          "from": "grants_opportunity_observations.agency_code",
-          "to": "agency_stats.agency_code",
-          "customProperties": [
-            {
-              "vendor": "spicy-regs",
-              "property": "joinKind",
-              "value": "scope"
-            },
-            {
-              "vendor": "spicy-regs",
-              "property": "expectedCardinality",
-              "value": "one"
-            },
-            {
-              "vendor": "spicy-regs",
-              "property": "baselineKeys",
-              "value": 713
-            },
-            {
-              "vendor": "spicy-regs",
-              "property": "baselineMissing",
-              "value": 682
-            },
-            {
-              "vendor": "spicy-regs",
-              "property": "floorPct",
-              "value": 4.3478
-            },
-            {
-              "vendor": "spicy-regs",
-              "property": "targetFamily",
-              "value": "agency-stats"
-            },
-            {
-              "vendor": "spicy-regs",
-              "property": "reason",
-              "value": "Grants.gov top-level agency codes matched to Regulations.gov agency_stats (31 of 713 codes = 4.35%, 1:1 parent, covering 7,694 grant rows; sub-agency hyphenated codes like DHS-DHS or DOI-FWS remain unjoined). Assistance Listing Number (CFDA) bridges to USAspending transactions are exposed via the grants_usaspending_assistance_links MCP relationship view. Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json."
-            }
-          ]
-        }
-      ],
       "customProperties": [
         {
           "vendor": "ddk",
@@ -715,7 +670,7 @@
     {
       "vendor": "spicy-regs",
       "property": "tableJoinsSha256",
-      "value": "39a80c634d9b5d07dae5fb8474fdd7d264ed5f77ce930e22ee5a36400ed033b6"
+      "value": "2458df86003f49603a98afe9ff9df4f0bed7d11fa9d365297105447f06e86659"
     }
   ]
 }

@@ -88,7 +88,6 @@ def test_all_eight_live_clusters_declared_and_exported_without_dead_stubs():
         "person_identity_decisions.external_native_id -> lobbying_activity_lobbyists.lobbyist_id",
         "usaspending_transactions.recipient_uei -> sam_entities.uei",
         "usaspending_awards.awarding_agency_code -> cbo_spending_detail.tin",
-        "grants_opportunity_observations.agency_code -> agency_stats.agency_code",
     }
     assert required_cluster_bridges <= set(declared)
 

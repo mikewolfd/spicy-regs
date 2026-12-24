@@ -9898,24 +9898,6 @@
       "measurement": null
     },
     {
-      "child": "grants_opportunity_observations",
-      "child_columns": [
-        "agency_code"
-      ],
-      "parent": "agency_stats",
-      "parent_columns": [
-        "agency_code"
-      ],
-      "kind": "scope",
-      "reason": "Grants.gov top-level agency codes matched to Regulations.gov agency_stats (31 of 713 codes = 4.35%, 1:1 parent, covering 7,694 grant rows; sub-agency hyphenated codes like DHS-DHS or DOI-FWS remain unjoined). Assistance Listing Number (CFDA) bridges to USAspending transactions are exposed via the grants_usaspending_assistance_links MCP relationship view. Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json.",
-      "measured_via": null,
-      "baseline_keys": 713,
-      "baseline_missing": 682,
-      "floor_pct": 4.3478,
-      "expected_cardinality": "one",
-      "measurement": null
-    },
-    {
       "child": "crs_report_files",
       "child_columns": [
         "report_id"
@@ -18512,17 +18494,6 @@
         "parent_table": "cbo_data_snapshots",
         "parent_columns": [
           "publication_id"
-        ]
-      }
-    ],
-    "grants_opportunity_observations": [
-      {
-        "child_columns": [
-          "agency_code"
-        ],
-        "parent_table": "agency_stats",
-        "parent_columns": [
-          "agency_code"
         ]
       }
     ],
