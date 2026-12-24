@@ -9,6 +9,7 @@ reading either the public R2 bucket or an explicitly configured local directory
 from __future__ import annotations
 
 from spicy_regs.subject_catalog import subject_tables
+from spicy_regs.spicyentities_remote_client import RelationshipFamily, RelationshipType
 from spicy_regs.disbursement_summary_tables import TABLES as DISBURSEMENT_SUMMARY_TABLES
 from spicy_regs.fec_query_catalog import FEC_INSIGHTS_PUBLIC_TABLES
 from spicy_regs.fec_research_tables import TABLES as FEC_RESEARCH_TABLES
@@ -4301,6 +4302,288 @@ def _tools() -> list[Tool]:
                 "reason": str(exc),
                 "entity_id": normalized_entity,
                 "relationship_type": relationship_type,
+                "privacy": {
+                    "audience": "publishable",
+                    "privacy_audit_passed": False,
+                    "contains_private_individuals": False,
+                    "statutory_notice": DEFAULT_STATUTORY_NOTICE,
+                },
+            }
+
+    @tool
+    def entity_six_degrees(
+        src_entity_id: Annotated[str, Field(min_length=3, max_length=128)],
+        dst_entity_id: Annotated[str, Field(min_length=3, max_length=128)],
+        max_hops: Annotated[int, Field(strict=True, ge=1, le=6)] = 6,
+        relationship_families: list[RelationshipFamily] | None = None,
+        include_assumed_open: bool = False,
+        tier1_hub_cap: Annotated[int, Field(strict=True, ge=10, le=1000)] = 250,
+        tier2_hub_cap: Annotated[int, Field(strict=True, ge=100, le=25000)] = 5000,
+        max_paths: Annotated[int, Field(strict=True, ge=1, le=10)] = 5,
+    ) -> dict[str, Any]:
+        """Find shortest publishable paths between two SpicyEntities IDs via hub-capped BiBFS.
+
+        Uses Two-Tier Progressive Hub-Capped BiBFS over verified CSR graph artifacts. Default
+        traverses strict_links only (verified current, no conflict, no cycle quarantine, no
+        assumed_open). Set include_assumed_open=true to opt in to inferred open SEC roles. Never
+        traverses conflicted or cycle-quarantined edges. Filter by relationship_families and inspect
+        verbatim per-hop locators. Only audience='publishable' entities and edges are eligible.
+        """
+        from spicy_regs.spicyentities_power_tools import query_entity_six_degrees
+        from spicy_regs.spicyentities_remote_client import (
+            DEFAULT_STATUTORY_NOTICE,
+            SpicyEntitiesRemoteError,
+            normalize_entity_id,
+        )
+
+        accepted_args = (
+            "dst_entity_id",
+            "include_assumed_open",
+            "max_hops",
+            "max_paths",
+            "relationship_families",
+            "src_entity_id",
+            "tier1_hub_cap",
+            "tier2_hub_cap",
+        )
+        normalized_src: str
+        normalized_dst: str
+        try:
+            normalized_src = normalize_entity_id(src_entity_id)
+        except ValueError as exc:
+            raise build_parameter_error(
+                "entity_six_degrees",
+                str(exc),
+                hints=(
+                    ParameterHint(
+                        kind="invalid_entity_id",
+                        parameter="src_entity_id",
+                        invalid_value=src_entity_id,
+                        hint="Pass a canonical SpicyEntities ID (person:, org:, gov_unit:, ref_person:, or ref_org:).",
+                    ),
+                ),
+                accepted_arguments=accepted_args,
+                retry_hint="Retry entity_six_degrees with a valid src_entity_id.",
+            ) from exc
+        try:
+            normalized_dst = normalize_entity_id(dst_entity_id)
+        except ValueError as exc:
+            raise build_parameter_error(
+                "entity_six_degrees",
+                str(exc),
+                hints=(
+                    ParameterHint(
+                        kind="invalid_entity_id",
+                        parameter="dst_entity_id",
+                        invalid_value=dst_entity_id,
+                        hint="Pass a canonical SpicyEntities ID (person:, org:, gov_unit:, ref_person:, or ref_org:).",
+                    ),
+                ),
+                accepted_arguments=accepted_args,
+                retry_hint="Retry entity_six_degrees with a valid dst_entity_id.",
+            ) from exc
+
+        if tier2_hub_cap < tier1_hub_cap:
+            raise build_parameter_error(
+                "entity_six_degrees",
+                f"tier2_hub_cap ({tier2_hub_cap}) must be >= tier1_hub_cap ({tier1_hub_cap}).",
+                hints=(
+                    ParameterHint(
+                        kind="invalid_hub_cap",
+                        parameter="tier2_hub_cap",
+                        invalid_value=str(tier2_hub_cap),
+                        hint=f"Set tier2_hub_cap >= tier1_hub_cap ({tier1_hub_cap}).",
+                    ),
+                ),
+                accepted_arguments=accepted_args,
+                retry_hint="Retry entity_six_degrees with tier2_hub_cap >= tier1_hub_cap.",
+            )
+
+        try:
+            return query_entity_six_degrees(
+                src_entity_id=normalized_src,
+                dst_entity_id=normalized_dst,
+                max_hops=max_hops,
+                relationship_families=relationship_families,
+                include_assumed_open=include_assumed_open,
+                tier1_hub_cap=tier1_hub_cap,
+                tier2_hub_cap=tier2_hub_cap,
+                max_paths=max_paths,
+            )
+        except SpicyEntitiesRemoteError as exc:
+            return {
+                "status": "unavailable",
+                "audience": "publishable",
+                "error_kind": type(exc).__name__,
+                "reason": str(exc),
+                "src_entity_id": normalized_src,
+                "dst_entity_id": normalized_dst,
+                "privacy": {
+                    "audience": "publishable",
+                    "privacy_audit_passed": False,
+                    "contains_private_individuals": False,
+                    "statutory_notice": DEFAULT_STATUTORY_NOTICE,
+                },
+            }
+
+    @tool
+    def entity_dossier(
+        entity_id: Annotated[str, Field(min_length=3, max_length=128)],
+        as_of: Annotated[str | None, Field(min_length=10, max_length=10)] = None,
+        include_assumed_open: bool = False,
+        include_historical: bool = False,
+        max_relationships_per_type: Annotated[int, Field(strict=True, ge=1, le=200)] = 50,
+        max_ownership_depth: Annotated[int, Field(strict=True, ge=0, le=8)] = 5,
+    ) -> dict[str, Any]:
+        """Build a publishable SpicyEntities dossier for an org, person, gov_unit, or Tier-2 ref ID.
+
+        Resolves 1-hop redirects, crosswalks, identifiers, labels, bounded cycle-safe ownership
+        parents/subsidiaries, categorized relationships, lifecycle events, and verbatim primary
+        locators. Includes derived_ultimate_controller (badged assertion_basis='derived' with
+        supporting filing locators) when published. Strictly audience='publishable' only.
+        """
+        from spicy_regs.spicyentities_power_tools import normalize_iso_date, query_entity_dossier
+        from spicy_regs.spicyentities_remote_client import (
+            DEFAULT_STATUTORY_NOTICE,
+            SpicyEntitiesRemoteError,
+            normalize_entity_id,
+        )
+
+        accepted_args = (
+            "as_of",
+            "entity_id",
+            "include_assumed_open",
+            "include_historical",
+            "max_ownership_depth",
+            "max_relationships_per_type",
+        )
+        try:
+            normalized_entity = normalize_entity_id(entity_id)
+        except ValueError as exc:
+            raise build_parameter_error(
+                "entity_dossier",
+                str(exc),
+                hints=(
+                    ParameterHint(
+                        kind="invalid_entity_id",
+                        parameter="entity_id",
+                        invalid_value=entity_id,
+                        hint="Pass a canonical SpicyEntities ID (org:, person:, gov_unit:, ref_org:, or ref_person:).",
+                    ),
+                ),
+                accepted_arguments=accepted_args,
+                retry_hint="Retry entity_dossier with a valid entity_id.",
+            ) from exc
+
+        if as_of is not None:
+            try:
+                normalize_iso_date(as_of)
+            except ValueError as exc:
+                raise build_parameter_error(
+                    "entity_dossier",
+                    str(exc),
+                    hints=(
+                        ParameterHint(
+                            kind="invalid_date",
+                            parameter="as_of",
+                            invalid_value=as_of,
+                            hint="Pass as_of as an ISO-8601 date YYYY-MM-DD (e.g. '2026-12-23').",
+                        ),
+                    ),
+                    accepted_arguments=accepted_args,
+                    retry_hint="Retry entity_dossier with as_of='YYYY-MM-DD' or omit as_of.",
+                ) from exc
+
+        try:
+            return query_entity_dossier(
+                entity_id=normalized_entity,
+                as_of=as_of,
+                include_assumed_open=include_assumed_open,
+                include_historical=include_historical,
+                max_relationships_per_type=max_relationships_per_type,
+                max_ownership_depth=max_ownership_depth,
+            )
+        except SpicyEntitiesRemoteError as exc:
+            return {
+                "status": "unavailable",
+                "audience": "publishable",
+                "error_kind": type(exc).__name__,
+                "reason": str(exc),
+                "entity_id": normalized_entity,
+                "privacy": {
+                    "audience": "publishable",
+                    "privacy_audit_passed": False,
+                    "contains_private_individuals": False,
+                    "statutory_notice": DEFAULT_STATUTORY_NOTICE,
+                },
+            }
+
+    @tool
+    def entity_power_diff(
+        prev_release_id: Annotated[str | None, Field(min_length=1, max_length=128)] = None,
+        curr_release_id: Annotated[str | None, Field(min_length=1, max_length=128)] = None,
+        entity_ids: Annotated[list[str] | None, Field(max_length=25)] = None,
+        bucket: Literal["all", "ownership", "leadership", "lobbying", "sanctions_exclusions"] = "all",
+        limit_per_category: Annotated[int, Field(strict=True, ge=1, le=200)] = 50,
+    ) -> dict[str, Any]:
+        """Read and filter a verified SpicyEntities release-to-release power diff snapshot.
+
+        Returns publishable entity additions/redirects/splits and relationship changes grouped by
+        ownership, leadership, lobbying, and sanctions_exclusions with verbatim primary locators.
+        Filter up to 25 entity_ids or one bucket. Degrades cleanly when no power diff is published.
+        """
+        from spicy_regs.spicyentities_power_tools import query_entity_power_diff
+        from spicy_regs.spicyentities_remote_client import (
+            DEFAULT_STATUTORY_NOTICE,
+            SpicyEntitiesRemoteError,
+            normalize_entity_id,
+        )
+
+        accepted_args = (
+            "bucket",
+            "curr_release_id",
+            "entity_ids",
+            "limit_per_category",
+            "prev_release_id",
+        )
+        normalized_ids: list[str] | None = None
+        if entity_ids is not None:
+            normalized_ids = []
+            for raw_id in entity_ids:
+                try:
+                    normalized_ids.append(normalize_entity_id(raw_id))
+                except ValueError as exc:
+                    raise build_parameter_error(
+                        "entity_power_diff",
+                        str(exc),
+                        hints=(
+                            ParameterHint(
+                                kind="invalid_entity_id",
+                                parameter="entity_ids",
+                                invalid_value=str(raw_id),
+                                hint="Each entity_ids entry must start with person:, org:, gov_unit:, ref_person:, or ref_org:.",
+                            ),
+                        ),
+                        accepted_arguments=accepted_args,
+                        retry_hint="Retry entity_power_diff with valid SpicyEntities IDs in entity_ids.",
+                    ) from exc
+
+        try:
+            return query_entity_power_diff(
+                prev_release_id=prev_release_id,
+                curr_release_id=curr_release_id,
+                entity_ids=normalized_ids,
+                bucket=bucket,
+                limit_per_category=limit_per_category,
+            )
+        except SpicyEntitiesRemoteError as exc:
+            return {
+                "status": "unavailable",
+                "audience": "publishable",
+                "error_kind": type(exc).__name__,
+                "reason": str(exc),
+                "prev_release_id": prev_release_id,
+                "curr_release_id": curr_release_id,
                 "privacy": {
                     "audience": "publishable",
                     "privacy_audit_passed": False,

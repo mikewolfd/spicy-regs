@@ -1226,3 +1226,283 @@ def test_mcp_query_sql_works_with_glob_metacharacters_in_spicyentities_cache_dir
         server._reset_connection_cache()
 
 
+
+
+def test_widened_entity_id_validation_supports_tier2_and_gov_unit_ids():
+    from spicy_regs import spicyentities_remote_client as remote
+
+    for valid in (
+        "person:0edded22acec60f3",
+        "org:98a53980b128d093",
+        "gov_unit:us_federal_epa",
+        "ref_person:ab12cd34ef567890",
+        "ref_org:0123456789abcdef",
+    ):
+        assert remote.normalize_entity_id(f"  {valid}  ") == valid
+
+    for bad in (
+        "unknown:1234",
+        "person:",
+        "org:bad/slash",
+        "org:" + ("a" * 65),
+        "ref_org:with space",
+        "NOT_AN_ID",
+    ):
+        with pytest.raises(ValueError, match="Invalid entity_id"):
+            remote.normalize_entity_id(bad)
+
+    # normalize_person_id stays strictly person:*
+    assert remote.normalize_person_id("person:1111111111111111") == "person:1111111111111111"
+    with pytest.raises(ValueError, match="Invalid person_id"):
+        remote.normalize_person_id("ref_person:1111111111111111")
+
+
+def test_publication_v2_optional_blocks_fail_closed_and_verify_invariants(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """Verify graphArtifacts, derivedTables, and powerDiff manifest + Parquet + JSON fail-closed checks."""
+    import json
+
+    from spicy_regs import spicyentities_remote_client as remote
+    from tests.test_relationships_and_witness_profiles_mcp import _serve_root
+
+    monkeypatch.setenv("SPICYENTITIES_ALLOW_LOOPBACK_HTTP", "1")
+
+    def _build_full_v2(
+        root: Path,
+        origin: str,
+        *,
+        topo_flags: int = 97,
+        duc_basis: str = "derived",
+        duc_audience: str = "publishable",
+        duc_self_controller: bool = False,
+        duc_empty_keys: bool = False,
+        mutate_doc: Any = None,
+    ) -> str:
+        _write_remote_v2_publication(root, base_url=origin)
+        se_root = root / "spicyentities"
+        pub_path = se_root / "publication.v2.json"
+        doc = json.loads(pub_path.read_text(encoding="utf-8"))
+        prefix = doc["prefix"]
+        rel_dir = se_root / prefix
+        pub_base = doc["baseUrl"]
+
+        nodes_path = rel_dir / "graph_nodes.parquet"
+        topo_path = rel_dir / "graph_topology.parquet"
+        shard_path = rel_dir / "graph_topology_ownership_control.parquet"
+        duc_path = rel_dir / "derived_ultimate_controllers.parquet"
+        pd_dir = se_root / "power_diff"
+        pd_dir.mkdir(parents=True, exist_ok=True)
+        pd_latest_path = pd_dir / "seed-v68__to__seed-v69.v1.json"
+
+        vocab_json = json.dumps(["ultimate_parent"])
+        with duckdb.connect() as con:
+            con.execute(
+                f"""
+                COPY (
+                    SELECT * FROM (VALUES
+                        (0::INT, 'organization:org:dddd4444dddd4444'::VARCHAR, 'org:dddd4444dddd4444'::VARCHAR,
+                         1::TINYINT, 0::INT, 1::INT, 0::INT, 1::INT, 1::INT, 'Apex Defense Sub'::VARCHAR),
+                        (1::INT, 'organization:org:cccc3333cccc3333'::VARCHAR, 'org:cccc3333cccc3333'::VARCHAR,
+                         1::TINYINT, 1::INT, 0::INT, 1::INT, 1::INT, 1::INT, 'Apex Defense Holdings'::VARCHAR)
+                    ) AS t(node_idx, node, entity_id, entity_kind, out_offset, out_degree,
+                           in_degree, link_degree, strict_degree, canonical_name)
+                ) TO '{nodes_path}' (FORMAT PARQUET)
+                """
+            )
+            for out_p in (topo_path, shard_path):
+                con.execute(
+                    f"""
+                    COPY (
+                        SELECT 0::INT AS edge_idx, 0::INT AS src_idx, 1::INT AS dst_idx,
+                               0::SMALLINT AS rel_type_id, {topo_flags}::UTINYINT AS flags,
+                               DATE '2025-01-01' AS valid_from, NULL::DATE AS valid_through,
+                               1::INT AS episode_count
+                    ) TO '{out_p}' (
+                        FORMAT PARQUET,
+                        KV_METADATA {{'spicyentities.rel_type_vocab': '{vocab_json}'}}
+                    )
+                    """
+                )
+            uc_target = "org:dddd4444dddd4444" if duc_self_controller else "org:cccc3333cccc3333"
+            supp_sql = "[]::VARCHAR[]" if duc_empty_keys else "['k_up_00']::VARCHAR[]"
+            con.execute(
+                f"""
+                COPY (
+                    SELECT
+                        'org:dddd4444dddd4444'::VARCHAR AS subject_entity_id,
+                        '{uc_target}'::VARCHAR AS ultimate_controller_entity_id,
+                        '{duc_basis}'::VARCHAR AS assertion_basis,
+                        'alpha-icon@v1'::VARCHAR AS method_version,
+                        0.50::DOUBLE AS alpha_threshold,
+                        1.0::DOUBLE AS integrated_ownership_share,
+                        'sole_majority'::VARCHAR AS control_status,
+                        1::INT AS hop_count,
+                        FALSE::BOOLEAN AS crossed_cycle_scc,
+                        FALSE::BOOLEAN AS weights_normalized,
+                        []::VARCHAR[] AS conduit_entity_ids,
+                        {supp_sql} AS supporting_relationship_keys,
+                        DATE '2026-12-23' AS as_of,
+                        '{duc_audience}'::VARCHAR AS audience
+                ) TO '{duc_path}' (FORMAT PARQUET)
+                """
+            )
+
+        pd_payload = {
+            "schema_version": "spicyentities.power_diff.v1",
+            "diff_id": "abc123def4567890",
+            "rollup_granularity": "release",
+            "prev_release": {"release_id": "seed-v68", "lock_sha256": "a" * 64},
+            "curr_release": {"release_id": "seed-v69", "lock_sha256": doc["lockSha256"]},
+            "summary": {
+                "entities_added": 0,
+                "entities_redirected": 0,
+                "entities_split": 0,
+                "edges_added": 0,
+                "edges_ended": 0,
+                "edges_reopened": 0,
+                "edges_newly_conflicted": 0,
+                "leadership_changes": 0,
+                "ownership_changes": 0,
+                "lobbying_changes": 0,
+                "sanctions_exclusions_changes": 0,
+            },
+            "entities_added": [],
+            "entities_redirected": [],
+            "entities_split": [],
+            "edges_added": [],
+            "edges_ended": [],
+            "edges_reopened": [],
+            "edges_newly_conflicted": [],
+            "buckets": {"ownership": [], "leadership": [], "lobbying": [], "sanctions_exclusions": []},
+            "locators": [],
+            "privacy": {
+                "audience": "publishable",
+                "contains_private_individuals": False,
+                "statutory_notice": "Public test notice.",
+            },
+        }
+        pd_bytes = json.dumps(pd_payload, sort_keys=True).encode("utf-8")
+        pd_latest_path.write_bytes(pd_bytes)
+
+        def _pin(fpath: Path, rel: str, rows: int) -> dict[str, Any]:
+            raw = fpath.read_bytes()
+            return {
+                "path": rel,
+                "url": f"{pub_base}/{rel}",
+                "sha256": sha256(raw).hexdigest(),
+                "bytes": len(raw),
+                "rows": rows,
+            }
+
+        doc["graphArtifacts"] = {
+            "audience": "publishable",
+            "topology": _pin(topo_path, f"{prefix}/graph_topology.parquet", 1),
+            "nodes": _pin(nodes_path, f"{prefix}/graph_nodes.parquet", 2),
+            "familyShards": {
+                "ownership_control": _pin(shard_path, f"{prefix}/graph_topology_ownership_control.parquet", 1),
+            },
+        }
+        doc["derivedTables"] = {
+            "audience": "publishable",
+            "ultimate_controllers": {
+                "assertionBasis": "derived",
+                "methodVersion": "alpha-icon@v1",
+                **_pin(duc_path, f"{prefix}/derived_ultimate_controllers.parquet", 1),
+            },
+        }
+        doc["powerDiff"] = {
+            "audience": "publishable",
+            "latest": {
+                "prevReleaseId": "seed-v68",
+                "currReleaseId": "seed-v69",
+                "path": "power_diff/seed-v68__to__seed-v69.v1.json",
+                "url": f"{pub_base}/power_diff/seed-v68__to__seed-v69.v1.json",
+                "sha256": sha256(pd_bytes).hexdigest(),
+                "bytes": len(pd_bytes),
+            },
+        }
+        if mutate_doc is not None:
+            mutate_doc(doc)
+        pub_path.write_bytes(json.dumps(doc, indent=2).encode("utf-8"))
+        return f"{pub_base}/publication.v2.json"
+
+    # Happy path: parses all three optional blocks + verifies User-Agent header on every request.
+    remote.clear_spicyentities_remote_cache()
+    ok_root = tmp_path / "ok"
+    ok_cache = tmp_path / "ok-cache"
+    with _serve_root(ok_root) as (origin, seen):
+        ptr = _build_full_v2(ok_root, origin)
+        pub = remote.load_spicyentities_publication(pointer_url=ptr)
+        assert pub.graph_artifacts is not None
+        assert "ownership_control" in pub.graph_artifacts.family_shards
+        assert "ultimate_controllers" in pub.derived_tables
+        assert pub.derived_tables["ultimate_controllers"].assertion_basis == "derived"
+        assert pub.derived_tables["ultimate_controllers"].method_version == "alpha-icon@v1"
+        assert pub.power_diff is not None and pub.power_diff.latest is not None
+        n_p, t_p, shard = remote.ensure_spicyentities_graph_artifacts_cached(
+            pub, family_shard="ownership_control", cache_dir=ok_cache
+        )
+        assert n_p.is_file() and t_p.is_file() and shard == "ownership_control"
+        d_p = remote.ensure_spicyentities_derived_table_cached(pub, "ultimate_controllers", cache_dir=ok_cache)
+        assert d_p is not None and d_p.is_file()
+        pd_doc = remote.fetch_verified_json_artifact(pub.power_diff.latest, label="power_diff")
+        assert pd_doc["schema_version"] == "spicyentities.power_diff.v1"
+        assert seen and all(ua == remote.USER_AGENT for _, ua in seen)
+
+    # HTTP 302 redirect is refused (follow_redirects=False)
+    remote.clear_spicyentities_remote_cache()
+    with _serve_root(ok_root, status_override=302) as (redir_origin, _):
+        with pytest.raises(remote.SpicyEntitiesUnavailableError, match="HTTP 302"):
+            remote.load_spicyentities_publication(pointer_url=f"{redir_origin}/spicyentities/publication.v2.json")
+
+    # Manifest-level fail-closed cases (audience, bool coercion, cross-origin, forbidden table, derived basis).
+    manifest_cases = [
+        ("bad-ga-aud", lambda d: d["graphArtifacts"].__setitem__("audience", "internal_evidence_only"), remote.SpicyEntitiesAudienceError),
+        ("bad-dt-aud", lambda d: d["derivedTables"].__setitem__("audience", "internal_evidence_only"), remote.SpicyEntitiesAudienceError),
+        ("bad-pd-aud", lambda d: d["powerDiff"].__setitem__("audience", "internal_evidence_only"), remote.SpicyEntitiesAudienceError),
+        ("bad-bool-bytes", lambda d: d["graphArtifacts"]["topology"].__setitem__("bytes", True), remote.SpicyEntitiesIntegrityError),
+        ("bad-bool-rows", lambda d: d["derivedTables"]["ultimate_controllers"].__setitem__("rows", False), remote.SpicyEntitiesIntegrityError),
+        ("bad-origin-pd", lambda d: d["powerDiff"]["latest"].__setitem__("url", "https://evil.example/power_diff/x.json"), remote.SpicyEntitiesIntegrityError),
+        ("bad-dt-basis", lambda d: d["derivedTables"]["ultimate_controllers"].__setitem__("assertionBasis", "primary"), remote.SpicyEntitiesIntegrityError),
+        ("bad-dt-key", lambda d: d["derivedTables"].__setitem__("secret_table", d["derivedTables"]["ultimate_controllers"]), remote.SpicyEntitiesIntegrityError),
+        ("bad-shard-key", lambda d: d["graphArtifacts"]["familyShards"].__setitem__("bogus_family", d["graphArtifacts"]["topology"]), remote.SpicyEntitiesIntegrityError),
+        ("forbidden-tbl", lambda d: d["tables"].__setitem__("review_queue", d["tables"]["people"]), remote.SpicyEntitiesAudienceError),
+    ]
+    for name, mutator, exc_type in manifest_cases:
+        remote.clear_spicyentities_remote_cache()
+        rdir = tmp_path / name
+        with _serve_root(rdir) as (origin, _):
+            ptr = _build_full_v2(rdir, origin, mutate_doc=mutator)
+            with pytest.raises(exc_type):
+                remote.load_spicyentities_publication(pointer_url=ptr)
+
+    # Bitmask invariant failure (reserved bit7=128) & inconsistent strict bit (64 without 32) fail closed before promote!
+    for label, bad_flags in (("bit7", 128 + 97), ("bad-strict", 64)):
+        remote.clear_spicyentities_remote_cache()
+        rdir = tmp_path / f"topo-{label}"
+        cdir = tmp_path / f"topo-cache-{label}"
+        with _serve_root(rdir) as (origin, _):
+            ptr = _build_full_v2(rdir, origin, topo_flags=bad_flags)
+            pub = remote.load_spicyentities_publication(pointer_url=ptr)
+            with pytest.raises(remote.SpicyEntitiesIntegrityError, match="graph_topology"):
+                remote.ensure_spicyentities_graph_artifacts_cached(pub, cache_dir=cdir)
+            assert not list(cdir.rglob("graph_topology-*.parquet"))
+
+    # derived_ultimate_controllers Parquet invariant failures fail closed before promote!
+    duc_cases = [
+        ("non-derived", {"duc_basis": "primary"}, remote.SpicyEntitiesIntegrityError),
+        ("non-pub", {"duc_audience": "internal_evidence_only"}, remote.SpicyEntitiesAudienceError),
+        ("self-ctrl", {"duc_self_controller": True}, remote.SpicyEntitiesIntegrityError),
+        ("empty-keys", {"duc_empty_keys": True}, remote.SpicyEntitiesIntegrityError),
+    ]
+    for label, kwargs, exc_type in duc_cases:
+        remote.clear_spicyentities_remote_cache()
+        rdir = tmp_path / f"duc-{label}"
+        cdir = tmp_path / f"duc-cache-{label}"
+        with _serve_root(rdir) as (origin, _):
+            ptr = _build_full_v2(rdir, origin, **kwargs)
+            pub = remote.load_spicyentities_publication(pointer_url=ptr)
+            with pytest.raises(exc_type, match="derived_ultimate_controllers"):
+                remote.ensure_spicyentities_derived_table_cached(pub, "ultimate_controllers", cache_dir=cdir)
+            assert not list(cdir.rglob("derived_ultimate_controllers-*.parquet"))

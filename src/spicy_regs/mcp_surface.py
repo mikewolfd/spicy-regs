@@ -41,6 +41,30 @@ EXPOSED_TOOLS: tuple[ToolCapability, ...] = (
         ),
     ),
     ToolCapability(
+        name="entity_six_degrees",
+        capability_id="entities.six_degrees",
+        summary=(
+            "Find shortest publishable relationship paths between two SpicyEntities IDs via Two-Tier "
+            "Hub-Capped BiBFS with family filters and verbatim filing locators."
+        ),
+    ),
+    ToolCapability(
+        name="entity_dossier",
+        capability_id="entities.dossier",
+        summary=(
+            "Fetch a complete publishable SpicyEntities dossier with 1-hop redirects, crosswalks, "
+            "ownership tree, derived alpha-ICON ultimate controller, and verbatim primary locators."
+        ),
+    ),
+    ToolCapability(
+        name="entity_power_diff",
+        capability_id="entities.power_diff",
+        summary=(
+            "Read and filter SHA-256-verified SpicyEntities release-to-release power diffs across "
+            "ownership, leadership, lobbying, sanctions, and entity lifecycle changes."
+        ),
+    ),
+    ToolCapability(
         name="witness_disclosures",
         capability_id="witnesses.disclosures",
         summary=(
