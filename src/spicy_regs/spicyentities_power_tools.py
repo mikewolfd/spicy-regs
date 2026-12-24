@@ -35,6 +35,7 @@ from typing import Any, Literal, cast
 import duckdb
 
 from spicy_regs.spicyentities_remote_client import (
+    MAX_POWER_DIFF_HISTORY,
     REQUIRED_AUDIENCE,
     VALID_RELATIONSHIP_FAMILIES,
     RelationshipFamily,
@@ -469,6 +470,8 @@ def _fetch_episode_locators_duckdb(
 def _read_topology_rel_type_vocab(
     con: duckdb.DuckDBPyConnection,
     topology_path: Path,
+    *,
+    topo_scan: str,
 ) -> list[str]:
     """Read ``spicyentities.rel_type_vocab`` from Parquet KV metadata using DuckDB (zero pyarrow)."""
     lit = _sql_parquet_literal(topology_path)
@@ -477,6 +480,11 @@ def _read_topology_rel_type_vocab(
         "WHERE decode(key) = 'spicyentities.rel_type_vocab' LIMIT 1"
     ).fetchall()
     if not rows:
+        cnt_row = con.execute(f"SELECT COUNT(*) FROM {topo_scan}").fetchone()
+        if cnt_row is not None and int(cnt_row[0]) > 0:
+            raise SpicyEntitiesIntegrityError(
+                f"Missing required spicyentities.rel_type_vocab metadata in non-empty {topology_path.name}."
+            )
         return []
     raw_val = rows[0][1]
     try:
@@ -547,32 +555,51 @@ def query_entity_six_degrees(
         cache_dir=cache_dir,
     )
     res_paths = ensure_spicyentities_table_parts_cached(pub, "entity_resolution", cache_dir=cache_dir)
+    redir_paths = (
+        ensure_spicyentities_table_parts_cached(pub, "entity_redirects", cache_dir=cache_dir)
+        if "entity_redirects" in pub.tables
+        else ()
+    )
 
     nodes_scan = _sql_parquet(nodes_path)
     topo_scan = _sql_parquet(topo_path)
     res_scan = _sql_parquet(res_paths) if res_paths else None
+    redir_scan = _sql_parquet(redir_paths) if redir_paths else None
 
-    with _open_hardened_duckdb((nodes_path, topo_path, *res_paths)) as con:
-        vocab = _read_topology_rel_type_vocab(con, topo_path)
+    with _open_hardened_duckdb((nodes_path, topo_path, *res_paths, *redir_paths)) as con:
+        vocab = _read_topology_rel_type_vocab(con, topo_path, topo_scan=topo_scan)
+        redir_has_audience = bool(redir_scan is not None and "audience" in _table_columns(con, redir_scan))
 
-        # Resolve src/dst nodes in graph_nodes, falling back to 1-hop publishable redirect if needed.
+        # Resolve src/dst nodes in graph_nodes, falling back to 1-hop publishable redirect
+        # via entity_resolution or entity_redirects (matching entity_dossier).
         def _resolve_graph_node(eid: str) -> tuple[str, tuple[Any, ...] | None]:
             row = con.execute(
                 f"SELECT node_idx, entity_id, entity_kind, canonical_name, link_degree, strict_degree "
                 f"FROM {nodes_scan} WHERE entity_id = ? LIMIT 1",
                 [eid],
             ).fetchone()
-            if row is not None or res_scan is None:
+            if row is not None:
                 return eid, row
-            rrow = con.execute(
-                f"SELECT current_entity_id FROM {res_scan} "
-                "WHERE entity_id = ? AND resolution_status = 'redirected' "
-                "  AND current_entity_id IS NOT NULL AND audience = 'publishable' LIMIT 1",
-                [eid],
-            ).fetchone()
-            if rrow is None or not rrow[0]:
+            target: str | None = None
+            if res_scan is not None:
+                rrow = con.execute(
+                    f"SELECT current_entity_id FROM {res_scan} "
+                    "WHERE entity_id = ? AND resolution_status = 'redirected' "
+                    "  AND current_entity_id IS NOT NULL AND audience = 'publishable' LIMIT 1",
+                    [eid],
+                ).fetchone()
+                if rrow is not None and rrow[0]:
+                    target = str(rrow[0])
+            if target is None and redir_scan is not None and redir_has_audience:
+                drow = con.execute(
+                    f"SELECT current_id FROM {redir_scan} "
+                    "WHERE superseded_id = ? AND current_id IS NOT NULL AND audience = 'publishable' LIMIT 1",
+                    [eid],
+                ).fetchone()
+                if drow is not None and drow[0]:
+                    target = str(drow[0])
+            if not target:
                 return eid, None
-            target = str(rrow[0])
             trow = con.execute(
                 f"SELECT node_idx, entity_id, entity_kind, canonical_name, link_degree, strict_degree "
                 f"FROM {nodes_scan} WHERE entity_id = ? LIMIT 1",
@@ -613,11 +640,15 @@ def query_entity_six_degrees(
             flag_filter = (
                 "((CAST(flags AS UINTEGER) & 32) <> 0 "
                 "AND (CAST(flags AS UINTEGER) & 16) = 0 "
-                "AND (CAST(flags AS UINTEGER) & 8) = 0)"
+                "AND (CAST(flags AS UINTEGER) & 8) = 0 "
+                "AND (CAST(flags AS UINTEGER) & 4) = 0 "
+                "AND (CAST(flags AS UINTEGER) & 128) = 0)"
                 if include_assumed_open
                 else "((CAST(flags AS UINTEGER) & 64) <> 0 "
                 "AND (CAST(flags AS UINTEGER) & 16) = 0 "
-                "AND (CAST(flags AS UINTEGER) & 8) = 0)"
+                "AND (CAST(flags AS UINTEGER) & 8) = 0 "
+                "AND (CAST(flags AS UINTEGER) & 4) = 0 "
+                "AND (CAST(flags AS UINTEGER) & 128) = 0)"
             )
             rel_filter_sql = ""
             rel_params: list[Any] = []
@@ -782,7 +813,9 @@ def query_entity_six_degrees(
                 }
 
     # Enrich returned hop edges with projected_relationships details + verbatim episode locators.
-    hop_evidence: dict[tuple[str, str, str], dict[str, Any]] = {}
+    # Strictly filter to current, non-conflicted edges (and match assumed_open certainty per hop)
+    # so historical or conflicted rows on the same (subject, object, relationship_type) never leak.
+    hop_evidence: dict[tuple[str, str, str, bool], dict[str, Any]] = {}
     all_locators: set[str] = set()
     used_tables: list[str] = []
     if edge_map and touched_rel_types:
@@ -814,12 +847,16 @@ def query_entity_six_degrees(
                     rel_scan = _relationship_scan(rel_paths)
                     ep_ph = ", ".join("?" for _ in endpoint_ids)
                     rt_ph = ", ".join("?" for _ in rt_sorted)
+                    assumed_clause = "" if include_assumed_open else " AND COALESCE(assumed_open, FALSE) = FALSE"
                     rel_rows = con.execute(
                         f"""
                         SELECT relationship_key, relationship_type, subject_entity_id, object_entity_id,
-                               role_detail, asserted_by, episode_count, episode_evidence
+                               role_detail, asserted_by, episode_count, episode_evidence,
+                               COALESCE(assumed_open, FALSE) AS assumed_open
                         FROM {rel_scan}
                         WHERE audience = 'publishable'
+                          AND COALESCE(is_current, FALSE) = TRUE
+                          AND COALESCE(conflict, FALSE) = FALSE{assumed_clause}
                           AND relationship_type IN ({rt_ph})
                           AND subject_entity_id IN ({ep_ph})
                           AND object_entity_id IN ({ep_ph})
@@ -828,19 +865,19 @@ def query_entity_six_degrees(
                         [*rt_sorted, *endpoint_ids, *endpoint_ids],
                     ).fetchall()
                     rkeys_all: set[str] = set()
-                    grouped_rels: dict[tuple[str, str, str], list[tuple[Any, ...]]] = defaultdict(list)
+                    grouped_rels: dict[tuple[str, str, str, bool], list[tuple[Any, ...]]] = defaultdict(list)
                     for rrow in rel_rows:
                         rk = str(rrow[0])
                         rkeys_all.add(rk)
-                        grouped_rels[(str(rrow[2]), str(rrow[3]), str(rrow[1]))].append(rrow)
+                        grouped_rels[(str(rrow[2]), str(rrow[3]), str(rrow[1]), bool(rrow[8]))].append(rrow)
                     locs_by_rkey = _fetch_episode_locators_duckdb(con, ep_paths, rkeys_all)
 
-                    for triple, rows_for_triple in grouped_rels.items():
+                    for hop_key, rows_for_hop in grouped_rels.items():
                         rkeys: list[str] = []
                         locs: set[str] = set()
                         role_detail: str | None = None
                         asserted_by: str | None = None
-                        for rk, _rt, _sid, _oid, rdet, ab, ecnt, eev in rows_for_triple:
+                        for rk, _rt, _sid, _oid, rdet, ab, ecnt, eev, _aopen in rows_for_hop:
                             rk_str = str(rk)
                             rkeys.append(rk_str)
                             if role_detail is None and rdet is not None:
@@ -849,7 +886,7 @@ def query_entity_six_degrees(
                                 asserted_by = str(ab)
                             locs.update(locs_by_rkey.get(rk_str, ()))
                             locs.update(_extract_episode_evidence_locators(eev, ecnt))
-                        hop_evidence[triple] = {
+                        hop_evidence[hop_key] = {
                             "relationship_keys": sorted(set(rkeys)),
                             "role_detail": role_detail,
                             "asserted_by": asserted_by,
@@ -870,7 +907,7 @@ def query_entity_six_degrees(
             obj = node_map.get(edata["dst_idx"])
             subj_id = subj["entity_id"] if subj else ""
             obj_id = obj["entity_id"] if obj else ""
-            ev = hop_evidence.get((subj_id, obj_id, edata["relationship_type"]), {})
+            ev = hop_evidence.get((subj_id, obj_id, edata["relationship_type"], edata["assumed_open"]), {})
             hop_locs = list(ev.get("locators") or ())
             all_locators.update(hop_locs)
             path_edges_out.append(
@@ -1950,22 +1987,28 @@ def query_entity_dossier(
             entity_ids_by_kind=needed_entities,
         )
 
-        # If derived_ultimate_controller has supporting_relationship_keys not yet in inline_locators_by_rkey,
-        # also fetch their inline episode_evidence fallback from projected_relationships.
-        supp_rkeys: list[str] = []
+        # Positively verify ALL derived_ultimate_controller supporting_relationship_keys against
+        # publishable projected_relationships so unverified or internal keys are never surfaced
+        # or expanded against relationship_episodes.
+        verified_supp_rkeys: list[str] = []
         if derived_uc_raw is not None:
-            supp_rkeys = sorted({str(k) for k in (derived_uc_raw[11] or ()) if k})
-            missing_supp = [k for k in supp_rkeys if k not in inline_locators_by_rkey]
-            if missing_supp and rel_paths:
+            raw_supp_rkeys = sorted(
+                {str(k).strip() for k in (derived_uc_raw[11] or ()) if isinstance(k, str) and k.strip()}
+            )
+            if raw_supp_rkeys and rel_paths:
                 pr_scan = _relationship_scan(rel_paths)
-                sk_ph = ", ".join("?" for _ in missing_supp)
+                sk_ph = ", ".join("?" for _ in raw_supp_rkeys)
+                verified_set: set[str] = set()
                 for rk, ecnt, eev in con.execute(
                     f"SELECT relationship_key, episode_count, episode_evidence FROM {pr_scan} "
                     f"WHERE relationship_key IN ({sk_ph}) AND audience = 'publishable'",
-                    missing_supp,
+                    raw_supp_rkeys,
                 ).fetchall():
+                    rk_str = str(rk)
+                    verified_set.add(rk_str)
                     if eev:
-                        inline_locators_by_rkey[str(rk)].update(_extract_episode_evidence_locators(eev, ecnt))
+                        inline_locators_by_rkey[rk_str].update(_extract_episode_evidence_locators(eev, ecnt))
+                verified_supp_rkeys = sorted(verified_set)
 
     # Apply per-type limits on publishable counterparties and collect all relationship keys.
     direct_rels_pub = [rec for rec in direct_rels if rec["counterparty_id"] in pub_summaries]
@@ -1991,7 +2034,7 @@ def query_entity_dossier(
         safe_rels.append(rec)
         rel_types_touched.add(rt)
 
-    all_rkeys: set[str] = set(supp_rkeys)
+    all_rkeys: set[str] = set(verified_supp_rkeys)
     safe_parents: list[dict[str, Any]] = []
     for item in parents:
         if item["entity_id"] not in pub_summaries:
@@ -2014,7 +2057,7 @@ def query_entity_dossier(
     # Fetch verbatim primary locators from relationship_episodes (partition-pruned if no derived keys force full scan).
     episode_locators_by_rkey: dict[str, list[str]] = {}
     if all_rkeys and "relationship_episodes" in pub.tables:
-        ep_filter = {"relationship_type": rel_types_touched} if rel_types_touched and not supp_rkeys else None
+        ep_filter = {"relationship_type": rel_types_touched} if rel_types_touched and not verified_supp_rkeys else None
         ep_paths = ensure_spicyentities_table_parts_cached(
             pub,
             "relationship_episodes",
@@ -2121,9 +2164,9 @@ def query_entity_dossier(
             _duc_aud,
         ) = derived_uc_raw
         uc_id_str = str(raw_uc_id) if raw_uc_id is not None else None
-        if uc_id_str is None or uc_id_str in pub_summaries:
+        if uc_id_str is None or (uc_id_str in pub_summaries and verified_supp_rkeys):
             safe_conduits = [str(cid) for cid in (raw_conduits or ()) if cid and str(cid) in pub_summaries]
-            supp_locs = _locators_for_keys(supp_rkeys)
+            supp_locs = _locators_for_keys(verified_supp_rkeys)
             all_locators.update(supp_locs)
             derived_uc_out = {
                 "assertion_basis": str(basis),
@@ -2138,7 +2181,7 @@ def query_entity_dossier(
                 "weights_normalized": bool(weights_norm),
                 "conduit_entity_ids": safe_conduits,
                 "conduits": [dict(pub_summaries[cid]) for cid in safe_conduits],
-                "supporting_relationship_keys": supp_rkeys,
+                "supporting_relationship_keys": verified_supp_rkeys,
                 "locators": supp_locs,
                 "as_of": _to_iso_date(duc_as_of),
                 "audience": REQUIRED_AUDIENCE,
@@ -2244,10 +2287,16 @@ def _select_power_diff_pin(
         raw_entries: list[Any] = []
         if isinstance(idx_doc.get("latest"), Mapping):
             raw_entries.append(idx_doc["latest"])
-        if isinstance(idx_doc.get("diffs"), list):
-            raw_entries.extend(idx_doc["diffs"])
-        elif isinstance(idx_doc.get("history"), list):
-            raw_entries.extend(idx_doc["history"])
+        for list_key in ("diffs", "history"):
+            raw_list = idx_doc.get(list_key)
+            if isinstance(raw_list, list):
+                if len(raw_list) > MAX_POWER_DIFF_HISTORY:
+                    raise SpicyEntitiesIntegrityError(
+                        f"powerDiff.index.{list_key} declares {len(raw_list)} entries, "
+                        f"exceeding cap {MAX_POWER_DIFF_HISTORY}."
+                    )
+                raw_entries.extend(raw_list)
+                break
         for idx, raw_entry in enumerate(raw_entries):
             if not isinstance(raw_entry, Mapping):
                 continue
@@ -2303,11 +2352,21 @@ def query_entity_power_diff(
     """Read and deterministically filter a SHA-256-verified ``spicyentities.power_diff.v1`` snapshot."""
     del cache_dir  # Static JSON snapshots are streamed and SHA-256-verified directly in memory.
 
-    cleaned_prev = prev_release_id.strip() if isinstance(prev_release_id, str) and prev_release_id.strip() else None
-    cleaned_curr = curr_release_id.strip() if isinstance(curr_release_id, str) and curr_release_id.strip() else None
-    for label, val in (("prev_release_id", cleaned_prev), ("curr_release_id", cleaned_curr)):
-        if val is not None and any(ord(ch) < 32 or ch.isspace() for ch in val):
-            raise ValueError(f"Invalid {label}: must not contain whitespace or control characters.")
+    cleaned_prev: str | None = None
+    cleaned_curr: str | None = None
+    for label, raw_val in (("prev_release_id", prev_release_id), ("curr_release_id", curr_release_id)):
+        if raw_val is None:
+            continue
+        if (
+            not isinstance(raw_val, str)
+            or not raw_val.strip()
+            or any(ord(ch) < 32 or ch.isspace() for ch in raw_val.strip())
+        ):
+            raise ValueError(f"Invalid {label}: must be a non-empty string without whitespace or control characters.")
+        if label == "prev_release_id":
+            cleaned_prev = raw_val.strip()
+        else:
+            cleaned_curr = raw_val.strip()
 
     normalized_eids: list[str] | None = None
     if entity_ids is not None:

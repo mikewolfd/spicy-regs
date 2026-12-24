@@ -1264,6 +1264,32 @@ def test_mcp_power_tools_glob_cache_dir_budget_hints_and_503_degradation(
                 )
                 assert bad_pd_eid.is_error and bad_pd_eid.structured_content["hints"][0]["kind"] == "invalid_entity_id"
 
+                # P1-4 regressions: invalid release IDs produce structured ParameterHint; strict bool rejects strings/ints
+                bad_pd_rel = await client.call_tool(
+                    "entity_power_diff",
+                    {"prev_release_id": "seed v70"},
+                )
+                assert bad_pd_rel.is_error and isinstance(bad_pd_rel.structured_content, dict)
+                assert bad_pd_rel.structured_content["hints"][0]["kind"] == "invalid_release_id"
+
+                bad_bool_6d = await client.call_tool(
+                    "entity_six_degrees",
+                    {"src_entity_id": "person:p1", "dst_entity_id": "person:p2", "include_assumed_open": "yes"},
+                )
+                assert bad_bool_6d.is_error is True
+
+                bad_bool_hist = await client.call_tool(
+                    "entity_dossier",
+                    {"entity_id": "org:sub1", "include_historical": 1},
+                )
+                assert bad_bool_hist.is_error is True
+
+                bad_bool_open = await client.call_tool(
+                    "entity_dossier",
+                    {"entity_id": "org:sub1", "include_assumed_open": "true"},
+                )
+                assert bad_bool_open.is_error is True
+
         asyncio.run(_exercise())
 
     # 5. Graceful 503 degradation for all three MCP tools
@@ -1332,3 +1358,294 @@ def test_power_tools_execute_end_to_end_with_pyarrow_and_spicyentities_blocked(t
             check=False,
         )
         assert result.returncode == 0, f"STDOUT:\n{result.stdout}\nSTDERR:\n{result.stderr}"
+
+
+def test_dossier_drops_unverified_supporting_keys_and_omits_unverified_derived_controller(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """P1-1 regression: derived_ultimate_controller supporting_relationship_keys are verified against projected_relationships."""
+    monkeypatch.setenv("SPICYENTITIES_ALLOW_LOOPBACK_HTTP", "1")
+
+    def _run_with_keys(subdir: str, supp_keys_sql: str) -> dict[str, Any]:
+        remote.clear_spicyentities_remote_cache()
+        srv_root = tmp_path / subdir
+        cache_dir = tmp_path / f"{subdir}-cache"
+        with _serve_root(srv_root) as (origin, _):
+            ptr, _ = _write_rich_v2_publication(srv_root, base_url=origin)
+            se_root = srv_root / "spicyentities"
+            pub_path = se_root / "publication.v2.json"
+            doc = json.loads(pub_path.read_text(encoding="utf-8"))
+            prefix = doc["prefix"]
+            rel_dir = se_root / prefix
+
+            # Rewrite derived_ultimate_controllers.parquet with test supporting_relationship_keys
+            duc_p = rel_dir / "derived_ultimate_controllers.parquet"
+            ep_own_p = rel_dir / "relationship_episodes" / "relationship_type=gleif_direct_parent" / "part-00.parquet"
+            with duckdb.connect() as con:
+                con.execute(
+                    f"""
+                    COPY (
+                        SELECT
+                            'org:sub1'::VARCHAR AS subject_entity_id,
+                            'org:top1'::VARCHAR AS ultimate_controller_entity_id,
+                            'derived'::VARCHAR AS assertion_basis,
+                            'alpha-icon@v1'::VARCHAR AS method_version,
+                            0.50::DOUBLE AS alpha_threshold,
+                            0.82::DOUBLE AS integrated_ownership_share,
+                            'sole_majority'::VARCHAR AS control_status,
+                            2::INT AS hop_count,
+                            FALSE::BOOLEAN AS crossed_cycle_scc,
+                            FALSE::BOOLEAN AS weights_normalized,
+                            ['org:mid1']::VARCHAR[] AS conduit_entity_ids,
+                            {supp_keys_sql} AS supporting_relationship_keys,
+                            DATE '2026-12-23' AS as_of,
+                            'publishable'::VARCHAR AS audience
+                    ) TO '{duc_p}' (FORMAT PARQUET)
+                    """
+                )
+                # Inject a decoy episode for the unverified key so any unverified lookup would leak it!
+                con.execute(
+                    f"""
+                    COPY (
+                        SELECT * FROM (VALUES
+                            ('k_own_1', 'gleif_direct_parent', 'gleif:rr:sub1->mid1:2025-12-01', 'publishable'),
+                            ('k_own_2', 'gleif_direct_parent', 'gleif:rr:mid1->top1:2025-12-01', 'publishable'),
+                            ('k_own_conf', 'gleif_direct_parent', 'gleif:rr:sub1->conf:2024-06-01', 'publishable'),
+                            ('k_INTERNAL_UNVERIFIED_KEY', 'gleif_direct_parent', 'internal:secret:locator', 'publishable')
+                        ) AS t(relationship_key, relationship_type, evidence_locator, audience)
+                    ) TO '{ep_own_p}' (FORMAT PARQUET)
+                    """
+                )
+            raw_duc = duc_p.read_bytes()
+            doc["derivedTables"]["ultimate_controllers"]["sha256"] = sha256(raw_duc).hexdigest()
+            doc["derivedTables"]["ultimate_controllers"]["bytes"] = len(raw_duc)
+            raw_ep = ep_own_p.read_bytes()
+            for part in doc["tables"]["relationship_episodes"]["parts"]:
+                if part["partId"] == "relationship_type=gleif_direct_parent":
+                    part["sha256"] = sha256(raw_ep).hexdigest()
+                    part["bytes"] = len(raw_ep)
+                    part["rows"] = 4
+            doc["tables"]["relationship_episodes"]["bytes"] = sum(
+                p["bytes"] for p in doc["tables"]["relationship_episodes"]["parts"]
+            )
+            doc["tables"]["relationship_episodes"]["rows"] = sum(
+                p["rows"] for p in doc["tables"]["relationship_episodes"]["parts"]
+            )
+            pub_path.write_bytes(json.dumps(doc, indent=2).encode("utf-8"))
+            return power.query_entity_dossier(entity_id="org:sub1", pointer_url=ptr, cache_dir=cache_dir)
+
+    # Case 1: Mixed verified + unverified key -> drops unverified key and never expands its decoy episode!
+    mixed = _run_with_keys("duc-mixed", "['k_own_1', 'k_INTERNAL_UNVERIFIED_KEY']::VARCHAR[]")
+    duc = mixed["derived_ultimate_controller"]
+    assert duc is not None
+    assert duc["supporting_relationship_keys"] == ["k_own_1"]
+    assert duc["locators"] == ["gleif:rr:sub1->mid1:2025-12-01"]
+    assert "internal:secret:locator" not in mixed["locators"]
+
+    # Case 2: Only unverified key -> omits derived_ultimate_controller fail-closed!
+    only_unverified = _run_with_keys("duc-unverified", "['k_INTERNAL_UNVERIFIED_KEY']::VARCHAR[]")
+    assert only_unverified["derived_ultimate_controller"] is None
+    assert "internal:secret:locator" not in only_unverified["locators"]
+
+
+def test_six_degrees_hop_enrichment_excludes_conflicted_historical_and_mismatched_assumed_open(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """P1-2 + P2-1 regressions: hop enrichment excludes conflicted/historical/mismatched rows and supports entity_redirects."""
+    monkeypatch.setenv("SPICYENTITIES_ALLOW_LOOPBACK_HTTP", "1")
+    remote.clear_spicyentities_remote_cache()
+
+    srv_root = tmp_path / "srv"
+    cache_dir = tmp_path / "cache"
+    with _serve_root(srv_root) as (origin, _):
+        ptr, _ = _write_rich_v2_publication(srv_root, base_url=origin)
+        se_root = srv_root / "spicyentities"
+        pub_path = se_root / "publication.v2.json"
+        doc = json.loads(pub_path.read_text(encoding="utf-8"))
+        prefix = doc["prefix"]
+        rel_dir = se_root / prefix
+
+        pr_lob_p = rel_dir / "projected_relationships" / "relationship_type=lobbies_for" / "part-00.parquet"
+        ep_lob_p = rel_dir / "relationship_episodes" / "relationship_type=lobbies_for" / "part-00.parquet"
+        pr_dir_p = rel_dir / "projected_relationships" / "relationship_type=director_of" / "part-00.parquet"
+        ep_dir_p = rel_dir / "relationship_episodes" / "relationship_type=director_of" / "part-00.parquet"
+        rel_cols = (
+            "relationship_key, as_of, relationship_type, "
+            "subject_kind, subject_system, subject_identifier, subject_entity_id, "
+            "object_kind, object_system, object_identifier, object_entity_id, "
+            "role_detail, valid_from, valid_through, "
+            "is_current, assumed_open, asserted_by, episode_count, conflict, audience"
+        )
+        with duckdb.connect() as con:
+            # Add conflicted + historical rows on the exact same (person:p1, org:sub1, lobbies_for) triple!
+            con.execute(
+                f"""
+                COPY (
+                    SELECT * FROM (VALUES
+                        ('k_lob_1'::VARCHAR, DATE '2026-12-23', 'lobbies_for'::VARCHAR,
+                         'person'::VARCHAR, 'lda_lobbyist'::VARCHAR, 'LOB-100'::VARCHAR, 'person:p1'::VARCHAR,
+                         'organization'::VARCHAR, 'sam'::VARCHAR, 'UEISUB000001'::VARCHAR, 'org:sub1'::VARCHAR,
+                         'Registered Lobbyist'::VARCHAR, DATE '2024-01-01', NULL::DATE,
+                         TRUE::BOOLEAN, FALSE::BOOLEAN, 'lda:filings'::VARCHAR, 2::BIGINT, FALSE::BOOLEAN, 'publishable'::VARCHAR),
+                        ('k_lob_conf'::VARCHAR, DATE '2026-12-23', 'lobbies_for'::VARCHAR,
+                         'person'::VARCHAR, 'lda_lobbyist'::VARCHAR, 'LOB-100'::VARCHAR, 'person:p1'::VARCHAR,
+                         'organization'::VARCHAR, 'sam'::VARCHAR, 'UEISUB000001'::VARCHAR, 'org:sub1'::VARCHAR,
+                         'CONFLICTED_ROLE'::VARCHAR, DATE '2024-01-01', NULL::DATE,
+                         TRUE::BOOLEAN, FALSE::BOOLEAN, 'lda:filings'::VARCHAR, 1::BIGINT, TRUE::BOOLEAN, 'publishable'::VARCHAR),
+                        ('k_lob_hist'::VARCHAR, DATE '2026-12-23', 'lobbies_for'::VARCHAR,
+                         'person'::VARCHAR, 'lda_lobbyist'::VARCHAR, 'LOB-100'::VARCHAR, 'person:p1'::VARCHAR,
+                         'organization'::VARCHAR, 'sam'::VARCHAR, 'UEISUB000001'::VARCHAR, 'org:sub1'::VARCHAR,
+                         'HISTORICAL_ROLE'::VARCHAR, DATE '2018-01-01', DATE '2019-12-31',
+                         FALSE::BOOLEAN, FALSE::BOOLEAN, 'lda:filings'::VARCHAR, 1::BIGINT, FALSE::BOOLEAN, 'publishable'::VARCHAR)
+                    ) AS t({rel_cols})
+                ) TO '{pr_lob_p}' (FORMAT PARQUET)
+                """
+            )
+            con.execute(
+                f"""
+                COPY (
+                    SELECT * FROM (VALUES
+                        ('k_lob_1', 'lobbies_for', 'lda:filing:2024-Q1-99001', 'publishable'),
+                        ('k_lob_conf', 'lobbies_for', 'conflicted:leak:loc', 'publishable'),
+                        ('k_lob_hist', 'lobbies_for', 'historical:leak:loc', 'publishable')
+                    ) AS t(relationship_key, relationship_type, evidence_locator, audience)
+                ) TO '{ep_lob_p}' (FORMAT PARQUET)
+                """
+            )
+            # Add an assumed_open row on the exact same (person:p2, org:mid1, director_of) triple!
+            con.execute(
+                f"""
+                COPY (
+                    SELECT * FROM (VALUES
+                        ('k_dir_1'::VARCHAR, DATE '2026-12-23', 'director_of'::VARCHAR,
+                         'person'::VARCHAR, 'sec'::VARCHAR, 'DIR-2'::VARCHAR, 'person:p2'::VARCHAR,
+                         'organization'::VARCHAR, 'lei'::VARCHAR, 'LEIMID'::VARCHAR, 'org:mid1'::VARCHAR,
+                         'Board Director'::VARCHAR, DATE '2024-02-01', NULL::DATE,
+                         TRUE::BOOLEAN, FALSE::BOOLEAN, 'sec:form4'::VARCHAR, 1::BIGINT, FALSE::BOOLEAN, 'publishable'::VARCHAR),
+                        ('k_dir_2_assumed'::VARCHAR, DATE '2026-12-23', 'director_of'::VARCHAR,
+                         'person'::VARCHAR, 'sec'::VARCHAR, 'DIR-2'::VARCHAR, 'person:p2'::VARCHAR,
+                         'organization'::VARCHAR, 'lei'::VARCHAR, 'LEIMID'::VARCHAR, 'org:mid1'::VARCHAR,
+                         'Assumed Duplicate'::VARCHAR, DATE '2020-02-01', NULL::DATE,
+                         TRUE::BOOLEAN, TRUE::BOOLEAN, 'sec:form4'::VARCHAR, 1::BIGINT, FALSE::BOOLEAN, 'publishable'::VARCHAR),
+                        ('k_dir_assumed'::VARCHAR, DATE '2026-12-23', 'director_of'::VARCHAR,
+                         'person'::VARCHAR, 'sec'::VARCHAR, 'DIR-1'::VARCHAR, 'person:p1'::VARCHAR,
+                         'organization'::VARCHAR, 'lei'::VARCHAR, 'LEIMID'::VARCHAR, 'org:mid1'::VARCHAR,
+                         'Assumed Open Board Seat'::VARCHAR, DATE '2021-02-01', NULL::DATE,
+                         TRUE::BOOLEAN, TRUE::BOOLEAN, 'sec:form4'::VARCHAR, 1::BIGINT, FALSE::BOOLEAN, 'publishable'::VARCHAR)
+                    ) AS t({rel_cols})
+                ) TO '{pr_dir_p}' (FORMAT PARQUET)
+                """
+            )
+            con.execute(
+                f"""
+                COPY (
+                    SELECT * FROM (VALUES
+                        ('k_dir_1', 'director_of', 'sec:edgar:0000123456-24-000111', 'publishable'),
+                        ('k_dir_2_assumed', 'director_of', 'assumed_open:leak:loc', 'publishable'),
+                        ('k_dir_assumed', 'director_of', 'sec:edgar:0000123456-21-000222', 'publishable')
+                    ) AS t(relationship_key, relationship_type, evidence_locator, audience)
+                ) TO '{ep_dir_p}' (FORMAT PARQUET)
+                """
+            )
+
+        for tbl_name, part_id, fpath, nrows in (
+            ("projected_relationships", "relationship_type=lobbies_for", pr_lob_p, 3),
+            ("relationship_episodes", "relationship_type=lobbies_for", ep_lob_p, 3),
+            ("projected_relationships", "relationship_type=director_of", pr_dir_p, 3),
+            ("relationship_episodes", "relationship_type=director_of", ep_dir_p, 3),
+        ):
+            raw = fpath.read_bytes()
+            for part in doc["tables"][tbl_name]["parts"]:
+                if part["partId"] == part_id:
+                    part["sha256"] = sha256(raw).hexdigest()
+                    part["bytes"] = len(raw)
+                    part["rows"] = nrows
+            doc["tables"][tbl_name]["bytes"] = sum(p["bytes"] for p in doc["tables"][tbl_name]["parts"])
+            doc["tables"][tbl_name]["rows"] = sum(p["rows"] for p in doc["tables"][tbl_name]["parts"])
+        pub_path.write_bytes(json.dumps(doc, indent=2).encode("utf-8"))
+
+        # Strict mode: zero conflicted, historical, or assumed_open locators leak!
+        strict = power.query_entity_six_degrees(
+            src_entity_id="person:p1",
+            dst_entity_id="person:p2",
+            pointer_url=ptr,
+            cache_dir=cache_dir,
+        )
+        assert strict["found"] is True
+        assert "conflicted:leak:loc" not in strict["locators"]
+        assert "historical:leak:loc" not in strict["locators"]
+        assert "assumed_open:leak:loc" not in strict["locators"]
+        assert strict["paths"][0]["edges"][0]["relationship_keys"] == ["k_lob_1"]
+
+        # Opt-in assumed_open mode: strict hop p2->mid1 STILL does not absorb assumed_open:leak:loc!
+        opened = power.query_entity_six_degrees(
+            src_entity_id="person:p1",
+            dst_entity_id="person:p2",
+            include_assumed_open=True,
+            pointer_url=ptr,
+            cache_dir=cache_dir,
+        )
+        assert opened["found"] is True
+        assert "assumed_open:leak:loc" not in opened["locators"]
+        assert opened["paths"][0]["edges"][1]["relationship_keys"] == ["k_dir_1"]
+
+        # P2-1 regression: org:old_sub lives ONLY in entity_redirects (not entity_resolution) -> resolves cleanly!
+        via_redir = power.query_entity_six_degrees(
+            src_entity_id="org:old_sub",
+            dst_entity_id="org:mid1",
+            pointer_url=ptr,
+            cache_dir=cache_dir,
+        )
+        assert via_redir["found"] is True
+        assert via_redir["requested_src_entity_id"] == "org:old_sub"
+        assert via_redir["filters"]["src_entity_id"] == "org:sub1"
+        assert via_redir["paths"][0]["hops"] == 1
+
+
+def test_power_diff_index_enforces_max_history_cap_and_gov_unit_relationships(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """P2-2 & P2-3 regressions: bound powerDiff.index iteration and handle gov_unit:* in query_entity_relationships."""
+    monkeypatch.setenv("SPICYENTITIES_ALLOW_LOOPBACK_HTTP", "1")
+    remote.clear_spicyentities_remote_cache()
+
+    srv_root = tmp_path / "srv"
+    cache_dir = tmp_path / "cache"
+    with _serve_root(srv_root) as (origin, _):
+        ptr, _ = _write_rich_v2_publication(srv_root, base_url=origin)
+
+        # P2-3: query_entity_relationships resolves gov_unit:us_epa from government_units as entity_kind='government_unit'
+        gov_rels = remote.query_entity_relationships(
+            entity_id="gov_unit:us_epa",
+            pointer_url=ptr,
+            cache_dir=cache_dir,
+        )
+        assert gov_rels["status"] == "ok"
+        assert gov_rels["found"] is True
+        assert gov_rels["entity"]["entity_kind"] == "government_unit"
+        assert gov_rels["entity"]["canonical_name"] == "Environmental Protection Agency"
+        assert gov_rels["entity"]["unit_kind"] == "federal_agency"
+        assert gov_rels["count"] == 1
+        assert gov_rels["relationships"][0]["object"]["canonical_name"] == "Environmental Protection Agency"
+
+        # P2-2: oversized powerDiff.index diffs list (> MAX_POWER_DIFF_HISTORY) fails closed!
+        se_root = srv_root / "spicyentities"
+        pub_path = se_root / "publication.v2.json"
+        doc = json.loads(pub_path.read_text(encoding="utf-8"))
+        index_p = se_root / "power_diff" / "index.json"
+        idx_doc = json.loads(index_p.read_text(encoding="utf-8"))
+        template = idx_doc["diffs"][0]
+        idx_doc["diffs"] = [dict(template) for _ in range(remote.MAX_POWER_DIFF_HISTORY + 1)]
+        idx_bytes = json.dumps(idx_doc, sort_keys=True).encode("utf-8")
+        index_p.write_bytes(idx_bytes)
+        doc["powerDiff"]["index"]["sha256"] = sha256(idx_bytes).hexdigest()
+        doc["powerDiff"]["index"]["bytes"] = len(idx_bytes)
+        pub_path.write_bytes(json.dumps(doc, indent=2).encode("utf-8"))
+
+        remote.clear_spicyentities_remote_cache()
+        with pytest.raises(remote.SpicyEntitiesIntegrityError, match="exceeding cap"):
+            power.query_entity_power_diff(
+                prev_release_id="seed-v01",
+                curr_release_id="seed-v02",
+                pointer_url=ptr,
+            )

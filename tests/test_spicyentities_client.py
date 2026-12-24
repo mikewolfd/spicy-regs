@@ -1226,8 +1226,6 @@ def test_mcp_query_sql_works_with_glob_metacharacters_in_spicyentities_cache_dir
         server._reset_connection_cache()
 
 
-
-
 def test_widened_entity_id_validation_supports_tier2_and_gov_unit_ids():
     from spicy_regs import spicyentities_remote_client as remote
 
@@ -1273,9 +1271,14 @@ def test_publication_v2_optional_blocks_fail_closed_and_verify_invariants(
         origin: str,
         *,
         topo_flags: int = 97,
+        omit_topo_vocab: bool = False,
         duc_basis: str = "derived",
         duc_audience: str = "publishable",
+        duc_subject_sql: str = "'org:dddd4444dddd4444'::VARCHAR",
+        duc_uc_sql: str | None = None,
         duc_self_controller: bool = False,
+        duc_conduits_sql: str = "[]::VARCHAR[]",
+        duc_supp_sql: str | None = None,
         duc_empty_keys: bool = False,
         mutate_doc: Any = None,
     ) -> str:
@@ -1311,6 +1314,9 @@ def test_publication_v2_optional_blocks_fail_closed_and_verify_invariants(
                 """
             )
             for out_p in (topo_path, shard_path):
+                kv_clause = (
+                    "" if omit_topo_vocab else f", KV_METADATA {{'spicyentities.rel_type_vocab': '{vocab_json}'}}"
+                )
                 con.execute(
                     f"""
                     COPY (
@@ -1319,19 +1325,26 @@ def test_publication_v2_optional_blocks_fail_closed_and_verify_invariants(
                                DATE '2025-01-01' AS valid_from, NULL::DATE AS valid_through,
                                1::INT AS episode_count
                     ) TO '{out_p}' (
-                        FORMAT PARQUET,
-                        KV_METADATA {{'spicyentities.rel_type_vocab': '{vocab_json}'}}
+                        FORMAT PARQUET{kv_clause}
                     )
                     """
                 )
-            uc_target = "org:dddd4444dddd4444" if duc_self_controller else "org:cccc3333cccc3333"
-            supp_sql = "[]::VARCHAR[]" if duc_empty_keys else "['k_up_00']::VARCHAR[]"
+            uc_sql = (
+                duc_uc_sql
+                if duc_uc_sql is not None
+                else ("'org:dddd4444dddd4444'::VARCHAR" if duc_self_controller else "'org:cccc3333cccc3333'::VARCHAR")
+            )
+            supp_sql = (
+                duc_supp_sql
+                if duc_supp_sql is not None
+                else ("[]::VARCHAR[]" if duc_empty_keys else "['k_up_00']::VARCHAR[]")
+            )
             con.execute(
                 f"""
                 COPY (
                     SELECT
-                        'org:dddd4444dddd4444'::VARCHAR AS subject_entity_id,
-                        '{uc_target}'::VARCHAR AS ultimate_controller_entity_id,
+                        {duc_subject_sql} AS subject_entity_id,
+                        {uc_sql} AS ultimate_controller_entity_id,
                         '{duc_basis}'::VARCHAR AS assertion_basis,
                         'alpha-icon@v1'::VARCHAR AS method_version,
                         0.50::DOUBLE AS alpha_threshold,
@@ -1340,7 +1353,7 @@ def test_publication_v2_optional_blocks_fail_closed_and_verify_invariants(
                         1::INT AS hop_count,
                         FALSE::BOOLEAN AS crossed_cycle_scc,
                         FALSE::BOOLEAN AS weights_normalized,
-                        []::VARCHAR[] AS conduit_entity_ids,
+                        {duc_conduits_sql} AS conduit_entity_ids,
                         {supp_sql} AS supporting_relationship_keys,
                         DATE '2026-12-23' AS as_of,
                         '{duc_audience}'::VARCHAR AS audience
@@ -1456,18 +1469,96 @@ def test_publication_v2_optional_blocks_fail_closed_and_verify_invariants(
         with pytest.raises(remote.SpicyEntitiesUnavailableError, match="HTTP 302"):
             remote.load_spicyentities_publication(pointer_url=f"{redir_origin}/spicyentities/publication.v2.json")
 
-    # Manifest-level fail-closed cases (audience, bool coercion, cross-origin, forbidden table, derived basis).
+    # Manifest-level fail-closed cases (audience, bool coercion, cross-origin, forbidden table,
+    # derived basis, explicit null optional blocks, empty familyShards, falsy prev/curr release IDs).
     manifest_cases = [
-        ("bad-ga-aud", lambda d: d["graphArtifacts"].__setitem__("audience", "internal_evidence_only"), remote.SpicyEntitiesAudienceError),
-        ("bad-dt-aud", lambda d: d["derivedTables"].__setitem__("audience", "internal_evidence_only"), remote.SpicyEntitiesAudienceError),
-        ("bad-pd-aud", lambda d: d["powerDiff"].__setitem__("audience", "internal_evidence_only"), remote.SpicyEntitiesAudienceError),
-        ("bad-bool-bytes", lambda d: d["graphArtifacts"]["topology"].__setitem__("bytes", True), remote.SpicyEntitiesIntegrityError),
-        ("bad-bool-rows", lambda d: d["derivedTables"]["ultimate_controllers"].__setitem__("rows", False), remote.SpicyEntitiesIntegrityError),
-        ("bad-origin-pd", lambda d: d["powerDiff"]["latest"].__setitem__("url", "https://evil.example/power_diff/x.json"), remote.SpicyEntitiesIntegrityError),
-        ("bad-dt-basis", lambda d: d["derivedTables"]["ultimate_controllers"].__setitem__("assertionBasis", "primary"), remote.SpicyEntitiesIntegrityError),
-        ("bad-dt-key", lambda d: d["derivedTables"].__setitem__("secret_table", d["derivedTables"]["ultimate_controllers"]), remote.SpicyEntitiesIntegrityError),
-        ("bad-shard-key", lambda d: d["graphArtifacts"]["familyShards"].__setitem__("bogus_family", d["graphArtifacts"]["topology"]), remote.SpicyEntitiesIntegrityError),
-        ("forbidden-tbl", lambda d: d["tables"].__setitem__("review_queue", d["tables"]["people"]), remote.SpicyEntitiesAudienceError),
+        (
+            "bad-ga-aud",
+            lambda d: d["graphArtifacts"].__setitem__("audience", "internal_evidence_only"),
+            remote.SpicyEntitiesAudienceError,
+        ),
+        (
+            "bad-dt-aud",
+            lambda d: d["derivedTables"].__setitem__("audience", "internal_evidence_only"),
+            remote.SpicyEntitiesAudienceError,
+        ),
+        (
+            "bad-pd-aud",
+            lambda d: d["powerDiff"].__setitem__("audience", "internal_evidence_only"),
+            remote.SpicyEntitiesAudienceError,
+        ),
+        (
+            "bad-bool-bytes",
+            lambda d: d["graphArtifacts"]["topology"].__setitem__("bytes", True),
+            remote.SpicyEntitiesIntegrityError,
+        ),
+        (
+            "bad-bool-rows",
+            lambda d: d["derivedTables"]["ultimate_controllers"].__setitem__("rows", False),
+            remote.SpicyEntitiesIntegrityError,
+        ),
+        (
+            "bad-origin-pd",
+            lambda d: d["powerDiff"]["latest"].__setitem__("url", "https://evil.example/power_diff/x.json"),
+            remote.SpicyEntitiesIntegrityError,
+        ),
+        (
+            "bad-dt-basis",
+            lambda d: d["derivedTables"]["ultimate_controllers"].__setitem__("assertionBasis", "primary"),
+            remote.SpicyEntitiesIntegrityError,
+        ),
+        (
+            "bad-dt-key",
+            lambda d: d["derivedTables"].__setitem__("secret_table", d["derivedTables"]["ultimate_controllers"]),
+            remote.SpicyEntitiesIntegrityError,
+        ),
+        (
+            "bad-shard-key",
+            lambda d: d["graphArtifacts"]["familyShards"].__setitem__("bogus_family", d["graphArtifacts"]["topology"]),
+            remote.SpicyEntitiesIntegrityError,
+        ),
+        (
+            "forbidden-tbl",
+            lambda d: d["tables"].__setitem__("review_queue", d["tables"]["people"]),
+            remote.SpicyEntitiesAudienceError,
+        ),
+        # P1-3 regressions: explicit null optional blocks, empty familyShards, falsy release IDs
+        ("null-ga", lambda d: d.__setitem__("graphArtifacts", None), remote.SpicyEntitiesIntegrityError),
+        ("null-dt", lambda d: d.__setitem__("derivedTables", None), remote.SpicyEntitiesIntegrityError),
+        ("null-pd", lambda d: d.__setitem__("powerDiff", None), remote.SpicyEntitiesIntegrityError),
+        (
+            "null-shards",
+            lambda d: d["graphArtifacts"].__setitem__("familyShards", None),
+            remote.SpicyEntitiesIntegrityError,
+        ),
+        (
+            "empty-shards",
+            lambda d: d["graphArtifacts"].__setitem__("familyShards", {}),
+            remote.SpicyEntitiesIntegrityError,
+        ),
+        ("null-pd-latest", lambda d: d["powerDiff"].__setitem__("latest", None), remote.SpicyEntitiesIntegrityError),
+        ("null-pd-index", lambda d: d["powerDiff"].__setitem__("index", None), remote.SpicyEntitiesIntegrityError),
+        ("null-pd-history", lambda d: d["powerDiff"].__setitem__("history", None), remote.SpicyEntitiesIntegrityError),
+        (
+            "empty-prev-rel",
+            lambda d: d["powerDiff"]["latest"].__setitem__("prevReleaseId", ""),
+            remote.SpicyEntitiesIntegrityError,
+        ),
+        (
+            "false-prev-rel",
+            lambda d: d["powerDiff"]["latest"].__setitem__("prevReleaseId", False),
+            remote.SpicyEntitiesIntegrityError,
+        ),
+        (
+            "zero-curr-rel",
+            lambda d: d["powerDiff"]["latest"].__setitem__("currReleaseId", 0),
+            remote.SpicyEntitiesIntegrityError,
+        ),
+        (
+            "null-curr-rel",
+            lambda d: d["powerDiff"]["latest"].__setitem__("currReleaseId", None),
+            remote.SpicyEntitiesIntegrityError,
+        ),
     ]
     for name, mutator, exc_type in manifest_cases:
         remote.clear_spicyentities_remote_cache()
@@ -1477,24 +1568,36 @@ def test_publication_v2_optional_blocks_fail_closed_and_verify_invariants(
             with pytest.raises(exc_type):
                 remote.load_spicyentities_publication(pointer_url=ptr)
 
-    # Bitmask invariant failure (reserved bit7=128) & inconsistent strict bit (64 without 32) fail closed before promote!
-    for label, bad_flags in (("bit7", 128 + 97), ("bad-strict", 64)):
+    # Bitmask invariant failures & missing rel_type_vocab on non-empty topology fail closed before promote!
+    topo_cases = [
+        ("bit7", {"topo_flags": 128 + 97}),
+        ("bad-strict", {"topo_flags": 64}),
+        ("missing-vocab", {"omit_topo_vocab": True}),
+    ]
+    for label, topo_kwargs in topo_cases:
         remote.clear_spicyentities_remote_cache()
         rdir = tmp_path / f"topo-{label}"
         cdir = tmp_path / f"topo-cache-{label}"
         with _serve_root(rdir) as (origin, _):
-            ptr = _build_full_v2(rdir, origin, topo_flags=bad_flags)
+            ptr = _build_full_v2(rdir, origin, **topo_kwargs)
             pub = remote.load_spicyentities_publication(pointer_url=ptr)
             with pytest.raises(remote.SpicyEntitiesIntegrityError, match="graph_topology"):
                 remote.ensure_spicyentities_graph_artifacts_cached(pub, cache_dir=cdir)
             assert not list(cdir.rglob("graph_topology-*.parquet"))
 
-    # derived_ultimate_controllers Parquet invariant failures fail closed before promote!
+    # derived_ultimate_controllers Parquet invariant failures (including P1-1 [NULL] list elements & bad IDs)!
     duc_cases = [
         ("non-derived", {"duc_basis": "primary"}, remote.SpicyEntitiesIntegrityError),
         ("non-pub", {"duc_audience": "internal_evidence_only"}, remote.SpicyEntitiesAudienceError),
         ("self-ctrl", {"duc_self_controller": True}, remote.SpicyEntitiesIntegrityError),
         ("empty-keys", {"duc_empty_keys": True}, remote.SpicyEntitiesIntegrityError),
+        ("null-subject", {"duc_subject_sql": "NULL::VARCHAR"}, remote.SpicyEntitiesIntegrityError),
+        ("bad-subject", {"duc_subject_sql": "'invalid_id'::VARCHAR"}, remote.SpicyEntitiesIntegrityError),
+        ("bad-uc-id", {"duc_uc_sql": "'not_an_entity'::VARCHAR"}, remote.SpicyEntitiesIntegrityError),
+        ("null-conduit-el", {"duc_conduits_sql": "[NULL]::VARCHAR[]"}, remote.SpicyEntitiesIntegrityError),
+        ("bad-conduit-el", {"duc_conduits_sql": "['bad_conduit']::VARCHAR[]"}, remote.SpicyEntitiesIntegrityError),
+        ("null-supp-el", {"duc_supp_sql": "[NULL]::VARCHAR[]"}, remote.SpicyEntitiesIntegrityError),
+        ("blank-supp-el", {"duc_supp_sql": "['   ']::VARCHAR[]"}, remote.SpicyEntitiesIntegrityError),
     ]
     for label, kwargs, exc_type in duc_cases:
         remote.clear_spicyentities_remote_cache()
