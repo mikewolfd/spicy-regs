@@ -95,12 +95,14 @@ MAX_PAGES = 100
 #: five runs, and every run after that pays for the day's changes only.
 MAX_DETAILS_PER_RUN = 1_000
 
-#: Seconds from the start of a build after which no further detail is requested.
-#: The request pacing is only a floor: on 2026-12-24 Congress.gov took about
+#: Seconds from the start of a nominations build after which no further detail is requested.
+#: The other index tables have no such limit: in ``house_communications``, ``committee_meetings`` and
+#: ``record_issues`` a changed row left for later keeps its old stamp, and once its Congress is no longer
+#: the current one ``_windows`` may not list it again. The request pacing is only a floor: on 2026-12-24 Congress.gov took about
 #: 2.4 s a request, a nomination takes three, and the job was killed at its 30
 #: minutes, as on the four nights before. A killed job publishes nothing, so the
 #: next night starts over; 20 minutes leaves the merge and the upload their room.
-DEADLINE_SECONDS = 20 * 60
+NOMINATIONS_DEADLINE_SECONDS = 20 * 60
 
 #: What one detail request can refuse with, short of a credential refusal,
 #: which propagates: the reader's own refusals (``404``/``410`` included), a
@@ -837,7 +839,7 @@ def build_index_table(
     reader: PooledListingSource | None = None,
     congresses: Sequence[int] | None = None,
     max_details: int = MAX_DETAILS_PER_RUN,
-    deadline_seconds: float = DEADLINE_SECONDS,
+    deadline_seconds: float | None = None,
     clock: Callable[[], float] = time.monotonic,
     download_prior: Callable[[str, Path], bool] = r2.download,
     evidence: CaptureEvidence | None = None,
@@ -850,9 +852,9 @@ def build_index_table(
 ) -> Path:
     """Walk ``spec``'s list units, read the details the published table lacks, and merge.
 
-    A detail past ``max_details``, or not begun ``deadline_seconds`` after the build started, waits for the next run.
+    A detail past ``max_details``, or not begun ``deadline_seconds`` (none by default) after the build started, waits for the next run.
     """
-    deadline = clock() + deadline_seconds
+    deadline = None if deadline_seconds is None else clock() + deadline_seconds
     is_revision = spec.table in DATED_CONGRESS_TABLES
     contract = TABLE_CONTRACTS[spec.table]
     identity = LOGICAL_IDENTITIES[spec.table] if is_revision else contract.identity
@@ -1010,7 +1012,7 @@ def build_index_table(
     wanted = min(len(queue), max_details)
     for position, (entry, query, reread) in enumerate(queue):
         state = held.get(entry.key)
-        if position < wanted and clock() >= deadline:
+        if deadline is not None and position < wanted and clock() >= deadline:
             logger.warning("{}: run deadline reached; {:,} of {:,} details left for the next run",
                            spec.table, wanted - position, wanted)
             wanted = position
@@ -1113,4 +1115,5 @@ def build_treaties(output_dir: Path, **kwargs: Any) -> Path:
 
 
 def build_nominations(output_dir: Path, **kwargs: Any) -> Path:
+    kwargs.setdefault("deadline_seconds", NOMINATIONS_DEADLINE_SECONDS)
     return build_index_table(output_dir, INDEX_SPECS["nominations"], **kwargs)
