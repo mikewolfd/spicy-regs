@@ -2618,3 +2618,607 @@ def test_matching_alias_excluded_everywhere_and_judgements_fail_closed(
                     pointer_url=ptr,
                     cache_dir=tmp_path / f"cache-{case_name}",
                 )
+
+
+# ---------------------------------------------------------------------------
+# Blind Review regressions (P0-1, P0-2, P1-1, P1-2, P1-3, P1-4, P2-1, P2-2)
+# ---------------------------------------------------------------------------
+
+
+def test_p0_1_search_entities_byte_budget_refuses_before_download_and_falls_back_cleanly(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """P0-1: cumulative byte budget stops multi-GB searchEntities downloads before any HTTP GET."""
+    monkeypatch.setenv("SPICYENTITIES_ALLOW_LOOPBACK_HTTP", "1")
+    monkeypatch.delenv("SPICYENTITIES_MAX_SEARCH_BYTES", raising=False)
+    remote.clear_spicyentities_remote_cache()
+
+    srv_root = tmp_path / "srv"
+    with _serve_root(srv_root) as (origin, seen):
+        _write_rich_v2_publication(srv_root, base_url=origin)
+        ptr = _attach_wavea_artifacts(srv_root, base_url=origin, include_search_entities=True, include_judgements=False)
+
+        # Reshape searchEntities manifest into 3 multi-bucket shards totaling 180 MiB (> 128 MiB default)
+        # without ever touching disk for multi-GB payloads (budget check fires before HTTP GET!).
+        se_root = srv_root / "spicyentities"
+        pub_path = se_root / "publication.v2.json"
+        doc = json.loads(pub_path.read_text(encoding="utf-8"))
+        prefix = doc["prefix"]
+        pub_base = f"{origin.rstrip('/')}/spicyentities"
+        big_shard_bytes = 60 * 1024 * 1024  # 60 MiB each <= MAX_PARQUET_BYTES (128 MiB)
+        fake_sha = "a" * 64
+        se_parts = [
+            {
+                "partId": f"source_id=organizations/shard_bucket=0{i}",
+                "partitionValues": {"source_id": "organizations", "shard_bucket": f"0{i}"},
+                "path": f"{prefix}/search_entities/source_id=organizations/shard_bucket=0{i}/part-00.parquet",
+                "url": f"{pub_base}/{prefix}/search_entities/source_id=organizations/shard_bucket=0{i}/part-00.parquet",
+                "sha256": fake_sha,
+                "bytes": big_shard_bytes,
+                "rows": 1000,
+            }
+            for i in range(3)
+        ]
+        se_parts.append(
+            {
+                "partId": "source_id=entity_labels/shard_bucket=00",
+                "partitionValues": {"source_id": "entity_labels", "shard_bucket": "00"},
+                "path": f"{prefix}/search_entities/source_id=entity_labels/shard_bucket=00/part-00.parquet",
+                "url": f"{pub_base}/{prefix}/search_entities/source_id=entity_labels/shard_bucket=00/part-00.parquet",
+                "sha256": fake_sha,
+                "bytes": 100 * 1024 * 1024,
+                "rows": 1000,
+            }
+        )
+        se_parts.append(
+            {
+                "partId": "source_id=people/shard_bucket=00",
+                "partitionValues": {"source_id": "people", "shard_bucket": "00"},
+                "path": f"{prefix}/search_entities/source_id=people/shard_bucket=00/part-00.parquet",
+                "url": f"{pub_base}/{prefix}/search_entities/source_id=people/shard_bucket=00/part-00.parquet",
+                "sha256": fake_sha,
+                "bytes": 50 * 1024 * 1024,
+                "rows": 100,
+            }
+        )
+        doc["searchEntities"] = {
+            "collection": "spicy_entities",
+            "audience": "publishable",
+            "rows": sum(p["rows"] for p in se_parts),
+            "bytes": sum(p["bytes"] for p in se_parts),
+            "partitionKeys": ["source_id", "shard_bucket"],
+            "parts": se_parts,
+        }
+        pub_path.write_bytes(json.dumps(doc, indent=2).encode("utf-8"))
+
+        # 1. Direct call refuses BEFORE any search_entities HTTP GET!
+        pub = remote.load_spicyentities_publication(pointer_url=ptr)
+        seen.clear()
+        with pytest.raises(remote.SpicyEntitiesBudgetExceededError) as exc_info:
+            remote.ensure_spicyentities_search_entities_cached(pub, cache_dir=tmp_path / "c_direct")
+        assert exc_info.value.required_bytes == sum(p["bytes"] for p in se_parts)
+        assert exc_info.value.budget_bytes == remote.DEFAULT_MAX_SEARCH_DOWNLOAD_BYTES
+        assert not any("search_entities" in path for path, _ in seen)
+
+        # 2. entity_kind='person' falls back cleanly to core people.parquet without touching search_entities or organizations!
+        seen.clear()
+        person_res = power.query_entity_search(
+            query="Alice",
+            entity_kind="person",
+            pointer_url=ptr,
+            cache_dir=tmp_path / "c_person",
+        )
+        assert person_res["status"] == "ok"
+        assert person_res["search_backend"] == "core_tables_fallback"
+        assert [r["entity_id"] for r in person_res["results"]] == ["person:p1"]
+        assert person_res["budget_notes"]
+        fetched_paths = [p for p, _ in seen]
+        assert not any("search_entities" in p for p in fetched_paths)
+        assert not any("organizations.parquet" in p for p in fetched_paths)
+
+        # 3. Broad <3-char non-ID query when searchEntities exceeds budget refuses with bounded-query guidance!
+        seen.clear()
+        with pytest.raises(remote.SpicyEntitiesBudgetExceededError, match="<3 characters"):
+            power.query_entity_search(query="Ac", pointer_url=ptr, cache_dir=tmp_path / "c_broad")
+        assert not any("search_entities" in p for p, _ in seen)
+
+        # 4. MCP entity_search degrades cleanly to status='unavailable' + SpicyEntitiesBudgetExceededError!
+        monkeypatch.setenv("SPICYENTITIES_PUBLICATION_URL", ptr)
+        monkeypatch.setenv("SPICYENTITIES_CACHE_DIR", str(tmp_path / "c_mcp"))
+        mcp = server.build_server()
+        mcp_broad = _call_mcp_dict(mcp, "entity_search", {"query": "Ac"})
+        assert mcp_broad["status"] == "unavailable"
+        assert mcp_broad["error_kind"] == remote.SpicyEntitiesBudgetExceededError.__name__
+
+        # 5. Tiny budget smaller than ALL core tables refuses without downloading any Parquet file!
+        seen.clear()
+        with pytest.raises(remote.SpicyEntitiesBudgetExceededError, match="No requested SpicyEntities search tables"):
+            power.query_entity_search(
+                query="Acme",
+                max_search_bytes=100,
+                pointer_url=ptr,
+                cache_dir=tmp_path / "c_tiny",
+            )
+        assert not any(p.endswith(".parquet") for p, _ in seen)
+
+
+def test_p0_2_lock_sha256_enforced_centrally_across_all_7_mcp_tools_even_when_cached(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """P0-2: SPICYENTITIES_LOCK_SHA256 is enforced centrally (including cache hits) across all 7 tools with zero TOCTOU."""
+    from spicy_regs.spicyentities_client import SpicyEntitiesCatalog, SpicyEntitiesCatalogError
+
+    monkeypatch.setenv("SPICYENTITIES_ALLOW_LOOPBACK_HTTP", "1")
+    monkeypatch.delenv("SPICYENTITIES_LOCK_SHA256", raising=False)
+    remote.clear_spicyentities_remote_cache()
+
+    # Force stateless hosted MCP mode so resolve_entity exercises remote publication
+    monkeypatch.setattr(
+        SpicyEntitiesCatalog,
+        "open",
+        classmethod(lambda cls, **kw: (_ for _ in ()).throw(SpicyEntitiesCatalogError("stateless hosted mode"))),
+    )
+
+    srv_root = tmp_path / "srv"
+    cache_dir = tmp_path / "cache"
+    with _serve_root(srv_root) as (origin, seen):
+        _write_rich_v2_publication(srv_root, base_url=origin)
+        ptr = _attach_wavea_artifacts(srv_root, base_url=origin, include_sibling_sub2=True)
+        monkeypatch.setenv("SPICYENTITIES_PUBLICATION_URL", ptr)
+        monkeypatch.setenv("SPICYENTITIES_CACHE_DIR", str(cache_dir))
+
+        # Warm the in-process publication cache first!
+        pub = remote.load_spicyentities_publication(pointer_url=ptr)
+        assert pub.lock_sha256
+
+        mcp = server.build_server()
+        tool_invocations = (
+            ("resolve_entity", {"system": "uei", "identifier": "UEISUB000001"}),
+            ("entity_relationships", {"entity_id": "org:sub1"}),
+            ("entity_six_degrees", {"src_entity_id": "person:p1", "dst_entity_id": "person:p2"}),
+            ("entity_dossier", {"entity_id": "org:sub1"}),
+            ("entity_power_diff", {"bucket": "all"}),
+            ("entity_search", {"query": "Acme"}),
+            ("entity_shared_neighbors", {"entity_id_a": "org:sub1", "entity_id_b": "org:sub2"}),
+        )
+
+        # Both mismatched 64-hex pin AND malformed pin must fail closed on ALL 7 tools even with warm cache!
+        for bad_pin in ("0" * 64, "not-a-valid-hex64"):
+            monkeypatch.setenv("SPICYENTITIES_LOCK_SHA256", bad_pin)
+            for tname, args in tool_invocations:
+                reply = _call_mcp_dict(mcp, tname, args)
+                assert reply["status"] == "unavailable", (bad_pin, tname, reply)
+                assert reply["error_kind"] == remote.SpicyEntitiesIntegrityError.__name__, (bad_pin, tname, reply)
+
+        # Matching pin succeeds and query_remote_resolve_entity -> query_entity_dossier fetches publication ONCE (zero TOCTOU)
+        monkeypatch.setenv("SPICYENTITIES_LOCK_SHA256", pub.lock_sha256)
+        monkeypatch.setenv("SPICYENTITIES_POINTER_TTL_SECONDS", "0")
+        remote.clear_spicyentities_remote_cache()
+        seen.clear()
+        res_eid = power.query_remote_resolve_entity(
+            system="entity_id",
+            identifier="org:sub1",
+            pointer_url=ptr,
+            cache_dir=cache_dir,
+        )
+        assert res_eid["status"] == "ok" and res_eid["resolved"] is True
+        pub_fetches = [p for p, _ in seen if p.endswith("/publication.v2.json")]
+        assert len(pub_fetches) == 1, f"Expected single publication fetch (zero TOCTOU), got {pub_fetches}"
+
+
+def test_p1_1_statutory_wall_predicates_fail_closed_at_manifest_parquet_and_graph_vocab(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """P1-1: statutorily forbidden predicates fail closed at manifest parse, Parquet verify, and CSR vocab verify."""
+    monkeypatch.setenv("SPICYENTITIES_ALLOW_LOOPBACK_HTTP", "1")
+    remote.clear_spicyentities_remote_cache()
+
+    # 1. Manifest partitionValues check
+    srv_root = tmp_path / "srv-manifest"
+    with _serve_root(srv_root) as (origin, _):
+        ptr, _ = _write_rich_v2_publication(srv_root, base_url=origin)
+        se_root = srv_root / "spicyentities"
+        pub_path = se_root / "publication.v2.json"
+        doc = json.loads(pub_path.read_text(encoding="utf-8"))
+        forged_part = dict(doc["tables"]["projected_relationships"]["parts"][0])
+        forged_part["partId"] = "relationship_type=campaign_contribution_to"
+        forged_part["partitionValues"] = {"relationship_type": "campaign_contribution_to"}
+        forged_part["path"] = f"{doc['prefix']}/projected_relationships/relationship_type=campaign_contribution_to/part-00.parquet"
+        forged_part["url"] = f"{origin}/spicyentities/{forged_part['path']}"
+        doc["tables"]["projected_relationships"]["parts"].append(forged_part)
+        doc["tables"]["projected_relationships"]["bytes"] += forged_part["bytes"]
+        doc["tables"]["projected_relationships"]["rows"] += forged_part["rows"]
+        pub_path.write_bytes(json.dumps(doc, indent=2).encode("utf-8"))
+
+        with pytest.raises(remote.SpicyEntitiesAudienceError, match="statutorily forbidden"):
+            remote.load_spicyentities_publication(pointer_url=ptr)
+
+    # 2. Parquet verification on projected_relationships AND relationship_episodes
+    pr_bad = tmp_path / "pr_bad.parquet"
+    ep_bad = tmp_path / "ep_bad.parquet"
+    with duckdb.connect() as con:
+        con.execute(
+            f"""
+            COPY (
+                SELECT 'k1'::VARCHAR AS relationship_key, 'financial_disclosure_of'::VARCHAR AS relationship_type,
+                       'publishable'::VARCHAR AS audience
+            ) TO '{pr_bad}' (FORMAT PARQUET)
+            """
+        )
+        con.execute(
+            f"""
+            COPY (
+                SELECT 'k1'::VARCHAR AS relationship_key, 'financial_disclosure_of'::VARCHAR AS relationship_type,
+                       'loc:1'::VARCHAR AS evidence_locator, 'publishable'::VARCHAR AS audience
+            ) TO '{ep_bad}' (FORMAT PARQUET)
+            """
+        )
+    with pytest.raises(remote.SpicyEntitiesAudienceError, match="statutorily forbidden"):
+        remote._verify_single_parquet_publishable_audience(pr_bad, "projected_relationships")
+    with pytest.raises(remote.SpicyEntitiesAudienceError, match="statutorily forbidden"):
+        remote._verify_single_parquet_publishable_audience(ep_bad, "relationship_episodes")
+
+    # 3. CSR graph_topology.parquet KV metadata rel_type_vocab check
+    topo_bad = tmp_path / "topo_bad.parquet"
+    bad_vocab_json = json.dumps(["lobbies_for", "small_donor_to"])
+    with duckdb.connect() as con:
+        con.execute(
+            f"""
+            COPY (
+                SELECT 0::INT AS edge_idx, 0::INT AS src_idx, 1::INT AS dst_idx,
+                       0::SMALLINT AS rel_type_id, {FLAG_STRICT}::UTINYINT AS flags,
+                       DATE '2025-01-01' AS valid_from, NULL::DATE AS valid_through, 1::INT AS episode_count
+            ) TO '{topo_bad}' (FORMAT PARQUET, KV_METADATA {{'spicyentities.rel_type_vocab': '{bad_vocab_json}'}})
+            """
+        )
+    with pytest.raises(remote.SpicyEntitiesAudienceError, match="statutorily forbidden"):
+        remote._verify_single_parquet_publishable_audience(topo_bad, "graph_topology")
+
+
+def test_p1_2_shared_neighbors_skips_degree1_leaves_and_supports_multifamily_filters(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """P1-2: hubs with >=200 degree-1 leaves never starve real degree>=2 shared connectors; multi-family SQL binds cleanly."""
+    monkeypatch.setenv("SPICYENTITIES_ALLOW_LOOPBACK_HTTP", "1")
+    remote.clear_spicyentities_remote_cache()
+
+    srv_root = tmp_path / "srv"
+    cache_dir = tmp_path / "cache"
+    with _serve_root(srv_root) as (origin, _):
+        _write_rich_v2_publication(srv_root, base_url=origin)
+        ptr = _attach_wavea_artifacts(srv_root, base_url=origin, include_sibling_sub2=True)
+        se_root = srv_root / "spicyentities"
+        pub_path = se_root / "publication.v2.json"
+        doc = json.loads(pub_path.read_text(encoding="utf-8"))
+        rel_dir = se_root / doc["prefix"]
+        nodes_p = rel_dir / "graph_nodes.parquet"
+        topo_p = rel_dir / "graph_topology.parquet"
+        res_p = rel_dir / "entity_resolution.parquet"
+
+        # Add a hub org:hub_star with 250 degree-1 leaves + 1 real degree-2 connector org:real_conn -> org:real_peer!
+        with duckdb.connect() as con:
+            max_nidx = int(con.execute(f"SELECT MAX(node_idx) FROM read_parquet('{nodes_p}')").fetchone()[0])
+            max_eidx = int(con.execute(f"SELECT MAX(edge_idx) FROM read_parquet('{topo_p}')").fetchone()[0])
+            kv_row = con.execute(
+                f"SELECT decode(value) FROM parquet_kv_metadata('{topo_p}') "
+                "WHERE decode(key) = 'spicyentities.rel_type_vocab' LIMIT 1"
+            ).fetchone()
+            vocab_json = str(kv_row[0])
+            vocab = json.loads(vocab_json)
+            gleif_rtid = vocab.index("gleif_direct_parent")
+
+            hub_idx = max_nidx + 1
+            conn_idx = max_nidx + 2
+            peer_idx = max_nidx + 3
+            leaf_start = max_nidx + 4
+
+            extra_nodes = [
+                f"({hub_idx}::INT, 'organization:org:hub_star'::VARCHAR, 'org:hub_star'::VARCHAR, 1::TINYINT, 0::INT, 251::INT, 0::INT, 251::INT, 251::INT, 'Hub Star Corp'::VARCHAR)",
+                f"({conn_idx}::INT, 'organization:org:real_conn'::VARCHAR, 'org:real_conn'::VARCHAR, 1::TINYINT, 0::INT, 0::INT, 2::INT, 2::INT, 2::INT, 'Shared Real Connector'::VARCHAR)",
+                f"({peer_idx}::INT, 'organization:org:real_peer'::VARCHAR, 'org:real_peer'::VARCHAR, 1::TINYINT, 0::INT, 1::INT, 0::INT, 1::INT, 1::INT, 'Shared Real Peer'::VARCHAR)",
+            ]
+            extra_edges = [
+                f"({max_eidx + 1}::INT, {hub_idx}::INT, {conn_idx}::INT, {gleif_rtid}::SMALLINT, {FLAG_STRICT}::UTINYINT, DATE '2024-01-01', NULL::DATE, 1::INT)",
+                f"({max_eidx + 2}::INT, {peer_idx}::INT, {conn_idx}::INT, {gleif_rtid}::SMALLINT, {FLAG_STRICT}::UTINYINT, DATE '2024-01-01', NULL::DATE, 1::INT)",
+            ]
+            extra_res = [
+                "('org:hub_star'::VARCHAR, 'organization'::VARCHAR, 'active'::VARCHAR, 'current'::VARCHAR, 'org:hub_star'::VARCHAR, NULL::VARCHAR, NULL::VARCHAR, 'publishable'::VARCHAR, DATE '2026-12-23')",
+                "('org:real_conn'::VARCHAR, 'organization'::VARCHAR, 'active'::VARCHAR, 'current'::VARCHAR, 'org:real_conn'::VARCHAR, NULL::VARCHAR, NULL::VARCHAR, 'publishable'::VARCHAR, DATE '2026-12-23')",
+                "('org:real_peer'::VARCHAR, 'organization'::VARCHAR, 'active'::VARCHAR, 'current'::VARCHAR, 'org:real_peer'::VARCHAR, NULL::VARCHAR, NULL::VARCHAR, 'publishable'::VARCHAR, DATE '2026-12-23')",
+            ]
+            for i in range(250):
+                l_idx = leaf_start + i
+                e_idx = max_eidx + 3 + i
+                extra_nodes.append(
+                    f"({l_idx}::INT, 'organization:org:leaf_{i:03d}'::VARCHAR, 'org:leaf_{i:03d}'::VARCHAR, 1::TINYINT, 0::INT, 0::INT, 1::INT, 1::INT, 1::INT, 'Leaf {i:03d}'::VARCHAR)"
+                )
+                extra_edges.append(
+                    f"({e_idx}::INT, {hub_idx}::INT, {l_idx}::INT, {gleif_rtid}::SMALLINT, {FLAG_STRICT}::UTINYINT, DATE '2024-01-01', NULL::DATE, 1::INT)"
+                )
+
+            con.execute(
+                f"COPY (SELECT * FROM read_parquet('{nodes_p}') UNION ALL SELECT * FROM (VALUES {', '.join(extra_nodes)})) "
+                f"TO '{nodes_p}.new' (FORMAT PARQUET)"
+            )
+            os.replace(f"{nodes_p}.new", nodes_p)
+            con.execute(
+                f"COPY (SELECT * FROM read_parquet('{topo_p}') UNION ALL SELECT * FROM (VALUES {', '.join(extra_edges)})) "
+                f"TO '{topo_p}.new' (FORMAT PARQUET, KV_METADATA {{'spicyentities.rel_type_vocab': '{vocab_json}'}})"
+            )
+            os.replace(f"{topo_p}.new", topo_p)
+            con.execute(
+                f"COPY (SELECT * FROM read_parquet('{res_p}') UNION ALL SELECT * FROM (VALUES {', '.join(extra_res)})) "
+                f"TO '{res_p}.new' (FORMAT PARQUET)"
+            )
+            os.replace(f"{res_p}.new", res_p)
+
+            for gkey, fpath in (("nodes", nodes_p), ("topology", topo_p)):
+                raw = fpath.read_bytes()
+                doc["graphArtifacts"][gkey]["sha256"] = sha256(raw).hexdigest()
+                doc["graphArtifacts"][gkey]["bytes"] = len(raw)
+                doc["graphArtifacts"][gkey]["rows"] = int(
+                    con.execute(f"SELECT COUNT(*) FROM read_parquet('{fpath}')").fetchone()[0]
+                )
+            raw_res = res_p.read_bytes()
+            cnt_res = int(con.execute(f"SELECT COUNT(*) FROM read_parquet('{res_p}')").fetchone()[0])
+            doc["tables"]["entity_resolution"]["sha256"] = sha256(raw_res).hexdigest()
+            doc["tables"]["entity_resolution"]["bytes"] = len(raw_res)
+            doc["tables"]["entity_resolution"]["rows"] = cnt_res
+            doc["tables"]["entity_resolution"]["parts"][0]["sha256"] = sha256(raw_res).hexdigest()
+            doc["tables"]["entity_resolution"]["parts"][0]["bytes"] = len(raw_res)
+            doc["tables"]["entity_resolution"]["parts"][0]["rows"] = cnt_res
+            pub_path.write_bytes(json.dumps(doc, indent=2).encode("utf-8"))
+
+        # 1. Hub with 250 degree-1 leaves MUST skip all 250 leaves and find org:real_peer via org:real_conn!
+        hub_peers = power.query_entity_shared_neighbors(
+            entity_id_a="org:hub_star",
+            max_connector_degree=250,
+            pointer_url=ptr,
+            cache_dir=cache_dir,
+        )
+        assert hub_peers["status"] == "ok" and hub_peers["found"] is True
+        assert hub_peers["peer_count"] == 1
+        assert hub_peers["peers"][0]["peer"]["entity_id"] == "org:real_peer"
+        assert hub_peers["peers"][0]["shared_connectors"][0]["connector"]["entity_id"] == "org:real_conn"
+
+        # 2. Multi-family filter exercises non-empty rel_params in BOTH pairwise and peers SQL!
+        mf_pair = power.query_entity_shared_neighbors(
+            entity_id_a="org:sub1",
+            entity_id_b="org:sub2",
+            relationship_families=["ownership_control", "boards_leadership"],
+            pointer_url=ptr,
+            cache_dir=cache_dir,
+        )
+        assert mf_pair["shared_connector_count"] == 1
+        assert mf_pair["shared_connectors"][0]["connector"]["entity_id"] == "org:mid1"
+
+        mf_peers = power.query_entity_shared_neighbors(
+            entity_id_a="org:hub_star",
+            relationship_families=["ownership_control", "boards_leadership"],
+            pointer_url=ptr,
+            cache_dir=cache_dir,
+        )
+        assert mf_peers["peer_count"] == 1
+        assert mf_peers["peers"][0]["peer"]["entity_id"] == "org:real_peer"
+
+
+def test_p1_3_entity_search_state_keeps_alias_hits_and_ranks_identifiers_array_at_rank1(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """P1-3: state filter retains alias hits for matching-state orgs, and identifiers[] exact matches rank 1."""
+    monkeypatch.setenv("SPICYENTITIES_ALLOW_LOOPBACK_HTTP", "1")
+    remote.clear_spicyentities_remote_cache()
+
+    srv_root = tmp_path / "srv"
+    cache_dir = tmp_path / "cache"
+    with _serve_root(srv_root) as (origin, _):
+        _write_rich_v2_publication(srv_root, base_url=origin)
+        ptr = _attach_wavea_artifacts(srv_root, base_url=origin, include_search_entities=True, include_judgements=False)
+
+        # Add a decoy org whose canonical_name contains '549300SUB1LEI0000001' as a substring to verify rank-1 ordering!
+        se_root = srv_root / "spicyentities"
+        pub_path = se_root / "publication.v2.json"
+        doc = json.loads(pub_path.read_text(encoding="utf-8"))
+        se_orgs_p = se_root / doc["prefix"] / "search_entities" / "source_id=organizations" / "part-00.parquet"
+        with duckdb.connect() as con:
+            con.execute(
+                f"""
+                COPY (
+                    SELECT * FROM read_parquet('{se_orgs_p}')
+                    UNION ALL
+                    SELECT 'organizations', 'org:decoy_lei', '549300SUB1LEI0000001 Holdings', 'Decoy name match',
+                           '549300SUB1LEI0000001 Holdings', ['organization'], ['corporation'], ['NY'], ['lei'],
+                           ['org:decoy_lei'], 'org:decoy_lei', 'org:decoy_lei', NULL::VARCHAR,
+                           '549300SUB1LEI0000001 Holdings', 'corporation', 'NY', NULL::VARCHAR, 'active',
+                           'organization', NULL::VARCHAR, NULL::VARCHAR, NULL::BIGINT,
+                           NULL::VARCHAR, NULL::VARCHAR, NULL::VARCHAR, NULL::VARCHAR, NULL::VARCHAR
+                ) TO '{se_orgs_p}.new' (FORMAT PARQUET)
+                """
+            )
+        os.replace(f"{se_orgs_p}.new", se_orgs_p)
+        raw_so = se_orgs_p.read_bytes()
+        for part in doc["searchEntities"]["parts"]:
+            if part["partId"] == "source_id=organizations":
+                part["sha256"] = sha256(raw_so).hexdigest()
+                part["bytes"] = len(raw_so)
+                part["rows"] = 4
+        doc["searchEntities"]["bytes"] = sum(p["bytes"] for p in doc["searchEntities"]["parts"])
+        doc["searchEntities"]["rows"] = sum(p["rows"] for p in doc["searchEntities"]["parts"])
+        pub_path.write_bytes(json.dumps(doc, indent=2).encode("utf-8"))
+
+        # 1. Alias 'Acme Sub' lives ONLY in entity_labels (empty state column) -> state='DE' MUST still match org:sub1!
+        alias_de = power.query_entity_search(query="Acme Sub", state="DE", pointer_url=ptr, cache_dir=cache_dir)
+        assert alias_de["search_backend"] == "search_entities_shards"
+        assert alias_de["count"] == 1
+        assert alias_de["results"][0]["entity_id"] == "org:sub1"
+        assert alias_de["results"][0]["match_basis"] == "label:dba"
+
+        # And state='NY' excludes Delaware org:sub1's alias!
+        alias_ny = power.query_entity_search(query="Acme Sub", state="NY", pointer_url=ptr, cache_dir=cache_dir)
+        assert alias_ny["count"] == 0
+
+        # 2. Exact match inside organizations.identifiers[] ('549300SUB1LEI0000001') gets rank 1 + match_basis='identifier',
+        # beating the canonical_name prefix match '549300SUB1LEI0000001 Holdings' (rank 3)!
+        id_arr = power.query_entity_search(query="549300SUB1LEI0000001", pointer_url=ptr, cache_dir=cache_dir)
+        assert id_arr["count"] >= 2
+        assert id_arr["results"][0]["entity_id"] == "org:sub1"
+        assert id_arr["results"][0]["match_basis"] == "identifier"
+        assert id_arr["results"][1]["entity_id"] == "org:decoy_lei"
+
+
+def test_p1_4_all_7_spicyentities_mcp_tools_have_zero_underscores_and_fit_budget():
+    """P1-4: all 7 SpicyEntities MCP tool descriptions use plain English with zero underscores and fit <= 2008 chars."""
+
+    async def _check() -> None:
+        mcp = server.build_server()
+        transport = InMemoryTransport(mcp)
+        async with Client(transport, mode="legacy") as client:
+            tools = {t.name: t for t in (await client.list_tools()).tools}
+            expected_tools = (
+                "resolve_entity",
+                "entity_relationships",
+                "entity_six_degrees",
+                "entity_dossier",
+                "entity_power_diff",
+                "entity_search",
+                "entity_shared_neighbors",
+            )
+            for tname in expected_tools:
+                assert tname in tools, f"Missing MCP tool {tname}"
+                desc = tools[tname].description or ""
+                assert "_" not in desc, f"Raw underscore found in {tname} description: {desc!r}"
+                assert not any(line[:1].isspace() for line in desc.splitlines()), f"Leading whitespace in {tname}"
+                sent = len(desc) + len(json.dumps(tools[tname].input_schema, separators=(",", ":")))
+                assert sent <= 2008, (tname, len(desc), sent)
+
+    asyncio.run(_check())
+
+
+def test_p2_1_and_p2_2_rekinded_redirect_person_pruning_optional_cols_and_judgement_schema(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """P2-1 & P2-2: rekinded person->org redirect, person scheme skips organizations, optional id cols, judgement schema."""
+    monkeypatch.setenv("SPICYENTITIES_ALLOW_LOOPBACK_HTTP", "1")
+    remote.clear_spicyentities_remote_cache()
+
+    srv_root = tmp_path / "srv"
+    with _serve_root(srv_root) as (origin, seen):
+        _write_rich_v2_publication(srv_root, base_url=origin)
+        ptr = _attach_wavea_artifacts(srv_root, base_url=origin, include_search_entities=False, include_judgements=True)
+        se_root = srv_root / "spicyentities"
+        pub_path = se_root / "publication.v2.json"
+        doc = json.loads(pub_path.read_text(encoding="utf-8"))
+        rel_dir = se_root / doc["prefix"]
+
+        # P2-1a: Add a rekinded redirect (person:p_rekinded with bioguide R000001 -> org:sub1)
+        # P2-2a: Also drop optional is_primary/valid_from/valid_through columns from entity_identifiers!
+        id_p_p = rel_dir / "entity_identifiers" / "entity_kind=person" / "part-00.parquet"
+        id_o_p = rel_dir / "entity_identifiers" / "entity_kind=organization" / "part-00.parquet"
+        res_p = rel_dir / "entity_resolution.parquet"
+        with duckdb.connect() as con:
+            con.execute(
+                f"""
+                COPY (
+                    SELECT * FROM (VALUES
+                        ('person'::VARCHAR, 'lda_lobbyist'::VARCHAR, 'LOB-100'::VARCHAR, 'person:p1'::VARCHAR, NULL::VARCHAR, 'publishable'::VARCHAR),
+                        ('person'::VARCHAR, 'bioguide'::VARCHAR, 'R000001'::VARCHAR, 'person:p_rekinded'::VARCHAR, NULL::VARCHAR, 'publishable'::VARCHAR)
+                    ) AS t(entity_kind, source_system, source_identifier, person_id, org_id, audience)
+                ) TO '{id_p_p}' (FORMAT PARQUET)
+                """
+            )
+            con.execute(
+                f"""
+                COPY (
+                    SELECT entity_kind, source_system, source_identifier, person_id, org_id, audience
+                    FROM read_parquet('{id_o_p}')
+                ) TO '{id_o_p}.new' (FORMAT PARQUET)
+                """
+            )
+            os.replace(f"{id_o_p}.new", id_o_p)
+            con.execute(
+                f"""
+                COPY (
+                    SELECT * FROM read_parquet('{res_p}')
+                    UNION ALL
+                    SELECT 'person:p_rekinded'::VARCHAR, 'person'::VARCHAR, 'redirected'::VARCHAR, 'redirected'::VARCHAR,
+                           'org:sub1'::VARCHAR, NULL::VARCHAR, NULL::VARCHAR, 'publishable'::VARCHAR, DATE '2026-12-23'
+                ) TO '{res_p}.new' (FORMAT PARQUET)
+                """
+            )
+            os.replace(f"{res_p}.new", res_p)
+
+            for part_id, fpath in (("entity_kind=person", id_p_p), ("entity_kind=organization", id_o_p)):
+                raw = fpath.read_bytes()
+                cnt = int(con.execute(f"SELECT COUNT(*) FROM read_parquet('{fpath}')").fetchone()[0])
+                for part in doc["tables"]["entity_identifiers"]["parts"]:
+                    if part["partId"] == part_id:
+                        part["sha256"] = sha256(raw).hexdigest()
+                        part["bytes"] = len(raw)
+                        part["rows"] = cnt
+            doc["tables"]["entity_identifiers"]["bytes"] = sum(
+                p["bytes"] for p in doc["tables"]["entity_identifiers"]["parts"]
+            )
+            doc["tables"]["entity_identifiers"]["rows"] = sum(
+                p["rows"] for p in doc["tables"]["entity_identifiers"]["parts"]
+            )
+            raw_res = res_p.read_bytes()
+            cnt_res = int(con.execute(f"SELECT COUNT(*) FROM read_parquet('{res_p}')").fetchone()[0])
+            doc["tables"]["entity_resolution"]["sha256"] = sha256(raw_res).hexdigest()
+            doc["tables"]["entity_resolution"]["bytes"] = len(raw_res)
+            doc["tables"]["entity_resolution"]["rows"] = cnt_res
+            doc["tables"]["entity_resolution"]["parts"][0]["sha256"] = sha256(raw_res).hexdigest()
+            doc["tables"]["entity_resolution"]["parts"][0]["bytes"] = len(raw_res)
+            doc["tables"]["entity_resolution"]["parts"][0]["rows"] = cnt_res
+            pub_path.write_bytes(json.dumps(doc, indent=2).encode("utf-8"))
+
+        # 1. P2-1b: Person-only scheme lookup (lda_lobbyist) NEVER downloads organizations.parquet!
+        seen.clear()
+        p_res = power.query_remote_resolve_entity(
+            system="lda_lobbyist",
+            identifier="LOB-100",
+            pointer_url=ptr,
+            cache_dir=tmp_path / "c_person_only",
+        )
+        assert p_res["status"] == "ok" and p_res["resolved"] is True
+        assert p_res["matches"][0]["entity"]["entity_id"] == "person:p1"
+        assert p_res["matches"][0]["entity"]["canonical_name"] == "Alice Lobbyist"
+        assert not any("organizations.parquet" in p for p, _ in seen)
+
+        # 2. P2-1a + P2-2a: Rekinded redirect (person:p_rekinded -> org:sub1) resolves as organization
+        # cleanly even without is_primary/valid_from/valid_through columns!
+        rk_res = power.query_remote_resolve_entity(
+            system="bioguide",
+            identifier="R000001",
+            pointer_url=ptr,
+            cache_dir=tmp_path / "c_rekinded",
+        )
+        assert rk_res["status"] == "ok" and rk_res["resolved"] is True
+        ent = rk_res["matches"][0]["entity"]
+        assert ent["entity_id"] == "org:sub1"
+        assert ent["entity_kind"] == "organization"
+        assert ent["canonical_name"] == "Acme Operating Sub LLC"
+        assert any(i["source_system"] == "sam" for i in ent["identifiers"])
+
+        # 3. P2-2a: Dossier and core-fallback search also work cleanly without optional identifier columns!
+        dos = power.query_entity_dossier(entity_id="org:sub1", pointer_url=ptr, cache_dir=tmp_path / "c_rekinded")
+        assert dos["found"] is True and any(i["source_system"] == "sam" for i in dos["identifiers"])
+        srch = power.query_entity_search(query="UEISUB000001", pointer_url=ptr, cache_dir=tmp_path / "c_rekinded")
+        assert srch["count"] >= 1 and srch["results"][0]["entity_id"] == "org:sub1"
+
+    # 4. P2-2b: entity_judgements missing left_source_system or right_source_system fails closed!
+    for missing_col in ("left_source_system", "right_source_system"):
+        ej_bad = tmp_path / f"ej_missing_{missing_col}.parquet"
+        other_col = "right_source_system" if missing_col == "left_source_system" else "left_source_system"
+        with duckdb.connect() as con:
+            con.execute(
+                f"""
+                COPY (
+                    SELECT 'j1'::VARCHAR AS judgement_id, 'organization'::VARCHAR AS entity_kind,
+                           'sam'::VARCHAR AS {other_col}, 'positive'::VARCHAR AS judgement,
+                           'E1'::VARCHAR AS evidence_grade, NULL::DATE AS retracted_at,
+                           'publishable'::VARCHAR AS audience
+                ) TO '{ej_bad}' (FORMAT PARQUET)
+                """
+            )
+        with pytest.raises(remote.SpicyEntitiesAudienceError, match=f"missing required VARCHAR '{missing_col}'"):
+            remote._verify_single_parquet_publishable_audience(ej_bad, "entity_judgements")

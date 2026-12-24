@@ -4183,15 +4183,15 @@ def _tools() -> list[Tool]:
         role: Annotated[str, Field(min_length=1, max_length=64)] | None = None,
         as_of_date: Annotated[str, Field(min_length=10, max_length=10)] | None = None,
     ) -> dict[str, Any]:
-        """Resolve a person, organization or government unit with SpicyEntities.
+        """Resolve a person, organization, or government unit with SpicyEntities.
 
-        On the public server, set mode='candidate' for the pinned resolver pack, or use default
-        mode='catalog' which uses a local catalog when mounted and transparently falls back to the
-        verified remote public release (publication.v2.json) otherwise. Supports system='name',
-        'entity_id' (person:... or org:...), 'witness_key', 'lda_lobbyist', or 75+ native schemes
-        (bioguide, uei, cik, ein, lei, state_charter, cms_pac_id, sec_crd, fara_reg, ofac_uid,
-        fcc_frn, epa_frs, fec_candidate, fec_committee, ror, wikidata, fjc, etc.). Optional state,
-        role, as_of_date, and entity_kind='gov_unit' require mode='candidate'.
+        On the public server, pass mode='candidate' for the pinned resolver pack, or use default
+        mode='catalog' which reads a local catalog when mounted and transparently falls back to
+        the verified remote public release (publication.v2.json) otherwise. Supports name search,
+        canonical entity IDs (person:... or org:...), witness keys, lobbyist IDs, and over 75
+        native schemes (Bioguide, UEI, SEC CIK, EIN, LEI, state charters, CMS PAC ID, SEC CRD,
+        FARA, OFAC, FCC FRN, EPA FRS, FEC, ROR, Wikidata, FJC, and more). Optional state, role,
+        snapshot date, and government unit lookups require candidate mode.
         """
         from spicy_regs.spicyentities_client import (
             SpicyEntitiesCatalog,
@@ -4290,18 +4290,19 @@ def _tools() -> list[Tool]:
         current_only: bool = False,
         limit: Annotated[int, Field(strict=True, ge=1, le=100)] = 25,
     ) -> dict[str, Any]:
-        """Find SpicyEntities relationships for a person:... or org:... ID, type or counterparty name.
+        """Find SpicyEntities relationships for a person or organization ID, relationship type, or counterparty name.
 
         Supports all 57 canonical relationship predicates (lobbying, corporate ownership, boards,
         sanctions, exclusions, appointments, hearings, state charters) plus forward-compatible
-        predicates published in newer releases. Follows redirects. Filter by direction or
-        current_only. Returns roles, counts, dates, episode evidence and release hashes. Only
-        exact_day supports a specific day. Spans may include gaps. Check assumed_open and conflict.
-        source_is_current is the raw interval flag. current_only excludes undated hearings,
-        prior-role filings and confirmations carried forward without an end.
+        predicates published in newer releases. Follows redirects and supports direction or
+        current-only filtering. Returns roles, counts, dates, episode evidence, and release hashes.
+        Only exact day precision supports a specific day; spans may include gaps. Check assumed-open
+        and conflict flags; current-only mode excludes undated hearings, prior-role filings, and
+        open confirmations.
 
-        Only audience='publishable' rows are eligible. Excludes private individuals, contributions
-        and financial disclosures. Use query_sql on spicyentities_projected_relationships for raw rows.
+        Only public rows (audience='publishable') are eligible. Excludes private individuals,
+        campaign contributions, and financial disclosures. Use SQL queries on the published
+        relationships table for raw rows.
         """
         from spicy_regs.spicyentities_remote_client import (
             DEFAULT_STATUTORY_NOTICE,
@@ -4449,13 +4450,13 @@ def _tools() -> list[Tool]:
         tier2_hub_cap: Annotated[int, Field(strict=True, ge=100, le=25000)] = 5000,
         max_paths: Annotated[int, Field(strict=True, ge=1, le=10)] = 5,
     ) -> dict[str, Any]:
-        """Find shortest publishable paths between two SpicyEntities IDs via hub-capped BiBFS.
+        """Find shortest public relationship paths between two SpicyEntities IDs via hub-capped bidirectional search.
 
-        Uses Two-Tier Progressive Hub-Capped BiBFS over verified CSR graph artifacts. Default
-        traverses strict_links only (verified current, no conflict, no cycle quarantine, no
-        assumed_open). Set include_assumed_open=true to opt in to inferred open SEC roles. Never
-        traverses conflicted or cycle-quarantined edges. Filter by relationship_families and inspect
-        verbatim per-hop locators. Only audience='publishable' entities and edges are eligible.
+        Uses two-tier progressive hub-capped bidirectional BFS over verified CSR graph artifacts.
+        Defaults to strict verified current links with no conflicts, cycle quarantines, or
+        assumed-open SEC roles; opt in to assumed-open links when needed. Never traverses
+        conflicted or cycle-quarantined edges. Supports relationship family filters and returns
+        verbatim primary source locators per hop. Only public entities and links are eligible.
         """
         from spicy_regs.spicyentities_power_tools import query_entity_six_degrees
         from spicy_regs.spicyentities_remote_client import (
@@ -4563,13 +4564,13 @@ def _tools() -> list[Tool]:
         max_relationships_per_type: Annotated[int, Field(strict=True, ge=1, le=200)] = 50,
         max_ownership_depth: Annotated[int, Field(strict=True, ge=0, le=8)] = 5,
     ) -> dict[str, Any]:
-        """Build a publishable SpicyEntities dossier for an org, person, gov_unit, or Tier-2 ref ID.
+        """Build a public SpicyEntities dossier for an organization, person, government unit, or Tier-2 reference ID.
 
-        Resolves 1-hop redirects, crosswalks, identifiers, labels, positive evidence-graded
-        judgements (E1-E5 with method version and rationale), bounded cycle-safe ownership
-        parents/subsidiaries, categorized relationships, lifecycle events, and verbatim primary
-        locators. Includes derived_ultimate_controller (badged assertion_basis='derived' with
-        supporting filing locators) when published. Strictly audience='publishable' only.
+        Resolves one-hop redirects, crosswalks, identifiers, labels, positive evidence-graded
+        identity judgements (E1 to E5 with method version and rationale), bounded cycle-safe
+        ownership parents and subsidiaries, categorized relationships, lifecycle events, and
+        verbatim primary source locators. Includes derived ultimate controller estimates (badged
+        as derived with supporting filing locators) when published. Strictly public records only.
         """
         from spicy_regs.spicyentities_power_tools import normalize_iso_date, query_entity_dossier
         from spicy_regs.spicyentities_remote_client import (
@@ -4657,9 +4658,10 @@ def _tools() -> list[Tool]:
     ) -> dict[str, Any]:
         """Read and filter a verified SpicyEntities release-to-release power diff snapshot.
 
-        Returns publishable entity additions/redirects/splits and relationship changes grouped by
-        ownership, leadership, lobbying, and sanctions_exclusions with verbatim primary locators.
-        Filter up to 25 entity_ids or one bucket. Degrades cleanly when no power diff is published.
+        Returns public entity additions, redirects, splits, and relationship changes grouped by
+        ownership, leadership, lobbying, and sanctions or exclusions, with verbatim primary source
+        locators. Filter up to 25 entity IDs or a single category bucket. Degrades cleanly when no
+        power diff is published.
         """
         from spicy_regs.spicyentities_power_tools import query_entity_power_diff
         from spicy_regs.spicyentities_remote_client import (

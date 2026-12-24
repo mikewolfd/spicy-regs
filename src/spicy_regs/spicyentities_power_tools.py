@@ -49,6 +49,7 @@ import duckdb
 
 from spicy_regs.spicyentities_client import (
     SCHEME_METADATA,
+    infer_entity_kind_for_scheme,
     normalize_scheme,
     resolve_external_url,
 )
@@ -58,6 +59,7 @@ from spicy_regs.spicyentities_remote_client import (
     VALID_RELATIONSHIP_FAMILIES,
     RelationshipFamily,
     SpicyEntitiesAudienceError,
+    SpicyEntitiesBudgetExceededError,
     SpicyEntitiesIntegrityError,
     SpicyEntitiesJsonArtifactPin,
     SpicyEntitiesPublication,
@@ -75,6 +77,8 @@ from spicy_regs.spicyentities_remote_client import (
     load_spicyentities_publication,
     normalize_entity_id,
     parse_power_diff_index_pin,
+    resolve_max_search_download_bytes,
+    table_parts_total_bytes,
 )
 
 SIX_DEGREES_SCHEMA_VERSION = "spicyentities.six_degrees.v1"
@@ -1190,9 +1194,11 @@ def query_entity_dossier(
     include_historical: bool = False,
     max_relationships_per_type: int = 50,
     max_ownership_depth: int = 5,
+    expected_lock_sha256: str | None = None,
     pointer_url: str | None = None,
     cache_dir: Path | str | None = None,
     allow_loopback_http: bool | None = None,
+    _publication: SpicyEntitiesPublication | None = None,
 ) -> dict[str, Any]:
     """Assemble a complete publishable ``spicyentities.dossier.v1`` record using DuckDB only."""
     requested_id = normalize_entity_id(entity_id)
@@ -1204,7 +1210,15 @@ def query_entity_dossier(
     max_per_type = _validate_int_range(max_relationships_per_type, name="max_relationships_per_type", lo=1, hi=200)
     ownership_depth = _validate_int_range(max_ownership_depth, name="max_ownership_depth", lo=0, hi=8)
 
-    pub = load_spicyentities_publication(pointer_url=pointer_url, allow_loopback_http=allow_loopback_http)
+    pub = (
+        _publication
+        if _publication is not None
+        else load_spicyentities_publication(
+            pointer_url=pointer_url,
+            allow_loopback_http=allow_loopback_http,
+            expected_lock_sha256=expected_lock_sha256,
+        )
+    )
 
     # Cache core identity tables first (strictly SHA-256 + audience verified).
     res_paths = ensure_spicyentities_table_parts_cached(pub, "entity_resolution", cache_dir=cache_dir)
@@ -1602,8 +1616,11 @@ def query_entity_dossier(
                 identifiers.sort(key=lambda r: (r["source_system"], r["source_identifier"], r["valid_from"] or ""))
             else:
                 id_col = "org_id" if entity_kind == "organization" else "person_id"
+                is_prim_expr = "is_primary" if "is_primary" in id_cols else "FALSE::BOOLEAN"
+                vfrom_expr = "valid_from" if "valid_from" in id_cols else "NULL::DATE"
+                vthru_expr = "valid_through" if "valid_through" in id_cols else "NULL::DATE"
                 for ssys, sid, is_prim, vfrom, vthru in con.execute(
-                    f"SELECT source_system, source_identifier, is_primary, valid_from, valid_through "
+                    f"SELECT source_system, source_identifier, {is_prim_expr}, {vfrom_expr}, {vthru_expr} "
                     f"FROM {id_scan} WHERE entity_kind = ? AND {id_col} = ? {aud_clause}",
                     [entity_kind, resolved_id],
                 ).fetchall():
@@ -2778,12 +2795,14 @@ def query_entity_search(
     source_system: str | None = None,
     state: str | None = None,
     limit: int = 10,
+    max_search_bytes: int | None = None,
     expected_lock_sha256: str | None = None,
     pointer_url: str | None = None,
     cache_dir: Path | str | None = None,
     allow_loopback_http: bool | None = None,
+    _publication: SpicyEntitiesPublication | None = None,
 ) -> dict[str, Any]:
-    """Search publishable SpicyEntities records via verified ``searchEntities`` shards (with core-table fallback)."""
+    """Search publishable SpicyEntities records via verified ``searchEntities`` shards (with budget-bounded core fallback)."""
     if not isinstance(query, str) or not query.strip():
         raise ValueError("Invalid query; expected a non-empty search string.")
     cleaned_query = query.strip()
@@ -2800,12 +2819,17 @@ def query_entity_search(
         normalized_system = normalize_scheme(source_system)
     normalized_state = _normalize_optional_state(state)
     result_limit = _validate_int_range(limit, name="limit", lo=1, hi=50)
+    byte_budget = resolve_max_search_download_bytes(max_search_bytes)
 
-    pub = load_spicyentities_publication(pointer_url=pointer_url, allow_loopback_http=allow_loopback_http)
-    if expected_lock_sha256 is not None and pub.lock_sha256 != expected_lock_sha256:
-        raise SpicyEntitiesIntegrityError(
-            f"SpicyEntities publication lock {pub.lock_sha256} does not match pinned {expected_lock_sha256}."
+    pub = (
+        _publication
+        if _publication is not None
+        else load_spicyentities_publication(
+            pointer_url=pointer_url,
+            allow_loopback_http=allow_loopback_http,
+            expected_lock_sha256=expected_lock_sha256,
         )
+    )
 
     q_lower = cleaned_query.lower()
     like_prefix = f"{_escape_like(q_lower)}%"
@@ -2814,40 +2838,57 @@ def query_entity_search(
     used_tables: list[str] = []
     search_backend = "core_tables_fallback"
     raw_candidates: list[dict[str, Any]] = []
+    budget_notes: list[str] = []
+    search_entities_budget_err: SpicyEntitiesBudgetExceededError | None = None
 
     use_search_shards = pub.search_entities is not None and entity_kind != "gov_unit"
     se_paths: tuple[Path, ...] = ()
     if use_search_shards:
         desired_sources: set[str] | None
         if normalized_system is not None:
-            if entity_kind == "person":
+            inferred_kind = entity_kind or infer_entity_kind_for_scheme(normalized_system)
+            if inferred_kind == "person":
                 desired_sources = {"entity_identifiers", "people"}
-            elif entity_kind == "organization":
+            elif inferred_kind == "organization":
                 desired_sources = {"entity_identifiers", "organizations"}
             else:
                 desired_sources = {"entity_identifiers", "organizations", "people"}
+        elif normalized_state is not None:
+            desired_sources = {"organizations", "entity_labels", "entity_identifiers", "entity_redirects"}
         elif entity_kind == "person":
             desired_sources = {"people", "entity_labels", "entity_identifiers", "entity_redirects"}
         elif entity_kind == "organization":
             desired_sources = {"organizations", "entity_labels", "entity_identifiers", "entity_redirects"}
         else:
             desired_sources = None
-        se_paths = ensure_spicyentities_search_entities_cached(
-            pub,
-            source_ids=desired_sources,
-            cache_dir=cache_dir,
-        )
-        if se_paths:
-            search_backend = "search_entities_shards"
+        try:
+            se_paths = ensure_spicyentities_search_entities_cached(
+                pub,
+                source_ids=desired_sources,
+                cache_dir=cache_dir,
+                max_total_bytes=byte_budget,
+            )
+            if se_paths:
+                search_backend = "search_entities_shards"
+        except SpicyEntitiesBudgetExceededError as exc:
+            search_entities_budget_err = exc
+            budget_notes.append(
+                f"Skipped searchEntities shards ({exc.required_bytes:,} bytes > {exc.budget_bytes:,}-byte budget); "
+                "using budget-bounded core table fallback."
+            )
 
     gov_paths = (
         ensure_spicyentities_table_parts_cached(pub, "government_units", cache_dir=cache_dir)
-        if entity_kind in (None, "gov_unit") and "government_units" in pub.tables
+        if entity_kind in (None, "gov_unit")
+        and "government_units" in pub.tables
+        and table_parts_total_bytes(pub, "government_units") <= byte_budget
         else ()
     )
     gov_codes_paths = (
         ensure_spicyentities_table_parts_cached(pub, "government_unit_codes", cache_dir=cache_dir)
-        if entity_kind in (None, "gov_unit") and "government_unit_codes" in pub.tables
+        if entity_kind in (None, "gov_unit")
+        and "government_unit_codes" in pub.tables
+        and table_parts_total_bytes(pub, "government_unit_codes") <= byte_budget
         else ()
     )
 
@@ -2868,7 +2909,6 @@ def query_entity_search(
             okind_col = "org_kind" if "org_kind" in se_cols else "NULL::VARCHAR"
             prole_col = "primary_role" if "primary_role" in se_cols else "NULL::VARCHAR"
             state_col = "state" if "state" in se_cols else "NULL::VARCHAR"
-            states_col = "states" if "states" in se_cols else "NULL::VARCHAR[]"
             status_col = "status" if "status" in se_cols else "NULL::VARCHAR"
             label_col = "label" if "label" in se_cols else "NULL::VARCHAR"
             lkind_col = "label_kind" if "label_kind" in se_cols else "NULL::VARCHAR"
@@ -2907,15 +2947,37 @@ def query_entity_search(
                     where_parts.append(f"{ssys_col} IN ({sys_ph})")
                     params.extend(sys_cands)
             if normalized_state is not None:
+                # People carry no org state; organizations filter directly, while aliases/identifiers/redirects
+                # match when their resolved organization carries the requested state inside the loaded search shards.
+                where_parts.append("se.source_id <> 'people'")
+                se_cur_expr = "se.current_id" if "current_id" in se_cols else "NULL::VARCHAR"
+                se_state_expr = "se.state" if "state" in se_cols else "NULL::VARCHAR"
+                org_state_expr = "org_st.state" if "state" in se_cols else "NULL::VARCHAR"
                 if "states" in se_cols:
-                    where_parts.append(
-                        f"(UPPER(COALESCE({state_col}, '')) = ? OR list_contains({states_col}, ?))"
+                    org_state_cond = f"(UPPER(COALESCE({se_state_expr}, '')) = ? OR list_contains(se.states, ?))"
+                    sub_state_cond = (
+                        f"(UPPER(COALESCE({org_state_expr}, '')) = ? OR list_contains(org_st.states, ?))"
                     )
-                    params.extend([normalized_state, normalized_state])
+                    state_params = [normalized_state, normalized_state, normalized_state, normalized_state]
                 else:
-                    where_parts.append(f"UPPER(COALESCE({state_col}, '')) = ?")
-                    params.append(normalized_state)
+                    org_state_cond = f"UPPER(COALESCE({se_state_expr}, '')) = ?"
+                    sub_state_cond = f"UPPER(COALESCE({org_state_expr}, '')) = ?"
+                    state_params = [normalized_state, normalized_state]
+                where_parts.append(
+                    f"((se.source_id = 'organizations' AND {org_state_cond}) OR ("
+                    f"se.source_id <> 'organizations' AND EXISTS ("
+                    f"SELECT 1 FROM {se_scan} org_st "
+                    f"WHERE org_st.source_id = 'organizations' "
+                    f"  AND org_st.entity_id = COALESCE(NULLIF({se_cur_expr}, ''), se.entity_id) "
+                    f"  AND {sub_state_cond})))"
+                )
+                params.extend(state_params)
 
+            id_list_exact_expr = (
+                f"(len(list_filter(COALESCE({ids_list_col}, []::VARCHAR[]), x -> LOWER(COALESCE(x, '')) = ?)) > 0)"
+                if "identifiers" in se_cols
+                else "FALSE"
+            )
             match_clauses = [
                 "LOWER(entity_id) = ?",
                 f"LOWER(COALESCE({sup_id_col}, '')) = ?",
@@ -2929,22 +2991,24 @@ def query_entity_search(
             ]
             params.extend([q_lower, q_lower, q_lower, like_sub, like_sub, like_sub, like_sub, like_sub, like_sub])
             if "identifiers" in se_cols:
-                match_clauses.append(
-                    f"len(list_filter(COALESCE({ids_list_col}, []::VARCHAR[]), x -> LOWER(COALESCE(x, '')) = ?)) > 0"
-                )
+                match_clauses.append(id_list_exact_expr)
                 params.append(q_lower)
             where_parts.append("(" + " OR ".join(match_clauses) + ")")
 
             rank_expr = (
                 "CASE "
                 f"WHEN LOWER(entity_id) = ? OR LOWER(COALESCE({sup_id_col}, '')) = ? THEN 0 "
-                f"WHEN LOWER(COALESCE({sid_col}, '')) = ? THEN 1 "
+                f"WHEN LOWER(COALESCE({sid_col}, '')) = ? OR {id_list_exact_expr} THEN 1 "
                 f"WHEN LOWER(COALESCE({cname_col}, {title_col}, '')) = ? THEN 2 "
                 f"WHEN LOWER(COALESCE({cname_col}, {title_col}, '')) LIKE ? ESCAPE '\\' "
                 f"  OR LOWER(COALESCE({label_col}, '')) LIKE ? ESCAPE '\\' THEN 3 "
                 "ELSE 4 END"
             )
-            rank_params = [q_lower, q_lower, q_lower, q_lower, like_prefix, like_prefix]
+            rank_params: list[Any] = [q_lower, q_lower, q_lower]
+            if "identifiers" in se_cols:
+                rank_params.append(q_lower)
+            rank_params.extend([q_lower, like_prefix, like_prefix])
+            select_id_exact_params: list[Any] = [q_lower] if "identifiers" in se_cols else []
             fetch_cap = min(result_limit * 6, 300)
             rows = con.execute(
                 f"""
@@ -2966,8 +3030,9 @@ def query_entity_search(
                     {ssys_col} AS source_system,
                     {sid_col} AS source_identifier,
                     {ids_list_col} AS identifiers_list,
+                    {id_list_exact_expr} AS id_list_exact,
                     {rank_expr} AS match_rank
-                FROM {se_scan}
+                FROM {se_scan} se
                 WHERE {' AND '.join(where_parts)}
                 ORDER BY match_rank ASC,
                          CASE source_id
@@ -2981,7 +3046,7 @@ def query_entity_search(
                          resolved_eid ASC
                 LIMIT ?
                 """,
-                [*rank_params, *params, fetch_cap],
+                [*select_id_exact_params, *rank_params, *params, fetch_cap],
             ).fetchall()
 
             # Hydrate canonical_name / role / state for hits from entity_identifiers, entity_labels, or entity_redirects.
@@ -3017,6 +3082,7 @@ def query_entity_search(
                 ssys,
                 sident,
                 ids_list,
+                id_list_exact,
                 mrank,
             ) in rows:
                 eid_str = str(eid)
@@ -3033,6 +3099,9 @@ def query_entity_search(
                 elif ssys and sident and (mrank == 1 or str(src_id) == "entity_identifiers"):
                     basis = f"identifier:{ssys}"
                     mtext = str(sident)
+                elif bool(id_list_exact) and mrank == 1:
+                    basis = "identifier"
+                    mtext = cleaned_query
                 elif lbl and str(src_id) == "entity_labels":
                     basis = f"label:{lkind or 'alias'}"
                     mtext = str(lbl)
@@ -3084,38 +3153,96 @@ def query_entity_search(
                     out=raw_candidates,
                 )
     else:
-        # Path 2: Fallback to core publishable tables (v1/v2 releases without searchEntities or gov_unit filter)
-        id_paths = (
-            ensure_spicyentities_table_parts_cached(
-                pub,
-                "entity_identifiers",
-                partition_filter={"entity_kind": entity_kind} if entity_kind in ("person", "organization") else None,
-                cache_dir=cache_dir,
+        # Path 2: Budget-bounded fallback to core publishable tables (never downloads multi-GB shards into /tmp).
+        # Reject overly broad <3-char non-ID queries when searchEntities already exceeded budget.
+        is_exact_eid_query = bool(
+            cleaned_query.startswith(("person:", "org:", "gov_unit:", "ref_person:", "ref_org:"))
+        )
+        if (
+            search_entities_budget_err is not None
+            and normalized_system is None
+            and entity_kind != "gov_unit"
+            and not is_exact_eid_query
+            and len(cleaned_query) < 3
+        ):
+            raise SpicyEntitiesBudgetExceededError(
+                f"Query {cleaned_query!r} is too broad (<3 characters) for a budget-bounded remote scan "
+                f"(searchEntities requires {search_entities_budget_err.required_bytes:,} bytes vs "
+                f"{byte_budget:,}-byte budget). Provide at least 3 characters, filter by entity_kind or "
+                "source_system, or use resolve_entity(mode='candidate').",
+                required_bytes=search_entities_budget_err.required_bytes,
+                budget_bytes=byte_budget,
             )
-            if entity_kind != "gov_unit" and "entity_identifiers" in pub.tables
-            else ()
+
+        effective_kind = entity_kind or (
+            infer_entity_kind_for_scheme(normalized_system) if normalized_system is not None else None
         )
-        people_paths = (
-            ensure_spicyentities_table_parts_cached(pub, "people", cache_dir=cache_dir)
-            if entity_kind in (None, "person") and "people" in pub.tables
-            else ()
-        )
-        orgs_paths = (
-            ensure_spicyentities_table_parts_cached(pub, "organizations", cache_dir=cache_dir)
-            if entity_kind in (None, "organization") and "organizations" in pub.tables
-            else ()
-        )
-        label_paths = (
-            ensure_spicyentities_table_parts_cached(
-                pub,
-                "entity_labels",
-                partition_filter={"entity_kind": entity_kind} if entity_kind in ("person", "organization") else None,
-                cache_dir=cache_dir,
+        spent_bytes = sum(p.stat().st_size for p in (*gov_paths, *gov_codes_paths) if p.is_file())
+
+        def _try_cache_within_budget(
+            tname: str,
+            *,
+            pfilter: Mapping[str, str | Iterable[str]] | None = None,
+        ) -> tuple[Path, ...]:
+            nonlocal spent_bytes
+            if tname not in pub.tables:
+                return ()
+            need = table_parts_total_bytes(pub, tname, partition_filter=pfilter)
+            if spent_bytes + need > byte_budget:
+                budget_notes.append(
+                    f"Skipped {tname} ({need:,} bytes) to stay within {byte_budget:,}-byte download budget."
+                )
+                return ()
+            paths = ensure_spicyentities_table_parts_cached(pub, tname, partition_filter=pfilter, cache_dir=cache_dir)
+            spent_bytes += need
+            return paths
+
+        id_paths: tuple[Path, ...] = ()
+        people_paths: tuple[Path, ...] = ()
+        orgs_paths: tuple[Path, ...] = ()
+        label_paths: tuple[Path, ...] = ()
+        res_paths: tuple[Path, ...] = ()
+
+        if normalized_system is not None and entity_kind != "gov_unit":
+            # Identifier-first path: prune entity_identifiers by inferred kind first, then hydrate matched kinds only.
+            id_pfilter = {"entity_kind": effective_kind} if effective_kind in ("person", "organization") else None
+            id_paths = _try_cache_within_budget("entity_identifiers", pfilter=id_pfilter)
+            if effective_kind in (None, "person") and normalized_state is None:
+                people_paths = _try_cache_within_budget("people")
+            if effective_kind in (None, "organization"):
+                orgs_paths = _try_cache_within_budget("organizations")
+            res_paths = _try_cache_within_budget("entity_resolution")
+        elif entity_kind != "gov_unit":
+            # Prioritize lightweight entity tables first (people ~7.7 MB) so entity_resolution never starves them.
+            if effective_kind in (None, "person") and normalized_state is None:
+                people_paths = _try_cache_within_budget("people")
+            if effective_kind in (None, "organization"):
+                orgs_paths = _try_cache_within_budget("organizations")
+            res_paths = _try_cache_within_budget("entity_resolution")
+            id_pfilter = {"entity_kind": effective_kind} if effective_kind in ("person", "organization") else None
+            id_paths = _try_cache_within_budget("entity_identifiers", pfilter=id_pfilter)
+            lbl_pfilter = {"entity_kind": effective_kind} if effective_kind in ("person", "organization") else None
+            label_paths = _try_cache_within_budget("entity_labels", pfilter=lbl_pfilter)
+
+        searchable_paths = (*id_paths, *people_paths, *orgs_paths, *label_paths, *gov_paths, *gov_codes_paths)
+        if not searchable_paths:
+            req_bytes = (
+                search_entities_budget_err.required_bytes
+                if search_entities_budget_err is not None
+                else sum(
+                    table_parts_total_bytes(pub, t)
+                    for t in ("people", "organizations", "entity_identifiers")
+                    if t in pub.tables
+                )
             )
-            if entity_kind != "gov_unit" and normalized_system is None and "entity_labels" in pub.tables
-            else ()
-        )
-        res_paths = ensure_spicyentities_table_parts_cached(pub, "entity_resolution", cache_dir=cache_dir)
+            raise SpicyEntitiesBudgetExceededError(
+                f"No requested SpicyEntities search tables fit within the {byte_budget:,}-byte download budget "
+                f"(smallest required shard set needs {req_bytes:,} bytes). Narrow by entity_kind='person' or "
+                "entity_kind='gov_unit', pass a specific entity_id to entity_dossier, use resolve_entity(mode='candidate'), "
+                "or raise SPICYENTITIES_MAX_SEARCH_BYTES.",
+                required_bytes=req_bytes,
+                budget_bytes=byte_budget,
+            )
 
         for tname, tpaths in (
             ("entity_resolution", res_paths),
@@ -3139,7 +3266,7 @@ def query_entity_search(
             *gov_codes_paths,
         ]
         with _open_hardened_duckdb(allowed_paths) as con:
-            res_scan = _sql_parquet(res_paths)
+            res_scan = _sql_parquet(res_paths) if res_paths else None
             people_scan = _sql_parquet(people_paths) if people_paths else None
             orgs_scan = _sql_parquet(orgs_paths) if orgs_paths else None
             gov_scan = _sql_parquet(gov_paths) if gov_paths else None
@@ -3149,35 +3276,51 @@ def query_entity_search(
                 id_scan = _sql_parquet(id_paths)
                 id_cols = _table_columns(con, id_scan)
                 id_aud = "AND i.audience = 'publishable'" if "audience" in id_cols else ""
+                id_prim_order = "i.is_primary DESC NULLS LAST, " if "is_primary" in id_cols else ""
                 id_where = ["LOWER(i.source_identifier) LIKE ? ESCAPE '\\'"]
                 id_params: list[Any] = [like_sub]
-                if entity_kind in ("person", "organization"):
+                if effective_kind in ("person", "organization"):
                     id_where.append("i.entity_kind = ?")
-                    id_params.append(entity_kind)
+                    id_params.append(effective_kind)
                 if normalized_system is not None:
                     sys_cands = _system_candidates(normalized_system, entity_kind)
                     sys_ph = ", ".join("?" for _ in sys_cands)
                     id_where.append(f"i.source_system IN ({sys_ph})")
                     id_params.extend(sys_cands)
-                id_rows = con.execute(
-                    f"""
-                    SELECT i.entity_kind, i.source_system, i.source_identifier,
-                           COALESCE(er.current_entity_id, COALESCE(i.person_id, i.org_id)) AS eid,
-                           CASE WHEN LOWER(i.source_identifier) = ? THEN 1 ELSE 4 END AS mrank
-                    FROM {id_scan} i
-                    JOIN {res_scan} er
-                      ON er.entity_id = COALESCE(i.person_id, i.org_id)
-                     AND er.audience = 'publishable'
-                    WHERE {' AND '.join(id_where)} {id_aud}
-                    ORDER BY mrank ASC, i.is_primary DESC NULLS LAST, eid ASC
-                    LIMIT ?
-                    """,
-                    [q_lower, *id_params, result_limit * 3],
-                ).fetchall()
+                if res_scan is not None:
+                    id_rows = con.execute(
+                        f"""
+                        SELECT i.entity_kind, i.source_system, i.source_identifier,
+                               COALESCE(er.current_entity_id, COALESCE(i.person_id, i.org_id)) AS eid,
+                               CASE WHEN LOWER(i.source_identifier) = ? THEN 1 ELSE 4 END AS mrank
+                        FROM {id_scan} i
+                        JOIN {res_scan} er
+                          ON er.entity_id = COALESCE(i.person_id, i.org_id)
+                         AND er.audience = 'publishable'
+                        WHERE {' AND '.join(id_where)} {id_aud}
+                        ORDER BY mrank ASC, {id_prim_order}eid ASC
+                        LIMIT ?
+                        """,
+                        [q_lower, *id_params, result_limit * 3],
+                    ).fetchall()
+                else:
+                    id_rows = con.execute(
+                        f"""
+                        SELECT i.entity_kind, i.source_system, i.source_identifier,
+                               COALESCE(i.person_id, i.org_id) AS eid,
+                               CASE WHEN LOWER(i.source_identifier) = ? THEN 1 ELSE 4 END AS mrank
+                        FROM {id_scan} i
+                        WHERE {' AND '.join(id_where)} {id_aud}
+                        ORDER BY mrank ASC, {id_prim_order}eid ASC
+                        LIMIT ?
+                        """,
+                        [q_lower, *id_params, result_limit * 3],
+                    ).fetchall()
                 by_kind: dict[str, set[str]] = defaultdict(set)
-                for ekind, _ssys, _sid, eid, _mr in id_rows:
+                for _ekind, _ssys, _sid, eid, _mr in id_rows:
                     if eid:
-                        by_kind[str(ekind)].add(str(eid))
+                        eid_s = str(eid)
+                        by_kind[_infer_kind_for_id(eid_s)].add(eid_s)
                 summaries = _fetch_publishable_summary_map_duckdb(
                     con,
                     orgs_scan=orgs_scan,
@@ -3196,11 +3339,27 @@ def query_entity_search(
                         org_states[str(oid)] = str(st).upper() if st else None
                 for ekind, ssys, sident, eid, mrank in id_rows:
                     eid_str = str(eid)
-                    if eid_str not in summaries:
-                        continue
+                    target_kind = _infer_kind_for_id(eid_str)
+                    summ = summaries.get(eid_str)
+                    if summ is None:
+                        # If target entity table was skipped for budget, still surface verified entity_id when no state filter
+                        if (target_kind == "organization" and orgs_scan is None) or (
+                            target_kind == "person" and people_scan is None
+                        ):
+                            if normalized_state is not None:
+                                continue
+                            summ = {
+                                "entity_id": eid_str,
+                                "entity_kind": target_kind,
+                                "identity_tier": _identity_tier(eid_str),
+                                "canonical_name": None,
+                                "role_or_kind": None,
+                                "status": None,
+                            }
+                        else:
+                            continue
                     if normalized_state is not None and org_states.get(eid_str) != normalized_state:
                         continue
-                    summ = summaries[eid_str]
                     raw_candidates.append(
                         {
                             "_rank": int(mrank),
@@ -3320,7 +3479,7 @@ def query_entity_search(
                     )
 
             # 4. Label / alias hits
-            if label_paths and normalized_system is None:
+            if label_paths and normalized_system is None and res_scan is not None:
                 lbl_scan = _sql_parquet(label_paths)
                 lbl_cols = _table_columns(con, lbl_scan)
                 lbl_aud = "AND l.audience = 'publishable'" if "audience" in lbl_cols else ""
@@ -3347,9 +3506,10 @@ def query_entity_search(
                     l_params,
                 ).fetchall()
                 l_by_kind: dict[str, set[str]] = defaultdict(set)
-                for eid, ekind, _lk, _lbl, _mr in l_rows:
-                    if eid and ekind:
-                        l_by_kind[str(ekind)].add(str(eid))
+                for eid, _ekind, _lk, _lbl, _mr in l_rows:
+                    if eid:
+                        eid_s = str(eid)
+                        l_by_kind[_infer_kind_for_id(eid_s)].add(eid_s)
                 l_summaries = _fetch_publishable_summary_map_duckdb(
                     con,
                     orgs_scan=orgs_scan,
@@ -3454,6 +3614,7 @@ def query_entity_search(
         "count": len(final_results),
         "truncated": truncated,
         "results": final_results,
+        **({"budget_notes": budget_notes} if budget_notes else {}),
         "privacy": pub.privacy_metadata(),
         "provenance": provenance,
     }
@@ -3845,17 +4006,25 @@ def query_entity_shared_neighbors(
                 if row_b is not None and int(row_b[0]) != a_idx:
                     b_idx = int(row_b[0])
                     needed_nodes.add(b_idx)
+                    # Push endpoint filter BEFORE (u, v) deduplication so DuckDB never sorts the full CSR graph.
                     pairwise_sql = f"""
-                    WITH undirected AS (
+                    WITH incident AS (
+                        SELECT src_idx, dst_idx, edge_idx
+                        FROM {topo_scan}
+                        WHERE {flag_filter}{rel_filter_sql}
+                          AND src_idx <> dst_idx
+                          AND (src_idx IN (?::INT, ?::INT) OR dst_idx IN (?::INT, ?::INT))
+                    ),
+                    undirected AS (
                         SELECT u, v, edge_idx, dir
                         FROM (
                             SELECT src_idx AS u, dst_idx AS v, edge_idx, 1::TINYINT AS dir
-                            FROM {topo_scan}
-                            WHERE {flag_filter}{rel_filter_sql}
+                            FROM incident
+                            WHERE src_idx IN (?::INT, ?::INT)
                             UNION ALL
                             SELECT dst_idx AS u, src_idx AS v, edge_idx, -1::TINYINT AS dir
-                            FROM {topo_scan}
-                            WHERE {flag_filter}{rel_filter_sql}
+                            FROM incident
+                            WHERE dst_idx IN (?::INT, ?::INT)
                         )
                         WHERE u <> v
                         QUALIFY row_number() OVER (PARTITION BY u, v ORDER BY edge_idx ASC) = 1
@@ -3872,43 +4041,85 @@ def query_entity_shared_neighbors(
                     WHERE ea.u = ?::INT
                       AND ea.v <> ?::INT
                       AND ea.v <> ?::INT
+                      AND m.{deg_col} >= 2
                       AND m.{deg_col} <= ?::INT
                     ORDER BY conn_deg ASC, conn_idx ASC
                     LIMIT ?::INT
                     """
                     pairwise_rows = con.execute(
                         pairwise_sql,
-                        [*rel_params, *rel_params, b_idx, a_idx, a_idx, b_idx, deg_cap, result_limit],
+                        [
+                            *rel_params,
+                            a_idx,
+                            b_idx,
+                            a_idx,
+                            b_idx,
+                            a_idx,
+                            b_idx,
+                            a_idx,
+                            b_idx,
+                            b_idx,
+                            a_idx,
+                            a_idx,
+                            b_idx,
+                            deg_cap,
+                            result_limit,
+                        ],
                     ).fetchall()
                     for conn_idx, _cdeg, edge_a, _dir_a, edge_b, _dir_b in pairwise_rows:
                         needed_nodes.add(int(conn_idx))
                         needed_edges.add(int(edge_a))
                         needed_edges.add(int(edge_b))
             else:
+                connector_scan_cap = min(_MAX_SHARED_CONNECTOR_SCAN, max(20, 50_000 // max(1, deg_cap)))
+                # Push endpoint filters BEFORE deduplication & skip degree-1 leaves (deg >= 2) to prevent starvation.
                 peers_sql = f"""
-                WITH undirected AS (
+                WITH a_incident AS (
                     SELECT u, v, edge_idx, dir
                     FROM (
                         SELECT src_idx AS u, dst_idx AS v, edge_idx, 1::TINYINT AS dir
                         FROM {topo_scan}
                         WHERE {flag_filter}{rel_filter_sql}
+                          AND src_idx = ?::INT AND dst_idx <> ?::INT
                         UNION ALL
                         SELECT dst_idx AS u, src_idx AS v, edge_idx, -1::TINYINT AS dir
                         FROM {topo_scan}
                         WHERE {flag_filter}{rel_filter_sql}
+                          AND dst_idx = ?::INT AND src_idx <> ?::INT
                     )
-                    WHERE u <> v
                     QUALIFY row_number() OVER (PARTITION BY u, v ORDER BY edge_idx ASC) = 1
                 ),
                 my_connectors AS (
                     SELECT ea.v AS conn_idx, m.{deg_col} AS conn_deg, ea.edge_idx AS edge_a, ea.dir AS dir_a
-                    FROM undirected ea
+                    FROM a_incident ea
                     JOIN {nodes_scan} m ON m.node_idx = ea.v
-                    WHERE ea.u = ?::INT
-                      AND ea.v <> ?::INT
+                    WHERE m.{deg_col} >= 2
                       AND m.{deg_col} <= ?::INT
                     ORDER BY conn_deg ASC, conn_idx ASC
                     LIMIT ?::INT
+                ),
+                conn_ids AS (
+                    SELECT conn_idx FROM my_connectors
+                ),
+                conn_incident AS (
+                    SELECT u, v, edge_idx, dir
+                    FROM (
+                        SELECT src_idx AS u, dst_idx AS v, edge_idx, 1::TINYINT AS dir
+                        FROM {topo_scan}
+                        WHERE {flag_filter}{rel_filter_sql}
+                          AND src_idx <> dst_idx
+                          AND src_idx IN (SELECT conn_idx FROM conn_ids)
+                          AND dst_idx <> ?::INT
+                        UNION ALL
+                        SELECT dst_idx AS u, src_idx AS v, edge_idx, -1::TINYINT AS dir
+                        FROM {topo_scan}
+                        WHERE {flag_filter}{rel_filter_sql}
+                          AND src_idx <> dst_idx
+                          AND dst_idx IN (SELECT conn_idx FROM conn_ids)
+                          AND src_idx <> ?::INT
+                    )
+                    WHERE u <> v
+                    QUALIFY row_number() OVER (PARTITION BY u, v ORDER BY edge_idx ASC) = 1
                 ),
                 two_hop AS (
                     SELECT ep.v AS peer_idx,
@@ -3919,7 +4130,7 @@ def query_entity_shared_neighbors(
                            ep.edge_idx AS edge_p,
                            (-ep.dir)::TINYINT AS dir_p
                     FROM my_connectors c
-                    JOIN undirected ep ON ep.u = c.conn_idx
+                    JOIN conn_incident ep ON ep.u = c.conn_idx
                     WHERE ep.v <> ?::INT AND ep.v <> c.conn_idx
                 ),
                 ranked_peers AS (
@@ -3956,11 +4167,17 @@ def query_entity_shared_neighbors(
                     peers_sql,
                     [
                         *rel_params,
+                        a_idx,
+                        a_idx,
                         *rel_params,
                         a_idx,
                         a_idx,
                         deg_cap,
-                        _MAX_SHARED_CONNECTOR_SCAN,
+                        connector_scan_cap,
+                        *rel_params,
+                        a_idx,
+                        *rel_params,
+                        a_idx,
                         a_idx,
                         result_limit,
                         _MAX_SHARED_CONNECTORS_PER_PEER,
@@ -4290,17 +4507,31 @@ def query_remote_resolve_entity(
     ident = identifier.strip()
     result_limit = _validate_int_range(limit, name="limit", lo=1, hi=25)
     if not ident:
-        return {"status": "ok", "source": "remote_publication", "resolved": False, "reason": "empty_identifier", "source_system": norm}
+        return {
+            "status": "ok",
+            "source": "remote_publication",
+            "resolved": False,
+            "reason": "empty_identifier",
+            "source_system": norm,
+        }
+
+    # Load and pin-verify publication ONCE so downstream calls have zero TOCTOU flip.
+    pub = load_spicyentities_publication(
+        pointer_url=pointer_url,
+        allow_loopback_http=allow_loopback_http,
+        expected_lock_sha256=expected_lock_sha256,
+    )
 
     if norm == "name":
         search_res = query_entity_search(
             query=ident,
             entity_kind=entity_kind,
             limit=result_limit,
-            expected_lock_sha256=expected_lock_sha256,
+            expected_lock_sha256=pub.lock_sha256,
             pointer_url=pointer_url,
             cache_dir=cache_dir,
             allow_loopback_http=allow_loopback_http,
+            _publication=pub,
         )
         return {
             "status": "ok",
@@ -4308,12 +4539,6 @@ def query_remote_resolve_entity(
             "resolved": search_res["count"] > 0,
             **{k: v for k, v in search_res.items() if k != "status"},
         }
-
-    pub = load_spicyentities_publication(pointer_url=pointer_url, allow_loopback_http=allow_loopback_http)
-    if expected_lock_sha256 is not None and pub.lock_sha256 != expected_lock_sha256:
-        raise SpicyEntitiesIntegrityError(
-            f"SpicyEntities publication lock {pub.lock_sha256} does not match pinned {expected_lock_sha256}."
-        )
 
     if norm == "entity_id":
         try:
@@ -4330,9 +4555,11 @@ def query_remote_resolve_entity(
             }
         dossier = query_entity_dossier(
             entity_id=eid,
+            expected_lock_sha256=pub.lock_sha256,
             pointer_url=pointer_url,
             cache_dir=cache_dir,
             allow_loopback_http=allow_loopback_http,
+            _publication=pub,
         )
         return {
             "status": "ok",
@@ -4341,36 +4568,28 @@ def query_remote_resolve_entity(
             **{k: v for k, v in dossier.items() if k != "status"},
         }
 
-    # Native identifier lookup via verified entity_identifiers (+ government_unit_codes if gov_unit)
+    # Infer single-kind scheme before caching so person lookups never download organizations.parquet (~222 MB)!
+    lookup_kind = entity_kind or infer_entity_kind_for_scheme(norm)
+
+    res_paths = ensure_spicyentities_table_parts_cached(pub, "entity_resolution", cache_dir=cache_dir)
     id_paths = (
         ensure_spicyentities_table_parts_cached(
             pub,
             "entity_identifiers",
-            partition_filter={"entity_kind": entity_kind} if entity_kind in ("person", "organization") else None,
+            partition_filter={"entity_kind": lookup_kind} if lookup_kind in ("person", "organization") else None,
             cache_dir=cache_dir,
         )
-        if entity_kind != "gov_unit"
-        else ()
-    )
-    res_paths = ensure_spicyentities_table_parts_cached(pub, "entity_resolution", cache_dir=cache_dir)
-    people_paths = (
-        ensure_spicyentities_table_parts_cached(pub, "people", cache_dir=cache_dir)
-        if entity_kind in (None, "person")
-        else ()
-    )
-    orgs_paths = (
-        ensure_spicyentities_table_parts_cached(pub, "organizations", cache_dir=cache_dir)
-        if entity_kind in (None, "organization")
+        if lookup_kind != "gov_unit"
         else ()
     )
     gov_paths = (
         ensure_spicyentities_table_parts_cached(pub, "government_units", cache_dir=cache_dir)
-        if entity_kind == "gov_unit" and "government_units" in pub.tables
+        if lookup_kind == "gov_unit" and "government_units" in pub.tables
         else ()
     )
     gov_codes_paths = (
         ensure_spicyentities_table_parts_cached(pub, "government_unit_codes", cache_dir=cache_dir)
-        if entity_kind == "gov_unit" and "government_unit_codes" in pub.tables
+        if lookup_kind == "gov_unit" and "government_unit_codes" in pub.tables
         else ()
     )
     wit_paths = (
@@ -4382,8 +4601,6 @@ def query_remote_resolve_entity(
     used_tables: list[str] = ["entity_resolution"]
     for tname, tpaths in (
         ("entity_identifiers", id_paths),
-        ("people", people_paths),
-        ("organizations", orgs_paths),
         ("government_units", gov_paths),
         ("government_unit_codes", gov_codes_paths),
         ("witness_appearance_decisions", wit_paths),
@@ -4394,21 +4611,18 @@ def query_remote_resolve_entity(
     matches: list[dict[str, Any]] = []
     witness_decisions: list[dict[str, Any]] = []
 
-    allowed_paths = [*res_paths, *id_paths, *people_paths, *orgs_paths, *gov_paths, *gov_codes_paths, *wit_paths]
-    with _open_hardened_duckdb(allowed_paths) as con:
-        res_scan = _sql_parquet(res_paths)
-        people_scan = _sql_parquet(people_paths) if people_paths else None
-        orgs_scan = _sql_parquet(orgs_paths) if orgs_paths else None
-        gov_scan = _sql_parquet(gov_paths) if gov_paths else None
-
-        if entity_kind == "gov_unit" and gov_codes_paths and gov_scan is not None:
+    if lookup_kind == "gov_unit" and gov_codes_paths and gov_paths:
+        with _open_hardened_duckdb((*gov_paths, *gov_codes_paths)) as con:
+            gov_scan = _sql_parquet(gov_paths)
             gc_scan = _sql_parquet(gov_codes_paths)
             gc_cols = _table_columns(con, gc_scan)
             gc_aud = "AND gc.audience = 'publishable'" if "audience" in gc_cols else ""
+            gc_vf = "CAST(gc.valid_from AS VARCHAR)" if "valid_from" in gc_cols else "NULL::VARCHAR"
+            gc_vt = "CAST(gc.valid_through AS VARCHAR)" if "valid_through" in gc_cols else "NULL::VARCHAR"
             rows = con.execute(
                 f"""
                 SELECT gc.source_system, gc.source_identifier, g.gov_unit_id, g.canonical_name, g.unit_kind,
-                       CAST(gc.valid_from AS VARCHAR), CAST(gc.valid_through AS VARCHAR)
+                       {gc_vf}, {gc_vt}
                 FROM {gc_scan} gc
                 JOIN {gov_scan} g ON g.gov_unit_id = gc.gov_unit_id AND g.audience = 'publishable'
                 WHERE gc.source_system = ? AND gc.source_identifier = ? {gc_aud}
@@ -4443,16 +4657,29 @@ def query_remote_resolve_entity(
                         },
                     }
                 )
-        elif id_paths:
+    elif id_paths:
+        # Phase 1: Look up matched identifier rows + 1-hop entity_resolution without downloading people/orgs yet.
+        with _open_hardened_duckdb((*res_paths, *id_paths, *wit_paths)) as con:
+            res_scan = _sql_parquet(res_paths)
             id_scan = _sql_parquet(id_paths)
             id_cols = _table_columns(con, id_scan)
             id_aud = "AND i.audience = 'publishable'" if "audience" in id_cols else ""
+            id_prim_sel = "i.is_primary" if "is_primary" in id_cols else "FALSE::BOOLEAN"
+            id_vf_sel = "CAST(i.valid_from AS VARCHAR)" if "valid_from" in id_cols else "NULL::VARCHAR"
+            id_vt_sel = "CAST(i.valid_through AS VARCHAR)" if "valid_through" in id_cols else "NULL::VARCHAR"
+            order_parts: list[str] = []
+            if "valid_through" in id_cols:
+                order_parts.append("i.valid_through IS NOT NULL")
+            if "is_primary" in id_cols:
+                order_parts.append("i.is_primary DESC NULLS LAST")
+            order_parts.append("resolved_eid ASC")
+
             sys_cands = _system_candidates(norm, entity_kind)
             sys_ph = ", ".join("?" for _ in sys_cands)
-            kind_sql = "AND i.entity_kind = ?" if entity_kind in ("person", "organization") else ""
+            kind_sql = "AND i.entity_kind = ?" if lookup_kind in ("person", "organization") else ""
             params: list[Any] = [*sys_cands, ident]
-            if entity_kind in ("person", "organization"):
-                params.append(entity_kind)
+            if lookup_kind in ("person", "organization"):
+                params.append(lookup_kind)
             params.append(result_limit)
 
             res_cols = _table_columns(con, res_scan)
@@ -4466,7 +4693,7 @@ def query_remote_resolve_entity(
                 f"""
                 SELECT i.entity_kind, i.source_system, i.source_identifier,
                        COALESCE(i.person_id, i.org_id) AS raw_eid,
-                       i.is_primary, CAST(i.valid_from AS VARCHAR), CAST(i.valid_through AS VARCHAR),
+                       {id_prim_sel}, {id_vf_sel}, {id_vt_sel},
                        er.status, er.resolution_status,
                        COALESCE(er.current_entity_id, COALESCE(i.person_id, i.org_id)) AS resolved_eid,
                        {succ_col}, {cur_succ_col}, {as_of_col}
@@ -4478,176 +4705,241 @@ def query_remote_resolve_entity(
                   AND i.source_identifier = ?
                   {kind_sql}
                   {id_aud}
-                ORDER BY i.valid_through IS NOT NULL, i.is_primary DESC NULLS LAST, resolved_eid ASC
+                ORDER BY {', '.join(order_parts)}
                 LIMIT ?
                 """,
                 params,
             ).fetchall()
 
-            seen_eids: set[str] = set()
-            for (
-                ekind,
-                src_sys,
-                src_id,
-                _raw_eid,
-                is_prim,
-                vf,
-                vt,
-                status,
-                res_status,
-                resolved_eid,
-                succ_ids,
-                cur_succ_ids,
-                as_of_val,
-            ) in id_rows:
-                eid_str = str(resolved_eid)
-                if eid_str in seen_eids:
-                    continue
-                ekind_str = str(ekind)
-                detail: dict[str, Any] | None = None
-                if ekind_str == "person" and people_scan is not None:
-                    prow = con.execute(
-                        f"SELECT canonical_name, primary_role, birth_year, status "
-                        f"FROM {people_scan} WHERE person_id = ? AND audience = 'publishable' LIMIT 1",
-                        [eid_str],
-                    ).fetchone()
-                    if prow is not None:
-                        detail = {
-                            "canonical_name": prow[0],
-                            "primary_role": prow[1],
-                            "birth_year": int(prow[2]) if prow[2] is not None else None,
-                            "status": prow[3] or status,
-                        }
-                elif ekind_str == "organization" and orgs_scan is not None:
-                    orow = con.execute(
-                        f"SELECT canonical_name, org_kind, parent_org_id, state, country, status "
-                        f"FROM {orgs_scan} WHERE org_id = ? AND audience = 'publishable' LIMIT 1",
-                        [eid_str],
-                    ).fetchone()
-                    if orow is not None:
-                        detail = {
-                            "canonical_name": orow[0],
-                            "org_kind": orow[1],
-                            "parent_org_id": orow[2],
-                            "state": orow[3],
-                            "country": orow[4],
-                            "status": orow[5] or status,
-                        }
-                if detail is None:
-                    continue
-                seen_eids.add(eid_str)
-
-                # Cross-system identifiers attached to this publishable entity
-                id_col = "person_id" if ekind_str == "person" else "org_id"
-                all_id_rows = con.execute(
+            if wit_paths:
+                wit_scan = _sql_parquet(wit_paths)
+                w_rows = con.execute(
                     f"""
-                    SELECT source_system, source_identifier, is_primary,
-                           CAST(valid_from AS VARCHAR), CAST(valid_through AS VARCHAR)
-                    FROM {id_scan}
-                    WHERE entity_kind = ? AND {id_col} = ? {"AND audience = 'publishable'" if "audience" in id_cols else ""}
-                    ORDER BY is_primary DESC NULLS LAST, source_system ASC, source_identifier ASC
-                    LIMIT 100
+                    SELECT decision_event_id, CAST(as_of AS VARCHAR), decision, rule,
+                           witness_key, lda_lobbyist_id, meeting_event_id, chamber,
+                           ct_person_key_display, disposition, ruling, audience
+                    FROM {wit_scan}
+                    WHERE audience = 'publishable' AND LOWER(TRIM(witness_key)) = LOWER(?)
+                    ORDER BY decision_event_id ASC
+                    LIMIT ?
                     """,
-                    [ekind_str, eid_str],
+                    [ident, result_limit],
                 ).fetchall()
-                ent_identifiers: list[dict[str, Any]] = []
-                spicygov_links: list[dict[str, str]] = []
-                ct_links: list[dict[str, str]] = []
-                for s_name, s_val, s_prim, s_vf, s_vt in all_id_rows:
-                    s_name_str, s_val_str = str(s_name), str(s_val)
-                    meta = SCHEME_METADATA.get(s_name_str) or {}
-                    ent_identifiers.append(
+                for r in w_rows:
+                    witness_decisions.append(
                         {
-                            "source_system": s_name_str,
-                            "label": meta.get("label", s_name_str),
-                            "source_identifier": s_val_str,
-                            "concept": meta.get("concept"),
-                            "multiplicity": meta.get("multiplicity"),
-                            "is_primary": bool(s_prim),
-                            "valid_from": s_vf,
-                            "valid_through": s_vt,
-                            "external_url": resolve_external_url(s_name_str, s_val_str),
+                            "decision_event_id": r[0],
+                            "as_of": r[1],
+                            "decision": r[2],
+                            "rule": r[3],
+                            "witness_key": r[4],
+                            "lda_lobbyist_id": r[5],
+                            "meeting_event_id": r[6],
+                            "chamber": r[7],
+                            "ct_person_key_display": r[8],
+                            "disposition": r[9],
+                            "ruling": r[10],
+                            "audience": r[11],
                         }
                     )
-                    for tbl, col in meta.get("spicygov_tables", ()):
-                        spicygov_links.append(
-                            {"table": tbl, "column": col, "value": s_val_str, "source_system": s_name_str}
-                        )
-                    if meta.get("ct_path"):
-                        ct_links.append(
-                            {
-                                "path": meta["ct_path"].replace("$1", quote(s_val_str, safe="")),
-                                "source_system": s_name_str,
-                                "value": s_val_str,
+
+        # Phase 2: Infer surviving entity kind AFTER redirect resolution (handles rekinded person <-> org!)
+        # and cache ONLY the entity tables actually needed for the matched entities.
+        needed_target_kinds = {_infer_kind_for_id(str(row[9])) for row in id_rows if row[9]}
+        people_paths = (
+            ensure_spicyentities_table_parts_cached(pub, "people", cache_dir=cache_dir)
+            if "person" in needed_target_kinds and "people" in pub.tables
+            else ()
+        )
+        orgs_paths = (
+            ensure_spicyentities_table_parts_cached(pub, "organizations", cache_dir=cache_dir)
+            if "organization" in needed_target_kinds and "organizations" in pub.tables
+            else ()
+        )
+        target_gov_paths = (
+            ensure_spicyentities_table_parts_cached(pub, "government_units", cache_dir=cache_dir)
+            if "gov_unit" in needed_target_kinds and "government_units" in pub.tables
+            else ()
+        )
+        # If a rekinded redirect crossed kinds, ensure the target kind's entity_identifiers partition is cached too.
+        extra_id_paths: list[Path] = list(id_paths)
+        for tk in sorted(needed_target_kinds):
+            if tk in ("person", "organization") and tk != lookup_kind:
+                for p in ensure_spicyentities_table_parts_cached(
+                    pub,
+                    "entity_identifiers",
+                    partition_filter={"entity_kind": tk},
+                    cache_dir=cache_dir,
+                ):
+                    if p not in extra_id_paths:
+                        extra_id_paths.append(p)
+
+        for tname, tpaths in (
+            ("people", people_paths),
+            ("organizations", orgs_paths),
+            ("government_units", target_gov_paths),
+        ):
+            if tpaths and tname not in used_tables:
+                used_tables.append(tname)
+
+        if id_rows and (people_paths or orgs_paths or target_gov_paths):
+            hydrate_paths = [*extra_id_paths, *people_paths, *orgs_paths, *target_gov_paths]
+            with _open_hardened_duckdb(hydrate_paths) as con:
+                people_scan = _sql_parquet(people_paths) if people_paths else None
+                orgs_scan = _sql_parquet(orgs_paths) if orgs_paths else None
+                tgov_scan = _sql_parquet(target_gov_paths) if target_gov_paths else None
+                all_id_scan = _sql_parquet(extra_id_paths)
+                all_id_cols = _table_columns(con, all_id_scan)
+                all_id_aud = "AND audience = 'publishable'" if "audience" in all_id_cols else ""
+                all_prim_sel = "is_primary" if "is_primary" in all_id_cols else "FALSE::BOOLEAN"
+                all_vf_sel = "CAST(valid_from AS VARCHAR)" if "valid_from" in all_id_cols else "NULL::VARCHAR"
+                all_vt_sel = "CAST(valid_through AS VARCHAR)" if "valid_through" in all_id_cols else "NULL::VARCHAR"
+                all_prim_order = "is_primary DESC NULLS LAST, " if "is_primary" in all_id_cols else ""
+
+                seen_eids: set[str] = set()
+                for (
+                    orig_ekind,
+                    src_sys,
+                    src_id,
+                    _raw_eid,
+                    is_prim,
+                    vf,
+                    vt,
+                    status,
+                    res_status,
+                    resolved_eid,
+                    succ_ids,
+                    cur_succ_ids,
+                    as_of_val,
+                ) in id_rows:
+                    eid_str = str(resolved_eid)
+                    if eid_str in seen_eids:
+                        continue
+                    target_kind = _infer_kind_for_id(eid_str)
+                    detail: dict[str, Any] | None = None
+                    if target_kind == "person" and people_scan is not None:
+                        prow = con.execute(
+                            f"SELECT canonical_name, primary_role, birth_year, status "
+                            f"FROM {people_scan} WHERE person_id = ? AND audience = 'publishable' LIMIT 1",
+                            [eid_str],
+                        ).fetchone()
+                        if prow is not None:
+                            detail = {
+                                "canonical_name": prow[0],
+                                "primary_role": prow[1],
+                                "birth_year": int(prow[2]) if prow[2] is not None else None,
+                                "status": prow[3] or status,
                             }
-                        )
+                    elif target_kind == "organization" and orgs_scan is not None:
+                        orow = con.execute(
+                            f"SELECT canonical_name, org_kind, parent_org_id, state, country, status "
+                            f"FROM {orgs_scan} WHERE org_id = ? AND audience = 'publishable' LIMIT 1",
+                            [eid_str],
+                        ).fetchone()
+                        if orow is not None:
+                            detail = {
+                                "canonical_name": orow[0],
+                                "org_kind": orow[1],
+                                "parent_org_id": orow[2],
+                                "state": orow[3],
+                                "country": orow[4],
+                                "status": orow[5] or status,
+                            }
+                    elif target_kind == "gov_unit" and tgov_scan is not None:
+                        grow = con.execute(
+                            f"SELECT canonical_name, unit_kind, parent_gov_unit_id "
+                            f"FROM {tgov_scan} WHERE gov_unit_id = ? AND audience = 'publishable' LIMIT 1",
+                            [eid_str],
+                        ).fetchone()
+                        if grow is not None:
+                            detail = {
+                                "canonical_name": grow[0],
+                                "unit_kind": grow[1],
+                                "parent_gov_unit_id": grow[2],
+                                "status": "active",
+                            }
+                    if detail is None:
+                        continue
+                    seen_eids.add(eid_str)
 
-                src_sys_str = str(src_sys)
-                src_id_str = str(src_id)
-                matches.append(
-                    {
-                        "matched_identifier": {
-                            "source_system": src_sys_str,
-                            "source_identifier": src_id_str,
-                            "entity_kind": ekind_str,
-                            "is_primary": bool(is_prim),
-                            "valid_from": vf,
-                            "valid_through": vt,
-                            "multiplicity": (SCHEME_METADATA.get(src_sys_str) or {}).get("multiplicity"),
-                            "external_url": resolve_external_url(src_sys_str, src_id_str),
-                        },
-                        "entity": {
-                            "resolved": True,
-                            "entity_id": eid_str,
-                            "entity_kind": ekind_str,
-                            "identity_tier": _identity_tier(eid_str),
-                            "resolution_status": res_status,
-                            "current_entity_id": eid_str,
-                            "successor_entity_ids": _parse_split_ids(succ_ids),
-                            "current_successor_entity_ids": _parse_split_ids(cur_succ_ids),
-                            "audience": REQUIRED_AUDIENCE,
-                            "as_of": as_of_val,
-                            **detail,
-                            "identifiers": ent_identifiers,
-                            "cross_stack_links": {
-                                "spicygov_tables": spicygov_links,
-                                "congressional_tech": ct_links,
+                    ent_identifiers: list[dict[str, Any]] = []
+                    spicygov_links: list[dict[str, str]] = []
+                    ct_links: list[dict[str, str]] = []
+                    if target_kind in ("person", "organization"):
+                        id_col = "person_id" if target_kind == "person" else "org_id"
+                        all_id_rows = con.execute(
+                            f"""
+                            SELECT source_system, source_identifier, {all_prim_sel}, {all_vf_sel}, {all_vt_sel}
+                            FROM {all_id_scan}
+                            WHERE entity_kind = ? AND {id_col} = ? {all_id_aud}
+                            ORDER BY {all_prim_order}source_system ASC, source_identifier ASC
+                            LIMIT 100
+                            """,
+                            [target_kind, eid_str],
+                        ).fetchall()
+                        for s_name, s_val, s_prim, s_vf, s_vt in all_id_rows:
+                            s_name_str, s_val_str = str(s_name), str(s_val)
+                            meta = SCHEME_METADATA.get(s_name_str) or {}
+                            ent_identifiers.append(
+                                {
+                                    "source_system": s_name_str,
+                                    "label": meta.get("label", s_name_str),
+                                    "source_identifier": s_val_str,
+                                    "concept": meta.get("concept"),
+                                    "multiplicity": meta.get("multiplicity"),
+                                    "is_primary": bool(s_prim),
+                                    "valid_from": s_vf,
+                                    "valid_through": s_vt,
+                                    "external_url": resolve_external_url(s_name_str, s_val_str),
+                                }
+                            )
+                            for tbl, col in meta.get("spicygov_tables", ()):
+                                spicygov_links.append(
+                                    {"table": tbl, "column": col, "value": s_val_str, "source_system": s_name_str}
+                                )
+                            if meta.get("ct_path"):
+                                ct_links.append(
+                                    {
+                                        "path": meta["ct_path"].replace("$1", quote(s_val_str, safe="")),
+                                        "source_system": s_name_str,
+                                        "value": s_val_str,
+                                    }
+                                )
+
+                    src_sys_str = str(src_sys)
+                    src_id_str = str(src_id)
+                    matches.append(
+                        {
+                            "matched_identifier": {
+                                "source_system": src_sys_str,
+                                "source_identifier": src_id_str,
+                                "entity_kind": str(orig_ekind),
+                                "is_primary": bool(is_prim),
+                                "valid_from": vf,
+                                "valid_through": vt,
+                                "multiplicity": (SCHEME_METADATA.get(src_sys_str) or {}).get("multiplicity"),
+                                "external_url": resolve_external_url(src_sys_str, src_id_str),
                             },
-                        },
-                    }
-                )
-
-        if wit_paths:
-            wit_scan = _sql_parquet(wit_paths)
-            w_rows = con.execute(
-                f"""
-                SELECT decision_event_id, CAST(as_of AS VARCHAR), decision, rule,
-                       witness_key, lda_lobbyist_id, meeting_event_id, chamber,
-                       ct_person_key_display, disposition, ruling, audience
-                FROM {wit_scan}
-                WHERE audience = 'publishable' AND LOWER(TRIM(witness_key)) = LOWER(?)
-                ORDER BY decision_event_id ASC
-                LIMIT ?
-                """,
-                [ident, result_limit],
-            ).fetchall()
-            for r in w_rows:
-                witness_decisions.append(
-                    {
-                        "decision_event_id": r[0],
-                        "as_of": r[1],
-                        "decision": r[2],
-                        "rule": r[3],
-                        "witness_key": r[4],
-                        "lda_lobbyist_id": r[5],
-                        "meeting_event_id": r[6],
-                        "chamber": r[7],
-                        "ct_person_key_display": r[8],
-                        "disposition": r[9],
-                        "ruling": r[10],
-                        "audience": r[11],
-                    }
-                )
+                            "entity": {
+                                "resolved": True,
+                                "entity_id": eid_str,
+                                "entity_kind": target_kind,
+                                "identity_tier": _identity_tier(eid_str),
+                                "resolution_status": res_status,
+                                "current_entity_id": eid_str,
+                                "successor_entity_ids": _parse_split_ids(succ_ids),
+                                "current_successor_entity_ids": _parse_split_ids(cur_succ_ids),
+                                "audience": REQUIRED_AUDIENCE,
+                                "as_of": as_of_val,
+                                **detail,
+                                "identifiers": ent_identifiers,
+                                "cross_stack_links": {
+                                    "spicygov_tables": spicygov_links,
+                                    "congressional_tech": ct_links,
+                                },
+                            },
+                        }
+                    )
 
     payload: dict[str, Any] = {
         "status": "ok",

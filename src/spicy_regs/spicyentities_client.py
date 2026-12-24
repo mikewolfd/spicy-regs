@@ -576,6 +576,53 @@ SCHEME_ALIASES: dict[str, str] = {
     "plum": "opm_plum_appointee",
 }
 
+#: Single-kind person identifier schemes (parity with spicyentities/guards.py PERSON_SYSTEMS).
+PERSON_IDENTIFIER_SCHEMES: frozenset[str] = frozenset(
+    {
+        "bioguide",
+        "bioguide_previous",
+        "ballotpedia",
+        "bonica_rid",
+        "courtlistener_person",
+        "cspan",
+        "ct_witness_appearance",
+        "fec_candidate",
+        "fjc",
+        "google_entity_id",
+        "govtrack",
+        "house_history",
+        "icpsr",
+        "lda_lobbyist",
+        "lis",
+        "maplight",
+        "nppes",
+        "ocd_person",
+        "opensecrets",
+        "opm_plum_appointee",
+        "pictorial",
+        "scdb_justice",
+        "sec_person",
+        "senate_nomination",
+        "thomas",
+        "votesmart",
+        "wikidata",
+        "wikipedia",
+    }
+)
+
+#: Single-kind organization identifier schemes (all non-person schemes in SCHEME_METADATA except dual-lookup ``npi``).
+ORGANIZATION_IDENTIFIER_SCHEMES: frozenset[str] = frozenset(SCHEME_METADATA) - PERSON_IDENTIFIER_SCHEMES - {"npi"}
+
+
+def infer_entity_kind_for_scheme(scheme: str) -> str | None:
+    """Infer ``'person'`` or ``'organization'`` for known single-kind schemes (``None`` for ``npi`` or unknown)."""
+    norm = normalize_scheme(scheme)
+    if norm in PERSON_IDENTIFIER_SCHEMES:
+        return "person"
+    if norm in ORGANIZATION_IDENTIFIER_SCHEMES:
+        return "organization"
+    return None
+
 
 class SpicyEntitiesCatalogError(RuntimeError):
     """Raised when a SpicyEntities catalog fails discovery or cryptographic verification."""

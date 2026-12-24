@@ -297,6 +297,7 @@ USER_AGENT = "spicy-regs-spicyentities/1.0 (+https://spicygov.ai)"
 MAX_CONTROL_BYTES = 16 * 1024 * 1024
 MAX_PARQUET_BYTES = 128 * 1024 * 1024
 MAX_RESOLVER_BYTES = 384 * 1024 * 1024
+DEFAULT_MAX_SEARCH_DOWNLOAD_BYTES = 128 * 1024 * 1024
 DEFAULT_CONTROL_TIMEOUT_SECONDS = 10.0
 DEFAULT_PARQUET_TIMEOUT_SECONDS = 45.0
 DEFAULT_POINTER_TTL_SECONDS = 300.0
@@ -335,6 +336,15 @@ class SpicyEntitiesIntegrityError(SpicyEntitiesRemoteError):
 
 class SpicyEntitiesUnavailableError(SpicyEntitiesRemoteError):
     """Transient or upstream network/HTTP unavailability for the public publication."""
+
+
+class SpicyEntitiesBudgetExceededError(SpicyEntitiesUnavailableError):
+    """Refusal when a remote shard download would exceed the configured byte budget."""
+
+    def __init__(self, message: str, *, required_bytes: int, budget_bytes: int) -> None:
+        super().__init__(message)
+        self.required_bytes = required_bytes
+        self.budget_bytes = budget_bytes
 
 
 @dataclass(frozen=True)
@@ -667,6 +677,23 @@ def resolve_cache_dir(cache_dir: Path | str | None = None) -> Path:
     if env_dir:
         return Path(env_dir)
     return Path(tempfile.gettempdir()) / "spicy-regs-spicyentities"
+
+
+def resolve_max_search_download_bytes(max_total_bytes: int | None = None) -> int:
+    """Resolve the hard cumulative byte budget for remote search/fallback shard downloads."""
+    if max_total_bytes is not None:
+        if isinstance(max_total_bytes, bool) or not isinstance(max_total_bytes, int) or max_total_bytes < 1:
+            raise ValueError(f"Invalid max_total_bytes {max_total_bytes!r}; expected a positive integer.")
+        return max_total_bytes
+    raw = os.environ.get("SPICYENTITIES_MAX_SEARCH_BYTES", "").strip()
+    if raw:
+        try:
+            parsed = int(raw)
+        except ValueError:
+            return DEFAULT_MAX_SEARCH_DOWNLOAD_BYTES
+        if parsed >= 1:
+            return parsed
+    return DEFAULT_MAX_SEARCH_DOWNLOAD_BYTES
 
 
 def normalize_entity_id(entity_id: str) -> str:
@@ -1086,6 +1113,11 @@ def _parse_table_entry(
             expected_keys=expected_pkey_set,
             label=f"{part_label}.partitionValues",
         )
+        if "relationship_type" in pv and is_forbidden_relationship_type(pv["relationship_type"]):
+            raise SpicyEntitiesAudienceError(
+                f"Refusing {part_label}: statutorily forbidden relationship_type partition "
+                f"{pv['relationship_type']!r}."
+            )
         if expected_pkey_set is None:
             expected_pkey_set = frozenset(pv)
             declared_pkeys = tuple(sorted(pv))
@@ -1634,20 +1666,40 @@ def load_spicyentities_publication(
     pointer_url: str | None = None,
     force_refresh: bool = False,
     allow_loopback_http: bool | None = None,
+    expected_lock_sha256: str | None = None,
 ) -> SpicyEntitiesPublication:
     """Resolve and cryptographically verify the current public SpicyEntities publication."""
+    raw_pin = (
+        expected_lock_sha256
+        if expected_lock_sha256 is not None
+        else (os.environ.get("SPICYENTITIES_LOCK_SHA256", "").strip() or None)
+    )
+    pinned_lock: str | None = None
+    if raw_pin is not None:
+        cleaned_pin = raw_pin.strip() if isinstance(raw_pin, str) else raw_pin
+        pinned_lock = _validate_hex64(cleaned_pin, "SPICYENTITIES_LOCK_SHA256")
+
     resolved_url = resolve_spicyentities_publication_url(pointer_url, allow_loopback_http=allow_loopback_http)
     ttl = _pointer_ttl_seconds()
     now = monotonic()
     with _cache_lock:
         cached = _publication_cache.get(resolved_url)
-        if cached is not None and not force_refresh and (ttl > 0 and (now - cached.fetched_at) < ttl):
+        if (
+            cached is not None
+            and not force_refresh
+            and (ttl > 0 and (now - cached.fetched_at) < ttl)
+            and (pinned_lock is None or cached.lock_sha256 == pinned_lock)
+        ):
             return cached
 
     try:
         fresh = _parse_and_verify_publication(resolved_url)
     except SpicyEntitiesUnavailableError:
         if cached is not None and not force_refresh:
+            if pinned_lock is not None and cached.lock_sha256 != pinned_lock:
+                raise SpicyEntitiesIntegrityError(
+                    f"SpicyEntities publication lock {cached.lock_sha256} does not match pinned {pinned_lock}."
+                ) from None
             logger.warning(
                 "SpicyEntities publication refresh failed for %s; serving previously verified lock %s",
                 resolved_url,
@@ -1660,6 +1712,10 @@ def load_spicyentities_publication(
         if len(_publication_cache) >= 16:
             _publication_cache.clear()
         _publication_cache[resolved_url] = fresh
+    if pinned_lock is not None and fresh.lock_sha256 != pinned_lock:
+        raise SpicyEntitiesIntegrityError(
+            f"SpicyEntities publication lock {fresh.lock_sha256} does not match pinned {pinned_lock}."
+        )
     return fresh
 
 
@@ -1814,6 +1870,12 @@ def _verify_graph_topology_parquet(
         if not isinstance(vocab, list) or not vocab or not all(isinstance(v, str) and v.strip() for v in vocab):
             raise SpicyEntitiesIntegrityError(
                 "Refusing graph_topology: 'spicyentities.rel_type_vocab' must be a non-empty list of strings."
+            )
+        forbidden_vocab = [v for v in vocab if is_forbidden_relationship_type(v)]
+        if forbidden_vocab:
+            raise SpicyEntitiesAudienceError(
+                f"Refusing graph_topology: statutorily forbidden predicate(s) in "
+                f"'spicyentities.rel_type_vocab': {', '.join(forbidden_vocab)}."
             )
         if min_rtid is None or max_rtid is None or int(min_rtid) < 0 or int(max_rtid) >= len(vocab):
             raise SpicyEntitiesIntegrityError(
@@ -1999,6 +2061,20 @@ def _verify_single_parquet_publishable_audience(path: Path, table_name: str) -> 
                 raise SpicyEntitiesAudienceError(
                     f"Refusing SpicyEntities table {table_name!r}: found {non_pub} row(s) with audience != 'publishable'."
                 )
+            if table_name in ("projected_relationships", "relationship_episodes"):
+                if "relationship_type" not in column_types or column_types["relationship_type"] != "VARCHAR":
+                    raise SpicyEntitiesIntegrityError(
+                        f"Refusing SpicyEntities table {table_name!r}: missing required VARCHAR 'relationship_type' column."
+                    )
+                rt_rows = con.execute(
+                    f"SELECT DISTINCT CAST(relationship_type AS VARCHAR) FROM {scan} WHERE relationship_type IS NOT NULL"
+                ).fetchall()
+                forbidden_rts = sorted(str(r[0]) for r in rt_rows if is_forbidden_relationship_type(str(r[0])))
+                if forbidden_rts:
+                    raise SpicyEntitiesAudienceError(
+                        f"Refusing SpicyEntities table {table_name!r}: statutorily forbidden relationship_type(s): "
+                        f"{', '.join(forbidden_rts)}."
+                    )
             if table_name == "entity_judgements":
                 if "judgement" not in column_types or column_types["judgement"] != "VARCHAR":
                     raise SpicyEntitiesAudienceError(
@@ -2026,17 +2102,20 @@ def _verify_single_parquet_publishable_audience(path: Path, table_name: str) -> 
                             f"Refusing SpicyEntities table 'entity_judgements': found {int(rrow[0])} retracted judgement(s)."
                         )
                 for side_col in ("left_source_system", "right_source_system"):
-                    if side_col in column_types:
-                        mrow = con.execute(
-                            f"""
-                            SELECT COUNT(*) FROM {scan}
-                            WHERE LOWER(COALESCE(CAST({side_col} AS VARCHAR), '')) IN ('org_mention', 'person_mention')
-                            """
-                        ).fetchone()
-                        if mrow is not None and int(mrow[0]) > 0:
-                            raise SpicyEntitiesAudienceError(
-                                f"Refusing SpicyEntities table 'entity_judgements': found {int(mrow[0])} mention-system judgement(s) in {side_col}."
-                            )
+                    if side_col not in column_types or column_types[side_col] != "VARCHAR":
+                        raise SpicyEntitiesAudienceError(
+                            f"Refusing SpicyEntities table 'entity_judgements': missing required VARCHAR {side_col!r} column."
+                        )
+                    mrow = con.execute(
+                        f"""
+                        SELECT COUNT(*) FROM {scan}
+                        WHERE LOWER(COALESCE(CAST({side_col} AS VARCHAR), '')) IN ('org_mention', 'person_mention')
+                        """
+                    ).fetchone()
+                    if mrow is not None and int(mrow[0]) > 0:
+                        raise SpicyEntitiesAudienceError(
+                            f"Refusing SpicyEntities table 'entity_judgements': found {int(mrow[0])} mention-system judgement(s) in {side_col}."
+                        )
         elif table_name in _OPTIONAL_AUDIENCE_TABLE_REQUIRED_COLS:
             required_cols = _OPTIONAL_AUDIENCE_TABLE_REQUIRED_COLS[table_name]
             missing = sorted(required_cols - set(column_types))
@@ -2231,13 +2310,61 @@ def ensure_spicyentities_table_parts_cached(
     return tuple(cached_paths)
 
 
+def select_table_parts(
+    publication: SpicyEntitiesPublication,
+    table_name: str,
+    *,
+    partition_filter: Mapping[str, str | Iterable[str]] | None = None,
+) -> tuple[SpicyEntitiesTablePartPin, ...]:
+    """Select verified table parts matching ``partition_filter`` without downloading any bytes."""
+    pin = publication.tables.get(table_name)
+    if pin is None:
+        return ()
+    active_filters: list[tuple[str, frozenset[str]]] = []
+    if partition_filter is not None:
+        pkey_set = set(pin.partition_keys)
+        for key, raw_value in partition_filter.items():
+            if not isinstance(key, str):
+                raise ValueError("partition_filter keys must be strings.")
+            if isinstance(raw_value, str):
+                allowed_vals = frozenset({raw_value})
+            elif isinstance(raw_value, Iterable) and not isinstance(raw_value, (bytes, bytearray)):
+                vals = list(raw_value)
+                if not all(isinstance(item, str) for item in vals):
+                    raise ValueError("partition_filter collections must contain only strings.")
+                allowed_vals = frozenset(vals)
+            else:
+                raise ValueError("partition_filter must map string partition keys to string(s).")
+            if key in pkey_set:
+                active_filters.append((key, allowed_vals))
+    return tuple(
+        part for part in pin.parts if all(part.partition_values.get(k) in allowed for k, allowed in active_filters)
+    )
+
+
+def table_parts_total_bytes(
+    publication: SpicyEntitiesPublication,
+    table_name: str,
+    *,
+    partition_filter: Mapping[str, str | Iterable[str]] | None = None,
+) -> int:
+    """Return the cumulative byte size declared for matching parts of ``table_name``."""
+    return sum(part.size for part in select_table_parts(publication, table_name, partition_filter=partition_filter))
+
+
 def ensure_spicyentities_search_entities_cached(
     publication: SpicyEntitiesPublication,
     *,
     source_ids: Iterable[str] | None = None,
     cache_dir: Path | str | None = None,
+    max_total_bytes: int | None = None,
 ) -> tuple[Path, ...]:
-    """Download (if needed), SHA-256-verify, and schema-verify matching ``searchEntities`` Parquet shards."""
+    """Download (if needed), SHA-256-verify, and schema-verify matching ``searchEntities`` Parquet shards.
+
+    Enforces a hard cumulative byte budget (``max_total_bytes``, default 128 MiB via
+    ``DEFAULT_MAX_SEARCH_DOWNLOAD_BYTES`` / ``SPICYENTITIES_MAX_SEARCH_BYTES``) BEFORE
+    downloading any shard so multi-GB search packs are never pulled synchronously into ``/tmp``.
+    """
     if publication.privacy_audit.get("passed") is not True:
         raise SpicyEntitiesAudienceError("Refusing SpicyEntities publication whose privacyAudit did not pass.")
     pin = publication.search_entities
@@ -2259,6 +2386,18 @@ def ensure_spicyentities_search_entities_cached(
     )
     if not selected_parts:
         return ()
+
+    budget = resolve_max_search_download_bytes(max_total_bytes)
+    total_bytes = sum(part.size for part in selected_parts)
+    if total_bytes > budget:
+        raise SpicyEntitiesBudgetExceededError(
+            f"Requested SpicyEntities searchEntities shards require {total_bytes:,} bytes, "
+            f"exceeding the {budget:,}-byte download budget. Narrow the query by entity kind or "
+            "identifier scheme, use candidate mode for full-corpus name lookup, or raise "
+            "SPICYENTITIES_MAX_SEARCH_BYTES.",
+            required_bytes=total_bytes,
+            budget_bytes=budget,
+        )
 
     root = resolve_cache_dir(cache_dir)
     _ensure_private_dir(root)
