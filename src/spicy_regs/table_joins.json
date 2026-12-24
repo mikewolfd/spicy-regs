@@ -379,6 +379,42 @@
       "measurement": null
     },
     {
+      "child": "state_corporate_managers",
+      "child_columns": [
+        "charter_id"
+      ],
+      "parent": "state_business_charters",
+      "parent_columns": [
+        "state_charter_id"
+      ],
+      "kind": "unmeasured",
+      "reason": "Corporate manager rows reference the managed entity's composite state_charter_id from the same state-charters snapshot.",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
+      "child": "state_corporate_managers",
+      "child_columns": [
+        "manager_charter_id_optional"
+      ],
+      "parent": "state_business_charters",
+      "parent_columns": [
+        "state_charter_id"
+      ],
+      "kind": "unmeasured",
+      "reason": "When a state registry supplies an explicit corporate manager charter ID within covered states, it references state_business_charters.state_charter_id.",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
       "child": "bill_actions",
       "child_columns": [
         "bill_id"
@@ -15235,6 +15271,26 @@
         "parent_columns": [
           "reporting_year",
           "tri_facility_id"
+        ]
+      }
+    ],
+    "state_corporate_managers": [
+      {
+        "child_columns": [
+          "charter_id"
+        ],
+        "parent_table": "state_business_charters",
+        "parent_columns": [
+          "state_charter_id"
+        ]
+      },
+      {
+        "child_columns": [
+          "manager_charter_id_optional"
+        ],
+        "parent_table": "state_business_charters",
+        "parent_columns": [
+          "state_charter_id"
         ]
       }
     ],

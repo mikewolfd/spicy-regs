@@ -18244,3 +18244,94 @@ tables:
       publication_date: Plum Book or SPA snapshot publication date.
       source_format: Ingested source format (opm_spa_csv, opm_spa_json, or govinfo_pdf).
       source_locator_json: JSON provenance locator retaining source URL, SHA-256, page or row index.
+  state_business_charters:
+    label: U.S. state business charters
+    subject: reference
+    identity_columns:
+    - state_charter_id
+    summary: One row per jurisdiction-scoped state corporate charter filing (US-<STATE>|<charter_number>),
+      partitioned by jurisdiction. Preserves charter numbers strictly as text (including leading zeros),
+      keeps blank publisher status verbatim as 'unknown', and flags commercial registered-agent names and
+      mail-drop/high-fanout addresses.
+    coverage: Not a range. Pinned public Secretary of State bulk registry snapshot starting with the Connecticut
+      Socrata canary (US-CT) and expanding to additional free bulk states; blocked endpoints are recorded
+      as explicit unavailable_gap receipts without bypassing WAF or CAPTCHA gates.
+    measured_on: '2026-12-24'
+    grain: One row per composite state_charter_id (US-<STATE>|<charter_number>) in the latest verified state
+      bulk snapshot.
+    columns:
+      state_charter_id: Composite RefSpec state-charter-id formatted as US-<STATE>|<charter_number> preserving
+        leading zeros verbatim.
+      jurisdiction: ISO 3166-2 US state/territory code (e.g. US-CT, US-NY, US-CO). Partition column.
+      charter_number_raw: State-issued filing/charter identifier preserved strictly as text (never integer/float
+        coerced).
+      legal_name: Registered legal entity name as published by the state registry.
+      normalized_name: Deterministic uppercase ASCII-normalized legal name for matching and deduplication.
+      entity_type_raw: Raw publisher legal-entity form (LLC, CORP, LP, LLP, NONPROFIT, FOREIGN_CORP, etc.).
+      domestic_or_foreign: Domestic vs foreign qualification indicator ('domestic', 'foreign', or 'unknown').
+      formation_jurisdiction: Normalized jurisdiction of formation (e.g. US-DE, US-CT) when reported.
+      status_raw: Verbatim publisher filing status text (NULL when blank).
+      status_norm: Normalized status ('active', 'dissolved', 'forfeited', 'merged', 'withdrawn', 'unknown');
+        blank status always stays 'unknown'.
+      formation_date: Date of initial state charter formation or registration.
+      dissolution_date: Date of dissolution, withdrawal, or termination when reported.
+      principal_address_norm: USPS building-level normalized principal office address ('STREET | CITY | ST',
+        suite/unit stripped).
+      principal_zip5: 5-digit US ZIP code for the principal office address (placeholders 00000/99999 nulled).
+      mailing_address_norm: USPS building-level normalized mailing address ('STREET | CITY | ST').
+      registered_agent_name_raw: Verbatim registered agent name as published by the state registry.
+      registered_agent_name_norm: Normalized registered agent name used by the statutory-agent stoplist brake.
+      registered_agent_address_norm: USPS building-level normalized registered agent office address.
+      is_statutory_agent_name: TRUE when registered_agent_name_norm matches a commercial RA seed or dynamic
+        >20-charter fanout brake; forbidden as a merge/blocking key.
+      is_statutory_agent_address: TRUE when registered agent or principal address matches a commercial RA
+        hub, PO_BOX/PMB/CMRA mail-drop, or dynamic >20-charter fanout brake; forbidden as a merge/blocking
+        key.
+      release_date: UTC date of the published state registry export snapshot.
+      source_locator_json: Compact JSON locator naming jurisdiction, request_url, response_sha256, observed_at,
+        ordinal, and raw charter number.
+  state_corporate_managers:
+    label: State charter corporate-only managers and officers
+    subject: reference
+    identity_columns:
+    - charter_id
+    - manager_name_norm
+    - manager_role_raw
+    summary: Corporate entities listed as managers, managing members, officers, or general partners of state-chartered
+      entities. Every natural-person LLC member, officer, director, or organizer and every commercial statutory
+      registered agent is stripped at ingest.
+    coverage: Not a range. Pinned public Secretary of State principals snapshot filtered strictly to corporate
+      managers; all natural-person LLC members, officers, directors, and organizers are excluded at ingest.
+    measured_on: '2026-12-24'
+    grain: One row per unique (charter_id, manager_name_norm, manager_role_raw) corporate manager assertion.
+    columns:
+      charter_id: Managed entity's composite state_charter_id (US-<STATE>|<charter_number>).
+      manager_name_raw: Verbatim corporate manager/officer legal name (strictly non-natural-person, non-statutory-agent).
+      manager_name_norm: Normalized uppercase corporate manager name.
+      manager_role_raw: Verbatim role/title reported by the state registry (e.g. Managing Member, Manager,
+        General Partner).
+      manager_charter_id_optional: Optional composite state_charter_id of the corporate manager when explicitly
+        reported by the state registry.
+      source_locator_json: Compact JSON locator pointing to the retained state principals/officers export
+        row.
+  state_statutory_agent_stoplist:
+    label: Statutory registered-agent and commercial mail-drop stoplist
+    subject: reference
+    identity_columns:
+    - entry_kind
+    - normalized_key
+    summary: Combined deterministic seed list and dynamic DuckDB >20-charter high-fanout brake for commercial
+      registered-agent names, commercial RA office buildings, and PO_BOX/PMB/CMRA mail-drops. Consumed read-only
+      by SpicyEntities Stream 4A and Stream 4B to forbid false merges and blocking collapses.
+    coverage: Not a range. Snapshot stoplist combining deterministic commercial registered-agent seeds with
+      dynamic >20-charter high-fanout keys mined over the corresponding state_business_charters build.
+    measured_on: '2026-12-24'
+    grain: One row per (entry_kind, normalized_key) stoplisted registered agent name or building address.
+    columns:
+      entry_kind: 'Stoplist key domain: ''agent_name'' or ''address''.'
+      normalized_key: Canonical uppercase suffix-stripped registered-agent name or USPS building key ('STREET
+        | CITY | ST').
+      distinct_charter_count: Count of distinct state_charter_id filings observed at this key in the corpus
+        (0 for unobserved deterministic seeds).
+      jurisdictions: JSON array of ISO 3166-2 jurisdictions (e.g. ['US-CT','US-DE']) where this key was observed.
+      source_basis: 'Basis for stoplisting: ''seed_known_ra'', ''dynamic_fanout_gt_20'', ''both'', or ''mail_drop_pobox''.'

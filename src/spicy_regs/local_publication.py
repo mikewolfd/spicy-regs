@@ -89,6 +89,7 @@ LOCAL_FAMILIES = frozenset({
     "sec-edgar",
     "sec-foia-adv",
     "senate-disclosures",
+    "state-charters",
     "table3-history",
     "foreign-assistance",
     "usac-erate",
@@ -236,6 +237,9 @@ def _family_schemas(family: str) -> dict | None:
         return SCHEMAS
     if family == "senate-disbursements":
         from spicy_regs.schemas.senate_disbursements import SCHEMAS
+        return SCHEMAS
+    if family == "state-charters":
+        from spicy_regs.transforms.build_state_charters import SCHEMAS
         return SCHEMAS
     if family == "table3-history":
         from spicy_regs.sources.table3_history import SCHEMAS

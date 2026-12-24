@@ -337,6 +337,13 @@ JOINS: tuple[Join, ...] = (
           "epa_tri_facilities", ("reporting_year", "tri_facility_id"), 0, 0, "unmeasured",
           "EPA TRI chemical release rows belong 1:1 to their (reporting_year, tri_facility_id) facility-year parent row.",
           expected_cardinality="one"),
+    # Wave 4 state business charters corporate-manager joins (unmeasured until live generation build).
+    _join("state_corporate_managers", "charter_id", "state_business_charters", "state_charter_id", 0, 0, "unmeasured",
+          "Corporate manager rows reference the managed entity's composite state_charter_id from the same state-charters snapshot.",
+          expected_cardinality="one"),
+    _join("state_corporate_managers", "manager_charter_id_optional", "state_business_charters", "state_charter_id", 0, 0, "unmeasured",
+          "When a state registry supplies an explicit corporate manager charter ID within covered states, it references state_business_charters.state_charter_id.",
+          expected_cardinality="one"),
     # The bill family and the tables that name its bills.
     _join("bill_actions", "bill_id", _BILL, "bill_id", 38_559, 0),
     _join("bill_cosponsors", "bill_id", _BILL, "bill_id", 0, 0, "unmeasured",

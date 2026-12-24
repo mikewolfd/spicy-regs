@@ -412,6 +412,11 @@ FAMILY_TABLES: dict[str, tuple[str, ...]] = {
     "senate-disbursements": tuple(sorted(SENATE_DISBURSEMENT_TABLES)),
     "senate-disclosures": ("senate_disclosure_reports", "senate_disclosure_transactions"),
     "senate-expenditures": ("senate_expenditures", "senate_expenditures_document_file_outcomes"),
+    "state-charters": (
+        "state_business_charters",
+        "state_corporate_managers",
+        "state_statutory_agent_stoplist",
+    ),
     "statute-compilations": ("statute_compilation_sections", "statute_compilations"),
     "table3-history": ("table3_historical_records",),
     "treasury-fiscal": (
@@ -480,6 +485,7 @@ FAMILY_DOMAIN_ASSIGNMENTS: dict[str, tuple[str, tuple[str, ...]]] = {
     "pudl-sec-ex21": ("SpicyEntities", ("spicygov",)),
     "sam-entities": ("SpicyEntities", ("spicygov",)),
     "sam-exclusions": ("SpicyEntities", ("spicygov",)),
+    "state-charters": ("SpicyEntities", ("spicygov",)),
     "usac-erate": ("SpicyEntities", ("spicygov",)),
     "usaspending-recipients": ("SpicyEntities", ("spicygov",)),
     # Regulatory / executive / courts / campaign finance / spending -> spicygov

@@ -29698,6 +29698,222 @@
       "position_record_id"
     ]
   },
+  "state_business_charters": {
+    "table": "state_business_charters",
+    "label": "U.S. state business charters",
+    "summary": "One row per jurisdiction-scoped state corporate charter filing (US-<STATE>|<charter_number>), partitioned by jurisdiction. Preserves charter numbers strictly as text (including leading zeros), keeps blank publisher status verbatim as 'unknown', and flags commercial registered-agent names and mail-drop/high-fanout addresses.",
+    "coverage": "Not a range. Pinned public Secretary of State bulk registry snapshot starting with the Connecticut Socrata canary (US-CT) and expanding to additional free bulk states; blocked endpoints are recorded as explicit unavailable_gap receipts without bypassing WAF or CAPTCHA gates.",
+    "kind": "not_a_range",
+    "measured_on": "2026-12-24",
+    "data_quality": null,
+    "columns": [
+      {
+        "column_name": "state_charter_id",
+        "column_type": "VARCHAR",
+        "description": "Composite RefSpec state-charter-id formatted as US-<STATE>|<charter_number> preserving leading zeros verbatim."
+      },
+      {
+        "column_name": "jurisdiction",
+        "column_type": "VARCHAR",
+        "description": "ISO 3166-2 US state/territory code (e.g. US-CT, US-NY, US-CO). Partition column."
+      },
+      {
+        "column_name": "charter_number_raw",
+        "column_type": "VARCHAR",
+        "description": "State-issued filing/charter identifier preserved strictly as text (never integer/float coerced)."
+      },
+      {
+        "column_name": "legal_name",
+        "column_type": "VARCHAR",
+        "description": "Registered legal entity name as published by the state registry."
+      },
+      {
+        "column_name": "normalized_name",
+        "column_type": "VARCHAR",
+        "description": "Deterministic uppercase ASCII-normalized legal name for matching and deduplication."
+      },
+      {
+        "column_name": "entity_type_raw",
+        "column_type": "VARCHAR",
+        "description": "Raw publisher legal-entity form (LLC, CORP, LP, LLP, NONPROFIT, FOREIGN_CORP, etc.)."
+      },
+      {
+        "column_name": "domestic_or_foreign",
+        "column_type": "VARCHAR",
+        "description": "Domestic vs foreign qualification indicator ('domestic', 'foreign', or 'unknown')."
+      },
+      {
+        "column_name": "formation_jurisdiction",
+        "column_type": "VARCHAR",
+        "description": "Normalized jurisdiction of formation (e.g. US-DE, US-CT) when reported."
+      },
+      {
+        "column_name": "status_raw",
+        "column_type": "VARCHAR",
+        "description": "Verbatim publisher filing status text (NULL when blank)."
+      },
+      {
+        "column_name": "status_norm",
+        "column_type": "VARCHAR",
+        "description": "Normalized status ('active', 'dissolved', 'forfeited', 'merged', 'withdrawn', 'unknown'); blank status always stays 'unknown'."
+      },
+      {
+        "column_name": "formation_date",
+        "column_type": "DATE",
+        "description": "Date of initial state charter formation or registration."
+      },
+      {
+        "column_name": "dissolution_date",
+        "column_type": "DATE",
+        "description": "Date of dissolution, withdrawal, or termination when reported."
+      },
+      {
+        "column_name": "principal_address_norm",
+        "column_type": "VARCHAR",
+        "description": "USPS building-level normalized principal office address ('STREET | CITY | ST', suite/unit stripped)."
+      },
+      {
+        "column_name": "principal_zip5",
+        "column_type": "VARCHAR",
+        "description": "5-digit US ZIP code for the principal office address (placeholders 00000/99999 nulled)."
+      },
+      {
+        "column_name": "mailing_address_norm",
+        "column_type": "VARCHAR",
+        "description": "USPS building-level normalized mailing address ('STREET | CITY | ST')."
+      },
+      {
+        "column_name": "registered_agent_name_raw",
+        "column_type": "VARCHAR",
+        "description": "Verbatim registered agent name as published by the state registry."
+      },
+      {
+        "column_name": "registered_agent_name_norm",
+        "column_type": "VARCHAR",
+        "description": "Normalized registered agent name used by the statutory-agent stoplist brake."
+      },
+      {
+        "column_name": "registered_agent_address_norm",
+        "column_type": "VARCHAR",
+        "description": "USPS building-level normalized registered agent office address."
+      },
+      {
+        "column_name": "is_statutory_agent_name",
+        "column_type": "BOOLEAN",
+        "description": "TRUE when registered_agent_name_norm matches a commercial RA seed or dynamic >20-charter fanout brake; forbidden as a merge/blocking key."
+      },
+      {
+        "column_name": "is_statutory_agent_address",
+        "column_type": "BOOLEAN",
+        "description": "TRUE when registered agent or principal address matches a commercial RA hub, PO_BOX/PMB/CMRA mail-drop, or dynamic >20-charter fanout brake; forbidden as a merge/blocking key."
+      },
+      {
+        "column_name": "release_date",
+        "column_type": "DATE",
+        "description": "UTC date of the published state registry export snapshot."
+      },
+      {
+        "column_name": "source_locator_json",
+        "column_type": "VARCHAR",
+        "description": "Compact JSON locator naming jurisdiction, request_url, response_sha256, observed_at, ordinal, and raw charter number."
+      }
+    ],
+    "subject": "reference",
+    "grain": "One row per composite state_charter_id (US-<STATE>|<charter_number>) in the latest verified state bulk snapshot.",
+    "identity_columns": [
+      "state_charter_id"
+    ]
+  },
+  "state_corporate_managers": {
+    "table": "state_corporate_managers",
+    "label": "State charter corporate-only managers and officers",
+    "summary": "Corporate entities listed as managers, managing members, officers, or general partners of state-chartered entities. Every natural-person LLC member, officer, director, or organizer and every commercial statutory registered agent is stripped at ingest.",
+    "coverage": "Not a range. Pinned public Secretary of State principals snapshot filtered strictly to corporate managers; all natural-person LLC members, officers, directors, and organizers are excluded at ingest.",
+    "kind": "not_a_range",
+    "measured_on": "2026-12-24",
+    "data_quality": null,
+    "columns": [
+      {
+        "column_name": "charter_id",
+        "column_type": "VARCHAR",
+        "description": "Managed entity's composite state_charter_id (US-<STATE>|<charter_number>)."
+      },
+      {
+        "column_name": "manager_name_raw",
+        "column_type": "VARCHAR",
+        "description": "Verbatim corporate manager/officer legal name (strictly non-natural-person, non-statutory-agent)."
+      },
+      {
+        "column_name": "manager_name_norm",
+        "column_type": "VARCHAR",
+        "description": "Normalized uppercase corporate manager name."
+      },
+      {
+        "column_name": "manager_role_raw",
+        "column_type": "VARCHAR",
+        "description": "Verbatim role/title reported by the state registry (e.g. Managing Member, Manager, General Partner)."
+      },
+      {
+        "column_name": "manager_charter_id_optional",
+        "column_type": "VARCHAR",
+        "description": "Optional composite state_charter_id of the corporate manager when explicitly reported by the state registry."
+      },
+      {
+        "column_name": "source_locator_json",
+        "column_type": "VARCHAR",
+        "description": "Compact JSON locator pointing to the retained state principals/officers export row."
+      }
+    ],
+    "subject": "reference",
+    "grain": "One row per unique (charter_id, manager_name_norm, manager_role_raw) corporate manager assertion.",
+    "identity_columns": [
+      "charter_id",
+      "manager_name_norm",
+      "manager_role_raw"
+    ]
+  },
+  "state_statutory_agent_stoplist": {
+    "table": "state_statutory_agent_stoplist",
+    "label": "Statutory registered-agent and commercial mail-drop stoplist",
+    "summary": "Combined deterministic seed list and dynamic DuckDB >20-charter high-fanout brake for commercial registered-agent names, commercial RA office buildings, and PO_BOX/PMB/CMRA mail-drops. Consumed read-only by SpicyEntities Stream 4A and Stream 4B to forbid false merges and blocking collapses.",
+    "coverage": "Not a range. Snapshot stoplist combining deterministic commercial registered-agent seeds with dynamic >20-charter high-fanout keys mined over the corresponding state_business_charters build.",
+    "kind": "not_a_range",
+    "measured_on": "2026-12-24",
+    "data_quality": null,
+    "columns": [
+      {
+        "column_name": "entry_kind",
+        "column_type": "VARCHAR",
+        "description": "Stoplist key domain: 'agent_name' or 'address'."
+      },
+      {
+        "column_name": "normalized_key",
+        "column_type": "VARCHAR",
+        "description": "Canonical uppercase suffix-stripped registered-agent name or USPS building key ('STREET | CITY | ST')."
+      },
+      {
+        "column_name": "distinct_charter_count",
+        "column_type": "BIGINT",
+        "description": "Count of distinct state_charter_id filings observed at this key in the corpus (0 for unobserved deterministic seeds)."
+      },
+      {
+        "column_name": "jurisdictions",
+        "column_type": "VARCHAR",
+        "description": "JSON array of ISO 3166-2 jurisdictions (e.g. ['US-CT','US-DE']) where this key was observed."
+      },
+      {
+        "column_name": "source_basis",
+        "column_type": "VARCHAR",
+        "description": "Basis for stoplisting: 'seed_known_ra', 'dynamic_fanout_gt_20', 'both', or 'mail_drop_pobox'."
+      }
+    ],
+    "subject": "reference",
+    "grain": "One row per (entry_kind, normalized_key) stoplisted registered agent name or building address.",
+    "identity_columns": [
+      "entry_kind",
+      "normalized_key"
+    ]
+  },
   "hospital_cost_reports": {
     "table": "hospital_cost_reports",
     "label": "Hospital cost reports",

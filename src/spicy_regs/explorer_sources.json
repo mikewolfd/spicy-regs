@@ -477,6 +477,13 @@
       "url": "https://www.opm.gov/about-us/open-government/plum-reporting/",
       "kind": "government",
       "note": "Occupied political-appointee executive positions (PAS, PA, NA, SC; career CA and vacant seats excluded)."
+    },
+    "state-charters": {
+      "id": "state-charters",
+      "name": "U.S. State Secretary of State Business Charters (CT Canary + 10 Free Bulk States)",
+      "url": "https://data.ct.gov/Business/Business-Registry/n7gp-d28j",
+      "kind": "government",
+      "note": "Leading-zero-preserving composite state charter filings (US-<STATE>|<charter_number>), corporate-only managers (natural persons stripped at ingest), and dynamic >20-fanout statutory-agent / mail-drop stoplist."
     }
   },
   "families": {
@@ -1132,6 +1139,11 @@
     "opm-plumbook": {
       "sources": [
         "opm-plumbook"
+      ]
+    },
+    "state-charters": {
+      "sources": [
+        "state-charters"
       ]
     }
   },
@@ -2060,6 +2072,21 @@
     "opm_plum_positions": {
       "sources": [
         "opm-plumbook"
+      ]
+    },
+    "state_business_charters": {
+      "sources": [
+        "state-charters"
+      ]
+    },
+    "state_corporate_managers": {
+      "sources": [
+        "state-charters"
+      ]
+    },
+    "state_statutory_agent_stoplist": {
+      "sources": [
+        "state-charters"
       ]
     }
   }

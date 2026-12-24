@@ -657,6 +657,9 @@ TABLES: tuple[str, ...] = (
     "epa_tri_facilities",
     "epa_tri_releases",
     "opm_plum_positions",
+    "state_business_charters",
+    "state_corporate_managers",
+    "state_statutory_agent_stoplist",
     "hospital_cost_reports", "hospital_cost_report_cells", "hospital_cost_report_measures",
     "grants_opportunity_observations",
     "fara_registrants",
@@ -889,6 +892,9 @@ MCP_QUERYABLE: frozenset[str] = frozenset(
         "epa_tri_facilities",
         "epa_tri_releases",
         "opm_plum_positions",
+        "state_business_charters",
+        "state_corporate_managers",
+        "state_statutory_agent_stoplist",
         "hospital_cost_reports", "hospital_cost_report_cells", "hospital_cost_report_measures",
         "grants_opportunity_observations",
         "fara_registrants",
@@ -1222,6 +1228,7 @@ def expected_schemas(*, native: bool = True) -> dict[str, list[tuple[str, str]]]
     from spicy_regs.transforms.build_usac_erate import SCHEMAS as USAC_ERATE_SCHEMAS
     from spicy_regs.transforms.build_epa_tri import SCHEMAS as EPA_TRI_SCHEMAS
     from spicy_regs.transforms.build_opm_plumbook import SCHEMAS as OPM_PLUMBOOK_SCHEMAS
+    from spicy_regs.transforms.build_state_charters import SCHEMAS as STATE_CHARTERS_SCHEMAS
     from spicy_regs.transforms.build_hospital_cost_reports import SCHEMAS as HOSPITAL_SCHEMAS
     from spicy_regs.transforms.build_treasury_fiscal import SCHEMAS as TREASURY_SCHEMAS
     from spicy_regs.transforms.build_cbo_data import SCHEMAS as CBO_DATA_SCHEMAS
@@ -1383,6 +1390,7 @@ def expected_schemas(*, native: bool = True) -> dict[str, list[tuple[str, str]]]
         **USAC_ERATE_SCHEMAS,
         **EPA_TRI_SCHEMAS,
         **OPM_PLUMBOOK_SCHEMAS,
+        **STATE_CHARTERS_SCHEMAS,
         **HOSPITAL_SCHEMAS,
         **TREASURY_SCHEMAS,
         **CBO_DATA_SCHEMAS,
