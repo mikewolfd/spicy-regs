@@ -1,0 +1,522 @@
+{
+  "apiVersion": "v3.2.0",
+  "kind": "DataContract",
+  "id": "urn:spicy-regs:odcs:family:epa-tri",
+  "version": "1.0.0",
+  "name": "spicy-regs epa-tri",
+  "status": "active",
+  "domain": "spicygov",
+  "dataProduct": "spicygov",
+  "description": {
+    "purpose": "Deterministic ODCS v3.2.0 DataContract for spicy-regs publication family 'epa-tri' (2 table(s)), targeting DDK domain 'spicygov'.",
+    "usage": "Verify Parquet Arrow schema parity before publishing or consuming generations."
+  },
+  "tags": [
+    "ddk-domain:spicygov",
+    "ddk-secondary-domain:SpicyEntities",
+    "family:epa-tri",
+    "subject:reference"
+  ],
+  "schema": [
+    {
+      "id": "epa_tri_facilities",
+      "name": "epa_tri_facilities",
+      "physicalName": "epa_tri_facilities.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "EPA TRI reporting facilities and parent companies",
+      "description": "Annual Toxics Release Inventory facility registry metadata (TRIFD, FRS ID, NAICS, standardized parent company, parent DUNS) from official EPA TRI Basic Data Files (forbidding broken mv_tri_basic_download).",
+      "properties": [
+        {
+          "name": "facility_year_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "Deterministic identifier combining reporting_year and tri_facility_id."
+        },
+        {
+          "name": "reporting_year",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i32"
+          },
+          "physicalType": "Int32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "INTEGER"
+            }
+          ],
+          "description": "EPA TRI calendar reporting year."
+        },
+        {
+          "name": "tri_facility_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "15-character EPA TRI Facility ID (5-digit ZIP prefix plus 10 uppercase alphanumerics; non-merge facility key)."
+        },
+        {
+          "name": "frs_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "12-digit EPA Facility Registry Service ID starting with 1100 when valid (non-merge facility key)."
+        },
+        {
+          "name": "frs_status",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Validation status of frs_id (valid, invalid_format, absent)."
+        },
+        {
+          "name": "facility_name",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Reported industrial facility name."
+        },
+        {
+          "name": "city",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Facility city."
+        },
+        {
+          "name": "county",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Facility county."
+        },
+        {
+          "name": "state",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Two-letter facility state code."
+        },
+        {
+          "name": "zip5",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Leading-zero-preserving 5-digit facility ZIP code."
+        },
+        {
+          "name": "naics_primary",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Primary 6-digit NAICS industry code."
+        },
+        {
+          "name": "industry_sector",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "EPA TRI industry sector label."
+        },
+        {
+          "name": "parent_company_name",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Facility-reported parent company name."
+        },
+        {
+          "name": "standardized_parent_company_name",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "EPA-standardized corporate parent name."
+        },
+        {
+          "name": "parent_company_db_num",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Reported parent company Dun & Bradstreet number when present."
+        },
+        {
+          "name": "source_locator_json",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "JSON provenance locator retaining TRI Basic ZIP URL, SHA-256, CSV member, and row ordinal."
+        }
+      ],
+      "dataGranularityDescription": "One EPA TRI reporting facility per reporting year keyed by facility_year_id.",
+      "tags": [
+        "subject:reference",
+        "coverage:window"
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "e6545012025cc716c5b11c2c6545ce6add985e6b4534946130f4425c14847a7a"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "facility_year_id"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "epa_tri_releases",
+      "name": "epa_tri_releases",
+      "physicalName": "epa_tri_releases.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "EPA TRI chemical release totals",
+      "description": "Facility-chemical release quantities kept strictly in spicy-regs (never exported into spicyentities).",
+      "properties": [
+        {
+          "name": "release_record_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "Deterministic SHA-256 identifier of the facility-chemical release record."
+        },
+        {
+          "name": "reporting_year",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i32"
+          },
+          "physicalType": "Int32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "INTEGER"
+            }
+          ],
+          "description": "EPA TRI calendar reporting year."
+        },
+        {
+          "name": "tri_facility_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "15-character EPA TRI Facility ID linking to epa_tri_facilities."
+        },
+        {
+          "name": "chemical_name",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "EPA TRI listed toxic chemical name."
+        },
+        {
+          "name": "unit_of_measure",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Reported release unit (Pounds or Grams)."
+        },
+        {
+          "name": "total_releases",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal reported total releases string preserving publisher precision."
+        },
+        {
+          "name": "onsite_releases",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal reported on-site releases string."
+        },
+        {
+          "name": "offsite_releases",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal reported off-site releases string."
+        },
+        {
+          "name": "source_locator_json",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "JSON provenance locator retaining TRI Basic ZIP URL, SHA-256, CSV member, and row ordinal."
+        }
+      ],
+      "dataGranularityDescription": "One facility-year-chemical release record keyed by release_record_id.",
+      "tags": [
+        "subject:reference",
+        "coverage:window"
+      ],
+      "relationships": [
+        {
+          "id": "fk-epa_tri_releases-reporting_year_tri_facility_id-to-epa_tri_facilities-reporting_year_tri_facility_id",
+          "type": "foreignKey",
+          "from": [
+            "epa_tri_releases.reporting_year",
+            "epa_tri_releases.tri_facility_id"
+          ],
+          "to": [
+            "epa_tri_facilities.reporting_year",
+            "epa_tri_facilities.tri_facility_id"
+          ],
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "unmeasured"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "epa-tri"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "EPA TRI chemical release rows belong 1:1 to their (reporting_year, tri_facility_id) facility-year parent row."
+            }
+          ]
+        }
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "00499c1425a7c3bf2310969baa1ed5e96f1d82cd1f704ea47d5fa65884a02d49"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "release_record_id"
+          ]
+        }
+      ]
+    }
+  ],
+  "customProperties": [
+    {
+      "vendor": "ddk",
+      "property": "targetDomain",
+      "value": "spicygov"
+    },
+    {
+      "vendor": "ddk",
+      "property": "secondaryDomains",
+      "value": [
+        "SpicyEntities"
+      ]
+    },
+    {
+      "vendor": "ddk",
+      "property": "arrowSchemaProfile",
+      "value": "urn:ddk:odcs:arrow-declaration:3"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "family",
+      "value": "epa-tri"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "pilotWave",
+      "value": false
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "tableMetadataSha256",
+      "value": "0f180108022e6bc576ca3f5274b1e67e4e1e8a46c449b6b4eac8ee0b60155f50"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "tableJoinsSha256",
+      "value": "399fe186fbd17179d3fd437afc098be7707494d33b08ca2f1aa38a496fcbfe45"
+    }
+  ]
+}

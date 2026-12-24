@@ -1,0 +1,1296 @@
+{
+  "apiVersion": "v3.2.0",
+  "kind": "DataContract",
+  "id": "urn:spicy-regs:odcs:family:cms-ownership",
+  "version": "1.0.0",
+  "name": "spicy-regs cms-ownership",
+  "status": "active",
+  "domain": "spicygov",
+  "dataProduct": "spicygov",
+  "description": {
+    "purpose": "Deterministic ODCS v3.2.0 DataContract for spicy-regs publication family 'cms-ownership' (4 table(s)), targeting DDK domain 'spicygov'.",
+    "usage": "Verify Parquet Arrow schema parity before publishing or consuming generations."
+  },
+  "tags": [
+    "ddk-domain:spicygov",
+    "ddk-secondary-domain:SpicyEntities",
+    "family:cms-ownership",
+    "subject:reference"
+  ],
+  "schema": [
+    {
+      "id": "cms_ma_plan_parents",
+      "name": "cms_ma_plan_parents",
+      "physicalName": "cms_ma_plan_parents.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "CMS Medicare Advantage and Part D contract parent organizations",
+      "description": "Pinned CMS Medicare Advantage and Part D contract-to-legal-entity-to-parent-organization crosswalks keyed by contract_id and plan_year.",
+      "properties": [
+        {
+          "name": "contract_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "5-character CMS MA/Part D contract identifier matching ^[HEMRS][0-9]{4}$."
+        },
+        {
+          "name": "plan_year",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i32"
+          },
+          "physicalType": "Int32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "INTEGER"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 2,
+          "description": "Contract plan year."
+        },
+        {
+          "name": "legal_entity_name",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Legal contracting organization name."
+        },
+        {
+          "name": "parent_organization_name",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Parent holding/insurer organization name reported by CMS."
+        },
+        {
+          "name": "organization_type",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "CMS organization type classification (e.g. Local CCP, PDP)."
+        },
+        {
+          "name": "plan_type",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "CMS plan type classification (e.g. HMO/HMOPOS, Local PPO)."
+        },
+        {
+          "name": "release_date",
+          "logicalType": "date",
+          "logicalTypeOptions": {
+            "format": "yyyy-MM-dd"
+          },
+          "physicalType": "Date32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DATE"
+            }
+          ],
+          "description": "Release date of the pinned CMS contract file."
+        },
+        {
+          "name": "source_locator_json",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "JSON provenance locator retaining raw_contract_id, member_name, csv_record, and response_sha256."
+        }
+      ],
+      "dataGranularityDescription": "One CMS Medicare Advantage or Part D contract legal-entity-to-parent crosswalk keyed by (contract_id, plan_year).",
+      "tags": [
+        "subject:reference",
+        "coverage:not_a_range"
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "e0b2d4b13f3bb56346482cb4763ac26c76d864ac918caa18a1117bbfdec9c533"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "contract_id",
+            "plan_year"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "cms_provider_chows",
+      "name": "cms_provider_chows",
+      "physicalName": "cms_provider_chows.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "CMS PECOS healthcare provider changes of ownership (CHOW)",
+      "description": "Historical and active CMS Change of Ownership transitions linking seller and buyer PAC IDs, NPIs, and facility CCNs with exact effective dates.",
+      "properties": [
+        {
+          "name": "chow_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "Deterministic SHA-256 identifier of the CHOW transition row."
+        },
+        {
+          "name": "provider_type",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Provider facility category: hospital, snf, hha, or hospice."
+        },
+        {
+          "name": "ccn",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Primary facility CCN (buyer CCN, falling back to seller CCN)."
+        },
+        {
+          "name": "seller_ccn",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "6-character CCN reported for the seller."
+        },
+        {
+          "name": "buyer_ccn",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "6-character CCN reported for the buyer."
+        },
+        {
+          "name": "seller_pac_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "10-digit zero-padded PAC ID of the selling operator."
+        },
+        {
+          "name": "seller_npi",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "10-digit NPI reported for the seller."
+        },
+        {
+          "name": "seller_name",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Legal organization name of the seller."
+        },
+        {
+          "name": "buyer_pac_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "10-digit zero-padded PAC ID of the acquiring operator."
+        },
+        {
+          "name": "buyer_npi",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "10-digit NPI reported for the buyer."
+        },
+        {
+          "name": "buyer_name",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Legal organization name of the buyer."
+        },
+        {
+          "name": "effective_date",
+          "logicalType": "date",
+          "logicalTypeOptions": {
+            "format": "yyyy-MM-dd"
+          },
+          "physicalType": "Date32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DATE"
+            }
+          ],
+          "description": "Stated CHOW effective date."
+        },
+        {
+          "name": "chow_type",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "CHOW type code (e.g. CH Change of Ownership, AM Acquisition/Merger)."
+        },
+        {
+          "name": "chow_type_text",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal CMS CHOW type description."
+        },
+        {
+          "name": "release_date",
+          "logicalType": "date",
+          "logicalTypeOptions": {
+            "format": "yyyy-MM-dd"
+          },
+          "physicalType": "Date32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DATE"
+            }
+          ],
+          "description": "Catalog release startDate for the pinned PECOS drop."
+        },
+        {
+          "name": "source_locator_json",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "JSON provenance locator retaining raw buyer/seller PAC IDs, enrollment IDs, and CSV coordinates."
+        }
+      ],
+      "dataGranularityDescription": "One PECOS change-of-ownership seller-to-buyer transition event keyed by chow_id.",
+      "tags": [
+        "subject:reference",
+        "coverage:not_a_range"
+      ],
+      "relationships": [
+        {
+          "id": "fk-cms_provider_chows-buyer_pac_id-to-cms_provider_enrollments-pac_id",
+          "type": "foreignKey",
+          "from": "cms_provider_chows.buyer_pac_id",
+          "to": "cms_provider_enrollments.pac_id",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "unmeasured"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "many"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "cms-ownership"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Links CHOW buyers to PECOS enrolled operators by 10-digit PAC ID (never join operators on facility CCN alone)."
+            }
+          ]
+        }
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "3a93d1ab50fc4b0d3c61ed389a8f4ba340e3170f6a0efb31da42eb8d066a590c"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "chow_id"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "cms_provider_enrollments",
+      "name": "cms_provider_enrollments",
+      "physicalName": "cms_provider_enrollments.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "CMS PECOS healthcare provider enrollments",
+      "description": "Pinned CMS PECOS Medicare provider enrollments across Hospitals, Skilled Nursing Facilities (SNF), Home Health Agencies (HHA), and Hospices with 10-digit zero-padded PAC IDs, 6-char CCNs, and 10-digit NPIs.",
+      "properties": [
+        {
+          "name": "enrollment_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 2,
+          "description": "CMS PECOS enrollment identifier."
+        },
+        {
+          "name": "pac_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "10-digit zero-padded PECOS Associate Control (PAC) ID (non-zero; raw string preserved in source_locator_json)."
+        },
+        {
+          "name": "ccn",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "6-character CMS Certification Number (facility slot, never a legal-entity merge key)."
+        },
+        {
+          "name": "npi",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "urn",
+              "value": "urn:ref:nppes-provider:"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:entity"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:healthcare:concept:npi"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "National Provider Identifier assigned to a health care provider."
+            }
+          ],
+          "description": "10-digit National Provider Identifier preserved as text.",
+          "logicalTypeOptions": {
+            "pattern": "^[0-9]{10}$"
+          }
+        },
+        {
+          "name": "provider_type",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "Provider facility category: hospital, snf, hha, or hospice."
+        },
+        {
+          "name": "legal_name",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal ORGANIZATION NAME reported in PECOS."
+        },
+        {
+          "name": "dba_name",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal DOING BUSINESS AS NAME reported in PECOS."
+        },
+        {
+          "name": "city",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Practice location city."
+        },
+        {
+          "name": "state",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Two-letter practice location state abbreviation."
+        },
+        {
+          "name": "zip5",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Leading-zero-preserving 5-digit ZIP prefix."
+        },
+        {
+          "name": "incorporation_state",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Two-letter state of incorporation when reported."
+        },
+        {
+          "name": "incorporation_date",
+          "logicalType": "date",
+          "logicalTypeOptions": {
+            "format": "yyyy-MM-dd"
+          },
+          "physicalType": "Date32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DATE"
+            }
+          ],
+          "description": "Incorporation date parsed from MM/DD/YYYY or YYYY-MM-DD."
+        },
+        {
+          "name": "proprietary_nonprofit",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal PECOS proprietary/nonprofit indicator (P/N)."
+        },
+        {
+          "name": "release_date",
+          "logicalType": "date",
+          "logicalTypeOptions": {
+            "format": "yyyy-MM-dd"
+          },
+          "physicalType": "Date32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DATE"
+            }
+          ],
+          "description": "Catalog release startDate for the pinned PECOS drop."
+        },
+        {
+          "name": "source_locator_json",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "JSON provenance locator retaining raw_pac_id, raw_ccn, raw_npi, csv_record, and response_sha256."
+        }
+      ],
+      "dataGranularityDescription": "One pinned PECOS provider enrollment record keyed by (provider_type, enrollment_id). CCN identifies a facility certification slot and is never a legal-entity merge key.",
+      "tags": [
+        "subject:reference",
+        "coverage:not_a_range"
+      ],
+      "relationships": [
+        {
+          "id": "fk-cms_provider_enrollments-npi-to-cms_medicare_provider-npi",
+          "type": "foreignKey",
+          "from": "cms_provider_enrollments.npi",
+          "to": "cms_medicare_provider.npi",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "unmeasured"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "cms-medicare-provider"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "keyNormalization",
+              "value": {
+                "child_transforms": [
+                  "nonempty"
+                ],
+                "parent_transforms": [
+                  "nonempty"
+                ]
+              }
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Crosswalk from PECOS facility enrollments to Part B cms_medicare_provider (filter downstream to entity_type = 'O'; Part A-only facilities stay unjoined and multi-PAC NPIs require disambiguation)."
+            }
+          ]
+        }
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "c564859cd52ebb4552fcd2693a125b790c4e2eb5e6a182a21f45efb2a6ba0536"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "provider_type",
+            "enrollment_id"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "cms_provider_owners",
+      "name": "cms_provider_owners",
+      "physicalName": "cms_provider_owners.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "CMS PECOS healthcare provider ownership and managerial control",
+      "description": "Pinned CMS PECOS All-Owners and CHOW Owner disclosures across Hospitals, SNFs, HHAs, and Hospices, preserving publisher PE/REIT/holding/chain flags and nullable Decimal(6,2) ownership percentages while withholding individual owner PII.",
+      "properties": [
+        {
+          "name": "ownership_record_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "Deterministic SHA-256 identifier of the source ownership disclosure row."
+        },
+        {
+          "name": "enrollment_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Enrollee PECOS enrollment identifier."
+        },
+        {
+          "name": "provider_type",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Provider facility category: hospital, snf, hha, or hospice."
+        },
+        {
+          "name": "enrollee_pac_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "10-digit zero-padded PAC ID of the enrolled healthcare provider."
+        },
+        {
+          "name": "enrollee_org_name",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal ORGANIZATION NAME of the enrolled healthcare provider from the owner disclosure row."
+        },
+        {
+          "name": "enrollee_ccn",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "6-character CCN enriched from matching (provider_type, enrollment_id) when present."
+        },
+        {
+          "name": "enrollee_npi",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "10-digit NPI enriched from matching (provider_type, enrollment_id) when present."
+        },
+        {
+          "name": "owner_pac_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "10-digit zero-padded PAC ID of the owning or managing party."
+        },
+        {
+          "name": "type_owner",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal CMS owner type code: 'O' (Organization) or 'I' (Individual)."
+        },
+        {
+          "name": "owner_org_name",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Organization owner legal name; strictly NULL when type_owner = 'I'."
+        },
+        {
+          "name": "owner_role_code",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal PECOS owner role code (e.g. 34 direct, 35 indirect, 43 operational/managerial control, 72 SNF ADP)."
+        },
+        {
+          "name": "owner_role_text",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal PECOS owner role description."
+        },
+        {
+          "name": "association_date",
+          "logicalType": "date",
+          "logicalTypeOptions": {
+            "format": "yyyy-MM-dd"
+          },
+          "physicalType": "Date32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DATE"
+            }
+          ],
+          "description": "Ownership or managerial association effective date."
+        },
+        {
+          "name": "percentage_ownership",
+          "logicalType": "number",
+          "physicalType": "decimal128(6,2)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(6,2)"
+            }
+          ],
+          "description": "Nullable stated ownership percentage; blank cells stay NULL and are never coerced to 0.00."
+        },
+        {
+          "name": "is_private_equity",
+          "logicalType": "boolean",
+          "physicalType": "Boolean",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BOOLEAN"
+            }
+          ],
+          "description": "Nullable publisher PRIVATE EQUITY COMPANY - OWNER flag."
+        },
+        {
+          "name": "is_reit",
+          "logicalType": "boolean",
+          "physicalType": "Boolean",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BOOLEAN"
+            }
+          ],
+          "description": "Nullable publisher REIT - OWNER flag."
+        },
+        {
+          "name": "is_holding_company",
+          "logicalType": "boolean",
+          "physicalType": "Boolean",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BOOLEAN"
+            }
+          ],
+          "description": "Nullable publisher HOLDING COMPANY - OWNER flag."
+        },
+        {
+          "name": "is_investment_firm",
+          "logicalType": "boolean",
+          "physicalType": "Boolean",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BOOLEAN"
+            }
+          ],
+          "description": "Nullable publisher INVESTMENT FIRM - OWNER flag."
+        },
+        {
+          "name": "is_management_services_co",
+          "logicalType": "boolean",
+          "physicalType": "Boolean",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BOOLEAN"
+            }
+          ],
+          "description": "Nullable publisher MANAGEMENT SERVICES COMPANY - OWNER flag."
+        },
+        {
+          "name": "is_for_profit",
+          "logicalType": "boolean",
+          "physicalType": "Boolean",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BOOLEAN"
+            }
+          ],
+          "description": "Nullable publisher FOR PROFIT - OWNER flag."
+        },
+        {
+          "name": "is_nonprofit",
+          "logicalType": "boolean",
+          "physicalType": "Boolean",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BOOLEAN"
+            }
+          ],
+          "description": "Nullable publisher NON PROFIT - OWNER flag."
+        },
+        {
+          "name": "is_chain_home_office",
+          "logicalType": "boolean",
+          "physicalType": "Boolean",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BOOLEAN"
+            }
+          ],
+          "description": "Nullable publisher CHAIN HOME OFFICE - OWNER flag."
+        },
+        {
+          "name": "owner_city",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Organization owner city; strictly NULL when type_owner = 'I'."
+        },
+        {
+          "name": "owner_state",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Organization owner state; strictly NULL when type_owner = 'I'."
+        },
+        {
+          "name": "owner_zip5",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Organization owner 5-digit ZIP; strictly NULL when type_owner = 'I'."
+        },
+        {
+          "name": "privacy_segregation",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Privacy segregation marker: 'public_org' for 'O', 'individual_owner_withheld' for 'I'."
+        },
+        {
+          "name": "release_date",
+          "logicalType": "date",
+          "logicalTypeOptions": {
+            "format": "yyyy-MM-dd"
+          },
+          "physicalType": "Date32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DATE"
+            }
+          ],
+          "description": "Catalog release startDate for the pinned PECOS drop."
+        },
+        {
+          "name": "source_locator_json",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "JSON provenance locator with raw PAC IDs, raw flags, and CSV record coordinates (zero individual PII)."
+        }
+      ],
+      "dataGranularityDescription": "One PECOS ownership or managerial control disclosure row keyed by ownership_record_id. Blank percentages stay NULL and individual owner PII is segregated.",
+      "tags": [
+        "subject:reference",
+        "coverage:not_a_range"
+      ],
+      "relationships": [
+        {
+          "id": "fk-cms_provider_owners-provider_type_enrollment_id-to-cms_provider_enrollments-provider_type_enrollment_id",
+          "type": "foreignKey",
+          "from": [
+            "cms_provider_owners.provider_type",
+            "cms_provider_owners.enrollment_id"
+          ],
+          "to": [
+            "cms_provider_enrollments.provider_type",
+            "cms_provider_enrollments.enrollment_id"
+          ],
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "unmeasured"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "cms-ownership"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Links PECOS ownership disclosures to enrolled healthcare facility metadata by composite (provider_type, enrollment_id); CHOW-owner historical enrollments may be absent from the current enrollment snapshot."
+            }
+          ]
+        }
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "b61ed161d045b04e21df4d387e309b0546370cc756090306337ebd016af28927"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "ownership_record_id"
+          ]
+        }
+      ]
+    }
+  ],
+  "customProperties": [
+    {
+      "vendor": "ddk",
+      "property": "targetDomain",
+      "value": "spicygov"
+    },
+    {
+      "vendor": "ddk",
+      "property": "secondaryDomains",
+      "value": [
+        "SpicyEntities"
+      ]
+    },
+    {
+      "vendor": "ddk",
+      "property": "arrowSchemaProfile",
+      "value": "urn:ddk:odcs:arrow-declaration:3"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "family",
+      "value": "cms-ownership"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "pilotWave",
+      "value": false
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "tableMetadataSha256",
+      "value": "0f180108022e6bc576ca3f5274b1e67e4e1e8a46c449b6b4eac8ee0b60155f50"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "tableJoinsSha256",
+      "value": "399fe186fbd17179d3fd437afc098be7707494d33b08ca2f1aa38a496fcbfe45"
+    }
+  ]
+}

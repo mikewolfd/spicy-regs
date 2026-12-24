@@ -1988,12 +1988,12 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "d476ade5a7a44dbb34a9f368637ac5074245eff8dc64e6b82ebc73a87f29b981"
+      "value": "0f180108022e6bc576ca3f5274b1e67e4e1e8a46c449b6b4eac8ee0b60155f50"
     },
     {
       "vendor": "spicy-regs",
       "property": "tableJoinsSha256",
-      "value": "f685512d9365c05a5df5b3ff6f09e5b615ffd5666a36db003a90a04fb9e9b2eb"
+      "value": "399fe186fbd17179d3fd437afc098be7707494d33b08ca2f1aa38a496fcbfe45"
     }
   ]
 }

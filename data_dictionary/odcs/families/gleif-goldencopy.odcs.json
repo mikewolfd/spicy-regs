@@ -1,0 +1,1545 @@
+{
+  "apiVersion": "v3.2.0",
+  "kind": "DataContract",
+  "id": "urn:spicy-regs:odcs:family:gleif-goldencopy",
+  "version": "1.0.0",
+  "name": "spicy-regs gleif-goldencopy",
+  "status": "active",
+  "domain": "SpicyEntities",
+  "dataProduct": "SpicyEntities",
+  "description": {
+    "purpose": "Deterministic ODCS v3.2.0 DataContract for spicy-regs publication family 'gleif-goldencopy' (8 table(s)), targeting DDK domain 'SpicyEntities'.",
+    "usage": "Verify Parquet Arrow schema parity before publishing or consuming generations."
+  },
+  "tags": [
+    "ddk-domain:SpicyEntities",
+    "ddk-secondary-domain:spicygov",
+    "family:gleif-goldencopy",
+    "subject:reference"
+  ],
+  "schema": [
+    {
+      "id": "gleif_crosswalk_bic",
+      "name": "gleif_crosswalk_bic",
+      "physicalName": "gleif_crosswalk_bic.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "GLEIF BIC-to-LEI crosswalk",
+      "description": "Official GLEIF ISO 9362 BIC to ISO 17442 LEI crosswalk.",
+      "properties": [
+        {
+          "name": "bic",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "ISO 9362 8- or 11-character Business Identifier Code."
+        },
+        {
+          "name": "lei",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:entity"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:corporate:concept:lei"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Legal Entity Identifier (ISO 17442) assigned through the Global Legal Entity Identifier Foundation."
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 2,
+          "description": "ISO 17442 20-character Legal Entity Identifier.",
+          "logicalTypeOptions": {
+            "pattern": "^[A-Z0-9]{20}$"
+          }
+        },
+        {
+          "name": "snapshot_date",
+          "logicalType": "date",
+          "logicalTypeOptions": {
+            "format": "yyyy-MM-dd"
+          },
+          "physicalType": "Date32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DATE"
+            }
+          ],
+          "description": "UTC snapshot date."
+        },
+        {
+          "name": "source_locator_json",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Compact JSON locator."
+        }
+      ],
+      "dataGranularityDescription": "One ISO 9362 BIC-to-LEI crosswalk pair keyed by (bic, lei).",
+      "tags": [
+        "subject:reference",
+        "coverage:not_a_range"
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "f166731113afe63d497a0e0daeb2dc3108194d9735f618372ee6d05adf67decb"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "bic",
+            "lei"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "gleif_crosswalk_gem",
+      "name": "gleif_crosswalk_gem",
+      "physicalName": "gleif_crosswalk_gem.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "GLEIF Global Energy Monitor-to-LEI crosswalk",
+      "description": "Official GLEIF Global Energy Monitor entity ID to LEI crosswalk.",
+      "properties": [
+        {
+          "name": "gem_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "Global Energy Monitor entity identifier."
+        },
+        {
+          "name": "lei",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:entity"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:corporate:concept:lei"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Legal Entity Identifier (ISO 17442) assigned through the Global Legal Entity Identifier Foundation."
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 2,
+          "description": "ISO 17442 20-character Legal Entity Identifier.",
+          "logicalTypeOptions": {
+            "pattern": "^[A-Z0-9]{20}$"
+          }
+        },
+        {
+          "name": "snapshot_date",
+          "logicalType": "date",
+          "logicalTypeOptions": {
+            "format": "yyyy-MM-dd"
+          },
+          "physicalType": "Date32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DATE"
+            }
+          ],
+          "description": "UTC snapshot date."
+        },
+        {
+          "name": "source_locator_json",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Compact JSON locator."
+        }
+      ],
+      "dataGranularityDescription": "One Global Energy Monitor-to-LEI crosswalk pair keyed by (gem_id, lei).",
+      "tags": [
+        "subject:reference",
+        "coverage:not_a_range"
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "02eea8c84a4e943109fd3c34ad5d9dc1910282ba214f1e7458c608f27d7d95e7"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "gem_id",
+            "lei"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "gleif_crosswalk_isin",
+      "name": "gleif_crosswalk_isin",
+      "physicalName": "gleif_crosswalk_isin.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "GLEIF ISIN-to-LEI security reference crosswalk",
+      "description": "Official GLEIF ISO 6166 ISIN security-to-issuer LEI mapping. Strictly a SpicyRegs security reference table, never an organization identity merge key.",
+      "properties": [
+        {
+          "name": "isin",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "ISO 6166 12-character security International Securities Identification Number."
+        },
+        {
+          "name": "lei",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:entity"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:corporate:concept:lei"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Legal Entity Identifier (ISO 17442) assigned through the Global Legal Entity Identifier Foundation."
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 2,
+          "description": "Issuer ISO 17442 20-character Legal Entity Identifier.",
+          "logicalTypeOptions": {
+            "pattern": "^[A-Z0-9]{20}$"
+          }
+        },
+        {
+          "name": "security_mapping_only",
+          "logicalType": "boolean",
+          "physicalType": "Boolean",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BOOLEAN"
+            }
+          ],
+          "description": "Constant TRUE; security-to-issuer reference only, never an org identity merge key."
+        },
+        {
+          "name": "snapshot_date",
+          "logicalType": "date",
+          "logicalTypeOptions": {
+            "format": "yyyy-MM-dd"
+          },
+          "physicalType": "Date32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DATE"
+            }
+          ],
+          "description": "UTC snapshot date."
+        },
+        {
+          "name": "source_locator_json",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Compact JSON locator."
+        }
+      ],
+      "dataGranularityDescription": "One security-only ISO 6166 ISIN-to-LEI reference pair keyed by (isin, lei).",
+      "tags": [
+        "subject:reference",
+        "coverage:not_a_range"
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "ea77d2f4484c88371b8e9809dfbb06cb043578c7828412ae3e4d6a17e85d39ba"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "isin",
+            "lei"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "gleif_crosswalk_mic",
+      "name": "gleif_crosswalk_mic",
+      "physicalName": "gleif_crosswalk_mic.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "GLEIF MIC-to-LEI crosswalk",
+      "description": "Official GLEIF ISO 10383 MIC to ISO 17442 LEI crosswalk.",
+      "properties": [
+        {
+          "name": "mic",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "ISO 10383 4-character Market Identifier Code."
+        },
+        {
+          "name": "lei",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:entity"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:corporate:concept:lei"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Legal Entity Identifier (ISO 17442) assigned through the Global Legal Entity Identifier Foundation."
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 2,
+          "description": "Operating entity ISO 17442 20-character Legal Entity Identifier.",
+          "logicalTypeOptions": {
+            "pattern": "^[A-Z0-9]{20}$"
+          }
+        },
+        {
+          "name": "snapshot_date",
+          "logicalType": "date",
+          "logicalTypeOptions": {
+            "format": "yyyy-MM-dd"
+          },
+          "physicalType": "Date32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DATE"
+            }
+          ],
+          "description": "UTC snapshot date."
+        },
+        {
+          "name": "source_locator_json",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Compact JSON locator."
+        }
+      ],
+      "dataGranularityDescription": "One ISO 10383 MIC-to-LEI crosswalk pair keyed by (mic, lei).",
+      "tags": [
+        "subject:reference",
+        "coverage:not_a_range"
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "05236607a6b3ef8c5cb0a6a58c30640010d5c52268fedc0ddc27073614eea249"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "mic",
+            "lei"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "gleif_crosswalk_oc",
+      "name": "gleif_crosswalk_oc",
+      "physicalName": "gleif_crosswalk_oc.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "GLEIF OpenCorporates-to-LEI crosswalk (ODbL-restricted)",
+      "description": "Official GLEIF OpenCorporates-to-LEI crosswalk carrying license_tier='odbl_restricted'; consumers must honor export_tier before exporting.",
+      "properties": [
+        {
+          "name": "oc_jurisdiction_code",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "OpenCorporates lowercase jurisdiction code (e.g. us_de)."
+        },
+        {
+          "name": "oc_company_number",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "OpenCorporates registry company number."
+        },
+        {
+          "name": "oc_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "OpenCorporates canonical entity identifier or URL."
+        },
+        {
+          "name": "lei",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:entity"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:corporate:concept:lei"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Legal Entity Identifier (ISO 17442) assigned through the Global Legal Entity Identifier Foundation."
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 2,
+          "description": "ISO 17442 20-character Legal Entity Identifier.",
+          "logicalTypeOptions": {
+            "pattern": "^[A-Z0-9]{20}$"
+          }
+        },
+        {
+          "name": "license_tier",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "License tier tag (odbl_restricted); never export into public_clean tables."
+        },
+        {
+          "name": "snapshot_date",
+          "logicalType": "date",
+          "logicalTypeOptions": {
+            "format": "yyyy-MM-dd"
+          },
+          "physicalType": "Date32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DATE"
+            }
+          ],
+          "description": "UTC snapshot date."
+        },
+        {
+          "name": "source_locator_json",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Compact JSON locator."
+        }
+      ],
+      "dataGranularityDescription": "One ODbL-restricted OpenCorporates-to-LEI crosswalk pair keyed by (oc_id, lei).",
+      "tags": [
+        "subject:reference",
+        "coverage:not_a_range"
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "ffe89b3d4e2b306afa31f7bd28da0461d5f81fcd2dd5bc28a013075eb299c862"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "oc_id",
+            "lei"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "gleif_lei_entities",
+      "name": "gleif_lei_entities",
+      "physicalName": "gleif_lei_entities.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "GLEIF Golden Copy Level 1 legal entities",
+      "description": "One row per LEI in a coherent 08:00 UTC GLEIF Golden Copy Level 1 LEI-CDF snapshot. Namespaces local registration-authority IDs as composite gleif_ra_entity (<ra_code>|<jurisdiction>|<native_id>) to prevent Kill #6 bare-number collisions with FDIC RA000744 certificates.",
+      "properties": [
+        {
+          "name": "lei",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:entity"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:corporate:concept:lei"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Legal Entity Identifier (ISO 17442) assigned through the Global Legal Entity Identifier Foundation."
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "ISO 17442 20-character Legal Entity Identifier.",
+          "logicalTypeOptions": {
+            "pattern": "^[A-Z0-9]{20}$"
+          }
+        },
+        {
+          "name": "legal_name",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Registered legal name from Entity.LegalName."
+        },
+        {
+          "name": "legal_jurisdiction",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "ISO 3166 legal jurisdiction code (e.g. US, US-DE, GB)."
+        },
+        {
+          "name": "hq_country",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "ISO 3166-1 headquarters country code."
+        },
+        {
+          "name": "hq_region",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "ISO 3166-2 headquarters region/state code."
+        },
+        {
+          "name": "hq_city",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Headquarters city."
+        },
+        {
+          "name": "entity_category",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "GLEIF EntityCategory (GENERAL, FUND, SOLE_PROPRIETOR, BRANCH, etc.)."
+        },
+        {
+          "name": "entity_status",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "GLEIF EntityStatus (ACTIVE, INACTIVE)."
+        },
+        {
+          "name": "registration_status",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "GLEIF RegistrationStatus (ISSUED, LAPSED, RETIRED, MERGED, DUPLICATE, ANNULLED, TRANSFERRED)."
+        },
+        {
+          "name": "registration_authority_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "GLEIF Registration Authority code (e.g. RA000744 FDIC, RA000665 SEC EDGAR, RA000599 Colorado SOS, RA000608 Illinois SOS)."
+        },
+        {
+          "name": "registration_authority_entity_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Raw local registry identifier as published; never merge bare against fdic_cert or sec."
+        },
+        {
+          "name": "gleif_ra_entity",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Composite RefSpec gleif-ra-entity-id (<ra_code>|<jurisdiction>|<native_id>), NULL for sentinel RA888888/RA999999 or malformed values."
+        },
+        {
+          "name": "validation_sources",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "GLEIF L1 Registration.ValidationSources corroboration level."
+        },
+        {
+          "name": "validation_authority_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "GLEIF L1 Registration.ValidationAuthority.ValidationAuthorityID."
+        },
+        {
+          "name": "validation_authority_entity_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "GLEIF L1 Registration.ValidationAuthority.ValidationAuthorityEntityID."
+        },
+        {
+          "name": "initial_registration_date",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "ISO-8601 Registration.InitialRegistrationDate timestamp."
+        },
+        {
+          "name": "last_update_date",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "ISO-8601 Registration.LastUpdateDate timestamp."
+        },
+        {
+          "name": "is_fund",
+          "logicalType": "boolean",
+          "physicalType": "Boolean",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BOOLEAN"
+            }
+          ],
+          "description": "True when entity matches gleif_profile fund exclusion (FUND category or SEC series/805- registry ID)."
+        },
+        {
+          "name": "snapshot_date",
+          "logicalType": "date",
+          "logicalTypeOptions": {
+            "format": "yyyy-MM-dd"
+          },
+          "physicalType": "Date32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DATE"
+            }
+          ],
+          "description": "UTC date of the coherent 08:00 UTC Golden Copy publish."
+        },
+        {
+          "name": "source_locator_json",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Compact JSON locator naming archive member, SHA-256, and CSV record number."
+        }
+      ],
+      "dataGranularityDescription": "One ISO 17442 LEI entity record per coherent 08:00 UTC GLEIF Golden Copy snapshot.",
+      "tags": [
+        "subject:reference",
+        "coverage:not_a_range"
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "d1a4d34ae7208f104f2f9668e65e7bcc4023217fcaaa58fbcced291d328a5222"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "lei"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "gleif_relationships",
+      "name": "gleif_relationships",
+      "physicalName": "gleif_relationships.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "GLEIF Golden Copy Level 2 RR-CDF relationships",
+      "description": "Level 2 relationship records from a coherent 08:00 UTC GLEIF RR-CDF snapshot with RELATIONSHIP_PERIOD separated from ACCOUNTING_PERIOD and DOCUMENT_FILING_PERIOD.",
+      "properties": [
+        {
+          "name": "child_lei",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "StartNode LEI (child / subsidiary / fund)."
+        },
+        {
+          "name": "child_node_type",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Relationship.StartNode.NodeIDType (expected LEI)."
+        },
+        {
+          "name": "parent_lei",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 2,
+          "description": "EndNode LEI (direct or ultimate consolidating parent)."
+        },
+        {
+          "name": "parent_node_type",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Relationship.EndNode.NodeIDType (expected LEI)."
+        },
+        {
+          "name": "relationship_type",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 3,
+          "description": "RR-CDF RelationshipType (IS_DIRECTLY_CONSOLIDATED_BY, IS_ULTIMATELY_CONSOLIDATED_BY, fund relations, branches)."
+        },
+        {
+          "name": "relationship_status",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "RR-CDF RelationshipStatus (ACTIVE, INACTIVE)."
+        },
+        {
+          "name": "registration_status",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "RR-CDF RegistrationStatus (PUBLISHED, LAPSED, RETIRED, etc.)."
+        },
+        {
+          "name": "validation_sources",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Corroboration level (FULLY_CORROBORATED, PARTIALLY_CORROBORATED, ENTITY_SUPPLIED_ONLY)."
+        },
+        {
+          "name": "validation_documents",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Evidence document class (ACCOUNTS_FILING, OTHER_OFFICIAL_DOCUMENTS, SUPPORTING_DOCUMENTS)."
+        },
+        {
+          "name": "validation_reference",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Citation/URL for the corroborating filing."
+        },
+        {
+          "name": "relationship_period_start",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 4,
+          "description": "RELATIONSHIP_PERIOD startDate (kept distinct from accounting/filing dates)."
+        },
+        {
+          "name": "relationship_period_end",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "RELATIONSHIP_PERIOD endDate."
+        },
+        {
+          "name": "accounting_period_start",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "ACCOUNTING_PERIOD startDate."
+        },
+        {
+          "name": "accounting_period_end",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "ACCOUNTING_PERIOD endDate."
+        },
+        {
+          "name": "document_filing_period_start",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "DOCUMENT_FILING_PERIOD startDate."
+        },
+        {
+          "name": "document_filing_period_end",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "DOCUMENT_FILING_PERIOD endDate."
+        },
+        {
+          "name": "initial_registration_date",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "ISO-8601 Registration.InitialRegistrationDate timestamp."
+        },
+        {
+          "name": "last_update_date",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "ISO-8601 Registration.LastUpdateDate timestamp."
+        },
+        {
+          "name": "managing_lou",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "LEI of the Managing Local Operating Unit (Registration.ManagingLOU)."
+        },
+        {
+          "name": "snapshot_date",
+          "logicalType": "date",
+          "logicalTypeOptions": {
+            "format": "yyyy-MM-dd"
+          },
+          "physicalType": "Date32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DATE"
+            }
+          ],
+          "description": "UTC date of the Golden Copy publish."
+        },
+        {
+          "name": "source_locator_json",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Compact JSON locator."
+        }
+      ],
+      "dataGranularityDescription": "One GLEIF RR-CDF Level 2 relationship record keyed by (child_lei, parent_lei, relationship_type, relationship_period_start).",
+      "tags": [
+        "subject:reference",
+        "coverage:not_a_range"
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "4c6f2eed2fe67b53778f829f5197f12b4f154f33218a954dad1236c82c0377b1"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "child_lei",
+            "parent_lei",
+            "relationship_type",
+            "relationship_period_start"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "gleif_reporting_exceptions",
+      "name": "gleif_reporting_exceptions",
+      "physicalName": "gleif_reporting_exceptions.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "GLEIF Level 2 reporting exceptions (audit-only)",
+      "description": "Read-only audit coverage table of GLEIF Level 2 parent-reporting exceptions. Never infer corporate parent links from reporting exceptions.",
+      "properties": [
+        {
+          "name": "lei",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:entity"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:corporate:concept:lei"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Legal Entity Identifier (ISO 17442) assigned through the Global Legal Entity Identifier Foundation."
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "Reporting entity LEI.",
+          "logicalTypeOptions": {
+            "pattern": "^[A-Z0-9]{20}$"
+          }
+        },
+        {
+          "name": "exception_category",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 2,
+          "description": "DIRECT_ACCOUNTING_CONSOLIDATION_PARENT or ULTIMATE_ACCOUNTING_CONSOLIDATION_PARENT."
+        },
+        {
+          "name": "reasons_json",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "JSON list of all non-empty Exception.Reason.{1..5} values."
+        },
+        {
+          "name": "references_json",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "JSON list of Exception.Reference.{1..5} values."
+        },
+        {
+          "name": "is_audit_only",
+          "logicalType": "boolean",
+          "physicalType": "Boolean",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BOOLEAN"
+            }
+          ],
+          "description": "Constant TRUE; reporting exceptions never emit parent relationship edges."
+        },
+        {
+          "name": "snapshot_date",
+          "logicalType": "date",
+          "logicalTypeOptions": {
+            "format": "yyyy-MM-dd"
+          },
+          "physicalType": "Date32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DATE"
+            }
+          ],
+          "description": "UTC date of the Golden Copy publish."
+        },
+        {
+          "name": "source_locator_json",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Compact JSON locator."
+        }
+      ],
+      "dataGranularityDescription": "One audit-only GLEIF Level 2 parent-reporting exception row keyed by (lei, exception_category).",
+      "tags": [
+        "subject:reference",
+        "coverage:not_a_range"
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "7d93c4d9df8f0f5c3141f4bbf455a6ffd39057de62fa83d3b9f26b2a5e231139"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "lei",
+            "exception_category"
+          ]
+        }
+      ]
+    }
+  ],
+  "customProperties": [
+    {
+      "vendor": "ddk",
+      "property": "targetDomain",
+      "value": "SpicyEntities"
+    },
+    {
+      "vendor": "ddk",
+      "property": "secondaryDomains",
+      "value": [
+        "spicygov"
+      ]
+    },
+    {
+      "vendor": "ddk",
+      "property": "arrowSchemaProfile",
+      "value": "urn:ddk:odcs:arrow-declaration:3"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "family",
+      "value": "gleif-goldencopy"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "pilotWave",
+      "value": false
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "tableMetadataSha256",
+      "value": "0f180108022e6bc576ca3f5274b1e67e4e1e8a46c449b6b4eac8ee0b60155f50"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "tableJoinsSha256",
+      "value": "399fe186fbd17179d3fd437afc098be7707494d33b08ca2f1aa38a496fcbfe45"
+    }
+  ]
+}

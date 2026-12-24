@@ -1,0 +1,296 @@
+{
+  "apiVersion": "v3.2.0",
+  "kind": "DataContract",
+  "id": "urn:spicy-regs:odcs:family:pudl-sec-ex21",
+  "version": "1.0.0",
+  "name": "spicy-regs pudl-sec-ex21",
+  "status": "active",
+  "domain": "SpicyEntities",
+  "dataProduct": "SpicyEntities",
+  "description": {
+    "purpose": "Deterministic ODCS v3.2.0 DataContract for spicy-regs publication family 'pudl-sec-ex21' (1 table(s)), targeting DDK domain 'SpicyEntities'.",
+    "usage": "Verify Parquet Arrow schema parity before publishing or consuming generations."
+  },
+  "tags": [
+    "ddk-domain:SpicyEntities",
+    "ddk-secondary-domain:spicygov",
+    "family:pudl-sec-ex21",
+    "subject:reference"
+  ],
+  "schema": [
+    {
+      "id": "pudl_ex21_subsidiaries",
+      "name": "pudl_ex21_subsidiaries",
+      "physicalName": "pudl_ex21_subsidiaries.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "Catalyst PUDL SEC 10-K Exhibit 21 subsidiaries (EIA/FERC quarantined)",
+      "description": "Cleaned primary SEC 10-K Exhibit 21 parent-subsidiary disclosures from Catalyst Cooperative PUDL with all EIA/FERC fuzzy utility linkage columns hard-quarantined, HTML/OCR garbage removed, and bounded filing_period validity dates (coverage ends 2023).",
+      "properties": [
+        {
+          "name": "filename_sec10k",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "SEC EDGAR 10-K filing filename."
+        },
+        {
+          "name": "report_date",
+          "logicalType": "date",
+          "logicalTypeOptions": {
+            "format": "yyyy-MM-dd"
+          },
+          "physicalType": "Date32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DATE"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 2,
+          "description": "10-K filing report_date (coverage ends 2023)."
+        },
+        {
+          "name": "report_year",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i32"
+          },
+          "physicalType": "Int32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "INTEGER"
+            }
+          ],
+          "description": "Calendar year of report_date."
+        },
+        {
+          "name": "valid_from",
+          "logicalType": "date",
+          "logicalTypeOptions": {
+            "format": "yyyy-MM-dd"
+          },
+          "physicalType": "Date32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DATE"
+            }
+          ],
+          "description": "Filing period start date: make_date(report_year, 1, 1)."
+        },
+        {
+          "name": "valid_through",
+          "logicalType": "date",
+          "logicalTypeOptions": {
+            "format": "yyyy-MM-dd"
+          },
+          "physicalType": "Date32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DATE"
+            }
+          ],
+          "description": "Bounded filing period end date equal to report_date (never open-ended)."
+        },
+        {
+          "name": "validity_basis",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Constant 'filing_period'."
+        },
+        {
+          "name": "parent_company_cik",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "10-digit zero-padded SEC parent issuer CIK."
+        },
+        {
+          "name": "parent_company_name",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Parent issuer name from 10-K header."
+        },
+        {
+          "name": "subsidiary_company_name",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 3,
+          "description": "Cleaned subsidiary legal name after deterministic HTML/OCR garbage filter."
+        },
+        {
+          "name": "subsidiary_company_location",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 4,
+          "description": "Reported subsidiary jurisdiction/state/country."
+        },
+        {
+          "name": "fraction_owned",
+          "logicalType": "number",
+          "logicalTypeOptions": {
+            "format": "f64"
+          },
+          "physicalType": "Float64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DOUBLE"
+            }
+          ],
+          "description": "Optional fractional ownership in (0, 1]."
+        },
+        {
+          "name": "subsidiary_cik",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Optional 10-digit zero-padded SEC CIK when subsidiary is itself an SEC filer (~1.97% of rows)."
+        },
+        {
+          "name": "source_locator_json",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Compact JSON locator naming source file, SHA-256, ordinal, and filing."
+        }
+      ],
+      "dataGranularityDescription": "One cleaned SEC 10-K Exhibit 21 subsidiary disclosure row keyed by (parent_company_cik, report_date, subsidiary_company_name, subsidiary_company_location).",
+      "tags": [
+        "subject:reference",
+        "coverage:window"
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "fb2f53d8d13b18574a5c17fa2fd211893d9c13f0e11d3554172b81a48f5f7163"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "parent_company_cik",
+            "report_date",
+            "subsidiary_company_name",
+            "subsidiary_company_location"
+          ]
+        }
+      ]
+    }
+  ],
+  "customProperties": [
+    {
+      "vendor": "ddk",
+      "property": "targetDomain",
+      "value": "SpicyEntities"
+    },
+    {
+      "vendor": "ddk",
+      "property": "secondaryDomains",
+      "value": [
+        "spicygov"
+      ]
+    },
+    {
+      "vendor": "ddk",
+      "property": "arrowSchemaProfile",
+      "value": "urn:ddk:odcs:arrow-declaration:3"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "family",
+      "value": "pudl-sec-ex21"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "pilotWave",
+      "value": false
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "tableMetadataSha256",
+      "value": "0f180108022e6bc576ca3f5274b1e67e4e1e8a46c449b6b4eac8ee0b60155f50"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "tableJoinsSha256",
+      "value": "399fe186fbd17179d3fd437afc098be7707494d33b08ca2f1aa38a496fcbfe45"
+    }
+  ]
+}

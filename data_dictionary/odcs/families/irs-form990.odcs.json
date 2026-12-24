@@ -8,7 +8,7 @@
   "domain": "spicygov",
   "dataProduct": "spicygov",
   "description": {
-    "purpose": "Deterministic ODCS v3.2.0 DataContract for spicy-regs publication family 'irs-form990' (3 table(s)), targeting DDK domain 'spicygov'.",
+    "purpose": "Deterministic ODCS v3.2.0 DataContract for spicy-regs publication family 'irs-form990' (8 table(s)), targeting DDK domain 'spicygov'.",
     "usage": "Verify Parquet Arrow schema parity before publishing or consuming generations."
   },
   "tags": [
@@ -1209,6 +1209,1776 @@
           ]
         }
       ]
+    },
+    {
+      "id": "irs990_pf_grants",
+      "name": "irs990_pf_grants",
+      "physicalName": "irs990_pf_grants.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "IRS Form 990-PF grants paid",
+      "description": "Reported payment groups, including references to attached statements. Future approvals stay separate. Each source path preserves the original evidence without inferring a recipient identity.",
+      "properties": [
+        {
+          "name": "filing_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "IRS OBJECT_ID of the parent return. Amendments keep separate IDs."
+        },
+        {
+          "name": "ein",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:entity"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:entity:concept:ein"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Employer Identification Number assigned by the Internal Revenue Service."
+            }
+          ],
+          "description": "Filing organization EIN as nine-character text with leading zeros.",
+          "logicalTypeOptions": {
+            "pattern": "^[0-9]{9}$"
+          }
+        },
+        {
+          "name": "source_xpath",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Exact positional XML path of this item in the original return."
+        },
+        {
+          "name": "source_element",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Local IRS name of this direct XML item."
+        },
+        {
+          "name": "source_locator_json",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Same archive, XML member and index evidence as the parent."
+        },
+        {
+          "name": "recipient_name_field",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Name of the XML field used by the filer, or NULL if missing. A business field can refer to a person or attachment. No recipient names, addresses or narrative appear here."
+        },
+        {
+          "name": "paid_raw",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Original text of Amt in the paid group."
+        },
+        {
+          "name": "paid_status",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Exact values have status exact. Other states are absent or empty."
+        },
+        {
+          "name": "submission_year",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i32"
+          },
+          "physicalType": "Int32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "INTEGER"
+            }
+          ],
+          "description": "IRS archive year partition, distinct from the filing period."
+        },
+        {
+          "name": "entry_ordinal",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i32"
+          },
+          "physicalType": "Int32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "INTEGER"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 2,
+          "description": "One-based child position within the source document or supplementary group, including children outside scope."
+        },
+        {
+          "name": "paid_usd",
+          "logicalType": "number",
+          "physicalType": "decimal128(38,0)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(38,0)"
+            }
+          ],
+          "description": "Exact whole US dollars from Amt in the paid group. Missing values stay NULL."
+        }
+      ],
+      "dataGranularityDescription": "One GrantOrContributionPdDurYrGrp under SupplementaryInformationGrp.",
+      "tags": [
+        "subject:reference",
+        "coverage:window"
+      ],
+      "relationships": [
+        {
+          "id": "fk-irs990_pf_grants-filing_id_ein-to-irs990_filings-filing_id_ein",
+          "type": "foreignKey",
+          "from": [
+            "irs990_pf_grants.filing_id",
+            "irs990_pf_grants.ein"
+          ],
+          "to": [
+            "irs990_filings.filing_id",
+            "irs990_filings.ein"
+          ],
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "unmeasured"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "irs-form990"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Each Form 990-PF grant item belongs to its source filing. Personal recipient fields are withheld."
+            }
+          ]
+        }
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "2aadb619817391d817c5ec8ba3f68a4a9f8de90cb802cad6e83ec84a79afab25"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "filing_id",
+            "entry_ordinal"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "irs990_schedule_c",
+      "name": "irs990_schedule_c",
+      "physicalName": "irs990_schedule_c.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "IRS Schedule C lobbying and political activity",
+      "description": "The source element identifies each disclosure. Keep filing organization and affiliated group totals separate. An indicator or an amount in a different period cannot establish current lobbying expenditures.",
+      "properties": [
+        {
+          "name": "filing_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "IRS OBJECT_ID of the parent return. Amendments keep separate IDs."
+        },
+        {
+          "name": "ein",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:entity"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:entity:concept:ein"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Employer Identification Number assigned by the Internal Revenue Service."
+            }
+          ],
+          "description": "Filing organization EIN as nine-character text with leading zeros.",
+          "logicalTypeOptions": {
+            "pattern": "^[0-9]{9}$"
+          }
+        },
+        {
+          "name": "source_xpath",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Exact positional XML path of this item in the original return."
+        },
+        {
+          "name": "source_element",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Local IRS name of this direct XML item."
+        },
+        {
+          "name": "source_locator_json",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Same archive, XML member and index evidence as the parent."
+        },
+        {
+          "name": "value_raw",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Original text of the direct scalar item, including indicators or hours. Groups have no scalar value."
+        },
+        {
+          "name": "organization_name",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Name lines reported in OrganizationBusinessName. No match to a committee is inferred."
+        },
+        {
+          "name": "listed_ein_raw",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Raw EIN in a reported group, separate from the filing organization."
+        },
+        {
+          "name": "listed_ein_status",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Reported identifiers have nine digits. The values absent, empty, invalid_format, all_zero, all_nines, and same_as_filer distinguish other cases. No status establishes identity."
+        },
+        {
+          "name": "native_entry_json",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Source item with expanded XML names, attributes, children, literal values and positional paths."
+        },
+        {
+          "name": "amount_raw",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Original text of a direct Schedule C scalar ending in Amt."
+        },
+        {
+          "name": "amount_status",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Exact values have status exact. Other states are absent or empty. Groups and nonamount fields use not_applicable."
+        },
+        {
+          "name": "filing_organizations_raw",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Original text of FilingOrganizationsTotalAmt."
+        },
+        {
+          "name": "filing_organizations_status",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Exact values have status exact. Other states are absent or empty."
+        },
+        {
+          "name": "affiliated_group_raw",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Original text of AffiliatedGroupTotalAmt."
+        },
+        {
+          "name": "affiliated_group_status",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Exact values have status exact. Other states are absent or empty."
+        },
+        {
+          "name": "submission_year",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i32"
+          },
+          "physicalType": "Int32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "INTEGER"
+            }
+          ],
+          "description": "IRS archive year partition, distinct from the filing period."
+        },
+        {
+          "name": "entry_ordinal",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i32"
+          },
+          "physicalType": "Int32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "INTEGER"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 2,
+          "description": "One-based child position within the source document or supplementary group, including children outside scope."
+        },
+        {
+          "name": "amount_usd",
+          "logicalType": "number",
+          "physicalType": "decimal128(38,0)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(38,0)"
+            }
+          ],
+          "description": "Exact whole US dollars from a direct Schedule C scalar ending in Amt. Missing values stay NULL."
+        },
+        {
+          "name": "filing_organizations_usd",
+          "logicalType": "number",
+          "physicalType": "decimal128(38,0)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(38,0)"
+            }
+          ],
+          "description": "Exact whole US dollars from FilingOrganizationsTotalAmt. Missing values stay NULL."
+        },
+        {
+          "name": "affiliated_group_usd",
+          "logicalType": "number",
+          "physicalType": "decimal128(38,0)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(38,0)"
+            }
+          ],
+          "description": "Exact whole US dollars from AffiliatedGroupTotalAmt. Missing values stay NULL."
+        }
+      ],
+      "dataGranularityDescription": "One direct item on Schedule C, excluding supplemental narratives.",
+      "tags": [
+        "subject:reference",
+        "coverage:window"
+      ],
+      "relationships": [
+        {
+          "id": "fk-irs990_schedule_c-filing_id_ein-to-irs990_filings-filing_id_ein",
+          "type": "foreignKey",
+          "from": [
+            "irs990_schedule_c.filing_id",
+            "irs990_schedule_c.ein"
+          ],
+          "to": [
+            "irs990_filings.filing_id",
+            "irs990_filings.ein"
+          ],
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "unmeasured"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "irs-form990"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Each Schedule C item belongs to its source filing. No recipient identity is inferred."
+            }
+          ]
+        }
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "865e34870292807700610dd7aa8cbdded5afca5e9fc0c9eea4c88d2168f4e270"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "filing_id",
+            "entry_ordinal"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "irs990_schedule_f",
+      "name": "irs990_schedule_f",
+      "physicalName": "irs990_schedule_f.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "IRS Schedule F foreign grant groups",
+      "description": "Region, grant purpose or assistance type, cash and noncash amounts. A group may cover several recipients and supplies no recipient identity.",
+      "properties": [
+        {
+          "name": "filing_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "IRS OBJECT_ID of the parent return. Amendments keep separate IDs."
+        },
+        {
+          "name": "ein",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:entity"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:entity:concept:ein"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Employer Identification Number assigned by the Internal Revenue Service."
+            }
+          ],
+          "description": "Filing organization EIN as nine-character text with leading zeros.",
+          "logicalTypeOptions": {
+            "pattern": "^[0-9]{9}$"
+          }
+        },
+        {
+          "name": "source_xpath",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Exact positional XML path of this item in the original return."
+        },
+        {
+          "name": "source_element",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Local IRS name of this direct XML item."
+        },
+        {
+          "name": "source_locator_json",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Same archive, XML member and index evidence as the parent."
+        },
+        {
+          "name": "region",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal RegionTxt. A region may cover multiple countries."
+        },
+        {
+          "name": "purpose",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "PurposeOfGrantTxt in the foreign organization group."
+        },
+        {
+          "name": "assistance_type",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "TypeOfAssistanceTxt in the foreign individuals group."
+        },
+        {
+          "name": "recipient_count_raw",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Reported RecipientCnt in a group of foreign individuals. Missing stays unknown."
+        },
+        {
+          "name": "native_entry_json",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Source item with expanded XML names, attributes, children, literal values and positional paths."
+        },
+        {
+          "name": "cash_raw",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Original text of CashGrantAmt."
+        },
+        {
+          "name": "cash_status",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Exact values have status exact. Other states are absent or empty."
+        },
+        {
+          "name": "noncash_raw",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Original text of NonCashAssistanceAmt."
+        },
+        {
+          "name": "noncash_status",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Exact values have status exact. Other states are absent or empty."
+        },
+        {
+          "name": "submission_year",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i32"
+          },
+          "physicalType": "Int32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "INTEGER"
+            }
+          ],
+          "description": "IRS archive year partition, distinct from the filing period."
+        },
+        {
+          "name": "entry_ordinal",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i32"
+          },
+          "physicalType": "Int32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "INTEGER"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 2,
+          "description": "One-based child position within the source document or supplementary group, including children outside scope."
+        },
+        {
+          "name": "cash_usd",
+          "logicalType": "number",
+          "physicalType": "decimal128(38,0)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(38,0)"
+            }
+          ],
+          "description": "Exact whole US dollars from CashGrantAmt. Missing values stay NULL."
+        },
+        {
+          "name": "noncash_usd",
+          "logicalType": "number",
+          "physicalType": "decimal128(38,0)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(38,0)"
+            }
+          ],
+          "description": "Exact whole US dollars from NonCashAssistanceAmt. Missing values stay NULL."
+        }
+      ],
+      "dataGranularityDescription": "One organization or individual grant group on Schedule F.",
+      "tags": [
+        "subject:reference",
+        "coverage:window"
+      ],
+      "relationships": [
+        {
+          "id": "fk-irs990_schedule_f-filing_id_ein-to-irs990_filings-filing_id_ein",
+          "type": "foreignKey",
+          "from": [
+            "irs990_schedule_f.filing_id",
+            "irs990_schedule_f.ein"
+          ],
+          "to": [
+            "irs990_filings.filing_id",
+            "irs990_filings.ein"
+          ],
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "unmeasured"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "irs-form990"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Each Schedule F item belongs to its source filing. No recipient identity is inferred."
+            }
+          ]
+        }
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "cc1716941f908624aae2dedd22d7082045ad22717abe917b40cb567a3417b99b"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "filing_id",
+            "entry_ordinal"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "irs990_schedule_j",
+      "name": "irs990_schedule_j",
+      "physicalName": "irs990_schedule_j.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "IRS Schedule J compensation groups",
+      "description": "Compensation from the filing organization and related organizations appears separately. The report may overlap Part VII. Never sum the schedules together.",
+      "properties": [
+        {
+          "name": "filing_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "IRS OBJECT_ID of the parent return. Amendments keep separate IDs."
+        },
+        {
+          "name": "ein",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:entity"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:entity:concept:ein"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Employer Identification Number assigned by the Internal Revenue Service."
+            }
+          ],
+          "description": "Filing organization EIN as nine-character text with leading zeros.",
+          "logicalTypeOptions": {
+            "pattern": "^[0-9]{9}$"
+          }
+        },
+        {
+          "name": "source_xpath",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Exact positional XML path of this item in the original return."
+        },
+        {
+          "name": "source_element",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Local IRS name of this direct XML item."
+        },
+        {
+          "name": "source_locator_json",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Same archive, XML member and index evidence as the parent."
+        },
+        {
+          "name": "person_name",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Reported PersonNm on the compensation group."
+        },
+        {
+          "name": "business_name",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Reported BusinessName lines. This field alone cannot determine whether a party is a person or organization."
+        },
+        {
+          "name": "title",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Reported TitleTxt. This does not establish an appointment interval."
+        },
+        {
+          "name": "native_entry_json",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Source item with expanded XML names, attributes, children, literal values and positional paths."
+        },
+        {
+          "name": "filing_compensation_raw",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Original text of TotalCompensationFilingOrgAmt."
+        },
+        {
+          "name": "filing_compensation_status",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Exact values have status exact. Other states are absent or empty."
+        },
+        {
+          "name": "related_compensation_raw",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Original text of TotalCompensationRltdOrgsAmt."
+        },
+        {
+          "name": "related_compensation_status",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Exact values have status exact. Other states are absent or empty."
+        },
+        {
+          "name": "submission_year",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i32"
+          },
+          "physicalType": "Int32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "INTEGER"
+            }
+          ],
+          "description": "IRS archive year partition, distinct from the filing period."
+        },
+        {
+          "name": "entry_ordinal",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i32"
+          },
+          "physicalType": "Int32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "INTEGER"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 2,
+          "description": "One-based child position within the source document or supplementary group, including children outside scope."
+        },
+        {
+          "name": "filing_compensation_usd",
+          "logicalType": "number",
+          "physicalType": "decimal128(38,0)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(38,0)"
+            }
+          ],
+          "description": "Exact whole US dollars from TotalCompensationFilingOrgAmt. Missing values stay NULL."
+        },
+        {
+          "name": "related_compensation_usd",
+          "logicalType": "number",
+          "physicalType": "decimal128(38,0)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(38,0)"
+            }
+          ],
+          "description": "Exact whole US dollars from TotalCompensationRltdOrgsAmt. Missing values stay NULL."
+        }
+      ],
+      "dataGranularityDescription": "One reported officer, trustee or key employee compensation group on Schedule J.",
+      "tags": [
+        "subject:reference",
+        "coverage:window"
+      ],
+      "relationships": [
+        {
+          "id": "fk-irs990_schedule_j-filing_id_ein-to-irs990_filings-filing_id_ein",
+          "type": "foreignKey",
+          "from": [
+            "irs990_schedule_j.filing_id",
+            "irs990_schedule_j.ein"
+          ],
+          "to": [
+            "irs990_filings.filing_id",
+            "irs990_filings.ein"
+          ],
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "unmeasured"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "irs-form990"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Each Schedule J item belongs to its source filing. No recipient identity is inferred."
+            }
+          ]
+        }
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "f25aa432bd46ec741de32f64a4ab458efc347e26879b046bb9d1e057e6be5245"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "filing_id",
+            "entry_ordinal"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "irs990_schedule_r",
+      "name": "irs990_schedule_r",
+      "physicalName": "irs990_schedule_r.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "IRS Form 990 Schedule R related organizations and transactions",
+      "description": "Source reports from Schedule R Parts II through V. Organization entries, filing-level answers and individual transactions remain separate. An employer identification number (EIN) cannot establish a shared legal identity.",
+      "properties": [
+        {
+          "name": "filing_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "IRS OBJECT_ID of the parent return. Amendments keep separate IDs."
+        },
+        {
+          "name": "ein",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:entity"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:entity:concept:ein"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Employer Identification Number assigned by the Internal Revenue Service."
+            }
+          ],
+          "description": "Filing organization EIN as nine-character text with leading zeros.",
+          "logicalTypeOptions": {
+            "pattern": "^[0-9]{9}$"
+          }
+        },
+        {
+          "name": "source_xpath",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Exact positional XML path of this item in the original return."
+        },
+        {
+          "name": "part",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Roman numeral II for exempt organizations, III for partnerships, IV for corporations or trusts, V for transaction details or filing-level indicators."
+        },
+        {
+          "name": "source_element",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Local IRS XML element name identifying the group or indicator."
+        },
+        {
+          "name": "organization_name",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Reported organization or transaction counterparty name lines joined with a space. A filing-level indicator has no named party."
+        },
+        {
+          "name": "related_ein_raw",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Original EIN text in Parts II through IV. Retain placeholders and repeated filer identifiers for review."
+        },
+        {
+          "name": "related_ein_status",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Reported identifiers have nine digits. The values absent, empty, invalid_format, all_zero, all_nines, same_as_filer and not_applicable distinguish other cases. No status establishes identity."
+        },
+        {
+          "name": "exempt_code_section_raw",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal ExemptCodeSectionTxt from Part II."
+        },
+        {
+          "name": "direct_controller_name",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Reported direct controlling entity name lines joined with a space. The named controller can differ from the filer."
+        },
+        {
+          "name": "direct_controller_na_raw",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal DirectControllingNACd when reported."
+        },
+        {
+          "name": "controlled_organization_raw",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal ControlledOrganizationInd in Parts II or IV."
+        },
+        {
+          "name": "transaction_type_raw",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "TransactionTypeTxt on a Part V transaction."
+        },
+        {
+          "name": "transaction_indicator_raw",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal Part V filing-level answer for source_element."
+        },
+        {
+          "name": "involved_raw",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Original InvolvedAmt text on a Part V transaction."
+        },
+        {
+          "name": "involved_status",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "exact, absent or empty on a transaction, otherwise not_applicable."
+        },
+        {
+          "name": "native_entry_json",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Source item with expanded XML names, attributes, children, literal values and positional paths."
+        },
+        {
+          "name": "source_locator_json",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Same archive, XML member and index evidence as the parent."
+        },
+        {
+          "name": "submission_year",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i32"
+          },
+          "physicalType": "Int32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "INTEGER"
+            }
+          ],
+          "description": "IRS archive year partition, distinct from the filing period."
+        },
+        {
+          "name": "entry_ordinal",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i32"
+          },
+          "physicalType": "Int32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "INTEGER"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 2,
+          "description": "One-based position among all direct children of Schedule R. Positions may skip items outside the covered parts."
+        },
+        {
+          "name": "controlled_organization",
+          "logicalType": "boolean",
+          "physicalType": "Boolean",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BOOLEAN"
+            }
+          ],
+          "description": "Reported true or false indicator. Missing, empty, unrecognized and inapplicable values stay NULL."
+        },
+        {
+          "name": "transaction_indicator",
+          "logicalType": "boolean",
+          "physicalType": "Boolean",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BOOLEAN"
+            }
+          ],
+          "description": "Reported true or false answer. NULL for absent, empty, unrecognized or inapplicable values."
+        },
+        {
+          "name": "involved_usd",
+          "logicalType": "number",
+          "physicalType": "decimal128(38,0)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(38,0)"
+            }
+          ],
+          "description": "Exact whole US dollars from InvolvedAmt. Missing values stay NULL."
+        }
+      ],
+      "dataGranularityDescription": "One direct Schedule R organization group, transaction group or Part V indicator in a filing.",
+      "tags": [
+        "subject:reference",
+        "coverage:window"
+      ],
+      "relationships": [
+        {
+          "id": "fk-irs990_schedule_r-filing_id_ein-to-irs990_filings-filing_id_ein",
+          "type": "foreignKey",
+          "from": [
+            "irs990_schedule_r.filing_id",
+            "irs990_schedule_r.ein"
+          ],
+          "to": [
+            "irs990_filings.filing_id",
+            "irs990_filings.ein"
+          ],
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "unmeasured"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "irs-form990"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Each Schedule R item belongs to its source filing. Related entities require corroborated EIN hygiene."
+            }
+          ]
+        }
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "01fa483d59dcab48c39a3ec765af33cebdbea11454a42e72e77e271ff0e2d427"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "filing_id",
+            "entry_ordinal"
+          ]
+        }
+      ]
     }
   ],
   "customProperties": [
@@ -1242,12 +3012,12 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "d476ade5a7a44dbb34a9f368637ac5074245eff8dc64e6b82ebc73a87f29b981"
+      "value": "0f180108022e6bc576ca3f5274b1e67e4e1e8a46c449b6b4eac8ee0b60155f50"
     },
     {
       "vendor": "spicy-regs",
       "property": "tableJoinsSha256",
-      "value": "f685512d9365c05a5df5b3ff6f09e5b615ffd5666a36db003a90a04fb9e9b2eb"
+      "value": "399fe186fbd17179d3fd437afc098be7707494d33b08ca2f1aa38a496fcbfe45"
     }
   ]
 }
