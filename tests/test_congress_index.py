@@ -13,6 +13,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 from types import SimpleNamespace
+from urllib.parse import parse_qs, urlsplit
 
 import pyarrow as pa
 import pyarrow.parquet as pq
@@ -570,6 +571,55 @@ def test_an_earlier_congress_is_listed_from_the_day_before_its_newest_or_oldest_
     # A row deferred by the detail cap keeps the window open back to it until it is read.
     held[("118", "senate", "4")] = _Held("2024-02-10T10:00:00Z", False)
     assert _windows(held, (119, 118), today) == {118: "2024-02-08T23:59:59Z"}
+
+
+class PreviousCommunications(Listing):
+    """The three communications, as the Congress before the current one: listed from ``fromDateTime``, newer stamps."""
+
+    STAMPS = {"4752": "2026-09-18", "4751": "2026-09-10", "136": "2026-09-05"}
+
+    def __init__(self, **kwargs):
+        super().__init__(lambda record: str(record["number"]) in self.STAMPS, **kwargs)
+
+    def records(self, route, url, *, max_pages=1):
+        opens = parse_qs(urlsplit(url).query).get("fromDateTime", [""])[0][:10]
+        for page in super().records(route, url, max_pages=max_pages):
+            records = tuple({**record, "updateDate": self.STAMPS[str(record["number"])]} for record in page.records)
+            if "limit=1" in url:
+                yield SimpleNamespace(records=records, declared_count=page.declared_count)
+                continue
+            kept = tuple(record for record in records if record["updateDate"] > opens)
+            yield SimpleNamespace(records=kept, declared_count=len(kept))
+
+
+@pytest.mark.parametrize("why", ["cap", "refused"])
+def test_a_changed_row_left_unread_is_listed_again_after_its_congress_ends(tmp_path, monkeypatch, why):
+    """It keeps its row and old stamp, so the journal alone says that it is behind."""
+    monkeypatch.setattr("spicy_regs.transforms.build_congress_index.current_congress", lambda today=None: 120)
+    _seed_communications(tmp_path, **{"4752": "stale", "4751": "stale", "136": "stale"})
+    left = {"house-communication/119/ec/4751", "house-communication/119/ml/136"}
+    first = Journal({"unevidenced": [], "shape_version": INDEX_SPECS["house_communications"].shape_version})
+    reader = PreviousCommunications(refuse=frozenset(left if why == "refused" else ()))
+    rows, _ = _run(tmp_path, "house_communications", reader=reader,
+                   max_details=1 if why == "cap" else 10, evidence=first)
+    by_id = {row["communication_id"]: row for row in rows}
+    assert by_id["119-ec-4752"]["update_date"] == "2026-09-18"
+    for held in ("119-ec-4751", "119-ml-136"):
+        assert (by_id[held]["update_date"], by_id[held]["abstract"]) == ("2026-01-01", "prior stale")
+    assert first.selection["changed_unread"] == [["119", "ec", "4751"], ["119", "ml", "136"]]
+
+    seed(tmp_path, "house_communications", rows)
+    second = Journal(first.selection)
+    rows, reader = _run(tmp_path, "house_communications", reader=PreviousCommunications(), max_details=10,
+                        evidence=second)
+    assert set(reader.details) == left, "both are listed again and read; the one already read is not"
+    assert {row["update_date"] for row in rows} == set(PreviousCommunications.STAMPS.values())
+    assert second.selection["changed_unread"] == []
+
+    seed(tmp_path, "house_communications", rows)
+    third = Journal(second.selection)
+    _run(tmp_path, "house_communications", reader=PreviousCommunications(), max_details=10, evidence=third)
+    assert third.selection["windows"] == {"119": "2026-09-16T23:59:59Z"}, "nothing left over: only new changes"
 
 
 def test_the_previous_congress_list_is_windowed_and_the_current_one_is_not(tmp_path):
