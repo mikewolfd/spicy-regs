@@ -34,7 +34,7 @@
       "agency_code": "Agency short code. One row per agency.",
       "docket_count": "Number of dockets posted by the agency.",
       "document_count": "Number of documents posted by the agency, less postings Regulations.gov removed (`documents.publisher_status`).",
-      "comment_count": "Posted comments on the agency's dockets, summed from `comments_index`, less those on a posting Regulations.gov removed. These are posted comment records, not comments received: an agency posts one record for a mass-mail campaign that can stand for thousands of submissions (EPA-HQ-OW-2022-0114 has 1,629 posted records for about 122,200 comments EPA received). To estimate submissions received, sum `comments.duplicate_comments` as its description says; this table does not carry it."
+      "comment_count": "Comment records posted on the agency's dockets, not comments received. An agency posts one record for a mass-mail campaign that can stand for thousands of submissions (EPA-HQ-OW-2022-0114 has 1,629 posted records for about 122,200 comments EPA received). Summed from `comments_index`, less those on a posting Regulations.gov removed. To estimate submissions received, sum `comments.duplicate_comments` as its description says; this table does not carry it."
     }
   },
   "agenda_item_proceedings": {
@@ -385,7 +385,7 @@
       "docket_id": "Source docket identifier, or NULL when the source gives none.",
       "year": "Year from `posted_date`. NULL when the source posted date is unknown.",
       "month": "Month (1–12) from `posted_date`. NULL together with year when the source posted date is unknown.",
-      "row_count": "Number of posted comment records in the group. These are posted comment records, not comments received: an agency posts one record for a mass-mail campaign that can stand for thousands of submissions (EPA-HQ-OW-2022-0114 has 1,629 posted records for about 122,200 comments EPA received). To estimate submissions received, sum `comments.duplicate_comments` as its description says; this table does not carry it."
+      "row_count": "Posted comment records in the group, not comments received. An agency posts one record for a mass-mail campaign that can stand for thousands of submissions (EPA-HQ-OW-2022-0114 has 1,629 posted records for about 122,200 comments EPA received). To estimate submissions received, sum `comments.duplicate_comments` as its description says; this table does not carry it."
     }
   },
   "committee_assignments": {
@@ -1047,7 +1047,7 @@
       "docket_type": "Docket category (from `dockets`).",
       "modify_date": "Docket last-modified timestamp; the table is sorted by this descending.",
       "abstract": "Docket abstract (from `dockets`). Often null.",
-      "comment_count": "Posted comments on the docket, summed from `comments_index`, less those on a posting Regulations.gov removed (`documents.publisher_status`). 0 when none. These are posted comment records, not comments received: an agency posts one record for a mass-mail campaign that can stand for thousands of submissions (EPA-HQ-OW-2022-0114 has 1,629 posted records for about 122,200 comments EPA received). To estimate submissions received, sum `comments.duplicate_comments` as its description says; this table does not carry it.",
+      "comment_count": "Comment records posted on the docket, not comments received. An agency posts one record for a mass-mail campaign that can stand for thousands of submissions (EPA-HQ-OW-2022-0114 has 1,629 posted records for about 122,200 comments EPA received). Summed from `comments_index`, less those on a posting Regulations.gov removed (`documents.publisher_status`). 0 when none. To estimate submissions received, sum `comments.duplicate_comments` as its description says; this table does not carry it.",
       "comment_end_date": "Latest comment-period end date across the docket's documents, less postings Regulations.gov removed. Null when unknown.",
       "date_created": "Earliest document `posted_date` on the docket, less postings Regulations.gov removed, used as a creation date. Null when unknown."
     }
