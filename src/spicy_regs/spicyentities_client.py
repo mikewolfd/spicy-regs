@@ -527,6 +527,91 @@ SCHEME_METADATA: dict[str, dict[str, Any]] = {
         "resolver": None,
         "spicygov_tables": [("state_charters", "charter_id")],
     },
+    # seed-v73 institutional, financial, licensing, and regulatory identifier schemes
+    "cage": {
+        "label": "CAGE Code",
+        "concept": "urn:ddk:procurement:concept:cage-code",
+        "multiplicity": "multiple",
+        "resolver": None,
+    },
+    "duns": {
+        "label": "D-U-N-S Number",
+        "concept": "urn:ddk:entity:concept:duns",
+        "multiplicity": "multiple",
+        "resolver": None,
+    },
+    "fed_rssd": {
+        "label": "Federal Reserve RSSD ID",
+        "concept": "urn:ddk:corporate:concept:fed-rssd-id",
+        "multiplicity": "once_per_entity",
+        "resolver": "https://www.ffiec.gov/npw/Institution/Profile/$1",
+    },
+    "permid": {
+        "label": "Open PermID",
+        "concept": "urn:ddk:corporate:concept:permid",
+        "multiplicity": "once_per_entity",
+        "resolver": None,
+    },
+    "qcc": {
+        "label": "GLEIF QCC Entity ID",
+        "concept": "urn:ddk:corporate:concept:qcc-id",
+        "multiplicity": "once_per_entity",
+        "resolver": None,
+    },
+    "nrc_docket": {
+        "label": "NRC Docket Number",
+        "concept": "urn:ddk:energy:concept:nrc-docket",
+        "multiplicity": "multiple",
+        "resolver": None,
+    },
+    "faa_n_number": {
+        "label": "FAA Aircraft N-Number",
+        "concept": "urn:ddk:aviation:concept:faa-n-number",
+        "multiplicity": "multiple",
+        "resolver": None,
+    },
+    "fcc_facility_id": {
+        "label": "FCC Broadcast Facility ID",
+        "concept": "urn:ddk:telecom:concept:fcc-facility-id",
+        "multiplicity": "multiple",
+        "resolver": None,
+    },
+    "pcaob_firm_id": {
+        "label": "PCAOB Registered Firm ID",
+        "concept": "urn:ddk:corporate:concept:pcaob-firm-id",
+        "multiplicity": "once_per_entity",
+        "resolver": None,
+    },
+    "olms_file_num": {
+        "label": "DOL OLMS File Number",
+        "concept": "urn:ddk:labor:concept:olms-file-num",
+        "multiplicity": "multiple",
+        "resolver": None,
+    },
+    "faca_committee_id": {
+        "label": "GSA FACA Committee ID",
+        "concept": "urn:ddk:regulatory:concept:faca-committee-id",
+        "multiplicity": "once_per_entity",
+        "resolver": None,
+    },
+    "ncua_charter": {
+        "label": "NCUA Credit Union Charter Number",
+        "concept": "urn:ddk:corporate:concept:ncua-charter",
+        "multiplicity": "once_per_entity",
+        "resolver": None,
+    },
+    "ferc_cid": {
+        "label": "FERC Company Identifier (CID)",
+        "concept": "urn:ddk:energy:concept:ferc-cid",
+        "multiplicity": "once_per_entity",
+        "resolver": None,
+    },
+    "dol_ebsa_ein_pn": {
+        "label": "DOL EBSA Form 5500 Plan Key (EIN-PN)",
+        "concept": "urn:ddk:labor:concept:dol-ebsa-ein-pn",
+        "multiplicity": "multiple",
+        "resolver": None,
+    },
 }
 
 #: Friendly aliases accepted by resolve_identifier (e.g. "uei" -> "sam", "cik" -> "sec").
@@ -574,6 +659,18 @@ SCHEME_ALIASES: dict[str, str] = {
     "charter": "state_charter",
     "state_charter_id": "state_charter",
     "plum": "opm_plum_appointee",
+    "cage_code": "cage",
+    "duns_number": "duns",
+    "rssd": "fed_rssd",
+    "rssd_id": "fed_rssd",
+    "open_permid": "permid",
+    "qcc_id": "qcc",
+    "pcaob": "pcaob_firm_id",
+    "olms": "olms_file_num",
+    "faca": "faca_committee_id",
+    "ncua": "ncua_charter",
+    "ferc": "ferc_cid",
+    "ebsa_ein_pn": "dol_ebsa_ein_pn",
 }
 
 #: Single-kind person identifier schemes (parity with spicyentities/guards.py PERSON_SYSTEMS).

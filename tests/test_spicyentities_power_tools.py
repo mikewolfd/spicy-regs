@@ -2013,8 +2013,9 @@ def test_default_publication_v2_url_and_57_predicates_with_forward_compat(
         == "https://data.spicygov.ai/spicyentities/publication.v1.json"
     )
 
-    # All 57 canonical relationship types from spicyentities/guards.py are present and mapped to graph families
-    assert len(remote.STANDING_RELATIONSHIP_TYPES) == 57
+    # All 99 canonical relationship types (57 seed-v71 + 3 Wave 3B/4A + 27 Wave C + 12 seed-v73)
+    # are present and 100% mapped to the 6 canonical graph families.
+    assert len(remote.STANDING_RELATIONSHIP_TYPES) == 99
     expected_wave234 = {
         "pudl_ex21_subsidiary_of",
         "lobbied_for",
@@ -3222,3 +3223,319 @@ def test_p2_1_and_p2_2_rekinded_redirect_person_pruning_optional_cols_and_judgem
             )
         with pytest.raises(remote.SpicyEntitiesAudienceError, match=f"missing required VARCHAR '{missing_col}'"):
             remote._verify_single_parquet_publishable_audience(ej_bad, "entity_judgements")
+
+
+def test_v73_six_families_73_live_predicates_classifiers_and_active_graph(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """Verify 6-family coverage across all 73 live/v73 predicates, classifiers, and active graph_nodes reader."""
+    import inspect
+
+    # Keep pyarrow-free runtime boundary intact
+    power_src = inspect.getsource(power)
+    assert "import pyarrow" not in power_src
+    assert "from pyarrow" not in power_src
+
+    assert set(remote.VALID_RELATIONSHIP_FAMILIES) == {
+        "grants_payments",
+        "ownership_control",
+        "boards_leadership",
+        "lobbying_fara",
+        "revolving_door_hearings",
+        "sanctions_exclusions",
+    }
+    assert set(power.RELATIONSHIP_FAMILY_PREDICATES) == set(remote.VALID_RELATIONSHIP_FAMILIES)
+
+    # All 6 families are pairwise disjoint
+    family_items = list(power.RELATIONSHIP_FAMILY_PREDICATES.items())
+    for i, (f1, s1) in enumerate(family_items):
+        for f2, s2 in family_items[i + 1 :]:
+            assert not (s1 & s2), f"Overlap between {f1} and {f2}: {sorted(s1 & s2)}"
+
+    # Exact 61 live seed-v72 predicates + 12 new seed-v73 predicates = 73 predicates total
+    live_v72_61 = {
+        "affiliated_exempt_org",
+        "appointed_by",
+        "appointed_to",
+        "authorized_committee",
+        "cms_chow_successor_of",
+        "cms_direct_owner_of",
+        "cms_indirect_owner_of",
+        "cms_ma_parent_of",
+        "cms_managing_control_of",
+        "commented_on_agency",
+        "committee_member",
+        "connected_organization",
+        "controlled_by_exempt_org",
+        "director_of",
+        "educated_at",
+        "election_vendor_paid_by",
+        "electioneering_about_candidate",
+        "epa_tri_parent_of",
+        "excluded_by_agency",
+        "fara_agent_at",
+        "former_official_of",
+        "gleif_direct_parent",
+        "gleif_fund_managed_by",
+        "gleif_subfund_of",
+        "gleif_ultimate_parent",
+        "granted_to",
+        "joint_fundraising_participant",
+        "judge_of",
+        "leadership_pac_sponsor",
+        "linked_candidate_committee",
+        "lobbied_agency",
+        "lobbied_for",
+        "lobbies_for",
+        "lobbyist_at",
+        "lobbyist_conviction_recorded",
+        "nonprofit_officer_or_director_of",
+        "ofac_related_to",
+        "officer_of",
+        "opposes_candidate",
+        "paid_vendor",
+        "panel_colleague_of",
+        "principal_campaign_committee",
+        "pudl_ex21_subsidiary_of",
+        "related_taxable_org",
+        "represented_commenter",
+        "ror_parent_of",
+        "ror_successor_of",
+        "sec_13f_manager_of",
+        "sec_adv_direct_owner_of",
+        "sec_adv_indirect_owner_of",
+        "sec_ncen_adviser_of",
+        "state_chamber_of",
+        "state_charter_merged_into",
+        "state_corporate_manager_of",
+        "state_lobbies_for",
+        "state_lobbyist_at",
+        "state_official_dual_employment",
+        "supports_candidate",
+        "ten_percent_owner_of",
+        "testified_representing",
+        "ultimate_parent",
+    }
+    seed_v73_12 = {
+        "bank_holding_parent_of",
+        "telecom_holding_parent_of",
+        "broadcast_licensee_of",
+        "nuclear_licensee_of",
+        "utility_interlock_director_of",
+        "fed_reserve_director_of",
+        "university_president_of",
+        "audited_by",
+        "plan_service_provider_for",
+        "union_persuader_for",
+        "faca_committee_member_of",
+        "enforcement_action_against",
+    }
+    all_73 = live_v72_61 | seed_v73_12
+    assert len(live_v72_61) == 61
+    assert len(seed_v73_12) == 12
+    assert len(all_73) == 73
+
+    all_family_preds = set().union(*power.RELATIONSHIP_FAMILY_PREDICATES.values())
+    assert all_73 <= set(remote.STANDING_RELATIONSHIP_TYPES)
+    assert all_73 <= all_family_preds
+    assert set(remote.STANDING_RELATIONSHIP_TYPES) <= all_family_preds
+    for pred in all_73 | set(remote.STANDING_RELATIONSHIP_TYPES):
+        fam = power.classify_relationship_family(pred)
+        assert fam in remote.VALID_RELATIONSHIP_FAMILIES, f"Predicate {pred!r} classified as {fam!r}"
+
+    # Verify grants_payments moved OUT of ownership_control
+    grants_5 = {
+        "granted_to",
+        "paid_vendor",
+        "pharma_payment_to_hospital",
+        "manufactures_covered_drug",
+        "election_vendor_paid_by",
+    }
+    assert power.RELATIONSHIP_FAMILY_PREDICATES["grants_payments"] == grants_5
+    assert not (grants_5 & power.RELATIONSHIP_FAMILY_PREDICATES["ownership_control"])
+
+    # Verify locked family assignment for all 12 new seed-v73 predicates + Wave C additions
+    expected_family = {
+        "granted_to": "grants_payments",
+        "paid_vendor": "grants_payments",
+        "pharma_payment_to_hospital": "grants_payments",
+        "manufactures_covered_drug": "grants_payments",
+        "election_vendor_paid_by": "grants_payments",
+        "gleif_fund_managed_by": "ownership_control",
+        "gleif_subfund_of": "ownership_control",
+        "state_charter_merged_into": "ownership_control",
+        "bank_holding_parent_of": "ownership_control",
+        "telecom_holding_parent_of": "ownership_control",
+        "broadcast_licensee_of": "ownership_control",
+        "nuclear_licensee_of": "ownership_control",
+        "supports_candidate": "boards_leadership",
+        "opposes_candidate": "boards_leadership",
+        "electioneering_about_candidate": "boards_leadership",
+        "utility_interlock_director_of": "boards_leadership",
+        "fed_reserve_director_of": "boards_leadership",
+        "university_president_of": "boards_leadership",
+        "audited_by": "boards_leadership",
+        "plan_service_provider_for": "boards_leadership",
+        "lobbied_agency": "lobbying_fara",
+        "lobbyist_conviction_recorded": "lobbying_fara",
+        "commented_on_agency": "lobbying_fara",
+        "represented_commenter": "lobbying_fara",
+        "filed_at_fcc": "lobbying_fara",
+        "represented_before_fcc": "lobbying_fara",
+        "lobbyist_connected_pac": "lobbying_fara",
+        "state_lobbies_for": "lobbying_fara",
+        "state_lobbyist_at": "lobbying_fara",
+        "state_lobbied_bill": "lobbying_fara",
+        "lobbied_bill_sponsored_by": "lobbying_fara",
+        "sponsored_official_travel": "lobbying_fara",
+        "union_persuader_for": "lobbying_fara",
+        "educated_at": "revolving_door_hearings",
+        "panel_colleague_of": "revolving_door_hearings",
+        "litigated_in_court": "revolving_door_hearings",
+        "law_firm_appeared_in_court": "revolving_door_hearings",
+        "state_official_dual_employment": "revolving_door_hearings",
+        "faca_committee_member_of": "revolving_door_hearings",
+        "fec_enforcement_respondent": "sanctions_exclusions",
+        "protested_procurement_at": "sanctions_exclusions",
+        "enforcement_action_against": "sanctions_exclusions",
+    }
+    for pred, fam in expected_family.items():
+        assert power.classify_relationship_family(pred) == fam
+
+    # Ownership tree & PowerDiffBucket classifiers for new seed-v73 predicates
+    assert "bank_holding_parent_of" in power.PARENT_TO_CHILD_PREDICATES
+    assert "telecom_holding_parent_of" in power.PARENT_TO_CHILD_PREDICATES
+    assert "gleif_subfund_of" in power.CHILD_TO_PARENT_PREDICATES
+    assert power.classify_power_diff_bucket("bank_holding_parent_of") == "ownership"
+    assert power.classify_power_diff_bucket("telecom_holding_parent_of") == "ownership"
+    assert power.classify_power_diff_bucket("broadcast_licensee_of") == "ownership"
+    assert power.classify_power_diff_bucket("nuclear_licensee_of") == "ownership"
+    assert power.classify_power_diff_bucket("utility_interlock_director_of") == "leadership"
+    assert power.classify_power_diff_bucket("fed_reserve_director_of") == "leadership"
+    assert power.classify_power_diff_bucket("university_president_of") == "leadership"
+    assert power.classify_power_diff_bucket("audited_by") == "leadership"
+    assert power.classify_power_diff_bucket("plan_service_provider_for") == "leadership"
+    assert power.classify_power_diff_bucket("faca_committee_member_of") == "leadership"
+    assert power.classify_power_diff_bucket("union_persuader_for") == "lobbying"
+    assert power.classify_power_diff_bucket("enforcement_action_against") == "sanctions_exclusions"
+
+    # End-to-end Six Degrees & Shared Neighbors with graphArtifacts.active (no `node` col, with `hub_class`)
+    # AND grants_payments family shard!
+    monkeypatch.setenv("SPICYENTITIES_ALLOW_LOOPBACK_HTTP", "1")
+    remote.clear_spicyentities_remote_cache()
+    srv_root = tmp_path / "v73_graph_srv"
+    cache_dir = tmp_path / "v73_graph_cache"
+    with _serve_root(srv_root) as (origin, _):
+        ptr, _ = _write_rich_v2_publication(srv_root, base_url=origin)
+        se_root = srv_root / "spicyentities"
+        pub_path = se_root / "publication.v2.json"
+        doc = json.loads(pub_path.read_text(encoding="utf-8"))
+        prefix = doc["prefix"]
+        rel_dir = se_root / prefix
+        pub_base = doc["baseUrl"]
+
+        active_nodes_p = rel_dir / "graph_nodes_active.parquet"
+        active_topo_p = rel_dir / "graph_topology_active.parquet"
+        grants_shard_p = rel_dir / "graph_topology_grants_payments.parquet"
+        vocab_json = json.dumps(["granted_to", "bank_holding_parent_of"])
+
+        with duckdb.connect() as con:
+            # Active node shard intentionally omits redundant `node` column and adds `hub_class`
+            con.execute(
+                f"""
+                COPY (
+                    SELECT * FROM (VALUES
+                        (0::INT, 'org:sub1'::VARCHAR, 1::TINYINT, 2::INT, 2::INT, 'Acme Operating Sub LLC'::VARCHAR, 'standard'::VARCHAR),
+                        (1::INT, 'org:mid1'::VARCHAR, 1::TINYINT, 2::INT, 2::INT, 'Acme Intermediate Holdings'::VARCHAR, 'connector'::VARCHAR),
+                        (2::INT, 'org:top1'::VARCHAR, 1::TINYINT, 2::INT, 2::INT, 'Apex Sovereign Capital'::VARCHAR, 'hub'::VARCHAR)
+                    ) AS t(node_idx, entity_id, entity_kind, link_degree, strict_degree, canonical_name, hub_class)
+                ) TO '{active_nodes_p}' (FORMAT PARQUET)
+                """
+            )
+            con.execute(
+                f"""
+                COPY (
+                    SELECT * FROM (VALUES
+                        (0::INT, 0::INT, 1::INT, 0::SMALLINT, 97::UTINYINT, DATE '2025-01-01', NULL::DATE, 1::INT),
+                        (1::INT, 2::INT, 1::INT, 1::SMALLINT, 97::UTINYINT, DATE '2025-01-01', NULL::DATE, 1::INT)
+                    ) AS t(edge_idx, src_idx, dst_idx, rel_type_id, flags, valid_from, valid_through, episode_count)
+                ) TO '{active_topo_p}' (
+                    FORMAT PARQUET,
+                    KV_METADATA {{'spicyentities.rel_type_vocab': '{vocab_json}'}}
+                )
+                """
+            )
+            # grants_payments shard aligned to full graph_nodes (node 1=org:sub1, 2=org:mid1)
+            con.execute(
+                f"""
+                COPY (
+                    SELECT 0::INT AS edge_idx, 1::INT AS src_idx, 2::INT AS dst_idx,
+                           0::SMALLINT AS rel_type_id, 97::UTINYINT AS flags,
+                           DATE '2025-01-01' AS valid_from, NULL::DATE AS valid_through,
+                           1::INT AS episode_count
+                ) TO '{grants_shard_p}' (
+                    FORMAT PARQUET,
+                    KV_METADATA {{'spicyentities.rel_type_vocab': '{json.dumps(["granted_to"])}'}}
+                )
+                """
+            )
+
+        def _gpin(fpath: Path, rel: str, rows: int) -> dict[str, Any]:
+            raw = fpath.read_bytes()
+            return {
+                "path": rel,
+                "url": f"{pub_base}/{rel}",
+                "sha256": sha256(raw).hexdigest(),
+                "bytes": len(raw),
+                "rows": rows,
+            }
+
+        doc["graphArtifacts"]["familyShards"]["grants_payments"] = _gpin(
+            grants_shard_p, f"{prefix}/graph_topology_grants_payments.parquet", 1
+        )
+        doc["graphArtifacts"]["active"] = {
+            "topology": _gpin(active_topo_p, f"{prefix}/graph_topology_active.parquet", 2),
+            "nodes": _gpin(active_nodes_p, f"{prefix}/graph_nodes_active.parquet", 3),
+        }
+        pub_path.write_bytes(json.dumps(doc, indent=2).encode("utf-8"))
+
+        # Unfiltered six_degrees picks up graphArtifacts.active and surfaces hub_class
+        sd_active = power.query_entity_six_degrees(
+            src_entity_id="org:sub1",
+            dst_entity_id="org:top1",
+            pointer_url=ptr,
+            cache_dir=cache_dir,
+        )
+        assert sd_active["status"] == "ok" and sd_active["found"] is True
+        assert sd_active["provenance"]["graph_artifacts"]["shard"] == "active"
+        assert sd_active["src_entity"]["hub_class"] == "standard"
+        assert sd_active["dst_entity"]["hub_class"] == "hub"
+        edge_fams = [e["relationship_family"] for e in sd_active["paths"][0]["edges"]]
+        assert edge_fams == ["grants_payments", "ownership_control"]
+
+        # Shared neighbors pairwise also works seamlessly on graphArtifacts.active
+        sn_active = power.query_entity_shared_neighbors(
+            entity_id_a="org:sub1",
+            entity_id_b="org:top1",
+            pointer_url=ptr,
+            cache_dir=cache_dir,
+        )
+        assert sn_active["status"] == "ok" and sn_active["found"] is True
+        assert sn_active["provenance"]["graph_artifacts"]["shard"] == "active"
+        assert sn_active["shared_connectors"][0]["connector"]["entity_id"] == "org:mid1"
+        assert sn_active["shared_connectors"][0]["connector"]["hub_class"] == "connector"
+
+        # Single-family grants_payments filter uses the grants_payments family shard
+        sd_grants = power.query_entity_six_degrees(
+            src_entity_id="org:sub1",
+            dst_entity_id="org:mid1",
+            relationship_families=["grants_payments"],
+            pointer_url=ptr,
+            cache_dir=cache_dir,
+        )
+        assert sd_grants["status"] == "ok" and sd_grants["found"] is True
+        assert sd_grants["provenance"]["graph_artifacts"]["shard"] == "grants_payments"
+        assert sd_grants["paths"][0]["edges"][0]["relationship_type"] == "granted_to"
+        assert sd_grants["paths"][0]["edges"][0]["relationship_family"] == "grants_payments"
+        # Full v72 graph_nodes omits hub_class -> key is not injected on seed-v72 nodes
+        assert "hub_class" not in sd_grants["src_entity"]

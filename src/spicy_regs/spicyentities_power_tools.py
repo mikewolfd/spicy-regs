@@ -138,6 +138,21 @@ RELATIONSHIP_FAMILY_PREDICATES: Mapping[RelationshipFamily, frozenset[str]] = {
             "fara_registered_for",
             "represents_foreign_principal",
             "oira_meeting_with",
+            # Wave C lobbying_fara predicates
+            "lobbied_agency",
+            "lobbyist_conviction_recorded",
+            "commented_on_agency",
+            "represented_commenter",
+            "filed_at_fcc",
+            "represented_before_fcc",
+            "lobbyist_connected_pac",
+            "state_lobbies_for",
+            "state_lobbyist_at",
+            "state_lobbied_bill",
+            "lobbied_bill_sponsored_by",
+            "sponsored_official_travel",
+            # seed-v73 lobbying_fara predicates
+            "union_persuader_for",
         }
     ),
     "boards_leadership": frozenset(
@@ -166,6 +181,16 @@ RELATIONSHIP_FAMILY_PREDICATES: Mapping[RelationshipFamily, frozenset[str]] = {
             "linked_candidate_committee",
             "connected_organization",
             "affiliated_committee",
+            # Wave C boards_leadership predicates
+            "supports_candidate",
+            "opposes_candidate",
+            "electioneering_about_candidate",
+            # seed-v73 boards_leadership predicates
+            "utility_interlock_director_of",
+            "fed_reserve_director_of",
+            "university_president_of",
+            "audited_by",
+            "plan_service_provider_for",
         }
     ),
     "ownership_control": frozenset(
@@ -173,6 +198,8 @@ RELATIONSHIP_FAMILY_PREDICATES: Mapping[RelationshipFamily, frozenset[str]] = {
             "ultimate_parent",
             "gleif_direct_parent",
             "gleif_ultimate_parent",
+            "gleif_fund_managed_by",
+            "gleif_subfund_of",
             "pudl_ex21_subsidiary_of",
             "ror_parent_of",
             "ror_successor_of",
@@ -193,6 +220,21 @@ RELATIONSHIP_FAMILY_PREDICATES: Mapping[RelationshipFamily, frozenset[str]] = {
             "sec_adv_direct_owner_of",
             "sec_adv_indirect_owner_of",
             "epa_tri_parent_of",
+            "state_charter_merged_into",
+            # seed-v73 ownership_control predicates
+            "bank_holding_parent_of",
+            "telecom_holding_parent_of",
+            "broadcast_licensee_of",
+            "nuclear_licensee_of",
+        }
+    ),
+    "grants_payments": frozenset(
+        {
+            "granted_to",
+            "paid_vendor",
+            "pharma_payment_to_hospital",
+            "manufactures_covered_drug",
+            "election_vendor_paid_by",
         }
     ),
     "sanctions_exclusions": frozenset(
@@ -206,6 +248,11 @@ RELATIONSHIP_FAMILY_PREDICATES: Mapping[RelationshipFamily, frozenset[str]] = {
             "sam_exclusion",
             "blocked_by",
             "designated_by",
+            # Wave C sanctions_exclusions predicates
+            "fec_enforcement_respondent",
+            "protested_procurement_at",
+            # seed-v73 sanctions_exclusions predicates
+            "enforcement_action_against",
         }
     ),
     "revolving_door_hearings": frozenset(
@@ -220,6 +267,14 @@ RELATIONSHIP_FAMILY_PREDICATES: Mapping[RelationshipFamily, frozenset[str]] = {
             "state_legislator_in",
             "state_chamber_of",
             "leases_facility_from",
+            # Wave C revolving_door_hearings predicates
+            "educated_at",
+            "panel_colleague_of",
+            "litigated_in_court",
+            "law_firm_appeared_in_court",
+            "state_official_dual_employment",
+            # seed-v73 revolving_door_hearings predicates
+            "faca_committee_member_of",
         }
     ),
 }
@@ -229,6 +284,7 @@ CHILD_TO_PARENT_PREDICATES: frozenset[str] = frozenset(
         "ultimate_parent",
         "gleif_direct_parent",
         "gleif_ultimate_parent",
+        "gleif_subfund_of",
         "pudl_ex21_subsidiary_of",
         "ror_parent_of",
         "controlled_by_exempt_org",
@@ -242,6 +298,8 @@ CHILD_TO_PARENT_PREDICATES: frozenset[str] = frozenset(
 PARENT_TO_CHILD_PREDICATES: frozenset[str] = frozenset(
     {
         "parent_of",
+        "bank_holding_parent_of",
+        "telecom_holding_parent_of",
         "cms_direct_owner_of",
         "cms_indirect_owner_of",
         "sec_adv_direct_owner_of",
@@ -258,6 +316,11 @@ OWNERSHIP_BUCKET_PREDICATES: frozenset[str] = OWNERSHIP_TREE_PREDICATES | frozen
         "affiliated_exempt_org",
         "fiscally_sponsored_by",
         "related_taxable_org",
+        "gleif_fund_managed_by",
+        "state_charter_merged_into",
+        "ror_successor_of",
+        "broadcast_licensee_of",
+        "nuclear_licensee_of",
     }
 )
 LEADERSHIP_PREDICATES: frozenset[str] = frozenset(
@@ -281,6 +344,13 @@ LEADERSHIP_PREDICATES: frozenset[str] = frozenset(
         "member_of",
         "state_corporate_manager_of",
         "state_legislator_in",
+        "state_official_dual_employment",
+        "utility_interlock_director_of",
+        "fed_reserve_director_of",
+        "university_president_of",
+        "audited_by",
+        "plan_service_provider_for",
+        "faca_committee_member_of",
     }
 )
 LOBBYING_AND_FARA_PREDICATES: frozenset[str] = RELATIONSHIP_FAMILY_PREDICATES["lobbying_fara"]
@@ -288,18 +358,20 @@ SANCTIONS_AND_EXCLUSIONS_PREDICATES: frozenset[str] = RELATIONSHIP_FAMILY_PREDIC
 
 
 def classify_relationship_family(relationship_type: str) -> str:
-    """Classify a SpicyEntities relationship predicate into one of the five graph families."""
+    """Classify a SpicyEntities relationship predicate into one of the six graph families."""
     rtype = relationship_type.strip().lower()
     for family, members in RELATIONSHIP_FAMILY_PREDICATES.items():
         if rtype in members:
             return family
-    if rtype.startswith(("fara_", "lobby")):
+    if rtype.startswith(("fara_", "lobby")) or "persuader" in rtype:
         return "lobbying_fara"
-    if any(tok in rtype for tok in ("sanction", "exclusion", "excluded", "debar", "ofac")):
+    if any(tok in rtype for tok in ("sanction", "exclusion", "excluded", "debar", "ofac", "enforcement")):
         return "sanctions_exclusions"
-    if any(tok in rtype for tok in ("owner", "parent", "subsidiary", "chow")):
+    if any(tok in rtype for tok in ("grant", "payment", "paid_vendor")):
+        return "grants_payments"
+    if any(tok in rtype for tok in ("owner", "parent", "subsidiary", "chow", "licensee")):
         return "ownership_control"
-    if any(tok in rtype for tok in ("director", "officer", "manager", "fiduciary", "trustee", "chair")):
+    if any(tok in rtype for tok in ("director", "officer", "manager", "fiduciary", "trustee", "chair", "president")):
         return "boards_leadership"
     return "other"
 
@@ -314,10 +386,10 @@ def classify_dossier_bucket(relationship_type: str) -> str:
     rtype = relationship_type.strip().lower()
     if rtype in LEADERSHIP_PREDICATES:
         return "leadership_and_roles"
-    if rtype in LOBBYING_AND_FARA_PREDICATES or rtype.startswith(("fara_", "lobby")):
+    if rtype in LOBBYING_AND_FARA_PREDICATES or rtype.startswith(("fara_", "lobby")) or "persuader" in rtype:
         return "lobbying_and_fara"
     if rtype in SANCTIONS_AND_EXCLUSIONS_PREDICATES or any(
-        tok in rtype for tok in ("sanction", "exclusion", "excluded", "debar", "ofac")
+        tok in rtype for tok in ("sanction", "exclusion", "excluded", "debar", "ofac", "enforcement")
     ):
         return "sanctions_and_exclusions"
     return "other_relationships"
@@ -330,10 +402,10 @@ def classify_power_diff_bucket(relationship_type: str) -> str | None:
         return "ownership"
     if rtype in LEADERSHIP_PREDICATES:
         return "leadership"
-    if rtype in LOBBYING_AND_FARA_PREDICATES or rtype.startswith(("fara_", "lobby")):
+    if rtype in LOBBYING_AND_FARA_PREDICATES or rtype.startswith(("fara_", "lobby")) or "persuader" in rtype:
         return "lobbying"
     if rtype in SANCTIONS_AND_EXCLUSIONS_PREDICATES or any(
-        tok in rtype for tok in ("sanction", "exclusion", "excluded", "debar", "ofac")
+        tok in rtype for tok in ("sanction", "exclusion", "excluded", "debar", "ofac", "enforcement")
     ):
         return "sanctions_exclusions"
     return None
@@ -598,6 +670,7 @@ def query_entity_six_degrees(
     nodes_path, topo_path, shard_label = ensure_spicyentities_graph_artifacts_cached(
         pub,
         family_shard=preferred_shard,
+        prefer_active=(preferred_shard is None),
         cache_dir=cache_dir,
     )
     res_paths = ensure_spicyentities_table_parts_cached(pub, "entity_resolution", cache_dir=cache_dir)
@@ -614,13 +687,16 @@ def query_entity_six_degrees(
 
     with _open_hardened_duckdb((nodes_path, topo_path, *res_paths, *redir_paths)) as con:
         vocab = _read_topology_rel_type_vocab(con, topo_path, topo_scan=topo_scan)
+        nodes_cols = _table_columns(con, nodes_scan)
+        hub_class_expr = "hub_class" if "hub_class" in nodes_cols else "NULL"
         redir_has_audience = bool(redir_scan is not None and "audience" in _table_columns(con, redir_scan))
 
         # Resolve src/dst nodes in graph_nodes, falling back to 1-hop publishable redirect
         # via entity_resolution or entity_redirects (matching entity_dossier).
         def _resolve_graph_node(eid: str) -> tuple[str, tuple[Any, ...] | None]:
             row = con.execute(
-                f"SELECT node_idx, entity_id, entity_kind, canonical_name, link_degree, strict_degree "
+                f"SELECT node_idx, entity_id, entity_kind, canonical_name, link_degree, strict_degree, "
+                f"{hub_class_expr} AS hub_class "
                 f"FROM {nodes_scan} WHERE entity_id = ? LIMIT 1",
                 [eid],
             ).fetchone()
@@ -647,7 +723,8 @@ def query_entity_six_degrees(
             if not target:
                 return eid, None
             trow = con.execute(
-                f"SELECT node_idx, entity_id, entity_kind, canonical_name, link_degree, strict_degree "
+                f"SELECT node_idx, entity_id, entity_kind, canonical_name, link_degree, strict_degree, "
+                f"{hub_class_expr} AS hub_class "
                 f"FROM {nodes_scan} WHERE entity_id = ? LIMIT 1",
                 [target],
             ).fetchone()
@@ -659,9 +736,10 @@ def query_entity_six_degrees(
         def _node_summary(row: tuple[Any, ...] | None, fallback_id: str) -> dict[str, Any] | None:
             if row is None:
                 return None
-            nidx, eid, ekind, cname, ldeg, sdeg = row
+            nidx, eid, ekind, cname, ldeg, sdeg = row[:6]
+            hub_cls = row[6] if len(row) > 6 else None
             eid_str = str(eid)
-            return {
+            summary: dict[str, Any] = {
                 "node_idx": int(nidx),
                 "entity_id": eid_str,
                 "entity_kind": _node_kind_label(ekind, eid_str),
@@ -671,6 +749,9 @@ def query_entity_six_degrees(
                 "strict_degree": int(sdeg),
                 "degree": int(ldeg if include_assumed_open else sdeg),
             }
+            if hub_cls is not None:
+                summary["hub_class"] = str(hub_cls) if isinstance(hub_cls, str) else hub_cls
+            return summary
 
         src_summary = _node_summary(src_row, resolved_src)
         dst_summary = _node_summary(dst_row, resolved_dst)
@@ -819,7 +900,8 @@ def query_entity_six_degrees(
             n_list = sorted(needed_nodes)
             n_ph = ", ".join("?" for _ in n_list)
             for nrow in con.execute(
-                f"SELECT node_idx, entity_id, entity_kind, canonical_name, link_degree, strict_degree "
+                f"SELECT node_idx, entity_id, entity_kind, canonical_name, link_degree, strict_degree, "
+                f"{hub_class_expr} AS hub_class "
                 f"FROM {nodes_scan} WHERE node_idx IN ({n_ph})",
                 n_list,
             ).fetchall():
@@ -990,18 +1072,23 @@ def query_entity_six_degrees(
         )
 
     hub_cap_used = (t1_cap if chosen_tier == 1 else t2_cap) if chosen_tier is not None else None
-    topo_pin = (
-        pub.graph_artifacts.family_shards[shard_label]
-        if shard_label != "full" and shard_label in pub.graph_artifacts.family_shards
-        else pub.graph_artifacts.topology
-    )
+    if shard_label == "active" and pub.graph_artifacts.active is not None:
+        nodes_pin = pub.graph_artifacts.active.nodes
+        topo_pin = pub.graph_artifacts.active.topology
+    else:
+        nodes_pin = pub.graph_artifacts.nodes
+        topo_pin = (
+            pub.graph_artifacts.family_shards[shard_label]
+            if shard_label != "full" and shard_label in pub.graph_artifacts.family_shards
+            else pub.graph_artifacts.topology
+        )
     provenance = pub.provenance(used_tables)
     provenance["graph_artifacts"] = {
         "shard": shard_label,
         "nodes": {
-            "path": pub.graph_artifacts.nodes.path,
-            "sha256": pub.graph_artifacts.nodes.sha256,
-            "rows": pub.graph_artifacts.nodes.rows,
+            "path": nodes_pin.path,
+            "sha256": nodes_pin.sha256,
+            "rows": nodes_pin.rows,
         },
         "topology": {
             "path": topo_pin.path,
@@ -3726,9 +3813,11 @@ def _resolve_graph_node_with_redirect(
     res_scan: str | None,
     redir_scan: str | None,
     redir_has_audience: bool,
+    hub_class_expr: str = "NULL",
 ) -> tuple[str, tuple[Any, ...] | None]:
     row = con.execute(
-        f"SELECT node_idx, entity_id, entity_kind, canonical_name, link_degree, strict_degree "
+        f"SELECT node_idx, entity_id, entity_kind, canonical_name, link_degree, strict_degree, "
+        f"{hub_class_expr} AS hub_class "
         f"FROM {nodes_scan} WHERE entity_id = ? LIMIT 1",
         [eid],
     ).fetchone()
@@ -3755,7 +3844,8 @@ def _resolve_graph_node_with_redirect(
     if not target:
         return eid, None
     trow = con.execute(
-        f"SELECT node_idx, entity_id, entity_kind, canonical_name, link_degree, strict_degree "
+        f"SELECT node_idx, entity_id, entity_kind, canonical_name, link_degree, strict_degree, "
+        f"{hub_class_expr} AS hub_class "
         f"FROM {nodes_scan} WHERE entity_id = ? LIMIT 1",
         [target],
     ).fetchone()
@@ -3765,9 +3855,10 @@ def _resolve_graph_node_with_redirect(
 def _format_graph_node(row: tuple[Any, ...] | None, *, include_assumed_open: bool) -> dict[str, Any] | None:
     if row is None:
         return None
-    nidx, eid, ekind, cname, ldeg, sdeg = row
+    nidx, eid, ekind, cname, ldeg, sdeg = row[:6]
+    hub_cls = row[6] if len(row) > 6 else None
     eid_str = str(eid)
-    return {
+    summary: dict[str, Any] = {
         "node_idx": int(nidx),
         "entity_id": eid_str,
         "entity_kind": _node_kind_label(ekind, eid_str),
@@ -3777,6 +3868,9 @@ def _format_graph_node(row: tuple[Any, ...] | None, *, include_assumed_open: boo
         "strict_degree": int(sdeg),
         "degree": int(ldeg if include_assumed_open else sdeg),
     }
+    if hub_cls is not None:
+        summary["hub_class"] = str(hub_cls) if isinstance(hub_cls, str) else hub_cls
+    return summary
 
 
 def _enrich_csr_edges_with_locators(
@@ -3915,6 +4009,7 @@ def query_entity_shared_neighbors(
     nodes_path, topo_path, shard_label = ensure_spicyentities_graph_artifacts_cached(
         pub,
         family_shard=preferred_shard,
+        prefer_active=(preferred_shard is None),
         cache_dir=cache_dir,
     )
     res_paths = ensure_spicyentities_table_parts_cached(pub, "entity_resolution", cache_dir=cache_dir)
@@ -3944,6 +4039,8 @@ def query_entity_shared_neighbors(
 
     with _open_hardened_duckdb(graph_paths) as con:
         vocab = _read_topology_rel_type_vocab(con, topo_path, topo_scan=topo_scan)
+        nodes_cols = _table_columns(con, nodes_scan)
+        hub_class_expr = "hub_class" if "hub_class" in nodes_cols else "NULL"
         redir_has_audience = bool(redir_scan is not None and "audience" in _table_columns(con, redir_scan))
 
         resolved_a, row_a = _resolve_graph_node_with_redirect(
@@ -3953,6 +4050,7 @@ def query_entity_shared_neighbors(
             res_scan=res_scan,
             redir_scan=redir_scan,
             redir_has_audience=redir_has_audience,
+            hub_class_expr=hub_class_expr,
         )
         resolved_b: str | None = None
         row_b: tuple[Any, ...] | None = None
@@ -3964,6 +4062,7 @@ def query_entity_shared_neighbors(
                 res_scan=res_scan,
                 redir_scan=redir_scan,
                 redir_has_audience=redir_has_audience,
+                hub_class_expr=hub_class_expr,
             )
 
         summary_a = _format_graph_node(row_a, include_assumed_open=include_assumed_open)
@@ -4214,7 +4313,8 @@ def query_entity_shared_neighbors(
                 )
                 if uc_id in pub_uc:
                     uc_node_row = con.execute(
-                        f"SELECT node_idx, entity_id, entity_kind, canonical_name, link_degree, strict_degree "
+                        f"SELECT node_idx, entity_id, entity_kind, canonical_name, link_degree, strict_degree, "
+                        f"{hub_class_expr} AS hub_class "
                         f"FROM {nodes_scan} WHERE entity_id = ? LIMIT 1",
                         [uc_id],
                     ).fetchone()
@@ -4306,7 +4406,8 @@ def query_entity_shared_neighbors(
             n_list = sorted(needed_nodes)
             n_ph = ", ".join("?" for _ in n_list)
             for nrow in con.execute(
-                f"SELECT node_idx, entity_id, entity_kind, canonical_name, link_degree, strict_degree "
+                f"SELECT node_idx, entity_id, entity_kind, canonical_name, link_degree, strict_degree, "
+                f"{hub_class_expr} AS hub_class "
                 f"FROM {nodes_scan} WHERE node_idx IN ({n_ph})",
                 n_list,
             ).fetchall():
@@ -4418,18 +4519,23 @@ def query_entity_shared_neighbors(
             )
         peers_out = [peers_grouped[pi] for pi in peer_order]
 
-    topo_pin = (
-        pub.graph_artifacts.family_shards[shard_label]
-        if shard_label != "full" and shard_label in pub.graph_artifacts.family_shards
-        else pub.graph_artifacts.topology
-    )
+    if shard_label == "active" and pub.graph_artifacts.active is not None:
+        nodes_pin = pub.graph_artifacts.active.nodes
+        topo_pin = pub.graph_artifacts.active.topology
+    else:
+        nodes_pin = pub.graph_artifacts.nodes
+        topo_pin = (
+            pub.graph_artifacts.family_shards[shard_label]
+            if shard_label != "full" and shard_label in pub.graph_artifacts.family_shards
+            else pub.graph_artifacts.topology
+        )
     provenance = pub.provenance(used_tables)
     provenance["graph_artifacts"] = {
         "shard": shard_label,
         "nodes": {
-            "path": pub.graph_artifacts.nodes.path,
-            "sha256": pub.graph_artifacts.nodes.sha256,
-            "rows": pub.graph_artifacts.nodes.rows,
+            "path": nodes_pin.path,
+            "sha256": nodes_pin.sha256,
+            "rows": nodes_pin.rows,
         },
         "topology": {
             "path": topo_pin.path,

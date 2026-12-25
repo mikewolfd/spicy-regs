@@ -119,6 +119,46 @@ def test_wave34_scheme_metadata_parity_and_aliases():
     assert resolve_external_url("ofac_uid", "42") == "https://sanctionssearch.ofac.treas.gov/Details.aspx?id=42"
 
 
+def test_seed_v73_scheme_metadata_registration_and_aliases():
+    """Verify all 14 new seed-v73 organization schemes are registered in SCHEME_METADATA."""
+    from spicy_regs.spicyentities_client import ORGANIZATION_IDENTIFIER_SCHEMES, infer_entity_kind_for_scheme
+
+    v73_schemes = (
+        "cage",
+        "duns",
+        "fed_rssd",
+        "permid",
+        "qcc",
+        "nrc_docket",
+        "faa_n_number",
+        "fcc_facility_id",
+        "pcaob_firm_id",
+        "olms_file_num",
+        "faca_committee_id",
+        "ncua_charter",
+        "ferc_cid",
+        "dol_ebsa_ein_pn",
+    )
+    assert len(v73_schemes) == 14
+    for scheme in v73_schemes:
+        assert scheme in SCHEME_METADATA, f"Missing seed-v73 scheme metadata for {scheme!r}"
+        meta = SCHEME_METADATA[scheme]
+        assert isinstance(meta.get("label"), str) and meta["label"].strip()
+        assert meta.get("multiplicity") in ("once_per_entity", "multiple")
+        assert scheme in ORGANIZATION_IDENTIFIER_SCHEMES
+        assert infer_entity_kind_for_scheme(scheme) == "organization"
+
+    assert normalize_scheme("rssd") == "fed_rssd"
+    assert normalize_scheme("cage-code") == "cage"
+    assert normalize_scheme("duns-number") == "duns"
+    assert normalize_scheme("pcaob") == "pcaob_firm_id"
+    assert normalize_scheme("olms") == "olms_file_num"
+    assert normalize_scheme("faca") == "faca_committee_id"
+    assert normalize_scheme("ncua") == "ncua_charter"
+    assert normalize_scheme("ferc") == "ferc_cid"
+    assert resolve_external_url("fed_rssd", "1039502") == "https://www.ffiec.gov/npw/Institution/Profile/1039502"
+
+
 @pytest.mark.skipif(not (LOCAL_CATALOG / "catalog.lock.json").is_file(), reason="Local compiled spicyentities catalog not present")
 def test_open_verifies_catalog_and_resolves_pinned_generation():
     # Open current generation and dynamically test .generations auto-discovery against any retained older sibling
@@ -1531,11 +1571,46 @@ def test_publication_v2_optional_blocks_fail_closed_and_verify_invariants(
             remote.load_spicyentities_publication(pointer_url=f"{redir_origin}/spicyentities/publication.v2.json")
 
     # Manifest-level fail-closed cases (audience, bool coercion, cross-origin, forbidden table,
-    # derived basis, explicit null optional blocks, empty familyShards, falsy prev/curr release IDs).
+    # derived basis, explicit null optional blocks, empty familyShards, unknown graphArtifacts keys,
+    # invalid graphArtifacts.active, falsy prev/curr release IDs).
     manifest_cases = [
         (
             "bad-ga-aud",
             lambda d: d["graphArtifacts"].__setitem__("audience", "internal_evidence_only"),
+            remote.SpicyEntitiesAudienceError,
+        ),
+        (
+            "bad-ga-unknown-key",
+            lambda d: d["graphArtifacts"].__setitem__("unexpectedSection", d["graphArtifacts"]["topology"]),
+            remote.SpicyEntitiesIntegrityError,
+        ),
+        (
+            "null-ga-active",
+            lambda d: d["graphArtifacts"].__setitem__("active", None),
+            remote.SpicyEntitiesIntegrityError,
+        ),
+        (
+            "bad-ga-active-unknown-key",
+            lambda d: d["graphArtifacts"].__setitem__(
+                "active",
+                {
+                    "topology": d["graphArtifacts"]["topology"],
+                    "nodes": d["graphArtifacts"]["nodes"],
+                    "extraKey": True,
+                },
+            ),
+            remote.SpicyEntitiesIntegrityError,
+        ),
+        (
+            "bad-ga-active-aud",
+            lambda d: d["graphArtifacts"].__setitem__(
+                "active",
+                {
+                    "audience": "internal_evidence_only",
+                    "topology": d["graphArtifacts"]["topology"],
+                    "nodes": d["graphArtifacts"]["nodes"],
+                },
+            ),
             remote.SpicyEntitiesAudienceError,
         ),
         (
@@ -1670,3 +1745,128 @@ def test_publication_v2_optional_blocks_fail_closed_and_verify_invariants(
             with pytest.raises(exc_type, match="derived_ultimate_controllers"):
                 remote.ensure_spicyentities_derived_table_cached(pub, "ultimate_controllers", cache_dir=cdir)
             assert not list(cdir.rglob("derived_ultimate_controllers-*.parquet"))
+
+
+def test_publication_v2_six_families_and_graph_artifacts_active_schema(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """Verify 6-family publication.v2.json (with grants_payments) + graphArtifacts.active without redundant node column."""
+    import json
+
+    from spicy_regs import spicyentities_remote_client as remote
+    from tests.test_relationships_and_witness_profiles_mcp import _serve_root
+
+    monkeypatch.setenv("SPICYENTITIES_ALLOW_LOOPBACK_HTTP", "1")
+    assert set(remote.VALID_RELATIONSHIP_FAMILIES) == {
+        "lobbying_fara",
+        "boards_leadership",
+        "ownership_control",
+        "grants_payments",
+        "sanctions_exclusions",
+        "revolving_door_hearings",
+    }
+
+    remote.clear_spicyentities_remote_cache()
+    root = tmp_path / "v73-active"
+    cache_dir = tmp_path / "v73-active-cache"
+    with _serve_root(root) as (origin, _):
+        _write_remote_v2_publication(root, base_url=origin)
+        se_root = root / "spicyentities"
+        pub_path = se_root / "publication.v2.json"
+        doc = json.loads(pub_path.read_text(encoding="utf-8"))
+        prefix = doc["prefix"]
+        rel_dir = se_root / prefix
+        pub_base = doc["baseUrl"]
+
+        nodes_path = rel_dir / "graph_nodes.parquet"
+        active_nodes_path = rel_dir / "graph_nodes_active.parquet"
+        topo_path = rel_dir / "graph_topology.parquet"
+        active_topo_path = rel_dir / "graph_topology_active.parquet"
+        grants_shard_path = rel_dir / "graph_topology_grants_payments.parquet"
+        vocab_json = json.dumps(["granted_to"])
+
+        with duckdb.connect() as con:
+            # Full v72-style nodes WITH `node` and WITHOUT `hub_class`
+            con.execute(
+                f"""
+                COPY (
+                    SELECT * FROM (VALUES
+                        (0::INT, 'organization:org:dddd4444dddd4444'::VARCHAR, 'org:dddd4444dddd4444'::VARCHAR,
+                         1::TINYINT, 0::INT, 1::INT, 0::INT, 1::INT, 1::INT, 'Foundation Grantor'::VARCHAR),
+                        (1::INT, 'organization:org:cccc3333cccc3333'::VARCHAR, 'org:cccc3333cccc3333'::VARCHAR,
+                         1::TINYINT, 1::INT, 0::INT, 1::INT, 1::INT, 1::INT, 'Grantee Institute'::VARCHAR)
+                    ) AS t(node_idx, node, entity_id, entity_kind, out_offset, out_degree,
+                           in_degree, link_degree, strict_degree, canonical_name)
+                ) TO '{nodes_path}' (FORMAT PARQUET)
+                """
+            )
+            # Active v73-style nodes WITHOUT redundant `node` column and WITH optional `hub_class` column
+            con.execute(
+                f"""
+                COPY (
+                    SELECT * FROM (VALUES
+                        (0::INT, 'org:dddd4444dddd4444'::VARCHAR, 1::TINYINT,
+                         1::INT, 1::INT, 'Foundation Grantor'::VARCHAR, 'standard'::VARCHAR),
+                        (1::INT, 'org:cccc3333cccc3333'::VARCHAR, 1::TINYINT,
+                         1::INT, 1::INT, 'Grantee Institute'::VARCHAR, 'hub'::VARCHAR)
+                    ) AS t(node_idx, entity_id, entity_kind, link_degree, strict_degree, canonical_name, hub_class)
+                ) TO '{active_nodes_path}' (FORMAT PARQUET)
+                """
+            )
+            for out_p in (topo_path, active_topo_path, grants_shard_path):
+                con.execute(
+                    f"""
+                    COPY (
+                        SELECT 0::INT AS edge_idx, 0::INT AS src_idx, 1::INT AS dst_idx,
+                               0::SMALLINT AS rel_type_id, 97::UTINYINT AS flags,
+                               DATE '2025-01-01' AS valid_from, NULL::DATE AS valid_through,
+                               1::INT AS episode_count
+                    ) TO '{out_p}' (
+                        FORMAT PARQUET,
+                        KV_METADATA {{'spicyentities.rel_type_vocab': '{vocab_json}'}}
+                    )
+                    """
+                )
+
+        def _pin(fpath: Path, rel: str, rows: int) -> dict[str, Any]:
+            raw = fpath.read_bytes()
+            return {
+                "path": rel,
+                "url": f"{pub_base}/{rel}",
+                "sha256": sha256(raw).hexdigest(),
+                "bytes": len(raw),
+                "rows": rows,
+            }
+
+        doc["graphArtifacts"] = {
+            "audience": "publishable",
+            "topology": _pin(topo_path, f"{prefix}/graph_topology.parquet", 1),
+            "nodes": _pin(nodes_path, f"{prefix}/graph_nodes.parquet", 2),
+            "familyShards": {
+                "grants_payments": _pin(grants_shard_path, f"{prefix}/graph_topology_grants_payments.parquet", 1),
+            },
+            "active": {
+                "topology": _pin(active_topo_path, f"{prefix}/graph_topology_active.parquet", 1),
+                "nodes": _pin(active_nodes_path, f"{prefix}/graph_nodes_active.parquet", 2),
+            },
+        }
+        pub_path.write_bytes(json.dumps(doc, indent=2).encode("utf-8"))
+
+        pub = remote.load_spicyentities_publication(pointer_url=f"{pub_base}/publication.v2.json")
+        assert pub.graph_artifacts is not None
+        assert "grants_payments" in pub.graph_artifacts.family_shards
+        assert pub.graph_artifacts.active is not None
+        assert pub.graph_artifacts.active.nodes.path.endswith("graph_nodes_active.parquet")
+        assert pub.graph_artifacts.active.topology.path.endswith("graph_topology_active.parquet")
+
+        # Caching active subgraph verifies graph_nodes_active.parquet (no `node` column, with `hub_class`)
+        an_path, at_path, shard = remote.ensure_spicyentities_graph_artifacts_cached(
+            pub, prefer_active=True, cache_dir=cache_dir
+        )
+        assert shard == "active" and an_path.is_file() and at_path.is_file()
+
+        # Caching grants_payments family shard works cleanly
+        fn_path, ft_path, fshard = remote.ensure_spicyentities_graph_artifacts_cached(
+            pub, family_shard="grants_payments", cache_dir=cache_dir
+        )
+        assert fshard == "grants_payments" and fn_path.is_file() and ft_path.is_file()
