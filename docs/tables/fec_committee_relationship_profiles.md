@@ -2,9 +2,13 @@
 
 # `fec_committee_relationship_profiles`
 
-**Disclosed committee affiliations and sponsors**
+**Sponsors and affiliates of selected committees**
 
-Disclosed committee affiliations and sponsors with exact source coordinates and explicit interpretation limits.
+The connected organizations and affiliated committees that selected political committees disclosed. It doesn't show who owns a committee or that money changed hands.
+
+**One row.** One selected committee.
+
+**Technical notes.** Disclosed committee affiliations and sponsors with exact source coordinates and explicit interpretation limits. Grain: One selected committee occurrence.
 
 **Coverage.** Sampled. Explicit retained committee pages; relationship dates, ownership and financial transfers are not inferred. *(measured 2026-11-13)*
 

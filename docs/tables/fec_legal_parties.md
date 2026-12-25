@@ -2,9 +2,13 @@
 
 # `fec_legal_parties`
 
-**Source-stated legal party roles**
+**People and groups named in FEC legal cases**
 
-One party-role occurrence within a retained matter observation. Preserves reported names, native identifiers, role states and supporting documents. Repeated names and name-only roles do not establish a universal person/organization identity. Resolve collection_id and source_record_id against fec_source_records in the captured source generation, using source_locator_json and source_sha256 to distinguish repeated witnesses. Stored or release-matched derived evidence routes preserve the same exact source coordinates.
+Who was named in each Federal Election Commission case and in what role, such as respondent. Being named doesn't mean someone broke the law. The same name may not be the same person.
+
+**One row.** One name and role in one case.
+
+**Technical notes.** One party-role occurrence within a retained matter observation. Preserves reported names, native identifiers, role states and supporting documents. Repeated names and name-only roles do not establish a universal person/organization identity. Resolve collection_id and source_record_id against fec_source_records in the captured source generation, using source_locator_json and source_sha256 to distinguish repeated witnesses. Stored or release-matched derived evidence routes preserve the same exact source coordinates.
 
 **Coverage.** Sampled. Supported observations from retained legal matter party and document-role structures. The retained selection is explicit in fec_collections and its source-generation evidence; this declaration does not establish complete FEC history or current publication. *(measured 2026-10-01)*
 

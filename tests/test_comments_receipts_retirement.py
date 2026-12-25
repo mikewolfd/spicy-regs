@@ -15,7 +15,7 @@ import pyarrow.parquet as pq
 import pytest
 
 from spicy_regs.duckdb_settings import ExportResources
-from spicy_regs.pipelines.comments_generation import build_comments_generation
+from spicy_regs.pipelines.comments_generation import ADDED_TABLES, build_comments_generation
 from spicy_regs.schemas import COMMENT
 from spicy_regs.sources import iceberg
 from spicy_regs.sources import regulatory_catalog as native
@@ -176,7 +176,7 @@ def receipts_free_route(connect, output: Path, monkeypatch):
             for name in names:
                 guarded.setattr(module, name, lambda *a, _name=name, **kw: pytest.fail(f"called {_name}"))
         result = iceberg.export_public_comments(output, COMMENT, snapshot=PINNED, resources=RESOURCES)
-    assert result.keys() == {"comments", "index", "partitions"}
+    assert result.keys() == {"comments", "index", "daily", "partitions"}
     assert not list(output.rglob("etl_receipts.parquet")) and not (output / ".catalog-pairs").exists()
     assert not list(output.glob("comments-export-*")), "the export's working copy outlived it"
     return result
@@ -319,7 +319,7 @@ def test_a_comments_generation_leaves_receipts_once_marked_and_never_takes_them_
     generation = build_comments_generation(tmp_path / "receipts-free", result)
     marked()
     with pytest.raises(ValueError, match="Registered datasets require ETL receipts"):
-        publish_generation(generation, client=store, bucket="b", prior_index=prior)
+        publish_generation(generation, client=store, bucket="b", prior_index=prior, added_tables=ADDED_TABLES)
     marked("comments", "comments_index")
     # The archive pin must name the live generation (the last with receipts) before receipts may go (ss-ag1j).
     from spicy_regs.sources.publication import PublicationError
@@ -328,16 +328,17 @@ def test_a_comments_generation_leaves_receipts_once_marked_and_never_takes_them_
     live = before["artifactDigest"]
     pin_archive(monkeypatch, tmp_path, {name: _pin("comments", "sha256:" + "ab" * 32) for name in datasets_of(before)})
     with pytest.raises(PublicationError, match=f"comments generation {live}, but docs/pins/receipt-archive.json pins"):
-        publish_generation(generation, client=store, bucket="b", prior_index=prior)
+        publish_generation(generation, client=store, bucket="b", prior_index=prior, added_tables=ADDED_TABLES)
     pin_archive(monkeypatch, tmp_path, {name: _pin("comments", live) for name in datasets_of(before)})
-    retired = publish_generation(generation, client=store, bucket="b", prior_index=prior)
+    retired = publish_generation(generation, client=store, bucket="b", prior_index=prior, added_tables=ADDED_TABLES)
     after = retired["families"]["comments"]
     assert "etlReceipts" not in after
     # Never back: the receipt route's generation, published again over it, is refused while the marker stands.
     with pytest.raises(ValueError, match="Receipts are retired for"):
         publish_generation(tmp_path / "prior", client=store, bucket="b", prior_index=retired)
     assert {key: value["rows"] for key, value in after["tables"].items()} == {
-        "comments.parquet": len(ROWS), "comments_index.parquet": table(expected["index"]).num_rows}
+        "comments.parquet": len(ROWS), "comments_index.parquet": table(expected["index"]).num_rows,
+        "docket_daily_comment_volume.parquet": 2}
     assert after["tables"]["comments.parquet"]["columns"] == before["tables"]["comments.parquet"]["columns"]
     # The archive is untouched: the prior generation's receipt member is still stored under its own prefix.
     assert before["prefix"] + "/etl_receipts.parquet" in store.objects

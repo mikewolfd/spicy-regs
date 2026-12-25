@@ -24,8 +24,8 @@
       "physicalName": "senate_disclosure_reports.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "Senate transaction report observations",
-      "description": "One row per native filing UUID, retaining original and amended observations separately.",
+      "businessName": "Senators' trade reports",
+      "description": "Reports of stock and other trades filed with the Senate. Covers a single filing year. Paper reports are listed but can't be read. Yearly financial reports aren't included.",
       "properties": [
         {
           "name": "filing_year",
@@ -368,7 +368,7 @@
           "description": "Acquisition time of the electronic report original, distinct from the filed date; null for paper."
         }
       ],
-      "dataGranularityDescription": "One row per native filing UUID, retaining original and amended observations separately.",
+      "dataGranularityDescription": "One report. An amended report is a separate row.",
       "tags": [
         "subject:congress",
         "coverage:sampled"
@@ -390,6 +390,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "One row per native filing UUID, retaining original and amended observations separately."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -405,8 +410,8 @@
       "physicalName": "senate_disclosure_transactions.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "Senate reported transactions",
-      "description": "One row per native transaction within one electronic filing; amendments remain separate report observations.",
+      "businessName": "Trades reported by senators",
+      "description": "Stock and other trades listed in reports filed electronically with the Senate. Covers a single filing year. A trade can repeat in an amended report. Trades on paper reports are missing.",
       "properties": [
         {
           "name": "filing_year",
@@ -732,7 +737,7 @@
           "description": "Every displayed transaction cell in source column order; raw source HTML is separately retained."
         }
       ],
-      "dataGranularityDescription": "One row per native transaction within one electronic filing; amendments remain separate report observations.",
+      "dataGranularityDescription": "One trade on one report.",
       "tags": [
         "subject:congress",
         "coverage:sampled"
@@ -799,6 +804,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "One row per native transaction within one electronic filing; amendments remain separate report observations."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -841,12 +851,12 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "3efd8eb073d303c9d563f786b87835750fdcbe9ca3e93d3eeafd10eeb1b2938e"
+      "value": "8d5665d464bfffa143df6cd7a450724e8f4e701f3d08aa6ea55f96206aa4437d"
     },
     {
       "vendor": "spicy-regs",
       "property": "tableJoinsSha256",
-      "value": "71d37aed0844e370cb1a799d7433a69726ad2f1547a9bff671ec50d526d10697"
+      "value": "1ccc3047c925cc11257ea2ebf3638d2e2cc68508e60b6167c71c85bde084acda"
     }
   ]
 }

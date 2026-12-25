@@ -2,9 +2,13 @@
 
 # `table3_historical_records`
 
-**Historical Table III classification placements**
+**Where past laws were placed in the U.S. Code**
 
-One native act-record placement from an original Table III member. Blank labels, source order and repeated placements retain their native meanings.
+Entries from older editions of Table III, the official table that shows which U.S. Code section each part of a law went to. Covers selected editions only.
+
+**One row.** One part of one law and where it went.
+
+**Technical notes.** One native act-record placement from an original Table III member. Blank labels, source order and repeated placements retain their native meanings.
 
 **Coverage.** Sampled. Classification records in selected retained Table III history members. Classification placements are not independently acquired legal text or a complete resolution claim. *(measured 2026-10-10)*
 

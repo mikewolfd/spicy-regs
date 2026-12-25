@@ -13,6 +13,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 from types import SimpleNamespace
+from urllib.parse import parse_qs, urlsplit
 
 import pyarrow as pa
 import pyarrow.parquet as pq
@@ -29,7 +30,12 @@ from spicy_docs.transport.credentials import CredentialRefusedError
 
 from spicy_regs.congress_revisions import DATED_CONGRESS_TABLES
 from spicy_regs.congress_subjects import INPUT_COLUMNS
-from spicy_regs.transforms.build_congress_index import INDEX_SPECS, build_index_table
+from spicy_regs.transforms.build_congress_index import (
+    INDEX_SPECS,
+    NOMINATIONS_DEADLINE_SECONDS,
+    build_index_table,
+    build_nominations,
+)
 from spicy_regs.transforms.table_merge import prior_scratch_path
 from tests.test_incremental_rollups import PageStubReader, no_download, seed
 
@@ -108,6 +114,63 @@ def test_a_run_publishes_every_listed_record_and_details_only_the_sampled_ones(t
         assert row["url"], "the list row states the URL on every row"
         assert row["update_date"], "the resume stamp is on every row"
     assert len(reader.details) == len(DETAILED[table])
+
+
+class DatedNominations(FixtureReader):
+    """Serves the listed nominations at ``stamp``, each with a complete detail."""
+
+    def __init__(self, stamp: str):
+        super().__init__()
+        self.listed = [
+            {**record, "updateDate": stamp}
+            for record in json.loads((FIXTURES / "nomination-119.json").read_text())["nominations"]
+        ]
+
+    def records(self, route, url, *, max_pages=1):
+        self.urls.append(url)
+        if route.name == "nomination":
+            yield SimpleNamespace(records=tuple(self.listed), declared_count=len(self.listed))
+        elif route.name == "nomination-detail":
+            _, _, number, *part = _path_of(url).split("/")
+            citation = "-".join([f"PN{number}", *part])
+            yield SimpleNamespace(records=[r for r in self.listed if r["citation"] == citation], declared_count=None)
+        elif route.name == "nomination-committees":
+            yield SimpleNamespace(records=[{"systemCode": "ssju00", "name": "Judiciary"}], declared_count=1)
+        else:
+            yield SimpleNamespace(records=[], declared_count=0)
+
+
+def _nominations(tmp_path, reader, clock) -> list[dict]:
+    out = build_nominations(tmp_path, reader=reader, congresses=[119], download_prior=no_download, clock=clock)
+    rows = pq.read_table(out).to_pylist()
+    seed(tmp_path, "nominations", rows)
+    return rows
+
+
+def test_nominations_past_the_deadline_keep_their_rows_and_are_read_by_the_next_run(tmp_path):
+    old, new = "2026-12-18T12:00:00Z", "2026-12-20T12:00:00Z"
+    before = _nominations(tmp_path, DatedNominations(old), lambda: 0)
+    assert len(before) > 1 and all(row["detail_read"] == "true" for row in before)
+
+    # Every nomination changed at the source. The clock passes the deadline after one of them is begun.
+    ticks = iter([0, 1])
+    reader = DatedNominations(new)
+    stopped = _nominations(tmp_path, reader, lambda: next(ticks, NOMINATIONS_DEADLINE_SECONDS))
+    changed = [row for row in stopped if row["update_date"] == new]
+    assert [row for row in stopped if row["update_date"] == old] == before, "the rows already held are unchanged"
+    assert sorted(row["detail_read"] for row in changed) == ["false"] * (len(before) - 1) + ["true"]
+
+    reader = DatedNominations(new)
+    finished = _nominations(tmp_path, reader, lambda: 0)
+    waiting = {row["citation"] for row in changed if row["detail_read"] == "false"}
+    assert len([url for url in reader.urls if _path_of(url).endswith("/committees")]) == len(waiting)
+    assert all(row["detail_read"] == "true" for row in finished)
+    assert [row for row in finished if row["update_date"] == old] == before
+
+
+def test_only_nominations_have_a_deadline(tmp_path):
+    _, reader = _run(tmp_path, "house_communications", max_details=2, clock=iter([]).__next__)
+    assert len(reader.details) == 2, "no deadline, so the clock is never read"
 
 
 def test_nominations_preserve_list_rows_when_relationship_details_are_unavailable(tmp_path):
@@ -508,6 +571,55 @@ def test_an_earlier_congress_is_listed_from_the_day_before_its_newest_or_oldest_
     # A row deferred by the detail cap keeps the window open back to it until it is read.
     held[("118", "senate", "4")] = _Held("2024-02-10T10:00:00Z", False)
     assert _windows(held, (119, 118), today) == {118: "2024-02-08T23:59:59Z"}
+
+
+class PreviousCommunications(Listing):
+    """The three communications, as the Congress before the current one: listed from ``fromDateTime``, newer stamps."""
+
+    STAMPS = {"4752": "2026-09-18", "4751": "2026-09-10", "136": "2026-09-05"}
+
+    def __init__(self, **kwargs):
+        super().__init__(lambda record: str(record["number"]) in self.STAMPS, **kwargs)
+
+    def records(self, route, url, *, max_pages=1):
+        opens = parse_qs(urlsplit(url).query).get("fromDateTime", [""])[0][:10]
+        for page in super().records(route, url, max_pages=max_pages):
+            records = tuple({**record, "updateDate": self.STAMPS[str(record["number"])]} for record in page.records)
+            if "limit=1" in url:
+                yield SimpleNamespace(records=records, declared_count=page.declared_count)
+                continue
+            kept = tuple(record for record in records if record["updateDate"] > opens)
+            yield SimpleNamespace(records=kept, declared_count=len(kept))
+
+
+@pytest.mark.parametrize("why", ["cap", "refused"])
+def test_a_changed_row_left_unread_is_listed_again_after_its_congress_ends(tmp_path, monkeypatch, why):
+    """It keeps its row and old stamp, so the journal alone says that it is behind."""
+    monkeypatch.setattr("spicy_regs.transforms.build_congress_index.current_congress", lambda today=None: 120)
+    _seed_communications(tmp_path, **{"4752": "stale", "4751": "stale", "136": "stale"})
+    left = {"house-communication/119/ec/4751", "house-communication/119/ml/136"}
+    first = Journal({"unevidenced": [], "shape_version": INDEX_SPECS["house_communications"].shape_version})
+    reader = PreviousCommunications(refuse=frozenset(left if why == "refused" else ()))
+    rows, _ = _run(tmp_path, "house_communications", reader=reader,
+                   max_details=1 if why == "cap" else 10, evidence=first)
+    by_id = {row["communication_id"]: row for row in rows}
+    assert by_id["119-ec-4752"]["update_date"] == "2026-09-18"
+    for held in ("119-ec-4751", "119-ml-136"):
+        assert (by_id[held]["update_date"], by_id[held]["abstract"]) == ("2026-01-01", "prior stale")
+    assert first.selection["changed_unread"] == [["119", "ec", "4751"], ["119", "ml", "136"]]
+
+    seed(tmp_path, "house_communications", rows)
+    second = Journal(first.selection)
+    rows, reader = _run(tmp_path, "house_communications", reader=PreviousCommunications(), max_details=10,
+                        evidence=second)
+    assert set(reader.details) == left, "both are listed again and read; the one already read is not"
+    assert {row["update_date"] for row in rows} == set(PreviousCommunications.STAMPS.values())
+    assert second.selection["changed_unread"] == []
+
+    seed(tmp_path, "house_communications", rows)
+    third = Journal(second.selection)
+    _run(tmp_path, "house_communications", reader=PreviousCommunications(), max_details=10, evidence=third)
+    assert third.selection["windows"] == {"119": "2026-09-16T23:59:59Z"}, "nothing left over: only new changes"
 
 
 def test_the_previous_congress_list_is_windowed_and_the_current_one_is_not(tmp_path):

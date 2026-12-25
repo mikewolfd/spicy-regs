@@ -17,10 +17,11 @@ installs require zero ``ddk`` runtime dependency.
 from __future__ import annotations
 
 import argparse
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
+from functools import partial
 from hashlib import sha256
 import http.client
 import importlib
@@ -31,7 +32,7 @@ import re
 import sys
 import tempfile
 from types import MappingProxyType
-from typing import Any, NotRequired, TypedDict
+from typing import Any, NotRequired, TypedDict, TypeGuard, TypeVar
 import urllib.error
 from urllib.parse import urlsplit
 import urllib.request
@@ -39,7 +40,7 @@ import urllib.request
 import pyarrow as pa
 import pyarrow.parquet as pq
 
-from spicy_regs import odcs_contracts
+from spicy_regs import key_index, odcs_contracts
 from spicy_regs.sources import cloudflare, publication as pub, r2
 
 BRIDGE_PREFIX = "ddk-catalogs/spicy-regs"
@@ -49,6 +50,8 @@ BRIDGE_USER_AGENT = "spicy-regs-ddk-bridge/1.0"
 MAX_PARQUET_FOOTER_BYTES = 128 << 20
 
 DEFAULT_PUBLIC_BASE_URL = r2.VERIFIED_PUBLIC_URL
+FEDERATION_PREFIX = "ddk-catalogs/federation"
+FEDERATION_URL = f"{DEFAULT_PUBLIC_BASE_URL}/{FEDERATION_PREFIX}/current.json"
 DEFAULT_BUCKET = r2.VERIFIED_BUCKET
 DEFAULT_DATASET = "spicy-regs-pilot"
 DEFAULT_CATALOG_ID = "urn:spicy-regs:catalog:public"
@@ -96,6 +99,7 @@ _LAYER_FAMILIES = {
         "house-mailing-summary", "senate-disbursements", "senate-financial-summary",
     ),
     TableLayerClassification("linked", "derived", "rule"): (
+        "state-program-approvals",
         "court-docket-groups", "fr-docket-links", "member-vote-terms", "org-committee-links",
     ),
     TableLayerClassification("answers", "application", "rule"): (
@@ -144,7 +148,8 @@ _LAYER_TABLES = {
     ),
     TableLayerClassification("linked", "evidence", "human"): ("person_identity_decisions",),
     TableLayerClassification("answers", "application", "rule"): (
-        "agency_lifecycle_stats", "comments_index", "public_activity_events", "scorecard_action_comparisons",
+        "agency_lifecycle_stats", "comments_index", "docket_daily_comment_volume", "public_activity_events",
+        "scorecard_action_comparisons",
     ),
     TableLayerClassification("answers", "application", "model"): ("bill_summaries", "diff_summaries"),
 }
@@ -196,6 +201,12 @@ _DERIVATIONS = (
         "meaning": "Assign labels from the fixed vocabulary to sections of a bill printing.",
     },
     {
+        "upstream": "comments",
+        "downstream": "docket_daily_comment_volume",
+        "label": "Daily docket comment counts",
+        "meaning": "Count posted records for each docket by UTC posting date in the same comments generation.",
+    },
+    {
         "upstream": "comments_index",
         "downstream": "feed_summary",
         "label": "Docket comment counts",
@@ -206,6 +217,18 @@ _DERIVATIONS = (
         "downstream": "fr_docket_links",
         "label": "Register documents with docket IDs",
         "meaning": "Keep each docket identifier found in a Register document and record how the link was found.",
+    },
+    {
+        "upstream": "federal_register",
+        "downstream": "state_program_approvals",
+        "label": "State program candidates",
+        "meaning": "Select rules and proposals by CFR reference and jurisdiction in the title.",
+    },
+    {
+        "upstream": "federal_register_document_bodies",
+        "downstream": "state_program_approvals",
+        "label": "State code citations",
+        "meaning": "Search retained text for Virginia and Maryland citations on the same dated record.",
     },
     # Verified scorecard action comparisons (src/spicy_regs/scorecards/action_comparisons.py)
     {
@@ -534,6 +557,26 @@ def _all_derivations() -> tuple[dict[str, str], ...]:
                     )
     return tuple(merged)
 
+
+def _publisher_discovery(tables: Iterable[CollectedTable]) -> dict[str, Any]:
+    """Name the original sources ``explorer_sources.json`` states for each table.
+
+    A table's own entry replaces its family's, as in ``explorer_metadata.build_bundle``.
+    A table with no stated source gets no record, so readers are told that it is blank.
+    """
+    registry = json.loads(Path(__file__).with_name("explorer_sources.json").read_text(encoding="utf-8"))
+    records: list[dict[str, Any]] = []
+    for table in tables:
+        origin = {**registry["families"].get(table.family, {}), **registry["tables"].get(table.table_name, {})}
+        sources = [registry["sources"][key] for key in origin.get("sources", ())]
+        if sources:
+            records.append({
+                "target": {"kind": "dataset", "dataset": _normalize_dataset_alias(table.table_name)},
+                "publishers": [{"name": source["name"], "url": source["url"]} for source in sources],
+            })
+    return {"schemaVersion": 1, "records": records}
+
+
 class _ReadPreset(TypedDict):
     id: str
     dataset: str
@@ -552,13 +595,20 @@ class _LookupKeySpec(TypedDict):
 
 
 class _TableScopeGuidance(TypedDict, total=False):
-    purpose: str
     usage: str
     limitations: str
 
 
 _LOOKUP_KEYS_EXT = "urn:ddk:catalog:lookup-keys"
 SEARCH_SOURCE_MAP_EXT = "urn:ddk:search:source-map"
+KEY_INDEXES_EXT = "urn:ddk:catalog:key-indexes"
+PUBLISHER_DISCOVERY_EXT = "urn:ddk:publisher:discovery"
+#: A reader scans a smaller dataset quickly enough that naming its identity index is not worth the catalog bytes.
+KEY_INDEX_IDENTITY_MIN_BYTES = 16_000_000
+#: The extension's limit on key columns. One longer entry would make DDK refuse every index.
+KEY_INDEX_MAX_COLUMNS = 8
+#: The code of every DDK error that concerns only this extension.
+KEY_INDEX_REFUSED = "CATALOG-KEY-INDEX"
 _SEARCH_SOURCE_ID_RE = re.compile(r"^[a-z][a-z0-9_-]{0,63}\Z")
 _SEARCH_COLLECTION_RE = re.compile(r"^[a-z][a-z0-9_-]{0,43}\Z")
 _RESERVED_SEARCH_COLLECTIONS = frozenset({"all", "default"})
@@ -567,201 +617,116 @@ _COMPOUND_KEY_ENCODINGS = frozenset({"colon", "at"})
 
 _TABLE_SCOPE_GUIDANCE: dict[str, _TableScopeGuidance] = {
     "nominations": {
-        "purpose": (
-            "Complete Congress.gov presidential nominations series across Congresses 108–119, "
-            "preserving split PN parts and observed status revisions."
-        ),
         "usage": (
-            "Filter by nomination_id (lowercase hyphenated, e.g. '114-pn-230-1' or '119-pn-1011'), "
-            "citation (e.g. 'PN230-2'), congress, or organization. Multiple rows can exist per "
-            "nomination_id as Congress.gov status revisions are observed."
+            "One nomination can have several rows, one for each time its status was seen to change. Use "
+            "the newest update date for the latest status."
         ),
         "limitations": (
-            "Full Congress.gov nomination series across Congresses 108–119 (broader than "
-            "Congressional Tech's nominations table, which only indexes nominations referenced in "
-            "118th–119th congressional hearing records). Split nominations carry explicit part "
-            "suffixes (-1, -2); order by update_date descending for latest observed status."
+            "Covers nominations from the 108th Congress (2003) to the 119th. A nomination that names "
+            "several people can be split into numbered parts, each with its own rows."
         ),
     },
     "usaspending_awards": {
-        "purpose": (
-            "Selected USAspending federal award rollups combining selected-year transaction "
-            "obligations with separately stated lifetime award totals."
-        ),
         "usage": (
-            "Filter by award_key (one-to-many across archive snapshots), awarding_agency_code, "
-            "fiscal_year, or award_family ('assistance' or 'contracts')."
+            "The same award can appear more than once, because each saved copy of the source is kept. "
+            "Count award IDs, not rows."
         ),
         "limitations": (
-            "Pilot scope only: currently contains FY2025 Denali Commission "
-            "(awarding_agency_code = '513') assistance and contract awards, not government-wide "
-            "federal awards. For government-wide recipient rankings see usaspending-recipients; "
-            "for Grants.gov funding opportunity notices see grants-opportunity-observations."
+            "Only awards from the Denali Commission in fiscal year 2025 are here, not the whole federal "
+            "government. For government-wide recipient totals, use the USAspending recipients dataset."
         ),
     },
     "usaspending_transactions": {
-        "purpose": (
-            "Selected USAspending native award transactions retaining exact obligations, action "
-            "dates, recipient UEI, and original CSV row coordinates."
-        ),
         "usage": (
-            "Filter by award_key (one-to-many) or recipient_uei (partial) to trace transaction "
-            "modifications behind usaspending-awards rows."
+            "An award can have many transactions, such as later changes to its amount. Use the award ID "
+            "to connect them to the award."
         ),
         "limitations": (
-            "Pilot scope only: currently covers FY2025 Denali Commission "
-            "(awarding_agency_code = '513') transactions, not government-wide federal agencies or "
-            "all fiscal years."
+            "Only transactions from the Denali Commission in fiscal year 2025 are here, not other "
+            "agencies or years."
         ),
     },
     "usaspending_recipients": {
-        "purpose": (
-            "Government-wide USAspending federal award recipient rollups ranked by trailing-12-month "
-            "federal award totals, keyed by recipient_id."
-        ),
         "usage": (
-            "Filter by uei (partial — links to SAM.gov entities), recipient_id, or recipient_level "
-            "('P' parent, 'C' child, 'R' standalone recipient), or sort by total_award_amount."
+            "Parent organizations and their subsidiaries are listed separately, and a parent's total can "
+            "include its subsidiaries. Don't add the levels together."
         ),
         "limitations": (
-            "Ranks trailing-12-month federal award totals rather than individual award FAIN lookups. "
-            "Daily reads refresh the top 10,000 recipients and weekly walks cover the positive-amount "
-            "tail; rows outside a selection retain prior amounts. Do not sum parent ('P'), child "
-            "('C'), and standalone ('R') levels together."
+            "Amounts cover the 12 months before each update, not a fiscal year. The 10,000 largest "
+            "recipients are updated daily and the rest weekly, so some amounts are older than others."
         ),
     },
     "grants_opportunity_observations": {
-        "purpose": (
-            "Daily Grants.gov federal funding opportunity notices (synopses and forecasts) with "
-            "literal eligibility, deadlines, amounts, and source revisions."
-        ),
         "usage": (
-            "Filter by opportunity_number (e.g. 'CMS-RHT-26-001', one-to-many across daily "
-            "snapshots), agency_code, opportunity_id, or notice_type."
+            "The same funding notice can appear on many days. Count opportunity numbers, not rows."
         ),
         "limitations": (
-            "Tracks Grants.gov funding opportunity notices and forecasts, not obligated federal "
-            "awards or disbursements (which are tracked by FAIN in USAspending). Multiple daily "
-            "snapshot_date rows can exist per opportunity_number."
+            "These are notices of money on offer, not grants that were awarded or paid."
         ),
     },
     "oira_reviews": {
-        "purpose": (
-            "Executive Order 12866 regulatory reviews conducted by OMB's Office of Information and "
-            "Regulatory Affairs (OIRA), covering both pending ('Under Review') and concluded reviews."
-        ),
         "usage": (
-            "Filter by rin (one-to-many across rulemaking stages and resubmissions), agency_code, "
-            "review_status, or stage, and join by rin to unified-agenda, federal-register, and "
-            "oira-meetings."
+            "One rule can be reviewed several times as it moves from proposal to final version. Use its "
+            "regulation number (RIN) to connect the reviews."
         ),
         "limitations": (
-            "Covers Executive Order 12866 OIRA regulatory reviews only; independent regulatory "
-            "agency rules exempt from EO 12866 OIRA review do not appear here."
+            "Covers only reviews under Executive Order 12866. Rules from independent agencies that are "
+            "exempt from that review aren't here."
         ),
     },
     "press_releases": {
-        "purpose": (
-            "Appropriations committee press-release feed captures from the House and Senate "
-            "Appropriations committees (appropriations.house.gov and www.appropriations.senate.gov), "
-            "with optional pattern-inferred bill_id candidates."
-        ),
         "usage": (
-            "Filter by chamber ('house' or 'senate'), pub_date_instant, or bill_id (partial, "
-            "regex-inferred from release title or excerpt text), or inspect title and link directly."
+            "Links to bills were found by matching words in the release, so some may be wrong or missing."
         ),
         "limitations": (
-            "Limited to the House and Senate Appropriations committees' feeds only "
-            "(appropriations.house.gov and www.appropriations.senate.gov) captured since "
-            "September 19, 2026 — not all congressional committees, earlier history, or full "
-            "release-page bodies. bill_id is a pattern match over feed text rather than an official "
-            "committee citation, and Senate feed items carry no description text so matches only "
-            "inspect titles."
+            "Covers only the House and Senate Appropriations committees since September 19, 2026. It has "
+            "the title and any short summary in the feed, not the full release."
         ),
     },
     "scorecard_publishers": {
-        "purpose": (
-            "Verified advocacy and interest-group scorecard publishers present in the selected "
-            "live SpicyRegs scorecards release, keyed by stable publisher_id."
-        ),
         "usage": (
-            "Inspect publisher_id, name, abbreviation, and aliases here first before querying "
-            "scorecards or member ratings, then join on publisher_id to scorecards to see which "
-            "editions exist in the live release."
+            "Look here first to see which organizations' scorecards are in this catalog."
         ),
         "limitations": (
-            "Sampled publisher catalog selected by the scorecard source registry, not an exhaustive "
-            "census of all advocacy organizations. Check this table in the selected live release to "
-            "verify whether a publisher_id (such as 'lcv', 'afl_cio', 'heritage_action', 'hrc', "
-            "'cpac', or 'nra_pvf') is published; parked or uncaptured publishers remain absent "
-            "rather than inferred."
+            "Covers a selected group of organizations, not every group that rates members of Congress. A "
+            "group missing here may still publish scorecards."
         ),
     },
     "scorecards": {
-        "purpose": (
-            "Published publisher-defined congressional scorecard editions in the selected live "
-            "SpicyRegs release (e.g. scorecard_id = 'lcv:2025' for the League of Conservation "
-            "Voters' 2025 National Environmental Scorecard), grouped by publisher_id and series_id."
-        ),
         "usage": (
-            "Check this table (and scorecard-publishers) first to verify which publisher_id values "
-            "and scorecard_id editions (e.g. 'lcv:2025') are present in the selected live release "
-            "before joining on scorecard_id to scorecard-member-ratings, scorecard-items, or "
-            "scorecard-action-comparisons."
+            "Check which years are here for an organization before you compare members over time."
         ),
         "limitations": (
-            "Sampled publisher editions only; edition depth varies widely by publisher and "
-            "historical source format (some publishers have dozens of historical editions while "
-            "others currently carry only recent editions such as lcv:2025). Failed or incomplete "
-            "reads preserve prior observations; verify publisher_id and scorecard_id against the "
-            "selected live release rather than assuming complete coverage or fixed snapshot counts."
+            "Covers a selected group of organizations. Some have many past years and others only recent "
+            "ones."
         ),
     },
     "scorecard_member_ratings": {
-        "purpose": (
-            "Publisher-reported congressional member scores, grades, and rankings per scorecard "
-            "edition and metric, preserving literal publisher values."
-        ),
         "usage": (
-            "Filter by scorecard_id (verify live editions in scorecards first, e.g. 'lcv:2025') "
-            "and metric_id, and join on (scorecard_id, publisher_member_key) to scorecard-members "
-            "or scorecard-member-links to resolve bioguide_id."
+            "Each organization uses its own scale. Don't average or compare scores from different "
+            "organizations without reading how each one scores."
         ),
         "limitations": (
-            "Covers only sampled scorecard editions present in scorecards. Values, scales, and "
-            "preferred actions belong to each named publisher; never average or compare raw values "
-            "across different publishers or metrics without checking scorecard-metrics and "
-            "scorecard-methodologies."
+            "Covers only the scorecards in this catalog, not every rating a member has received."
         ),
     },
     "scorecard_member_links": {
-        "purpose": (
-            "Deterministic exact identity links mapping scorecard publisher_member_key rows to "
-            "official congressional bioguide_id values with explicit resolution dispositions."
-        ),
         "usage": (
-            "Join to scorecard-members or scorecard-member-ratings on (scorecard_id, "
-            "publisher_member_key) and require source_snapshot_id equality when joining refreshed "
-            "source facts; filter by bioguide_id or resolution_status."
+            "A row with no member ID means the match wasn't certain. It doesn't mean the person isn't a "
+            "member of Congress."
         ),
         "limitations": (
-            "No fuzzy matching is applied; unresolved, ambiguous, or conflicting member identities "
-            "keep bioguide_id = NULL with an explicit resolution_status rather than guessing."
+            "Names are never matched by guesswork, so some members on a scorecard have no match here."
         ),
     },
     "scorecard_action_comparisons": {
-        "purpose": (
-            "Descriptive comparisons of publisher-reported member-item scorecard actions against "
-            "pinned official roll-call votes and qualified historical sponsorship items."
-        ),
         "usage": (
-            "Filter by scorecard_id, bioguide_id, vote_id, or comparison_status; join back to "
-            "source scorecard tables on (scorecard_id, source_snapshot_id)."
+            "Check the status of each comparison. Some scorecard items couldn't be compared with a "
+            "recorded vote."
         ),
         "limitations": (
-            "Covers qualified vote-linked items within sampled scorecard editions only; non-vote "
-            "items, unlinked votes, and unsupported publisher targets remain explicitly classified "
-            "rather than scored."
+            "Covers only scorecard items tied to a recorded vote. Other items are listed as not compared "
+            "and are never scored."
         ),
     },
 }
@@ -802,6 +767,12 @@ _LOOKUP_KEYS: tuple[_LookupKeySpec, ...] = (
         "fields": ["uei"],
         "cardinality": "partial",
         "meaning": "Unique Entity Identifier (UEI) linking recipient rollups to SAM.gov registrations (nullable and may span parent/child levels).",
+    },
+    {
+        "dataset": "docket_daily_comment_volume",
+        "fields": ["docket_id"],
+        "cardinality": "one-to-many",
+        "meaning": "Filter on a docket identifier and sort by day to read its UTC posting history.",
     },
     {
         "dataset": "nominations",
@@ -860,6 +831,25 @@ _LOOKUP_KEYS: tuple[_LookupKeySpec, ...] = (
 )
 
 
+#: Tables whose rows only say that one thing goes with another. The viewer shows them inside the
+#: connections of the tables they join, not in the list of datasets.
+LINKING_TAG = "kind:linking"
+LINKING_TABLES = frozenset({
+    "agenda_item_proceedings",
+    "bill_vote_references",
+    "court_docket_groups",
+    "federal_register_docket_candidates",
+    "fr_docket_links",
+    "house_disclosure_amendment_links",
+    "irs527_eains",
+    "member_vote_terms",
+    "person_identity_decisions",
+    "rule_targets",
+    "scorecard_item_links",
+    "scorecard_member_links",
+})
+
+
 def _table_contract_for_ddk(table: CollectedTable) -> dict[str, Any]:
     """Attach per-table scope guidance and strip boilerplate ODCS contract descriptions."""
     base_desc = table.contract.get("description")
@@ -882,6 +872,8 @@ def _table_contract_for_ddk(table: CollectedTable) -> dict[str, Any]:
         contract["description"] = desc
     else:
         contract.pop("description", None)
+    if table.table_name in LINKING_TABLES:
+        contract["tags"] = [*(contract.get("tags") or ()), LINKING_TAG]
     return contract
 
 
@@ -1072,6 +1064,19 @@ def _load_ddk_publication() -> Any:
     if missing:
         raise ImportError(
             f"Installed ddk.publication is missing required bridge APIs ({', '.join(missing)}). {_DDK_INSTALL_HINT}"
+        )
+    return mod
+
+
+def _load_ddk_federation() -> Any:
+    """Lazily import ``ddk.federation``, raising ``ImportError`` with an install hint if absent."""
+    try:
+        mod = importlib.import_module("ddk.federation")
+    except ImportError as exc:
+        raise ImportError(_DDK_INSTALL_HINT) from exc
+    if not callable(getattr(mod, "is_federation_asset_key", None)):
+        raise ImportError(
+            f"Installed ddk.federation is missing required API is_federation_asset_key. {_DDK_INSTALL_HINT}"
         )
     return mod
 
@@ -1411,21 +1416,24 @@ def load_extra_search_source_mappings(
     if not isinstance(doc, Mapping):
         return ()
 
+    def is_mapping(value: object) -> TypeGuard[Mapping[str, Any]]:
+        # JSON object keys are strings at every nesting level.
+        return isinstance(value, Mapping)
+
+    def mappings(raw: object) -> tuple[SearchSourceMapping, ...]:
+        if not is_mapping(raw):
+            return ()
+        return tuple(
+            search_source_mapping_from_dict(sid, item) for sid, item in sorted(raw.items()) if is_mapping(item)
+        )
+
     raw_by_catalog = doc.get("ddk_source_map_targets")
     if isinstance(raw_by_catalog, Mapping):
-        scoped = raw_by_catalog.get(catalog)
-        if isinstance(scoped, Mapping):
-            for sid, item in sorted(scoped.items()):
-                if isinstance(item, Mapping):
-                    entries.append(search_source_mapping_from_dict(sid, item))
-        return tuple(entries)
+        return mappings(raw_by_catalog.get(catalog))
 
     raw_all = doc.get("ddk_sourcemap_all") or doc.get("ddk_sourcemap")
     if isinstance(raw_all, Mapping):
-        for sid, item in sorted(raw_all.items()):
-            if isinstance(item, Mapping):
-                entries.append(search_source_mapping_from_dict(sid, item))
-        return tuple(entries)
+        return mappings(raw_all)
 
     containers: list[Mapping[str, Any]] = [doc]
     if isinstance(doc.get("collections"), Mapping):
@@ -2338,15 +2346,6 @@ CROSS_CATALOG_LINKS: tuple[CrossCatalogLinkSpec, ...] = (
         meaning="Resolve a Regulations.gov agency code into SpicyEntities canonical federal agency identity.",
     ),
     CrossCatalogLinkSpec(
-        source_table="unified_agenda",
-        source_column="agency_code",
-        peer_alias="spicyentities",
-        target_dataset="entity-identifiers",
-        target_column="source_identifier",
-        target_when={"all": [{"field": "entity_kind", "equals": "organization"}, {"field": "source_system", "equals": "regulations_gov_agency"}]},
-        meaning="Resolve a Unified Agenda agency code into SpicyEntities canonical federal agency identity.",
-    ),
-    CrossCatalogLinkSpec(
         source_table="court_courts",
         source_column="court_id",
         peer_alias="spicyentities",
@@ -2466,6 +2465,8 @@ def resolve_peer_catalog_imports(
     items: list[tuple[str, str | Path | None]] = []
     if isinstance(import_peers, Mapping):
         for alias, target in import_peers.items():
+            if target is not None and not isinstance(target, (str, Path)):
+                raise BridgeError(f"Invalid catalog location for peer {alias!r}")
             items.append((str(alias).strip(), target))
     else:
         for raw in import_peers:
@@ -2756,7 +2757,7 @@ class Boto3BridgeStorageAdapter:
 
     Invariants enforced on every write:
     - Hard-refuses any ``.parquet`` PUT (``CATALOG-ZERO-COPY-VIOLATION``).
-    - Hard-refuses any key outside ``ddk-catalogs/spicy-regs/`` (``CATALOG-WRITE-OUTSIDE-PREFIX``).
+    - Refuses keys outside the configured prefix. Only the federation can stage graph and SQL objects.
     - Sets ``Cache-Control: no-store`` and requires CAS (``IfNoneMatch='*'`` or ``IfMatch=<etag>``)
       on ``ddk-catalogs/spicy-regs/current.json``.
     - Sets ``Cache-Control: public, max-age=31536000, immutable`` and enforces create-only
@@ -2894,12 +2895,21 @@ class Boto3BridgeStorageAdapter:
                 )
             cache_control = CACHE_CONTROL_POINTER
         else:
-            releases_slash = f"{self.releases_prefix}/"
-            if not safe_key.startswith(releases_slash):
-                raise _catalog_error(
-                    "CATALOG-WRITE-OUTSIDE-PREFIX",
-                    f"Non-pointer bridge writes must live under {releases_slash!r}: {safe_key!r}",
-                )
+            if self.bridge_prefix == FEDERATION_PREFIX:
+                is_federation_asset_key = _load_ddk_federation().is_federation_asset_key
+                federation_pointer_key = f"{FEDERATION_PREFIX}/current.json"
+                if safe_key == federation_pointer_key or not is_federation_asset_key(FEDERATION_PREFIX, safe_key):
+                    raise _catalog_error(
+                        "CATALOG-WRITE-OUTSIDE-PREFIX",
+                        f"Non-pointer federation write is not an authorized federation asset: {safe_key!r}",
+                    )
+            else:
+                releases_slash = f"{self.releases_prefix}/"
+                if not safe_key.startswith(releases_slash):
+                    raise _catalog_error(
+                        "CATALOG-WRITE-OUTSIDE-PREFIX",
+                        f"Non-pointer bridge writes must live under {releases_slash!r}: {safe_key!r}",
+                    )
             if not if_none_match or clean_if_match is not None:
                 raise _catalog_error(
                     "CATALOG-REMOTE-CONFLICT",
@@ -2964,6 +2974,21 @@ class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
         return None
 
 
+_ReadResult = TypeVar("_ReadResult")
+
+
+def _read_with_timeout_retry(method: str, url: str, read: Callable[[], _ReadResult]) -> _ReadResult:
+    """Retry only the timed-out public read, after the first connection has closed."""
+    try:
+        try:
+            return read()
+        except TimeoutError:
+            print(f"{method} timed out for {url}. Retrying once.", file=sys.stderr)
+            return read()
+    except OSError as exc:
+        raise _catalog_error("CATALOG-REMOTE-IO", f"Failed {method} {url}: {exc}") from exc
+
+
 class AnonymousPublicFetcher:
     """No-redirect anonymous HTTPS/HTTP fetcher with explicit ``User-Agent`` propagation.
 
@@ -3024,6 +3049,11 @@ class AnonymousPublicFetcher:
         byte_range: tuple[int, int] | None = None,
     ) -> tuple[bytes, str | None]:
         clean_url = _validate_http_url(url, allow_insecure_http=self.allow_insecure_http, allow_path=True)
+        return _read_with_timeout_retry("GET", clean_url, lambda: self._get_once(clean_url, byte_range))
+
+    def _get_once(
+        self, clean_url: str, byte_range: tuple[int, int] | None,
+    ) -> tuple[bytes, str | None]:
         req = urllib.request.Request(
             clean_url,
             method="GET",
@@ -3062,10 +3092,15 @@ class AnonymousPublicFetcher:
             setattr(err, "http_status", exc.code)
             raise err from exc
         except urllib.error.URLError as exc:
+            if isinstance(exc.reason, TimeoutError):
+                raise exc.reason from exc
             raise _catalog_error("CATALOG-REMOTE-IO", f"Failed to fetch {clean_url}: {exc.reason}") from exc
 
     def head_url(self, url: str) -> dict[str, Any]:
         clean_url = _validate_http_url(url, allow_insecure_http=self.allow_insecure_http, allow_path=True)
+        return _read_with_timeout_retry("HEAD", clean_url, lambda: self._head_once(clean_url))
+
+    def _head_once(self, clean_url: str) -> dict[str, Any]:
         parts = urlsplit(clean_url)
         conn_cls = http.client.HTTPSConnection if parts.scheme == "https" else http.client.HTTPConnection
         conn = conn_cls(parts.hostname or "", parts.port, timeout=self.timeout)
@@ -3098,8 +3133,6 @@ class AnonymousPublicFetcher:
                 "size": size,
                 "contentType": resp.getheader("Content-Type"),
             }
-        except OSError as exc:
-            raise _catalog_error("CATALOG-REMOTE-IO", f"Failed HEAD {clean_url}: {exc}") from exc
         finally:
             conn.close()
 
@@ -3202,6 +3235,8 @@ class CollectedTable:
     partition_keys: tuple[str, ...]
     members: tuple[CollectedMember, ...]
     generation_digest: str
+    #: When the publisher selected this generation. Not when the source last changed its data.
+    published_at: str | None = None
 
 
 @dataclass(frozen=True)
@@ -3223,6 +3258,9 @@ class PilotCollection:
     rulemaking_manifest_sha256: str | None
     odcs_manifest_sha256: str
     family_generations: Mapping[str, str]
+    rollup_inputs: dict[str, dict[str, dict]]
+    #: Tables a live family declares but has not published yet, left out of an automatic ``all`` selection.
+    unpublished_tables: Mapping[str, list[str]] = field(default_factory=dict)
 
     @property
     def member_count(self) -> int:
@@ -3295,6 +3333,47 @@ def _odcs_primary_key_columns(schema_obj: Mapping[str, Any]) -> tuple[str, ...]:
         prop["name"]
         for prop in sorted(primary, key=lambda item: int(item.get("primaryKeyPosition", -1)))
     )
+
+
+#: ``table_joins.json`` leaves these links out of ``joins``: a resolver's ID counts only where its row says the
+#: match was resolved, and a member-vote term copies the IDs that ``member_votes`` already joins on. A catalog
+#: link can state the condition. Counted on live data on 2026-12-23: each finds at least 96% of its distinct IDs
+#: and none matches more than one row.
+_RESOLVED = {"field": "resolution_status", "equals": "resolved"}
+_COPIED_ID_LINKS: tuple[tuple[str, str, str, Mapping[str, str] | None, str], ...] = (
+    ("scorecard_member_links", "bioguide_id", "members", _RESOLVED,
+     "The member of Congress that the scorecard's name was matched to."),
+    ("scorecard_item_links", "vote_id", "roll_call_votes", _RESOLVED,
+     "The roll call vote that the scorecard item was matched to."),
+    ("scorecard_item_links", "bill_id", "congress_bills", _RESOLVED,
+     "The bill that the scorecard item was matched to."),
+    ("member_vote_terms", "vote_id", "roll_call_votes", None, "The roll call vote."),
+    ("member_vote_terms", "bioguide_id", "members", None,
+     "The member who voted. It is blank where the member couldn't be identified."),
+)
+
+
+def _copied_id_relationships(props_by_table: Mapping[str, Mapping[str, Any]]) -> Iterator[dict[str, Any]]:
+    """State ``_COPIED_ID_LINKS`` between the tables and columns that this release holds."""
+    for child, column, parent, when, meaning in _COPIED_ID_LINKS:
+        needed = {column, *([when["field"]] if when else [])}
+        if needed <= props_by_table.get(child, {}).keys() and column in props_by_table.get(parent, {}):
+            yield {
+                "id": f"urn:spicy-regs:rel:{child}:{column}:to:{parent}:{column}",
+                "source": {
+                    "dataset": _normalize_dataset_alias(child),
+                    "paths": [[{"field": column}]],
+                    **({"when": dict(when)} if when else {}),
+                },
+                "target": {"dataset": _normalize_dataset_alias(parent), "paths": [[{"field": column}]]},
+                "match": "equal",
+                "cardinality": "many_to_one",
+                "scope": "same_release",
+                "resolution": "unresolved_allowed",
+                "unresolvedReason": "scope_boundary",
+                "meaning": meaning,
+                "nulls": "skip",
+            }
 
 
 def _extract_ddk_relationships(
@@ -3414,6 +3493,7 @@ def _extract_ddk_relationships(
             rel_doc["unresolvedReason"] = unresolved_reason
         relationships.append(rel_doc)
 
+    relationships.extend(rel for rel in _copied_id_relationships(props_by_table) if rel["id"] not in seen_ids)
     return tuple(sorted(relationships, key=lambda item: item["id"]))
 
 
@@ -3488,6 +3568,62 @@ def _build_odps_product(
     }
 
 
+def _regulatory_rollups() -> dict[str, tuple[str, ...]]:
+    """Check the inputs declared by the scheduled producers and any selected approvals."""
+    from spicy_regs.pipelines.rollups.agency_monthly_volume import AgencyMonthlyVolumeRollup
+    from spicy_regs.pipelines.rollups.agency_stats import AgencyStatsRollup
+    from spicy_regs.pipelines.rollups.discovery_signals import DiscoverySignalsRollup
+    from spicy_regs.pipelines.rollups.feed_summary import FeedSummaryRollup
+    from spicy_regs.pipelines.rollups.org_committee_links import OrgCommitteeLinksRollup
+    from spicy_regs.pipelines.rollups.state_program_approvals import StateProgramApprovalsRollup
+
+    producers = (AgencyMonthlyVolumeRollup, AgencyStatsRollup, DiscoverySignalsRollup,
+                 FeedSummaryRollup, OrgCommitteeLinksRollup, StateProgramApprovalsRollup)
+    return {p.name: (*p.inputs, *p.remote_inputs) for p in producers}
+
+
+def _check_rollup_inputs(
+    family: str, index: Mapping, required: Sequence[str], recorded: Any,
+) -> dict[str, dict]:
+    """Check file identity and generation, including remote and partitioned inputs."""
+    if not isinstance(recorded, dict) or recorded.keys() != set(required):
+        keys = set(recorded) if isinstance(recorded, dict) else set()
+        raise BridgeError(f"{family}: unexpected or missing input evidence: {sorted(set(required) ^ keys)}")
+    verified = {}
+    for name in required:
+        try:
+            current = pub.table_pin(index, name)
+        except pub.PublicationError as exc:
+            raise BridgeError(f"{family}: missing selected input {name}") from exc
+        if recorded[name] != current:
+            raise BridgeError(f"{family}: stale or invalid input {name}; rebuild against {current['artifactDigest']}")
+        verified[name] = current
+    return verified
+
+
+def _require_legacy_comments_generation(
+    generation_digest: str, fetcher: AnonymousPublicFetcher, *, root_raw: bytes | None = None,
+) -> None:
+    """Only a pinned, pre-daily comments generation can omit the daily table."""
+    from rulespec_artifacts import ArtifactVerificationError, expected_artifact_digest, parse_canonical_json
+
+    digest = _strip_sha256_prefix(generation_digest, label="comments.artifactDigest")
+    if root_raw is None:
+        root_raw, _ = fetcher(f"generations/comments/{digest}/artifact.json")
+    try:
+        root = parse_canonical_json(root_raw)
+    except ArtifactVerificationError as exc:
+        raise BridgeError("Invalid historical comments generation") from exc
+    spec = root.get("spec") if isinstance(root, dict) else None
+    if (not isinstance(spec, dict) or spec.get("family") != "comments"
+            or spec.get("publicationStatus") != "complete-family"
+            or not isinstance(spec.get("tables"), dict)
+            or set(spec["tables"]) != {name + ".parquet" for name in pub.COMMENTS_EXPORT_TABLES}
+            or root.get("artifactDigest") != f"sha256:{digest}"
+            or expected_artifact_digest(root) != root["artifactDigest"]):
+        raise BridgeError("Missing daily table without a verified historical comments generation")
+
+
 def collect_pilot_external_tables(
     *,
     families: Sequence[str] | None = None,
@@ -3520,6 +3656,9 @@ def collect_pilot_external_tables(
     )
 
     selected_families = tuple(dict.fromkeys(families if families is not None else odcs_contracts.PILOT_FAMILIES))
+    all_scope = selected_families == ("all",)
+    if all_scope:
+        selected_families = tuple(sorted(odcs_contracts.FAMILY_TABLES))
     if not selected_families:
         raise BridgeError("collect_pilot_external_tables requires at least one family")
 
@@ -3534,13 +3673,18 @@ def collect_pilot_external_tables(
     pub_v2: Mapping[str, Any] | None = None
     source_index_sha256: str | None = None
     source_index_etag: str | None = None
-    if standard_families:
+    if standard_families or include_rulemaking:
         pub_raw, source_index_etag = active_fetcher(pub.INDEX_V2_KEY)
         source_index_sha256 = sha256(pub_raw).hexdigest()
         pub_v2 = json.loads(pub_raw)
         if not isinstance(pub_v2, Mapping) or not isinstance(pub_v2.get("families"), Mapping):
             raise BridgeError("publication.v2.json is not a valid publication index object")
         if set(selected_families) == odcs_contracts.FAMILY_TABLES.keys():
+            # The approvals declaration can precede its first publication. Only the automatic
+            # selection can omit the family, and only if there is no entry at all.
+            if all_scope and "state-program-approvals" not in pub_v2["families"]:
+                selected_families = tuple(f for f in selected_families if f != "state-program-approvals")
+                standard_families = [f for f in selected_families if f != "rulemaking"]
             live_families = odcs_contracts.published_family_tables(pub_v2).keys() | {"rulemaking"}
             if live_families != set(selected_families):
                 raise BridgeError(
@@ -3554,6 +3698,9 @@ def collect_pilot_external_tables(
     family_generations: dict[str, str] = {}
     upstream_timestamps: list[datetime] = []
 
+    rollups = _regulatory_rollups()
+    rollup_inputs: dict[str, dict[str, dict]] = {}
+    unpublished_tables: dict[str, list[str]] = {}
     for family in standard_families:
         loaded = odcs_contracts.load_enrolled_family_contract(family, contracts_dir=contracts_dir)
         if loaded is None:
@@ -3575,22 +3722,48 @@ def collect_pilot_external_tables(
             raise BridgeError(
                 f"Family {family!r} prefix {gen_prefix!r} disagrees with expected {expected_prefix!r}"
             )
-        if verify_artifact_roots:
+        art_raw = None
+        if verify_artifact_roots or family in rollups:
             art_raw, _ = active_fetcher(f"{gen_prefix}/artifact.json")
-            art_doc = json.loads(art_raw)
-            if not isinstance(art_doc, Mapping) or art_doc.get("artifactDigest") != artifact_digest:
-                raise BridgeError(
-                    f"Generation root {gen_prefix}/artifact.json digest disagrees with {pub.INDEX_V2_KEY}"
-                )
+            if family in rollups:
+                try:
+                    spec = pub.family_root(art_raw, fam_entry).get("spec")
+                except pub.PublicationError as exc:
+                    raise BridgeError(f"{family}: invalid rollup root") from exc
+                if not isinstance(spec, dict) or spec.get("family") != family:
+                    raise BridgeError(f"{family}: wrong rollup root")
+                rollup_inputs[family] = _check_rollup_inputs(family, pub_v2, rollups[family], spec.get("parents"))
+            else:
+                art_doc = json.loads(art_raw)
+                if not isinstance(art_doc, Mapping) or art_doc.get("artifactDigest") != artifact_digest:
+                    raise BridgeError(
+                        f"Generation root {gen_prefix}/artifact.json digest disagrees with {pub.INDEX_V2_KEY}"
+                    )
 
+        fam_published_at: str | None = None
         if isinstance(fam_entry.get("publishedAt"), str) and fam_entry["publishedAt"].strip():
-            upstream_timestamps.append(_parse_utc_timestamp(fam_entry["publishedAt"], label=f"{family}.publishedAt"))
+            fam_instant = _parse_utc_timestamp(fam_entry["publishedAt"], label=f"{family}.publishedAt")
+            upstream_timestamps.append(fam_instant)
+            fam_published_at = _format_utc_timestamp(fam_instant)
         family_generations[family] = gen_digest
 
         tables_map = fam_entry.get("tables")
         if not isinstance(tables_map, Mapping):
             raise BridgeError(f"Family {family!r} has invalid 'tables' mapping in {pub.INDEX_V2_KEY}")
-        contract_keys = {f"{schema['name']}.parquet" for schema in contract["schema"]}
+        schemas = contract["schema"]
+        contract_keys = {f"{schema['name']}.parquet" for schema in schemas}
+        daily = "docket_daily_comment_volume.parquet"
+        if family == "comments" and contract_keys - tables_map.keys() == {daily}:
+            _require_legacy_comments_generation(gen_digest, active_fetcher, root_raw=art_raw)
+            schemas = [schema for schema in schemas if schema["name"] != "docket_daily_comment_volume"]
+            contract_keys.remove(daily)
+        if all_scope and contract_keys & tables_map.keys() and (absent := contract_keys - tables_map.keys()):
+            # A family can declare tables before the generation that holds them is published. Leave them
+            # out and name them, so one family cannot hold back the rest. ``_bridge_prior`` still refuses
+            # to drop a table that an earlier catalog release published.
+            unpublished_tables[family] = sorted(key.removesuffix(".parquet") for key in absent)
+            schemas = [schema for schema in schemas if f"{schema['name']}.parquet" not in absent]
+            contract_keys -= absent
         if contract_keys != tables_map.keys():
             raise BridgeError(
                 f"Family {family!r} ODCS tables disagree with {pub.INDEX_V2_KEY} "
@@ -3600,7 +3773,7 @@ def collect_pilot_external_tables(
 
         members_fallback_doc: Mapping[str, Any] | None = None
         manifest_raw_cache: dict[str, bytes] = {}
-        for schema_obj in contract.get("schema") or ():
+        for schema_obj in schemas:
             table_name = schema_obj["name"]
             table_key = f"{table_name}.parquet"
             table_meta = tables_map.get(table_key)
@@ -3752,6 +3925,7 @@ def collect_pilot_external_tables(
                     partition_keys=eff_partition_keys,
                     members=tuple(member_specs),
                     generation_digest=gen_digest,
+                    published_at=fam_published_at,
                 )
             )
 
@@ -3801,10 +3975,25 @@ def collect_pilot_external_tables(
         if not isinstance(rm_manifest, Mapping) or rm_manifest.get("snapshot_id") != snapshot_id:
             raise BridgeError(f"Rulemaking manifest snapshot_id disagrees with {pub.SNAPSHOT_POINTER}")
 
+        from spicy_regs.pipelines.rulemaking_dataset import RulemakingDatasetPipeline
+
+        inputs = rm_manifest.get("inputs")
+        native = inputs.get("native_inputs") if isinstance(inputs, dict) else None
+        if not isinstance(native, dict):
+            raise BridgeError("rulemaking: missing native input evidence")
+        assert pub_v2 is not None
+        rollup_inputs["rulemaking"] = _check_rollup_inputs(
+            "rulemaking", pub_v2, RulemakingDatasetPipeline.source_inputs,
+            {f"{k}.parquet": v.get("publication") if isinstance(v, dict) else None for k, v in native.items()},
+        )
+
+        rm_published_at: str | None = None
         for ts_field in ("asserted_at", "published_at"):
             ts_val = rm_manifest.get(ts_field)
             if isinstance(ts_val, str) and ts_val.strip():
-                upstream_timestamps.append(_parse_utc_timestamp(ts_val, label=f"rulemaking.{ts_field}"))
+                rm_instant = _parse_utc_timestamp(ts_val, label=f"rulemaking.{ts_field}")
+                upstream_timestamps.append(rm_instant)
+                rm_published_at = _format_utc_timestamp(rm_instant)
                 break
         family_generations["rulemaking"] = snapshot_id
 
@@ -3866,6 +4055,7 @@ def collect_pilot_external_tables(
                         ),
                     ),
                     generation_digest=snapshot_id,
+                    published_at=rm_published_at,
                 )
             )
 
@@ -3908,6 +4098,8 @@ def collect_pilot_external_tables(
         rulemaking_manifest_sha256=rulemaking_manifest_sha256,
         odcs_manifest_sha256=odcs_manifest_sha256,
         family_generations=family_generations,
+        rollup_inputs=rollup_inputs,
+        unpublished_tables=unpublished_tables,
     )
 
 
@@ -3991,9 +4183,337 @@ def _to_ddk_external_tables(
                 layer=layer_cls.layer,
                 model=model,
                 row_meaning=row_meaning,
+                dates={"publishedAt": table.published_at} if table.published_at else None,
             )
         )
     return tuple(result)
+
+
+def _odcs_column_kind(field: Mapping[str, Any], arrow_type: pa.DataType) -> str:
+    try:
+        cq = importlib.import_module("ddk.catalog_query")
+        return str(cq.defined_column_kind(field))
+    except ModuleNotFoundError:
+        pass
+    if pa.types.is_nested(arrow_type):
+        return "composite"
+    physical = str(field.get("physicalType") or "").strip()
+    logical = field.get("logicalType")
+    if re.match(r"(?i)^(?:struct|object|map|jsonb?)\b", physical) or logical == "object" or "properties" in field:
+        return "composite"
+    if (
+        physical.endswith("[]")
+        or re.match(r"(?i)^(?:list|array)\b", physical)
+        or logical == "array"
+        or "items" in field
+    ):
+        return "scalar-list"
+    if logical in {"string", "integer", "number", "boolean", "date", "timestamp", "time", "binary"} or re.match(
+        r"(?i)^(?:fixed\[|(?:fixed_size_)?binary\b)", physical
+    ):
+        return "scalar"
+    return "unknown"
+
+
+def _ddk_accepts_key_index_footer_sha256() -> bool:
+    try:
+        dp = _load_ddk_publication()
+    except ImportError:
+        return False
+    validator = getattr(dp, "_validate_key_indexes", None)
+    if validator is None:
+        return False
+    try:
+        validator(
+            {
+                "schemaVersion": 1,
+                "indexes": [
+                    {
+                        "dataset": "probe",
+                        "columns": ["id"],
+                        "url": "https://data.spicygov.ai/key-indexes/v1/" + "0" * 64 + ".parquet",
+                        "sha256": "0" * 64,
+                        "byteSize": 1,
+                        "rows": 1,
+                        "unique": True,
+                        "footerSha256": "0" * 64,
+                    }
+                ],
+            }
+        )
+        return True
+    except Exception:
+        return False
+
+
+def _safe_index_id(table_name: str, entry: Any) -> str:
+    if isinstance(entry, Mapping):
+        ident = entry.get("identity")
+        if isinstance(ident, (list, tuple)) and ident and all(isinstance(c, str) and c for c in ident):
+            return key_index.index_id(table_name, ident)
+    return table_name
+
+
+def _validate_manifest_entry(
+    section: str,
+    key_id: str,
+    table: CollectedTable,
+    entry: Any,
+    expected_columns: tuple[str, ...] | None,
+    fetcher: AnonymousPublicFetcher,
+    emit_footer_sha: bool,
+) -> tuple[str, dict[str, Any] | None, str | None]:
+    if entry is None:
+        return "absent", None, None
+    try:
+        if not isinstance(entry, Mapping):
+            raise ValueError("manifest entry must be an object")
+
+        columns = entry.get("identity")
+        if (
+            not isinstance(columns, (list, tuple))
+            or not (1 <= len(columns) <= KEY_INDEX_MAX_COLUMNS)
+            or not all(isinstance(c, str) and c for c in columns)
+            or len(set(columns)) != len(columns)
+        ):
+            raise ValueError(f"identity must list 1 to {KEY_INDEX_MAX_COLUMNS} distinct column names")
+        if expected_columns is not None and list(columns) != list(expected_columns):
+            raise ValueError(f"identity {list(columns)!r} disagrees with declared {list(expected_columns)!r}")
+
+        raw_members = entry.get("members")
+        if not isinstance(raw_members, list):
+            raise ValueError("members must be a list")
+        for m in raw_members:
+            if (
+                not isinstance(m, Mapping)
+                or set(m) != {"sha256", "rows", "byteSize"}
+                or not isinstance(m["sha256"], str)
+                or not m["sha256"].startswith("sha256:")
+                or not _HEX64_RE.fullmatch(m["sha256"].removeprefix("sha256:"))
+                or type(m["rows"]) is not int
+                or m["rows"] < 0
+                or type(m["byteSize"]) is not int
+                or m["byteSize"] <= 0
+            ):
+                raise ValueError("malformed member binding")
+        expected_members = [
+            {"sha256": f"sha256:{member.sha256}", "rows": member.rows, "byteSize": member.size}
+            for member in table.members
+        ]
+        if raw_members != expected_members:
+            return "mismatched", None, None
+
+        arrow_names = set(table.arrow_schema.names)
+        props_by_name = {
+            p["name"]: p
+            for p in (table.schema_obj.get("properties") or ())
+            if isinstance(p, Mapping) and isinstance(p.get("name"), str)
+        }
+        for col in columns:
+            if col not in arrow_names or (props_by_name and col not in props_by_name):
+                raise ValueError(f"column {col!r} is not disclosed on {table.table_name!r}")
+            prop = props_by_name.get(col) or {}
+            if _odcs_column_kind(prop, table.arrow_schema.field(col).type) != "scalar":
+                raise ValueError(f"column {col!r} on {table.table_name!r} is not scalar")
+
+        rows = entry.get("rows")
+        expected_rows = sum(member.rows for member in table.members)
+        if type(rows) is not int or rows <= 0 or rows != expected_rows:
+            raise ValueError(f"rows {rows!r} != expected {expected_rows}")
+
+        byte_size = entry.get("byteSize")
+        if type(byte_size) is not int or byte_size <= 0:
+            raise ValueError(f"byteSize {byte_size!r} must be a positive integer")
+
+        digest = _strip_sha256_prefix(entry.get("sha256"), label=f"{key_id} index sha256")
+        expected_obj_key = f"{key_index.OBJECT_PREFIX}/{digest}.parquet"
+        if "key" not in entry or entry["key"] != expected_obj_key:
+            raise ValueError(f"key {entry.get('key')!r} disagrees with {expected_obj_key!r}")
+
+        if section == key_index.SECOND_KEYS_SECTION:
+            if "unique" not in entry or type(entry["unique"]) is not bool:
+                raise ValueError("unique must be a boolean on secondKeys entries")
+            unique_val = entry["unique"]
+        elif "unique" in entry:
+            if type(entry["unique"]) is not bool:
+                raise ValueError("unique must be a boolean when provided")
+            unique_val = entry["unique"]
+        else:
+            unique_val = False
+
+        footer_sha = entry.get("footerSha256")
+        if footer_sha is not None and (not isinstance(footer_sha, str) or not _HEX64_RE.fullmatch(footer_sha)):
+            raise ValueError(f"footerSha256 must be 64-hex lowercase, got {footer_sha!r}")
+
+        built: dict[str, Any] = {
+            "dataset": _normalize_dataset_alias(table.table_name),
+            "columns": list(columns),
+            "url": fetcher.url_for_key(expected_obj_key),
+            "sha256": digest,
+            "byteSize": byte_size,
+            "rows": rows,
+            "unique": unique_val,
+        }
+        if footer_sha is not None and emit_footer_sha:
+            built["footerSha256"] = footer_sha
+        return "matched", built, None
+    except Exception as exc:
+        return "unlistable", None, f"{type(exc).__name__}: {exc}"
+
+
+def _classify_absent_reason(section: str, table: CollectedTable) -> str:
+    """Return a machine-readable reason why an expected table/key index is absent."""
+    if table.family == "rulemaking":
+        return "rulemaking_snapshot_not_in_publication_v2"
+    if section == key_index.SECOND_KEYS_SECTION:
+        return "missing_manifest_entry"
+    ident = key_index.identity_columns(table.table_name, table.arrow_schema.names)
+    if not ident:
+        return "no_declared_identity"
+    if len(ident) > KEY_INDEX_MAX_COLUMNS:
+        return "identity_exceeds_max_columns"
+    total_bytes = sum(member.size for member in table.members)
+    if len(ident) >= len(table.arrow_schema.names) and total_bytes > 1_000_000_000:
+        return "all_column_identity_over_1gb"
+    props_by_name = {
+        p["name"]: p
+        for p in (table.schema_obj.get("properties") or ())
+        if isinstance(p, Mapping) and isinstance(p.get("name"), str)
+    }
+    for col in ident:
+        field_type = table.arrow_schema.field(col).type
+        if pa.types.is_floating(field_type) or _odcs_column_kind(props_by_name.get(col) or {}, field_type) != "scalar":
+            return "unsupported_identity_type"
+    return "missing_manifest_entry"
+
+
+def _select_key_indexes_with_reasons(
+    collection: PilotCollection, manifest: Mapping[str, Any], fetcher: AnonymousPublicFetcher,
+) -> tuple[list[dict[str, Any]], dict[str, list[str]], dict[str, str], dict[str, str]]:
+    """Return extension entries for usable indexes, left-out buckets, unlistable reasons, and absent reasons."""
+    if (
+        not isinstance(manifest, Mapping)
+        or manifest.get("format") != key_index.KEY_INDEX_FORMAT
+        or manifest.get("version") != key_index.KEY_INDEX_VERSION
+    ):
+        raise BridgeError(f"unsupported {key_index.MANIFEST_KEY} format")
+    tables_section = manifest.get("tables")
+    if tables_section is None:
+        tables_section = {}
+    if not isinstance(tables_section, Mapping):
+        raise BridgeError(f"invalid tables section in {key_index.MANIFEST_KEY}")
+    second_keys = manifest.get(key_index.SECOND_KEYS_SECTION)
+    if second_keys is None:
+        second_keys = {}
+    if not isinstance(second_keys, Mapping):
+        raise BridgeError(f"invalid {key_index.SECOND_KEYS_SECTION} section in {key_index.MANIFEST_KEY}")
+
+    tables = {table.table_name: table for table in collection.tables}
+    # Keyed by (section, manifest_key) so a corrupted tables entry can never shadow secondKeys.
+    wanted: dict[tuple[str, str], tuple[CollectedTable, Any, tuple[str, ...] | None]] = {}
+    for name, table in tables.items():
+        if sum(member.size for member in table.members) >= KEY_INDEX_IDENTITY_MIN_BYTES:
+            wanted[("tables", name)] = (table, tables_section.get(name), None)
+    for name, columns in key_index.SECOND_KEYS:
+        if name in tables:
+            sec_key_id = key_index.index_id(name, columns)
+            wanted[(key_index.SECOND_KEYS_SECTION, sec_key_id)] = (
+                tables[name],
+                second_keys.get(sec_key_id),
+                columns,
+            )
+
+    emit_footer_sha = _ddk_accepts_key_index_footer_sha256()
+    indexes: dict[tuple[str, str], tuple[str, dict[str, Any]]] = {}
+    left_out: dict[str, list[str]] = {"mismatched": [], "absent": [], "unlistable": []}
+    unlistable_reasons: dict[str, str] = {}
+    absent_reasons: dict[str, str] = {}
+    seen_dataset_cols: set[tuple[str, tuple[str, ...]]] = set()
+
+    ordered_wanted = sorted(
+        wanted.items(),
+        key=lambda kv: (0 if kv[0][0] == "tables" else 1, kv[0][1]),
+    )
+    for (section, raw_key), (table, entry, expected_columns) in ordered_wanted:
+        key_id = _safe_index_id(raw_key, entry) if section == "tables" else raw_key
+        bucket_name, built, reason = _validate_manifest_entry(
+            section, key_id, table, entry, expected_columns, fetcher, emit_footer_sha
+        )
+        if bucket_name == "matched":
+            assert built is not None
+            ds_cols = (built["dataset"], tuple(built["columns"]))
+            if ds_cols in seen_dataset_cols:
+                left_out["unlistable"].append(key_id)
+                dup_reason = f"duplicate index on {ds_cols!r}"
+                unlistable_reasons[key_id] = dup_reason
+                print(f"Key index {key_id} left out ({dup_reason})", file=sys.stderr)
+                continue
+            seen_dataset_cols.add(ds_cols)
+            indexes[(section, raw_key)] = (key_id, built)
+        else:
+            left_out[bucket_name].append(key_id)
+            if bucket_name == "unlistable" and reason is not None:
+                unlistable_reasons[key_id] = reason
+                print(f"Key index {key_id} left out ({reason})", file=sys.stderr)
+            elif bucket_name == "absent":
+                absent_reasons[key_id] = _classify_absent_reason(section, table)
+
+    # The release is immutable, so name only files that are there. Retention never deletes index objects.
+    def is_published(index: dict[str, Any]) -> bool:
+        try:
+            return fetcher.head_url(index["url"])["size"] == index["byteSize"]
+        except Exception:
+            return False
+
+    with ThreadPoolExecutor(max_workers=8) as executor:
+        for item_key, published in zip(
+            list(indexes),
+            executor.map(lambda pair: is_published(pair[1]), indexes.values()),
+            strict=True,
+        ):
+            if not published:
+                key_id, _ = indexes.pop(item_key)
+                left_out["absent"].append(key_id)
+                absent_reasons[key_id] = "missing_r2_object"
+    return [built for _, built in indexes.values()], left_out, unlistable_reasons, absent_reasons
+
+
+def _select_key_indexes(
+    collection: PilotCollection, manifest: Mapping[str, Any], fetcher: AnonymousPublicFetcher,
+) -> tuple[list[dict[str, Any]], dict[str, list[str]]]:
+    """Return extension entries for the usable indexes, and the names of the wanted ones left out by reason."""
+    indexes, left_out, _, _ = _select_key_indexes_with_reasons(collection, manifest, fetcher)
+    return indexes, left_out
+
+
+def collect_key_indexes(
+    collection: PilotCollection,
+    fetcher: AnonymousPublicFetcher,
+    *,
+    storage: Any | None = None,
+) -> tuple[dict[str, Any] | None, dict[str, Any]]:
+    """Build the key-index extension for exactly the files this release pins, and a report for the receipt.
+
+    An index stores row positions, so it answers only for the same files in the same order. Any other
+    index is left out, never listed as stale. Readers scan without one, so no index problem may stop
+    the catalog: an unusable manifest yields no extension and says why.
+    """
+    try:
+        raw = storage.get_bytes(key_index.MANIFEST_KEY) if storage is not None else fetcher(key_index.MANIFEST_KEY)[0]
+        indexes, left_out, unlistable_reasons, absent_reasons = _select_key_indexes_with_reasons(
+            collection, json.loads(raw), fetcher
+        )
+    except Exception as exc:
+        reason = f"{type(exc).__name__}: {exc}"
+        print(f"Key indexes left out of the catalog: {reason}", file=sys.stderr)
+        return None, {"manifest": f"unavailable ({reason})", "matched": 0}
+    extension = {"schemaVersion": 1, "indexes": indexes} if indexes else None
+    report: dict[str, Any] = {"manifest": "read", "matched": len(indexes), **left_out}
+    if absent_reasons:
+        report["absent_reasons"] = absent_reasons
+    if unlistable_reasons:
+        report["unlistable_reasons"] = unlistable_reasons
+    return extension, report
 
 
 def build_pilot_bridge_bundle(
@@ -4017,6 +4537,7 @@ def build_pilot_bridge_bundle(
     synthesize_iceberg: bool = True,
     indexed_collections: Sequence[str] | None = None,
     extra_search_mappings: Sequence[SearchSourceMapping] | None = None,
+    key_indexes: Mapping[str, Any] | None = None,
     imports: Mapping[str, Mapping[str, Any]] | None = None,
     peer_catalogs: Mapping[str, Any] | None = None,
     user_agent: str = BRIDGE_USER_AGENT,
@@ -4047,6 +4568,11 @@ def build_pilot_bridge_bundle(
         extensions_dict[_LOOKUP_KEYS_EXT] = lookup_keys
     if search_source_map:
         extensions_dict[SEARCH_SOURCE_MAP_EXT] = search_source_map
+    if key_indexes:
+        extensions_dict[KEY_INDEXES_EXT] = key_indexes
+    discovery = _publisher_discovery(collection.tables)
+    if discovery["records"]:
+        extensions_dict[PUBLISHER_DISCOVERY_EXT] = discovery
     extensions = extensions_dict or None
     cross_rels = _extract_cross_catalog_relationships(
         table_names,
@@ -4055,7 +4581,16 @@ def build_pilot_bridge_bundle(
     )
     all_relationships = (*collection.relationships, *cross_rels)
     eff_prior = ... if expected_prior_release_id is _SENTINEL else expected_prior_release_id
+    # Discovery belongs to the public pointer. Never put it in the release identity
+    # or advertise production membership on a preview, test or private catalog.
+    advertise = (
+        audience == "public"
+        and catalog_id == DEFAULT_CATALOG_ID
+        and collection.public_base_url.rstrip("/") == DEFAULT_PUBLIC_BASE_URL
+        and collection.bridge_prefix == BRIDGE_PREFIX
+    )
     return dp.build_external_generation_bundle(
+        federation_url=FEDERATION_URL if advertise else None,
         tables=ddk_tables,
         destination=destination,
         output_dir=output_dir,
@@ -4094,6 +4629,25 @@ def build_pilot_bridge_bundle(
     )
 
 
+def _build_bundle_with_key_indexes(
+    collection: PilotCollection, key_indexes: Mapping[str, Any] | None, report: dict[str, Any], **options: Any,
+) -> Any:
+    """Build the bundle, once more without the key indexes if DDK refuses them, and complete ``report``."""
+    try:
+        bundle = build_pilot_bridge_bundle(collection, key_indexes=key_indexes, **options)
+    except _catalog_error_cls() as exc:
+        if getattr(exc, "code", None) != KEY_INDEX_REFUSED:
+            raise
+        report["refused"] = f"{KEY_INDEX_REFUSED}: {exc}"
+        print(f"Key indexes left out of the catalog. {report['refused']}", file=sys.stderr)
+        bundle = build_pilot_bridge_bundle(collection, **options)
+    # DDK drops an extension it does not know without an error, so count what the catalog holds.
+    catalog = json.loads((bundle.catalog_dir / "catalog.ddk.json").read_bytes())
+    extensions = catalog.get("extensions") or {}
+    report["listed"] = len((extensions.get(KEY_INDEXES_EXT) or {}).get("indexes", ()))
+    return bundle
+
+
 def _check_iceberg_metadata_locations(bundle: Any, public_base_url: str) -> dict[str, int]:
     pub_base = public_base_url.rstrip("/")
     manifest_doc = json.loads(bundle.plan.manifest_bytes)
@@ -4116,33 +4670,44 @@ def _check_iceberg_metadata_locations(bundle: Any, public_base_url: str) -> dict
     return {"iceberg_snapshots": len(snaps), "metadata_location_matches_remote_key": matched}
 
 
-def _resolve_live_prior_release_id(
-    pointer_key: str,
-    *,
-    storage: Any | None = None,
-    fetcher: AnonymousPublicFetcher | None = None,
+def _selected_tables(pointer: Mapping, pointer_key: str, read_bytes) -> dict[str, Any]:
+    """Read only the manifest pinned by this pointer, including older inline manifests."""
+    manifest = pointer
+    if "release_manifest" in pointer:
+        ref = pointer["release_manifest"]
+        key = ref["remote_key"]
+        prefix = pointer_key.removesuffix("/current.json")
+        if key != f"{prefix}/releases/{pointer['release_id']}/catalog/release.manifest.json":
+            raise BridgeError("Unexpected selected DDK release manifest path")
+        raw = read_bytes(key)
+        if sha256(raw).hexdigest() != ref["sha256"]:
+            raise BridgeError("Selected DDK release manifest digest mismatch")
+        manifest = json.loads(raw)
+        if manifest["release_id"] != pointer["release_id"]:
+            raise BridgeError("Selected DDK release ID mismatch")
+    return {item["table_name"]: item for item in manifest["logical_tables"]}
+
+
+def _bridge_prior(
+    storage: Any, pointer_key: str, expected: Any, collection: PilotCollection,
 ) -> str | None:
-    raw: bytes | None = None
-    if storage is not None:
-        try:
-            raw = storage.get_bytes(pointer_key)
-        except Exception as exc:
-            if getattr(exc, "code", None) == "CATALOG-OBJECT-MISSING":
-                return None
-            raise
-    elif fetcher is not None:
-        try:
-            raw, _ = fetcher(pointer_key)
-        except Exception as exc:
-            if getattr(exc, "http_status", None) == 404 or getattr(exc, "code", None) == "CATALOG-OBJECT-MISSING":
-                return None
-            raise
-    if raw is None:
-        return None
-    doc = json.loads(raw)
-    if not isinstance(doc, Mapping) or not isinstance(doc.get("release_id"), str):
+    """A partial run must never remove tables from a previously selected release."""
+    if expected == "none":
+        return None  # DDK's conditional create requires an absent pointer.
+    try:
+        raw = storage.get_bytes(pointer_key)
+    except Exception as exc:
+        if getattr(exc, "code", None) == "CATALOG-OBJECT-MISSING":
+            return None if expected == "auto" else expected
+        raise
+    pointer = json.loads(raw)
+    if not isinstance(pointer, Mapping) or not isinstance(pointer.get("release_id"), str):
         raise BridgeError(f"Existing live pointer {pointer_key!r} is missing valid release_id")
-    return doc["release_id"]
+    previous = _selected_tables(pointer, pointer_key, storage.get_bytes)
+    removed = previous.keys() - collection.declared_schemas.keys()
+    if removed:
+        raise BridgeError(f"Refusing to remove previously published DDK tables: {sorted(removed)}")
+    return pointer["release_id"] if expected == "auto" else expected
 
 
 def dry_run_bridge(
@@ -4192,12 +4757,8 @@ def dry_run_bridge(
         allow_insecure_http=allow_insecure_http,
     )
     pointer_key = f"{collection.bridge_prefix}/current.json"
-    if expected_prior_release_id == "auto":
-        eff_prior = _resolve_live_prior_release_id(pointer_key, storage=active_storage, fetcher=active_fetcher)
-    elif expected_prior_release_id == "none":
-        eff_prior = None
-    else:
-        eff_prior = expected_prior_release_id
+    eff_prior = _bridge_prior(active_storage, pointer_key, expected_prior_release_id, collection)
+    key_indexes, key_index_report = collect_key_indexes(collection, active_fetcher)
 
     table_names = {t.table_name for t in collection.tables}
     with tempfile.TemporaryDirectory(prefix="spicy-regs-ddk-dryrun-") as tmp_dir:
@@ -4217,8 +4778,10 @@ def dry_run_bridge(
             imports=eff_imports or None,
             peer_catalogs=eff_peers or None,
         )
-        bundle = build_pilot_bridge_bundle(
+        bundle = _build_bundle_with_key_indexes(
             collection,
+            key_indexes,
+            key_index_report,
             output_dir=cat_out,
             bundle_dir=bundle_dir,
             bucket=bucket,
@@ -4268,19 +4831,34 @@ def dry_run_bridge(
         "catalog_upload_count": len(dry_receipt["catalog_uploads"]),
         "catalog_reused_count": len(dry_receipt["catalog_reused"]),
         "family_generations": dict(collection.family_generations),
+        "rollup_inputs": collection.rollup_inputs,
+        "unpublished_tables": dict(collection.unpublished_tables),
         "search_source_map_count": len(emitted_search_map),
         "search_collections": list(dict.fromkeys(v["searchCollection"] for v in emitted_search_map.values())),
+        "key_indexes": key_index_report,
         **iceberg_check,
     }
 
 
-class _PointerCommitHookStorage:
-    """Thin ``ObjectStoragePort`` proxy that fires ``on_pointer_commit`` right after ``pointer_key`` PUT succeeds."""
+class _SourceSelectionChanged(BridgeError):
+    """The origin changed before any write to the public pointer."""
 
-    def __init__(self, inner: Any, *, pointer_key: str, on_pointer_commit: Any) -> None:
+    def __init__(self, path: str, prior_release_id: str | None):
+        super().__init__(f"{path} changed during DDK publication; rebuild before selecting the catalog")
+        self.prior_release_id = prior_release_id
+
+
+class _PointerCommitHookStorage:
+    """Recheck the captured selection before the conditional PUT and purge only on success."""
+
+    def __init__(
+        self, inner: Any, *, pointer_key: str, collection: PilotCollection, purge: bool, prior_release_id: str | None,
+    ) -> None:
         self._inner = inner
+        self._prior_release_id = prior_release_id
         self._pointer_key = pointer_key
-        self._on_pointer_commit = on_pointer_commit
+        self._collection = collection
+        self._purge = purge
 
     def head_object(self, key: str) -> dict[str, Any]:
         return self._inner.head_object(key)
@@ -4303,6 +4881,14 @@ class _PointerCommitHookStorage:
         if_match: str | None = None,
         if_none_match: bool = False,
     ) -> dict[str, Any]:
+        if key == self._pointer_key and self._collection.rollup_inputs:
+            # Read origin, not the CDN. An old selection can remain cached during the build.
+            for path, expected in (
+                (pub.INDEX_V2_KEY, self._collection.source_index_sha256),
+                (pub.SNAPSHOT_POINTER, self._collection.rulemaking_latest_sha256),
+            ):
+                if expected is not None and sha256(self._inner.get_bytes(path)).hexdigest() != expected:
+                    raise _SourceSelectionChanged(path, self._prior_release_id)
         result = self._inner.put_bytes(
             key,
             data,
@@ -4310,8 +4896,8 @@ class _PointerCommitHookStorage:
             if_match=if_match,
             if_none_match=if_none_match,
         )
-        if key == self._pointer_key:
-            self._on_pointer_commit(result)
+        if key == self._pointer_key and self._purge:
+            cloudflare.purge_urls([f"{self._collection.public_base_url}/{key}"])
         return result
 
     def delete_object(self, key: str) -> None:
@@ -4382,22 +4968,12 @@ def publish_bridge(
         allow_insecure_http=allow_insecure_http,
     )
     pointer_key = f"{collection.bridge_prefix}/current.json"
-    if expected_prior_release_id == "auto":
-        eff_prior = _resolve_live_prior_release_id(pointer_key, storage=active_storage, fetcher=active_fetcher)
-    elif expected_prior_release_id == "none":
-        eff_prior = None
-    else:
-        eff_prior = expected_prior_release_id
+    eff_prior = _bridge_prior(active_storage, pointer_key, expected_prior_release_id, collection)
+    key_indexes, key_index_report = collect_key_indexes(collection, active_fetcher, storage=active_storage)
 
-    pointer_url = f"{collection.public_base_url}/{pointer_key}"
-    publish_storage: Any = (
-        _PointerCommitHookStorage(
-            active_storage,
-            pointer_key=pointer_key,
-            on_pointer_commit=lambda _res: cloudflare.purge_urls([pointer_url]),
-        )
-        if purge_pointer_cache
-        else active_storage
+    publish_storage = _PointerCommitHookStorage(
+        active_storage, pointer_key=pointer_key, collection=collection, purge=purge_pointer_cache,
+        prior_release_id=eff_prior,
     )
 
     table_names = {t.table_name for t in collection.tables}
@@ -4418,8 +4994,10 @@ def publish_bridge(
             imports=eff_imports or None,
             peer_catalogs=eff_peers or None,
         )
-        bundle = build_pilot_bridge_bundle(
+        bundle = _build_bundle_with_key_indexes(
             collection,
+            key_indexes,
+            key_index_report,
             output_dir=cat_out,
             bundle_dir=bundle_dir,
             bucket=eff_bucket,
@@ -4474,8 +5052,11 @@ def publish_bridge(
         "import_count": len(eff_imports),
         "imported_catalogs": sorted(eff_imports),
         "family_generations": dict(collection.family_generations),
+        "rollup_inputs": collection.rollup_inputs,
+        "unpublished_tables": dict(collection.unpublished_tables),
         "search_source_map_count": len(emitted_search_map),
         "search_collections": list(dict.fromkeys(v["searchCollection"] for v in emitted_search_map.values())),
+        "key_indexes": key_index_report,
         **iceberg_check,
     }
 
@@ -4487,6 +5068,8 @@ def load_pilot_declared_schemas(
 ) -> dict[str, pa.Schema]:
     """Load exact ``pa.Schema`` declarations for enrolled families from committed ODCS contracts."""
     selected = tuple(dict.fromkeys(families if families is not None else odcs_contracts.PILOT_FAMILIES))
+    if selected == ("all",):
+        selected = tuple(sorted(odcs_contracts.FAMILY_TABLES))
     schemas: dict[str, pa.Schema] = {}
     for family in selected:
         loaded = odcs_contracts.load_enrolled_family_contract(family, contracts_dir=contracts_dir)
@@ -4498,6 +5081,26 @@ def load_pilot_declared_schemas(
                 raise BridgeError(f"Duplicate declared schema for table {table_name!r}")
             schemas[table_name] = arrow_schema
     return schemas
+
+
+class _ReadbackSelection:
+    """Use the selected DDK release to choose schemas, then let DDK verify those same bytes."""
+
+    def __init__(self, fetcher: AnonymousPublicFetcher, pointer_key: str) -> None:
+        self._fetcher = fetcher
+        self._pinned = {pointer_key: fetcher(pointer_key)}
+
+        def read_once(key: str) -> bytes:
+            self._pinned[key] = fetcher(key)
+            return self._pinned[key][0]
+
+        self.tables = _selected_tables(json.loads(self._pinned[pointer_key][0]), pointer_key, read_once)
+
+    def __call__(self, key: str) -> tuple[bytes, str | None]:
+        return self._pinned[key] if key in self._pinned else self._fetcher(key)
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._fetcher, name)
 
 
 def verify_live_bridge_readback(
@@ -4540,8 +5143,40 @@ def verify_live_bridge_readback(
         raise ValueError(f"Invalid schema_readback_mode: {schema_readback_mode!r}")
     if not verify_member_bytes and schema_readback_mode == "full":
         raise ValueError("verify_member_bytes=True is required when schema_readback_mode='full'")
+    # A DDK release may predate the first approvals publication even after the
+    # source index moves. Explicit family requests and supplied schemas stay strict.
+    selection = None
+    all_scope = tuple(families or ()) == ("all",)
+    daily = "docket_daily_comment_volume"
+    if declared_schemas is None and (all_scope or daily in eff_schemas):
+        selection = _ReadbackSelection(active_fetcher, destination.pointer_key)
+        if all_scope and "state_program_approvals" not in selection.tables:
+            eff_schemas.pop("state_program_approvals", None)
+        if all_scope and (absent := eff_schemas.keys() - selection.tables.keys() - {daily}):
+            # Accept a missing table only while its live family has not published it either.
+            index = json.loads(active_fetcher(pub.INDEX_V2_KEY)[0])
+            live = odcs_contracts.published_family_tables(index)
+            for table in absent:
+                family = odcs_contracts.family_for_table(table)
+                if family in live and table not in live[family]:
+                    del eff_schemas[table]
+        if daily in eff_schemas and daily not in selection.tables:
+            # The prior release must pin the same historical comments generation for both files.
+            digests = set()
+            for name in pub.COMMENTS_EXPORT_TABLES:
+                members = selection.tables.get(name, {}).get("members", [])
+                if len(members) != 1:
+                    raise BridgeError(f"Missing or ambiguous legacy {name} member")
+                match = re.fullmatch(r"generations/comments/([0-9a-f]{64})/" + name + r"\.parquet", members[0]["remote_key"])
+                if not match:
+                    raise BridgeError(f"Invalid historical comments path for {name}")
+                digests.add(match[1])
+            if len(digests) != 1:
+                raise BridgeError("Historical comments members disagree on generation")
+            _require_legacy_comments_generation(digests.pop(), active_fetcher)
+            del eff_schemas[daily]
     readback = dp.verify_http_consumer_readback(
-        active_fetcher,
+        selection or active_fetcher,
         destination,
         expected_release_id=expected_release_id,
         expected_lock_sha256=expected_lock_sha256,
@@ -4600,6 +5235,9 @@ def verify_live_bridge_readback(
 def _parse_families_arg(raw: Sequence[str] | None) -> tuple[str, ...]:
     if not raw:
         return odcs_contracts.PILOT_FAMILIES
+    # Resolve the standalone "all" selector against the publication captured by the operation.
+    if len(raw) == 1 and raw[0].strip() == "all":
+        return ("all",)
     parsed: list[str] = []
     for item in raw:
         for part in item.split(","):
@@ -4672,6 +5310,11 @@ def build_parser() -> argparse.ArgumentParser:
         ),
     )
     parser.add_argument(
+        "--rebuild-on-input-change",
+        action="store_true",
+        help="Rebuild once if source selection changes before publishing. Requires --publish and temporary staging.",
+    )
+    parser.add_argument(
         "--expect-prior-release-id",
         default="auto",
         help="CAS prior release expectation: 'auto' (re-read live pointer), 'none' (bootstrap), or 64-hex release_id.",
@@ -4742,6 +5385,8 @@ def _json_safe(value: Any) -> Any:
 def main(argv: Sequence[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
+    if args.rebuild_on_input_change and (not args.publish or args.bundle_dir is not None):
+        parser.error("--rebuild-on-input-change requires --publish without --bundle-dir")
     families = _parse_families_arg(args.families)
     try:
         extra_mappings_list: list[SearchSourceMapping] = []
@@ -4767,13 +5412,13 @@ def main(argv: Sequence[str] | None = None) -> int:
                 allow_insecure_http=args.allow_insecure_http,
             )
         elif args.publish:
-            result = publish_bridge(
+            publish = partial(
+                publish_bridge,
                 families=families,
                 public_base_url=args.public_base_url,
                 bridge_prefix=args.bridge_prefix,
                 contracts_dir=args.contracts_dir,
                 bundle_dir=args.bundle_dir,
-                expected_prior_release_id=args.expect_prior_release_id,
                 verify_member_bytes=args.verify_member_bytes,
                 indexed_collections=indexed_collections,
                 extra_search_mappings=extra_mappings,
@@ -4782,6 +5427,15 @@ def main(argv: Sequence[str] | None = None) -> int:
                 user_agent=args.user_agent,
                 allow_insecure_http=args.allow_insecure_http,
             )
+            try:
+                result = publish(expected_prior_release_id=args.expect_prior_release_id)
+            except _SourceSelectionChanged as exc:
+                if not args.rebuild_on_input_change:
+                    raise
+                # Start from new source reads and a new temporary directory. Keep the
+                # original DDK precondition so a concurrent publisher still wins.
+                print(f"{exc}. Rebuilding once.", file=sys.stderr)
+                result = publish(expected_prior_release_id=exc.prior_release_id or "none")
         else:
             result = verify_live_bridge_readback(
                 public_base_url=args.public_base_url,

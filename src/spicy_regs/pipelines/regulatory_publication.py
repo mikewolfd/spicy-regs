@@ -85,6 +85,7 @@ def finish_dataset(
 ):
     """Build and optionally publish one retired-receipts regulatory dataset."""
     from spicy_regs import etl_bulk
+    from spicy_regs.parquet_layout import table_layout
     from spicy_regs.regulations_source_pointers import carry_detail_links
     from spicy_regs.schemas.regulations_original import DETAIL_TABLES
     from spicy_regs.subject_catalog import retired_receipt_datasets
@@ -102,13 +103,14 @@ def finish_dataset(
 
     declared = policy(dataset)
     root.mkdir(parents=True, exist_ok=True)
+    layout = table_layout(dataset)
     with TemporaryDirectory(dir=root, prefix='.retired-write-') as temporary:
         work = Path(temporary)
         mapped_dir = work / 'mapped'
         mapped_dir.mkdir()
         subjects = mapped_dir / f'{dataset}.parquet'
         try:
-            mapped_table(dataset, source, subjects, preserve_metadata=True, validate_identities=False)
+            mapped_table(dataset, source, subjects, preserve_metadata=True, validate_identities=False, layout=layout)
         except (ValueError, TypeError, OverflowError, RecursionError, pa.ArrowException) as error:
             raise ValueError(
                 f'{dataset}: native conversion refused; checkpoint remains unadvanced ({error})'
@@ -136,6 +138,7 @@ def finish_dataset(
                 subjects = carry_detail_links(
                     subjects, prior.subjects[0], declared.subject_schema,
                     identity=declared.identity_fields[0], target=work / f'{dataset}.parquet',
+                    layout=layout,
                 )
         build_generation(
             directory, family=family, files=[subjects], expected_keys=[dataset + ".parquet"],

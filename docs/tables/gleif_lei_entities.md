@@ -4,7 +4,9 @@
 
 **GLEIF Golden Copy Level 1 legal entities**
 
-One row per LEI in a coherent 08:00 UTC GLEIF Golden Copy Level 1 LEI-CDF snapshot. Namespaces local registration-authority IDs as composite gleif_ra_entity (<ra_code>|<jurisdiction>|<native_id>) to prevent Kill #6 bare-number collisions with FDIC RA000744 certificates.
+One row per LEI in a coherent 08:00 UTC GLEIF Golden Copy Level 1 LEI-CDF snapshot. Namespaces local registration-authority IDs as composite authority-jurisdiction-ID keys to prevent bare-number collisions with FDIC RA000744 certificates.
+
+**One row.** One ISO 17442 LEI entity record per coherent 08:00 UTC GLEIF Golden Copy snapshot.
 
 **Coverage.** Not a range. Single coherent 08:00 UTC GLEIF Golden Copy Level 1 snapshot; daily deltas are never mixed with Golden Copy snapshots. *(measured 2026-12-23)*
 

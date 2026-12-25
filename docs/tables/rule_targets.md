@@ -2,9 +2,13 @@
 
 # `rule_targets`
 
-**Docket, CFR and agenda links**
+**Links between dockets, regulations and planned rules**
 
-One observed link between a Regulations.gov docket, a CFR part or a Unified Agenda RIN, with its source evidence class. Missing and ambiguous references remain unresolved. Action-notice citation rows can have both targets NULL. RIN navigation returns agenda editions; it does not merge proceedings. Main identifiers carry the relationship; receipts retain interpretation evidence.
+Which regulations and planned rules each rulemaking docket refers to, with the evidence for each link. References that couldn't be matched to one answer are left unmatched.
+
+**One row.** One link and the kind of evidence behind it.
+
+**Technical notes.** One observed link between a Regulations.gov docket, a CFR part or a Unified Agenda RIN, with its source evidence class. Missing and ambiguous references remain unresolved. Action-notice citation rows can have both targets NULL. RIN navigation returns agenda editions; it does not merge proceedings. Main identifiers carry the relationship; receipts retain interpretation evidence. Grain: One observed docket, CFR and RIN edge per evidence source class.
 
 **Coverage.** Derived, and bounded by its inputs: `dockets`, `documents`, `federal_register` and `fr_docket_links` as the live snapshot's manifest pins them. *(measured 2026-09-28)*
 

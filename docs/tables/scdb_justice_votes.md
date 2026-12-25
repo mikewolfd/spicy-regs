@@ -2,9 +2,13 @@
 
 # `scdb_justice_votes`
 
-**Supreme Court Database justice votes (SCDB)**
+**How each Supreme Court justice voted**
 
-Per-justice voting, opinion authorship, ideological vote direction, majority/minority alignment, and co-opinion agreement records from the Penn State Law / Washington University Law Supreme Court Database. Join to `scdb_cases` on `case_id`.
+Each justice's vote in every case in the Supreme Court Database, from the October 1791 term to the October 2025 term. Labels such as liberal or conservative were assigned by the database's researchers.
+
+**One row.** One justice's vote in one case.
+
+**Technical notes.** Per-justice voting, opinion authorship, ideological vote direction, majority/minority alignment, and co-opinion agreement records from the Penn State Law / Washington University Law Supreme Court Database. Join to `scdb_cases` on `case_id`. Grain: One justice's vote in one Supreme Court decision across the combined Legacy and Modern SCDB releases (`case_id`, `justice`).
 
 **Coverage.** True range. Complete U.S. Supreme Court Database justice-centered (organized by Supreme Court citation) vote records from October Term 1791 through October Term 2025, combining Legacy (`SCDB_Legacy_07`, OT1791-OT1945) and Modern (`SCDB_2026_01`, OT1946-OT2025, decisions through June 2026). Refreshed annually after each Term's SCDB release. *(measured 2026-12-03)*
 

@@ -2,9 +2,13 @@
 
 # `bill_subjects`
 
-**Bill policy areas and legislative subjects**
+**Policy areas and subjects of bills**
 
-One policy-area and subject-list assignment per bill, from Congress.gov or GovInfo BILLSTATUS. Join on `bill_id`. Subject names are filter values, not separate bill records. Native rows use `subjects`; legacy rows use `subjects_json`. The builder keeps the acquisition method and time in an internal generation checkpoint sidecar for incremental runs.
+The policy area and subject terms assigned to each bill, from Congress.gov and GovInfo. Covers selected bills from the 93rd Congress (1973) onward, so a missing bill may simply not have been collected.
+
+**One row.** One bill.
+
+**Technical notes.** One policy-area and subject-list assignment per bill, from Congress.gov or GovInfo BILLSTATUS. Join on `bill_id`. Subject names are filter values, not separate bill records. Native rows use `subjects`; legacy rows use `subjects_json`. The builder keeps the acquisition method and time in an internal generation checkpoint sidecar for incremental runs. Grain: One observed subject assignment per bill_id, with the latest retained answer replacing its predecessor.
 
 **Coverage.** Sampled. Subject assignments for bills from the 93rd Congress onward. From the 108th, assignments come from held BILLSTATUS rows or bulk archives; earlier bills and refused bulk records use the keyed Congress.gov API, up to 2,000 a run. Bulk reads cover 32 folders per run, newest first; no new request starts after 20 minutes. Missing bills may be pending, refused or outside the run's scope. *(measured 2026-09-23)*
 

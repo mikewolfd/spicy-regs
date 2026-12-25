@@ -2,9 +2,13 @@
 
 # `fec_legal_events`
 
-**Reported legal matter event observations**
+**Steps in FEC legal cases**
 
-One dated or undated native event occurrence within a matter observation. Reconstruct source-stated events and votes using exact dates, precision, descriptions and document references. Unknown dates and status conflicts remain observations instead of a synthesized current state. Resolve collection_id and source_record_id against fec_source_records in the captured source generation, using source_locator_json and source_sha256 to distinguish repeated witnesses. Stored or release-matched derived evidence routes preserve the same exact source coordinates.
+Dated steps in Federal Election Commission cases, such as votes and decisions, as the Commission listed them. Some have no date.
+
+**One row.** One step in one case.
+
+**Technical notes.** One dated or undated native event occurrence within a matter observation. Reconstruct source-stated events and votes using exact dates, precision, descriptions and document references. Unknown dates and status conflicts remain observations instead of a synthesized current state. Resolve collection_id and source_record_id against fec_source_records in the captured source generation, using source_locator_json and source_sha256 to distinguish repeated witnesses. Stored or release-matched derived evidence routes preserve the same exact source coordinates.
 
 **Coverage.** Sampled. Supported observations from retained advisory, enforcement, dispute, fine, rulemaking and audit event metadata. The retained selection is explicit in fec_collections and its source-generation evidence; this declaration does not establish complete FEC history or current publication. *(measured 2026-10-01)*
 

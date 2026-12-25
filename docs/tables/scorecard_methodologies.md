@@ -2,9 +2,13 @@
 
 # `scorecard_methodologies`
 
-**Scorecard methodologies**
+**How scorecard groups work out their ratings**
 
-One source-stated rule set in an edition, scoped to chamber and cohort as stated. Values and preferred actions belong to the named publisher. Source evidence defaults to metadata and hashes; original bodies are retained publicly only under an established redistribution policy. The current native schema includes the publisher's web address in `source_url` and the location within it in `source_path`.
+The scoring rules each group published, such as how it treats absences. Covers only the scorecard editions in this catalog.
+
+**One row.** One set of rules in one scorecard edition.
+
+**Technical notes.** One source-stated rule set in an edition, scoped to chamber and cohort as stated. Values and preferred actions belong to the named publisher. Source evidence defaults to metadata and hashes; original bodies are retained publicly only under an established redistribution policy. The current native schema includes the publisher's web address in `source_url` and the location within it in `source_path`.
 
 **Coverage.** Sampled publisher editions selected by the scorecard source registry. Complete edition reads replace that edition; failed or incomplete reads preserve prior observations. Coverage varies by publisher and historical source format. *(measured 2026-10-03)*
 

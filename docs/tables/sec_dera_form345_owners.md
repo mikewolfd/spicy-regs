@@ -6,6 +6,8 @@
 
 Standing officer/director/10%-owner relationships from SUBMISSION.tsv and REPORTINGOWNER.tsv only; zero dollar trades, holdings, or residential addresses.
 
+**One row.** One Form 3/4/5 insider standing-role record keyed by (quarter, accession_number, owner_cik).
+
 **Coverage.** Window. Populated by Stream 3C canary-gated builds. *(measured 2026-12-23)*
 
 - **Parquet file:** `sec_dera_form345_owners.parquet`

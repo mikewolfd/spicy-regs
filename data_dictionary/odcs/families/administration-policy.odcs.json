@@ -24,8 +24,8 @@
       "physicalName": "administration_policy_bill_links.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "Explicit administration policy bill links",
-      "description": "One source-stated bill link within one administration policy statement. Multiple bill links remain separate; a link does not infer support, opposition or enacted-law identity.",
+      "businessName": "Bills named in White House policy statements",
+      "description": "Which bills each White House statement of administration policy names. A link doesn't say whether the White House supported or opposed the bill.",
       "properties": [
         {
           "name": "link_id",
@@ -150,7 +150,7 @@
           }
         }
       ],
-      "dataGranularityDescription": "One source-stated bill link within one administration policy statement. Multiple bill links remain separate; a link does not infer support, opposition or enacted-law identity.",
+      "dataGranularityDescription": "One bill named in one statement.",
       "tags": [
         "subject:congress",
         "coverage:sampled"
@@ -260,6 +260,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "One source-stated bill link within one administration policy statement. Multiple bill links remain separate; a link does not infer support, opposition or enacted-law identity."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -274,8 +279,8 @@
       "physicalName": "administration_policy_statements.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "Archived administration policy statements",
-      "description": "One source statement observation in pinned administration metadata. Unlinked and rescinded statements remain separate; advertised PDFs are metadata references.",
+      "businessName": "White House policy statements on bills",
+      "description": "Statements of administration policy, in which the White House tells Congress its view of a bill. Covers selected archives, not every statement. The text of the PDFs isn't included.",
       "properties": [
         {
           "name": "statement_id",
@@ -481,7 +486,7 @@
           "description": "Complete native metadata record in lossless JSON."
         }
       ],
-      "dataGranularityDescription": "One source statement observation in pinned administration metadata. Unlinked and rescinded statements remain separate; advertised PDFs are metadata references.",
+      "dataGranularityDescription": "One statement.",
       "tags": [
         "subject:congress",
         "coverage:sampled"
@@ -548,6 +553,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "One source statement observation in pinned administration metadata. Unlinked and rescinded statements remain separate; advertised PDFs are metadata references."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -588,12 +598,12 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "3efd8eb073d303c9d563f786b87835750fdcbe9ca3e93d3eeafd10eeb1b2938e"
+      "value": "8d5665d464bfffa143df6cd7a450724e8f4e701f3d08aa6ea55f96206aa4437d"
     },
     {
       "vendor": "spicy-regs",
       "property": "tableJoinsSha256",
-      "value": "71d37aed0844e370cb1a799d7433a69726ad2f1547a9bff671ec50d526d10697"
+      "value": "1ccc3047c925cc11257ea2ebf3638d2e2cc68508e60b6167c71c85bde084acda"
     }
   ]
 }

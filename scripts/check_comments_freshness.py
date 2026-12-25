@@ -6,9 +6,10 @@ agency files and retention of every prior ID, then reads back each public file's
 ``comments-publication.json`` with the catalog pair it exported and the generation it published. This check binds
 the current state to that receipt and reads rows only where a binding breaks:
 
-* public: every receipt file must still have its stored version (ETag and size) at its fixed URL;
+* public: every receipt file must still have its stored version (ETag and size) at its fixed URL.
+  A full check also verifies when comments.parquet was last written, even when every row count agrees;
 * generation: ``publication.v2.json``'s comments family, which the website and MCP server read, must be the
-  receipt's generation;
+  receipt's generation. If the receipt lists daily counts, verify the selected file's version and size;
 * catalog: the comments table must be reachable from the receipt's source through compaction alone, under the
   declared schema. The shared receipt table's identity is recorded beside it but decides nothing: the mirror
   publishes no receipts (ss-juz8), so its "is comments current" and this check's are one rule
@@ -29,12 +30,16 @@ from __future__ import annotations
 
 import argparse
 from contextlib import contextmanager
+import math
+import os
 from time import monotonic
 
 import duckdb
 import httpx
 
-from spicy_regs.pipelines.comments_mirror import FORMAT_VERSION, bind_comments_receipt, public_receipt_drift, receipt_files
+from spicy_regs.pipelines.comments_mirror import (
+    FORMAT_VERSION, bind_comments_receipt, public_receipt_drift, receipt_files, verify_daily_file,
+)
 from spicy_regs.public_url import resolve_r2_base_url
 from spicy_regs.schemas.regulations import RECORD_TYPES
 from spicy_regs.sources import iceberg, publication
@@ -60,8 +65,12 @@ def main() -> int:
                         help="Verify all catalog rows even when everything is bound")
     parser.add_argument("--surface", choices=("public", "both"), default="both",
                         help="public: bind only the fixed public files (a v1 promotion checks its own catalog)")
+    parser.add_argument("--max-age-hours", type=float, default=os.getenv("COMMENTS_MIRROR_MAX_AGE_HOURS", "48"),
+                        help="Maximum age of comments.parquet in hours (default 48). Skipped for --agency.")
     parser.add_argument("--limit", type=int, default=100)
     args = parser.parse_args()
+    if not math.isfinite(args.max_age_hours) or args.max_age_hours <= 0:
+        parser.error("--max-age-hours must be finite and positive")
     if args.limit < 1:
         parser.error("--limit must be positive")
     base = resolve_r2_base_url().rstrip("/")
@@ -79,7 +88,9 @@ def main() -> int:
                 print("FAIL public: comments-publication.json does not state a complete comments publication",
                       flush=True)
                 return 1
-            errors = public_receipt_drift(files, base, attempts=PUBLIC_ATTEMPTS)
+            errors = public_receipt_drift(
+                files, base, attempts=PUBLIC_ATTEMPTS, max_age_hours=None if args.agency else args.max_age_hours,
+            )
         for error in errors[:args.limit]:
             print(f"FAIL public: differs from the publication receipt: {error}", flush=True)
         if errors:
@@ -99,6 +110,7 @@ def main() -> int:
             short_circuit=False,
             stage=_stage,
         )
+        verify_daily_file(receipt, binding.family, base, attempts=PUBLIC_ATTEMPTS)
         if binding.is_bound and not (args.agency or args.verify_content):
             family = binding.family
             assert binding.source is not None

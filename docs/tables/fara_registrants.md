@@ -2,9 +2,13 @@
 
 # `fara_registrants`
 
-**FARA registrant observations**
+**Registered foreign agents**
 
-One registrant observation from DOJ's full production FARA Registrants bulk export.
+Firms and people registered with the Justice Department to represent foreign governments and other foreign interests, under the Foreign Agents Registration Act. Includes registrations that have ended.
+
+**One row.** One registration as listed by the Justice Department.
+
+**Technical notes.** One registrant observation from DOJ's full production FARA Registrants bulk export. Grain: One registrant observation in DOJ's full production FARA Registrants bulk export.
 
 **Coverage.** Not a range. Full DOJ production FARA bulk export population refreshed weekly across Registrants, ForeignPrincipals, RegistrantDocs and ShortForms, including active, terminated and repeated registrant observations. Separate DOJ bulk exports are not an atomic publisher release. Principal entity IDs are not supplied; exact label associations do not establish entity equivalence or documentary agreement. Per-URL PDF downloads are decoupled from the weekly bulk index; pre-digitization paper filings carry DOJ's Available-FARA-Public-Office sentinel. *(measured 2026-12-03)*
 

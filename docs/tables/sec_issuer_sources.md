@@ -2,9 +2,13 @@
 
 # `sec_issuer_sources`
 
-**SEC issuer source captures**
+**Files saved from the SEC for selected companies**
 
-Pinned official SEC JSON captures and literal issuer metadata.
+A maintenance log of the Securities and Exchange Commission files used for the company datasets. Covers only selected companies.
+
+**One row.** One saved file for one company.
+
+**Technical notes.** Pinned official SEC JSON captures and literal issuer metadata. Grain: One selected CIK, API route and continuation capture.
 
 **Coverage.** Window. Explicit CIK cohort and date/concept selection only. SEC submissions continuation inventories are checked for the filing-date window. Companyfacts covers standard-taxonomy whole-entity facts; custom taxonomies, original XBRL contextRef and dimensional detail are outside this API scope. Comparative reports and amendments remain separate observations. The generation evidence records the selection; no publisher-wide completeness is inferred. *(measured 2026-11-13)*
 

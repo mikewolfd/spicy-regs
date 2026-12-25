@@ -23,8 +23,8 @@
       "physicalName": "congress_party_control.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "Chamber party control and seat divisions by Congress",
-      "description": "House and Senate chamber party seat divisions and majority control intervals from official House Historian and Senate Historical Office history pages.",
+      "businessName": "Party control of the House and Senate",
+      "description": "How many seats each party held, and which had the majority, from the 1st Congress to the current one. House figures are from the start of each Congress. Senate figures also show changes during it.",
       "properties": [
         {
           "name": "chamber",
@@ -278,7 +278,7 @@
           "description": "UTC timestamp when the source HTML page was captured."
         }
       ],
-      "dataGranularityDescription": "One chamber, Congress, and effective start date interval.",
+      "dataGranularityDescription": "One chamber for one stretch of time.",
       "tags": [
         "subject:congress",
         "coverage:window"
@@ -345,6 +345,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "House and Senate chamber party seat divisions and majority control intervals from official House Historian and Senate Historical Office history pages. Grain: One chamber, Congress, and effective start date interval."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -361,8 +366,8 @@
       "physicalName": "congress_sessions.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "Congressional session dates reconciled across House and Senate",
-      "description": "Official Congress session beginning and adjournment dates reconciled between the House Historian session-dates page and the Senate Historical Office party-division page.",
+      "businessName": "Dates of each session of Congress",
+      "description": "When each session of Congress began and ended, from the 1st Congress to the current one. Compiled from the House and Senate history offices.",
       "properties": [
         {
           "name": "congress",
@@ -637,7 +642,7 @@
           "description": "UTC timestamp when the Senate Historical Office party-division page was captured."
         }
       ],
-      "dataGranularityDescription": "One Congress and reconciled session label.",
+      "dataGranularityDescription": "One session of one Congress.",
       "tags": [
         "subject:congress",
         "coverage:window"
@@ -657,6 +662,11 @@
           "vendor": "spicy-regs",
           "property": "parquetFooterVerified",
           "value": false
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Official Congress session beginning and adjournment dates reconciled between the House Historian session-dates page and the Senate Historical Office party-division page. Grain: One Congress and reconciled session label."
         },
         {
           "vendor": "ddk",
@@ -698,12 +708,12 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "3efd8eb073d303c9d563f786b87835750fdcbe9ca3e93d3eeafd10eeb1b2938e"
+      "value": "8d5665d464bfffa143df6cd7a450724e8f4e701f3d08aa6ea55f96206aa4437d"
     },
     {
       "vendor": "spicy-regs",
       "property": "tableJoinsSha256",
-      "value": "71d37aed0844e370cb1a799d7433a69726ad2f1547a9bff671ec50d526d10697"
+      "value": "1ccc3047c925cc11257ea2ebf3638d2e2cc68508e60b6167c71c85bde084acda"
     }
   ]
 }

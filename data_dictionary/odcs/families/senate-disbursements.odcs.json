@@ -24,8 +24,8 @@
       "physicalName": "senate_disbursement_pages.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "Senate disbursement page coverage",
-      "description": "Every physical page of the selected original reports, including unread image and summary content and pages yielding no payments.",
+      "businessName": "Pages read for Senate spending",
+      "description": "Every page of the Senate spending reports from April 2011 through March 2026, including pages that couldn't be read. Use it to check whether something may be missing.",
       "properties": [
         {
           "name": "source_file_id",
@@ -452,7 +452,7 @@
           "description": "Page-level reading and context issues; row-specific issues remain in the companion ledger."
         }
       ],
-      "dataGranularityDescription": "Every physical page of the selected original reports, including unread image and summary content and pages yielding no payments.",
+      "dataGranularityDescription": "One page of one report.",
       "tags": [
         "subject:spending",
         "coverage:window"
@@ -474,6 +474,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Every physical page of the selected original reports, including unread image and summary content and pages yielding no payments."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -489,8 +494,8 @@
       "physicalName": "senate_disbursements.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "Senate disbursement ledger observations",
-      "description": "One monetary line in a selected Senate report's native ledger. Transactions, payroll, subtotals and unassigned amounts remain separate row kinds.",
+      "businessName": "Senate spending, payment by payment",
+      "description": "Pay, travel, supplies and other spending by Senate offices, from Senate reports covering April 2011 through March 2026. Payments and subtotals are both here, so keep only the payments before you add.",
       "properties": [
         {
           "name": "source_file_id",
@@ -790,6 +795,13 @@
               "vendor": "spicy-regs",
               "property": "duckdbType",
               "value": "BIGINT"
+            },
+            {
+              "vendor": "ddk",
+              "property": "semantics",
+              "value": {
+                "default_aggregation": "none"
+              }
             }
           ],
           "primaryKey": true,
@@ -1010,7 +1022,7 @@
           "description": "Exact source-qualified changes with original cells, corrected values and independent witnesses."
         }
       ],
-      "dataGranularityDescription": "One monetary line in a selected Senate report's native ledger. Transactions, payroll, subtotals and unassigned amounts remain separate row kinds.",
+      "dataGranularityDescription": "One payment or one total, as printed.",
       "tags": [
         "subject:spending",
         "coverage:window"
@@ -1030,6 +1042,11 @@
           "vendor": "spicy-regs",
           "property": "parquetFooterVerified",
           "value": false
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "One monetary line in a selected Senate report's native ledger. Transactions, payroll, subtotals and unassigned amounts remain separate row kinds."
         },
         {
           "vendor": "ddk",
@@ -1074,12 +1091,12 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "3efd8eb073d303c9d563f786b87835750fdcbe9ca3e93d3eeafd10eeb1b2938e"
+      "value": "8d5665d464bfffa143df6cd7a450724e8f4e701f3d08aa6ea55f96206aa4437d"
     },
     {
       "vendor": "spicy-regs",
       "property": "tableJoinsSha256",
-      "value": "71d37aed0844e370cb1a799d7433a69726ad2f1547a9bff671ec50d526d10697"
+      "value": "1ccc3047c925cc11257ea2ebf3638d2e2cc68508e60b6167c71c85bde084acda"
     }
   ]
 }

@@ -2,9 +2,13 @@
 
 # `fara_foreign_principals`
 
-**FARA foreign-principal relationships**
+**Foreign clients of registered agents**
 
-One disclosed registrant/principal relationship observation from DOJ's full production FARA ForeignPrincipals bulk export, retaining its native label and termination facts.
+The foreign governments, companies and people that registered foreign agents said they represent. Includes relationships that have ended.
+
+**One row.** One agent and one foreign client.
+
+**Technical notes.** One disclosed registrant/principal relationship observation from DOJ's full production FARA ForeignPrincipals bulk export, retaining its native label and termination facts. Grain: One disclosed registrant/principal relationship observation, retaining its native label and termination facts.
 
 **Coverage.** Not a range. Full DOJ production FARA bulk export population refreshed weekly across Registrants, ForeignPrincipals, RegistrantDocs and ShortForms, including active and terminated foreign-principal relationships. Separate DOJ bulk exports are not an atomic publisher release. Principal entity IDs are not supplied; exact label associations do not establish entity equivalence or documentary agreement. *(measured 2026-12-03)*
 

@@ -4,7 +4,11 @@
 
 **Congressional Research Service reports**
 
-One retained revision of a Congressional Research Service report, keyed by `report_id` and `update_date`. Distinct dated revisions survive incremental merges. Bounded detail enrichment adds the complete summary, authors, topics, file locators and related materials only when the report and update instant agree and the report page's version is not below the list's. `version` is the list's number and `detail_version` is the page's; the list can lag at the same update instant. Qualified detail and the latest attempt have separate states, so a failed retry or ordinary list refresh preserves earlier qualified values and their witnesses. List walks check their declared population without proving an atomic snapshot or complete revision history. Listed file locators do not establish acquired bodies. `published_date` dates a retained version and does not establish the report's first issue. Source locators and role-specific capture witnesses belong to retained capture evidence.
+Reports that the Congressional Research Service wrote for Congress, with topics and summaries where available. The dates show the current version, not when a report first came out.
+
+**One row.** One version of one report.
+
+**Technical notes.** One retained revision of a Congressional Research Service report, keyed by `report_id` and `update_date`. Distinct dated revisions survive incremental merges. Bounded detail enrichment adds the complete summary, authors, topics, file locators and related materials only when the report and update instant agree and the report page's version is not below the list's. `version` is the list's number and `detail_version` is the page's; the list can lag at the same update instant. Qualified detail and the latest attempt have separate states, so a failed retry or ordinary list refresh preserves earlier qualified values and their witnesses. List walks check their declared population without proving an atomic snapshot or complete revision history. Listed file locators do not establish acquired bodies. `published_date` dates a retained version and does not establish the report's first issue. Source locators and role-specific capture witnesses belong to retained capture evidence.
 
 **Coverage.** True range: reports whose current version is dated from 1993-10-22 on (`published_date` is the current version's date, not first issue). *(measured 2026-09-23)*
 

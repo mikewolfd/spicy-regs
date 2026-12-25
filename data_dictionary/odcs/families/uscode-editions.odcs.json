@@ -24,8 +24,8 @@
       "physicalName": "uscode_edition_sections.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "Retained U.S. Code section content",
-      "description": "One section, range, stub or other content observation within a selected edition member. Native identifiers, source context and readable text preserve the retained source meaning.",
+      "businessName": "Text of the U.S. Code",
+      "description": "The words of the U.S. Code, the official collection of general federal laws. Covers three editions: 2000, and the versions current through Public Laws 119-102 and 119-138.",
       "properties": [
         {
           "name": "observation_id",
@@ -134,7 +134,7 @@
           "description": "Complete native content observation and source context retained as JSON."
         }
       ],
-      "dataGranularityDescription": "One native content observation linked to an edition member.",
+      "dataGranularityDescription": "One section, or range of sections, in one edition.",
       "tags": [
         "subject:reference",
         "coverage:sampled"
@@ -156,6 +156,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "One section, range, stub or other content observation within a selected edition member. Native identifiers, source context and readable text preserve the retained source meaning. Grain: One native content observation linked to an edition member."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -170,8 +175,8 @@
       "physicalName": "uscode_edition_structure.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "Retained U.S. Code structural observations",
-      "description": "One native structural occurrence linked to its edition member. Source positions, labels, status and native context remain distinct from section text.",
+      "businessName": "Table of contents for the U.S. Code",
+      "description": "How the U.S. Code is divided into titles, chapters and sections. Covers three editions: 2000, and the versions current through Public Laws 119-102 and 119-138.",
       "properties": [
         {
           "name": "observation_id",
@@ -280,7 +285,7 @@
           "description": "Complete native structural observation and source context retained as JSON."
         }
       ],
-      "dataGranularityDescription": "One native structural occurrence linked to its edition member. Source positions, labels, status and native context remain distinct from section text.",
+      "dataGranularityDescription": "One heading in one edition.",
       "tags": [
         "subject:reference",
         "coverage:sampled"
@@ -302,6 +307,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "One native structural occurrence linked to its edition member. Source positions, labels, status and native context remain distinct from section text."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -316,8 +326,8 @@
       "physicalName": "uscode_editions.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "Retained U.S. Code edition members",
-      "description": "One native annual or release-point archive member observed in its edition. Requested year, native publication year, carried-forward state and appendices remain separate.",
+      "businessName": "Editions of the U.S. Code in this catalog",
+      "description": "Shows which editions and titles of the U.S. Code are included: 2000, and the versions current through Public Laws 119-102 and 119-138. Other years aren't here.",
       "properties": [
         {
           "name": "edition_id",
@@ -491,7 +501,7 @@
           "description": "Native edition/member metadata retained as JSON."
         }
       ],
-      "dataGranularityDescription": "One native annual or release-point archive member observed in its edition. Requested year, native publication year, carried-forward state and appendices remain separate.",
+      "dataGranularityDescription": "One title or appendix in one edition.",
       "tags": [
         "subject:reference",
         "coverage:sampled"
@@ -511,6 +521,11 @@
           "vendor": "spicy-regs",
           "property": "parquetFooterVerified",
           "value": false
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "One native annual or release-point archive member observed in its edition. Requested year, native publication year, carried-forward state and appendices remain separate."
         },
         {
           "vendor": "ddk",
@@ -553,12 +568,12 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "3efd8eb073d303c9d563f786b87835750fdcbe9ca3e93d3eeafd10eeb1b2938e"
+      "value": "8d5665d464bfffa143df6cd7a450724e8f4e701f3d08aa6ea55f96206aa4437d"
     },
     {
       "vendor": "spicy-regs",
       "property": "tableJoinsSha256",
-      "value": "71d37aed0844e370cb1a799d7433a69726ad2f1547a9bff671ec50d526d10697"
+      "value": "1ccc3047c925cc11257ea2ebf3638d2e2cc68508e60b6167c71c85bde084acda"
     }
   ]
 }

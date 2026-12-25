@@ -2,9 +2,13 @@
 
 # `cms_part_b_drug_spending`
 
-**Medicare Part B drug spending**
+**Medicare spending on drugs given by doctors (Part B)**
 
-Source-reported fee-for-service drug spending and utilization at HCPCS billing-code grain, for one explicitly selected benefit year.
+What Medicare spent in one year on drugs usually given in a doctor's office or clinic, in total and on average per billing unit. The averages aren't the prices patients pay. Private Medicare Advantage plans aren't included.
+
+**One row.** One billing code (HCPCS) in one year. A code can cover more than one brand.
+
+**Technical notes.** Source-reported fee-for-service drug spending and utilization at HCPCS billing-code grain, for one explicitly selected benefit year. Grain: One selected source release, benefit year and HCPCS code. Manufacturer associations are separate and must not multiply or allocate this spending.
 
 **Coverage.** Sampled by design; source coverage is not measured by this schema. The mapper requires one complete admitted Part B release and selects its benefit year; original rows retain other supplied years. Excludes Medicare Advantage and other claims excluded by the CMS methodology. Drugs with fewer than 11 claims in the latest year are excluded; earlier-year information below that threshold is redacted. An absent drug is not zero spending. Actual qualification is recorded by the selected generation and retained source evidence. *(measured 2026-10-20)*
 

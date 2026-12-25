@@ -23,8 +23,8 @@
       "physicalName": "committee_meetings.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "Committee meetings",
-      "description": "One scheduled committee meeting, keyed by Congress, chamber and event ID. Detail fields preserve independently listed committees, bills, nominations, treaties, hearing jackets, witnesses and document URLs. Hearing references require Congress and chamber context; document URLs do not prove acquisition.",
+      "businessName": "Committee hearings and meetings",
+      "description": "Scheduled House and Senate committee meetings, with witnesses, bills and documents where listed. Covers the current Congress and some of the last one. Newer meetings get full details first.",
       "properties": [
         {
           "name": "congress",
@@ -577,7 +577,7 @@
           "description": "`true` where the Congress.gov detail route was read for this row, `false` where the row holds the list route's record only (a detail not yet reached under a run's cap, or refused). The one test of whether a detail was read: a list column cannot say it, because a read detail omits a list it does not state and the column is then NULL as for an unread one."
         }
       ],
-      "dataGranularityDescription": "One row per scheduled committee meeting, as the Congress.gov committee-meeting routes state it.",
+      "dataGranularityDescription": "One scheduled meeting.",
       "tags": [
         "subject:congress",
         "coverage:sampled"
@@ -644,6 +644,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "One scheduled committee meeting, keyed by Congress, chamber and event ID. Detail fields preserve independently listed committees, bills, nominations, treaties, hearing jackets, witnesses and document URLs. Hearing references require Congress and chamber context; document URLs do not prove acquisition."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -660,8 +665,8 @@
       "physicalName": "committee_meetings_detail_reads.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "Meeting source reads",
-      "description": "Recorded committee-meeting detail reads and the field states the response supports. Cached meetings do not invent attempts.",
+      "businessName": "Which committee meetings have full details",
+      "description": "A maintenance log of attempts to fetch the full details of each committee meeting. A meeting not listed here hasn't been looked up.",
       "properties": [
         {
           "name": "generation_id",
@@ -958,7 +963,7 @@
           "description": "Retained response locators and exact body digests for this requested source read."
         }
       ],
-      "dataGranularityDescription": "Recorded committee-meeting detail reads and the field states the response supports. Cached meetings do not invent attempts.",
+      "dataGranularityDescription": "One attempt to fetch one meeting's details.",
       "tags": [
         "subject:congress",
         "coverage:not_a_range"
@@ -978,6 +983,11 @@
           "vendor": "spicy-regs",
           "property": "parquetFooterVerified",
           "value": false
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Recorded committee-meeting detail reads and the field states the response supports. Cached meetings do not invent attempts."
         },
         {
           "vendor": "ddk",
@@ -1019,12 +1029,12 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "3efd8eb073d303c9d563f786b87835750fdcbe9ca3e93d3eeafd10eeb1b2938e"
+      "value": "8d5665d464bfffa143df6cd7a450724e8f4e701f3d08aa6ea55f96206aa4437d"
     },
     {
       "vendor": "spicy-regs",
       "property": "tableJoinsSha256",
-      "value": "71d37aed0844e370cb1a799d7433a69726ad2f1547a9bff671ec50d526d10697"
+      "value": "1ccc3047c925cc11257ea2ebf3638d2e2cc68508e60b6167c71c85bde084acda"
     }
   ]
 }

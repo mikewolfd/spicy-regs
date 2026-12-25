@@ -1,11 +1,13 @@
 """Strictly read-only remote client for public SpicyEntities releases.
 
 Consumes the published public HTTPS pointer
-(``https://data.spicygov.ai/spicyentities/publication.v1.json`` by default,
+(``https://data.spicygov.ai/spicyentities/publication.v2.json`` by default,
 optionally overridden via ``SPICYENTITIES_PUBLICATION_URL`` within the strict
-HTTPS origin allowlist) through its cryptographic verification chain:
+HTTPS origin allowlist, with full backward compatibility when a caller passes
+``publication.v1.json``) through its cryptographic verification chain:
 
-1. ``publication.v1.json`` (``spicyentities.publication.v1``) — verified against
+1. ``publication.v2.json`` (``spicyentities.publication.v2``) or
+   ``publication.v1.json`` (``spicyentities.publication.v1``) — verified against
    the HTTPS origin allowlist (``https://data.spicygov.ai``), with
    ``privacyAudit.passed == true`` and every required table entry declaring
    ``audience == "publishable"``, exact 64-hex SHA-256, byte size, and
@@ -27,11 +29,12 @@ Privacy & runtime boundary:
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Iterator, Mapping, Sequence
+from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import date, datetime
 from decimal import Decimal
+import fnmatch
 import hashlib
 import json
 import logging
@@ -39,6 +42,7 @@ import os
 from pathlib import Path
 import re
 import stat
+import sys
 import tempfile
 import threading
 from time import monotonic
@@ -53,9 +57,11 @@ from spicy_regs.runtime_bounds import RequestBound, bounded_connection, checkpoi
 
 logger = logging.getLogger(__name__)
 
-DEFAULT_SPICYENTITIES_PUBLICATION_URL = "https://data.spicygov.ai/spicyentities/publication.v1.json"
+DEFAULT_SPICYENTITIES_PUBLICATION_URL = "https://data.spicygov.ai/spicyentities/publication.v2.json"
+LEGACY_V1_SPICYENTITIES_PUBLICATION_URL = "https://data.spicygov.ai/spicyentities/publication.v1.json"
 ALLOWED_HTTPS_ORIGINS: frozenset[str] = frozenset({"https://data.spicygov.ai"})
 EXPECTED_SCHEMA_VERSION = "spicyentities.publication.v1"
+DEFAULT_SCHEMA_VERSION = "spicyentities.publication.v2"
 SUPPORTED_SCHEMA_VERSIONS: frozenset[str] = frozenset(
     {
         "spicyentities.publication.v1",
@@ -146,7 +152,22 @@ _OPTIONAL_AUDIENCE_TABLE_REQUIRED_COLS: Mapping[str, frozenset[str]] = {
     "entity_labels": frozenset({"entity_id", "label_kind", "label"}),
     "entity_redirects": frozenset({"entity_kind", "superseded_id", "current_id"}),
     "entity_lifecycle_events": frozenset({"event_id", "entity_id", "event_kind"}),
+    "search_entities": frozenset({"source_id", "member_key", "entity_id"}),
 }
+
+#: Statutorily prohibited predicate patterns (52 U.S.C. 30111(a)(4), 5 U.S.C. 13107).
+_FORBIDDEN_PREDICATE_PATTERNS: tuple[str, ...] = (
+    "*contribut*",
+    "*donor*",
+    "*donation*",
+    "*financial_disclosure*",
+    "*disclosure*",
+    "*receipt*",
+    "*itcont*",
+    "*small_donor*",
+    "*campaign_gift*",
+)
+_RELATIONSHIP_TYPE_RE = re.compile(r"^[a-z][a-z0-9_]{1,63}$")
 
 #: Allowed ``derivedTables`` keys in ``publication.v2.json``.
 ALLOWED_DERIVED_TABLES: frozenset[str] = frozenset({"ultimate_controllers"})
@@ -161,11 +182,20 @@ DERIVED_ULTIMATE_CONTROLLERS_STATUSES: frozenset[str] = frozenset(
     }
 )
 
+#: Allowed ``graphArtifacts`` top-level keys in ``publication.v2.json``.
+ALLOWED_GRAPH_ARTIFACTS_KEYS: frozenset[str] = frozenset(
+    {"audience", "topology", "nodes", "familyShards", "active"}
+)
+
+#: Allowed ``graphArtifacts.active`` keys in ``publication.v2.json``.
+ALLOWED_GRAPH_ARTIFACTS_ACTIVE_KEYS: frozenset[str] = frozenset({"audience", "topology", "nodes"})
+
 #: Canonical relationship families supported by Six Degrees & family CSR shards.
 RelationshipFamily = Literal[
     "lobbying_fara",
     "boards_leadership",
     "ownership_control",
+    "grants_payments",
     "sanctions_exclusions",
     "revolving_door_hearings",
 ]
@@ -174,26 +204,113 @@ VALID_RELATIONSHIP_FAMILIES: tuple[RelationshipFamily, ...] = get_args(Relations
 #: Public DuckDB SQL views exposed lazily from this verified publication.
 SPICYENTITIES_PUBLIC_VIEWS: tuple[str, ...] = ("spicyentities_projected_relationships",)
 
+#: Canonical SpicyEntities standing relationship predicates (parity with spicyentities/guards.py + Wave C + seed-v73).
 RelationshipType = Literal[
-    "testified_representing",
     "principal_campaign_committee",
-    "former_official_of",
+    "authorized_committee",
+    "joint_fundraising_participant",
+    "leadership_pac_sponsor",
+    "linked_candidate_committee",
+    "connected_organization",
+    "lobbies_for",
+    "lobbyist_at",
+    "lobbied_for",
+    "affiliated_organization",
+    "foreign_entity_interest",
     "committee_member",
-    "appointed_to",
     "judge_of",
     "appointed_by",
-    "connected_organization",
-    "ten_percent_owner_of",
-    "authorized_committee",
-    "ultimate_parent",
-    "joint_fundraising_participant",
-    "linked_candidate_committee",
     "director_of",
-    "leadership_pac_sponsor",
     "officer_of",
+    "ten_percent_owner_of",
+    "insider_other_role_of",
+    "former_insider_role_of",
+    "ultimate_parent",
+    "appointed_to",
+    "former_official_of",
+    "testified_representing",
+    "nonprofit_officer_or_director_of",
+    "political_org_director_of",
+    "fara_represents_principal",
+    "fara_agent_at",
+    "ofac_related_to",
+    "excluded_by_agency",
+    "oira_meeting_with",
+    "affiliated_committee",
+    "leases_facility_from",
+    "ror_parent_of",
+    "ror_successor_of",
+    "listed_affiliation_at_hearing",
+    "employed_by",
+    "fiduciary_of",
+    "affiliated_exempt_org",
+    "controlled_by_exempt_org",
+    "fiscally_sponsored_by",
+    "related_taxable_org",
+    "cms_direct_owner_of",
+    "cms_indirect_owner_of",
+    "cms_managing_control_of",
+    "cms_chow_successor_of",
+    "cms_ma_parent_of",
+    "gleif_direct_parent",
+    "gleif_ultimate_parent",
+    "gleif_fund_managed_by",
+    "gleif_subfund_of",
+    "pudl_ex21_subsidiary_of",
+    "sec_adv_direct_owner_of",
+    "sec_adv_indirect_owner_of",
+    "sec_13f_manager_of",
+    "sec_ncen_adviser_of",
+    "state_legislator_in",
+    "state_chamber_of",
+    "epa_tri_parent_of",
+    "state_corporate_manager_of",
+    "state_charter_merged_into",
+    # Wave C institutional predicates
+    "granted_to",
+    "paid_vendor",
+    "pharma_payment_to_hospital",
+    "manufactures_covered_drug",
+    "election_vendor_paid_by",
+    "supports_candidate",
+    "opposes_candidate",
+    "electioneering_about_candidate",
+    "lobbied_agency",
+    "lobbyist_conviction_recorded",
+    "commented_on_agency",
+    "represented_commenter",
+    "filed_at_fcc",
+    "represented_before_fcc",
+    "lobbyist_connected_pac",
+    "state_lobbies_for",
+    "state_lobbyist_at",
+    "state_lobbied_bill",
+    "lobbied_bill_sponsored_by",
+    "sponsored_official_travel",
+    "educated_at",
+    "panel_colleague_of",
+    "litigated_in_court",
+    "law_firm_appeared_in_court",
+    "state_official_dual_employment",
+    "fec_enforcement_respondent",
+    "protested_procurement_at",
+    # seed-v73 institutional predicates
+    "bank_holding_subsidiary_of",
+    "telecom_holding_subsidiary_of",
+    "broadcast_licensee_of",
+    "nuclear_licensee_of",
+    "utility_interlock_director_of",
+    "fed_reserve_director_of",
+    "university_president_of",
+    "audited_by",
+    "plan_service_provider_for",
+    "union_persuader_for",
+    "faca_committee_member_of",
+    "enforcement_action_against",
 ]
 
 STANDING_RELATIONSHIP_TYPES: tuple[RelationshipType, ...] = get_args(RelationshipType)
+STANDING_RELATIONSHIP_TYPE_SET: frozenset[str] = frozenset(STANDING_RELATIONSHIP_TYPES)
 
 Direction = Literal["both", "outgoing", "incoming"]
 VALID_DIRECTIONS: frozenset[str] = frozenset({"both", "outgoing", "incoming"})
@@ -233,9 +350,11 @@ PROJECTED_RELATIONSHIPS_COLUMNS: tuple[dict[str, Any], ...] = (
 USER_AGENT = "spicy-regs-spicyentities/1.0 (+https://spicygov.ai)"
 MAX_CONTROL_BYTES = 16 * 1024 * 1024
 MAX_PARQUET_BYTES = 128 * 1024 * 1024
-MAX_RESOLVER_BYTES = 384 * 1024 * 1024
+MAX_RESOLVER_BYTES = 2 * 1024 * 1024 * 1024
+DEFAULT_MAX_SEARCH_DOWNLOAD_BYTES = 128 * 1024 * 1024
 DEFAULT_CONTROL_TIMEOUT_SECONDS = 10.0
 DEFAULT_PARQUET_TIMEOUT_SECONDS = 45.0
+DEFAULT_RESOLVER_TIMEOUT_SECONDS = 120.0
 DEFAULT_POINTER_TTL_SECONDS = 300.0
 DEFAULT_DUCKDB_MEMORY_LIMIT = "512MB"
 _READ_CHUNK_BYTES = 64 * 1024
@@ -272,6 +391,15 @@ class SpicyEntitiesIntegrityError(SpicyEntitiesRemoteError):
 
 class SpicyEntitiesUnavailableError(SpicyEntitiesRemoteError):
     """Transient or upstream network/HTTP unavailability for the public publication."""
+
+
+class SpicyEntitiesBudgetExceededError(SpicyEntitiesUnavailableError):
+    """Refusal when a remote shard download would exceed the configured byte budget."""
+
+    def __init__(self, message: str, *, required_bytes: int, budget_bytes: int) -> None:
+        super().__init__(message)
+        self.required_bytes = required_bytes
+        self.budget_bytes = budget_bytes
 
 
 @dataclass(frozen=True)
@@ -327,12 +455,21 @@ class SpicyEntitiesTablePin:
 
 
 @dataclass(frozen=True)
+class SpicyEntitiesGraphActiveArtifactsPin:
+    """Verified active-subgraph CSR pins declared under ``graphArtifacts.active``."""
+
+    topology: SpicyEntitiesTablePin
+    nodes: SpicyEntitiesTablePin
+
+
+@dataclass(frozen=True)
 class SpicyEntitiesGraphArtifactsPin:
     """Verified CSR graph artifact pins declared under ``graphArtifacts`` in ``publication.v2.json``."""
 
     topology: SpicyEntitiesTablePin
     nodes: SpicyEntitiesTablePin
     family_shards: Mapping[str, SpicyEntitiesTablePin] = field(default_factory=dict)
+    active: SpicyEntitiesGraphActiveArtifactsPin | None = None
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "family_shards", MappingProxyType(dict(self.family_shards)))
@@ -392,9 +529,13 @@ class SpicyEntitiesPublication:
     tables: dict[str, SpicyEntitiesTablePin]
     fetched_at: float
     schema_version: str = EXPECTED_SCHEMA_VERSION
+    search_entities: SpicyEntitiesTablePin | None = None
     graph_artifacts: SpicyEntitiesGraphArtifactsPin | None = None
     derived_tables: Mapping[str, SpicyEntitiesDerivedTablePin] = field(default_factory=dict)
     power_diff: SpicyEntitiesPowerDiffPin | None = None
+    resolver_zst_url: str | None = None
+    resolver_zst_bytes: int | None = None
+    resolver_zst_sha256: str | None = None
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "derived_tables", MappingProxyType(dict(self.derived_tables)))
@@ -585,7 +726,7 @@ def resolve_spicyentities_publication_url(
     Precedence:
     1. Explicit ``pointer_url`` argument.
     2. ``SPICYENTITIES_PUBLICATION_URL`` environment variable.
-    3. Default ``https://data.spicygov.ai/spicyentities/publication.v1.json``.
+    3. Default ``https://data.spicygov.ai/spicyentities/publication.v2.json``.
     """
     if pointer_url is not None and pointer_url.strip():
         return _validate_pointer_url(pointer_url, allow_loopback_http=allow_loopback_http)
@@ -603,6 +744,23 @@ def resolve_cache_dir(cache_dir: Path | str | None = None) -> Path:
     if env_dir:
         return Path(env_dir)
     return Path(tempfile.gettempdir()) / "spicy-regs-spicyentities"
+
+
+def resolve_max_search_download_bytes(max_total_bytes: int | None = None) -> int:
+    """Resolve the hard cumulative byte budget for remote search/fallback shard downloads."""
+    if max_total_bytes is not None:
+        if isinstance(max_total_bytes, bool) or not isinstance(max_total_bytes, int) or max_total_bytes < 1:
+            raise ValueError(f"Invalid max_total_bytes {max_total_bytes!r}; expected a positive integer.")
+        return max_total_bytes
+    raw = os.environ.get("SPICYENTITIES_MAX_SEARCH_BYTES", "").strip()
+    if raw:
+        try:
+            parsed = int(raw)
+        except ValueError:
+            return DEFAULT_MAX_SEARCH_DOWNLOAD_BYTES
+        if parsed >= 1:
+            return parsed
+    return DEFAULT_MAX_SEARCH_DOWNLOAD_BYTES
 
 
 def normalize_entity_id(entity_id: str) -> str:
@@ -626,15 +784,60 @@ def normalize_person_id(person_id: str) -> str:
     return cleaned
 
 
-def normalize_relationship_type(relationship_type: str) -> str:
-    """Normalize and validate a standing relationship predicate."""
+def is_forbidden_relationship_type(relationship_type: str) -> bool:
+    """Return True if ``relationship_type`` matches a statutorily forbidden predicate pattern."""
     cleaned = relationship_type.strip().lower()
-    if cleaned not in STANDING_RELATIONSHIP_TYPES:
-        allowed = ", ".join(STANDING_RELATIONSHIP_TYPES)
+    return any(fnmatch.fnmatchcase(cleaned, pat) for pat in _FORBIDDEN_PREDICATE_PATTERNS)
+
+
+def publication_relationship_types(publication: SpicyEntitiesPublication) -> frozenset[str]:
+    """Return relationship_type partition values advertised by a verified publication (excluding forbidden patterns)."""
+    pin = publication.tables.get("projected_relationships")
+    if pin is None or "relationship_type" not in pin.partition_keys:
+        return frozenset()
+    advertised: set[str] = set()
+    for part in pin.parts:
+        raw_val = part.partition_values.get("relationship_type")
+        if not isinstance(raw_val, str):
+            continue
+        cleaned = raw_val.strip().lower()
+        if _RELATIONSHIP_TYPE_RE.fullmatch(cleaned) and not is_forbidden_relationship_type(cleaned):
+            advertised.add(cleaned)
+    return frozenset(advertised)
+
+
+def normalize_relationship_type(
+    relationship_type: str,
+    *,
+    allowed_types: Collection[str] | None = None,
+    allow_unknown: bool = False,
+) -> str:
+    """Normalize and validate a standing relationship predicate.
+
+    Supports all canonical SpicyEntities predicates in ``STANDING_RELATIONSHIP_TYPES``
+    plus any non-forbidden predicates advertised by a verified ``publication.v2`` release
+    (via ``allowed_types``), while rejecting statutorily forbidden predicates fail-closed.
+    """
+    cleaned = relationship_type.strip().lower()
+    if not _RELATIONSHIP_TYPE_RE.fullmatch(cleaned):
         raise ValueError(
-            f"Unsupported relationship_type {relationship_type!r}; expected one of: {allowed}."
+            f"Invalid relationship_type {relationship_type!r}; expected lowercase snake_case predicate identifier."
         )
-    return cleaned
+    if is_forbidden_relationship_type(cleaned):
+        raise ValueError(
+            f"Forbidden relationship_type {relationship_type!r}; campaign contribution and financial-disclosure "
+            "predicates are excluded fail-closed."
+        )
+    if cleaned in STANDING_RELATIONSHIP_TYPE_SET:
+        return cleaned
+    if allowed_types is not None and cleaned in allowed_types:
+        return cleaned
+    if allow_unknown:
+        return cleaned
+    allowed = ", ".join(STANDING_RELATIONSHIP_TYPES)
+    raise ValueError(
+        f"Unsupported relationship_type {relationship_type!r}; expected one of: {allowed}."
+    )
 
 
 def _escape_like(value: str) -> str:
@@ -977,6 +1180,11 @@ def _parse_table_entry(
             expected_keys=expected_pkey_set,
             label=f"{part_label}.partitionValues",
         )
+        if "relationship_type" in pv and is_forbidden_relationship_type(pv["relationship_type"]):
+            raise SpicyEntitiesAudienceError(
+                f"Refusing {part_label}: statutorily forbidden relationship_type partition "
+                f"{pv['relationship_type']!r}."
+            )
         if expected_pkey_set is None:
             expected_pkey_set = frozenset(pv)
             declared_pkeys = tuple(sorted(pv))
@@ -1071,6 +1279,11 @@ def _parse_graph_artifacts(
 ) -> SpicyEntitiesGraphArtifactsPin:
     if not isinstance(raw, Mapping):
         raise SpicyEntitiesIntegrityError("Invalid graphArtifacts: expected JSON object.")
+    unknown_keys = sorted(str(k) for k in raw if not isinstance(k, str) or k not in ALLOWED_GRAPH_ARTIFACTS_KEYS)
+    if unknown_keys:
+        raise SpicyEntitiesIntegrityError(
+            f"Refusing disallowed graphArtifacts key(s): {', '.join(unknown_keys)}."
+        )
     if raw.get("audience") != REQUIRED_AUDIENCE:
         raise SpicyEntitiesAudienceError(
             f"Refusing graphArtifacts: expected audience={REQUIRED_AUDIENCE!r}, got {raw.get('audience')!r}."
@@ -1108,10 +1321,46 @@ def _parse_graph_artifacts(
                 base_url=base_url,
                 label=f"graphArtifacts.familyShards.{family_name}",
             )
+    active_pin: SpicyEntitiesGraphActiveArtifactsPin | None = None
+    if "active" in raw:
+        raw_active = raw["active"]
+        if not isinstance(raw_active, Mapping):
+            raise SpicyEntitiesIntegrityError("Invalid graphArtifacts.active: expected JSON object.")
+        unknown_active = sorted(
+            str(k) for k in raw_active if not isinstance(k, str) or k not in ALLOWED_GRAPH_ARTIFACTS_ACTIVE_KEYS
+        )
+        if unknown_active:
+            raise SpicyEntitiesIntegrityError(
+                f"Refusing disallowed graphArtifacts.active key(s): {', '.join(unknown_active)}."
+            )
+        if "audience" in raw_active and raw_active["audience"] != REQUIRED_AUDIENCE:
+            raise SpicyEntitiesAudienceError(
+                f"Refusing graphArtifacts.active: expected audience={REQUIRED_AUDIENCE!r}, "
+                f"got {raw_active['audience']!r}."
+            )
+        active_topology = _parse_single_parquet_pin(
+            raw_active.get("topology"),
+            table_name="graph_topology",
+            prefix=prefix,
+            base_url=base_url,
+            label="graphArtifacts.active.topology",
+        )
+        active_nodes = _parse_single_parquet_pin(
+            raw_active.get("nodes"),
+            table_name="graph_nodes",
+            prefix=prefix,
+            base_url=base_url,
+            label="graphArtifacts.active.nodes",
+        )
+        active_pin = SpicyEntitiesGraphActiveArtifactsPin(
+            topology=active_topology,
+            nodes=active_nodes,
+        )
     return SpicyEntitiesGraphArtifactsPin(
         topology=topology,
         nodes=nodes,
         family_shards=family_shards,
+        active=active_pin,
     )
 
 
@@ -1401,6 +1650,17 @@ def _parse_and_verify_publication(pointer_url: str, *, expected_sha256: str | No
             base_url=base_url,
         )
 
+    search_entities = (
+        _parse_table_entry(
+            "search_entities",
+            doc["searchEntities"],
+            schema_version=schema_version,
+            prefix=prefix,
+            base_url=base_url,
+        )
+        if "searchEntities" in doc
+        else None
+    )
     graph_artifacts = (
         _parse_graph_artifacts(doc["graphArtifacts"], prefix=prefix, base_url=base_url)
         if "graphArtifacts" in doc
@@ -1410,6 +1670,28 @@ def _parse_and_verify_publication(pointer_url: str, *, expected_sha256: str | No
         _parse_derived_tables(doc["derivedTables"], prefix=prefix, base_url=base_url) if "derivedTables" in doc else {}
     )
     power_diff = _parse_power_diff(doc["powerDiff"], prefix=prefix, base_url=base_url) if "powerDiff" in doc else None
+    resolver_zst_url: str | None = None
+    resolver_zst_bytes: int | None = None
+    resolver_zst_sha256: str | None = None
+    if "resolver" in doc:
+        raw_res = doc["resolver"]
+        if not isinstance(raw_res, Mapping):
+            raise SpicyEntitiesIntegrityError("Invalid resolver: expected JSON object.")
+        if "audience" in raw_res and raw_res["audience"] != REQUIRED_AUDIENCE:
+            raise SpicyEntitiesAudienceError(
+                f"Refusing resolver: expected audience={REQUIRED_AUDIENCE!r}, got {raw_res['audience']!r}."
+            )
+        zst_info = _extract_zst_pin_from_mapping(
+            raw_res,
+            base_url=base_url,
+            prefix=prefix,
+            resolver_base=None,
+            label="resolver",
+            top_level_bounds_are_compressed=True,
+            require_compressed_bounds=True,
+        )
+        if zst_info is not None:
+            resolver_zst_url, _, resolver_zst_bytes, resolver_zst_sha256 = zst_info
 
     published_at = doc.get("publishedAt")
     statutory_notice = (
@@ -1430,16 +1712,344 @@ def _parse_and_verify_publication(pointer_url: str, *, expected_sha256: str | No
         tables=tables,
         fetched_at=monotonic(),
         schema_version=schema_version,
+        search_entities=search_entities,
         graph_artifacts=graph_artifacts,
         derived_tables=derived_tables,
         power_diff=power_diff,
+        resolver_zst_url=resolver_zst_url,
+        resolver_zst_bytes=resolver_zst_bytes,
+        resolver_zst_sha256=resolver_zst_sha256,
     )
+
+
+def _import_zstandard() -> Any | None:
+    """Import optional ``zstandard`` codec for bounded streaming ``.zst`` resolver downloads."""
+    try:
+        import zstandard  # ty: ignore[unresolved-import]
+    except ImportError:
+        return None
+    return zstandard
+
+
+def _validate_resolver_zst_url(
+    raw_value: Any,
+    *,
+    base_url: str,
+    prefix: str,
+    resolver_base: str | None,
+    label: str,
+) -> str:
+    if not isinstance(raw_value, str) or not raw_value.strip():
+        raise SpicyEntitiesIntegrityError(f"Invalid {label}: expected non-empty .zst path or URL.")
+    cleaned = raw_value.strip()
+    if any(ch in cleaned for ch in ("'", "\\", "\x00", "\n", "\r", " ", "\t")):
+        raise SpicyEntitiesIntegrityError(f"Invalid {label}: contains illegal characters.")
+    if not cleaned.endswith(".zst"):
+        raise SpicyEntitiesIntegrityError(f"Invalid {label}: expected '.zst' suffix.")
+    if cleaned.startswith(("https://", "http://")):
+        parsed = urlsplit(cleaned)
+        base_parsed = urlsplit(base_url.rstrip("/"))
+        expected_prefix_path = f"{base_parsed.path.rstrip('/')}/{prefix}/"
+        if (
+            (parsed.scheme, parsed.netloc) != (base_parsed.scheme, base_parsed.netloc)
+            or parsed.username is not None
+            or parsed.password is not None
+            or "@" in parsed.netloc
+            or parsed.query
+            or parsed.fragment
+            or "%" in parsed.path
+            or any(seg in ("", ".", "..") for seg in parsed.path.lstrip("/").split("/"))
+            or not parsed.path.startswith(expected_prefix_path)
+        ):
+            raise SpicyEntitiesIntegrityError(f"Derived URL for {label} violated same-origin or prefix invariants.")
+        return cleaned
+    if cleaned.startswith("/") or not _REMOTE_PATH_RE.fullmatch(cleaned):
+        raise SpicyEntitiesIntegrityError(f"Invalid {label}: relative path contains illegal characters.")
+    parts = cleaned.split("/")
+    if any(part in ("", ".", "..") for part in parts):
+        raise SpicyEntitiesIntegrityError(f"Invalid {label}: relative path contains traversal segments.")
+    if cleaned.startswith(f"{prefix}/"):
+        return _join_same_origin(base_url, cleaned, label=label)
+    if resolver_base is not None and "/" not in cleaned:
+        return _join_same_origin(resolver_base, cleaned, label=label)
+    raise SpicyEntitiesIntegrityError(f"Invalid {label}: relative path must stay inside {prefix + '/'!r}.")
+
+
+def _extract_zst_pin_from_mapping(
+    entry: Mapping[str, Any],
+    *,
+    base_url: str,
+    prefix: str,
+    resolver_base: str | None,
+    label: str,
+    top_level_bounds_are_compressed: bool = False,
+    require_compressed_bounds: bool = False,
+) -> tuple[str, int, int | None, str | None] | None:
+    """Inspect a seal or manifest mapping for an optional ``.zst`` resolver advertisement.
+
+    When ``top_level_bounds_are_compressed`` is True (``publication.v2.json`` ``resolver`` block),
+    flat top-level ``bytes``/``sha256`` are honored as the compressed artifact bounds; on a
+    ``resolver.json`` seal, top-level ``bytes``/``sha256`` describe the uncompressed SQLite file.
+
+    Returns ``(zst_url, compressed_cap, compressed_exact_bytes, compressed_sha256)`` or ``None``.
+    """
+    nested: Mapping[str, Any] | None = None
+    nested_key: str | None = None
+    for key in ("compressed", "zst"):
+        if key in entry and entry[key] is not None:
+            raw_nested = entry[key]
+            if not isinstance(raw_nested, Mapping):
+                raise SpicyEntitiesIntegrityError(f"Invalid {label}.{key}: expected JSON object.")
+            nested = raw_nested
+            nested_key = key
+            break
+
+    url_val: Any = None
+    path_val: Any = None
+    bytes_val: Any = None
+    sha_val: Any = None
+    pin_label = f"{label}.{nested_key}" if nested_key is not None else label
+
+    if nested is not None:
+        for ckey in ("codec", "compression", "encoding"):
+            if ckey in nested and nested[ckey] is not None:
+                cval = nested[ckey]
+                if not isinstance(cval, str) or cval.strip().lower() not in ("zstd", "zst"):
+                    raise SpicyEntitiesIntegrityError(
+                        f"Unsupported {pin_label}.{ckey} {cval!r}; expected 'zstd'."
+                    )
+        url_val = nested.get("url")
+        path_val = nested.get("path")
+        bytes_val = nested.get("bytes") if "bytes" in nested else nested.get("compressedBytes")
+        sha_val = nested.get("sha256") if "sha256" in nested else nested.get("compressedSha256")
+        if url_val is None and path_val is None:
+            raise SpicyEntitiesIntegrityError(f"Invalid {pin_label}: expected 'url' or 'path'.")
+    else:
+        for key in ("compressedUrl", "zstUrl", "databaseZstUrl"):
+            if entry.get(key) is not None:
+                url_val = entry[key]
+                break
+        if url_val is None:
+            for key in ("databaseUrl", "url"):
+                cand = entry.get(key)
+                if isinstance(cand, str) and cand.strip().endswith(".zst"):
+                    url_val = cand
+                    break
+        for key in ("compressedPath", "zstPath", "databaseZstPath"):
+            if entry.get(key) is not None:
+                path_val = entry[key]
+                break
+        if path_val is None:
+            for key in ("databasePath", "path"):
+                cand = entry.get(key)
+                if isinstance(cand, str) and cand.strip().endswith(".zst"):
+                    path_val = cand
+                    break
+        if url_val is None and path_val is None:
+            return None
+        bytes_keys = ("compressedBytes", "zstBytes", "bytes") if top_level_bounds_are_compressed else ("compressedBytes", "zstBytes")
+        sha_keys = ("compressedSha256", "zstSha256", "sha256") if top_level_bounds_are_compressed else ("compressedSha256", "zstSha256")
+        for key in bytes_keys:
+            if entry.get(key) is not None:
+                bytes_val = entry[key]
+                break
+        for key in sha_keys:
+            if entry.get(key) is not None:
+                sha_val = entry[key]
+                break
+
+    validated_url: str | None = None
+    if path_val is not None:
+        validated_url = _validate_resolver_zst_url(
+            path_val,
+            base_url=base_url,
+            prefix=prefix,
+            resolver_base=resolver_base,
+            label=f"{pin_label}.path",
+        )
+    if url_val is not None:
+        explicit_url = _validate_resolver_zst_url(
+            url_val,
+            base_url=base_url,
+            prefix=prefix,
+            resolver_base=resolver_base,
+            label=f"{pin_label}.url",
+        )
+        if validated_url is not None and explicit_url != validated_url:
+            raise SpicyEntitiesIntegrityError(
+                f"{pin_label} URL {explicit_url!r} does not match verified path URL {validated_url!r}."
+            )
+        validated_url = explicit_url
+    assert validated_url is not None
+
+    if require_compressed_bounds and (bytes_val is None or sha_val is None):
+        raise SpicyEntitiesIntegrityError(
+            f"Refusing {pin_label}: .zst resolver pin must declare both compressed bytes and sha256."
+        )
+
+    compressed_exact_bytes: int | None = None
+    compressed_cap = MAX_RESOLVER_BYTES
+    if bytes_val is not None:
+        compressed_exact_bytes = _validate_non_negative_int(bytes_val, f"{pin_label}.bytes")
+        if not 0 < compressed_exact_bytes <= MAX_RESOLVER_BYTES:
+            raise SpicyEntitiesIntegrityError(
+                f"{pin_label} compressed size {compressed_exact_bytes} exceeds MAX_RESOLVER_BYTES ({MAX_RESOLVER_BYTES})."
+            )
+        compressed_cap = compressed_exact_bytes
+
+    compressed_sha256: str | None = None
+    if sha_val is not None:
+        compressed_sha256 = _validate_hex64(sha_val, f"{pin_label}.sha256")
+
+    return validated_url, compressed_cap, compressed_exact_bytes, compressed_sha256
+
+
+class _BoundedChunkReader:
+    """File-like adapter over a byte-chunk iterator with hard byte cap and SHA-256 accounting."""
+
+    def __init__(self, chunks: Iterator[bytes], *, max_bytes: int) -> None:
+        self._chunks = iter(chunks)
+        self._max_bytes = max_bytes
+        self._buf = bytearray()
+        self._eof = False
+        self._digest = hashlib.sha256()
+        self.bytes_read = 0
+
+    def readable(self) -> bool:
+        return True
+
+    def close(self) -> None:
+        return None
+
+    @property
+    def digest_hex(self) -> str:
+        return self._digest.hexdigest()
+
+    def read(self, size: int = -1) -> bytes:
+        checkpoint()
+        if size == 0:
+            return b""
+        while not self._eof and (size < 0 or len(self._buf) < size):
+            try:
+                chunk = next(self._chunks)
+            except StopIteration:
+                self._eof = True
+                break
+            checkpoint()
+            if not chunk:
+                continue
+            self.bytes_read += len(chunk)
+            if self.bytes_read > self._max_bytes:
+                raise SpicyEntitiesIntegrityError(
+                    f"Compressed resolver stream exceeds {self._max_bytes}-byte safety cap."
+                )
+            self._digest.update(chunk)
+            self._buf.extend(chunk)
+        if size < 0 or size >= len(self._buf):
+            out = bytes(self._buf)
+            self._buf.clear()
+            return out
+        out = bytes(self._buf[:size])
+        del self._buf[:size]
+        return out
+
+
+def _stream_decompress_zst_to_file(
+    chunks: Iterator[bytes],
+    dest: Any,
+    *,
+    expected_uncompressed_bytes: int,
+    max_compressed_bytes: int,
+    expected_compressed_bytes: int | None = None,
+    expected_compressed_sha256: str | None = None,
+    expected_uncompressed_sha256: str | None = None,
+    zstd_module: Any | None = None,
+) -> int:
+    """Safely stream-decompress a ``.zst`` resolver into ``dest`` with strict uncompressed bounds."""
+    if (
+        isinstance(expected_uncompressed_bytes, bool)
+        or not isinstance(expected_uncompressed_bytes, int)
+        or not 0 < expected_uncompressed_bytes <= MAX_RESOLVER_BYTES
+    ):
+        raise SpicyEntitiesIntegrityError(
+            f"Resolver uncompressed size {expected_uncompressed_bytes!r} exceeds MAX_RESOLVER_BYTES ({MAX_RESOLVER_BYTES})."
+        )
+    if (
+        isinstance(max_compressed_bytes, bool)
+        or not isinstance(max_compressed_bytes, int)
+        or not 0 < max_compressed_bytes <= MAX_RESOLVER_BYTES
+    ):
+        raise SpicyEntitiesIntegrityError(
+            f"Resolver compressed cap {max_compressed_bytes!r} exceeds MAX_RESOLVER_BYTES ({MAX_RESOLVER_BYTES})."
+        )
+    if expected_uncompressed_sha256 is not None:
+        expected_uncompressed_sha256 = _validate_hex64(expected_uncompressed_sha256, "resolver.sha256")
+    zstd = zstd_module if zstd_module is not None else _import_zstandard()
+    if zstd is None:
+        raise SpicyEntitiesUnavailableError("zstandard is required to decode .zst resolver archives.")
+
+    uncompressed_cap = min(expected_uncompressed_bytes, MAX_RESOLVER_BYTES)
+    reader_src = _BoundedChunkReader(chunks, max_bytes=max_compressed_bytes)
+    uncompressed_digest = hashlib.sha256()
+    zstd_error_cls = getattr(zstd, "ZstdError", None)
+    written = 0
+    try:
+        dctx = zstd.ZstdDecompressor()
+        with dctx.stream_reader(reader_src, read_size=_READ_CHUNK_BYTES, read_across_frames=True) as stream:
+            while True:
+                checkpoint()
+                read_limit = min(_READ_CHUNK_BYTES, uncompressed_cap - written + 1)
+                out = stream.read(read_limit)
+                if not out:
+                    break
+                if written + len(out) > uncompressed_cap:
+                    raise SpicyEntitiesIntegrityError(
+                        f"Decompressed resolver exceeds {uncompressed_cap}-byte safety cap (refusing decompression bomb)."
+                    )
+                uncompressed_digest.update(out)
+                dest.write(out)
+                written += len(out)
+        # Drain any trailing unread bytes so compressed size / SHA-256 checks reflect the full stream.
+        while reader_src.read(_READ_CHUNK_BYTES):
+            pass
+    except (SpicyEntitiesRemoteError, TimeoutError):
+        raise
+    except Exception as exc:
+        if zstd_error_cls is not None and isinstance(exc, zstd_error_cls):
+            raise SpicyEntitiesIntegrityError(f"Malformed .zst resolver stream: {exc}") from exc
+        raise
+
+    if expected_compressed_bytes is not None and reader_src.bytes_read != expected_compressed_bytes:
+        raise SpicyEntitiesIntegrityError(
+            f"Compressed resolver size mismatch: expected {expected_compressed_bytes}, got {reader_src.bytes_read}."
+        )
+    if expected_compressed_sha256 is not None and reader_src.digest_hex != expected_compressed_sha256:
+        raise SpicyEntitiesIntegrityError(
+            f"Compressed resolver SHA-256 mismatch: expected {expected_compressed_sha256}, got {reader_src.digest_hex}."
+        )
+    if written != expected_uncompressed_bytes:
+        raise SpicyEntitiesIntegrityError(
+            f"Decompressed resolver size mismatch: expected {expected_uncompressed_bytes}, got {written}."
+        )
+    if expected_uncompressed_sha256 is not None and uncompressed_digest.hexdigest() != expected_uncompressed_sha256:
+        raise SpicyEntitiesIntegrityError(
+            f"Decompressed resolver SHA-256 mismatch: expected {expected_uncompressed_sha256}, "
+            f"got {uncompressed_digest.hexdigest()}."
+        )
+    return written
 
 
 def _install_resolver(directory: Path, publication_sha256: str, seal_sha256: str):
     """Admit one approved pack in a new, process-private directory, outside the SQL cache."""
     # Supplied by the image or by the host when this optional feature is enabled.
     from spicyentities.resolver import DATABASE, FORMAT, RUNTIME, SEAL, Resolver  # ty: ignore[unresolved-import]
+
+    resolver_mod = sys.modules.get("spicyentities.resolver")
+    supported_formats = tuple(getattr(resolver_mod, "SUPPORTED_FORMATS", (FORMAT,)))
+
+    if directory.is_symlink():
+        raise SpicyEntitiesIntegrityError(f"Resolver directory must not be a symlink: {directory}")
+    _ensure_private_dir(directory)
 
     pointer = resolve_spicyentities_publication_url(allow_loopback_http=False)
     pub = _parse_and_verify_publication(pointer, expected_sha256=publication_sha256)
@@ -1449,8 +2059,9 @@ def _install_resolver(directory: Path, publication_sha256: str, seal_sha256: str
         raise SpicyEntitiesIntegrityError("Unexpected resolver seal")
     seal = _parse_json_bytes(raw, SEAL)
     size = _validate_non_negative_int(seal.get("bytes"), "resolver.bytes")
+    expected_db_sha256 = _validate_hex64(seal.get("sha256"), "resolver.sha256")
     if not 0 < size <= MAX_RESOLVER_BYTES or (
-        seal.get("format") != FORMAT
+        seal.get("format") not in supported_formats
         or seal.get("runtime") != RUNTIME
         or seal.get("privacy") != REQUIRED_AUDIENCE
         or seal.get("releaseId") != pub.release_id
@@ -1458,17 +2069,63 @@ def _install_resolver(directory: Path, publication_sha256: str, seal_sha256: str
     ):
         raise SpicyEntitiesIntegrityError("Resolver seal does not match the approved public release or reader")
 
-    with (directory / SEAL).open("xb") as file:
-        file.write(raw)
-        os.fchmod(file.fileno(), 0o400)
-    with (directory / DATABASE).open("xb") as file:
-        for chunk in _stream_bytes(f"{base}/{DATABASE}", max_bytes=size, timeout=15):
-            file.write(chunk)
-        os.fchmod(file.fileno(), 0o400)
-    # The owner verifies the final file size, digest, SQLite snapshot and runtime. A
-    # pointer change during download must not install the previous generation.
-    _parse_and_verify_publication(pointer, expected_sha256=publication_sha256)
-    return Resolver(directory, seal_sha256=seal_sha256)
+    zst_spec = _extract_zst_pin_from_mapping(
+        seal,
+        base_url=pub.base_url,
+        prefix=pub.prefix,
+        resolver_base=base,
+        label="resolver",
+    )
+    if zst_spec is None and pub.resolver_zst_url is not None and pub.resolver_zst_url.startswith(f"{base}/"):
+        zst_cap = pub.resolver_zst_bytes if pub.resolver_zst_bytes is not None else MAX_RESOLVER_BYTES
+        zst_spec = (pub.resolver_zst_url, zst_cap, pub.resolver_zst_bytes, pub.resolver_zst_sha256)
+
+    zstd_mod = _import_zstandard() if zst_spec is not None else None
+    if zst_spec is not None and zstd_mod is None:
+        logger.info("zstandard is not installed; falling back to uncompressed resolver download.")
+
+    seal_path = directory / SEAL
+    db_path = directory / DATABASE
+    try:
+        with seal_path.open("xb") as file:
+            file.write(raw)
+            os.fchmod(file.fileno(), 0o400)
+        with db_path.open("xb") as file:
+            if zst_spec is not None and zstd_mod is not None:
+                zst_url, compressed_cap, compressed_exact_bytes, compressed_sha256 = zst_spec
+                _stream_decompress_zst_to_file(
+                    _stream_bytes(
+                        zst_url,
+                        max_bytes=compressed_cap,
+                        timeout=DEFAULT_RESOLVER_TIMEOUT_SECONDS,
+                    ),
+                    file,
+                    expected_uncompressed_bytes=size,
+                    max_compressed_bytes=compressed_cap,
+                    expected_compressed_bytes=compressed_exact_bytes,
+                    expected_compressed_sha256=compressed_sha256,
+                    expected_uncompressed_sha256=expected_db_sha256,
+                    zstd_module=zstd_mod,
+                )
+            else:
+                for chunk in _stream_bytes(
+                    f"{base}/{DATABASE}",
+                    max_bytes=size,
+                    timeout=DEFAULT_RESOLVER_TIMEOUT_SECONDS,
+                ):
+                    file.write(chunk)
+            os.fchmod(file.fileno(), 0o400)
+        # The owner verifies the final file size, digest, SQLite snapshot and runtime. A
+        # pointer change during download must not install the previous generation.
+        _parse_and_verify_publication(pointer, expected_sha256=publication_sha256)
+        return Resolver(directory, seal_sha256=seal_sha256)
+    except BaseException:
+        for artifact_path in (db_path, seal_path):
+            try:
+                artifact_path.unlink(missing_ok=True)
+            except OSError:
+                pass
+        raise
 
 
 class HostedResolver:
@@ -1513,20 +2170,40 @@ def load_spicyentities_publication(
     pointer_url: str | None = None,
     force_refresh: bool = False,
     allow_loopback_http: bool | None = None,
+    expected_lock_sha256: str | None = None,
 ) -> SpicyEntitiesPublication:
     """Resolve and cryptographically verify the current public SpicyEntities publication."""
+    raw_pin = (
+        expected_lock_sha256
+        if expected_lock_sha256 is not None
+        else (os.environ.get("SPICYENTITIES_LOCK_SHA256", "").strip() or None)
+    )
+    pinned_lock: str | None = None
+    if raw_pin is not None:
+        cleaned_pin = raw_pin.strip() if isinstance(raw_pin, str) else raw_pin
+        pinned_lock = _validate_hex64(cleaned_pin, "SPICYENTITIES_LOCK_SHA256")
+
     resolved_url = resolve_spicyentities_publication_url(pointer_url, allow_loopback_http=allow_loopback_http)
     ttl = _pointer_ttl_seconds()
     now = monotonic()
     with _cache_lock:
         cached = _publication_cache.get(resolved_url)
-        if cached is not None and not force_refresh and (ttl > 0 and (now - cached.fetched_at) < ttl):
+        if (
+            cached is not None
+            and not force_refresh
+            and (ttl > 0 and (now - cached.fetched_at) < ttl)
+            and (pinned_lock is None or cached.lock_sha256 == pinned_lock)
+        ):
             return cached
 
     try:
         fresh = _parse_and_verify_publication(resolved_url)
     except SpicyEntitiesUnavailableError:
         if cached is not None and not force_refresh:
+            if pinned_lock is not None and cached.lock_sha256 != pinned_lock:
+                raise SpicyEntitiesIntegrityError(
+                    f"SpicyEntities publication lock {cached.lock_sha256} does not match pinned {pinned_lock}."
+                ) from None
             logger.warning(
                 "SpicyEntities publication refresh failed for %s; serving previously verified lock %s",
                 resolved_url,
@@ -1539,6 +2216,10 @@ def load_spicyentities_publication(
         if len(_publication_cache) >= 16:
             _publication_cache.clear()
         _publication_cache[resolved_url] = fresh
+    if pinned_lock is not None and fresh.lock_sha256 != pinned_lock:
+        raise SpicyEntitiesIntegrityError(
+            f"SpicyEntities publication lock {fresh.lock_sha256} does not match pinned {pinned_lock}."
+        )
     return fresh
 
 
@@ -1693,6 +2374,12 @@ def _verify_graph_topology_parquet(
         if not isinstance(vocab, list) or not vocab or not all(isinstance(v, str) and v.strip() for v in vocab):
             raise SpicyEntitiesIntegrityError(
                 "Refusing graph_topology: 'spicyentities.rel_type_vocab' must be a non-empty list of strings."
+            )
+        forbidden_vocab = [v for v in vocab if is_forbidden_relationship_type(v)]
+        if forbidden_vocab:
+            raise SpicyEntitiesAudienceError(
+                f"Refusing graph_topology: statutorily forbidden predicate(s) in "
+                f"'spicyentities.rel_type_vocab': {', '.join(forbidden_vocab)}."
             )
         if min_rtid is None or max_rtid is None or int(min_rtid) < 0 or int(max_rtid) >= len(vocab):
             raise SpicyEntitiesIntegrityError(
@@ -1878,6 +2565,61 @@ def _verify_single_parquet_publishable_audience(path: Path, table_name: str) -> 
                 raise SpicyEntitiesAudienceError(
                     f"Refusing SpicyEntities table {table_name!r}: found {non_pub} row(s) with audience != 'publishable'."
                 )
+            if table_name in ("projected_relationships", "relationship_episodes"):
+                if "relationship_type" not in column_types or column_types["relationship_type"] != "VARCHAR":
+                    raise SpicyEntitiesIntegrityError(
+                        f"Refusing SpicyEntities table {table_name!r}: missing required VARCHAR 'relationship_type' column."
+                    )
+                rt_rows = con.execute(
+                    f"SELECT DISTINCT CAST(relationship_type AS VARCHAR) FROM {scan} WHERE relationship_type IS NOT NULL"
+                ).fetchall()
+                forbidden_rts = sorted(str(r[0]) for r in rt_rows if is_forbidden_relationship_type(str(r[0])))
+                if forbidden_rts:
+                    raise SpicyEntitiesAudienceError(
+                        f"Refusing SpicyEntities table {table_name!r}: statutorily forbidden relationship_type(s): "
+                        f"{', '.join(forbidden_rts)}."
+                    )
+            if table_name == "entity_judgements":
+                if "judgement" not in column_types or column_types["judgement"] != "VARCHAR":
+                    raise SpicyEntitiesAudienceError(
+                        "Refusing SpicyEntities table 'entity_judgements': missing required VARCHAR 'judgement' column."
+                    )
+                jrow = con.execute(
+                    f"""
+                    SELECT COUNT(*) FROM {scan}
+                    WHERE judgement IS NULL OR LOWER(TRIM(CAST(judgement AS VARCHAR))) <> 'positive'
+                    """
+                ).fetchone()
+                if jrow is not None and int(jrow[0]) > 0:
+                    raise SpicyEntitiesAudienceError(
+                        f"Refusing SpicyEntities table 'entity_judgements': found {int(jrow[0])} non-positive, null, or empty judgement(s)."
+                    )
+                if "retracted_at" in column_types:
+                    rrow = con.execute(
+                        f"""
+                        SELECT COUNT(*) FROM {scan}
+                        WHERE retracted_at IS NOT NULL AND TRIM(CAST(retracted_at AS VARCHAR)) <> ''
+                        """
+                    ).fetchone()
+                    if rrow is not None and int(rrow[0]) > 0:
+                        raise SpicyEntitiesAudienceError(
+                            f"Refusing SpicyEntities table 'entity_judgements': found {int(rrow[0])} retracted judgement(s)."
+                        )
+                for side_col in ("left_source_system", "right_source_system"):
+                    if side_col not in column_types or column_types[side_col] != "VARCHAR":
+                        raise SpicyEntitiesAudienceError(
+                            f"Refusing SpicyEntities table 'entity_judgements': missing required VARCHAR {side_col!r} column."
+                        )
+                    mrow = con.execute(
+                        f"""
+                        SELECT COUNT(*) FROM {scan}
+                        WHERE LOWER(COALESCE(CAST({side_col} AS VARCHAR), '')) IN ('org_mention', 'person_mention')
+                        """
+                    ).fetchone()
+                    if mrow is not None and int(mrow[0]) > 0:
+                        raise SpicyEntitiesAudienceError(
+                            f"Refusing SpicyEntities table 'entity_judgements': found {int(mrow[0])} mention-system judgement(s) in {side_col}."
+                        )
         elif table_name in _OPTIONAL_AUDIENCE_TABLE_REQUIRED_COLS:
             required_cols = _OPTIONAL_AUDIENCE_TABLE_REQUIRED_COLS[table_name]
             missing = sorted(required_cols - set(column_types))
@@ -1898,6 +2640,19 @@ def _verify_single_parquet_publishable_audience(path: Path, table_name: str) -> 
                 if non_pub > 0:
                     raise SpicyEntitiesAudienceError(
                         f"Refusing SpicyEntities table {table_name!r}: found {non_pub} row(s) with audience != 'publishable'."
+                    )
+            if table_name == "search_entities":
+                bad_row = con.execute(
+                    f"""
+                    SELECT COUNT(*) FROM {scan}
+                    WHERE entity_id IS NULL
+                       OR NOT regexp_full_match(CAST(entity_id AS VARCHAR), ?)
+                    """,
+                    [_ENTITY_ID_SQL_PATTERN],
+                ).fetchone()
+                if bad_row is not None and int(bad_row[0]) > 0:
+                    raise SpicyEntitiesIntegrityError(
+                        f"Refusing SpicyEntities 'search_entities': found {int(bad_row[0])} row(s) with invalid entity_id."
                     )
 
 
@@ -2059,10 +2814,117 @@ def ensure_spicyentities_table_parts_cached(
     return tuple(cached_paths)
 
 
+def select_table_parts(
+    publication: SpicyEntitiesPublication,
+    table_name: str,
+    *,
+    partition_filter: Mapping[str, str | Iterable[str]] | None = None,
+) -> tuple[SpicyEntitiesTablePartPin, ...]:
+    """Select verified table parts matching ``partition_filter`` without downloading any bytes."""
+    pin = publication.tables.get(table_name)
+    if pin is None:
+        return ()
+    active_filters: list[tuple[str, frozenset[str]]] = []
+    if partition_filter is not None:
+        pkey_set = set(pin.partition_keys)
+        for key, raw_value in partition_filter.items():
+            if not isinstance(key, str):
+                raise ValueError("partition_filter keys must be strings.")
+            if isinstance(raw_value, str):
+                allowed_vals = frozenset({raw_value})
+            elif isinstance(raw_value, Iterable) and not isinstance(raw_value, (bytes, bytearray)):
+                vals = list(raw_value)
+                if not all(isinstance(item, str) for item in vals):
+                    raise ValueError("partition_filter collections must contain only strings.")
+                allowed_vals = frozenset(vals)
+            else:
+                raise ValueError("partition_filter must map string partition keys to string(s).")
+            if key in pkey_set:
+                active_filters.append((key, allowed_vals))
+    return tuple(
+        part for part in pin.parts if all(part.partition_values.get(k) in allowed for k, allowed in active_filters)
+    )
+
+
+def table_parts_total_bytes(
+    publication: SpicyEntitiesPublication,
+    table_name: str,
+    *,
+    partition_filter: Mapping[str, str | Iterable[str]] | None = None,
+) -> int:
+    """Return the cumulative byte size declared for matching parts of ``table_name``."""
+    return sum(part.size for part in select_table_parts(publication, table_name, partition_filter=partition_filter))
+
+
+def ensure_spicyentities_search_entities_cached(
+    publication: SpicyEntitiesPublication,
+    *,
+    source_ids: Iterable[str] | None = None,
+    cache_dir: Path | str | None = None,
+    max_total_bytes: int | None = None,
+) -> tuple[Path, ...]:
+    """Download (if needed), SHA-256-verify, and schema-verify matching ``searchEntities`` Parquet shards.
+
+    Enforces a hard cumulative byte budget (``max_total_bytes``, default 128 MiB via
+    ``DEFAULT_MAX_SEARCH_DOWNLOAD_BYTES`` / ``SPICYENTITIES_MAX_SEARCH_BYTES``) BEFORE
+    downloading any shard so multi-GB search packs are never pulled synchronously into ``/tmp``.
+    """
+    if publication.privacy_audit.get("passed") is not True:
+        raise SpicyEntitiesAudienceError("Refusing SpicyEntities publication whose privacyAudit did not pass.")
+    pin = publication.search_entities
+    if pin is None:
+        return ()
+    if pin.audience != REQUIRED_AUDIENCE:
+        raise SpicyEntitiesAudienceError(
+            f"Refusing non-publishable SpicyEntities searchEntities (audience={pin.audience!r})."
+        )
+
+    allowed_sources: frozenset[str] | None = None
+    if source_ids is not None and "source_id" in pin.partition_keys:
+        allowed_sources = frozenset(str(s).strip() for s in source_ids if str(s).strip())
+
+    selected_parts = tuple(
+        part
+        for part in pin.parts
+        if allowed_sources is None or part.partition_values.get("source_id") in allowed_sources
+    )
+    if not selected_parts:
+        return ()
+
+    budget = resolve_max_search_download_bytes(max_total_bytes)
+    total_bytes = sum(part.size for part in selected_parts)
+    if total_bytes > budget:
+        raise SpicyEntitiesBudgetExceededError(
+            f"Requested SpicyEntities searchEntities shards require {total_bytes:,} bytes, "
+            f"exceeding the {budget:,}-byte download budget. Narrow the query by entity kind or "
+            "identifier scheme, use candidate mode for full-corpus name lookup, or raise "
+            "SPICYENTITIES_MAX_SEARCH_BYTES.",
+            required_bytes=total_bytes,
+            budget_bytes=budget,
+        )
+
+    root = resolve_cache_dir(cache_dir)
+    _ensure_private_dir(root)
+    lock_dir = root / publication.lock_sha256
+    _ensure_private_dir(lock_dir)
+
+    single_legacy = len(pin.parts) == 1 and not pin.partition_keys and pin.parts[0].part_id == "single"
+    cached_paths: list[Path] = []
+    for part in selected_parts:
+        if single_legacy:
+            dest = lock_dir / f"search_entities-{part.sha256[:16]}.parquet"
+        else:
+            part_key = hashlib.sha256(part.part_id.encode("utf-8")).hexdigest()[:12]
+            dest = lock_dir / f"search_entities-{part_key}-{part.sha256[:16]}.parquet"
+        cached_paths.append(_download_verified_parquet(part, dest, table_name="search_entities"))
+    return tuple(cached_paths)
+
+
 def ensure_spicyentities_graph_artifacts_cached(
     publication: SpicyEntitiesPublication,
     *,
     family_shard: str | None = None,
+    prefer_active: bool = False,
     cache_dir: Path | str | None = None,
 ) -> tuple[Path, Path, str]:
     """Download, SHA-256-verify, and bitmask-verify cached ``graph_nodes`` + ``graph_topology`` Parquet files."""
@@ -2071,22 +2933,32 @@ def ensure_spicyentities_graph_artifacts_cached(
     ga = publication.graph_artifacts
     if ga is None:
         raise SpicyEntitiesUnavailableError("Current SpicyEntities publication does not publish graphArtifacts.")
+    nodes_pin = ga.nodes
     topo_pin = ga.topology
     shard_label = "full"
     if family_shard is not None and family_shard in ga.family_shards:
         topo_pin = ga.family_shards[family_shard]
         shard_label = family_shard
+    elif prefer_active and ga.active is not None:
+        nodes_pin = ga.active.nodes
+        topo_pin = ga.active.topology
+        shard_label = "active"
 
     root = resolve_cache_dir(cache_dir)
     _ensure_private_dir(root)
     lock_dir = root / publication.lock_sha256
     _ensure_private_dir(lock_dir)
 
-    nodes_dest = lock_dir / f"graph_nodes-{ga.nodes.sha256[:16]}.parquet"
-    topo_suffix = "graph_topology" if shard_label == "full" else f"graph_topology_{shard_label}"
+    nodes_prefix = "graph_nodes_active" if shard_label == "active" else "graph_nodes"
+    nodes_dest = lock_dir / f"{nodes_prefix}-{nodes_pin.sha256[:16]}.parquet"
+    topo_suffix = (
+        "graph_topology"
+        if shard_label == "full"
+        else ("graph_topology_active" if shard_label == "active" else f"graph_topology_{shard_label}")
+    )
     topo_dest = lock_dir / f"{topo_suffix}-{topo_pin.sha256[:16]}.parquet"
 
-    nodes_path = _download_verified_parquet(ga.nodes, nodes_dest, table_name="graph_nodes")
+    nodes_path = _download_verified_parquet(nodes_pin, nodes_dest, table_name="graph_nodes")
     topo_path = _download_verified_parquet(topo_pin, topo_dest, table_name="graph_topology")
     return nodes_path, topo_path, shard_label
 
@@ -2301,7 +3173,9 @@ def query_entity_relationships(
 ) -> dict[str, Any]:
     """Query publishable SpicyEntities standing relationships with counterparty metadata and date spans."""
     normalized_entity = normalize_entity_id(entity_id) if entity_id is not None else None
-    normalized_rel_type = normalize_relationship_type(relationship_type) if relationship_type is not None else None
+    prevalidated_rel_type: str | None = None
+    if relationship_type is not None:
+        prevalidated_rel_type = normalize_relationship_type(relationship_type, allow_unknown=True)
     normalized_dir = direction.strip().lower() if isinstance(direction, str) else ""
     if normalized_dir not in VALID_DIRECTIONS:
         raise ValueError(f"Invalid direction {direction!r}; expected one of: both, outgoing, incoming.")
@@ -2312,12 +3186,18 @@ def query_entity_relationships(
         raise ValueError("Invalid current_only; expected a boolean.")
     if isinstance(limit, bool) or not isinstance(limit, int) or not (1 <= limit <= 100):
         raise ValueError(f"Invalid limit {limit!r}; expected an integer between 1 and 100.")
-    if normalized_entity is None and normalized_rel_type is None and cleaned_counterparty is None:
+    if normalized_entity is None and prevalidated_rel_type is None and cleaned_counterparty is None:
         raise ValueError(
             "Provide at least one filter: entity_id (person:... or org:...), relationship_type, or counterparty_name."
         )
 
     pub = load_spicyentities_publication(pointer_url=pointer_url, allow_loopback_http=allow_loopback_http)
+    normalized_rel_type: str | None = None
+    if prevalidated_rel_type is not None:
+        normalized_rel_type = normalize_relationship_type(
+            prevalidated_rel_type,
+            allowed_types=publication_relationship_types(pub),
+        )
     rel_filter = {"relationship_type": normalized_rel_type} if normalized_rel_type is not None else None
     rel_paths = ensure_spicyentities_table_parts_cached(
         pub,

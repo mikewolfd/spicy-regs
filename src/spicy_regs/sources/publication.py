@@ -41,7 +41,8 @@ from collections.abc import Generator, Iterable, Iterator, Mapping, MutableMappi
 from contextlib import closing, contextmanager
 from contextvars import ContextVar
 from copy import deepcopy
-from datetime import datetime
+from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
 from dataclasses import dataclass
 from pathlib import Path
 from tempfile import mkstemp
@@ -822,7 +823,23 @@ def comments_export_pins(base_url: str, comments: Mapping, tables: Iterable[str]
     return pins
 
 
-def public_object_version(url: str, *, timeout: float = 60, attempts: int = 1) -> dict | None:
+def _check_public_age(url: str, last_modified: str | None, max_hours: float) -> None:
+    """Use the same HEAD response that identifies the published bytes."""
+    try:
+        published = parsedate_to_datetime(last_modified or "")
+    except (ValueError, TypeError, OverflowError) as exc:
+        raise RuntimeError(f"Missing or invalid Last-Modified for {url}") from exc
+    if published.tzinfo is None:
+        published = published.replace(tzinfo=timezone.utc)  # HTTP dates are UTC.
+    seconds = (datetime.now(timezone.utc) - published).total_seconds()
+    if seconds < -300:  # Allow five minutes of server clock skew.
+        raise RuntimeError(f"Last-Modified is in the future for {url}")
+    if seconds > max_hours * 3600:
+        raise RuntimeError(f"{url} is {seconds / 3600:.1f} hours old, above the {max_hours:g} hour limit")
+
+
+def public_object_version(url: str, *, timeout: float = 60, attempts: int = 1,
+                          max_age_hours: float | None = None) -> dict | None:
     """The stored version of a public object, as ``r2.object_version`` states it; ``None`` when it is absent.
 
     The request asks for the stored bytes: the public host otherwise answers a JSON object gzip-encoded, with a
@@ -848,10 +865,13 @@ def public_object_version(url: str, *, timeout: float = 60, attempts: int = 1) -
     etag = response.headers.get("etag")
     if not etag:
         raise RuntimeError(f"Public object has no ETag: {url}")
+    if max_age_hours is not None:
+        _check_public_age(url, response.headers.get("last-modified"), max_age_hours)
     return {"etag": etag, "bytes": int(response.headers["content-length"])}
 
 
-def public_version_drift(expected: Mapping[str, Mapping], *, timeout: float = 60, attempts: int = 1) -> list[str]:
+def public_version_drift(expected: Mapping[str, Mapping], *, timeout: float = 60, attempts: int = 1,
+                         age_limits: Mapping[str, float] | None = None) -> list[str]:
     """``url: expected, public`` for each URL whose public stored version is not ``{"etag", "bytes"}`` as expected.
 
     Any rewrite or removal of an object changes its ETag, so a match binds the bytes a publisher read back.
@@ -859,7 +879,8 @@ def public_version_drift(expected: Mapping[str, Mapping], *, timeout: float = 60
     def drift(entry: tuple[str, Mapping]) -> str | None:
         url, item = entry
         wanted = {"etag": item["etag"], "bytes": item["bytes"]}
-        actual = public_object_version(url, timeout=timeout, attempts=attempts)
+        limit = age_limits.get(url) if age_limits else None
+        actual = public_object_version(url, timeout=timeout, attempts=attempts, max_age_hours=limit)
         return None if actual == wanted else f"{url}: expected {wanted}, public {actual}"
 
     if len(expected) == 1:

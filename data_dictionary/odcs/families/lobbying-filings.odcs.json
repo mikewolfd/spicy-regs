@@ -24,8 +24,8 @@
       "physicalName": "lobbying_activities.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "Lobbying activities",
-      "description": "One row per lobbying activity an LDA filing reports: the issue area, the registrant's description of what was lobbied, foreign-entity interests, and the government entities contacted for that activity. Keyed `(filing_uuid, activity_index)`, the position in the filing's own list, which is stable because LDA never edits a filing (an amendment is a new filing). Joins to `lobbying_filings` on `filing_uuid`.",
+      "businessName": "Issues reported in lobbying filings",
+      "description": "What lobbyists said they worked on: the issue area, a description, and the parts of government they contacted. Comes from the filings in this catalog, which aren't complete.",
       "properties": [
         {
           "name": "filing_uuid",
@@ -270,7 +270,7 @@
           "description": "Exact SHA-256 digest (`sha256:<hex>`) of the retained Senate Lobbying Disclosure Act API page containing this activity in its filing."
         }
       ],
-      "dataGranularityDescription": "One row per lobbying activity an LDA filing reports: the issue area, the registrant's description of what was lobbied, foreign-entity interests, and the government entities contacted for that activity. Keyed `(filing_uuid, activity_index)`, the position in the filing's own list, which is stable because LDA never edits a filing (an amendment is a new filing). Joins to `lobbying_filings` on `filing_uuid`.",
+      "dataGranularityDescription": "One issue reported in one filing.",
       "tags": [
         "subject:lobbying",
         "coverage:sampled"
@@ -337,6 +337,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "One row per lobbying activity an LDA filing reports: the issue area, the registrant's description of what was lobbied, foreign-entity interests, and the government entities contacted for that activity. Keyed `(filing_uuid, activity_index)`, the position in the filing's own list, which is stable because LDA never edits a filing (an amendment is a new filing). Joins to `lobbying_filings` on `filing_uuid`."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -352,8 +357,8 @@
       "physicalName": "lobbying_activity_lobbyists.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "Lobbyists named on lobbying activities",
-      "description": "One row per lobbyist an LDA filing names on one of its activities, with the lobbyist's LDA id and name parts, any covered official position they held, and whether the filing lists them as new. Keyed `(filing_uuid, activity_index, lobbyist_index)`, positions in the filing's own lists. Joins to `lobbying_activities` on `(filing_uuid, activity_index)` and to `lobbying_filings` on `filing_uuid`.",
+      "businessName": "Lobbyists named in lobbying filings",
+      "description": "The people named as lobbyists on each issue, with any government job they reported having held. The same person appears once for every issue and filing, so don't count rows as people.",
       "properties": [
         {
           "name": "filing_uuid",
@@ -557,7 +562,7 @@
           "description": "Exact SHA-256 digest (`sha256:<hex>`) of the retained Senate Lobbying Disclosure Act API page containing this lobbyist in the filing activity."
         }
       ],
-      "dataGranularityDescription": "One row per lobbyist an LDA filing names on one of its activities, with the lobbyist's LDA id and name parts, any covered official position they held, and whether the filing lists them as new. Keyed `(filing_uuid, activity_index, lobbyist_index)`, positions in the filing's own lists. Joins to `lobbying_activities` on `(filing_uuid, activity_index)` and to `lobbying_filings` on `filing_uuid`.",
+      "dataGranularityDescription": "One lobbyist named on one issue in one filing.",
       "tags": [
         "subject:lobbying",
         "coverage:sampled"
@@ -673,6 +678,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "One row per lobbyist an LDA filing names on one of its activities, with the lobbyist's LDA id and name parts, any covered official position they held, and whether the filing lists them as new. Keyed `(filing_uuid, activity_index, lobbyist_index)`, positions in the filing's own lists. Joins to `lobbying_activities` on `(filing_uuid, activity_index)` and to `lobbying_filings` on `filing_uuid`."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -689,8 +699,8 @@
       "physicalName": "lobbying_affiliated_organizations.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "Affiliated organizations disclosed on lobbying filings",
-      "description": "The affiliated organizations an LDA filing discloses: organizations other than the client that contribute to the lobbying activities and actively participate in planning, supervising or controlling them. Each row is the organization as stated on this filing. Keyed `(filing_uuid, affiliated_organization_index)`, the entry's position in the filing's own list; joins to `lobbying_filings` on `filing_uuid`.",
+      "businessName": "Other organizations behind lobbying work",
+      "description": "Organizations, other than the client, that lobbyists said helped pay for and direct the lobbying. Comes from the filings in this catalog, which aren't complete.",
       "properties": [
         {
           "name": "filing_uuid",
@@ -960,7 +970,7 @@
           "description": "Exact SHA-256 digest (`sha256:<hex>`) of the retained Senate Lobbying Disclosure Act API page containing this affiliation in its filing."
         }
       ],
-      "dataGranularityDescription": "The affiliated organizations an LDA filing discloses: organizations other than the client that contribute to the lobbying activities and actively participate in planning, supervising or controlling them. Each row is the organization as stated on this filing. Keyed `(filing_uuid, affiliated_organization_index)`, the entry's position in the filing's own list; joins to `lobbying_filings` on `filing_uuid`.",
+      "dataGranularityDescription": "One organization reported in one filing.",
       "tags": [
         "subject:lobbying",
         "coverage:sampled"
@@ -1022,6 +1032,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "The affiliated organizations an LDA filing discloses: organizations other than the client that contribute to the lobbying activities and actively participate in planning, supervising or controlling them. Each row is the organization as stated on this filing. Keyed `(filing_uuid, affiliated_organization_index)`, the entry's position in the filing's own list; joins to `lobbying_filings` on `filing_uuid`."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -1037,8 +1052,8 @@
       "physicalName": "lobbying_clients.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "Lobbying clients (profile as last captured)",
-      "description": "The client record LDA embeds in each filing, kept once per `client_id` (the latest capture wins). An LDA client id is one registrant's record of one client, not an organization: an organization hired by several firms has one row per firm (see `lobbying_filings.client_id`). Joins from `lobbying_filings.client_id`; `registrant_id` joins to `lobbying_registrants`.",
+      "businessName": "Lobbying clients",
+      "description": "Clients named by lobbying firms, with their latest details on record. An organization that hired three firms appears three times, so don't count rows as organizations.",
       "properties": [
         {
           "name": "client_id",
@@ -1350,7 +1365,7 @@
           "description": "Exact SHA-256 digest (`sha256:<hex>`) of the retained Senate Lobbying Disclosure Act API page containing the client snapshot in captured_filing_uuid."
         }
       ],
-      "dataGranularityDescription": "The client record LDA embeds in each filing, kept once per `client_id` (the latest capture wins). An LDA client id is one registrant's record of one client, not an organization: an organization hired by several firms has one row per firm (see `lobbying_filings.client_id`). Joins from `lobbying_filings.client_id`; `registrant_id` joins to `lobbying_registrants`.",
+      "dataGranularityDescription": "One client as recorded by one lobbying firm.",
       "tags": [
         "subject:lobbying",
         "coverage:not_a_range"
@@ -1412,6 +1427,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "The client record LDA embeds in each filing, kept once per `client_id` (the latest capture wins). An LDA client id is one registrant's record of one client, not an organization: an organization hired by several firms has one row per firm (see `lobbying_filings.client_id`). Joins from `lobbying_filings.client_id`; `registrant_id` joins to `lobbying_registrants`."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -1426,8 +1446,8 @@
       "physicalName": "lobbying_conviction_disclosures.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "Lobbyist conviction disclosures on lobbying filings",
-      "description": "The convictions an LDA filing discloses for a lobbyist it names: the lobbyist, the conviction date and the description the registrant filed. A disclosure is the registrant's statement on a public filing, not a court record; the same conviction recurs on each later filing that names the lobbyist. Keyed `(filing_uuid, conviction_disclosure_index)`, the entry's position in the filing's own list; joins to `lobbying_filings` on `filing_uuid`.",
+      "businessName": "Convictions reported in lobbying filings",
+      "description": "Criminal convictions that lobbying filings disclosed about named lobbyists. This is what the filer stated, not a court record. The same conviction can repeat in later filings, so don't count rows as convictions.",
       "properties": [
         {
           "name": "filing_uuid",
@@ -1616,7 +1636,7 @@
           "description": "Exact SHA-256 digest (`sha256:<hex>`) of the retained Senate Lobbying Disclosure Act API page containing this disclosure in its filing."
         }
       ],
-      "dataGranularityDescription": "The convictions an LDA filing discloses for a lobbyist it names: the lobbyist, the conviction date and the description the registrant filed. A disclosure is the registrant's statement on a public filing, not a court record; the same conviction recurs on each later filing that names the lobbyist. Keyed `(filing_uuid, conviction_disclosure_index)`, the entry's position in the filing's own list; joins to `lobbying_filings` on `filing_uuid`.",
+      "dataGranularityDescription": "One conviction reported in one filing.",
       "tags": [
         "subject:lobbying",
         "coverage:sampled"
@@ -1678,6 +1698,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "The convictions an LDA filing discloses for a lobbyist it names: the lobbyist, the conviction date and the description the registrant filed. A disclosure is the registrant's statement on a public filing, not a court record; the same conviction recurs on each later filing that names the lobbyist. Keyed `(filing_uuid, conviction_disclosure_index)`, the entry's position in the filing's own list; joins to `lobbying_filings` on `filing_uuid`."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -1694,7 +1719,7 @@
       "logicalType": "object",
       "physicalType": "parquet",
       "businessName": "Lobbying disclosure filings",
-      "description": "One row per federal lobbying-disclosure filing, ingested from the U.S. Senate Lobbying Disclosure Act (LDA) REST API (`lda.gov`, formerly `lda.senate.gov`) by `build_lobbying_filings`. Registrants file quarterly reports naming the clients they lobby for, the money involved, the issues raised, and the government entities (agencies/chambers) lobbied — so this table links the comment campaigns in `comments`/`dockets` to the same organizations' *direct* agency lobbying. Primary / dedup key is `filing_uuid`.",
+      "description": "What lobbyists reported to the Senate: their clients, the money involved, the issues, and the parts of government they lobbied. There are known gaps from 1999 to 2006, and recent filings may be missing.",
       "properties": [
         {
           "name": "filing_uuid",
@@ -1856,7 +1881,8 @@
               "value": "TIMESTAMP WITH TIME ZONE"
             }
           ],
-          "description": "Timestamp the filing was posted to the LDA system (ISO 8601 string with timezone). Sort key. Publisher-native pre-1999 literals remain verbatim pending authoritative publisher corrections (see `data_quality`)."
+          "description": "Timestamp the filing was posted to the LDA system (ISO 8601 string with timezone). Sort key. Publisher-native pre-1999 literals remain verbatim pending authoritative publisher corrections (see `data_quality`).",
+          "businessName": "Posted"
         },
         {
           "name": "registrant_name",
@@ -2260,12 +2286,112 @@
           "description": "Exact SHA-256 digest (`sha256:<hex>`) of the retained Senate Lobbying Disclosure Act API page containing this filing."
         }
       ],
-      "dataGranularityDescription": "One row per federal lobbying-disclosure filing, ingested from the U.S. Senate Lobbying Disclosure Act (LDA) REST API (`lda.gov`, formerly `lda.senate.gov`) by `build_lobbying_filings`. Registrants file quarterly reports naming the clients they lobby for, the money involved, the issues raised, and the government entities (agencies/chambers) lobbied — so this table links the comment campaigns in `comments`/`dockets` to the same organizations' *direct* agency lobbying. Primary / dedup key is `filing_uuid`.",
+      "dataGranularityDescription": "One filing. An amended filing is a separate row.",
       "tags": [
         "subject:lobbying",
         "coverage:sampled"
       ],
       "relationships": [
+        {
+          "id": "fk-lobbying_filings-registrant_zip-to-geo_zip_cd119-zip5",
+          "type": "foreignKey",
+          "from": "lobbying_filings.registrant_zip",
+          "to": "geo_zip_cd119.zip5",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "unmeasured"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "many"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "geo-crosswalks"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "keyNormalization",
+              "value": {
+                "child_transforms": [
+                  "zip5"
+                ],
+                "parent_transforms": [
+                  "identity"
+                ]
+              }
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Senate Lobbying Disclosure Act registrant postal codes truncated to 5 digits via zip5 join to HUD USPS 119th congressional district crosswalk rows."
+            }
+          ]
+        },
+        {
+          "id": "fk-lobbying_filings-registrant_zip-to-geo_zip_county-zip5",
+          "type": "foreignKey",
+          "from": "lobbying_filings.registrant_zip",
+          "to": "geo_zip_county.zip5",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "unmeasured"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "many"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "geo-crosswalks"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "keyNormalization",
+              "value": {
+                "child_transforms": [
+                  "zip5"
+                ],
+                "parent_transforms": [
+                  "identity"
+                ]
+              }
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Senate Lobbying Disclosure Act registrant postal codes truncated to 5 digits via zip5 join to HUD USPS 2022 county crosswalk rows."
+            }
+          ]
+        },
         {
           "id": "fk-lobbying_filings-client_id-to-lobbying_clients-client_id",
           "type": "foreignKey",
@@ -2360,6 +2486,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "One row per federal lobbying-disclosure filing, ingested from the U.S. Senate Lobbying Disclosure Act (LDA) REST API (`lda.gov`, formerly `lda.senate.gov`) by `build_lobbying_filings`. Registrants file quarterly reports naming the clients they lobby for, the money involved, the issues raised, and the government entities (agencies/chambers) lobbied — so this table links the comment campaigns in `comments`/`dockets` to the same organizations' *direct* agency lobbying. Primary / dedup key is `filing_uuid`."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -2374,8 +2505,8 @@
       "physicalName": "lobbying_foreign_entities.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "Foreign entities disclosed on lobbying filings",
-      "description": "The foreign entities an LDA filing discloses: a foreign entity that owns part of the client, controls or finances its activities, or is affiliated with it and has a direct interest in the outcome. Each row is the entity as stated on this filing, with its contribution and ownership share. Keyed `(filing_uuid, foreign_entity_index)`, the entry's position in the filing's own list; joins to `lobbying_filings` on `filing_uuid`.",
+      "businessName": "Foreign interests reported in lobbying filings",
+      "description": "Foreign owners, funders and affiliates that lobbyists reported for their clients, with ownership shares and contributions. Comes from the filings in this catalog, which aren't complete.",
       "properties": [
         {
           "name": "filing_uuid",
@@ -2606,7 +2737,7 @@
           "description": "Exact SHA-256 digest (`sha256:<hex>`) of the retained Senate Lobbying Disclosure Act API page containing this foreign entity in its filing."
         }
       ],
-      "dataGranularityDescription": "The foreign entities an LDA filing discloses: a foreign entity that owns part of the client, controls or finances its activities, or is affiliated with it and has a direct interest in the outcome. Each row is the entity as stated on this filing, with its contribution and ownership share. Keyed `(filing_uuid, foreign_entity_index)`, the entry's position in the filing's own list; joins to `lobbying_filings` on `filing_uuid`.",
+      "dataGranularityDescription": "One foreign person or organization reported in one filing.",
       "tags": [
         "subject:lobbying",
         "coverage:sampled"
@@ -2668,6 +2799,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "The foreign entities an LDA filing discloses: a foreign entity that owns part of the client, controls or finances its activities, or is affiliated with it and has a direct interest in the outcome. Each row is the entity as stated on this filing, with its contribution and ownership share. Keyed `(filing_uuid, foreign_entity_index)`, the entry's position in the filing's own list; joins to `lobbying_filings` on `filing_uuid`."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -2683,8 +2819,8 @@
       "physicalName": "lobbying_registrants.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "Lobbying registrants (profile as last captured)",
-      "description": "The registrant record LDA embeds in each filing, kept once per `registrant_id`: the later `dt_updated` wins, then the later capture. Joins from `lobbying_filings.registrant_id` and `lobbying_clients.registrant_id`. The record's contact telephone is published as LDA serves it; its contact name is not.",
+      "businessName": "Lobbying firms and other registrants",
+      "description": "Firms and organizations that registered to lobby, with their latest details on record. Covers only those named in the filings in this catalog.",
       "properties": [
         {
           "name": "registrant_id",
@@ -2944,7 +3080,8 @@
               "value": "TIMESTAMP WITH TIME ZONE"
             }
           ],
-          "description": "When LDA last updated this registrant record, as LDA states it."
+          "description": "When LDA last updated this registrant record, as LDA states it.",
+          "businessName": "Last updated"
         },
         {
           "name": "captured_at",
@@ -3003,7 +3140,7 @@
           "description": "Exact SHA-256 digest (`sha256:<hex>`) of the retained Senate Lobbying Disclosure Act API page containing the registrant snapshot in captured_filing_uuid."
         }
       ],
-      "dataGranularityDescription": "The registrant record LDA embeds in each filing, kept once per `registrant_id`: the later `dt_updated` wins, then the later capture. Joins from `lobbying_filings.registrant_id` and `lobbying_clients.registrant_id`. The record's contact telephone is published as LDA serves it; its contact name is not.",
+      "dataGranularityDescription": "One registered lobbying firm or organization.",
       "tags": [
         "subject:lobbying",
         "coverage:not_a_range"
@@ -3023,6 +3160,11 @@
           "vendor": "spicy-regs",
           "property": "parquetFooterVerified",
           "value": false
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "The registrant record LDA embeds in each filing, kept once per `registrant_id`: the later `dt_updated` wins, then the later capture. Joins from `lobbying_filings.registrant_id` and `lobbying_clients.registrant_id`. The record's contact telephone is published as LDA serves it; its contact name is not."
         },
         {
           "vendor": "ddk",
@@ -3065,12 +3207,12 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "3efd8eb073d303c9d563f786b87835750fdcbe9ca3e93d3eeafd10eeb1b2938e"
+      "value": "8d5665d464bfffa143df6cd7a450724e8f4e701f3d08aa6ea55f96206aa4437d"
     },
     {
       "vendor": "spicy-regs",
       "property": "tableJoinsSha256",
-      "value": "71d37aed0844e370cb1a799d7433a69726ad2f1547a9bff671ec50d526d10697"
+      "value": "1ccc3047c925cc11257ea2ebf3638d2e2cc68508e60b6167c71c85bde084acda"
     }
   ]
 }

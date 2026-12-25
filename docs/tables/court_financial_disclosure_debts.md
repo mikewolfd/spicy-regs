@@ -2,9 +2,13 @@
 
 # `court_financial_disclosure_debts`
 
-**CourtListener AO-10 debts**
+**Debts reported by federal judges**
 
-Disclosed federal judge personal debts and liabilities (creditor, description, and AO-10 value bracket code) extracted from AO-10 Part VI.
+What judges said they owed and to whom, from their financial disclosure reports. Amounts are ranges, not exact figures.
+
+**One row.** One debt on one report.
+
+**Technical notes.** Disclosed federal judge personal debts and liabilities (creditor, description, and AO-10 value bracket code) extracted from AO-10 Part VI. Grain: One AO-10 Part VI liability/debt line item in the pinned CourtListener bulk export (`debt_id`).
 
 **Coverage.** Not a range. Complete CourtListener AO-10 Part VI judicial liabilities table from the pinned quarterly bulk export (`2026-09-30`), refreshed quarterly. *(measured 2026-12-03)*
 

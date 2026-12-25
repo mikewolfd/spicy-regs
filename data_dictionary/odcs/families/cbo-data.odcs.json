@@ -25,8 +25,8 @@
       "physicalName": "cbo_automatic_stabilizers.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "CBO automatic budget stabilizers",
-      "description": "Cyclical budget adjustments, revenues, outlays, and deficits with and without automatic stabilizers (`automatic_stabilizers`, Pub 51139).",
+      "businessName": "How the economy moves the federal budget",
+      "description": "Estimates of how much ups and downs in the economy add to or cut the federal deficit without any change in law, known as automatic stabilizers. From the Congressional Budget Office.",
       "properties": [
         {
           "name": "source_record_id",
@@ -258,7 +258,7 @@
           "description": "SHA-256 digest of the dataset `schema.json` bytes."
         }
       ],
-      "dataGranularityDescription": "One variable observation in one fiscal year and vintage.",
+      "dataGranularityDescription": "One measure for one fiscal year, from one update.",
       "tags": [
         "subject:spending",
         "coverage:sampled"
@@ -280,6 +280,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Cyclical budget adjustments, revenues, outlays, and deficits with and without automatic stabilizers (`automatic_stabilizers`, Pub 51139). Grain: One variable observation in one fiscal year and vintage."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -294,8 +299,8 @@
       "physicalName": "cbo_data_snapshots.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "CBO Open Data distribution provenance snapshots",
-      "description": "One provenance row per acquired US-CBO/cbo-data CSV distribution with commit SHA, publication ID, row count, and SHA-256 digests.",
+      "businessName": "Files behind the Congressional Budget Office datasets",
+      "description": "A maintenance log of the Congressional Budget Office files used in this catalog, with the number of records in each.",
       "properties": [
         {
           "name": "dataset",
@@ -478,7 +483,7 @@
           "description": "UTC capture timestamp of the CSV acquisition."
         }
       ],
-      "dataGranularityDescription": "One CSV distribution (`dataset`, `vintage`, `file_type`, `source_file`) in the pinned commit.",
+      "dataGranularityDescription": "One downloaded file.",
       "tags": [
         "subject:spending",
         "coverage:sampled"
@@ -500,6 +505,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "One provenance row per acquired US-CBO/cbo-data CSV distribution with commit SHA, publication ID, row count, and SHA-256 digests. Grain: One CSV distribution (`dataset`, `vintage`, `file_type`, `source_file`) in the pinned commit."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -517,8 +527,8 @@
       "physicalName": "cbo_demographic.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "CBO demographic projections",
-      "description": "Population, fertility, mortality, migration, and Social Security area population projections across dimensions (`demographic`, Pub 57059).",
+      "businessName": "Population projections",
+      "description": "What the Congressional Budget Office expected for births, deaths, migration and the size of the U.S. population. These are estimates. Different measures sit side by side, so filter before you add.",
       "properties": [
         {
           "name": "source_record_id",
@@ -805,7 +815,7 @@
           "description": "SHA-256 digest of the dataset `schema.json` bytes."
         }
       ],
-      "dataGranularityDescription": "One demographic cell in one domain, year, stratum, and vintage.",
+      "dataGranularityDescription": "One measure for one group and year, from one projection.",
       "tags": [
         "subject:reference",
         "coverage:sampled"
@@ -827,6 +837,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Population, fertility, mortality, migration, and Social Security area population projections across dimensions (`demographic`, Pub 57059). Grain: One demographic cell in one domain, year, stratum, and vintage."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -841,8 +856,8 @@
       "physicalName": "cbo_economic_projections.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "CBO 10-year economic projections",
-      "description": "Ten-year quarterly, calendar-year, and fiscal-year macroeconomic projections (`economic_projections`, Pub 51135).",
+      "businessName": "Ten-year economic projections",
+      "description": "What the Congressional Budget Office expected for growth, jobs, prices and interest rates over ten years. These are estimates. Quarterly and yearly figures are both here, so don't mix them.",
       "properties": [
         {
           "name": "source_record_id",
@@ -1087,7 +1102,7 @@
           "description": "SHA-256 digest of the dataset `schema.json` bytes."
         }
       ],
-      "dataGranularityDescription": "One source row in one economic-projections CSV vintage.",
+      "dataGranularityDescription": "One measure for one quarter or year, from one projection.",
       "tags": [
         "subject:reference",
         "coverage:sampled"
@@ -1109,6 +1124,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Ten-year quarterly, calendar-year, and fiscal-year macroeconomic projections (`economic_projections`, Pub 51135). Grain: One source row in one economic-projections CSV vintage."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -1123,8 +1143,8 @@
       "physicalName": "cbo_historical_budget.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "CBO historical budget data",
-      "description": "Historical federal revenues, outlays, deficits, and debt from CBO Open Data (`historical_budget`, Pub 51134).",
+      "businessName": "Federal budget history",
+      "description": "Past federal revenue, spending, deficits and debt, from the Congressional Budget Office. Each update is kept, so pick one publication date before you add or chart.",
       "properties": [
         {
           "name": "source_record_id",
@@ -1356,7 +1376,7 @@
           "description": "SHA-256 digest of the dataset `schema.json` bytes."
         }
       ],
-      "dataGranularityDescription": "One variable observation in one fiscal year and vintage.",
+      "dataGranularityDescription": "One measure for one fiscal year, from one update.",
       "tags": [
         "subject:spending",
         "coverage:sampled"
@@ -1378,6 +1398,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Historical federal revenues, outlays, deficits, and debt from CBO Open Data (`historical_budget`, Pub 51134). Grain: One variable observation in one fiscal year and vintage."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -1392,8 +1417,8 @@
       "physicalName": "cbo_historical_economic.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "CBO historical economic data and potential GDP inputs",
-      "description": "Historical macroeconomic series, potential GDP, labor force, prices, and interest rates from 1949 onward (`historical_economic`, Pub 55022).",
+      "businessName": "U.S. economic history used by the Congressional Budget Office",
+      "description": "Economic output, jobs, prices and interest rates since 1949. Some figures, such as potential output, are estimates. Quarterly and yearly figures are both here, so don't mix them.",
       "properties": [
         {
           "name": "source_record_id",
@@ -1625,7 +1650,7 @@
           "description": "SHA-256 digest of the dataset `schema.json` bytes."
         }
       ],
-      "dataGranularityDescription": "One economic series observation in one period, frequency, and vintage.",
+      "dataGranularityDescription": "One measure for one quarter or year, from one update.",
       "tags": [
         "subject:reference",
         "coverage:sampled"
@@ -1647,6 +1672,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Historical macroeconomic series, potential GDP, labor force, prices, and interest rates from 1949 onward (`historical_economic`, Pub 55022). Grain: One economic series observation in one period, frequency, and vintage."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -1661,8 +1691,8 @@
       "physicalName": "cbo_long_term_budget.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "CBO long-term budget outlook",
-      "description": "Thirty-year federal revenues, outlays, deficits, and debt projections as shares of GDP (`long_term_budget`, Pub 51119).",
+      "businessName": "Thirty-year federal budget projections",
+      "description": "What the Congressional Budget Office expected for federal revenue, spending and debt over about 30 years, as a share of the economy. These are estimates.",
       "properties": [
         {
           "name": "source_record_id",
@@ -1894,7 +1924,7 @@
           "description": "SHA-256 digest of the dataset `schema.json` bytes."
         }
       ],
-      "dataGranularityDescription": "One variable observation in one fiscal year and vintage.",
+      "dataGranularityDescription": "One measure for one fiscal year, from one projection.",
       "tags": [
         "subject:spending",
         "coverage:sampled"
@@ -1916,6 +1946,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Thirty-year federal revenues, outlays, deficits, and debt projections as shares of GDP (`long_term_budget`, Pub 51119). Grain: One variable observation in one fiscal year and vintage."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -1930,8 +1965,8 @@
       "physicalName": "cbo_long_term_economic.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "CBO long-term economic projections",
-      "description": "Thirty-year macroeconomic growth rates, levels, and labor force participation rates by sex and age group (`long_term_economic`, Pub 57054).",
+      "businessName": "Thirty-year economic projections",
+      "description": "What the Congressional Budget Office expected for growth, prices and the workforce over 30 years. These are estimates.",
       "properties": [
         {
           "name": "source_record_id",
@@ -2189,7 +2224,7 @@
           "description": "SHA-256 digest of the dataset `schema.json` bytes."
         }
       ],
-      "dataGranularityDescription": "One source row in one long-term economic CSV vintage.",
+      "dataGranularityDescription": "One measure for one year, from one projection.",
       "tags": [
         "subject:reference",
         "coverage:sampled"
@@ -2211,6 +2246,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Thirty-year macroeconomic growth rates, levels, and labor force participation rates by sex and age group (`long_term_economic`, Pub 57054). Grain: One source row in one long-term economic CSV vintage."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -2225,8 +2265,8 @@
       "physicalName": "cbo_potential_gdp.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "CBO standalone potential GDP (pre-2020)",
-      "description": "Legacy standalone estimates of potential GDP and underlying inputs through August 2019 in chained 2012 dollars (`potential_gdp`, Pub 51137).",
+      "businessName": "Potential economic output, August 2019 estimate",
+      "description": "How much the U.S. economy could produce at full strength, as the Congressional Budget Office estimated it in August 2019. For newer estimates, use Ten-year economic projections.",
       "properties": [
         {
           "name": "source_record_id",
@@ -2458,7 +2498,7 @@
           "description": "SHA-256 digest of the dataset `schema.json` bytes."
         }
       ],
-      "dataGranularityDescription": "One source row in one potential-GDP CSV vintage.",
+      "dataGranularityDescription": "One measure for one period.",
       "tags": [
         "subject:reference",
         "coverage:sampled"
@@ -2480,6 +2520,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Legacy standalone estimates of potential GDP and underlying inputs through August 2019 in chained 2012 dollars (`potential_gdp`, Pub 51137). Grain: One source row in one potential-GDP CSV vintage."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -2494,8 +2539,8 @@
       "physicalName": "cbo_revenue_detail.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "CBO federal revenue projections by category",
-      "description": "Detailed fiscal-year and calendar-year federal revenue projections, payroll/excise detail, capital gains, and IIT components (`revenue_detail`, Pub 51138).",
+      "businessName": "Tax revenue projections by type",
+      "description": "What the Congressional Budget Office expected from income, payroll and other federal taxes. These are estimates. Fiscal-year and calendar-year figures are both here, so don't mix them.",
       "properties": [
         {
           "name": "source_record_id",
@@ -2768,7 +2813,7 @@
           "description": "SHA-256 digest of the dataset `schema.json` bytes."
         }
       ],
-      "dataGranularityDescription": "One revenue observation per source file and row position.",
+      "dataGranularityDescription": "One measure for one year, from one projection.",
       "tags": [
         "subject:spending",
         "coverage:sampled"
@@ -2790,6 +2835,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Detailed fiscal-year and calendar-year federal revenue projections, payroll/excise detail, capital gains, and IIT components (`revenue_detail`, Pub 51138). Grain: One revenue observation per source file and row position."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -2805,8 +2855,8 @@
       "physicalName": "cbo_spending_detail.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "CBO spending projections by budget account",
-      "description": "Account-level 10-year federal budget authority and outlay projections with agency, bureau, and function codes (`spending_detail`, Pub 51142).",
+      "businessName": "Spending projections for each federal budget account",
+      "description": "What the Congressional Budget Office expected each part of the federal government to spend over ten years. These are estimates. Some lines are income that offsets spending.",
       "properties": [
         {
           "name": "source_record_id",
@@ -2899,7 +2949,8 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Treasury Identification Number for the budget account."
+          "description": "Treasury Identification Number for the budget account.",
+          "businessName": "Treasury account number"
         },
         {
           "name": "title",
@@ -2925,7 +2976,8 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Discretionary or Mandatory classification."
+          "description": "Discretionary or Mandatory classification.",
+          "businessName": "Discretionary or mandatory"
         },
         {
           "name": "category",
@@ -3132,7 +3184,7 @@
           "description": "SHA-256 digest of the dataset `schema.json` bytes."
         }
       ],
-      "dataGranularityDescription": "One budget-account line in one fiscal year and vintage.",
+      "dataGranularityDescription": "One budget account line for one fiscal year, from one projection.",
       "tags": [
         "subject:spending",
         "coverage:sampled"
@@ -3199,6 +3251,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Account-level 10-year federal budget authority and outlay projections with agency, bureau, and function codes (`spending_detail`, Pub 51142). Grain: One budget-account line in one fiscal year and vintage."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -3213,8 +3270,8 @@
       "physicalName": "cbo_tax_parameters.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "CBO tax parameters and effective marginal tax rates",
-      "description": "Projected individual income tax brackets, deductions, credits, effective marginal tax rates, and tax wedges (`tax_parameters`, Pub 53724).",
+      "businessName": "Income tax brackets and rates, projected",
+      "description": "What the Congressional Budget Office expected for income tax brackets, deductions, credits and tax rates in future years. These are estimates, not current tax rules.",
       "properties": [
         {
           "name": "source_record_id",
@@ -3446,7 +3503,7 @@
           "description": "SHA-256 digest of the dataset `schema.json` bytes."
         }
       ],
-      "dataGranularityDescription": "One tax-parameter observation in one calendar year and vintage.",
+      "dataGranularityDescription": "One measure for one year, from one projection.",
       "tags": [
         "subject:spending",
         "coverage:sampled"
@@ -3468,6 +3525,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Projected individual income tax brackets, deductions, credits, effective marginal tax rates, and tax wedges (`tax_parameters`, Pub 53724). Grain: One tax-parameter observation in one calendar year and vintage."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -3482,8 +3544,8 @@
       "physicalName": "cbo_ten_year_budget.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "CBO 10-year budget projections",
-      "description": "Ten-year federal budget baseline projections and changes from CBO Open Data (`ten_year_budget`, Pub 51118).",
+      "businessName": "Ten-year federal budget projections",
+      "description": "What the Congressional Budget Office expected for federal revenue, spending and deficits over the next ten years if laws stayed the same. These are estimates. Pick one publication date before you compare.",
       "properties": [
         {
           "name": "source_record_id",
@@ -3715,7 +3777,7 @@
           "description": "SHA-256 digest of the dataset `schema.json` bytes."
         }
       ],
-      "dataGranularityDescription": "One variable observation in one fiscal year and vintage.",
+      "dataGranularityDescription": "One measure for one fiscal year, from one projection.",
       "tags": [
         "subject:spending",
         "coverage:sampled"
@@ -3737,6 +3799,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Ten-year federal budget baseline projections and changes from CBO Open Data (`ten_year_budget`, Pub 51118). Grain: One variable observation in one fiscal year and vintage."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -3751,8 +3818,8 @@
       "physicalName": "cbo_trust_fund.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "CBO federal trust fund projections",
-      "description": "Projected balances, income, and outlays for Social Security, Medicare, Highway, and other federal trust funds (`trust_fund`, Pub 51136).",
+      "businessName": "Social Security, Medicare and other trust fund projections",
+      "description": "What the Congressional Budget Office expected federal trust funds to take in, pay out and hold, including Social Security, Medicare and highways. These are estimates.",
       "properties": [
         {
           "name": "source_record_id",
@@ -3984,7 +4051,7 @@
           "description": "SHA-256 digest of the dataset `schema.json` bytes."
         }
       ],
-      "dataGranularityDescription": "One source row in one trust-fund CSV vintage.",
+      "dataGranularityDescription": "One measure for one fund and period, from one projection.",
       "tags": [
         "subject:spending",
         "coverage:sampled"
@@ -4004,6 +4071,11 @@
           "vendor": "spicy-regs",
           "property": "parquetFooterVerified",
           "value": false
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Projected balances, income, and outlays for Social Security, Medicare, Highway, and other federal trust funds (`trust_fund`, Pub 51136). Grain: One source row in one trust-fund CSV vintage."
         },
         {
           "vendor": "ddk",
@@ -4046,12 +4118,12 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "3efd8eb073d303c9d563f786b87835750fdcbe9ca3e93d3eeafd10eeb1b2938e"
+      "value": "8d5665d464bfffa143df6cd7a450724e8f4e701f3d08aa6ea55f96206aa4437d"
     },
     {
       "vendor": "spicy-regs",
       "property": "tableJoinsSha256",
-      "value": "71d37aed0844e370cb1a799d7433a69726ad2f1547a9bff671ec50d526d10697"
+      "value": "1ccc3047c925cc11257ea2ebf3638d2e2cc68508e60b6167c71c85bde084acda"
     }
   ]
 }

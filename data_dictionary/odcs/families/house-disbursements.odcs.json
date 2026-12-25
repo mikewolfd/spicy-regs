@@ -24,8 +24,8 @@
       "physicalName": "house_disbursements.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "House Statement of Disbursements detail ledger",
-      "description": "One original detail CSV record, including payments, subtotals and organization totals. Filter row_kind to transaction before summing payments; printed totals are separate levels.",
+      "businessName": "House of Representatives spending, payment by payment",
+      "description": "Pay, travel, supplies and other spending by House offices, from the House's quarterly reports since 2016. Payments and subtotals are both here, so keep only the payments before you add.",
       "properties": [
         {
           "name": "source_file_id",
@@ -98,6 +98,13 @@
               "vendor": "spicy-regs",
               "property": "duckdbType",
               "value": "BIGINT"
+            },
+            {
+              "vendor": "ddk",
+              "property": "semantics",
+              "value": {
+                "default_aggregation": "none"
+              }
             }
           ],
           "description": "First physical line of the original CSV record."
@@ -114,6 +121,13 @@
               "vendor": "spicy-regs",
               "property": "duckdbType",
               "value": "BIGINT"
+            },
+            {
+              "vendor": "ddk",
+              "property": "semantics",
+              "value": {
+                "default_aggregation": "none"
+              }
             }
           ],
           "description": "Last physical line of the original CSV record."
@@ -146,6 +160,13 @@
               "vendor": "spicy-regs",
               "property": "duckdbType",
               "value": "INTEGER"
+            },
+            {
+              "vendor": "ddk",
+              "property": "semantics",
+              "value": {
+                "default_aggregation": "none"
+              }
             }
           ],
           "description": "Calendar quarter of the report, from 1 through 4."
@@ -552,7 +573,7 @@
           "description": "Exact signed U.S. dollar amount. Credits and repeated observations remain separate; totals are identified by row_kind."
         }
       ],
-      "dataGranularityDescription": "One original detail CSV record, including payments, subtotals and organization totals. Filter row_kind to transaction before summing payments; printed totals are separate levels.",
+      "dataGranularityDescription": "One payment or one total, as printed.",
       "tags": [
         "subject:spending",
         "coverage:window"
@@ -574,6 +595,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "One original detail CSV record, including payments, subtotals and organization totals. Filter row_kind to transaction before summing payments; printed totals are separate levels."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -589,8 +615,8 @@
       "physicalName": "house_disbursements_summary.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "House Statement of Disbursements quarterly summary",
-      "description": "One original summary CSV record with separate year-to-date and quarter-to-date amounts. Category and total rows remain as published; these summary amounts must not be added to the detail ledger.",
+      "businessName": "House of Representatives spending by office",
+      "description": "Spending by each House office and type of cost, for the quarter and the year so far, since 2016. Totals and their parts are both here, so don't add up a whole column.",
       "properties": [
         {
           "name": "source_file_id",
@@ -663,6 +689,13 @@
               "vendor": "spicy-regs",
               "property": "duckdbType",
               "value": "BIGINT"
+            },
+            {
+              "vendor": "ddk",
+              "property": "semantics",
+              "value": {
+                "default_aggregation": "none"
+              }
             }
           ],
           "description": "First physical line of the original CSV record."
@@ -679,6 +712,13 @@
               "vendor": "spicy-regs",
               "property": "duckdbType",
               "value": "BIGINT"
+            },
+            {
+              "vendor": "ddk",
+              "property": "semantics",
+              "value": {
+                "default_aggregation": "none"
+              }
             }
           ],
           "description": "Last physical line of the original CSV record."
@@ -711,6 +751,13 @@
               "vendor": "spicy-regs",
               "property": "duckdbType",
               "value": "INTEGER"
+            },
+            {
+              "vendor": "ddk",
+              "property": "semantics",
+              "value": {
+                "default_aggregation": "none"
+              }
             }
           ],
           "description": "Calendar quarter of the report, from 1 through 4."
@@ -939,7 +986,7 @@
           "description": "Exact signed publisher quarter-to-date U.S. dollar amount; summary totals remain separate row levels."
         }
       ],
-      "dataGranularityDescription": "One original summary CSV record with separate year-to-date and quarter-to-date amounts. Category and total rows remain as published; these summary amounts must not be added to the detail ledger.",
+      "dataGranularityDescription": "One office and type of cost, or one total, in one quarter.",
       "tags": [
         "subject:spending",
         "coverage:window"
@@ -959,6 +1006,11 @@
           "vendor": "spicy-regs",
           "property": "parquetFooterVerified",
           "value": false
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "One original summary CSV record with separate year-to-date and quarter-to-date amounts. Category and total rows remain as published; these summary amounts must not be added to the detail ledger."
         },
         {
           "vendor": "ddk",
@@ -1002,12 +1054,12 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "3efd8eb073d303c9d563f786b87835750fdcbe9ca3e93d3eeafd10eeb1b2938e"
+      "value": "8d5665d464bfffa143df6cd7a450724e8f4e701f3d08aa6ea55f96206aa4437d"
     },
     {
       "vendor": "spicy-regs",
       "property": "tableJoinsSha256",
-      "value": "71d37aed0844e370cb1a799d7433a69726ad2f1547a9bff671ec50d526d10697"
+      "value": "1ccc3047c925cc11257ea2ebf3638d2e2cc68508e60b6167c71c85bde084acda"
     }
   ]
 }

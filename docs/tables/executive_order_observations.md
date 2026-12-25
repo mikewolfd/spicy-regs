@@ -2,9 +2,13 @@
 
 # `executive_order_observations`
 
-**Executive order text and publisher history**
+**Executive orders since 1994**
 
-Every executive order the Federal Register API serves, with retained text, publisher attribution and literal history notes.
+The text of executive orders published in the Federal Register, starting with Executive Order 12890 on January 5, 1994. Notes on later changes are the publisher's.
+
+**One row.** One executive order as published.
+
+**Technical notes.** Every executive order the Federal Register API serves, with retained text, publisher attribution and literal history notes. Grain: One dated Federal Register document in the admitted source release; EO number is a lookup value, not the sole source identity. History is the publisher's literal notes, not an inferred legal status.
 
 **Coverage.** True range. Every executive order the Federal Register API serves, from EO 12890 (published 1994-01-05) on; the API serves no document published before 1994. The last publication date a generation's listing covered is in its file metadata (`parquet_kv_metadata`, key `spicy_regs.executive_orders.coverage`). *(measured 2026-11-10)*
 

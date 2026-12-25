@@ -4,7 +4,9 @@
 
 **GLEIF OpenCorporates-to-LEI crosswalk (ODbL-restricted)**
 
-Official GLEIF OpenCorporates-to-LEI crosswalk carrying license_tier='odbl_restricted'; consumers must honor export_tier before exporting.
+Official GLEIF OpenCorporates-to-LEI crosswalk tagged as ODbL-restricted; consumers must honor the export tier before exporting.
+
+**One row.** One ODbL-restricted OpenCorporates-to-LEI crosswalk pair keyed by (oc_id, lei).
 
 **Coverage.** Not a range. Official GLEIF OpenCorporates-to-LEI crosswalk snapshot tagged odbl_restricted and excluded from public_clean exports. *(measured 2026-12-23)*
 

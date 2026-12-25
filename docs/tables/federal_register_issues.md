@@ -2,9 +2,13 @@
 
 # `federal_register_issues`
 
-**Historical Federal Register issue observations**
+**Issues of the Federal Register**
 
-One publisher issue metadata observation with advertised renditions and exact retained rendition references. Issue metadata does not replace document text or complete granule history.
+Selected issues of the Federal Register, the government's daily journal, with links to the published files. The documents inside each issue aren't listed here.
+
+**One row.** One issue.
+
+**Technical notes.** One publisher issue metadata observation with advertised renditions and exact retained rendition references. Issue metadata does not replace document text or complete granule history.
 
 **Coverage.** Sampled. Selected original issue metadata and retained renditions only; full issue document/granule history requires separate acquisition and qualification. *(measured 2026-10-10)*
 

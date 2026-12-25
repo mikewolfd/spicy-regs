@@ -23,8 +23,8 @@
       "physicalName": "court_dockets.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "Court dockets of APA suits against agencies",
-      "description": "One CourtListener docket object selected as nature-of-suit 899, an Administrative Procedure Act case. Search API and bulk sources cover mainly district courts; challenges that a statute routes directly to the courts of appeals (e.g. many Clean Air Act and Clean Water Act rules, often in the D.C. Circuit) are largely absent, so an empty result is not evidence that a rule went unchallenged. There is no machine join key (`docket_id`, RIN, FR document number, or CFR citation); agency names in case/party text identify candidates, not confirmed regulatory links. `cl_docket_id` identifies a docket object, not necessarily a unique case; use `court_docket_groups` to inspect related objects and retain reused-number ambiguity.",
+      "businessName": "Lawsuits challenging federal agency actions",
+      "description": "Federal court cases filed under the Administrative Procedure Act, the law used to challenge agency decisions, from CourtListener. Mostly trial courts since 1992. Many challenges go straight to appeals courts and are missing, so no case here doesn't mean a rule went unchallenged.",
       "properties": [
         {
           "name": "cl_docket_id",
@@ -39,7 +39,8 @@
           ],
           "primaryKey": true,
           "primaryKeyPosition": 1,
-          "description": "CourtListener docket id (e.g. `73613631`). Primary key / dedup key of a docket object, not of a case: one case can be several rows (`court_docket_groups`). Distinct from the regulations.gov `docket_id`."
+          "description": "CourtListener docket id (e.g. `73613631`). Primary key / dedup key of a docket object, not of a case: one case can be several rows (`court_docket_groups`). Distinct from the regulations.gov `docket_id`.",
+          "businessName": "CourtListener docket ID"
         },
         {
           "name": "case_name",
@@ -370,7 +371,7 @@
           "description": "SHA-256 of the retained CourtListener Search response or bulk dockets file containing this docket. Null when the exact source file is unresolved."
         }
       ],
-      "dataGranularityDescription": "One CourtListener docket object selected as nature-of-suit 899, an Administrative Procedure Act case. Search API and bulk sources cover mainly district courts; challenges that a statute routes directly to the courts of appeals (e.g. many Clean Air Act and Clean Water Act rules, often in the D.C. Circuit) are largely absent, so an empty result is not evidence that a rule went unchallenged. There is no machine join key (`docket_id`, RIN, FR document number, or CFR citation); agency names in case/party text identify candidates, not confirmed regulatory links. `cl_docket_id` identifies a docket object, not necessarily a unique case; use `court_docket_groups` to inspect related objects and retain reused-number ambiguity.",
+      "dataGranularityDescription": "One court docket as recorded by CourtListener. A case can have more than one.",
       "tags": [
         "subject:courts",
         "coverage:true_range"
@@ -480,6 +481,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "One CourtListener docket object selected as nature-of-suit 899, an Administrative Procedure Act case. Search API and bulk sources cover mainly district courts; challenges that a statute routes directly to the courts of appeals (e.g. many Clean Air Act and Clean Water Act rules, often in the D.C. Circuit) are largely absent, so an empty result is not evidence that a rule went unchallenged. There is no machine join key (`docket_id`, RIN, FR document number, or CFR citation); agency names in case/party text identify candidates, not confirmed regulatory links. `cl_docket_id` identifies a docket object, not necessarily a unique case; use `court_docket_groups` to inspect related objects and retain reused-number ambiguity."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -518,12 +524,12 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "3efd8eb073d303c9d563f786b87835750fdcbe9ca3e93d3eeafd10eeb1b2938e"
+      "value": "8d5665d464bfffa143df6cd7a450724e8f4e701f3d08aa6ea55f96206aa4437d"
     },
     {
       "vendor": "spicy-regs",
       "property": "tableJoinsSha256",
-      "value": "71d37aed0844e370cb1a799d7433a69726ad2f1547a9bff671ec50d526d10697"
+      "value": "1ccc3047c925cc11257ea2ebf3638d2e2cc68508e60b6167c71c85bde084acda"
     }
   ]
 }

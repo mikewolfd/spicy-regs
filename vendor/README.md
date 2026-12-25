@@ -38,20 +38,55 @@ name, so their digests are recorded here, hashed from the bytes at `000770ea`:
 | `spicy_docs-0.63.0-py3-none-any.whl` | `7e5786e93d2bd8dc9773313b6b4dcc5f8d96513da02de734f9011097b44d82e4` | 2,587,129 |
 | `spicy_docs-0.64.0-py3-none-any.whl` | `fbe34056c040b624c00b38117eb57f8b945e9ce5d188ec59de46454e2141ff0e` | 2,613,712 |
 
-- **Current reader provider** `spicy_docs-0.85.0+readers.20261207.1` (paired with `spicy_docs_citations-1.2.3+ss.kew8.20261207.1`, `sha256:74d716bb...`) is built deterministically (`SOURCE_DATE_EPOCH=1700000000`) from `spicy-docs` `codex/ss-kew8-citation-parser` commit `168d8eec` (tree `60e9c773...`). It preserves the shared unpaginated DOCX, DOC, and RTF reader (`#104`) and adds the `ss-kew8` citation parser, enacted names, bill context, `source_segments`, and annual CFR parenthesized section join (`26-1.401(k)-1`). The reader wheel SHA-256 is `7210324ec541eea48f50a251851d56e4d6e4db7b2b545b2be666d1f3b5c1cd93`. [Reader receipt](spicy_docs-0.85.0+readers.20261207.1.json) · [Citations receipt](spicy_docs_citations-1.2.3+ss.kew8.20261207.1.json)
+- **Current reader provider** `spicy_docs-0.85.0+readers.20261224.1` is built deterministically (`SOURCE_DATE_EPOCH=1700000000`) from `mikewolfd/spicy-docs` `origin/main` commit `62034a62` (tree `61450cc0...`). It retains the `.20261223.1` GAO recommendations fix (`49312f53`) and adds the Wave 3/4A and Frontier 1 entity readers (`cms_ownership`, `epa_tri`, `gleif_goldencopy`, `openstates_people`, `opm_plumbook`, `pudl_ex21`, `sec_dera_bulk`, `sec_foia_adv`, `state_charters`, `usac_erate`, `sec_edgar_submissions`, `state_lobbying`). The reader wheel SHA-256 is `3daa93a7dde19b42076ebe84f21d34cfdaf01709a159d3d0792d1b915428ba33`. [Reader receipt](spicy_docs-0.85.0+readers.20261224.1.json)
+
+- **Prior reader provider** `spicy_docs-0.85.0+readers.20261223.1` is built from `49312f53` (tree `aad5e22b...`,
+  `mikewolfd/spicy-docs` branch `claude/project-thread-lqjkx4`), the `.20261207.1` source plus one change: the GAO
+  recommendations reader accepts the export with or without its Director Phone column, which GAO dropped between
+  2026-12-21 and 2026-12-22, and still refuses any other header. Two clean `git archive` builds with
+  `SOURCE_DATE_EPOCH=1700000000` are byte-identical (`sha256:7a87c38d...`); no other packaged source file
+  differs from `.20261207.1`. The superseded wheel is recoverable from this adoption commit's parent; its receipt
+  remains. [Reader receipt](spicy_docs-0.85.0+readers.20261223.1.json)
+
+- **Prior reader provider** `spicy_docs-0.85.0+readers.20261207.1` (paired with `spicy_docs_citations-1.2.3+ss.kew8.20261207.1`, `sha256:74d716bb...`) is built deterministically (`SOURCE_DATE_EPOCH=1700000000`) from `spicy-docs` `codex/ss-kew8-citation-parser` commit `168d8eec` (tree `60e9c773...`). It preserves the shared unpaginated DOCX, DOC, and RTF reader (`#104`) and adds the `ss-kew8` citation parser, enacted names, bill context, `source_segments`, and annual CFR parenthesized section join (`26-1.401(k)-1`). The reader wheel SHA-256 is `7210324ec541eea48f50a251851d56e4d6e4db7b2b545b2be666d1f3b5c1cd93`. [Reader receipt](spicy_docs-0.85.0+readers.20261207.1.json) · [Citations receipt](spicy_docs_citations-1.2.3+ss.kew8.20261207.1.json)
 
 - **Prior reader provider** `spicy_docs-0.85.0+word.20261205.2` enables the shared unpaginated DOCX, DOC, and RTF reader in the Regulations.gov attachment backfill. The wheel SHA-256 is `557fb2fe92f3b7c81ec5dd74ec7490f437aaf0ca8f74b724f791a9792524d905`. [Build receipt](spicy_docs-0.85.0+word.20261205.2.json)
 
 - **Prior reader provider** `spicy_docs-0.85.0+readers.20261203.5` (paired with `spicy_docs_citations-1.2.3-py3-none-any.whl`, `sha256:c43bff00...`, unchanged from `.4`) is built offline (`sha256:f8521e9b...`) from `spicy-docs` `fork/main` commit `223f0999`. It adds spicy-docs#103 (GPO `BGsddV01` bold minus mapped to hyphen-minus; body-text derivation `007`, with htm/xml/uslm/txt reading as `006`) atop `.4` (`28d74f90`: `spicy-docs-citations==1.2.3` `ss-h2fh`, `ss-paxv`, `ss-balb`, `ss-3u95`). CRPT/CHRG rule versions carry `text=007`, so PDF bodies re-read on their next rollup. Paired RefSpec wheel `refspec-0.1.0.dev31` (`sha256:56d1cf48...`) is built from RefSpec `60983de0`.
 
-- **Optional DDK catalog bridge wheel** `data_design_kit-0.2.0-py3-none-any.whl` is built
-  deterministically (`SOURCE_DATE_EPOCH=1700000000`) from `data-design-kit` `main` commit
-  `e6b0691249d8ecbbc6d66252fd730ec3fd7cfaf1` (tree `dd0744343b76fda7dcbad68ea6a9b0eb682ab743`,
-  `sha256:880ce3f7f05d725c559153fdeab075f87e96f67e783f4d121a8b8861d5fa7783`,
-  644,912 bytes), adding `ddk-x17g` per-source `searchCollection`, `keyEncoding="at"`, and
-  `sourceUrlField` support for native `urn:ddk:search:source-map` publication. Pinned only under
-  the optional `ddk-bridge` extra and dependency group so base CLI/MCP installs and
-  `source-readers` remain untouched.
+- **Optional DDK catalog bridge wheel** `data_design_kit-0.3.4-py3-none-any.whl` was built
+  from `data-design-kit` commit `aff2bae173b56c4c8176cc0ae253af035cc0669a` with
+  `SOURCE_DATE_EPOCH=1700000000`
+  (`sha256:87330586e7ea9a7e4fbc959c59bd3e7d82dd529e7cddd9071131efcf751c5805`, 981,465 bytes,
+  the same from two clean `git archive` builds).
+  It checks the links in a website's description, and gives DCAT the words without the addresses.
+  It supersedes the build with the same name and version from `57bec2d68063b1ca557533faa674accff4d7ee8d`
+  (`sha256:c965b1f3e8ca8a6b64f6665c54e7be7e4e68730eac252576a0538f92f36318a7`, 981,316 bytes),
+  which keeps the `websites` of a federation profile. Earlier builds drop them when they refresh it.
+  That build superseded one with the same name and version from `417c0394fbc4ed1864e910668cdcc2204d61f073`
+  (`sha256:8cd1a2c4c86f7a256983281647828bdc3ea955566a448ace0a6a998f70c7025b`, 980,008 bytes),
+  which keeps a profile's `picks`, `combinedViews` and `feeds`
+  and passes on the synonyms and `semantics` a contract gives its columns.
+  That build superseded one with the same name and version from `f5e45c6ed7ba6a6861a9631f6f9fe8c01f3997d3`
+  (`sha256:0ba7d6b49844f2f6bcec2219e5bbbb0b571973080798c8c284bfac2513c99ddc`, 916,224 bytes),
+  which superseded an earlier one (`8666a134`,
+  `sha256:b8cd1f710629528c7ac74985201497a2367be36531b32fb8d8352e4dd9b9922a`, 746,576 bytes):
+  a table's publish date reaches the catalog, its level is the `layer` field instead of a `layer:` tag,
+  and DDK prints warnings about what could mislead a reader before it publishes.
+  That build superseded `data_design_kit-0.3.3-py3-none-any.whl` (`d0c5c092`,
+  `sha256:46aad1e1aef2f2e4a9e3c1291668d056a8d282fc2e9aacbfd3dd4cbdf46ff00b`, 745,779 bytes):
+  removes packaged `deploy/spicygov/federation.json` from the wheel, adds `prior_checks` / `ddk`
+  CLI `--prior-checks` reuse for unchanged federation links when pins and checks match, and picks up
+  `ddk/catalog_access.py` Parquet leaf pruning fixes (paired with the 0.3.4 DDK viewer release
+  retiring federated full-catalog ontology fallback and `spicy_regs.key_index.v1`).
+  Previously superseded `data_design_kit-0.3.2-py3-none-any.whl` (`1f03cfed`,
+  `sha256:bfe8fcf87c64cd83b65b81aaea01017041c9a0f3f286ac647c48973b864ffbf1`, 708,624 bytes).
+  `rdflib` is optional, so `pyproject.toml` asks for the `rdf` extra to keep the DCAT and graph
+  exports. Paired RefSpec wheel
+  `refspec-0.1.0.dev32-py3-none-any.whl` (`sha256:1f1ea111...`, 2,530,714 bytes) is built
+  from `Formspec-Labs/RefSpec` `0053f9c8e5003ded2317695cbc85cb77cd95140d` with clean
+  Apache-2.0 + MIT `NOTICE` metadata (superseding `refspec-0.1.0.dev31`).
+  Only the `ddk-bridge` extra and dependency group use `data-design-kit`.
 
 - **Selected OGE Integrity 278e & expanded public executive-disclosures reader provider** `spicy_docs-0.85.0+readers.20261128.8` is built from
   `28efde34b85e2366a8423c73f3245ddea098721d` (tree `b3661e1167f3401afa93b43159d58a7c83d000bc`,
@@ -627,11 +662,14 @@ Base CLI and MCP installs do not require them.
   administration-policy reader's loader). The 0.50.1 wheel (`211bc6a`, `08a0afaa`) and its
   record are at `16b0683`. Vendored adoption only; no package-registry upload is asserted.
 
-- `rulespec_artifacts-1.1.3`: exact dependency of the selected SpicyDocs wheel, built from
-  `5f5c5f1c98d20df79cb5eb27f18247f7382a25cd` (`Formspec-Labs/rulespec#3`). It uses the indexed
-  location key for both SQL admission updates (ss-g5ut). **99,338 bytes**, SHA-256
-  `c551f489c54ef912fdc33fb056d37e5f079bbeb1a8cb4e6f6e52844aecb333ca`;
-  see [the receipt](rulespec_artifacts-1.1.3.json).
+- `rulespec_artifacts-1.1.4`: license-clean patch release (Apache-2.0 AND CC-BY-4.0 with
+  `LICENSE`, `LICENSE-CODE`, `LICENSE-SPEC`, and `NOTICE`, removing the pre-release
+  placeholder license text), built from `Formspec-Labs/rulespec` tag `v0.2.0-pre.20`
+  (`3b906b1035437389dfb58165b3e7b339b6ba2f69`). **120,470 bytes**, SHA-256
+  `43c92c680cf6eec5e220fcf82db9046bdf380b934fb77167adea6757902c8e13`;
+  see [the receipt](rulespec_artifacts-1.1.4.json). Supersedes `rulespec_artifacts-1.1.3`
+  (`5f5c5f1c`, `c551f489...`) via `[tool.uv] override-dependencies` while `spicy-docs`
+  remains held for legal review.
 
 - Prior `rulespec_artifacts-1.1.2`: exact dependency of SpicyDocs 0.39.2, built from Rulespec
   `23d5f2d98973b2a7f1bf7ce4c9c7a786a4f369ab` (`packages/rulespec-artifacts` of a whole-repo

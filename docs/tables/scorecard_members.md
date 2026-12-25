@@ -2,9 +2,13 @@
 
 # `scorecard_members`
 
-**Scorecard members**
+**Members of Congress listed in scorecards**
 
-One source member occurrence/context in the edition, including ungraded or excluded members. Values and preferred actions belong to the named publisher. Source evidence defaults to metadata and hashes; original bodies are retained publicly only under an established redistribution policy. The current native schema includes the publisher's web address in `source_url` and the location within it in `source_path`.
+Each member as named in each scorecard edition, including those who weren't given a rating. Names, states and parties are as the group printed them.
+
+**One row.** One member in one scorecard edition.
+
+**Technical notes.** One source member occurrence/context in the edition, including ungraded or excluded members. Values and preferred actions belong to the named publisher. Source evidence defaults to metadata and hashes; original bodies are retained publicly only under an established redistribution policy. The current native schema includes the publisher's web address in `source_url` and the location within it in `source_path`.
 
 **Coverage.** Sampled publisher editions selected by the scorecard source registry. Complete edition reads replace that edition; failed or incomplete reads preserve prior observations. Coverage varies by publisher and historical source format. *(measured 2026-10-03)*
 

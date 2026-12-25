@@ -2,9 +2,13 @@
 
 # `fec_debts`
 
-**Reported debt-state observations**
+**Debts reported by political committees**
 
-One obligation state as reported in a filing and period. Separates opening and closing balances from newly incurred amounts and payments. Repeated period-end balances are not repeated spending; source direction identifies whether debt is owed by or to the filer. Resolve collection_id and source_record_id against fec_source_records in the captured source generation, using source_locator_json and source_sha256 to distinguish repeated witnesses. Stored or release-matched derived evidence routes preserve the same exact source coordinates. For original-filing rows, definition_set_id joins fec_filing_definitions.record_id and its fec_filing_definition_evidence context witnesses; filing_header_record_id and filing_header_locator_json identify the separate actual header witness. Other source layouts retain their own dictionary evidence.
+What committees said they owed, or were owed, at the end of each reporting period. The same debt appears in every report until it is paid, so don't add periods together.
+
+**One row.** One debt in one report.
+
+**Technical notes.** One obligation state as reported in a filing and period. Separates opening and closing balances from newly incurred amounts and payments. Repeated period-end balances are not repeated spending; source direction identifies whether debt is owed by or to the filer. Resolve collection_id and source_record_id against fec_source_records in the captured source generation, using source_locator_json and source_sha256 to distinguish repeated witnesses. Stored or release-matched derived evidence routes preserve the same exact source coordinates. For original-filing rows, definition_set_id joins fec_filing_definitions.record_id and its fec_filing_definition_evidence context witnesses; filing_header_record_id and filing_header_locator_json identify the separate actual header witness. Other source layouts retain their own dictionary evidence.
 
 **Coverage.** Sampled. Supported observations from retained Schedule D debt layouts. The retained selection is explicit in fec_collections and its source-generation evidence; this declaration does not establish complete FEC history or current publication. *(measured 2026-10-01)*
 

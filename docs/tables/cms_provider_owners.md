@@ -6,6 +6,8 @@
 
 Pinned CMS PECOS All-Owners and CHOW Owner disclosures across Hospitals, SNFs, HHAs, and Hospices, preserving publisher PE/REIT/holding/chain flags and nullable Decimal(6,2) ownership percentages while withholding individual owner PII.
 
+**One row.** One PECOS ownership or managerial control disclosure row keyed by ownership_record_id. Blank percentages stay NULL and individual owner PII is segregated.
+
 **Coverage.** Not a range. Individual owners (type_owner = 'I') have personal names and addresses withheld from public columns (owner_org_name/city/state/zip5 = NULL; privacy_segregation = 'individual_owner_withheld'). *(measured 2026-12-23)*
 
 - **Parquet file:** `cms_provider_owners.parquet`

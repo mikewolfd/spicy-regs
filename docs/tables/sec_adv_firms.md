@@ -6,6 +6,8 @@
 
 Monthly SEC FOIA Form ADV Part 1 Base records for Registered Investment Advisers (801-*) and Exempt Reporting Advisers (802-*).
 
+**One row.** One SEC Form ADV Part 1 RIA or ERA firm record keyed by (crd_number, source_locator_json).
+
 **Coverage.** Window. Populated by Stream 3C canary-gated builds. *(measured 2026-12-23)*
 
 - **Parquet file:** `sec_adv_firms.parquet`

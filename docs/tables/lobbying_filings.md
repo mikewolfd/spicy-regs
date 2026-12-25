@@ -4,7 +4,11 @@
 
 **Lobbying disclosure filings**
 
-One row per federal lobbying-disclosure filing, ingested from the U.S. Senate Lobbying Disclosure Act (LDA) REST API (`lda.gov`, formerly `lda.senate.gov`) by `build_lobbying_filings`. Registrants file quarterly reports naming the clients they lobby for, the money involved, the issues raised, and the government entities (agencies/chambers) lobbied — so this table links the comment campaigns in `comments`/`dockets` to the same organizations' *direct* agency lobbying. Primary / dedup key is `filing_uuid`.
+What lobbyists reported to the Senate: their clients, the money involved, the issues, and the parts of government they lobbied. There are known gaps from 1999 to 2006, and recent filings may be missing.
+
+**One row.** One filing. An amended filing is a separate row.
+
+**Technical notes.** One row per federal lobbying-disclosure filing, ingested from the U.S. Senate Lobbying Disclosure Act (LDA) REST API (`lda.gov`, formerly `lda.senate.gov`) by `build_lobbying_filings`. Registrants file quarterly reports naming the clients they lobby for, the money involved, the issues raised, and the government entities (agencies/chambers) lobbied — so this table links the comment campaigns in `comments`/`dockets` to the same organizations' *direct* agency lobbying. Primary / dedup key is `filing_uuid`.
 
 **Coverage.** Sampled from retained Senate Lobbying Disclosure Act API captures. The snapshot has known gaps in filing years 1999–2006. Later filings may be absent. Some posting dates supplied by the publisher are anomalous (pre-1999 values kept verbatim; see `data_quality`). *(measured 2026-10-30)*
 

@@ -2,9 +2,13 @@
 
 # `native_legal_reference_reads`
 
-**Legal reference read scopes**
+**Legal texts searched for citations**
 
-Each input's latest completed read, including reads that found no observations. Shows exact source scope, edition, XML and selection-manifest digests, byte and observation counts, forms checked and forms left out. Failed or incomplete inputs cannot replace prior results.
+Which laws and regulations were searched for legal citations, and what was left out. A text not listed here wasn't searched.
+
+**One row.** One text that was searched.
+
+**Technical notes.** Each input's latest completed read, including reads that found no observations. Shows exact source scope, edition, XML and selection-manifest digests, byte and observation counts, forms checked and forms left out. Failed or incomplete inputs cannot replace prior results.
 
 **Coverage.** Not a range. Completed reads of selected retained XML inputs; absent scopes remain unknown. *(measured 2026-09-27)*
 

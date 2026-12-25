@@ -230,3 +230,58 @@ def test_active_receipt_retry_identity_is_not_dropped(live, tmp_path):
     assert newer["etlReceipts"]["generationId"] == "run-two"
     assert newer["etlReceipts"]["sha256"] != prior["etlReceipts"]["sha256"]
     assert live.writes[-1] == publication.INDEX_V2_KEY
+
+
+def test_approvals_refresh_reads_parquet_only_when_either_input_changes(live, tmp_path, monkeypatch):
+    from spicy_regs.generations import build_generation
+    from spicy_regs.pipelines.rollups.state_program_approvals import StateProgramApprovalsRollup
+    from tests.test_state_program_approvals import _body, _document, _inputs, mod
+
+    monkeypatch.setenv("APPROVALS_IF_CHANGED", "true")
+    url = "https://r2.example.test"
+    register, bodies = mod.INPUTS
+
+    def publish_input(key, family, revision):
+        index = publication.load_index(url)
+        directory = tmp_path / revision
+        build_generation(directory, family=family, files=[tmp_path / key], expected_keys=[key], read_snapshot=index)
+        publication.publish_generation(directory, client=live, bucket="test", prior_index=index)
+
+    def refresh(name):
+        StateProgramApprovalsRollup(output_dir=tmp_path / name, skip_upload=False).run()
+        index = publication.load_index(url)
+        entry = index["families"][mod.FAMILY]
+        _, root = publication.load_family_root(url, entry)
+        assert root["spec"]["parents"] == {key: publication.table_pin(index, key) for key in mod.INPUTS}
+        return pq.read_table(pa.BufferReader(live.objects[f"{entry['prefix']}/{mod.OUTPUT}"])).to_pylist()
+
+    doc = _document()
+    _inputs(tmp_path, [doc], [_body(doc, "9VAC5-140.")])
+    publish_input(register, "federal-register", "entries")
+    publish_input(bodies, "federal-register-bodies", "text")
+    [first] = refresh("bootstrap")
+    assert first["state_citations"] == ["9VAC5-140"]
+
+    live.writes.clear()
+    with monkeypatch.context() as unchanged:
+        unchanged.setattr(r2, "download", lambda *_: pytest.fail("unchanged inputs downloaded"))
+        assert refresh("unchanged") == [first]
+    assert live.writes == []
+
+    _inputs(tmp_path, [doc], [_body(doc, "9VAC5-200.")])
+    publish_input(bodies, "federal-register-bodies", "new-text")
+    [updated] = refresh("body-only")
+    assert updated["state_citations"] == ["9VAC5-200"]
+
+    _inputs(tmp_path, [dict(doc, action="Corrected final rule.")], [_body(doc, "9VAC5-200.")])
+    publish_input(register, "federal-register", "new-entries")
+    [corrected] = refresh("register-only")
+    assert corrected["action"] == "Corrected final rule."
+    assert corrected["state_citations"] == ["9VAC5-200"]
+
+    _inputs(tmp_path, [doc], [_body(doc, "9VAC5-300.", text_sha256=_body(doc)["text_sha256"])])
+    publish_input(bodies, "federal-register-bodies", "bad-text")
+    before = live.objects[publication.INDEX_V2_KEY]
+    with pytest.raises(ValueError, match="Text digest mismatch"):
+        refresh("failed")
+    assert live.objects[publication.INDEX_V2_KEY] == before

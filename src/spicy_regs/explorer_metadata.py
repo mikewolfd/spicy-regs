@@ -84,7 +84,7 @@ def validate_join(join: dict, schemas: dict[str, list]) -> tuple:
 
 def _table_description(entry: dict, schema: list) -> dict:
     description = {key: entry[key] for key in ("label", "summary", "coverage", "kind", "category", "row_unit", "grain",
-                                             "identity_columns", "explorer_identity_columns", "data_quality")
+                                             "technical_notes", "identity_columns", "explorer_identity_columns", "data_quality")
                    if key in entry}
     description["columns"] = [
         {"column_name": column, "column_type": typ,

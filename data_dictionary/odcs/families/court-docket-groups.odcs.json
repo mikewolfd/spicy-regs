@@ -23,8 +23,8 @@
       "physicalName": "court_docket_groups.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "Court docket same-case groups",
-      "description": "One docket object's membership in an inferred same-case group. Shared court/number alone is insufficient: matching captions, or a same-day contained caption, qualify the group. `confidence_tier` separates per-defendant dockets from duplicate records. The representative is a selected display row, not a publisher-designated main case. Grouping is limited to the stated CourtListener bulk edition; reused numbers and later objects may remain ungrouped.",
+      "businessName": "Court dockets that belong to the same case",
+      "description": "Dockets in the agency lawsuits dataset that look like the same case, grouped by court, number and case name. The groups are worked out by fixed rules, not stated by the courts.",
       "properties": [
         {
           "name": "cl_docket_id",
@@ -39,7 +39,8 @@
           ],
           "primaryKey": true,
           "primaryKeyPosition": 1,
-          "description": "CourtListener docket id of a grouped row in `court_dockets`. Primary key."
+          "description": "CourtListener docket id of a grouped row in `court_dockets`. Primary key.",
+          "businessName": "CourtListener docket ID"
         },
         {
           "name": "parent_cl_docket_id",
@@ -84,7 +85,7 @@
           "description": "Number of published court_dockets rows in the same-case group."
         }
       ],
-      "dataGranularityDescription": "One row per grouped court_dockets row; absent rows have no group.",
+      "dataGranularityDescription": "One docket that belongs to a group.",
       "tags": [
         "subject:courts",
         "coverage:not_a_range"
@@ -194,6 +195,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "One docket object's membership in an inferred same-case group. Shared court/number alone is insufficient: matching captions, or a same-day contained caption, qualify the group. `confidence_tier` separates per-defendant dockets from duplicate records. The representative is a selected display row, not a publisher-designated main case. Grouping is limited to the stated CourtListener bulk edition; reused numbers and later objects may remain ungrouped. Grain: One row per grouped court_dockets row; absent rows have no group."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -232,12 +238,12 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "3efd8eb073d303c9d563f786b87835750fdcbe9ca3e93d3eeafd10eeb1b2938e"
+      "value": "8d5665d464bfffa143df6cd7a450724e8f4e701f3d08aa6ea55f96206aa4437d"
     },
     {
       "vendor": "spicy-regs",
       "property": "tableJoinsSha256",
-      "value": "71d37aed0844e370cb1a799d7433a69726ad2f1547a9bff671ec50d526d10697"
+      "value": "1ccc3047c925cc11257ea2ebf3638d2e2cc68508e60b6167c71c85bde084acda"
     }
   ]
 }

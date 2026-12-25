@@ -25,8 +25,8 @@
       "physicalName": "nominations.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "Nominations",
-      "description": "One row per observed Congress.gov nomination revision, physically keyed `(congress, citation, update_date, source_revision_sha256)`; `citation` carries the part number.",
+      "businessName": "Nominations sent to the Senate",
+      "description": "People the president nominated for federal posts, and where each nomination stands, from the 108th Congress (2003) onward. Older versions are kept, so a nomination can appear more than once.",
       "properties": [
         {
           "name": "nomination_id",
@@ -304,7 +304,7 @@
           "description": "Whether this nomination's detail and both relationship lists were read successfully."
         }
       ],
-      "dataGranularityDescription": "One observed nomination revision, keyed by (congress, citation, update_date, source_revision_sha256); citation carries the part number.",
+      "dataGranularityDescription": "One version of one nomination.",
       "tags": [
         "subject:congress",
         "coverage:sampled"
@@ -326,6 +326,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "One row per observed Congress.gov nomination revision, physically keyed `(congress, citation, update_date, source_revision_sha256)`; `citation` carries the part number. Grain: One observed nomination revision, keyed by (congress, citation, update_date, source_revision_sha256); citation carries the part number."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -343,8 +348,8 @@
       "physicalName": "nominations_detail_reads.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "Nomination source reads",
-      "description": "Recorded nomination detail, committee, and hearing reads. A missing row means no recorded attempt; an empty response is a completed read.",
+      "businessName": "Which nominations have full details",
+      "description": "A maintenance log of attempts to fetch the committee and hearing details for each nomination. It lets you tell \"no hearing listed\" from \"not looked up\".",
       "properties": [
         {
           "name": "generation_id",
@@ -641,7 +646,7 @@
           "description": "Retained response locators and exact body digests for this requested source read."
         }
       ],
-      "dataGranularityDescription": "One recorded attempt to read a nomination detail, committee or hearing response.",
+      "dataGranularityDescription": "One attempt to fetch one nomination's details.",
       "tags": [
         "subject:congress",
         "coverage:not_a_range"
@@ -661,6 +666,11 @@
           "vendor": "spicy-regs",
           "property": "parquetFooterVerified",
           "value": false
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Recorded nomination detail, committee, and hearing reads. A missing row means no recorded attempt; an empty response is a completed read."
         },
         {
           "vendor": "ddk",
@@ -704,12 +714,12 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "3efd8eb073d303c9d563f786b87835750fdcbe9ca3e93d3eeafd10eeb1b2938e"
+      "value": "8d5665d464bfffa143df6cd7a450724e8f4e701f3d08aa6ea55f96206aa4437d"
     },
     {
       "vendor": "spicy-regs",
       "property": "tableJoinsSha256",
-      "value": "71d37aed0844e370cb1a799d7433a69726ad2f1547a9bff671ec50d526d10697"
+      "value": "1ccc3047c925cc11257ea2ebf3638d2e2cc68508e60b6167c71c85bde084acda"
     }
   ]
 }

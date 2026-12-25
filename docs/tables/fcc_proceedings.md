@@ -2,9 +2,13 @@
 
 # `fcc_proceedings`
 
-**FCC proceedings**
+**Federal Communications Commission proceedings**
 
-One FCC ECFS docket, keyed by its name, with native proceeding ID retained separately. Full validated creation-date walks refresh its status. Where ECFS has several documents for a name, selection prefers the original docket and then the latest edited record. Unnamed or undated records are excluded. ECFS is separate from Regulations.gov and requires an api.data.gov key. Titles are not complete topic descriptions; open dockets may have placeholder close dates.
+Dockets opened by the Federal Communications Commission, which runs its own system outside Regulations.gov. Covers proceedings created from 1991. The few with no creation date are left out.
+
+**One row.** One FCC docket.
+
+**Technical notes.** One FCC ECFS docket, keyed by its name, with native proceeding ID retained separately. Full validated creation-date walks refresh its status. Where ECFS has several documents for a name, selection prefers the original docket and then the latest edited record. Unnamed or undated records are excluded. ECFS is separate from Regulations.gov and requires an api.data.gov key. Titles are not complete topic descriptions; open dockets may have placeholder close dates.
 
 **Coverage.** True range: every proceeding ECFS dates, created from 1991 on, re-read whole each run so later closings and status changes are current. A proceeding with no created date is left out, because the API's date-range queries cannot reach it. *(measured 2026-09-28)*
 

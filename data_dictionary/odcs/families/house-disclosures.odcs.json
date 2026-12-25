@@ -24,8 +24,8 @@
       "physicalName": "house_disclosure_amendment_links.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "House reviewed amendment references",
-      "description": "One original-image-reviewed prior-filing-date reference in a retained amendment letter, bound to both PDF versions.",
+      "businessName": "Corrections to House trade reports",
+      "description": "Letters in which House members changed an earlier trade report, matched to that report by reading the originals. Covers only selected reports.",
       "properties": [
         {
           "name": "link_id",
@@ -244,7 +244,7 @@
           "description": "One-based reviewed page in the later PDF."
         }
       ],
-      "dataGranularityDescription": "One original-image-reviewed prior-filing-date reference in a retained amendment letter, bound to both PDF versions.",
+      "dataGranularityDescription": "One letter that points to one earlier report.",
       "tags": [
         "subject:congress",
         "coverage:sampled"
@@ -354,6 +354,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "One original-image-reviewed prior-filing-date reference in a retained amendment letter, bound to both PDF versions."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -368,8 +373,8 @@
       "physicalName": "house_disclosure_filings.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "House filing lookup",
-      "description": "One retained House index line, preserving every filing category and repeated DocID occurrence.",
+      "businessName": "House members' financial disclosure filings",
+      "description": "A list of financial disclosures filed with the House, of every type. Trades have been read only from selected reports. The rest are listed so you can find the original.",
       "properties": [
         {
           "name": "filing_id",
@@ -622,6 +627,13 @@
               "vendor": "spicy-regs",
               "property": "duckdbType",
               "value": "BIGINT"
+            },
+            {
+              "vendor": "ddk",
+              "property": "semantics",
+              "value": {
+                "default_aggregation": "none"
+              }
             }
           ],
           "description": "One-based physical line in the original yearFD.txt ZIP member."
@@ -643,7 +655,7 @@
           "description": "Parsed index filing date; null with explicit status when blank or unreadable."
         }
       ],
-      "dataGranularityDescription": "One retained House index line, preserving every filing category and repeated DocID occurrence.",
+      "dataGranularityDescription": "One entry in the House's list.",
       "tags": [
         "subject:congress",
         "coverage:sampled"
@@ -777,6 +789,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "One retained House index line, preserving every filing category and repeated DocID occurrence."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -791,8 +808,8 @@
       "physicalName": "house_disclosure_pages.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "House disclosure source pages",
-      "description": "One visited original PDF page, preserving native text and explicit image/layout failures.",
+      "businessName": "Pages of House members' trade reports",
+      "description": "The text of each page read from selected House trade reports, with pages that couldn't be read marked.",
       "properties": [
         {
           "name": "page_id",
@@ -917,7 +934,7 @@
           "description": "One-based page number in the original PDF."
         }
       ],
-      "dataGranularityDescription": "One visited original PDF page, preserving native text and explicit image/layout failures.",
+      "dataGranularityDescription": "One page of one report.",
       "tags": [
         "subject:congress",
         "coverage:sampled"
@@ -984,6 +1001,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "One visited original PDF page, preserving native text and explicit image/layout failures."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -998,8 +1020,8 @@
       "physicalName": "house_disclosure_reports.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "House disclosure report readings",
-      "description": "One explicitly selected P filing PDF reading, including refusals and the exact source/backend version.",
+      "businessName": "House members' trade reports",
+      "description": "Selected reports of stock and other trades filed with the House, and whether each could be read. Scanned forms often can't be.",
       "properties": [
         {
           "name": "report_id",
@@ -1263,7 +1285,7 @@
           "description": "Qualified native transaction observations emitted for this selected report; zero with refusal does not establish no transactions."
         }
       ],
-      "dataGranularityDescription": "One explicitly selected P filing PDF reading, including refusals and the exact source/backend version.",
+      "dataGranularityDescription": "One report and the result of reading it.",
       "tags": [
         "subject:congress",
         "coverage:sampled"
@@ -1330,6 +1352,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "One explicitly selected P filing PDF reading, including refusals and the exact source/backend version."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -1344,8 +1371,8 @@
       "physicalName": "house_disclosure_transactions.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "House reported transaction observations",
-      "description": "One qualified native PTR row with reported brackets, native blanks and every source-page fragment.",
+      "businessName": "Trades reported by House members",
+      "description": "Stock and other trades listed in selected reports filed with the House. Amounts are given as ranges. Reports that were scanned or not selected are missing, so no trade here doesn't mean none was made.",
       "properties": [
         {
           "name": "transaction_id",
@@ -1748,7 +1775,7 @@
           "description": "Parsed printed notification date."
         }
       ],
-      "dataGranularityDescription": "One qualified native PTR row with reported brackets, native blanks and every source-page fragment.",
+      "dataGranularityDescription": "One trade on one report.",
       "tags": [
         "subject:congress",
         "coverage:sampled"
@@ -1858,6 +1885,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "One qualified native PTR row with reported brackets, native blanks and every source-page fragment."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -1898,12 +1930,12 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "3efd8eb073d303c9d563f786b87835750fdcbe9ca3e93d3eeafd10eeb1b2938e"
+      "value": "8d5665d464bfffa143df6cd7a450724e8f4e701f3d08aa6ea55f96206aa4437d"
     },
     {
       "vendor": "spicy-regs",
       "property": "tableJoinsSha256",
-      "value": "71d37aed0844e370cb1a799d7433a69726ad2f1547a9bff671ec50d526d10697"
+      "value": "1ccc3047c925cc11257ea2ebf3638d2e2cc68508e60b6167c71c85bde084acda"
     }
   ]
 }

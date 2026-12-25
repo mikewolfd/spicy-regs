@@ -2,9 +2,13 @@
 
 # `fjc_appointments`
 
-**FJC appointment and reassignment observations**
+**Appointments of federal judges**
 
-FJC appointment and reassignment observations with exact retained FJC source evidence.
+Who nominated each federal judge, to which court, and when they were confirmed, from the Federal Judicial Center. A judge appointed more than once has several rows.
+
+**One row.** One appointment of one judge.
+
+**Technical notes.** FJC appointment and reassignment observations with exact retained FJC source evidence. Grain: One FJC snapshot, native nid and occupied source service group.
 
 **Coverage.** Not a range. Each selected complete FJC Article III flat export retains its native judge population and repeated service groups, including listed historical courts and recess appointees. Acquisition time identifies an observation, not a frozen publisher revision. Other federal judges and vacancy histories are outside this export. Earlier observations survive only when selected together or retained in prior generations. Missing later rows do not prove deletion; cross-source identities remain unresolved. *(measured 2026-11-13)*
 

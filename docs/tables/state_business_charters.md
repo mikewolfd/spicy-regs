@@ -4,7 +4,9 @@
 
 **U.S. state business charters**
 
-One row per jurisdiction-scoped state corporate charter filing (US-<STATE>|<charter_number>), partitioned by jurisdiction. Preserves charter numbers strictly as text (including leading zeros), keeps blank publisher status verbatim as 'unknown', and flags commercial registered-agent names and mail-drop/high-fanout addresses.
+One row per jurisdiction-scoped state corporate charter filing, partitioned by jurisdiction. Preserves charter numbers strictly as text (including leading zeros), keeps blank publisher status verbatim as 'unknown', and flags commercial registered-agent names and mail-drop or high-fanout addresses.
+
+**One row.** One row per composite state_charter_id (US-<STATE>|<charter_number>) in the latest verified state bulk snapshot.
 
 **Coverage.** Not a range. Pinned public Secretary of State bulk registry snapshot starting with the Connecticut Socrata canary (US-CT) and expanding to additional free bulk states; blocked endpoints are recorded as explicit unavailable_gap receipts without bypassing WAF or CAPTCHA gates. *(measured 2026-12-24)*
 

@@ -110,6 +110,11 @@ def test_ingested_values_reach_the_mirror_typed_with_null_and_zero_distinct(tmp_
             con.execute(f"SELECT column_name, column_type FROM (DESCRIBE '{result['comments']}')").fetchall()
         )
         assert described["duplicate_comments"] == "INTEGER" and described["subtype"] == "VARCHAR"
+        # The campaign's 15,851 submissions became one posting on June 5.
+        assert con.execute("""
+            SELECT day::VARCHAR, comment_count FROM read_parquet(?)
+            WHERE docket_id = 'EPA-HQ-OW-2022-0114' ORDER BY day
+        """, [str(result["daily"])]).fetchall() == [("2022-03-08", 1), ("2022-05-04", 1), ("2023-06-05", 1)]
         published = {
             row[0]: row[1:]
             for row in con.execute(

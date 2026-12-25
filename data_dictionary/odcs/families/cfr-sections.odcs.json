@@ -24,8 +24,8 @@
       "physicalName": "cfr_sections.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "Code of Federal Regulations sections",
-      "description": "One GovInfo annual CFR granule: a section, appendix or other structural unit. This is metadata, not regulatory body text. Enclosing parts come from annual volume PART headings, preserving compound and unusual numbering; printed section numbers alone do not identify a part. `cfr_ref` supplies the printed citation. Unchanged or unread volumes can retain earlier placement; the annual index package is excluded. A granule's GovInfo page is `https://www.govinfo.gov/app/details/{package_id}/{granule_id}`, composed from the identifiers and not stored (until 2026-11 only the per-row receipts held it).",
+      "businessName": "Sections of the Code of Federal Regulations",
+      "description": "Citations and headings for the sections of current federal regulations, from the yearly edition. The text of each regulation isn't included. Covers the 2025 edition and, for some titles, 2026.",
       "properties": [
         {
           "name": "granule_id",
@@ -218,7 +218,7 @@
           "description": "Granule `lastModified` when supplied, otherwise the enclosing package's `lastModified`. GovInfo's granule listing supplies none, so in practice every row carries its package's stamp."
         }
       ],
-      "dataGranularityDescription": "One GovInfo annual CFR granule: a section, appendix or other structural unit. This is metadata, not regulatory body text. Enclosing parts come from annual volume PART headings, preserving compound and unusual numbering; printed section numbers alone do not identify a part. `cfr_ref` supplies the printed citation. Unchanged or unread volumes can retain earlier placement; the annual index package is excluded. A granule's GovInfo page is `https://www.govinfo.gov/app/details/{package_id}/{granule_id}`, composed from the identifiers and not stored (until 2026-11 only the per-row receipts held it).",
+      "dataGranularityDescription": "One section, appendix or other part in one yearly edition.",
       "tags": [
         "subject:reference",
         "coverage:window"
@@ -238,6 +238,11 @@
           "vendor": "spicy-regs",
           "property": "parquetFooterVerified",
           "value": false
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "One GovInfo annual CFR granule: a section, appendix or other structural unit. This is metadata, not regulatory body text. Enclosing parts come from annual volume PART headings, preserving compound and unusual numbering; printed section numbers alone do not identify a part. `cfr_ref` supplies the printed citation. Unchanged or unread volumes can retain earlier placement; the annual index package is excluded. A granule's GovInfo page is `https://www.govinfo.gov/app/details/{package_id}/{granule_id}`, composed from the identifiers and not stored (until 2026-11 only the per-row receipts held it)."
         },
         {
           "vendor": "ddk",
@@ -280,12 +285,12 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "3efd8eb073d303c9d563f786b87835750fdcbe9ca3e93d3eeafd10eeb1b2938e"
+      "value": "8d5665d464bfffa143df6cd7a450724e8f4e701f3d08aa6ea55f96206aa4437d"
     },
     {
       "vendor": "spicy-regs",
       "property": "tableJoinsSha256",
-      "value": "71d37aed0844e370cb1a799d7433a69726ad2f1547a9bff671ec50d526d10697"
+      "value": "1ccc3047c925cc11257ea2ebf3638d2e2cc68508e60b6167c71c85bde084acda"
     }
   ]
 }

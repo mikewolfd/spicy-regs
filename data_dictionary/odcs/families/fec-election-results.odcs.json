@@ -24,8 +24,8 @@
       "physicalName": "fec_election_results.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "Official federal election results",
-      "description": "Official FEC Presidential, U.S. Senate, and U.S. House election results with exact source coordinates and explicit interpretation limits.",
+      "businessName": "Federal election results",
+      "description": "Official votes for president (2016 to 2024) and for Senate and House (2016 to 2022), from the Federal Election Commission. Includes primaries and runoffs. A candidate on several party lines can have several rows, so check before you add.",
       "properties": [
         {
           "name": "record_id",
@@ -454,6 +454,13 @@
               "vendor": "spicy-regs",
               "property": "duckdbType",
               "value": "INTEGER"
+            },
+            {
+              "vendor": "ddk",
+              "property": "semantics",
+              "value": {
+                "default_aggregation": "none"
+              }
             }
           ],
           "description": "Selected two-year FEC cycle or completed result edition."
@@ -475,7 +482,7 @@
           "description": "Exact integer votes where supplied; zero survives and missing or annotated nonnumeric text stays null."
         }
       ],
-      "dataGranularityDescription": "One native result row and vote column across reviewed Presidential, Senate, and House worksheets.",
+      "dataGranularityDescription": "One candidate's votes of one kind in one contest.",
       "tags": [
         "subject:campaign_finance",
         "coverage:window"
@@ -654,6 +661,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Official FEC Presidential, U.S. Senate, and U.S. House election results with exact source coordinates and explicit interpretation limits. Grain: One native result row and vote column across reviewed Presidential, Senate, and House worksheets."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -668,8 +680,8 @@
       "physicalName": "fec_election_workbook_rows.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "Official election workbook rows",
-      "description": "Official election workbook rows with exact source coordinates and explicit interpretation limits.",
+      "businessName": "Official election results spreadsheets, as published",
+      "description": "Every line of the Federal Election Commission's election results spreadsheets from 2016 to 2024. Totals and overlapping tables are included, so don't add up a whole column. For votes, use Federal election results.",
       "properties": [
         {
           "name": "record_id",
@@ -792,12 +804,19 @@
               "vendor": "spicy-regs",
               "property": "duckdbType",
               "value": "INTEGER"
+            },
+            {
+              "vendor": "ddk",
+              "property": "semantics",
+              "value": {
+                "default_aggregation": "none"
+              }
             }
           ],
           "description": "Selected two-year FEC cycle or completed result edition."
         }
       ],
-      "dataGranularityDescription": "One physical row in one retained worksheet.",
+      "dataGranularityDescription": "One line of one spreadsheet.",
       "tags": [
         "subject:campaign_finance",
         "coverage:window"
@@ -817,6 +836,11 @@
           "vendor": "spicy-regs",
           "property": "parquetFooterVerified",
           "value": false
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Official election workbook rows with exact source coordinates and explicit interpretation limits. Grain: One physical row in one retained worksheet."
         },
         {
           "vendor": "ddk",
@@ -859,12 +883,12 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "3efd8eb073d303c9d563f786b87835750fdcbe9ca3e93d3eeafd10eeb1b2938e"
+      "value": "8d5665d464bfffa143df6cd7a450724e8f4e701f3d08aa6ea55f96206aa4437d"
     },
     {
       "vendor": "spicy-regs",
       "property": "tableJoinsSha256",
-      "value": "71d37aed0844e370cb1a799d7433a69726ad2f1547a9bff671ec50d526d10697"
+      "value": "1ccc3047c925cc11257ea2ebf3638d2e2cc68508e60b6167c71c85bde084acda"
     }
   ]
 }

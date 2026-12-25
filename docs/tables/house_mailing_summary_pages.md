@@ -2,9 +2,13 @@
 
 # `house_mailing_summary_pages`
 
-**House mailing summary pages**
+**Pages read for House mailing costs**
 
-Selected original summary pages, including unread or unrecognized content.
+The report pages behind the House mailing cost datasets, including pages that couldn't be read. Covers selected pages of reports from July 2009 through June 2026.
+
+**One row.** One page of one House spending report.
+
+**Technical notes.** Selected original summary pages, including unread or unrecognized content.
 
 **Coverage.** Window. Selected native mailing and communications pages from House reports covering July 2009 through June 2026. Legacy postage-only tables, unread image or scan content, and unselected pages remain outside the qualified reading. *(measured 2026-11-28)*
 

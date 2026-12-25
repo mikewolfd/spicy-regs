@@ -59,15 +59,15 @@ def test_refspec_is_separately_pinned_and_optional_in_the_local_environment():
     locked = module.locked(ROOT / "uv.lock")
     assert "refspec" not in locked
     assert module.mismatches(locked, {}) == []
-    assert module.mismatches(locked, {"refspec": "0.1.0.dev31"}) == []
+    assert module.mismatches(locked, {"refspec": "0.1.0.dev32"}) == []
     assert module.mismatches(locked, {"refspec": "0.1.0.dev29"}) == [
-        "refspec 0.1.0.dev29 is installed; the vendored wheel pins 0.1.0.dev31",
+        "refspec 0.1.0.dev29 is installed; the vendored wheel pins 0.1.0.dev32",
     ]
 
 
 def test_wheel_verification_refuses_modified_bytes_and_symlinks(tmp_path):
     module = _lock_pins()
-    wheel = ROOT / "vendor/refspec-0.1.0.dev31-py3-none-any.whl"
+    wheel = ROOT / "vendor/refspec-0.1.0.dev32-py3-none-any.whl"
     command = ["lock_pins.py", "verify-wheel"]
     assert module.main([*command, str(wheel)]) == 0
     wrong = tmp_path / wheel.name
@@ -81,7 +81,7 @@ def test_wheel_verification_refuses_modified_bytes_and_symlinks(tmp_path):
 
 
 def test_image_verifies_the_wheel_before_pip_installs_it():
-    wheel = "/app/vendor/refspec-0.1.0.dev31-py3-none-any.whl"
+    wheel = "/app/vendor/refspec-0.1.0.dev32-py3-none-any.whl"
     dockerfile = DOCKERFILE.read_text(encoding="utf-8")
     assert dockerfile.index(f"lock_pins.py verify-wheel {wheel}") < dockerfile.index(
         f"pip install --no-deps -c /app/lock/constraints.txt {wheel}"
@@ -107,13 +107,92 @@ def test_image_uses_multistage_build_without_duplicate_source_or_wheels_in_runti
 
 def test_dockerfile_and_lock_pins_match_vendored_citations_wheel():
     import hashlib
+    import tomllib
 
     module = _lock_pins()
     req = module.local_wheel_requirement(ROOT / "uv.lock", "spicy-docs-citations").strip()
     wheel_rel, hash_flag = req.split(" --hash=sha256:")
     wheel = ROOT / wheel_rel
-    assert wheel.name == "spicy_docs_citations-1.2.3-py3-none-any.whl"
+    project = tomllib.loads((ROOT / "pyproject.toml").read_text())
+    assert wheel_rel == project["tool"]["uv"]["sources"]["spicy-docs-citations"]["path"]
     assert wheel.is_file()
     assert hashlib.sha256(wheel.read_bytes()).hexdigest() == hash_flag
     dockerfile = DOCKERFILE.read_text(encoding="utf-8")
     assert f"COPY {wheel_rel} /app/vendor/" in dockerfile
+
+
+def test_image_pins_the_resolver_only_and_uses_the_owners_locked_person_reader():
+    module = _lock_pins()
+    package, = [p for p in module._packages(ROOT / "uv.lock") if p["name"] == "spicy-docs-persons"]
+    wheel, = package["wheels"]
+    dockerfile = " ".join(DOCKERFILE.read_text().replace("\\\n", " ").split())
+    assert f"ADD --checksum={wheel['hash']} {wheel['url']} /app/vendor/" in dockerfile
+    assert re.search(r"ARG ENTITY_SOURCE=https://raw\.githubusercontent\.com/mikewolfd/spicyentities/[0-9a-f]{40} ", dockerfile)
+    files = re.findall(r"ADD --checksum=sha256:[0-9a-f]{64} \$\{ENTITY_SOURCE\}/(\S+) ", dockerfile)
+    assert sorted(files) == ["LICENSE", "NOTICE", "src/spicyentities/__init__.py", "src/spicyentities/names.py",
+                             "src/spicyentities/resolver.py"]
+    assert "CREATE VIRTUAL TABLE smoke USING fts5" in dockerfile
+
+
+def test_dockerfile_copies_all_pyproject_license_files_before_install():
+    import tomllib
+
+    project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]
+    assert project["license"] == "MIT"
+    license_files = project.get("license-files") or []
+    assert "LICENSE" in license_files
+
+    dockerfile = DOCKERFILE.read_text(encoding="utf-8")
+    builder_stage = dockerfile.split("FROM python:3.12-slim")[1]
+    install_idx = builder_stage.index("pip install --no-deps .")
+    pre_install = builder_stage[:install_idx]
+    copied_tokens: set[str] = set()
+    for line in pre_install.splitlines():
+        stripped = line.strip()
+        if stripped.startswith("COPY "):
+            parts = stripped.split()[1:]
+            # Exclude flags (--from=...) and the final destination token.
+            sources = [p for p in parts[:-1] if not p.startswith("--")]
+            copied_tokens.update(sources)
+    for rel_path in license_files:
+        assert (ROOT / rel_path).is_file(), f"Missing declared license file: {rel_path}"
+        assert rel_path in copied_tokens, (
+            f"Dockerfile builder stage must COPY {rel_path!r} before `pip install --no-deps .`"
+        )
+
+
+def test_built_wheel_declares_mit_and_includes_license(tmp_path):
+    import shutil
+    import subprocess
+    import zipfile
+
+    uv = shutil.which("uv")
+    assert uv is not None, "uv binary required to verify PEP 639 wheel license metadata"
+    # Mirror the exact build inputs copied by deploy/cloudflare/Dockerfile before `pip install --no-deps .`.
+    ctx = tmp_path / "docker-ctx"
+    ctx.mkdir()
+    for name in ("pyproject.toml", "README.md", "LICENSE"):
+        shutil.copy2(ROOT / name, ctx / name)
+    for dirname in ("src", "packaging"):
+        shutil.copytree(ROOT / dirname, ctx / dirname)
+
+    out_dir = tmp_path / "dist"
+    subprocess.run(
+        [uv, "build", "--wheel", "--no-sources", "--out-dir", str(out_dir), str(ctx)],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    wheels = list(out_dir.glob("spicy_regs-*.whl"))
+    assert len(wheels) == 1
+    with zipfile.ZipFile(wheels[0]) as zf:
+        metadata_names = [n for n in zf.namelist() if n.endswith(".dist-info/METADATA")]
+        assert len(metadata_names) == 1
+        metadata = zf.read(metadata_names[0]).decode("utf-8")
+        assert "License-Expression: MIT\n" in metadata
+        assert "License-File: LICENSE\n" in metadata
+        license_names = [n for n in zf.namelist() if n.endswith(".dist-info/licenses/LICENSE")]
+        assert len(license_names) == 1
+        packaged = zf.read(license_names[0])
+        assert packaged == (ROOT / "LICENSE").read_bytes()
+        assert len(packaged) > 500

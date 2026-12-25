@@ -2,9 +2,13 @@
 
 # `irs990_filings`
 
-**IRS Form 990 nonprofit filings**
+**Nonprofit tax returns (Form 990)**
 
-Multi-year IRS Form 990 nonprofit return headers, Part I financial totals, and Part VIII/IX reconciliations partitioned by submission_year.
+Income, spending and assets that larger nonprofits reported to the IRS on Form 990. Shorter forms filed by small nonprofits and private foundations aren't included. Amended returns are separate rows.
+
+**One row.** One Form 990 return.
+
+**Technical notes.** Multi-year IRS Form 990 nonprofit return headers, Part I financial totals, and Part VIII/IX reconciliations partitioned by submission_year. Grain: One Form 990 filing per filing_id across all submission years. Distinct amended returns remain separate rows.
 
 **Coverage.** Window. Multi-year Form 990 streaming population across official IRS TEOS annual indexes and bulk XML archives for visually qualified schema cohorts (2016v3.* through 2025v4.*), partitioned by submission_year. Form 990-EZ, Form 990-PF, Form 990-T, and separate non-XML Form 990-N e-Postcard filings are excluded from financial interpretation (with exact per-year exclusion counts retained in the build population summary). Political organization Forms 8871/8872 live separately in irs-527 and are never conflated here. No donor completeness claim. *(measured 2026-11-28)*
 

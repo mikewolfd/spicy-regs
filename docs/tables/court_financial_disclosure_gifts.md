@@ -2,9 +2,13 @@
 
 # `court_financial_disclosure_gifts`
 
-**CourtListener AO-10 gifts**
+**Gifts reported by federal judges**
 
-Disclosed gifts received by federal judges (donor/source, description, and reported dollar value text) extracted from AO-10 Part V.
+Gifts that judges listed on their financial disclosure reports, with the giver and the value as written.
+
+**One row.** One gift on one report.
+
+**Technical notes.** Disclosed gifts received by federal judges (donor/source, description, and reported dollar value text) extracted from AO-10 Part V. Grain: One AO-10 Part V gift entry in the pinned CourtListener bulk export (`gift_id`).
 
 **Coverage.** Not a range. Complete CourtListener AO-10 Part V judicial gifts table from the pinned quarterly bulk export (`2026-09-30`), refreshed quarterly. *(measured 2026-12-03)*
 

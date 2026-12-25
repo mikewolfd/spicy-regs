@@ -2,9 +2,13 @@
 
 # `cbo_eval_baseline_changes`
 
-**CBO baseline revision changes**
+**Why federal budget projections changed**
 
-Legislative, economic, and technical revisions recorded between CBO baseline releases.
+How new laws, the economy and technical updates changed each Congressional Budget Office projection from 1983 to 2026. For revenue, only the effects of new laws are listed.
+
+**One row.** One reason for change to one budget item for one fiscal year.
+
+**Technical notes.** Legislative, economic, and technical revisions recorded between CBO baseline releases. Grain: One component, category, subcategory, revision baseline date, change category, and projected fiscal year revision.
 
 **Coverage.** True range. Complete US-CBO/eval-projections input_data/baseline_changes.csv spanning 1983-2026 revision dates across Legislative, Economic, and Technical categories for outlays, deficits, and revenues (only Legislative changes are published for revenues). *(measured 2026-11-27)*
 

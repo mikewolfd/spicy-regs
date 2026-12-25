@@ -23,8 +23,8 @@
       "physicalName": "fcc_filings.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "FCC filings",
-      "description": "One FCC ECFS submission, including comments, replies, ex-parte notices and letters, keyed by `id_submission`. The public API requires an api.data.gov key. Incremental received-date windows reconcile unique filing IDs with FCC's total response header; crowded selections use reconciled submission-timestamp partitions. A first run defaults to the trailing 30 days; earlier history requires an explicit date or proceeding scope.",
+      "businessName": "Comments and filings sent to the Federal Communications Commission",
+      "description": "Comments, replies, letters and other papers sent to the Federal Communications Commission. Covers filings received from August 24, 2026. Older ones appear only for some proceedings.",
       "properties": [
         {
           "name": "id_submission",
@@ -39,7 +39,8 @@
           ],
           "primaryKey": true,
           "primaryKeyPosition": 1,
-          "description": "ECFS submission id (e.g. `26109947027`). Primary key / dedup key. The filing's page on fcc.gov is `https://www.fcc.gov/ecfs/filing/<id_submission>`: the former `filing_url` column, which this table does not hold."
+          "description": "ECFS submission id (e.g. `26109947027`). Primary key / dedup key. The filing's page on fcc.gov is `https://www.fcc.gov/ecfs/filing/<id_submission>`: the former `filing_url` column, which this table does not hold.",
+          "businessName": "Submission ID"
         },
         {
           "name": "proceedings",
@@ -215,7 +216,8 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "`Y` if the filing is ex-parte or late-filed, else `N`."
+          "description": "`Y` if the filing is ex-parte or late-filed, else `N`.",
+          "businessName": "Ex parte or late filed"
         },
         {
           "name": "filers",
@@ -474,7 +476,7 @@
           "description": "Latest retained extraction results in source order: URL, status, body digest, page count, error and matching offered document positions. Null means no result was recorded; an empty list means the retained result list was empty. Repeated offers keep every position. Capture custody and extracted-text access remain unverified. Stored as native nested values; list order, repeated values, null and empty collections remain distinct."
         }
       ],
-      "dataGranularityDescription": "One FCC ECFS submission, including comments, replies, ex-parte notices and letters, keyed by `id_submission`. The public API requires an api.data.gov key. Incremental received-date windows reconcile unique filing IDs with FCC's total response header; crowded selections use reconciled submission-timestamp partitions. A first run defaults to the trailing 30 days; earlier history requires an explicit date or proceeding scope.",
+      "dataGranularityDescription": "One filing.",
       "tags": [
         "subject:rulemaking",
         "coverage:window"
@@ -494,6 +496,11 @@
           "vendor": "spicy-regs",
           "property": "parquetFooterVerified",
           "value": false
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "One FCC ECFS submission, including comments, replies, ex-parte notices and letters, keyed by `id_submission`. The public API requires an api.data.gov key. Incremental received-date windows reconcile unique filing IDs with FCC's total response header; crowded selections use reconciled submission-timestamp partitions. A first run defaults to the trailing 30 days; earlier history requires an explicit date or proceeding scope."
         },
         {
           "vendor": "ddk",
@@ -534,12 +541,12 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "3efd8eb073d303c9d563f786b87835750fdcbe9ca3e93d3eeafd10eeb1b2938e"
+      "value": "8d5665d464bfffa143df6cd7a450724e8f4e701f3d08aa6ea55f96206aa4437d"
     },
     {
       "vendor": "spicy-regs",
       "property": "tableJoinsSha256",
-      "value": "71d37aed0844e370cb1a799d7433a69726ad2f1547a9bff671ec50d526d10697"
+      "value": "1ccc3047c925cc11257ea2ebf3638d2e2cc68508e60b6167c71c85bde084acda"
     }
   ]
 }

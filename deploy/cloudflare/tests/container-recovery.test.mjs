@@ -29,6 +29,18 @@ test("SDK entrypoint embeds the same launch owner used by the image", () => {
   assert.deepEqual(new McpContainer({}, {}).entrypoint, ["python", "-c", startup]);
 });
 
+test("resolver deployment forwards its independent pins alongside existing reader identity", () => {
+  const pins = {
+    SPICYENTITIES_RESOLVER_PUBLICATION_SHA256: "a".repeat(64),
+    SPICYENTITIES_RESOLVER_SEAL_SHA256: "b".repeat(64),
+    SPICY_REGS_FEC_RELEASE_SHA256: "sha256:" + "c".repeat(64),
+    SPICY_REGS_CONSUMER_IMAGE_DIGEST: "sha256:" + "d".repeat(64),
+  };
+  const vars = new McpContainer({}, pins).envVars;
+  for (const [key, value] of Object.entries(pins)) assert.equal(vars[key], value);
+  assert.equal("SPICYENTITIES_RESOLVER_DIR" in vars, false);
+});
+
 test("container forwards optional SPICYGOV_FEC_INSIGHTS_URL cleanly and fails closed on invalid URLs", () => {
   assert.equal(new McpContainer({}, {}).envVars.SPICYGOV_FEC_INSIGHTS_URL, "");
   const custom = "https://data.spicygov.ai/spicygov/fec-insights/current.json";

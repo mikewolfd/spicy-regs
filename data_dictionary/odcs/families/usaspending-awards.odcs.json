@@ -24,8 +24,8 @@
       "physicalName": "usaspending_archive_members.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "USAspending original archive members",
-      "description": "Original CSV member identities, literal headers, drift and observed transaction counts.",
+      "businessName": "Files behind the Denali Commission awards",
+      "description": "A maintenance log of the USAspending files used for the Denali Commission datasets, with the number of records in each.",
       "properties": [
         {
           "name": "archive_sha256",
@@ -194,7 +194,7 @@
           "description": "Pinned mapping fields absent from this member. Required source or financial fields refuse the build."
         }
       ],
-      "dataGranularityDescription": "One archive and native CSV member.",
+      "dataGranularityDescription": "One file.",
       "tags": [
         "subject:spending",
         "coverage:sampled"
@@ -216,6 +216,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Original CSV member identities, literal headers, drift and observed transaction counts. Grain: One archive and native CSV member."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -231,8 +236,8 @@
       "physicalName": "usaspending_awards.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "USAspending selected awards",
-      "description": "One selected archive and native award, with selected-year transaction obligations and separately stated lifetime award totals.",
+      "businessName": "Denali Commission awards",
+      "description": "Awards made by the Denali Commission, a small federal agency for Alaska, in fiscal year 2025. From USAspending. No other agency is covered yet. The year's amount and the award's lifetime total are separate, so don't add them.",
       "properties": [
         {
           "name": "archive_sha256",
@@ -420,7 +425,7 @@
           "description": "Latest contributing selected transaction action date; not necessarily the lifetime latest action."
         }
       ],
-      "dataGranularityDescription": "One archive and native award key.",
+      "dataGranularityDescription": "One award.",
       "tags": [
         "subject:spending",
         "coverage:sampled"
@@ -542,6 +547,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "One selected archive and native award, with selected-year transaction obligations and separately stated lifetime award totals. Grain: One archive and native award key."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -557,8 +567,8 @@
       "physicalName": "usaspending_transactions.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "USAspending award transactions",
-      "description": "Native transactions for one declared agency, fiscal year and award family, retaining exact obligations and original row coordinates.",
+      "businessName": "Changes to Denali Commission awards",
+      "description": "Each award, increase or cut to awards made by the Denali Commission, a small federal agency for Alaska, in fiscal year 2025. From USAspending. No other agency is covered yet. The amounts are money promised, not money paid out.",
       "properties": [
         {
           "name": "archive_sha256",
@@ -789,9 +799,42 @@
               "vendor": "spicy-regs",
               "property": "duckdbType",
               "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:entity"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:geography:concept:state-abbr"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Two-letter uppercase USPS/ANSI postal abbreviation for a U.S. state, District of Columbia, territory, or freely associated area, e.g. AL, CT, DC, PR."
             }
           ],
-          "description": "Recipient location, separate from the place where the work occurs."
+          "description": "Recipient location, separate from the place where the work occurs.",
+          "logicalTypeOptions": {
+            "pattern": "^[A-Z]{2}$"
+          },
+          "authoritativeDefinitions": [
+            {
+              "type": "canonicalUrl",
+              "url": "https://pe.usps.com/text/pub28/28apb.htm"
+            },
+            {
+              "type": "canonicalUrl",
+              "url": "https://www.census.gov/library/reference/code-lists/ansi.html"
+            }
+          ]
         },
         {
           "name": "place_of_performance_state_name",
@@ -959,7 +1002,7 @@
           "description": "All literal source cells keyed by native headers. Empty strings stay empty; unknown fields survive. An absent column remains absent."
         }
       ],
-      "dataGranularityDescription": "One archive and native transaction key.",
+      "dataGranularityDescription": "One change to one award.",
       "tags": [
         "subject:spending",
         "coverage:sampled"
@@ -1112,6 +1155,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Native transactions for one declared agency, fiscal year and award family, retaining exact obligations and original row coordinates. Grain: One archive and native transaction key."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -1153,12 +1201,12 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "3efd8eb073d303c9d563f786b87835750fdcbe9ca3e93d3eeafd10eeb1b2938e"
+      "value": "8d5665d464bfffa143df6cd7a450724e8f4e701f3d08aa6ea55f96206aa4437d"
     },
     {
       "vendor": "spicy-regs",
       "property": "tableJoinsSha256",
-      "value": "71d37aed0844e370cb1a799d7433a69726ad2f1547a9bff671ec50d526d10697"
+      "value": "1ccc3047c925cc11257ea2ebf3638d2e2cc68508e60b6167c71c85bde084acda"
     }
   ]
 }

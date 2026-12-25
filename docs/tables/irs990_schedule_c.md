@@ -6,6 +6,8 @@
 
 The source element identifies each disclosure. Keep filing organization and affiliated group totals separate. An indicator or an amount in a different period cannot establish current lobbying expenditures.
 
+**One row.** One direct item on Schedule C, excluding supplemental narratives.
+
 **Coverage.** Window. Local review covers the retained 2023_TEOS_XML_01A archive. Annual coverage depends on the selected forms and qualified versions. Missing groups cannot establish zero activity. *(measured 2026-12-20)*
 
 - **Parquet file:** `irs990_schedule_c.parquet`

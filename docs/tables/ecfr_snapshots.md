@@ -2,9 +2,13 @@
 
 # `ecfr_snapshots`
 
-**Dated eCFR snapshot observations**
+**Dates for which federal regulations were saved**
 
-One original eCFR response observed under an explicit dated selection. Titles, parts and sections retain the selection scope and publisher metadata.
+Shows which parts of the online Code of Federal Regulations were saved, and for which dates. It isn't a full history.
+
+**One row.** One saved copy of one part on one date.
+
+**Technical notes.** One original eCFR response observed under an explicit dated selection. Titles, parts and sections retain the selection scope and publisher metadata.
 
 **Coverage.** Sampled. Selected dated original responses only. A retained response establishes its selected source scope, not a complete historical eCFR census. *(measured 2026-10-10)*
 

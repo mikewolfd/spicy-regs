@@ -24,8 +24,8 @@
       "physicalName": "irs990_filings.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "IRS Form 990 nonprofit filings",
-      "description": "Multi-year IRS Form 990 nonprofit return headers, Part I financial totals, and Part VIII/IX reconciliations partitioned by submission_year.",
+      "businessName": "Nonprofit tax returns (Form 990)",
+      "description": "Income, spending and assets that larger nonprofits reported to the IRS on Form 990. Shorter forms filed by small nonprofits and private foundations aren't included. Amended returns are separate rows.",
       "properties": [
         {
           "name": "filing_id",
@@ -420,7 +420,7 @@
           "description": "Part I current-year grants and similar amounts paid in reported whole US dollars as exact decimal(38,0); no scaling, currency conversion or invented zero."
         }
       ],
-      "dataGranularityDescription": "One Form 990 filing per filing_id across all submission years. Distinct amended returns remain separate rows.",
+      "dataGranularityDescription": "One Form 990 return.",
       "tags": [
         "subject:reference",
         "coverage:window"
@@ -442,6 +442,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Multi-year IRS Form 990 nonprofit return headers, Part I financial totals, and Part VIII/IX reconciliations partitioned by submission_year. Grain: One Form 990 filing per filing_id across all submission years. Distinct amended returns remain separate rows."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -456,8 +461,8 @@
       "physicalName": "irs990_grants.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "IRS Form 990 Schedule I domestic organization grants",
-      "description": "Repeated Schedule I Part II domestic organization grant entries partitioned by submission_year; cash and noncash assistance remain separate.",
+      "businessName": "Grants made by nonprofits",
+      "description": "Grants to organizations and governments in the United States, as nonprofits reported them on Form 990. Cash and other help are kept apart. Grants to individuals and foreign groups aren't included.",
       "properties": [
         {
           "name": "filing_id",
@@ -701,7 +706,7 @@
           "description": "Schedule I Part II noncash assistance in reported whole US dollars as exact decimal(38,0); no scaling, currency conversion or invented zero."
         }
       ],
-      "dataGranularityDescription": "One source-ordered repeated Schedule I Part II recipient entry in a Form 990 filing.",
+      "dataGranularityDescription": "One recipient listed on one return.",
       "tags": [
         "subject:reference",
         "coverage:window"
@@ -829,6 +834,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Repeated Schedule I Part II domestic organization grant entries partitioned by submission_year; cash and noncash assistance remain separate. Grain: One source-ordered repeated Schedule I Part II recipient entry in a Form 990 filing."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -844,8 +854,8 @@
       "physicalName": "irs990_officers.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "IRS Form 990 Part VII personnel and institutional trustee entries",
-      "description": "Repeated Part VII Section A officer, director, trustee, key-employee, and corporate-trustee entries with separately reported compensation, partitioned by submission_year.",
+      "businessName": "Pay of nonprofit leaders",
+      "description": "Officers, directors, trustees and key employees listed on nonprofits' Form 990 tax returns, with the pay reported for each. Shorter forms and private foundations aren't included.",
       "properties": [
         {
           "name": "filing_id",
@@ -1128,7 +1138,7 @@
           "description": "Part VII other compensation in reported whole US dollars as exact decimal(38,0); no scaling, currency conversion or invented zero."
         }
       ],
-      "dataGranularityDescription": "One source-ordered repeated Part VII Section A entry in a Form 990 filing.",
+      "dataGranularityDescription": "One person or trustee listed on one return.",
       "tags": [
         "subject:reference",
         "coverage:window"
@@ -1199,6 +1209,11 @@
           "vendor": "spicy-regs",
           "property": "parquetFooterVerified",
           "value": false
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Repeated Part VII Section A officer, director, trustee, key-employee, and corporate-trustee entries with separately reported compensation, partitioned by submission_year. Grain: One source-ordered repeated Part VII Section A entry in a Form 990 filing."
         },
         {
           "vendor": "ddk",
@@ -3012,12 +3027,12 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "3efd8eb073d303c9d563f786b87835750fdcbe9ca3e93d3eeafd10eeb1b2938e"
+      "value": "8d5665d464bfffa143df6cd7a450724e8f4e701f3d08aa6ea55f96206aa4437d"
     },
     {
       "vendor": "spicy-regs",
       "property": "tableJoinsSha256",
-      "value": "71d37aed0844e370cb1a799d7433a69726ad2f1547a9bff671ec50d526d10697"
+      "value": "1ccc3047c925cc11257ea2ebf3638d2e2cc68508e60b6167c71c85bde084acda"
     }
   ]
 }

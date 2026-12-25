@@ -2,9 +2,13 @@
 
 # `house_communications_detail_reads`
 
-**House communication source reads**
+**Which House communications have full details**
 
-Recorded House communication detail reads, including failed responses. A missing attempt remains unread.
+A maintenance log of attempts to fetch the full details of papers sent to the House, including attempts that failed.
+
+**One row.** One attempt to fetch one communication's details.
+
+**Technical notes.** Recorded House communication detail reads, including failed responses. A missing attempt remains unread.
 
 **Coverage.** Not a range. Recorded attempts or producer outputs in the selected generation only; absent checkpoints and unobserved responses remain unknown. *(measured 2026-10-06)*
 

@@ -100,9 +100,10 @@ def test_a_held_kind_without_a_route_is_a_complete_empty_selection(monkeypatch):
 
 
 def test_every_route_is_a_kind_a_writer_emits():
-    from spicy_regs.citation_resolution import CITE_KINDS, ROUTES
+    from spicy_regs.citation_resolution import CITE_KINDS, ENGINE_BULK_CITATION_KINDS, ROUTES
 
-    assert set(ROUTES) <= set(CITE_KINDS)
+    assert set(ROUTES) <= set(CITE_KINDS) | set(ENGINE_BULK_CITATION_KINDS)
+    assert set(ROUTES) - set(CITE_KINDS) == {"cfr_part"}
 
 
 # S5-1 EXPAND: the page boundary is stable, the end is stated, and nothing is guessed.

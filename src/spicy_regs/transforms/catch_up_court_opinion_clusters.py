@@ -30,7 +30,7 @@ import pyarrow.parquet as pq
 from loguru import logger
 from rulespec_artifacts import publish_directory_no_replace
 
-from spicy_regs.parquet_layout import ParquetWriter
+from spicy_regs.parquet_layout import BufferedParquetWriter, table_layout
 from spicy_regs import court_bulk
 from spicy_regs.court_subjects import SUBJECT_SCHEMAS, normalize_court_row
 from spicy_regs.processing_checkpoints import custom_metadata
@@ -139,7 +139,8 @@ def _append_native(prior: Path, delta: Path, destination: Path, *, guard) -> Non
     ids = pq.read_table(delta, columns=["cluster_id"])["cluster_id"]
     if len(pc.call_function("unique", [ids])) != len(ids) or ids.null_count:
         raise ValueError("Court catch-up delta repeats or omits a cluster identity")
-    with ParquetWriter(destination, schema, compression="zstd") as writer:
+    layout = table_layout(DATASET)
+    with BufferedParquetWriter(destination, schema, compression="zstd", layout=layout) as writer:
         writer.add_key_value_metadata(custom_metadata(prior))
         for source in (prior, delta):
             with pq.ParquetFile(source) as parquet:
@@ -152,7 +153,7 @@ def _append_native(prior: Path, delta: Path, destination: Path, *, guard) -> Non
                         )
                         if pc.call_function("any", [overlap]).as_py():
                             raise ValueError("Court catch-up delta overlaps the selected prior")
-                    writer.write_batch(with_cluster_source_link(batch), row_group_size=BATCH_ROWS)
+                    writer.write_batch(with_cluster_source_link(batch))
 
 
 def catch_up_court_opinion_clusters(

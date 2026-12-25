@@ -92,7 +92,8 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Primary business DBA name when distinct from legal_name."
+          "description": "Primary business DBA name when distinct from legal_name.",
+          "businessName": "Doing business as"
         },
         {
           "name": "cik",
@@ -162,6 +163,7 @@
             }
           ],
           "description": "Optional 20-character ISO 17442 LEI reported on Item 1.N.",
+          "businessName": "Legal Entity Identifier",
           "logicalTypeOptions": {
             "pattern": "^[A-Z0-9]{20}$"
           }
@@ -311,7 +313,7 @@
       "logicalType": "object",
       "physicalType": "parquet",
       "businessName": "SEC FOIA Form ADV Schedule A direct owners",
-      "description": "Direct owners of SEC RIAs and ERAs from monthly FOIA Schedule A CSVs. Natural-person rows (DE/FE/I = I) set owner_org_name=NULL and audience=internal_evidence_only.",
+      "description": "Direct owners of SEC RIAs and ERAs from monthly FOIA Schedule A CSVs. Natural-person rows (DE/FE/I = I) null out organization owner names and stay internal evidence only.",
       "properties": [
         {
           "name": "crd_number",
@@ -656,7 +658,7 @@
       "logicalType": "object",
       "physicalType": "parquet",
       "businessName": "SEC FOIA Form ADV Schedule B indirect owners",
-      "description": "Indirect owners of SEC RIAs and ERAs from monthly FOIA Schedule B CSVs. Natural-person rows (DE/FE/I = I) set owner_org_name=NULL and audience=internal_evidence_only.",
+      "description": "Indirect owners of SEC RIAs and ERAs from monthly FOIA Schedule B CSVs. Natural-person rows (DE/FE/I = I) null out organization owner names and stay internal evidence only.",
       "properties": [
         {
           "name": "crd_number",
@@ -1039,12 +1041,12 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "3efd8eb073d303c9d563f786b87835750fdcbe9ca3e93d3eeafd10eeb1b2938e"
+      "value": "8d5665d464bfffa143df6cd7a450724e8f4e701f3d08aa6ea55f96206aa4437d"
     },
     {
       "vendor": "spicy-regs",
       "property": "tableJoinsSha256",
-      "value": "71d37aed0844e370cb1a799d7433a69726ad2f1547a9bff671ec50d526d10697"
+      "value": "1ccc3047c925cc11257ea2ebf3638d2e2cc68508e60b6167c71c85bde084acda"
     }
   ]
 }

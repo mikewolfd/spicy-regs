@@ -55,6 +55,7 @@ def test_contiguous_html_quotes_prove_all_visible_ranges_in_one_render(monkeypat
         "<p>See <em>10 U.S.C.</em> § 123.</p><template>10 U.S.C. § 123</template>"
     )
     rendered = renderer.html_text(visible, visible_only=True)
+    assert rendered is not None
     phrases = (
         "5 U.S.C. § 552",
         "18 U.S.C. § 1001",

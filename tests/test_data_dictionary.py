@@ -370,7 +370,8 @@ def test_bundled_mcp_metadata_matches_dictionary_and_provider():
     assert committed == fresh, "table_metadata.json is stale; run 'uv run spicy-regs-dict generate'"
     assert committed["dockets"]["identity_columns"] == ["docket_id"]
     assert committed["member_votes"]["identity_columns"] == list(dd.subject_policies()["member_votes"].identity_fields)
-    assert committed["member_votes"]["grain"] == dd.contract_grain("member_votes")
+    assert committed["member_votes"]["grain"] == dd.load_descriptions()["member_votes"]["grain"]
+    assert "One row per member's position" in committed["member_votes"]["technical_notes"]
 
 
 def test_check_rejects_undeclared_identity_column():
@@ -1209,3 +1210,10 @@ def test_interim_note_version_checks_declare_packaging_as_core_dependency():
     assert dd._wheel_past("0.85.0", "0.85.0+readers.20261202.10") is False
     expired = dd.interim_note_errors("t", "Note text (interim until spicy-docs > 0.85.0)", "0.85.1")
     assert len(expired) == 1 and "expired" in expired[0]
+
+
+def test_labels_are_unique_and_never_a_raw_table_name():
+    descriptions = dd.load_descriptions()
+    labels = [entry["label"] for entry in descriptions.values()]
+    assert len(set(labels)) == len(labels)
+    assert [table for table, entry in descriptions.items() if "_" in entry["label"] + entry["summary"]] == []

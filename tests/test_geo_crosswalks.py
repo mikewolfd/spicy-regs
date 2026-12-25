@@ -1,0 +1,636 @@
+"""Unit, contract, ratio-conservation, negative-control, and plain-SQL join tests for geo-crosswalks (ss-5s7x)."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import math
+from pathlib import Path
+
+import duckdb
+import pyarrow as pa
+import pyarrow.parquet as pq
+import pytest
+
+from spicy_regs import data_dictionary as dd
+from spicy_regs import local_publication, mcp_server, odcs_contracts, table_joins
+from spicy_regs.pipelines import geo_crosswalks as pipeline
+from spicy_regs.transforms import build_geo_crosswalks as builder
+
+
+def _write_corpus_file(
+    directory: Path,
+    filename: str,
+    rows: list[dict],
+    *,
+    raw_sha256: str | dict[str, str],
+    source_urls: list[str],
+    schema: pa.Schema | None = None,
+) -> Path:
+    path = directory / filename
+    tbl = pa.Table.from_pylist(rows, schema=schema) if schema is not None else pa.Table.from_pylist(rows)
+    pq.write_table(tbl, path)
+    digest = hashlib.sha256(path.read_bytes()).hexdigest()
+    meta = {
+        "artifact": filename,
+        "parquet_sha256": digest,
+        "raw_sha256": raw_sha256,
+        "size_bytes": path.stat().st_size,
+        "row_count": len(rows),
+        "col_count": tbl.num_columns,
+        "source_urls": source_urls,
+    }
+    Path(f"{path}.sha256.json").write_text(json.dumps(meta, indent=2, sort_keys=True), encoding="utf-8")
+    return path
+
+
+def _cd119_county_fixture_rows() -> list[dict]:
+    """Mathematically self-consistent Census 119th CD -> 2022 county rows matching the CT town bridge."""
+    return [
+        # CT Planning Region 09110 split across 0901 (land=400, water=15) and 0902 (land=400, water=15)
+        {
+            "congress": 119, "cd_geoid_119": "0901", "cd_name": "Congressional District 1",
+            "State_Abbr": "CT", "county_fips_2022": "09110", "county_name": "Capitol Planning Region",
+            "via_ct_town_bridge": True, "arealand_cd": 400, "areawater_cd": 15,
+            "arealand_county": 800, "areawater_county": 30, "arealand_part": 400, "areawater_part": 15,
+            "county_land_share_in_cd": 0.5, "cd_land_share_from_county": 1.0,
+            "county_cd_count": 2, "is_split_county": True, "cd_exact_land_share": 0.0, "requires_manski_bounds": True,
+        },
+        {
+            "congress": 119, "cd_geoid_119": "0902", "cd_name": "Congressional District 2",
+            "State_Abbr": "CT", "county_fips_2022": "09110", "county_name": "Capitol Planning Region",
+            "via_ct_town_bridge": True, "arealand_cd": 400, "areawater_cd": 15,
+            "arealand_county": 800, "areawater_county": 30, "arealand_part": 400, "areawater_part": 15,
+            "county_land_share_in_cd": 0.5, "cd_land_share_from_county": 1.0,
+            "county_cd_count": 2, "is_split_county": True, "cd_exact_land_share": 0.0, "requires_manski_bounds": True,
+        },
+        # DC non-voting delegate 1198
+        {
+            "congress": 119, "cd_geoid_119": "1198", "cd_name": "Delegate District (at Large)",
+            "State_Abbr": "DC", "county_fips_2022": "11001", "county_name": "District of Columbia",
+            "via_ct_town_bridge": False, "arealand_cd": 500, "areawater_cd": 50,
+            "arealand_county": 500, "areawater_county": 50, "arealand_part": 500, "areawater_part": 50,
+            "county_land_share_in_cd": 1.0, "cd_land_share_from_county": 1.0,
+            "county_cd_count": 1, "is_split_county": False, "cd_exact_land_share": 1.0, "requires_manski_bounds": False,
+        },
+        # NH Rockingham County (33015): 1 positive-land CD (3301) + 1 zero-land water-only district (33ZZ)
+        {
+            "congress": 119, "cd_geoid_119": "33ZZ", "cd_name": "Congressional Districts not defined",
+            "State_Abbr": "NH", "county_fips_2022": "33015", "county_name": "Rockingham County",
+            "via_ct_town_bridge": False, "arealand_cd": 0, "areawater_cd": 131522062,
+            "arealand_county": 1800, "areawater_county": 131522162, "arealand_part": 0, "areawater_part": 131522062,
+            "county_land_share_in_cd": 0.0, "cd_land_share_from_county": 1.0,
+            "county_cd_count": 1, "is_split_county": False, "cd_exact_land_share": 0.0, "requires_manski_bounds": True,
+        },
+        {
+            "congress": 119, "cd_geoid_119": "3301", "cd_name": "Congressional District 1",
+            "State_Abbr": "NH", "county_fips_2022": "33015", "county_name": "Rockingham County",
+            "via_ct_town_bridge": False, "arealand_cd": 1800, "areawater_cd": 100,
+            "arealand_county": 1800, "areawater_county": 131522162, "arealand_part": 1800, "areawater_part": 100,
+            "county_land_share_in_cd": 1.0, "cd_land_share_from_county": 1.0,
+            "county_cd_count": 1, "is_split_county": False, "cd_exact_land_share": 1.0, "requires_manski_bounds": False,
+        },
+    ]
+
+
+def _ct_town_bridge_fixture_rows() -> list[dict]:
+    """CT town rows aggregating identically to 0901 (400 land, 15 water) and 0902 (400 land, 15 water)."""
+    return [
+        {
+            "congress": 119, "cd_geoid_119": "0901", "cd_name": "Congressional District 1",
+            "State_Abbr": "CT", "ct_town_fips": "0900331240", "town_name": "GLASTONBURY TOWN",
+            "county_fips_2020": "09003", "county_fips_2022": "09110",
+            "arealand_cd": 400, "arealand_cousub": 500, "arealand_part": 100, "areawater_part": 5,
+            "town_land_share_in_cd": 0.2, "cd_land_share_from_town": 0.25,
+        },
+        {
+            "congress": 119, "cd_geoid_119": "0902", "cd_name": "Congressional District 2",
+            "State_Abbr": "CT", "ct_town_fips": "0900331240", "town_name": "GLASTONBURY TOWN",
+            "county_fips_2020": "09003", "county_fips_2022": "09110",
+            "arealand_cd": 400, "arealand_cousub": 500, "arealand_part": 400, "areawater_part": 15,
+            "town_land_share_in_cd": 0.8, "cd_land_share_from_town": 1.0,
+        },
+        {
+            "congress": 119, "cd_geoid_119": "0901", "cd_name": "Congressional District 1",
+            "State_Abbr": "CT", "ct_town_fips": "0900304300", "town_name": "BERLIN TOWN",
+            "county_fips_2020": "09003", "county_fips_2022": "09110",
+            "arealand_cd": 400, "arealand_cousub": 300, "arealand_part": 300, "areawater_part": 10,
+            "town_land_share_in_cd": 1.0, "cd_land_share_from_town": 0.75,
+        },
+    ]
+
+
+def _fixture_corpus(tmp_path: Path) -> Path:
+    corpus = tmp_path / "corpus"
+    corpus.mkdir(parents=True, exist_ok=True)
+    _write_corpus_file(
+        corpus,
+        "hud_zip_cd119_2026q3.parquet",
+        [
+            # Split ZIP summing to 1.0
+            {"year": 2026, "quarter": 3, "crosswalk_type": "zip_cd119", "zip5": "16229", "zcta3": "162", "geoid": "4215", "city": "FREEPORT", "State_Abbr": "PA", "res_ratio": 0.8, "bus_ratio": 0.9, "oth_ratio": 1.0, "tot_ratio": 0.82},
+            {"year": 2026, "quarter": 3, "crosswalk_type": "zip_cd119", "zip5": "16229", "zcta3": "162", "geoid": "4216", "city": "FREEPORT", "State_Abbr": "PA", "res_ratio": 0.2, "bus_ratio": 0.1, "oth_ratio": 0.0, "tot_ratio": 0.18},
+            # PO-box / business-only ZIP (res_ratio == 0.0) + leading zero
+            {"year": 2026, "quarter": 3, "crosswalk_type": "zip_cd119", "zip5": "00501", "zcta3": "005", "geoid": "3602", "city": "HOLTSVILLE", "State_Abbr": "NY", "res_ratio": 0.0, "bus_ratio": 1.0, "oth_ratio": 0.0, "tot_ratio": 1.0},
+            # HUD delegate alias 1100 -> Census 1198
+            {"year": 2026, "quarter": 3, "crosswalk_type": "zip_cd119", "zip5": "20515", "zcta3": "205", "geoid": "1100", "city": "WASHINGTON", "State_Abbr": "DC", "res_ratio": 0.0, "bus_ratio": 1.0, "oth_ratio": 1.0, "tot_ratio": 1.0},
+            # HUD delegate alias 7200 -> Census 7298
+            {"year": 2026, "quarter": 3, "crosswalk_type": "zip_cd119", "zip5": "00601", "zcta3": "006", "geoid": "7200", "city": "ADJUNTAS", "State_Abbr": "PR", "res_ratio": 1.0, "bus_ratio": 1.0, "oth_ratio": 1.0, "tot_ratio": 1.0},
+            # HUD unassigned district 0048 preserved with district_geoid=None to keep tot_ratio=1.0
+            {"year": 2026, "quarter": 3, "crosswalk_type": "zip_cd119", "zip5": "77020", "zcta3": "770", "geoid": "4818", "city": "HOUSTON", "State_Abbr": "TX", "res_ratio": 1.0, "bus_ratio": 0.985, "oth_ratio": 0.998, "tot_ratio": 0.9985},
+            {"year": 2026, "quarter": 3, "crosswalk_type": "zip_cd119", "zip5": "77020", "zcta3": "770", "geoid": "0048", "city": "HOUSTON", "State_Abbr": "TX", "res_ratio": 0.0, "bus_ratio": 0.015, "oth_ratio": 0.002, "tot_ratio": 0.0015},
+            # Wake Island non-represented territory 6800
+            {"year": 2026, "quarter": 3, "crosswalk_type": "zip_cd119", "zip5": "96898", "zcta3": "968", "geoid": "6800", "city": "WAKE ISLAND", "State_Abbr": "HI", "res_ratio": 0.0, "bus_ratio": 1.0, "oth_ratio": 0.0, "tot_ratio": 1.0},
+        ],
+        raw_sha256="1" * 64,
+        source_urls=["https://www.huduser.gov/hudapi/public/usps?type=5&query=All&year=2026&quarter=3"],
+    )
+    _write_corpus_file(
+        corpus,
+        "hud_zip_county_2026q3.parquet",
+        [
+            # CT 2022 Planning Regions split ZIP
+            {"year": 2026, "quarter": 3, "crosswalk_type": "zip_county", "zip5": "06010", "zcta3": "060", "geoid": "09140", "city": "BRISTOL", "State_Abbr": "CT", "res_ratio": 0.99, "bus_ratio": 1.0, "oth_ratio": 1.0, "tot_ratio": 0.99},
+            {"year": 2026, "quarter": 3, "crosswalk_type": "zip_county", "zip5": "06010", "zcta3": "060", "geoid": "09110", "city": "BRISTOL", "State_Abbr": "CT", "res_ratio": 0.01, "bus_ratio": 0.0, "oth_ratio": 0.0, "tot_ratio": 0.01},
+            # DC county 11001
+            {"year": 2026, "quarter": 3, "crosswalk_type": "zip_county", "zip5": "20515", "zcta3": "205", "geoid": "11001", "city": "WASHINGTON", "State_Abbr": "DC", "res_ratio": 0.0, "bus_ratio": 1.0, "oth_ratio": 1.0, "tot_ratio": 1.0},
+            # HUD Pacific placeholder 00060
+            {"year": 2026, "quarter": 3, "crosswalk_type": "zip_county", "zip5": "96799", "zcta3": "967", "geoid": "00060", "city": "PAGO PAGO", "State_Abbr": "AS", "res_ratio": 0.0, "bus_ratio": 0.0, "oth_ratio": 1.0, "tot_ratio": 1.0},
+        ],
+        raw_sha256="2" * 64,
+        source_urls=["https://www.huduser.gov/hudapi/public/usps?type=2&query=All&year=2026&quarter=3"],
+    )
+    _write_corpus_file(
+        corpus,
+        "hud_zip_cbsa_2026q3.parquet",
+        [
+            {"year": 2026, "quarter": 3, "crosswalk_type": "zip_cbsa", "zip5": "00601", "zcta3": "006", "geoid": "99999", "city": "ADJUNTAS", "State_Abbr": "PR", "res_ratio": 0.99, "bus_ratio": 0.99, "oth_ratio": 0.99, "tot_ratio": 0.99},
+            {"year": 2026, "quarter": 3, "crosswalk_type": "zip_cbsa", "zip5": "00601", "zcta3": "006", "geoid": "29720", "city": "ADJUNTAS", "State_Abbr": "PR", "res_ratio": 0.01, "bus_ratio": 0.01, "oth_ratio": 0.01, "tot_ratio": 0.01},
+            {"year": 2026, "quarter": 3, "crosswalk_type": "zip_cbsa", "zip5": "20515", "zcta3": "205", "geoid": "47900", "city": "WASHINGTON", "State_Abbr": "DC", "res_ratio": 0.0, "bus_ratio": 1.0, "oth_ratio": 1.0, "tot_ratio": 1.0},
+        ],
+        raw_sha256="3" * 64,
+        source_urls=["https://www.huduser.gov/hudapi/public/usps?type=3&query=All&year=2026&quarter=3"],
+    )
+    _write_corpus_file(
+        corpus,
+        "rel2020_cd119_county_2022.parquet",
+        _cd119_county_fixture_rows(),
+        raw_sha256={"cd119_county": "4" * 64, "cd119_cousub": "5" * 64},
+        source_urls=[
+            "https://www2.census.gov/geo/docs/maps-data/data/rel2020/cd-sld/tab20_cd11920_county20_natl.txt",
+            "https://www2.census.gov/geo/docs/maps-data/data/rel2020/cd-sld/tab20_cd11920_cousub20_natl.txt",
+        ],
+    )
+    _write_corpus_file(
+        corpus,
+        "rel2020_cd119_ct_town_bridge.parquet",
+        _ct_town_bridge_fixture_rows(),
+        raw_sha256="5" * 64,
+        source_urls=["https://www2.census.gov/geo/docs/maps-data/data/rel2020/cd-sld/tab20_cd11920_cousub20_natl.txt"],
+    )
+    return corpus
+
+
+def test_build_geo_crosswalks_pipeline_end_to_end_and_plain_sql_joins(tmp_path: Path):
+    corpus = _fixture_corpus(tmp_path)
+    out = tmp_path / "out"
+    artifact, evidence_dir, audit = pipeline.build(corpus, out, hud_period="2026q3")
+
+    assert artifact.pin.artifact_digest.startswith("sha256:")
+    assert evidence_dir.is_dir()
+    assert audit["total_bytes"] < builder.MAX_FAMILY_BYTES
+
+    gen_dir = out / "generation"
+    for name, expected_schema in builder.SCHEMAS.items():
+        parquet_path = gen_dir / f"{name}.parquet"
+        assert parquet_path.is_file()
+        assert pq.read_schema(parquet_path).equals(expected_schema)
+
+    # Non-fresh output directory must refuse cleanly.
+    with pytest.raises(ValueError, match="fresh output directory"):
+        pipeline.build(corpus, out, hud_period="2026q3")
+
+    # Check normalization & anomaly handling in geo_zip_cd119.
+    cd_rows = {
+        (r["zip5"], r["source_cd_geoid"]): r
+        for r in pq.read_table(gen_dir / "geo_zip_cd119.parquet").to_pylist()
+    }
+    assert cd_rows[("20515", "1100")]["district_geoid"] == "1198"
+    assert cd_rows[("20515", "1100")]["geoid_status"] == "normalized_delegate_98"
+    assert cd_rows[("20515", "1100")]["is_non_residential_zip"] is True
+    assert cd_rows[("00601", "7200")]["district_geoid"] == "7298"
+    assert cd_rows[("00501", "3602")]["is_non_residential_zip"] is True
+    assert cd_rows[("16229", "4215")]["is_split_zip"] is True
+    assert cd_rows[("16229", "4215")]["is_primary_cd"] is True
+    assert cd_rows[("16229", "4216")]["is_primary_cd"] is False
+    assert cd_rows[("77020", "0048")]["district_geoid"] is None
+    assert cd_rows[("77020", "0048")]["geoid_status"] == "hud_unassigned_district"
+    assert cd_rows[("96898", "6800")]["district_geoid"] is None
+    assert cd_rows[("96898", "6800")]["geoid_status"] == "non_represented_territory"
+
+    # Check HUD Pacific placeholder and CT 2022 Planning Region in geo_zip_county.
+    cty_rows = {
+        (r["zip5"], r["source_county_geoid"]): r
+        for r in pq.read_table(gen_dir / "geo_zip_county.parquet").to_pylist()
+    }
+    assert cty_rows[("06010", "09140")]["county_geoid"] == "09140"
+    assert cty_rows[("06010", "09140")]["is_primary_county"] is True
+    assert cty_rows[("96799", "00060")]["county_geoid"] is None
+    assert cty_rows[("96799", "00060")]["geoid_status"] == "hud_pacific_placeholder"
+
+    # Check CBSA 99999 sentinel separation.
+    cbsa_rows = {
+        (r["zip5"], r["source_cbsa_code"]): r
+        for r in pq.read_table(gen_dir / "geo_zip_cbsa.parquet").to_pylist()
+    }
+    assert cbsa_rows[("00601", "99999")]["cbsa_code"] is None
+    assert cbsa_rows[("00601", "99999")]["is_non_cbsa"] is True
+    assert cbsa_rows[("00601", "29720")]["cbsa_code"] == "29720"
+    assert cbsa_rows[("00601", "29720")]["is_non_cbsa"] is False
+
+    # Check CT town bridge derives exact 2022 Planning-Region-prefixed COUSUB GEOID.
+    town_rows = {
+        (r["district_geoid"], r["ct_town_fips_2020"]): r
+        for r in pq.read_table(gen_dir / "geo_cd119_ct_town_bridge.parquet").to_pylist()
+    }
+    assert town_rows[("0901", "0900331240")]["ct_town_fips_2022"] == "0911031240"
+    assert town_rows[("0901", "0900331240")]["is_split_town"] is True
+    assert town_rows[("0901", "0900304300")]["is_split_town"] is False
+
+    # Verify plain SQL joins (zero spatial extension) work across FEC, IRS 990/BMF, USAspending/SAM, and ACS.
+    con = duckdb.connect()
+    for name in builder.TABLES:
+        con.execute(f"CREATE VIEW {name} AS SELECT * FROM read_parquet('{gen_dir}/{name}.parquet')")
+    con.execute("""
+        CREATE TABLE fec_receipts AS SELECT * FROM (VALUES
+            ('16229-1234', 1000.0), ('20515-0001', 500.0)
+        ) t(contributor_zip, amount);
+        CREATE TABLE irs990_filings AS SELECT * FROM (VALUES ('123456789', 200000.0)) t(ein, revenue_usd);
+        CREATE TABLE irs_eo_bmf AS SELECT * FROM (VALUES ('123456789', '06010-4321')) t(ein, zip_code);
+        CREATE TABLE usaspending_recipients AS SELECT * FROM (VALUES ('UEI123456789', 500000.0)) t(uei, total_award_amount);
+        CREATE TABLE sam_entities AS SELECT * FROM (VALUES ('UEI123456789', '20515-0001')) t(uei, zip_code);
+        CREATE TABLE census_acs_congressional_district_observations AS SELECT * FROM (VALUES ('1198', 700000)) t(district_geoid, estimate);
+    """)
+
+    fec_agg = con.execute("""
+        SELECT x.district_geoid, ROUND(SUM(r.amount * x.tot_ratio), 2)
+        FROM fec_receipts r
+        JOIN geo_zip_cd119 x ON LEFT(TRIM(r.contributor_zip), 5) = x.zip5
+        GROUP BY 1 ORDER BY 1
+    """).fetchall()
+    assert fec_agg == [("1198", 500.0), ("4215", 820.0), ("4216", 180.0)]
+
+    irs_agg = con.execute("""
+        SELECT x.county_geoid, ROUND(SUM(f.revenue_usd * x.tot_ratio), 2)
+        FROM irs990_filings f
+        JOIN irs_eo_bmf b USING (ein)
+        JOIN geo_zip_county x ON LEFT(TRIM(b.zip_code), 5) = x.zip5
+        GROUP BY 1 ORDER BY 1
+    """).fetchall()
+    assert irs_agg == [("09110", 2000.0), ("09140", 198000.0)]
+
+    usa_agg = con.execute("""
+        SELECT x.district_geoid, a.estimate, ROUND(SUM(r.total_award_amount * x.tot_ratio), 2)
+        FROM usaspending_recipients r
+        JOIN sam_entities s USING (uei)
+        JOIN geo_zip_cd119 x ON LEFT(TRIM(s.zip_code), 5) = x.zip5
+        JOIN geo_cd119_county c USING (district_geoid)
+        JOIN census_acs_congressional_district_observations a USING (district_geoid)
+        GROUP BY 1, 2
+    """).fetchall()
+    assert usa_agg == [("1198", 700000, 500000.0)]
+
+
+def test_verify_corpus_file_refuses_tampered_corrupt_or_incomplete_receipts(tmp_path: Path):
+    corpus = _fixture_corpus(tmp_path / "tamper")
+    target = corpus / "hud_zip_cd119_2026q3.parquet"
+    meta_path = Path(f"{target}.sha256.json")
+    orig_meta = json.loads(meta_path.read_text())
+
+    # 1. Tampered SHA-256
+    bad_sha = dict(orig_meta, parquet_sha256="0" * 64)
+    meta_path.write_text(json.dumps(bad_sha))
+    with pytest.raises(ValueError, match="SHA-256 mismatch"):
+        builder.verify_corpus_file(target)
+
+    # 2. Missing required receipt fields (size_bytes, row_count, col_count)
+    for field in ("size_bytes", "row_count", "col_count"):
+        incomplete = {k: v for k, v in orig_meta.items() if k != field}
+        meta_path.write_text(json.dumps(incomplete))
+        with pytest.raises(ValueError, match=f"Missing or invalid.*{field}"):
+            builder.verify_corpus_file(target)
+
+    # 3. Corrupt / non-Parquet bytes WITH matching .sha256.json digest
+    corrupt_path = tmp_path / "corrupt.parquet"
+    payload = b"NOT A VALID PARQUET FILE"
+    corrupt_path.write_bytes(payload)
+    Path(f"{corrupt_path}.sha256.json").write_text(
+        json.dumps(
+            {
+                "parquet_sha256": hashlib.sha256(payload).hexdigest(),
+                "raw_sha256": "a" * 64,
+                "size_bytes": len(payload),
+                "row_count": 1,
+                "col_count": 1,
+                "source_urls": ["https://www.huduser.gov/hudapi/public/usps?type=5&query=All&year=2026&quarter=3"],
+            }
+        )
+    )
+    with pytest.raises(ValueError, match="Corrupt or unreadable Parquet"):
+        builder.verify_corpus_file(corrupt_path)
+
+    # 4. Missing companion receipt
+    meta_path.unlink()
+    with pytest.raises(FileNotFoundError, match="companion checksum receipt"):
+        builder.verify_corpus_file(target)
+
+
+def test_refspec_geoid_validators_enforce_ct_planning_regions_at_large_and_cd_bounds():
+    assert builder.validate_county_fips_2022("09110") == "09110"
+    assert builder.validate_county_fips_2022("48201") == "48201"
+    for bad in ("09001", "09015", "02261", "46113", "51515", "01000", "01999", "23099", "901"):
+        with pytest.raises(ValueError):
+            builder.validate_county_fips_2022(bad)
+
+    assert builder.validate_cd119_geoid("0200") == "0200"
+    assert builder.validate_cd119_geoid("0652") == "0652"
+    assert builder.validate_cd119_geoid("1198") == "1198"
+    assert builder.validate_cd119_geoid("17ZZ") == "17ZZ"
+    for bad in ("0201", "1001", "3801", "4601", "5001", "5601", "0600", "0653", "1100", "7200", "902", "0012", "9901"):
+        with pytest.raises(ValueError):
+            builder.validate_cd119_geoid(bad)
+
+
+def test_hud_negative_controls_columns_duplicates_nan_empty_period_and_bounds(tmp_path: Path):
+    # 1. Invalid hud_period slugs & bool/None/non-positive boundary checks
+    for bad_period in ("", "2026", "2026q5", "2026q0", "../2026q3", "bad"):
+        with pytest.raises(ValueError, match="hud_period"):
+            pipeline.resolve_corpus_inputs(tmp_path, hud_period=bad_period)
+
+    for bad_year, bad_qtr in ((None, 3), (2026, None), (True, 3), (2026, True), (2026, 5), (1999, 1)):
+        with pytest.raises(ValueError, match="Invalid HUD release period"):
+            builder._check_period(bad_year, bad_qtr)
+
+    valid_corpus = _fixture_corpus(tmp_path / "bounds")
+    for bad_limit in (0, -1, True, False, None):
+        with pytest.raises(ValueError, match="max_family_bytes"):
+            pipeline.build(valid_corpus, tmp_path / f"bad-limit-{bad_limit}", max_family_bytes=bad_limit)  # type: ignore[arg-type]
+
+    # 2. Declared hud_period vs Parquet row period mismatch
+    corpus_pm = _fixture_corpus(tmp_path / "period-mismatch")
+    _write_corpus_file(
+        corpus_pm,
+        "hud_zip_cd119_2026q3.parquet",
+        [
+            {"year": 2026, "quarter": 2, "crosswalk_type": "zip_cd119", "zip5": "16229", "zcta3": "162", "geoid": "4215", "city": "FREEPORT", "State_Abbr": "PA", "res_ratio": 1.0, "bus_ratio": 1.0, "oth_ratio": 1.0, "tot_ratio": 1.0},
+        ],
+        raw_sha256="1" * 64,
+        source_urls=["https://www.huduser.gov/hudapi/public/usps?type=5&query=All&year=2026&quarter=3"],
+    )
+    with pytest.raises(ValueError, match="differs from declared hud_period"):
+        pipeline.build(corpus_pm, tmp_path / "out-pm", hud_period="2026q3")
+
+    # 3. Missing required column
+    corpus_mc = _fixture_corpus(tmp_path / "missing-col")
+    _write_corpus_file(
+        corpus_mc,
+        "hud_zip_cd119_2026q3.parquet",
+        [{"year": 2026, "quarter": 3, "zip5": "16229", "geoid": "4215", "State_Abbr": "PA"}],
+        raw_sha256="1" * 64,
+        source_urls=["https://www.huduser.gov/hudapi/public/usps?type=5&query=All&year=2026&quarter=3"],
+    )
+    with pytest.raises(ValueError, match="missing required columns"):
+        pipeline.build(corpus_mc, tmp_path / "out-mc")
+
+    # 4. Duplicate key
+    corpus_dup = _fixture_corpus(tmp_path / "dup-key")
+    dup_row = {"year": 2026, "quarter": 3, "crosswalk_type": "zip_cd119", "zip5": "16229", "zcta3": "162", "geoid": "4215", "city": "FREEPORT", "State_Abbr": "PA", "res_ratio": 0.5, "bus_ratio": 0.5, "oth_ratio": 0.5, "tot_ratio": 0.5}
+    _write_corpus_file(
+        corpus_dup,
+        "hud_zip_cd119_2026q3.parquet",
+        [dup_row, dup_row],
+        raw_sha256="1" * 64,
+        source_urls=["https://www.huduser.gov/hudapi/public/usps?type=5&query=All&year=2026&quarter=3"],
+    )
+    with pytest.raises(ValueError, match="Duplicate zip_cd119 key"):
+        pipeline.build(corpus_dup, tmp_path / "out-dup")
+
+    # 5. NaN / out-of-bounds ratio
+    for bad_ratio in (math.nan, -0.1, 1.5):
+        corpus_nan = _fixture_corpus(tmp_path / f"ratio-{bad_ratio}")
+        _write_corpus_file(
+            corpus_nan,
+            "hud_zip_cd119_2026q3.parquet",
+            [{"year": 2026, "quarter": 3, "crosswalk_type": "zip_cd119", "zip5": "16229", "zcta3": "162", "geoid": "4215", "city": "FREEPORT", "State_Abbr": "PA", "res_ratio": bad_ratio, "bus_ratio": 1.0, "oth_ratio": 1.0, "tot_ratio": 1.0}],
+            raw_sha256="1" * 64,
+            source_urls=["https://www.huduser.gov/hudapi/public/usps?type=5&query=All&year=2026&quarter=3"],
+        )
+        with pytest.raises(ValueError, match="out of \\[0, 1\\] bounds"):
+            pipeline.build(corpus_nan, tmp_path / f"out-ratio-{bad_ratio}")
+
+    # 6. Zero-row / empty Parquet refusal
+    corpus_empty = _fixture_corpus(tmp_path / "empty-hud")
+    empty_hud_schema = pa.schema([
+        ("year", pa.int64()), ("quarter", pa.int64()), ("crosswalk_type", pa.string()),
+        ("zip5", pa.string()), ("zcta3", pa.string()), ("geoid", pa.string()),
+        ("city", pa.string()), ("State_Abbr", pa.string()),
+        ("res_ratio", pa.float64()), ("bus_ratio", pa.float64()),
+        ("oth_ratio", pa.float64()), ("tot_ratio", pa.float64()),
+    ])
+    _write_corpus_file(
+        corpus_empty,
+        "hud_zip_cd119_2026q3.parquet",
+        [],
+        raw_sha256="1" * 64,
+        source_urls=["https://www.huduser.gov/hudapi/public/usps?type=5&query=All&year=2026&quarter=3"],
+        schema=empty_hud_schema,
+    )
+    with pytest.raises(ValueError, match="produced zero rows"):
+        pipeline.build(corpus_empty, tmp_path / "out-empty-hud")
+
+
+def test_ratio_conservation_and_size_ceiling_guards_fail_closed(tmp_path: Path):
+    corpus = _fixture_corpus(tmp_path / "bad-tot")
+    # Break split-ZIP tot_ratio conservation beyond 0.001 tolerance.
+    _write_corpus_file(
+        corpus,
+        "hud_zip_cd119_2026q3.parquet",
+        [
+            {"year": 2026, "quarter": 3, "crosswalk_type": "zip_cd119", "zip5": "16229", "zcta3": "162", "geoid": "4215", "city": "FREEPORT", "State_Abbr": "PA", "res_ratio": 0.5, "bus_ratio": 0.5, "oth_ratio": 0.5, "tot_ratio": 0.5},
+            {"year": 2026, "quarter": 3, "crosswalk_type": "zip_cd119", "zip5": "16229", "zcta3": "162", "geoid": "4216", "city": "FREEPORT", "State_Abbr": "PA", "res_ratio": 0.5, "bus_ratio": 0.5, "oth_ratio": 0.5, "tot_ratio": 0.45},
+        ],
+        raw_sha256="1" * 64,
+        source_urls=["https://www.huduser.gov/hudapi/public/usps?type=5&query=All&year=2026&quarter=3"],
+    )
+    with pytest.raises(ValueError, match="ratio conservation failure"):
+        pipeline.build(corpus, tmp_path / "out-bad-tot")
+
+    # Restore valid fixture and verify max_family_bytes ceiling fails closed.
+    corpus2 = _fixture_corpus(tmp_path / "size-case")
+    with pytest.raises(ValueError, match="exceeds"):
+        pipeline.build(corpus2, tmp_path / "too-big", max_family_bytes=100)
+
+
+def test_sub_ratio_violation_and_ct_legacy_county_are_rejected(tmp_path: Path):
+    corpus = _fixture_corpus(tmp_path / "sub-ratio")
+    # tot_ratio sums to 1.0, but non-zero res_ratio sums to 0.90 -> must fail closed!
+    _write_corpus_file(
+        corpus,
+        "hud_zip_cd119_2026q3.parquet",
+        [
+            {"year": 2026, "quarter": 3, "crosswalk_type": "zip_cd119", "zip5": "16229", "zcta3": "162", "geoid": "4215", "city": "FREEPORT", "State_Abbr": "PA", "res_ratio": 0.5, "bus_ratio": 0.5, "oth_ratio": 0.5, "tot_ratio": 0.5},
+            {"year": 2026, "quarter": 3, "crosswalk_type": "zip_cd119", "zip5": "16229", "zcta3": "162", "geoid": "4216", "city": "FREEPORT", "State_Abbr": "PA", "res_ratio": 0.4, "bus_ratio": 0.5, "oth_ratio": 0.5, "tot_ratio": 0.5},
+        ],
+        raw_sha256="1" * 64,
+        source_urls=["https://www.huduser.gov/hudapi/public/usps?type=5&query=All&year=2026&quarter=3"],
+    )
+    with pytest.raises(ValueError, match="ratio conservation failure"):
+        pipeline.build(corpus, tmp_path / "out-sub-ratio")
+
+    corpus_ct = _fixture_corpus(tmp_path / "ct-legacy")
+    # Legacy CT county 09003 in HUD zip_county must be rejected by county-fips-2022 validation.
+    _write_corpus_file(
+        corpus_ct,
+        "hud_zip_county_2026q3.parquet",
+        [
+            {"year": 2026, "quarter": 3, "crosswalk_type": "zip_county", "zip5": "06010", "zcta3": "060", "geoid": "09003", "city": "BRISTOL", "State_Abbr": "CT", "res_ratio": 1.0, "bus_ratio": 1.0, "oth_ratio": 1.0, "tot_ratio": 1.0},
+        ],
+        raw_sha256="2" * 64,
+        source_urls=["https://www.huduser.gov/hudapi/public/usps?type=2&query=All&year=2026&quarter=3"],
+    )
+    with pytest.raises(ValueError, match="Planning Region"):
+        pipeline.build(corpus_ct, tmp_path / "out-ct-legacy")
+
+
+def test_census_cd119_county_and_ct_town_bridge_negative_controls(tmp_path: Path):
+    cd_urls = [
+        "https://www2.census.gov/geo/docs/maps-data/data/rel2020/cd-sld/tab20_cd11920_county20_natl.txt",
+        "https://www2.census.gov/geo/docs/maps-data/data/rel2020/cd-sld/tab20_cd11920_cousub20_natl.txt",
+    ]
+    ct_urls = ["https://www2.census.gov/geo/docs/maps-data/data/rel2020/cd-sld/tab20_cd11920_cousub20_natl.txt"]
+
+    def _run_with_cd(case: str, rows: list[dict], pattern: str) -> None:
+        c = _fixture_corpus(tmp_path / case)
+        _write_corpus_file(c, "rel2020_cd119_county_2022.parquet", rows, raw_sha256={"cd119_county": "4" * 64}, source_urls=cd_urls)
+        with pytest.raises(ValueError, match=pattern):
+            pipeline.build(c, tmp_path / f"out-{case}")
+
+    def _run_with_ct(case: str, rows: list[dict], pattern: str) -> None:
+        c = _fixture_corpus(tmp_path / case)
+        _write_corpus_file(c, "rel2020_cd119_ct_town_bridge.parquet", rows, raw_sha256="5" * 64, source_urls=ct_urls)
+        with pytest.raises(ValueError, match=pattern):
+            pipeline.build(c, tmp_path / f"out-{case}")
+
+    # 1. congress != 119
+    bad = _cd119_county_fixture_rows()
+    bad[0]["congress"] = 118
+    _run_with_cd("bad-congress", bad, "119th Congress")
+
+    # 2. CD/county state FIPS mismatch
+    bad = _cd119_county_fixture_rows()
+    bad[2]["county_fips_2022"] = "24031"
+    _run_with_cd("state-mismatch", bad, "State FIPS mismatch")
+
+    # 3. CT via_ct_town_bridge=False
+    bad = _cd119_county_fixture_rows()
+    bad[0]["via_ct_town_bridge"] = False
+    _run_with_cd("ct-flag-false", bad, "via_ct_town_bridge")
+
+    # 4. Non-CT via_ct_town_bridge=True
+    bad = _cd119_county_fixture_rows()
+    bad[2]["via_ct_town_bridge"] = True
+    _run_with_cd("nonct-flag-true", bad, "via_ct_town_bridge")
+
+    # 5. Negative area value
+    bad = _cd119_county_fixture_rows()
+    bad[2]["areawater_part"] = -1
+    _run_with_cd("neg-area", bad, "non-negative")
+
+    # 6. Non-zero arealand_part on water-only ZZ district
+    bad = _cd119_county_fixture_rows()
+    bad[3]["arealand_part"] = 10
+    _run_with_cd("zz-nonzero-land", bad, "Water-only district")
+
+    # 7. Precomputed share vs area-ratio mismatch
+    bad = _cd119_county_fixture_rows()
+    bad[0]["county_land_share_in_cd"] = 0.6
+    _run_with_cd("share-area-mismatch", bad, "county_land_share_in_cd mismatch")
+
+    # 8. County share conservation failure (drop one split CT row so county 09110 sums to 0.5)
+    bad = [r for r in _cd119_county_fixture_rows() if r["cd_geoid_119"] != "0902"]
+    _run_with_cd("county-share-sum", bad, "land share conservation failure")
+
+    # 9. CT town bridge: split town mapping to two different Planning Regions
+    bad_ct = _ct_town_bridge_fixture_rows()
+    bad_ct[1]["county_fips_2022"] = "09140"
+    _run_with_ct("ct-town-inconsistent-region", bad_ct, "inconsistent Planning Regions")
+
+    # 10. CT town bridge: cd_land_share_from_town conservation failure (0901 sums to 0.25 without Berlin)
+    bad_ct = [r for r in _ct_town_bridge_fixture_rows() if r["ct_town_fips"] != "0900304300"]
+    _run_with_ct("ct-cd-share-sum", bad_ct, "cd_land_share_from_town conservation failure")
+
+    # 11. Cross-table CT bridge <-> geo_cd119_county area sum mismatch (consistent CT bridge, mismatched county table)
+    c_cross = _fixture_corpus(tmp_path / "ct-cross-mismatch")
+    cd_mod = _cd119_county_fixture_rows()
+    # Change 0901 & 0902 water area in geo_cd119_county from 15 to 99 (passes intra-table checks, fails cross-table!)
+    cd_mod[0]["areawater_part"] = 99
+    cd_mod[0]["areawater_cd"] = 99
+    _write_corpus_file(c_cross, "rel2020_cd119_county_2022.parquet", cd_mod, raw_sha256={"cd119_county": "4" * 64}, source_urls=cd_urls)
+    with pytest.raises(ValueError, match="Cross-table Connecticut bridge mismatch"):
+        pipeline.build(c_cross, tmp_path / "out-ct-cross-mismatch")
+
+
+def test_geo_crosswalks_registered_in_dictionary_odcs_mcp_local_publication_and_joins():
+    expected = set(builder.TABLES)
+    assert builder.FAMILY in local_publication.LOCAL_FAMILIES
+    assert set(local_publication._family_schemas(builder.FAMILY)) == expected
+    assert set(odcs_contracts.FAMILY_TABLES[builder.FAMILY]) == expected
+    assert odcs_contracts.domain_for_family(builder.FAMILY) == ("RefSpec", ("spicygov",))
+    assert expected <= set(dd.TABLES)
+    assert expected <= dd.MCP_QUERYABLE
+    assert expected <= set(mcp_server.TABLES)
+
+    schemas = dd.expected_schemas()
+    for table in expected:
+        assert table in schemas
+
+    declared_joins = {j.name for j in table_joins.JOINS}
+    required_joins = {
+        "fec_receipts.contributor_zip -> geo_zip_cd119.zip5",
+        "fec_receipts.contributor_zip -> geo_zip_county.zip5",
+        "irs_eo_bmf.zip_code -> geo_zip_cd119.zip5",
+        "irs_eo_bmf.zip_code -> geo_zip_county.zip5",
+        "sam_entities.zip_code -> geo_zip_cd119.zip5",
+        "sam_entities.zip_code -> geo_zip_county.zip5",
+        "lobbying_filings.registrant_zip -> geo_zip_cd119.zip5",
+        "geo_cd119_county.district_geoid -> census_acs_congressional_district_observations.district_geoid",
+        "geo_cd119_county.county_geoid -> census_acs_county_observations.county_geoid",
+        "geo_cd119_ct_town_bridge.congress+district_geoid+county_geoid -> geo_cd119_county.congress+district_geoid+county_geoid",
+    }
+    assert required_joins <= declared_joins
+
+    # Verify committed ODCS contract carries RefSpec geography concepts on all reviewed columns.
+    loaded = odcs_contracts.load_enrolled_family_contract(builder.FAMILY)
+    assert loaded is not None
+    contract, _ = loaded
+    assert contract["domain"] == "RefSpec"
+    props_by_table = {
+        tbl["name"]: {p["name"]: p for p in tbl["properties"]}
+        for tbl in contract["schema"]
+    }
+    assert set(props_by_table) == expected
+
+    def _ddk_concept(table: str, col: str) -> str | None:
+        for cp in props_by_table[table][col].get("customProperties", ()):
+            if cp.get("vendor") == "ddk" and cp.get("property") == "concept":
+                return cp.get("value")
+        return None
+
+    assert _ddk_concept("geo_zip_cd119", "district_geoid") == "urn:ddk:geography:concept:cd-119"
+    assert _ddk_concept("geo_zip_county", "county_geoid") == "urn:ddk:geography:concept:county-fips-2022"
+    assert _ddk_concept("geo_cd119_county", "district_geoid") == "urn:ddk:geography:concept:cd-119"
+    assert _ddk_concept("geo_cd119_county", "county_geoid") == "urn:ddk:geography:concept:county-fips-2022"
+    assert _ddk_concept("geo_cd119_ct_town_bridge", "county_geoid_2020") == "urn:ddk:geography:concept:county-fips-2020"
+    assert _ddk_concept("geo_cd119_ct_town_bridge", "county_geoid") == "urn:ddk:geography:concept:county-fips-2022"
+    assert _ddk_concept("geo_cd119_ct_town_bridge", "ct_town_fips_2020") == "urn:ddk:geography:concept:ct-town-fips"
+    assert _ddk_concept("geo_cd119_ct_town_bridge", "ct_town_fips_2022") == "urn:ddk:geography:concept:ct-town-fips"

@@ -16,6 +16,7 @@ from __future__ import annotations
 import argparse
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
+from functools import cache
 from hashlib import sha256
 import io
 import json
@@ -26,6 +27,7 @@ from typing import Any
 
 import pyarrow as pa
 import pyarrow.parquet as pq
+import yaml
 
 from spicy_regs.disbursement_summary_tables import FAMILY_TABLES as DISBURSEMENT_SUMMARY_FAMILIES
 from spicy_regs.transforms.build_cbo_data import SCHEMAS as CBO_DATA_SCHEMAS
@@ -37,6 +39,7 @@ from spicy_regs.schemas.senate_disbursements import TABLES as SENATE_DISBURSEMEN
 REPO_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_TABLE_METADATA_PATH = Path(__file__).with_name("table_metadata.json")
 DEFAULT_TABLE_JOINS_PATH = Path(__file__).with_name("table_joins.json")
+COLUMN_FACTS_PATH = Path(__file__).with_name("column_facts.yaml")
 DEFAULT_ODCS_DIR = REPO_ROOT / "data_dictionary" / "odcs"
 DEFAULT_ODCS_MANIFEST_PATH = DEFAULT_ODCS_DIR / "manifest.json"
 
@@ -140,7 +143,7 @@ FAMILY_TABLES: dict[str, tuple[str, ...]] = {
     ),
     "cms-part-d": ("cms_part_d_drug_spending",),
     "comment-attributes": ("comment_attributes",),
-    "comments": ("comments", "comments_index"),
+    "comments": ("comments", "comments_index", "docket_daily_comment_volume"),
     "committee-meetings": ("committee_meetings", "committee_meetings_detail_reads"),
     "committee-reports": (
         "committee_report_cbo_letters",
@@ -279,6 +282,13 @@ FAMILY_TABLES: dict[str, tuple[str, ...]] = {
     "fr-docket-links": ("fr_docket_links",),
     "gao-recommendations": ("gao_recommendations",),
     "gao-reports": ("gao_decisions", "gao_reports"),
+    "geo-crosswalks": (
+        "geo_cd119_county",
+        "geo_cd119_ct_town_bridge",
+        "geo_zip_cbsa",
+        "geo_zip_cd119",
+        "geo_zip_county",
+    ),
     "gleif-goldencopy": (
         "gleif_crosswalk_bic",
         "gleif_crosswalk_gem",
@@ -417,6 +427,7 @@ FAMILY_TABLES: dict[str, tuple[str, ...]] = {
         "state_corporate_managers",
         "state_statutory_agent_stoplist",
     ),
+    "state-program-approvals": ("state_program_approvals",),
     "statute-compilations": ("statute_compilation_sections", "statute_compilations"),
     "table3-history": ("table3_historical_records",),
     "treasury-fiscal": (
@@ -470,6 +481,7 @@ FAMILY_DOMAIN_ASSIGNMENTS: dict[str, tuple[str, tuple[str, ...]]] = {
     # Reference & legal text / geographic authority families -> RefSpec
     "census-acs": ("RefSpec", ("spicygov",)),
     "cfr-sections": ("RefSpec", ("spicygov",)),
+    "geo-crosswalks": ("RefSpec", ("spicygov",)),
     "statute-compilations": ("RefSpec", ("spicycongress",)),
     "table3-history": ("RefSpec", ("spicycongress",)),
     "uscode-editions": ("RefSpec", ("spicycongress",)),
@@ -557,6 +569,7 @@ FAMILY_DOMAIN_ASSIGNMENTS: dict[str, tuple[str, tuple[str, ...]]] = {
     "sec-edgar": ("spicygov", ("SpicyEntities",)),
     "sec-foia-adv": ("spicygov", ("SpicyEntities",)),
     "sector-comparisons": ("spicygov", ("SpicyEntities",)),
+    "state-program-approvals": ("spicygov", ("RefSpec",)),
     "treasury-fiscal": ("spicygov", ()),
     "unified-agenda": ("spicygov", ("RefSpec",)),
     "usaspending-awards": ("spicygov", ("SpicyEntities",)),
@@ -611,6 +624,8 @@ class RefSpecMapping:
     pattern: str | None = None
     authority_url: str | None = None
     authority_description: str | None = None
+    concept_description: str | None = None
+    canonical_urls: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         if self.refspec_urn is not None and self.refspec_urn not in CANONICAL_REFSPEC_URNS:
@@ -646,7 +661,6 @@ _CONCEPT_DESCRIPTIONS = {
     "urn:ddk:entity:concept:uei": "Unique Entity Identifier used by SAM.gov to identify an organization or other entity.",
     "urn:ddk:fec:concept:candidate-id": "Federal Election Commission identifier for a candidate.",
     "urn:ddk:fec:concept:committee-id": "Federal Election Commission identifier for a committee.",
-    "urn:ddk:geography:concept:county-geoid": "Census geographic identifier that combines state and county codes.",
     "urn:ddk:gpo:concept:package-id": "GovInfo identifier for a Government Publishing Office content package.",
     "urn:ddk:healthcare:concept:ccn": "Centers for Medicare & Medicaid Services Certification Number identifying a certified provider or facility.",
     "urn:ddk:healthcare:concept:npi": "National Provider Identifier assigned to a health care provider.",
@@ -682,16 +696,6 @@ _CONCEPT_DESCRIPTIONS = {
     "urn:ddk:regulatory:concept:federal-register-topic": "Federal Register topic tag assigned to a published document.",
     "urn:ddk:regulatory:concept:rin": "Regulation Identifier Number used to track a federal regulatory action in the Unified Agenda.",
     "urn:ddk:regulatory:concept:rulemaking-id": "SpicyGov identifier for a proceeding assembled from related dockets and Register documents.",
-}
-
-_PILOT_ROW_MEANINGS = {
-    "bill_family_document_file_outcomes": "One recorded conversion or retention outcome for a producer file or an empty partition.",
-    "bill_vote_references": "One publisher-reported roll call reference on a bill action.",
-    "federal_register": (
-        "One dated Federal Register document of any type, including rules, proposed rules, notices, "
-        "presidential documents and corrections."
-    ),
-    "nominations_detail_reads": "One recorded attempt to read a nomination detail, committee or hearing response.",
 }
 
 
@@ -976,12 +980,82 @@ _UNCONDITIONAL_REFSPEC: dict[str, RefSpecMapping] = {
         refspec_facet="urn:ref:facet:legal-location",
         ddk_concept="urn:ddk:judicial:concept:courtlistener-cluster-id",
     ),
-    "county_geoid": RefSpecMapping(
-        refspec_urn=None,
-        refspec_facet="urn:ref:facet:entity",
-        ddk_concept="urn:ddk:geography:concept:county-geoid",
-    ),
 }
+
+# Reviewed field pairs only. Other "state" columns include foreign provinces,
+# historical codes and sentinels. GSA's four-character districts lack a Congress.
+_GEOGRAPHY_FIELDS = {
+    ("bill_cosponsors", "state"): "state-abbr",
+    ("census_acs_congressional_district_observations", "state_code"): "state-fips",
+    ("census_acs_congressional_district_observations", "district_geoid"): "cd-119",
+    ("census_acs_county_observations", "state_code"): "state-fips",
+    ("census_acs_county_observations", "county_geoid"): "county-fips-2022",
+    ("committee_assignments", "state"): "state-abbr",
+    ("fara_short_forms", "state"): "state-abbr",
+    ("fec_bundled_contributions", "bundler_state"): "state-abbr",
+    ("fec_candidate_api_observations", "state"): "state-abbr",
+    ("fec_committee_observations", "designated_agent_state"): "state-abbr",
+    ("fec_coordinated_party_expenditures", "payee_state"): "state-abbr",
+    ("fec_filings", "state"): "state-abbr",
+    ("fec_loan_guarantors", "guarantor_state"): "state-abbr",
+    ("fec_loan_terms", "lender_state"): "state-abbr",
+    ("fec_loans", "lender_state"): "state-abbr",
+    ("geo_cd119_county", "county_geoid"): "county-fips-2022",
+    ("geo_cd119_county", "district_geoid"): "cd-119",
+    ("geo_cd119_county", "state_abbr"): "state-abbr",
+    ("geo_cd119_county", "state_fips"): "state-fips",
+    ("geo_cd119_ct_town_bridge", "county_geoid"): "county-fips-2022",
+    ("geo_cd119_ct_town_bridge", "county_geoid_2020"): "county-fips-2020",
+    ("geo_cd119_ct_town_bridge", "ct_town_fips_2020"): "ct-town-fips",
+    ("geo_cd119_ct_town_bridge", "ct_town_fips_2022"): "ct-town-fips",
+    ("geo_cd119_ct_town_bridge", "district_geoid"): "cd-119",
+    ("geo_cd119_ct_town_bridge", "state_abbr"): "state-abbr",
+    ("geo_cd119_ct_town_bridge", "state_fips"): "state-fips",
+    ("geo_zip_cbsa", "state_abbr"): "state-abbr",
+    ("geo_zip_cd119", "district_geoid"): "cd-119",
+    ("geo_zip_cd119", "state_abbr"): "state-abbr",
+    ("geo_zip_cd119", "state_fips"): "state-fips",
+    ("geo_zip_county", "county_geoid"): "county-fips-2022",
+    ("geo_zip_county", "state_abbr"): "state-abbr",
+    ("geo_zip_county", "state_fips"): "state-fips",
+    ("gsa_iolp_leases", "state"): "state-abbr",
+    ("gsa_iolp_properties", "state"): "state-abbr",
+    ("irs_eo_bmf", "state"): "state-abbr",
+    ("irs527_contributions", "contributor_address_state"): "state-abbr",
+    ("irs527_directors", "entity_address_state"): "state-abbr",
+    ("irs527_expenditures", "recipient_address_state"): "state-abbr",
+    ("irs527_form8871", "mailing_address_state"): "state-abbr",
+    ("irs527_form8871", "contact_address_state"): "state-abbr",
+    ("irs527_form8872", "mailing_address_state"): "state-abbr",
+    ("irs527_form8872", "contact_address_state"): "state-abbr",
+    ("irs527_related_entities", "entity_address_state"): "state-abbr",
+    ("scorecard_member_links", "normalized_state"): "state-abbr",
+    ("usaspending_transactions", "recipient_state_code"): "state-abbr",
+}
+_REFSPEC_BUNDLE = Path(__file__).with_name("reference") / "refspec" / "definitions-bundle.v1.json"
+_REFSPEC_BUNDLE_SHA256 = "cce56c00320e86a4ba9325e2aa143a3315c3ed9547aaadaf880ff1d6e0c67e39"
+
+
+@cache
+def _geography_mappings() -> dict[str, RefSpecMapping]:
+    raw = _REFSPEC_BUNDLE.read_bytes()
+    if sha256(raw).hexdigest() != _REFSPEC_BUNDLE_SHA256:
+        raise ODCSContractError("RefSpec definitions bundle digest mismatch")
+    definitions = json.loads(raw)["definitions"]
+    result = {}
+    for key in set(_GEOGRAPHY_FIELDS.values()):
+        definition = definitions[key]
+        props = {p["property"]: p["value"] for p in definition["customProperties"] if p["vendor"] == "ddk"}
+        result[key] = RefSpecMapping(
+            refspec_urn=None,
+            refspec_facet="urn:ref:facet:entity",
+            ddk_concept=props["concept"],
+            ddk_concept_kind=props["conceptKind"],
+            concept_description=definition["description"],
+            pattern=definition["logicalTypeOptions"]["pattern"],
+            canonical_urls=tuple(d["url"] for d in definition["authoritativeDefinitions"] if d["type"] == "canonicalUrl"),
+        )
+    return result
 
 
 def canonical_json_bytes(document: Any) -> bytes:
@@ -1057,6 +1131,9 @@ def resolve_refspec_mapping(
     """Return ``(RefSpecMapping | None, documented_values_entry | None)`` for one column."""
     subject = table_meta.get("subject")
     documented = (table_meta.get("documented_values") or {}).get(column_name)
+
+    if geography := _GEOGRAPHY_FIELDS.get((table_name, column_name)):
+        return _geography_mappings()[geography], documented
 
     if column_name in _UNCONDITIONAL_REFSPEC:
         return _UNCONDITIONAL_REFSPEC[column_name], documented
@@ -1775,6 +1852,44 @@ def load_table_joins(path: Path = DEFAULT_TABLE_JOINS_PATH) -> tuple[dict[str, A
     return json.loads(raw), _sha256_bytes(raw)
 
 
+@cache
+def load_column_facts(path: Path = COLUMN_FACTS_PATH) -> dict[str, Any]:
+    """Plainer column names, dates that count and numbers that are codes, as ``column_facts.yaml`` explains them."""
+    return yaml.safe_load(path.read_text(encoding="utf-8"))
+
+
+def column_facts_errors(facts: Mapping[str, Any], table_metadata: Mapping[str, Any]) -> list[str]:
+    """Every table or column the facts name that the data dictionary no longer has."""
+    columns = {table: {col["column_name"] for col in meta["columns"]} for table, meta in table_metadata.items()}
+    known = set().union(*columns.values()) if columns else set()
+    anywhere = [*facts["labels"], *facts["not_amounts"]["columns"]]
+    in_table = [
+        (table, column)
+        for section in (facts["dates"], facts["not_amounts"]["tables"])
+        for table, names in section.items()
+        for column in names
+    ]
+    return [f"column_facts.yaml names {name}, which no table has" for name in anywhere if name not in known] + [
+        f"column_facts.yaml names {table}.{column}, which does not exist"
+        for table, column in in_table
+        if column not in columns.get(table, ())
+    ]
+
+
+def _column_semantics(table_name: str, prop: Mapping[str, Any], facts: Mapping[str, Any]) -> dict[str, Any]:
+    """What DDK's ``semantics`` property says of one column. Empty when its name and type already say enough."""
+    name = prop["name"]
+    codes = facts["not_amounts"]
+    semantics: dict[str, Any] = {}
+    if (is_time := facts["dates"].get(table_name, {}).get(name)) is not None:
+        semantics["is_time"] = is_time
+    if prop.get("logicalType") in {"integer", "number"} and (
+        name in codes["columns"] or name in codes["tables"].get(table_name, ())
+    ):
+        semantics["default_aggregation"] = "none"
+    return semantics
+
+
 def _metadata_arrow_schema(table_meta: Mapping[str, Any], *, required: Collection[str] = ()) -> pa.Schema:
     fields: list[pa.Field] = []
     for col in table_meta["columns"]:
@@ -1882,6 +1997,7 @@ def build_table_schema_object(
     identity_cols = list(table_meta.get("identity_columns") or ())
     identity_pos = {col: idx for idx, col in enumerate(identity_cols, start=1)}
 
+    facts = load_column_facts()
     properties: list[dict[str, Any]] = []
     for field in effective_schema:
         col_meta = col_meta_by_name[field.name]
@@ -1896,8 +2012,12 @@ def build_table_schema_object(
             prop["primaryKeyPosition"] = identity_pos[field.name]
         if description := col_meta.get("description"):
             prop["description"] = str(description)
+        if label := facts["labels"].get(field.name):
+            prop["businessName"] = label
 
         custom_props: list[dict[str, Any]] = list(prop.get("customProperties", ()))
+        if semantics := _column_semantics(table_name, prop, facts):
+            custom_props.append({"vendor": "ddk", "property": "semantics", "value": semantics})
         auth_defs: list[dict[str, Any]] = []
 
         mapping, documented = resolve_refspec_mapping(table_name, field.name, table_meta)
@@ -1911,8 +2031,11 @@ def build_table_schema_object(
                     {"vendor": "ddk", "property": "conceptKind", "value": mapping.ddk_concept_kind},
                 ]
             )
-            if concept_description := _CONCEPT_DESCRIPTIONS.get(mapping.ddk_concept):
+            if concept_description := mapping.concept_description or _CONCEPT_DESCRIPTIONS.get(mapping.ddk_concept):
                 custom_props.append({"vendor": "ddk", "property": "conceptDescription", "value": concept_description})
+            if (table_name, field.name) in _GEOGRAPHY_FIELDS and not pa.types.is_string(field.type):
+                raise ODCSContractError(f"{table_name}.{field.name} requires a Utf8 geography identifier")
+            auth_defs.extend({"type": "canonicalUrl", "url": url} for url in mapping.canonical_urls)
             if mapping.pattern and prop.get("logicalType") == "string":
                 opts = dict(prop.get("logicalTypeOptions") or {})
                 opts.setdefault("pattern", mapping.pattern)
@@ -1948,7 +2071,7 @@ def build_table_schema_object(
         "description": str(table_meta.get("summary") or f"Published spicy-regs table {table_name}."),
         "properties": properties,
     }
-    if grain := _PILOT_ROW_MEANINGS.get(table_name) or table_meta.get("grain"):
+    if grain := table_meta.get("grain"):
         schema_obj["dataGranularityDescription"] = str(grain)
     elif summary := table_meta.get("summary"):
         # Older dictionary entries describe the row unit in the table summary.
@@ -1975,6 +2098,8 @@ def build_table_schema_object(
             "value": verified_parquet_schema is not None,
         },
     ]
+    if technical_notes := str(table_meta.get("technical_notes") or "").strip():
+        table_custom.append({"vendor": "spicy-regs", "property": "technicalNotes", "value": technical_notes})
     if identity_cols:
         table_custom.append({"vendor": "ddk", "property": "rowIdentity", "value": identity_cols})
     schema_obj["customProperties"] = table_custom
@@ -2403,6 +2528,10 @@ def build_odcs_bundle(
     table_metadata, metadata_sha = load_table_metadata(metadata_path)
     joins_doc, joins_sha = load_table_joins(joins_path)
     joins = joins_doc.get("joins") or []
+    if metadata_path == DEFAULT_TABLE_METADATA_PATH and (
+        stale := column_facts_errors(load_column_facts(), table_metadata)
+    ):
+        raise ODCSContractError("; ".join(stale))
 
     selected = resolve_families_to_export(
         scope=scope,

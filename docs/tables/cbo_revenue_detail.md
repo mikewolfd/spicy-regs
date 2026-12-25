@@ -2,9 +2,13 @@
 
 # `cbo_revenue_detail`
 
-**CBO federal revenue projections by category**
+**Tax revenue projections by type**
 
-Detailed fiscal-year and calendar-year federal revenue projections, payroll/excise detail, capital gains, and IIT components (`revenue_detail`, Pub 51138).
+What the Congressional Budget Office expected from income, payroll and other federal taxes. These are estimates. Fiscal-year and calendar-year figures are both here, so don't mix them.
+
+**One row.** One measure for one year, from one projection.
+
+**Technical notes.** Detailed fiscal-year and calendar-year federal revenue projections, payroll/excise detail, capital gains, and IIT components (`revenue_detail`, Pub 51138). Grain: One revenue observation per source file and row position.
 
 **Coverage.** Sampled. Complete published CSV vintages from the pinned US-CBO/cbo-data commit only; fiscal-year and calendar-year distributions remain distinguished by `file_type`. *(measured 2026-11-27)*
 

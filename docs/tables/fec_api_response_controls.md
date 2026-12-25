@@ -2,9 +2,13 @@
 
 # `fec_api_response_controls`
 
-**FEC API pagination and response status**
+**FEC download page counts**
 
-Pagination, reported totals and result counts from saved FEC API responses. A saved response does not prove that every page was collected.
+A maintenance log of the page and result counts that came with saved Federal Election Commission downloads. It doesn't prove that every page was saved.
+
+**One row.** One count or setting in one saved download.
+
+**Technical notes.** Pagination, reported totals and result counts from saved FEC API responses. A saved response does not prove that every page was collected. Grain: One native top-level API response field or result-container observation.
 
 **Coverage.** Sampled. Supported observations from retained committee and candidate API response controls. The retained selection is explicit in fec_collections and its source-generation evidence; this declaration does not establish complete FEC history or current publication. *(measured 2026-10-01)*
 

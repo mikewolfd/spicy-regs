@@ -25,7 +25,7 @@
       "logicalType": "object",
       "physicalType": "parquet",
       "businessName": "CMS Medicare Advantage and Part D contract parent organizations",
-      "description": "Pinned CMS Medicare Advantage and Part D contract-to-legal-entity-to-parent-organization crosswalks keyed by contract_id and plan_year.",
+      "description": "Pinned CMS Medicare Advantage and Part D contract-to-legal-entity-to-parent-organization crosswalks keyed by contract ID and plan year.",
       "properties": [
         {
           "name": "contract_id",
@@ -221,7 +221,8 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Primary facility CCN (buyer CCN, falling back to seller CCN)."
+          "description": "Primary facility CCN (buyer CCN, falling back to seller CCN).",
+          "businessName": "CMS certification number"
         },
         {
           "name": "seller_ccn",
@@ -517,7 +518,8 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "6-character CMS Certification Number (facility slot, never a legal-entity merge key)."
+          "description": "6-character CMS Certification Number (facility slot, never a legal-entity merge key).",
+          "businessName": "CMS certification number"
         },
         {
           "name": "npi",
@@ -556,6 +558,7 @@
             }
           ],
           "description": "10-digit National Provider Identifier preserved as text.",
+          "businessName": "National Provider Identifier",
           "logicalTypeOptions": {
             "pattern": "^[0-9]{10}$"
           }
@@ -599,7 +602,8 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Literal DOING BUSINESS AS NAME reported in PECOS."
+          "description": "Literal DOING BUSINESS AS NAME reported in PECOS.",
+          "businessName": "Doing business as"
         },
         {
           "name": "city",
@@ -665,6 +669,13 @@
               "vendor": "spicy-regs",
               "property": "duckdbType",
               "value": "DATE"
+            },
+            {
+              "vendor": "ddk",
+              "property": "semantics",
+              "value": {
+                "is_time": false
+              }
             }
           ],
           "description": "Incorporation date parsed from MM/DD/YYYY or YYYY-MM-DD."
@@ -1285,12 +1296,12 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "3efd8eb073d303c9d563f786b87835750fdcbe9ca3e93d3eeafd10eeb1b2938e"
+      "value": "8d5665d464bfffa143df6cd7a450724e8f4e701f3d08aa6ea55f96206aa4437d"
     },
     {
       "vendor": "spicy-regs",
       "property": "tableJoinsSha256",
-      "value": "71d37aed0844e370cb1a799d7433a69726ad2f1547a9bff671ec50d526d10697"
+      "value": "1ccc3047c925cc11257ea2ebf3638d2e2cc68508e60b6167c71c85bde084acda"
     }
   ]
 }

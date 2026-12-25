@@ -2,9 +2,13 @@
 
 # `federal_register_cfr_references`
 
-**Federal Register typed CFR references (Layer 1)**
+**Regulations cited by Federal Register documents**
 
-Physical typed child table (`federal_register_cfr_references.parquet`) holding one row per Code of Federal Regulations reference listed on a Federal Register document in zero-based source order, with native `BIGINT` `title`, `VARCHAR` `part` and `chapter` preserving mixed numeric/Roman/alphanumeric spellings, and `citation_url` (which legacy `federal_register.cfr_references` strips).
+The parts of the Code of Federal Regulations that each Federal Register document lists. Runs from January 3, 1994.
+
+**One row.** One regulation listed on one document.
+
+**Technical notes.** Physical typed child table (`federal_register_cfr_references.parquet`) holding one row per Code of Federal Regulations reference listed on a Federal Register document in zero-based source order, with native `BIGINT` `title`, `VARCHAR` `part` and `chapter` preserving mixed numeric/Roman/alphanumeric spellings, and `citation_url` (which legacy `federal_register.cfr_references` strips). Grain: One row per publisher CFR reference entry (`document_number`, `publication_date`, `position`).
 
 **Coverage.** Derived: one row per element of `cfr_references` on every document in `federal_register_documents` (from 1994-01-03 onward). *(measured 2026-11-28)*
 

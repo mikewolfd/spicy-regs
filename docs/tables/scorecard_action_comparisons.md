@@ -2,9 +2,13 @@
 
 # `scorecard_action_comparisons`
 
-**Scorecard action comparisons**
+**Scorecard results compared with official votes**
 
-One descriptive comparison per publisher member-item result across eligible vote-linked scorecards and the selected historical sponsorship item. Publisher credit and official position remain separate; missing or ambiguous evidence stays unresolved. Join source facts on their recorded snapshot; input pins are recorded at the generation level.
+Sets each group's judgment beside the member's official vote. Results that can't be compared are marked. A difference doesn't by itself show a mistake.
+
+**One row.** One member's result on one vote or action.
+
+**Technical notes.** One descriptive comparison per publisher member-item result across eligible vote-linked scorecards and the selected historical sponsorship item. Publisher credit and official position remain separate; missing or ambiguous evidence stays unresolved. Join source facts on their recorded snapshot; input pins are recorded at the generation level.
 
 **Coverage.** Derived. Qualified per-publisher floor-vote targets across all scorecards with resolved roll-call links compared with exact pinned official member votes, plus the selected Common Cause 2022 House DISCLOSE cosponsorship cutoff item. Non-vote items, unlinked votes and unsupported targets stay explicitly classified; score reproduction is deferred. *(measured 2026-11-26)*
 

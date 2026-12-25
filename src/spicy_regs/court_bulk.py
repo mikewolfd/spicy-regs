@@ -22,7 +22,7 @@ import pyarrow as pa
 import pyarrow.compute as pc
 import pyarrow.parquet as pq
 
-from spicy_regs.parquet_layout import ParquetWriter
+from spicy_regs.parquet_layout import BufferedParquetWriter, ParquetWriter, table_layout
 from spicy_regs import etl_bulk
 from spicy_regs.court_subjects import IDENTITIES, LEGACY_COLUMNS, RECEIPT_FIELDS, REFUSED, SUBJECT_SCHEMAS
 from spicy_regs.runtime_bounds import checkpoint
@@ -179,7 +179,9 @@ def write_table(dataset: str, source: Path, path: Path, *, constants: Mapping[st
         exception_rows: list[dict] = []
         with ExitStack() as stack:
             con, _ = stack.enter_context(etl_bulk.bulk_connection(path.parent))
-            writer = stack.enter_context(ParquetWriter(path, subject, compression="zstd"))
+            layout = table_layout(dataset)
+            writer_cls = BufferedParquetWriter if layout is not None else ParquetWriter
+            writer = stack.enter_context(writer_cls(path, subject, compression="zstd", layout=layout))
             failures: pq.ParquetWriter | None = None
 
             def flush() -> None:

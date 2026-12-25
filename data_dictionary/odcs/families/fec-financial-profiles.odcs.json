@@ -24,8 +24,8 @@
       "physicalName": "fec_financial_profiles.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "Reported candidate and committee financial profiles",
-      "description": "Exact source-reported money for an explicitly selected candidate and committee CSV snapshot, with visible missing dates and unresolved conflicts.",
+      "businessName": "Money raised and spent by candidates and committees, 2026",
+      "description": "Totals that candidates and committees reported for the 2026 election cycle, from the Federal Election Commission's summary files. Candidate and committee totals overlap, so don't add them together.",
       "properties": [
         {
           "name": "profile_id",
@@ -535,6 +535,13 @@
               "vendor": "spicy-regs",
               "property": "duckdbType",
               "value": "INTEGER"
+            },
+            {
+              "vendor": "ddk",
+              "property": "semantics",
+              "value": {
+                "default_aggregation": "none"
+              }
             }
           ],
           "description": "Explicit even election cycle of the two selected CSV collections; source coverage dates remain independent."
@@ -588,7 +595,7 @@
           "description": "Exact reported coverage end when one snapshot is selected. Cash and debt refer to this reported end; unresolved dates remain explicitly unqualified."
         }
       ],
-      "dataGranularityDescription": "One native entity, kind, cycle and explicit snapshot scope. Equivalent witnesses select once; conflicting facts remain visible without choosing a winner.",
+      "dataGranularityDescription": "One candidate or committee.",
       "tags": [
         "subject:campaign_finance",
         "coverage:not_a_range"
@@ -774,6 +781,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Exact source-reported money for an explicitly selected candidate and committee CSV snapshot, with visible missing dates and unresolved conflicts. Grain: One native entity, kind, cycle and explicit snapshot scope. Equivalent witnesses select once; conflicting facts remain visible without choosing a winner."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -814,12 +826,12 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "3efd8eb073d303c9d563f786b87835750fdcbe9ca3e93d3eeafd10eeb1b2938e"
+      "value": "8d5665d464bfffa143df6cd7a450724e8f4e701f3d08aa6ea55f96206aa4437d"
     },
     {
       "vendor": "spicy-regs",
       "property": "tableJoinsSha256",
-      "value": "71d37aed0844e370cb1a799d7433a69726ad2f1547a9bff671ec50d526d10697"
+      "value": "1ccc3047c925cc11257ea2ebf3638d2e2cc68508e60b6167c71c85bde084acda"
     }
   ]
 }

@@ -24,8 +24,8 @@
       "physicalName": "census_acs_congressional_district_observations.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "ACS congressional district population and household income",
-      "description": "One row per congressional district (including at-large, delegate, and undefined-area codes) and measure across all 52 U.S. jurisdictions (50 states, District of Columbia, and Puerto Rico) in an American Community Survey five-year vintage, with estimates, margins of error and exact source cells.",
+      "businessName": "Population and household income by congressional district",
+      "description": "Census Bureau estimates of population and median household income for each district in the 119th Congress, from surveys taken 2020 to 2024. Each estimate has a margin of error.",
       "properties": [
         {
           "name": "dataset",
@@ -52,6 +52,13 @@
               "vendor": "spicy-regs",
               "property": "duckdbType",
               "value": "INTEGER"
+            },
+            {
+              "vendor": "ddk",
+              "property": "semantics",
+              "value": {
+                "default_aggregation": "none"
+              }
             }
           ],
           "primaryKey": true,
@@ -80,9 +87,42 @@
               "vendor": "spicy-regs",
               "property": "duckdbType",
               "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:entity"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:geography:concept:state-fips"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Two-digit zero-padded Census/ANSI INCITS 38 state, District of Columbia, or territory FIPS code, e.g. 01, 09, 48, 72."
             }
           ],
-          "description": "Literal two-digit Census state code, including leading zeros."
+          "description": "Literal two-digit Census state code, including leading zeros.",
+          "logicalTypeOptions": {
+            "pattern": "^[0-9]{2}$"
+          },
+          "authoritativeDefinitions": [
+            {
+              "type": "canonicalUrl",
+              "url": "https://www.census.gov/programs-surveys/geography/guidance/geo-identifiers.html"
+            },
+            {
+              "type": "canonicalUrl",
+              "url": "https://www.census.gov/library/reference/code-lists/ansi.html"
+            }
+          ]
         },
         {
           "name": "congressional_district",
@@ -106,11 +146,44 @@
               "vendor": "spicy-regs",
               "property": "duckdbType",
               "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:entity"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:geography:concept:cd-119"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Four-character Census TIGER/Line 119th U.S. Congressional District GEOID (STATE + CD, e.g. 0102, 0200, 0902, 1198, 17ZZ)."
             }
           ],
           "primaryKey": true,
           "primaryKeyPosition": 2,
-          "description": "State code plus congressional district code preserving leading zeros and ZZ."
+          "description": "State code plus congressional district code preserving leading zeros and ZZ.",
+          "logicalTypeOptions": {
+            "pattern": "^[0-9]{2}(?:[0-9]{2}|ZZ)$"
+          },
+          "authoritativeDefinitions": [
+            {
+              "type": "canonicalUrl",
+              "url": "https://www.census.gov/programs-surveys/geography/guidance/geo-identifiers.html"
+            },
+            {
+              "type": "canonicalUrl",
+              "url": "https://www.census.gov/programs-surveys/geography/technical-documentation/complete-technical-documentation/tiger-geo-line.html"
+            }
+          ]
         },
         {
           "name": "source_geo_prefix",
@@ -375,7 +448,7 @@
           "description": "Per-variable metadata URL, response digest, observation time and JSON pointer."
         }
       ],
-      "dataGranularityDescription": "One vintage, congressional district, and measure.",
+      "dataGranularityDescription": "One measure for one congressional district.",
       "tags": [
         "subject:reference",
         "coverage:window"
@@ -397,6 +470,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "One row per congressional district (including at-large, delegate, and undefined-area codes) and measure across all 52 U.S. jurisdictions (50 states, District of Columbia, and Puerto Rico) in an American Community Survey five-year vintage, with estimates, margins of error and exact source cells. Grain: One vintage, congressional district, and measure."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -413,8 +491,8 @@
       "physicalName": "census_acs_county_observations.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "ACS county population and household income",
-      "description": "One row per county or county-equivalent and measure across all 52 U.S. jurisdictions (50 states, District of Columbia, and Puerto Rico) in an American Community Survey five-year vintage, with estimates, margins of error and exact source cells.",
+      "businessName": "Population and household income by county",
+      "description": "Census Bureau estimates of population and median household income for every county in the 50 states, D.C. and Puerto Rico, from surveys taken 2020 to 2024. Each estimate has a margin of error.",
       "properties": [
         {
           "name": "dataset",
@@ -441,6 +519,13 @@
               "vendor": "spicy-regs",
               "property": "duckdbType",
               "value": "INTEGER"
+            },
+            {
+              "vendor": "ddk",
+              "property": "semantics",
+              "value": {
+                "default_aggregation": "none"
+              }
             }
           ],
           "primaryKey": true,
@@ -469,9 +554,42 @@
               "vendor": "spicy-regs",
               "property": "duckdbType",
               "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:entity"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:geography:concept:state-fips"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Two-digit zero-padded Census/ANSI INCITS 38 state, District of Columbia, or territory FIPS code, e.g. 01, 09, 48, 72."
             }
           ],
-          "description": "Literal two-digit Census state code, including leading zeros."
+          "description": "Literal two-digit Census state code, including leading zeros.",
+          "logicalTypeOptions": {
+            "pattern": "^[0-9]{2}$"
+          },
+          "authoritativeDefinitions": [
+            {
+              "type": "canonicalUrl",
+              "url": "https://www.census.gov/programs-surveys/geography/guidance/geo-identifiers.html"
+            },
+            {
+              "type": "canonicalUrl",
+              "url": "https://www.census.gov/library/reference/code-lists/ansi.html"
+            }
+          ]
         },
         {
           "name": "county_code",
@@ -504,7 +622,7 @@
             {
               "vendor": "ddk",
               "property": "concept",
-              "value": "urn:ddk:geography:concept:county-geoid"
+              "value": "urn:ddk:geography:concept:county-fips-2022"
             },
             {
               "vendor": "ddk",
@@ -514,12 +632,25 @@
             {
               "vendor": "ddk",
               "property": "conceptDescription",
-              "value": "Census geographic identifier that combines state and county codes."
+              "value": "Five-digit zero-padded Census 2022+ vintage county, county-equivalent, or Connecticut Planning Region FIPS GEOID (STATE + COUNTY), e.g. 01001, 09110, 48201."
             }
           ],
           "primaryKey": true,
           "primaryKeyPosition": 2,
-          "description": "State plus county code using the pinned RefSpec Census county composition."
+          "description": "State plus county code using the pinned RefSpec Census county composition.",
+          "logicalTypeOptions": {
+            "pattern": "^[0-9]{5}$"
+          },
+          "authoritativeDefinitions": [
+            {
+              "type": "canonicalUrl",
+              "url": "https://www.census.gov/programs-surveys/geography/guidance/geo-identifiers.html"
+            },
+            {
+              "type": "canonicalUrl",
+              "url": "https://www.census.gov/library/reference/code-lists/ansi.html"
+            }
+          ]
         },
         {
           "name": "name",
@@ -784,7 +915,7 @@
           "description": "Digest of the original Census guidance span retained by RefSpec."
         }
       ],
-      "dataGranularityDescription": "One vintage, county or county-equivalent, and measure.",
+      "dataGranularityDescription": "One measure for one county.",
       "tags": [
         "subject:reference",
         "coverage:window"
@@ -804,6 +935,11 @@
           "vendor": "spicy-regs",
           "property": "parquetFooterVerified",
           "value": false
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "One row per county or county-equivalent and measure across all 52 U.S. jurisdictions (50 states, District of Columbia, and Puerto Rico) in an American Community Survey five-year vintage, with estimates, margins of error and exact source cells. Grain: One vintage, county or county-equivalent, and measure."
         },
         {
           "vendor": "ddk",
@@ -848,12 +984,12 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "3efd8eb073d303c9d563f786b87835750fdcbe9ca3e93d3eeafd10eeb1b2938e"
+      "value": "8d5665d464bfffa143df6cd7a450724e8f4e701f3d08aa6ea55f96206aa4437d"
     },
     {
       "vendor": "spicy-regs",
       "property": "tableJoinsSha256",
-      "value": "71d37aed0844e370cb1a799d7433a69726ad2f1547a9bff671ec50d526d10697"
+      "value": "1ccc3047c925cc11257ea2ebf3638d2e2cc68508e60b6167c71c85bde084acda"
     }
   ]
 }

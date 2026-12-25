@@ -6,6 +6,8 @@
 
 Reported payment groups, including references to attached statements. Future approvals stay separate. Each source path preserves the original evidence without inferring a recipient identity.
 
+**One row.** One GrantOrContributionPdDurYrGrp under SupplementaryInformationGrp.
+
 **Coverage.** Window. Local review covers the retained 2023_TEOS_XML_01A archive. Annual coverage depends on the selected forms and qualified versions. Missing groups cannot establish zero activity. *(measured 2026-12-20)*
 
 - **Parquet file:** `irs990_pf_grants.parquet`

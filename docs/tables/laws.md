@@ -2,9 +2,13 @@
 
 # `laws`
 
-**Enacted laws**
+**Laws passed by Congress**
 
-One row per enacted law the Congress.gov law list route states, with the Statutes at Large citation from the law's own PLAW USLM file where captured. Keyed on the law's Congress, type and number, not on the bill; `bill_id` is the foreign key to `congress_bills`, whose `statutes_at_large_cite` the host fills from this table at that table's merge.
+Laws enacted in the Congresses covered, back to the 113th (2013), with the bill each came from and its official citation where available.
+
+**One row.** One law.
+
+**Technical notes.** One row per enacted law the Congress.gov law list route states, with the Statutes at Large citation from the law's own PLAW USLM file where captured. Keyed on the law's Congress, type and number, not on the bill; `bill_id` is the foreign key to `congress_bills`, whose `statutes_at_large_cite` the host fills from this table at that table's merge.
 
 **Coverage.** Window. Every law the Congress.gov law route lists for the scoped Congresses (the current one by default; backfilled back to the 113th Congress), walked whole each run; for the 113th Congress onward, PLAW USLM citations and sections are loaded from one keyless `PLAW-{congress}-{kind}.zip` bulk archive per `(congress, kind)` with bounded per-law HTTP fallback only for newly enacted laws not yet rolled into the bulk archive. Pre-113th Congresses have no GovInfo PLAW USLM bulkdata and remain `not_requested` until routed through `STATUTE`. A steady-state run asks only about Congresses with newly listed or updated laws. *(measured 2026-12-03)*
 

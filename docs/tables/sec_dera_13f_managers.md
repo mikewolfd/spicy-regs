@@ -6,6 +6,8 @@
 
 Institutional investment manager and co-manager hierarchy from SUBMISSION, COVERPAGE, OTHERMANAGER, and OTHERMANAGER2 only (INFOTABLE excluded).
 
+**One row.** One Form 13F filing manager or co-manager hierarchy row keyed by (quarter, accession_number, other_manager_source, source_locator_json).
+
 **Coverage.** Window. Populated by Stream 3C canary-gated builds. *(measured 2026-12-23)*
 
 - **Parquet file:** `sec_dera_13f_managers.parquet`

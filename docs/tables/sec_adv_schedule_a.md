@@ -4,7 +4,9 @@
 
 **SEC FOIA Form ADV Schedule A direct owners**
 
-Direct owners of SEC RIAs and ERAs from monthly FOIA Schedule A CSVs. Natural-person rows (DE/FE/I = I) set owner_org_name=NULL and audience=internal_evidence_only.
+Direct owners of SEC RIAs and ERAs from monthly FOIA Schedule A CSVs. Natural-person rows (DE/FE/I = I) null out organization owner names and stay internal evidence only.
+
+**One row.** One Form ADV Schedule A direct owner disclosure keyed by (crd_number, owner_record_sha256); natural persons remain internal_evidence_only.
 
 **Coverage.** Window. Populated by Stream 3C canary-gated builds. *(measured 2026-12-23)*
 

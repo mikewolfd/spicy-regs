@@ -6,6 +6,8 @@
 
 CC0-1.0 state legislators across all 50 states, DC, and PR keyed by ocd-person UUID with personal phone/email/residential addresses and full birth dates stripped.
 
+**One row.** One state legislator record keyed by ocd_person_id.
+
 **Coverage.** Not a range. Pinned CC0-1.0 snapshot of github.com/openstates/people across all 50 states, DC, and Puerto Rico; personal phone, email, residential addresses, and full birth dates stripped. *(measured 2026-12-23)*
 
 - **Parquet file:** `openstates_people.parquet`

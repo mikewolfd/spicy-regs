@@ -2,9 +2,13 @@
 
 # `house_allowance_summary_pages`
 
-**House annual allowance summary pages**
+**Pages read for House office budgets**
 
-Selected original allowance table and formula-introduction pages with complete source readings and explicit unnormalized scope.
+The report pages behind the House office budget datasets, including parts that weren't turned into data. Covers selected pages of reports from July 2009 through June 2026.
+
+**One row.** One page of one House spending report.
+
+**Technical notes.** Selected original allowance table and formula-introduction pages with complete source readings and explicit unnormalized scope.
 
 **Coverage.** Window. Selected native annual allowance pages from House reports covering July 2009 through June 2026. Historical scanned tables, unread images, and unselected pages remain outside normalized allowance coverage. *(measured 2026-11-28)*
 

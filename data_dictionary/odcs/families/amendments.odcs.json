@@ -24,8 +24,8 @@
       "physicalName": "amendments.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "Amendments",
-      "description": "One row per observed Congress.gov amendment revision, keyed `(amendment_id, update_date, source_revision_sha256)`. Keyed logically by the amendment's own identity (`amendment_id`), not the bill it amends, because an amendment can amend another amendment. All columns are stored as VARCHAR.",
+      "businessName": "Amendments in the current Congress",
+      "description": "Changes that members proposed to bills, or to other amendments, in the 119th Congress. Older versions are kept, so an amendment can appear more than once.",
       "properties": [
         {
           "name": "amendment_id",
@@ -393,7 +393,7 @@
           "description": "Explicit marker (\"true\" or \"false\") recording whether the Congress.gov detail (and any independent nomination committee/hearing lists) was read for this revision."
         }
       ],
-      "dataGranularityDescription": "One observed amendment revision, keyed by (amendment_id, update_date, source_revision_sha256).",
+      "dataGranularityDescription": "One version of one amendment.",
       "tags": [
         "subject:congress",
         "coverage:window"
@@ -541,6 +541,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "One row per observed Congress.gov amendment revision, keyed `(amendment_id, update_date, source_revision_sha256)`. Keyed logically by the amendment's own identity (`amendment_id`), not the bill it amends, because an amendment can amend another amendment. All columns are stored as VARCHAR. Grain: One observed amendment revision, keyed by (amendment_id, update_date, source_revision_sha256)."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -581,12 +586,12 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "3efd8eb073d303c9d563f786b87835750fdcbe9ca3e93d3eeafd10eeb1b2938e"
+      "value": "8d5665d464bfffa143df6cd7a450724e8f4e701f3d08aa6ea55f96206aa4437d"
     },
     {
       "vendor": "spicy-regs",
       "property": "tableJoinsSha256",
-      "value": "71d37aed0844e370cb1a799d7433a69726ad2f1547a9bff671ec50d526d10697"
+      "value": "1ccc3047c925cc11257ea2ebf3638d2e2cc68508e60b6167c71c85bde084acda"
     }
   ]
 }

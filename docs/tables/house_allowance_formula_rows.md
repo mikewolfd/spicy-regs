@@ -2,9 +2,13 @@
 
 # `house_allowance_formula_rows`
 
-**House allowance formula rows**
+**Rules for setting House office budgets**
 
-Distinct source formula parameters, relationships, adjustments and external-input references with original wording and source witnesses.
+The printed rules for working out how much each House member can spend on an office, such as staff, travel and mail. Covers reports from July 2009 through June 2026.
+
+**One row.** One rule or part of a rule, as printed.
+
+**Technical notes.** Distinct source formula parameters, relationships, adjustments and external-input references with original wording and source witnesses.
 
 **Coverage.** Window. Selected native formula occurrences and adjacent context from House reports covering July 2009 through June 2026. Unread images, historical scanned formulas, and unselected pages remain outside the qualified reading. *(measured 2026-11-28)*
 

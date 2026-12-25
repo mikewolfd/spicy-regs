@@ -6,6 +6,8 @@
 
 Region, grant purpose or assistance type, cash and noncash amounts. A group may cover several recipients and supplies no recipient identity.
 
+**One row.** One organization or individual grant group on Schedule F.
+
 **Coverage.** Window. Local review covers the retained 2023_TEOS_XML_01A archive. Annual coverage depends on the selected forms and qualified versions. Missing groups cannot establish zero activity. *(measured 2026-12-20)*
 
 - **Parquet file:** `irs990_schedule_f.parquet`

@@ -24,8 +24,8 @@
       "physicalName": "sam_entities.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "Federal entity registry",
-      "description": "One row per active SAM.gov registration, ingested from the Entity Management API v4 bulk extract (`/entities?format=json`) by `build_sam_entities`. The authoritative federal entity registry, the directory of organizations registered to do business with or receive assistance from the U.S. government. Its UEI is the identity `usaspending_recipients.uei` joins on. Comments carry no UEI, so a commenting organization reaches this table only by a name match on `legal_business_name` or `dba_name`, which is not an identity. Filtered to public active registrations (`registrationStatus=A`); list-level fields only.",
+      "businessName": "Organizations registered to do business with the government",
+      "description": "Organizations with an active, public registration in SAM.gov, the federal registry for contractors and grant recipients. Registration doesn't mean an organization has received any money.",
       "properties": [
         {
           "name": "uei",
@@ -66,6 +66,7 @@
           "primaryKey": true,
           "primaryKeyPosition": 1,
           "description": "Unique Entity ID (SAM `ueiSAM`, 12-char alphanumeric, e.g. `Q93HWX24PGA4`). With `entity_eft_indicator`, the registration key; alone, the entity-resolution join key.",
+          "businessName": "Unique Entity ID",
           "logicalTypeOptions": {
             "pattern": "^[A-Z0-9]{12}$"
           }
@@ -96,7 +97,8 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Commercial and Government Entity (CAGE) code assigned to the entity. Often null for newly registered entities."
+          "description": "Commercial and Government Entity (CAGE) code assigned to the entity. Often null for newly registered entities.",
+          "businessName": "CAGE code"
         },
         {
           "name": "legal_business_name",
@@ -122,7 +124,8 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "'Doing business as' name, when the entity registered one. Often null."
+          "description": "'Doing business as' name, when the entity registered one. Often null.",
+          "businessName": "Doing business as"
         },
         {
           "name": "entity_structure_desc",
@@ -313,7 +316,7 @@
           "description": "Entity's self-reported website URL (`coreData.entityInformation.entityURL`). Often null."
         }
       ],
-      "dataGranularityDescription": "One row per active SAM.gov registration, ingested from the Entity Management API v4 bulk extract (`/entities?format=json`) by `build_sam_entities`. The authoritative federal entity registry, the directory of organizations registered to do business with or receive assistance from the U.S. government. Its UEI is the identity `usaspending_recipients.uei` joins on. Comments carry no UEI, so a commenting organization reaches this table only by a name match on `legal_business_name` or `dba_name`, which is not an identity. Filtered to public active registrations (`registrationStatus=A`); list-level fields only.",
+      "dataGranularityDescription": "One active registration.",
       "tags": [
         "subject:spending",
         "coverage:window"
@@ -381,6 +384,156 @@
               "value": "SAM entity (state, congressional_district) pairs matched to FEC election results (442 of 485 = 91.13%; military APO AE AP and non-voting or unknown 99 district codes stay unjoined). Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json."
             }
           ]
+        },
+        {
+          "id": "fk-sam_entities-zip_code-to-geo_zip_cbsa-zip5",
+          "type": "foreignKey",
+          "from": "sam_entities.zip_code",
+          "to": "geo_zip_cbsa.zip5",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "unmeasured"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "many"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "geo-crosswalks"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "keyNormalization",
+              "value": {
+                "child_transforms": [
+                  "zip5"
+                ],
+                "parent_transforms": [
+                  "identity"
+                ]
+              }
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "SAM.gov entity registration postal codes truncated to 5 digits via zip5 bridge usaspending_recipients (via uei) to OMB CBSAs using HUD USPS split-ZIP ratios."
+            }
+          ]
+        },
+        {
+          "id": "fk-sam_entities-zip_code-to-geo_zip_cd119-zip5",
+          "type": "foreignKey",
+          "from": "sam_entities.zip_code",
+          "to": "geo_zip_cd119.zip5",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "unmeasured"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "many"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "geo-crosswalks"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "keyNormalization",
+              "value": {
+                "child_transforms": [
+                  "zip5"
+                ],
+                "parent_transforms": [
+                  "identity"
+                ]
+              }
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "SAM.gov entity registration postal codes truncated to 5 digits via zip5 bridge usaspending_recipients (via uei) to 119th congressional districts using HUD USPS split-ZIP ratios."
+            }
+          ]
+        },
+        {
+          "id": "fk-sam_entities-zip_code-to-geo_zip_county-zip5",
+          "type": "foreignKey",
+          "from": "sam_entities.zip_code",
+          "to": "geo_zip_county.zip5",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "unmeasured"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "many"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "geo-crosswalks"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "keyNormalization",
+              "value": {
+                "child_transforms": [
+                  "zip5"
+                ],
+                "parent_transforms": [
+                  "identity"
+                ]
+              }
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "SAM.gov entity registration postal codes truncated to 5 digits via zip5 bridge usaspending_recipients (via uei) to Census 2022 counties using HUD USPS split-ZIP ratios."
+            }
+          ]
         }
       ],
       "customProperties": [
@@ -398,6 +551,11 @@
           "vendor": "spicy-regs",
           "property": "parquetFooterVerified",
           "value": false
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "One row per active SAM.gov registration, ingested from the Entity Management API v4 bulk extract (`/entities?format=json`) by `build_sam_entities`. The authoritative federal entity registry, the directory of organizations registered to do business with or receive assistance from the U.S. government. Its UEI is the identity `usaspending_recipients.uei` joins on. Comments carry no UEI, so a commenting organization reaches this table only by a name match on `legal_business_name` or `dba_name`, which is not an identity. Filtered to public active registrations (`registrationStatus=A`); list-level fields only."
         },
         {
           "vendor": "ddk",
@@ -441,12 +599,12 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "3efd8eb073d303c9d563f786b87835750fdcbe9ca3e93d3eeafd10eeb1b2938e"
+      "value": "8d5665d464bfffa143df6cd7a450724e8f4e701f3d08aa6ea55f96206aa4437d"
     },
     {
       "vendor": "spicy-regs",
       "property": "tableJoinsSha256",
-      "value": "71d37aed0844e370cb1a799d7433a69726ad2f1547a9bff671ec50d526d10697"
+      "value": "1ccc3047c925cc11257ea2ebf3638d2e2cc68508e60b6167c71c85bde084acda"
     }
   ]
 }

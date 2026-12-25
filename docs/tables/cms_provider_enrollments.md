@@ -6,6 +6,8 @@
 
 Pinned CMS PECOS Medicare provider enrollments across Hospitals, Skilled Nursing Facilities (SNF), Home Health Agencies (HHA), and Hospices with 10-digit zero-padded PAC IDs, 6-char CCNs, and 10-digit NPIs.
 
+**One row.** One pinned PECOS provider enrollment record keyed by (provider_type, enrollment_id). CCN identifies a facility certification slot and is never a legal-entity merge key.
+
 **Coverage.** Not a range. Explicitly pinned DCAT-US 3 CSV releases from data.cms.gov verified against /data/stats and full-body SHA-256. Leading zeros preserved on pac_id, ccn, npi, and zip5. *(measured 2026-12-23)*
 
 - **Parquet file:** `cms_provider_enrollments.parquet`

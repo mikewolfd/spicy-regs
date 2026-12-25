@@ -24,8 +24,8 @@
       "physicalName": "bill_subjects.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "Bill policy areas and legislative subjects",
-      "description": "One policy-area and subject-list assignment per bill, from Congress.gov or GovInfo BILLSTATUS. Join on `bill_id`. Subject names are filter values, not separate bill records. Native rows use `subjects`; legacy rows use `subjects_json`. The builder keeps the acquisition method and time in an internal generation checkpoint sidecar for incremental runs.",
+      "businessName": "Policy areas and subjects of bills",
+      "description": "The policy area and subject terms assigned to each bill, from Congress.gov and GovInfo. Covers selected bills from the 93rd Congress (1973) onward, so a missing bill may simply not have been collected.",
       "properties": [
         {
           "name": "bill_id",
@@ -151,7 +151,7 @@
           "description": "Length of subjects, stored as a decimal string; not a count of bills or independent source responses."
         }
       ],
-      "dataGranularityDescription": "One observed subject assignment per bill_id, with the latest retained answer replacing its predecessor.",
+      "dataGranularityDescription": "One bill.",
       "tags": [
         "subject:congress",
         "coverage:sampled"
@@ -213,6 +213,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "One policy-area and subject-list assignment per bill, from Congress.gov or GovInfo BILLSTATUS. Join on `bill_id`. Subject names are filter values, not separate bill records. Native rows use `subjects`; legacy rows use `subjects_json`. The builder keeps the acquisition method and time in an internal generation checkpoint sidecar for incremental runs. Grain: One observed subject assignment per bill_id, with the latest retained answer replacing its predecessor."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -253,12 +258,12 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "3efd8eb073d303c9d563f786b87835750fdcbe9ca3e93d3eeafd10eeb1b2938e"
+      "value": "8d5665d464bfffa143df6cd7a450724e8f4e701f3d08aa6ea55f96206aa4437d"
     },
     {
       "vendor": "spicy-regs",
       "property": "tableJoinsSha256",
-      "value": "71d37aed0844e370cb1a799d7433a69726ad2f1547a9bff671ec50d526d10697"
+      "value": "1ccc3047c925cc11257ea2ebf3638d2e2cc68508e60b6167c71c85bde084acda"
     }
   ]
 }

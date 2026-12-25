@@ -3,6 +3,7 @@
 import re
 import warnings
 from contextlib import contextmanager
+from dataclasses import dataclass
 from functools import lru_cache
 from os import PathLike
 from pathlib import Path
@@ -17,7 +18,49 @@ ROW_GROUP_BYTES = 32 * 1024**2
 MAX_ROW_GROUP_BYTES = 64 * 1024**2
 ROW_GROUP_ROWS = 128 * 1024
 PAGE_BYTES = 256 * 1024
+DEFAULT_DICTIONARY_PAGESIZE_LIMIT = 48 * 1024
 FOOTER_WARNING_BYTES = 14 * 1024**2
+KEY_INDEX_META_KEY = b"spicy_regs.key_index.v1"
+
+
+@dataclass(frozen=True)
+class TableLayoutPolicy:
+    """Physical settings for one published table. The shared byte cap still applies."""
+
+    row_group_rows: int
+    disable_dictionary: tuple[str, ...]
+    omit_statistics: tuple[str, ...] = ()
+    page_index: bool = True
+    bound_dictionary: bool = False
+
+
+# Plain encoding avoids loading a large dictionary for high-cardinality strings.
+# On the two single-page scan keys, page indexes cost two extra HTTP reads per group.
+_TABLE_LAYOUTS = {
+    "cms_medicare_provider": TableLayoutPolicy(8_000, ("observation_id", "raw_row_json"), page_index=False),
+    "hospital_cost_report_cells": TableLayoutPolicy(16_000, ("value_raw",), page_index=False),
+    "documents": TableLayoutPolicy(8_000, ("source_sha256",), bound_dictionary=True),
+    "federal_register": TableLayoutPolicy(
+        8_000,
+        ("abstract", "title", "html_url", "pdf_url", "body_html_url", "document_number", "docket_ids.list.element"),
+        bound_dictionary=True,
+    ),
+    "court_opinion_clusters": TableLayoutPolicy(
+        50_000, ("case_name", "case_name_full", "absolute_url", "slug"),
+        omit_statistics=(
+            "case_name_full", "procedural_history", "attorneys.list.element", "posture", "syllabus",
+            "headnotes", "disposition", "history", "other_dates", "cross_reference", "correction",
+            "arguments", "headmatter", "judges", "absolute_url", "slug",
+        ),
+        bound_dictionary=True,
+    ),
+}
+
+
+def table_layout(name: str) -> TableLayoutPolicy | None:
+    return _TABLE_LAYOUTS.get(name)
+
+
 # PyArrow 23 drops bounds over 4096 bytes. Its Python API exposes per-column
 # statistics selection, not a configurable truncation length.
 # Retain indexes for filter keys and omit min/max payloads for narrative and raw fields.
@@ -26,8 +69,48 @@ _PAYLOAD = re.compile(
 )
 _METADATA_SUFFIXES = ("_date", "_at", "_status", "_scope", "_id", "_code", "_type", "_count", "_url")
 
+# Schema-guided default dictionary selection for streaming writers without a TableLayoutPolicy.
+# Exclude prose/payloads, high-cardinality identifiers/hashes/URLs/paths/names/timestamps, and
+# non-dictionary-friendly types so readers never pull multi-hundred-KiB dictionary pages per row group.
+_DICT_LOW_CARD_SUFFIXES = (
+    "_status",
+    "_scope",
+    "_type",
+    "_code",
+    "_kind",
+    "_level",
+    "_flag",
+    "_role",
+    "_category",
+    "_count",
+    "_year",
+    "_month",
+    "_quarter",
+    "_period",
+    "_frequency",
+    "_chamber",
+    "_state",
+    "_country",
+    "_jurisdiction",
+    "_source",
+    "_method",
+    "_rule",
+)
+_DICT_PAYLOAD = re.compile(
+    r"(?:^|_)(?:json|text|body|content|comment|description|abstract|summary|html|markdown|raw|blob|"
+    r"url|uri|xml|narrative|snippet|notes|note|payload|heading)(?:_|$)"
+)
+_DICT_HIGH_CARD = re.compile(
+    r"(?:^|_)(?:id|ids|uuid|guid|hash|sha1|sha256|sha512|md5|digest|etag|checksum|"
+    r"url|urls|uri|uris|href|link|links|path|paths|xpath|filepath|filename|locator|slug|key|keys|ref|refs|token|"
+    r"title|titles|name|names|email|emails|phone|phones|fax|address|address1|address2|street|"
+    r"uei|duns|ein|ssn|tin|npi|cik|document_number|docket_number|tracking_nbr|petition_nbr|"
+    r"timestamp|dt_(?:posted|created|updated|modified|filed|received)|"
+    r"modify_date|date_created|date_modified|last_modified)(?:_|$)|_at(?:_utc|_iso)?$"
+)
 
-def _statistics(schema):
+
+def _iter_leaves(schema):
     def leaves(path, dtype, name):
         if pa.types.is_dictionary(dtype):
             yield from leaves(path, dtype.value_type, name)
@@ -39,15 +122,70 @@ def _statistics(schema):
         elif pa.types.is_map(dtype):
             yield from leaves(f"{path}.key_value.key", dtype.key_type, "key")
             yield from leaves(f"{path}.key_value.value", dtype.item_type, "value")
-        elif pa.types.is_binary(dtype) or pa.types.is_large_binary(dtype):
-            return
-        elif pa.types.is_string(dtype) or pa.types.is_large_string(dtype):
-            if name.endswith(_METADATA_SUFFIXES) or not _PAYLOAD.search(name):
-                yield path
         else:
-            yield path
+            yield path, dtype, name
 
-    return [path for field in schema for path in leaves(field.name, field.type, field.name)]
+    for field in schema:
+        yield from leaves(field.name, field.type, field.name)
+
+
+def _is_non_dictionary_type(dtype) -> bool:
+    return (
+        pa.types.is_floating(dtype)
+        or pa.types.is_decimal(dtype)
+        or pa.types.is_binary(dtype)
+        or pa.types.is_large_binary(dtype)
+        or pa.types.is_fixed_size_binary(dtype)
+        or pa.types.is_binary_view(dtype)
+        or pa.types.is_boolean(dtype)
+        or pa.types.is_null(dtype)
+    )
+
+
+def _use_default_dictionary(dtype, name: str) -> bool:
+    if _is_non_dictionary_type(dtype):
+        return False
+    low = name.lower()
+    if _DICT_HIGH_CARD.search(low) and not low.endswith(_DICT_LOW_CARD_SUFFIXES):
+        return False
+    if _DICT_PAYLOAD.search(low) and not low.endswith((*_DICT_LOW_CARD_SUFFIXES, "_date")):
+        return False
+    return True
+
+
+def _default_dictionary_columns(schema) -> list[str]:
+    """Select Parquet leaf paths suited for dictionary encoding on streaming writers."""
+    return [path for path, dtype, name in _iter_leaves(schema) if _use_default_dictionary(dtype, name)]
+
+
+def _leaf_paths(schema, *, statistics=False):
+    if not statistics:
+        return [path for path, _, _ in _iter_leaves(schema)]
+    paths = []
+    for path, dtype, name in _iter_leaves(schema):
+        if pa.types.is_binary(dtype) or pa.types.is_large_binary(dtype) or pa.types.is_binary_view(dtype):
+            continue
+        if pa.types.is_string(dtype) or pa.types.is_large_string(dtype) or pa.types.is_string_view(dtype):
+            if name.endswith(_METADATA_SUFFIXES) or not _PAYLOAD.search(name):
+                paths.append(path)
+        else:
+            paths.append(path)
+    return paths
+
+
+def _statistics(schema):
+    return _leaf_paths(schema, statistics=True)
+
+
+def statistics_columns(schema, required=()):
+    """Default statistics columns plus any explicitly required leaf paths (e.g. identity keys)."""
+    cols = _statistics(schema)
+    seen = set(cols)
+    for name in required:
+        if name not in seen:
+            cols.append(name)
+            seen.add(name)
+    return cols
 
 
 def _narrow_physical_width(dtype):
@@ -122,20 +260,48 @@ def row_group_slices(table, row_group_size=ROW_GROUP_ROWS, max_bytes=ROW_GROUP_B
 class ParquetWriter(pq.ParquetWriter):
     """Preserve explicit write boundaries while splitting oversized inputs."""
 
-    def __init__(self, where, schema, *, max_bytes=ROW_GROUP_BYTES, **options):
+    def __init__(self, where, schema, *, max_bytes=ROW_GROUP_BYTES, layout: TableLayoutPolicy | None = None, **options):
         if max_bytes < 1:
             raise ValueError("max_bytes must be positive")
         self._max_bytes = min(max_bytes, MAX_ROW_GROUP_BYTES)
+        self._layout_rows = layout.row_group_rows if layout else ROW_GROUP_ROWS
+        if "use_dictionary" in options:
+            ud = options["use_dictionary"]
+            if ud is None:
+                del options["use_dictionary"]
+            elif isinstance(ud, (str, bytes, bytearray)):
+                raise TypeError("use_dictionary must be a bool or sequence of column paths, not str or bytes")
+        if "use_dictionary" not in options:
+            if layout:
+                options["use_dictionary"] = [
+                    p for p in _leaf_paths(schema) if p not in layout.disable_dictionary
+                ]
+            else:
+                default_dict = _default_dictionary_columns(schema)
+                options["use_dictionary"] = default_dict
+                if default_dict:
+                    # Check the 48 KiB limit every 128 rows so wide unexcluded strings cannot
+                    # accumulate a multi-hundred-KiB dictionary before the first check.
+                    options.setdefault("dictionary_pagesize_limit", DEFAULT_DICTIONARY_PAGESIZE_LIMIT)
+                    options.setdefault("write_batch_size", 128)
+        ud = options.get("use_dictionary")
+        dict_enabled = ud if isinstance(ud, bool) else bool(ud)
+        if layout and layout.bound_dictionary and dict_enabled:
+            # Leave room for the final batch before Arrow checks the dictionary size.
+            options.setdefault("dictionary_pagesize_limit", 192 * 1024)
+            options.setdefault("write_batch_size", 128)
         if "write_statistics" not in options:
-            options["write_statistics"] = _statistics(schema)
-        super().__init__(where, schema, write_page_index=True, data_page_size=PAGE_BYTES, **options)
+            omitted = layout.omit_statistics if layout else ()
+            options["write_statistics"] = [p for p in _statistics(schema) if p not in omitted]
+        options.setdefault("write_page_index", layout.page_index if layout else True)
+        super().__init__(where, schema, data_page_size=PAGE_BYTES, **options)
 
     def write_table(self, table, row_group_size=None):
         if row_group_size is not None and row_group_size < 1:
             raise ValueError("row_group_size must be positive")
         if not table.num_rows:
             super().write_table(table, row_group_size=row_group_size)
-        for part in row_group_slices(table, min(row_group_size or ROW_GROUP_ROWS, ROW_GROUP_ROWS), self._max_bytes):
+        for part in row_group_slices(table, min(row_group_size or self._layout_rows, ROW_GROUP_ROWS), self._max_bytes):
             super().write_table(part, row_group_size=part.num_rows)
 
 
@@ -155,7 +321,7 @@ class BufferedParquetWriter(ParquetWriter):
             self._rows = self._bytes = 0
 
     def write_table(self, table, row_group_size=None):
-        limit = min(ROW_GROUP_ROWS if row_group_size is None else row_group_size, ROW_GROUP_ROWS)
+        limit = min(self._layout_rows if row_group_size is None else row_group_size, ROW_GROUP_ROWS)
         if not table.schema.equals(self.schema):
             raise ValueError("Table schema does not match schema used to create file")
         for part in row_group_slices(table, limit, self._max_bytes):
@@ -203,15 +369,17 @@ def write_table(table, where, *, row_group_size=None, **options):
         writer.write_table(table, row_group_size=row_group_size)
 
 
-def write_query(relation, path, *, metadata=None, row_group_size=ROW_GROUP_ROWS, max_bytes=ROW_GROUP_BYTES):
+def write_query(relation, path, *, metadata=None, row_group_size=None, max_bytes=ROW_GROUP_BYTES, layout=None):
     """Stream a DuckDB result through the indexed writer in result order.
 
     DuckDB Parquet exports store their custom keys directly in the footer.
     Keep that representation and avoid duplicating them in an Arrow schema key.
     """
+    if row_group_size is None:
+        row_group_size = layout.row_group_rows if layout else ROW_GROUP_ROWS
     with _destination(path) as staged, relation.to_arrow_reader(min(row_group_size, 1024)) as batches:
         with BufferedParquetWriter(
-            staged, batches.schema, compression="zstd", compression_level=3, store_schema=False, max_bytes=max_bytes
+            staged, batches.schema, compression="zstd", compression_level=3, store_schema=False, max_bytes=max_bytes, layout=layout
         ) as writer:
             if metadata:
                 writer.add_key_value_metadata(metadata)

@@ -2,9 +2,13 @@
 
 # `treasury_statement_periods`
 
-**Treasury monthly and fiscal-year budget actuals**
+**Federal revenue, spending and deficit by month**
 
-Monthly Treasury Statement Table 1 receipts, outlays and deficit, with separate report and economic periods and preserved revisions.
+What the federal government took in and spent, by month and by year, from the Treasury's monthly statement. Monthly and yearly figures are both here, so don't add them together. Covers selected statements.
+
+**One row.** One month or fiscal-year period in one monthly statement.
+
+**Technical notes.** Monthly Treasury Statement Table 1 receipts, outlays and deficit, with separate report and economic periods and preserved revisions. Grain: One report issue, source release and economic monthly or fiscal-year-to-date period.
 
 **Coverage.** Sampled: complete declared Table 1 report issues. Supported shape requires current fiscal-year months from October through the report month, complete prior fiscal years, and a separate fiscal-year-to-date row per parent. Other layouts refuse. Table 2 cells are typed in treasury_statement_classification_cells; other statement tables are not typed here. *(measured 2026-10-20)*
 

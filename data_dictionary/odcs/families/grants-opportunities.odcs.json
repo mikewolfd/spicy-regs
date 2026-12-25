@@ -23,8 +23,8 @@
       "physicalName": "grants_opportunity_observations.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "Grants.gov opportunity and forecast observations",
-      "description": "One observation per source notice in a declared Grants.gov daily XML snapshot, with literal eligibility, deadlines, amounts and source revisions.",
+      "businessName": "Federal grant opportunities",
+      "description": "Grants the federal government is offering or plans to offer, from Grants.gov, with who can apply, deadlines and amounts. Taken from one day's list, so earlier notices may be missing.",
       "properties": [
         {
           "name": "snapshot_date",
@@ -607,55 +607,10 @@
           "description": "Digest of the official Grants.gov code page parsed by the pinned RefSpec implementation."
         }
       ],
-      "dataGranularityDescription": "One source release, notice kind and native opportunity ID; publisher versions and older selected snapshots remain distinct.",
+      "dataGranularityDescription": "One grant notice or forecast.",
       "tags": [
         "subject:spending",
         "coverage:not_a_range"
-      ],
-      "relationships": [
-        {
-          "id": "fk-grants_opportunity_observations-agency_code-to-agency_stats-agency_code",
-          "type": "foreignKey",
-          "from": "grants_opportunity_observations.agency_code",
-          "to": "agency_stats.agency_code",
-          "customProperties": [
-            {
-              "vendor": "spicy-regs",
-              "property": "joinKind",
-              "value": "scope"
-            },
-            {
-              "vendor": "spicy-regs",
-              "property": "expectedCardinality",
-              "value": "one"
-            },
-            {
-              "vendor": "spicy-regs",
-              "property": "baselineKeys",
-              "value": 713
-            },
-            {
-              "vendor": "spicy-regs",
-              "property": "baselineMissing",
-              "value": 682
-            },
-            {
-              "vendor": "spicy-regs",
-              "property": "floorPct",
-              "value": 4.3478
-            },
-            {
-              "vendor": "spicy-regs",
-              "property": "targetFamily",
-              "value": "agency-stats"
-            },
-            {
-              "vendor": "spicy-regs",
-              "property": "reason",
-              "value": "Grants.gov top-level agency codes matched to Regulations.gov agency_stats (31 of 713 codes = 4.35%, 1:1 parent, covering 7,694 grant rows; sub-agency hyphenated codes like DHS-DHS or DOI-FWS remain unjoined). Assistance Listing Number (CFDA) bridges to USAspending transactions are exposed via the grants_usaspending_assistance_links MCP relationship view. Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json."
-            }
-          ]
-        }
       ],
       "customProperties": [
         {
@@ -672,6 +627,11 @@
           "vendor": "spicy-regs",
           "property": "parquetFooterVerified",
           "value": false
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "One observation per source notice in a declared Grants.gov daily XML snapshot, with literal eligibility, deadlines, amounts and source revisions. Grain: One source release, notice kind and native opportunity ID; publisher versions and older selected snapshots remain distinct."
         }
       ]
     }
@@ -705,12 +665,12 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "3efd8eb073d303c9d563f786b87835750fdcbe9ca3e93d3eeafd10eeb1b2938e"
+      "value": "8d5665d464bfffa143df6cd7a450724e8f4e701f3d08aa6ea55f96206aa4437d"
     },
     {
       "vendor": "spicy-regs",
       "property": "tableJoinsSha256",
-      "value": "71d37aed0844e370cb1a799d7433a69726ad2f1547a9bff671ec50d526d10697"
+      "value": "1ccc3047c925cc11257ea2ebf3638d2e2cc68508e60b6167c71c85bde084acda"
     }
   ]
 }

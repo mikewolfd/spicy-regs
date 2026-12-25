@@ -2,9 +2,13 @@
 
 # `court_people_schools`
 
-**CourtListener schools reference**
+**Schools attended by judges**
 
-Educational institutions (law schools, universities, and colleges) referenced by `court_people_educations.school_id` and `court_people_positions.school_id`, with IRS EINs where available and alias pointers to canonical school rows.
+Law schools, universities and colleges linked to judges' education and jobs, from CourtListener. A school can appear under more than one name.
+
+**One row.** One school record.
+
+**Technical notes.** Educational institutions (law schools, universities, and colleges) referenced by `court_people_educations.school_id` and `court_people_positions.school_id`, with IRS EINs where available and alias pointers to canonical school rows. Grain: One educational institution record in the pinned CourtListener bulk export (`school_id`).
 
 **Coverage.** Not a range. Complete CourtListener People Database school directory from the pinned quarterly bulk export (`2026-09-30`), refreshed quarterly. *(measured 2026-12-03)*
 

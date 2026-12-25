@@ -24,8 +24,8 @@
       "physicalName": "fara_filings.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "FARA filing evidence",
-      "description": "One historical filing metadata observation from DOJ's full production FARA RegistrantDocs bulk export, with optional retained PDF hashes and explicitly limited principal-label associations.",
+      "businessName": "Documents filed by registered foreign agents",
+      "description": "A list of documents filed with the Justice Department under the Foreign Agents Registration Act, with links to the PDFs that are online. The documents' text isn't included.",
       "properties": [
         {
           "name": "registration_number",
@@ -309,7 +309,7 @@
           "description": "Literal native field names and values. Absent XML fields stay absent; empty elements stay empty strings; unknown fields survive."
         }
       ],
-      "dataGranularityDescription": "One historical filing metadata observation, with optional retained PDF hashes and explicitly limited principal-label associations.",
+      "dataGranularityDescription": "One filed document.",
       "tags": [
         "subject:lobbying",
         "coverage:not_a_range"
@@ -419,6 +419,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "One historical filing metadata observation from DOJ's full production FARA RegistrantDocs bulk export, with optional retained PDF hashes and explicitly limited principal-label associations. Grain: One historical filing metadata observation, with optional retained PDF hashes and explicitly limited principal-label associations."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -433,8 +438,8 @@
       "physicalName": "fara_foreign_principals.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "FARA foreign-principal relationships",
-      "description": "One disclosed registrant/principal relationship observation from DOJ's full production FARA ForeignPrincipals bulk export, retaining its native label and termination facts.",
+      "businessName": "Foreign clients of registered agents",
+      "description": "The foreign governments, companies and people that registered foreign agents said they represent. Includes relationships that have ended.",
       "properties": [
         {
           "name": "registration_number",
@@ -601,7 +606,7 @@
           "description": "Literal native field names and values. Absent XML fields stay absent; empty elements stay empty strings; unknown fields survive."
         }
       ],
-      "dataGranularityDescription": "One disclosed registrant/principal relationship observation, retaining its native label and termination facts.",
+      "dataGranularityDescription": "One agent and one foreign client.",
       "tags": [
         "subject:lobbying",
         "coverage:not_a_range"
@@ -723,6 +728,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "One disclosed registrant/principal relationship observation from DOJ's full production FARA ForeignPrincipals bulk export, retaining its native label and termination facts. Grain: One disclosed registrant/principal relationship observation, retaining its native label and termination facts."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -737,8 +747,8 @@
       "physicalName": "fara_registrants.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "FARA registrant observations",
-      "description": "One registrant observation from DOJ's full production FARA Registrants bulk export.",
+      "businessName": "Registered foreign agents",
+      "description": "Firms and people registered with the Justice Department to represent foreign governments and other foreign interests, under the Foreign Agents Registration Act. Includes registrations that have ended.",
       "properties": [
         {
           "name": "registration_number",
@@ -879,7 +889,7 @@
           "description": "Literal native field names and values. Absent XML fields stay absent; empty elements stay empty strings; unknown fields survive."
         }
       ],
-      "dataGranularityDescription": "One registrant observation in DOJ's full production FARA Registrants bulk export.",
+      "dataGranularityDescription": "One registration as listed by the Justice Department.",
       "tags": [
         "subject:lobbying",
         "coverage:not_a_range"
@@ -901,6 +911,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "One registrant observation from DOJ's full production FARA Registrants bulk export. Grain: One registrant observation in DOJ's full production FARA Registrants bulk export."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -915,8 +930,8 @@
       "physicalName": "fara_short_forms.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "FARA short-form individual agents",
-      "description": "One individual short-form foreign-agent observation from DOJ's full production FARA ShortForms bulk export.",
+      "businessName": "People working for registered foreign agents",
+      "description": "Individuals who filed a short registration form with the Justice Department because they work on behalf of foreign clients. Includes registrations that have ended.",
       "properties": [
         {
           "name": "registration_number",
@@ -1079,9 +1094,42 @@
               "vendor": "spicy-regs",
               "property": "duckdbType",
               "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:entity"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:geography:concept:state-abbr"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Two-letter uppercase USPS/ANSI postal abbreviation for a U.S. state, District of Columbia, territory, or freely associated area, e.g. AL, CT, DC, PR."
             }
           ],
-          "description": "Literal state code supplied by DOJ's ShortForms export, null when absent."
+          "description": "Literal state code supplied by DOJ's ShortForms export, null when absent.",
+          "logicalTypeOptions": {
+            "pattern": "^[A-Z]{2}$"
+          },
+          "authoritativeDefinitions": [
+            {
+              "type": "canonicalUrl",
+              "url": "https://pe.usps.com/text/pub28/28apb.htm"
+            },
+            {
+              "type": "canonicalUrl",
+              "url": "https://www.census.gov/library/reference/code-lists/ansi.html"
+            }
+          ]
         },
         {
           "name": "zip",
@@ -1164,7 +1212,7 @@
           "description": "Literal native field names and values. Absent XML fields stay absent; empty elements stay empty strings; unknown fields survive."
         }
       ],
-      "dataGranularityDescription": "One individual short-form registrant observation in DOJ's full production FARA ShortForms bulk export.",
+      "dataGranularityDescription": "One person's short-form registration.",
       "tags": [
         "subject:lobbying",
         "coverage:not_a_range"
@@ -1231,6 +1279,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "One individual short-form foreign-agent observation from DOJ's full production FARA ShortForms bulk export. Grain: One individual short-form registrant observation in DOJ's full production FARA ShortForms bulk export."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -1245,8 +1298,8 @@
       "physicalName": "fara_snapshots.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "FARA bulk export accounting",
-      "description": "One exact DOJ FARA bulk export capture with scanned, selected, omitted and requested-empty population accounting.",
+      "businessName": "When the foreign agent files were downloaded",
+      "description": "A maintenance log of each Justice Department file used for the foreign agent datasets, with the number of records found.",
       "properties": [
         {
           "name": "kind",
@@ -1379,7 +1432,7 @@
           "description": "Requested registration numbers with no rows in this export (empty array for full-export bulk builds). This is observed-empty, not proof of source absence."
         }
       ],
-      "dataGranularityDescription": "One exact DOJ bulk export capture with scanned, selected, omitted and requested-empty population accounting.",
+      "dataGranularityDescription": "One downloaded file.",
       "tags": [
         "subject:lobbying",
         "coverage:not_a_range"
@@ -1399,6 +1452,11 @@
           "vendor": "spicy-regs",
           "property": "parquetFooterVerified",
           "value": false
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "One exact DOJ FARA bulk export capture with scanned, selected, omitted and requested-empty population accounting. Grain: One exact DOJ bulk export capture with scanned, selected, omitted and requested-empty population accounting."
         },
         {
           "vendor": "ddk",
@@ -1442,12 +1500,12 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "3efd8eb073d303c9d563f786b87835750fdcbe9ca3e93d3eeafd10eeb1b2938e"
+      "value": "8d5665d464bfffa143df6cd7a450724e8f4e701f3d08aa6ea55f96206aa4437d"
     },
     {
       "vendor": "spicy-regs",
       "property": "tableJoinsSha256",
-      "value": "71d37aed0844e370cb1a799d7433a69726ad2f1547a9bff671ec50d526d10697"
+      "value": "1ccc3047c925cc11257ea2ebf3638d2e2cc68508e60b6167c71c85bde084acda"
     }
   ]
 }

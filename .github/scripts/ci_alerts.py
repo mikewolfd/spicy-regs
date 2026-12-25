@@ -64,10 +64,11 @@ PUBLISHING_PROVIDERS: Mapping[str, tuple[tuple[str, tuple[str, ...]], ...]] = {
 #: Required publishing jobs that must conclude ``success`` before a green ``workflow_run``
 #: closes an open ``ci-failure`` alert for the workflow.
 RECOVERY_REQUIRED_JOBS: Mapping[str, tuple[str, ...]] = {
-    "ETL (new pipeline)": ("etl-new", "refresh-consumers / verify"),
+    "ETL (new pipeline)": ("etl-new", "refresh-consumers / verify", "publish-ddk / publish"),
     "Publish comments mirror": ("refresh / mirror / publish", "refresh / verify"),
     "Materialize — rulemaking join surface": ("materialize",),
     "Publish explorer metadata": ("publish",),
+    "Publish DDK catalog bridge": ("publish",),
 }
 
 PROVIDER_RUN_SCAN_LIMIT = 10
@@ -159,6 +160,29 @@ def _jobs_succeeded(jobs: list[dict], required_jobs: tuple[str, ...]) -> tuple[b
     return (not missing, missing)
 
 
+def _recovery_jobs_succeeded(
+    workflow: str, jobs: list[dict], required_jobs: tuple[str, ...]
+) -> tuple[bool, list[str]]:
+    """Verify recovery runs completed all required publishing jobs and didn't run in preview mode."""
+    ok, missing = _jobs_succeeded(jobs, required_jobs)
+    if not ok:
+        return False, missing
+    if workflow == "Publish DDK catalog bridge":
+        publish_job = next((job for job in jobs if job.get("name") == "publish"), None)
+        steps = publish_job.get("steps") if publish_job is not None else None
+        if steps is not None:
+            step_conclusions = {
+                step["name"]: step.get("conclusion") for step in steps if "name" in step
+            }
+            if (
+                "Mark DDK catalog publish" in step_conclusions
+                and step_conclusions["Mark DDK catalog publish"] != "success"
+            ):
+                reason = step_conclusions["Mark DDK catalog publish"] or "missing"
+                return False, [f"publish step Mark DDK catalog publish={reason}"]
+    return True, []
+
+
 def recent_completed_runs(workflow: str, branch: str = "main", *, limit: int = 20) -> list[dict]:
     """Return recent completed runs on ``branch`` sorted newest-first."""
     return json.loads(
@@ -192,10 +216,18 @@ def consecutive_failures(workflow: str, branch: str, current_run: dict) -> int:
             }
         )
     seen.extend(runs)
+    required = RECOVERY_REQUIRED_JOBS.get(workflow)
     streak = 0
     for item in seen:
         conclusion = item.get("conclusion")
-        if conclusion in PASSED or conclusion == "cancelled":
+        if conclusion in {"skipped", "cancelled"}:
+            continue
+        if conclusion in PASSED:
+            if required is not None and conclusion == "success" and item.get("databaseId") is not None:
+                jobs = run_jobs(item["databaseId"], item.get("attempt"))
+                ok, _ = _recovery_jobs_succeeded(workflow, jobs, required)
+                if not ok:
+                    continue
             break
         streak += 1
     return max(streak, 1)
@@ -240,7 +272,7 @@ def recovered(run: dict) -> None:
     required = RECOVERY_REQUIRED_JOBS.get(run["name"])
     if required is not None:
         jobs = run_jobs(run["id"], run.get("run_attempt"))
-        ok, missing = _jobs_succeeded(jobs, required)
+        ok, missing = _recovery_jobs_succeeded(run["name"], jobs, required)
         if not ok:
             print(
                 f"Keeping #{number} open for {run['name']}: {run['html_url']} concluded success "

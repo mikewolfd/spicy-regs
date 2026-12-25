@@ -2,9 +2,13 @@
 
 # `lobbying_foreign_entities`
 
-**Foreign entities disclosed on lobbying filings**
+**Foreign interests reported in lobbying filings**
 
-The foreign entities an LDA filing discloses: a foreign entity that owns part of the client, controls or finances its activities, or is affiliated with it and has a direct interest in the outcome. Each row is the entity as stated on this filing, with its contribution and ownership share. Keyed `(filing_uuid, foreign_entity_index)`, the entry's position in the filing's own list; joins to `lobbying_filings` on `filing_uuid`.
+Foreign owners, funders and affiliates that lobbyists reported for their clients, with ownership shares and contributions. Comes from the filings in this catalog, which aren't complete.
+
+**One row.** One foreign person or organization reported in one filing.
+
+**Technical notes.** The foreign entities an LDA filing discloses: a foreign entity that owns part of the client, controls or finances its activities, or is affiliated with it and has a direct interest in the outcome. Each row is the entity as stated on this filing, with its contribution and ownership share. Keyed `(filing_uuid, foreign_entity_index)`, the entry's position in the filing's own list; joins to `lobbying_filings` on `filing_uuid`.
 
 **Coverage.** Sampled from the filings held in `lobbying_filings`. One row per foreign entity a filing discloses. Most filings disclose none and have no rows here. *(measured 2026-10-31)*
 

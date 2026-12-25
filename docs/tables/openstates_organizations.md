@@ -6,6 +6,8 @@
 
 CC0-1.0 state legislative bodies and committees keyed by ocd-organization UUID with parent chamber hierarchy.
 
+**One row.** One state legislative body, chamber, or committee keyed by ocd_organization_id.
+
 **Coverage.** Not a range. Pinned CC0-1.0 snapshot of state legislatures, chambers, and legislative committees from github.com/openstates/people. *(measured 2026-12-23)*
 
 - **Parquet file:** `openstates_organizations.parquet`

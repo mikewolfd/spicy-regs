@@ -2,6 +2,48 @@
   "format": "spicy-regs-explorer-sources",
   "version": 1,
   "sources": {
+    "govinfo-cdir": {
+      "id": "govinfo-cdir",
+      "name": "GovInfo Congressional Directory",
+      "url": "https://www.govinfo.gov/app/collection/CDIR",
+      "kind": "government",
+      "note": ""
+    },
+    "oira": {
+      "id": "oira",
+      "name": "RegInfo.gov Executive Order 12866 review and meeting reports",
+      "url": "https://www.reginfo.gov/public/do/XMLReportList",
+      "kind": "government",
+      "note": ""
+    },
+    "fara": {
+      "id": "fara",
+      "name": "Department of Justice Foreign Agents Registration Act (FARA) filings",
+      "url": "https://efile.fara.gov/",
+      "kind": "government",
+      "note": ""
+    },
+    "gsa-iolp": {
+      "id": "gsa-iolp",
+      "name": "General Services Administration Inventory of Owned and Leased Properties",
+      "url": "https://catalog.data.gov/dataset/inventory-of-owned-and-leased-properties-iolp",
+      "kind": "government",
+      "note": ""
+    },
+    "cms-cost-reports": {
+      "id": "cms-cost-reports",
+      "name": "Centers for Medicare & Medicaid Services hospital cost reports (Form CMS-2552-10)",
+      "url": "https://www.cms.gov/data-research/statistics-trends-and-reports/cost-reports/hospital-2552-2010-form",
+      "kind": "government",
+      "note": ""
+    },
+    "cms-open-payments": {
+      "id": "cms-open-payments",
+      "name": "Centers for Medicare & Medicaid Services Open Payments",
+      "url": "https://openpaymentsdata.cms.gov/",
+      "kind": "government",
+      "note": ""
+    },
     "congress": {
       "id": "congress",
       "name": "Congress.gov",
@@ -484,9 +526,47 @@
       "url": "https://data.ct.gov/Business/Business-Registry/n7gp-d28j",
       "kind": "government",
       "note": "Leading-zero-preserving composite state charter filings (US-<STATE>|<charter_number>), corporate-only managers (natural persons stripped at ingest), and dynamic >20-fanout statutory-agent / mail-drop stoplist."
+    },
+    "hud-usps-crosswalks": {
+      "id": "hud-usps-crosswalks",
+      "name": "HUD Office of Policy Development and Research USPS ZIP Code Crosswalk Files",
+      "url": "https://www.huduser.gov/portal/datasets/usps_crosswalk.html",
+      "kind": "government",
+      "note": "Quarterly USPS 5-digit ZIP to 119th Congressional District, 2022+ County/Planning Region, and CBSA crosswalk tables with residential, business, other, and total address allocation ratios."
+    },
+    "census-rel2020-cd119": {
+      "id": "census-rel2020-cd119",
+      "name": "U.S. Census Bureau 2020 Relationship Files (119th Congressional Districts to Counties and County Subdivisions)",
+      "url": "https://www2.census.gov/geo/docs/maps-data/data/rel2020/cd-sld/",
+      "kind": "government",
+      "note": "National land- and water-area relationship files linking 119th Congressional Districts to 2022+ counties, including Connecticut's 9 Planning Regions bridged from 169 town subdivisions."
     }
   },
   "families": {
+    "oira-reviews": {
+      "sources": ["oira"]
+    },
+    "oira-meetings": {
+      "sources": ["oira"]
+    },
+    "fara": {
+      "sources": ["fara"]
+    },
+    "gsa-iolp": {
+      "sources": ["gsa-iolp"]
+    },
+    "hospital-cost-reports": {
+      "sources": ["cms-cost-reports"]
+    },
+    "cms-open-payments": {
+      "sources": ["cms-open-payments"]
+    },
+    "usaspending-awards": {
+      "sources": ["spending"]
+    },
+    "house-disbursement-pages": {
+      "sources": ["house-spending-pdf"]
+    },
     "bill-family": {
       "sources": [
         "govinfo-billstatus",
@@ -639,6 +719,18 @@
       "sources": [
         "register"
       ]
+    },
+    "state-program-approvals": {
+      "sources": [
+        "register",
+        "govinfo-register"
+      ],
+      "inputs": [
+        "federal_register",
+        "federal_register_document_bodies"
+      ],
+      "transformation": "Selects candidate rules and proposals by CFR reference and title, then searches retained Virginia and Maryland text for explicit state code references.",
+      "evidence": "src/spicy_regs/transforms/build_state_program_approvals.py"
     },
     "federal-register-bodies": {
       "sources": [
@@ -1145,9 +1237,30 @@
       "sources": [
         "state-charters"
       ]
+    },
+    "geo-crosswalks": {
+      "sources": [
+        "hud-usps-crosswalks",
+        "census-rel2020-cd119"
+      ]
     }
   },
   "tables": {
+    "cbo_estimate_cards": {
+      "sources": ["cbo"]
+    },
+    "congress_bills": {
+      "sources": ["govinfo-billstatus", "congress"]
+    },
+    "laws": {
+      "sources": ["congress", "govinfo-laws"]
+    },
+    "committee_directory_entries": {
+      "sources": ["govinfo-cdir"]
+    },
+    "bill_subjects": {
+      "sources": ["govinfo-billstatus", "congress"]
+    },
     "bill_actions": {
       "sources": [
         "govinfo-billstatus"
@@ -1255,7 +1368,8 @@
     "committee_assignments": {
       "sources": [
         "house-rosters",
-        "senate-rosters"
+        "senate-rosters",
+        "govinfo-cdir"
       ]
     },
     "law_sections": {
@@ -1537,6 +1651,13 @@
         "comments"
       ],
       "transformation": "Counts comments by agency, docket and posting month."
+    },
+    "docket_daily_comment_volume": {
+      "inputs": [
+        "comments"
+      ],
+      "transformation": "Counts posted comment records by docket and UTC day for usable dates in the same comments generation.",
+      "evidence": "src/spicy_regs/transforms/build_docket_daily_comment_volume.py"
     },
     "rule_targets": {
       "inputs": [
@@ -2087,6 +2208,31 @@
     "state_statutory_agent_stoplist": {
       "sources": [
         "state-charters"
+      ]
+    },
+    "geo_zip_cd119": {
+      "sources": [
+        "hud-usps-crosswalks"
+      ]
+    },
+    "geo_zip_county": {
+      "sources": [
+        "hud-usps-crosswalks"
+      ]
+    },
+    "geo_zip_cbsa": {
+      "sources": [
+        "hud-usps-crosswalks"
+      ]
+    },
+    "geo_cd119_county": {
+      "sources": [
+        "census-rel2020-cd119"
+      ]
+    },
+    "geo_cd119_ct_town_bridge": {
+      "sources": [
+        "census-rel2020-cd119"
       ]
     }
   }

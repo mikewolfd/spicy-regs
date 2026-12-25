@@ -2,9 +2,13 @@
 
 # `fec_outside_spending_spenders`
 
-**Reported independent expenditure filers**
+**Independent spending totals by group**
 
-Reported independent expenditure filers with exact source coordinates and explicit interpretation limits.
+How much each outside group spent for or against each candidate in an election cycle. Covers selected candidates and cycles. Some spenders couldn't be identified.
+
+**One row.** One group, candidate, election cycle and side (for or against).
+
+**Technical notes.** Reported independent expenditure filers with exact source coordinates and explicit interpretation limits. Grain: One filer, candidate, cycle and support/oppose group.
 
 **Coverage.** Window. Selected publisher candidate/cycle groups; Form 5 identities and unresolved filers remain separate. *(measured 2026-11-13)*
 

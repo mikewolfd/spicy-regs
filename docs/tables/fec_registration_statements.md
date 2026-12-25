@@ -2,9 +2,13 @@
 
 # `fec_registration_statements`
 
-**FEC candidate and committee registration statements**
+**Candidate and committee registration forms**
 
-One source Form 1 or Form 2 registration observation. Makes filed committee/candidate attributes and source dates inspectable without replacing candidate/committee history. Names and native IDs remain distinct; affiliation and identifier status do not imply resolved relationships. Resolve collection_id and source_record_id against fec_source_records in the captured source generation, using source_locator_json and source_sha256 to distinguish repeated witnesses. Stored or release-matched derived evidence routes preserve the same exact source coordinates.
+What candidates and committees stated when they registered with the Federal Election Commission on Forms 1 and 2. Covers only the forms collected for this catalog.
+
+**One row.** One registration form.
+
+**Technical notes.** One source Form 1 or Form 2 registration observation. Makes filed committee/candidate attributes and source dates inspectable without replacing candidate/committee history. Names and native IDs remain distinct; affiliation and identifier status do not imply resolved relationships. Resolve collection_id and source_record_id against fec_source_records in the captured source generation, using source_locator_json and source_sha256 to distinguish repeated witnesses. Stored or release-matched derived evidence routes preserve the same exact source coordinates.
 
 **Coverage.** Sampled. Supported observations from retained registration statement source layouts. The retained selection is explicit in fec_collections and its source-generation evidence; this declaration does not establish complete FEC history or current publication. *(measured 2026-10-01)*
 

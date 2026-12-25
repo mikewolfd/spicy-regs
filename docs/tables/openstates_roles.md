@@ -4,7 +4,9 @@
 
 **OpenStates legislative and committee roles**
 
-Dated state legislator chamber tenures and legislative committee memberships linking ocd_person_id to ocd_organization_id.
+Dated state legislator chamber tenures and legislative committee memberships linking Open Civic Data person IDs to organization IDs.
+
+**One row.** One state legislative or committee tenure row keyed by role_record_id.
 
 **Coverage.** Not a range. Pinned CC0-1.0 snapshot of dated state legislator chamber tenures and legislative committee memberships. *(measured 2026-12-23)*
 

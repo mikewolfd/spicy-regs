@@ -2,9 +2,13 @@
 
 # `house_activity_reports`
 
-**Committee activity reports (House and Senate)**
+**Committees' end-of-Congress activity reports**
 
-One row per dated package revision of an end-of-Congress committee activity report package, House or Senate (the table's name predates its Senate rows; the package id's `hrpt`/`srpt` says which), with what its print adds to its own MODS index. Joins `document_citations` on `package_id` = `document_key` and `text_sha256`.
+Reports in which House and Senate committees sum up their work, published since January 1, 2023. Earlier reports aren't included.
+
+**One row.** One version of one report.
+
+**Technical notes.** One row per dated package revision of an end-of-Congress committee activity report package, House or Senate (the table's name predates its Senate rows; the package id's `hrpt`/`srpt` says which), with what its print adds to its own MODS index. Joins `document_citations` on `package_id` = `document_key` and `text_sha256`.
 
 **Coverage.** Sampled. House committee activity reports: CRPT packages from the 2023-01-01 issue floor whose titles name activity under the shared title rule. Not an earlier-archive census. *(measured 2026-09-28)*
 

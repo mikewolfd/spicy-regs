@@ -2,9 +2,13 @@
 
 # `cbo_historical_economic`
 
-**CBO historical economic data and potential GDP inputs**
+**U.S. economic history used by the Congressional Budget Office**
 
-Historical macroeconomic series, potential GDP, labor force, prices, and interest rates from 1949 onward (`historical_economic`, Pub 55022).
+Economic output, jobs, prices and interest rates since 1949. Some figures, such as potential output, are estimates. Quarterly and yearly figures are both here, so don't mix them.
+
+**One row.** One measure for one quarter or year, from one update.
+
+**Technical notes.** Historical macroeconomic series, potential GDP, labor force, prices, and interest rates from 1949 onward (`historical_economic`, Pub 55022). Grain: One economic series observation in one period, frequency, and vintage.
 
 **Coverage.** Sampled. Complete published CSV vintages from the pinned US-CBO/cbo-data commit only; quarterly, calendar-year, and fiscal-year series stay distinguished by `file_type`. *(measured 2026-11-27)*
 

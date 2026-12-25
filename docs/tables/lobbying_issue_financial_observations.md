@@ -2,9 +2,13 @@
 
 # `lobbying_issue_financial_observations`
 
-**Lobbying issue financial observations**
+**Lobbying money by issue**
 
-Separate qualified FEC and lobbying measures with source-local classifications, exact evidence and visible uncertainty.
+Lobbying income and spending shown beside the issues named in the same filing. Filings don't say how much went to each issue, so the full amount repeats and must not be added up. Covers selected filings.
+
+**One row.** One issue in one filing.
+
+**Technical notes.** Separate qualified FEC and lobbying measures with source-local classifications, exact evidence and visible uncertainty. Grain: One declared source measure and classification group, or one native classification/issue observation.
 
 **Coverage.** Derived. Bounded selected source profiles and a versioned broad-sector mapping. Unknown classifications, unresolved quarters and overlapping issues remain visible; not a national or complete annual sector total. *(measured 2026-11-13)*
 

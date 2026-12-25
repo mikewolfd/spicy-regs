@@ -2,9 +2,13 @@
 
 # `sec_reported_facts`
 
-**SEC reported financial observations**
+**Financial figures reported by selected public companies**
 
-Every selected companyfacts observation, preserving units, periods, fiscal context and accessions.
+Figures that selected companies reported to the Securities and Exchange Commission. The same figure can appear in several filings, so check the period and filing before you compare or add.
+
+**One row.** One figure in one filing.
+
+**Technical notes.** Every selected companyfacts observation, preserving units, periods, fiscal context and accessions. Grain: One original companyfacts JSON observation position.
 
 **Coverage.** Window. Explicit CIK cohort and date/concept selection only. SEC submissions continuation inventories are checked for the filing-date window. Companyfacts covers standard-taxonomy whole-entity facts; custom taxonomies, original XBRL contextRef and dimensional detail are outside this API scope. Comparative reports and amendments remain separate observations. The generation evidence records the selection; no publisher-wide completeness is inferred. *(measured 2026-11-13)*
 

@@ -25,8 +25,8 @@
       "physicalName": "bill_committee_actions.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "Committee-print bill actions",
-      "description": "One row per action phrase a committee print states about one bill it names in the same sentence: the print's own phrasing, the sealed stage and BILLSTATUS action codes it maps to, and how reliable the pairing is. Joins `document_citations` through `document_key`, `text_sha256` and `mention_span_start` = `span_start`.",
+      "businessName": "Committee actions on bills, from printed reports",
+      "description": "What committees said they did on each bill in their printed activity reports. Covers only the reports in this catalog, not every committee action.",
       "properties": [
         {
           "name": "document_key",
@@ -121,6 +121,13 @@
               "vendor": "spicy-regs",
               "property": "duckdbType",
               "value": "BIGINT"
+            },
+            {
+              "vendor": "ddk",
+              "property": "semantics",
+              "value": {
+                "default_aggregation": "none"
+              }
             }
           ],
           "primaryKey": true,
@@ -139,6 +146,13 @@
               "vendor": "spicy-regs",
               "property": "duckdbType",
               "value": "BIGINT"
+            },
+            {
+              "vendor": "ddk",
+              "property": "semantics",
+              "value": {
+                "default_aggregation": "none"
+              }
             }
           ],
           "description": "Character offset just past the phrase, so `text[span_start:span_end]` is `matched_text`."
@@ -168,6 +182,13 @@
               "vendor": "spicy-regs",
               "property": "duckdbType",
               "value": "BIGINT"
+            },
+            {
+              "vendor": "ddk",
+              "property": "semantics",
+              "value": {
+                "default_aggregation": "none"
+              }
             }
           ],
           "description": "Character offset of the bill designator this phrase was attached to.  Equal to a `document_citations.span_start` for the same document and digest, which is how a consumer walks from an action to the citation row that found the bill."
@@ -184,6 +205,13 @@
               "vendor": "spicy-regs",
               "property": "duckdbType",
               "value": "BIGINT"
+            },
+            {
+              "vendor": "ddk",
+              "property": "semantics",
+              "value": {
+                "default_aggregation": "none"
+              }
             }
           ],
           "description": "Character offset just past that designator."
@@ -200,6 +228,13 @@
               "vendor": "spicy-regs",
               "property": "duckdbType",
               "value": "BIGINT"
+            },
+            {
+              "vendor": "ddk",
+              "property": "semantics",
+              "value": {
+                "default_aggregation": "none"
+              }
             }
           ],
           "description": "Character offset the sentence this was read in begins at, so a consumer can re-read the whole clause and judge the row.  The sentence is the unit because the *entry* is not one: this family writes a bill's long title as its own sentence and the disposition as the fragment after it, and every committee sets an entry differently."
@@ -216,6 +251,13 @@
               "vendor": "spicy-regs",
               "property": "duckdbType",
               "value": "BIGINT"
+            },
+            {
+              "vendor": "ddk",
+              "property": "semantics",
+              "value": {
+                "default_aggregation": "none"
+              }
             }
           ],
           "description": "Character offset just past that sentence."
@@ -323,7 +365,7 @@
           "description": "Digest of the normalized text every offset in this row indexes into, and part of the identity.  A span means nothing without it, and keying on it is what stops two extractions of one document from colliding on one identity and silently merging.  Append-only per digest, exactly as `document_citations` is."
         }
       ],
-      "dataGranularityDescription": "One row per action phrase a committee print states about one bill it names in the same sentence: the print's own phrasing, what it maps to, and how reliable the pairing is.",
+      "dataGranularityDescription": "One action on one bill, as printed.",
       "tags": [
         "subject:congress",
         "coverage:derived"
@@ -390,6 +432,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "One row per action phrase a committee print states about one bill it names in the same sentence: the print's own phrasing, the sealed stage and BILLSTATUS action codes it maps to, and how reliable the pairing is. Joins `document_citations` through `document_key`, `text_sha256` and `mention_span_start` = `span_start`."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -408,8 +455,8 @@
       "physicalName": "budget_volumes.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "President's budget volumes",
-      "description": "One row per dated package revision of a published volume of the President's budget, with what its print adds to its own MODS index. Thirteen measured package parts are accepted; only volumes offering a supported package-root body yield rows.",
+      "businessName": "The president's budget documents",
+      "description": "Published volumes of the president's budget since January 1, 2023. Volumes that come without a main document aren't included.",
       "properties": [
         {
           "name": "package_id",
@@ -899,7 +946,7 @@
           "description": "Digest of the normalized text the citation spans index into."
         }
       ],
-      "dataGranularityDescription": "One row per dated package revision of a published budget volume, with what its print adds to its own index.",
+      "dataGranularityDescription": "One version of one volume.",
       "tags": [
         "subject:spending",
         "coverage:sampled"
@@ -921,6 +968,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "One row per dated package revision of a published volume of the President's budget, with what its print adds to its own MODS index. Thirteen measured package parts are accepted; only volumes offering a supported package-root body yield rows."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -936,8 +988,8 @@
       "physicalName": "document_citation_read_outcomes.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "Document citation read results",
-      "description": "Completed reads of specific document bodies. Zero findings means the body was read; a missing row means no recorded checkpoint.",
+      "businessName": "Which documents were searched for citations",
+      "description": "A maintenance log of documents that were searched for mentions of bills, laws and dockets. It lets you tell a document with no mentions from one that was never searched.",
       "properties": [
         {
           "name": "generation_id",
@@ -1107,7 +1159,7 @@
           "description": "Retained selected input digest."
         }
       ],
-      "dataGranularityDescription": "Completed reads of specific document bodies. Zero findings means the body was read; a missing row means no recorded checkpoint.",
+      "dataGranularityDescription": "One document that was searched.",
       "tags": [
         "subject:congress",
         "coverage:not_a_range"
@@ -1129,6 +1181,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Completed reads of specific document bodies. Zero findings means the body was read; a missing row means no recorded checkpoint."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -1146,8 +1203,8 @@
       "physicalName": "document_citations.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "Document citation link table",
-      "description": "One cited target occurrence in one version of a document's text, retaining the cited key, exact matched text and character span. Repeated mentions stay separate. Citation kinds include bills, laws, RINs, dockets and GAO products. Read outcomes distinguish successful zero findings from missing evidence.",
+      "businessName": "Bills, laws and dockets cited in documents",
+      "description": "Where committee reports, budget volumes and selected other documents mention a bill, law, docket or report. Only selected documents were read, so no mention here doesn't mean there was none.",
       "properties": [
         {
           "name": "document_key",
@@ -1221,6 +1278,13 @@
               "vendor": "spicy-regs",
               "property": "duckdbType",
               "value": "BIGINT"
+            },
+            {
+              "vendor": "ddk",
+              "property": "semantics",
+              "value": {
+                "default_aggregation": "none"
+              }
             }
           ],
           "primaryKey": true,
@@ -1239,6 +1303,13 @@
               "vendor": "spicy-regs",
               "property": "duckdbType",
               "value": "BIGINT"
+            },
+            {
+              "vendor": "ddk",
+              "property": "semantics",
+              "value": {
+                "default_aggregation": "none"
+              }
             }
           ],
           "description": "Character offset just past the match, so `text[span_start:span_end]` is `matched_text`."
@@ -1324,7 +1395,7 @@
           "description": "Digest of the normalized text the offsets index into, and part of the identity.  A span means nothing without it -- a re-extraction that moved one character moves every offset after it -- and keying on it is what stops two extractions of the same document from colliding on one identity and silently merging.  The table is append-only per digest: a superseded extraction's rows are not retired, and a consumer filters to the digest `house_activity_reports.text_sha256` states for that document."
         }
       ],
-      "dataGranularityDescription": "One row per occurrence of one cited key in one document's text: the key, the exact text that named it, and the character span it was read at.",
+      "dataGranularityDescription": "One mention in one document.",
       "tags": [
         "subject:congress",
         "coverage:derived"
@@ -1446,6 +1517,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "One cited target occurrence in one version of a document's text, retaining the cited key, exact matched text and character span. Repeated mentions stay separate. Citation kinds include bills, laws, RINs, dockets and GAO products. Read outcomes distinguish successful zero findings from missing evidence."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -1465,8 +1541,8 @@
       "physicalName": "house_activity_reports.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "Committee activity reports (House and Senate)",
-      "description": "One row per dated package revision of an end-of-Congress committee activity report package, House or Senate (the table's name predates its Senate rows; the package id's `hrpt`/`srpt` says which), with what its print adds to its own MODS index. Joins `document_citations` on `package_id` = `document_key` and `text_sha256`.",
+      "businessName": "Committees' end-of-Congress activity reports",
+      "description": "Reports in which House and Senate committees sum up their work, published since January 1, 2023. Earlier reports aren't included.",
       "properties": [
         {
           "name": "package_id",
@@ -2004,7 +2080,7 @@
           "description": "The Congress the report says it reports on, read from its own words -- the index title, else the print's cover, else its first five pages, and `covered_congress_source` says which -- and the Congress a printed bill key is built in where the print states no other for it.  Beside `congress` rather than replacing it: the two differ on every Senate report, which is filed early in the following Congress (CRPT-118srpt99 reports on the 117th).  NULL where the report states no Congress, or where the first source stating one states several; its printed bills the print states no Congress for then stay unresolved rather than being stamped with a guess."
         }
       ],
-      "dataGranularityDescription": "One row per dated revision of an end-of-Congress activity report package, House or Senate, with what its print adds; the table's name predates its Senate rows.",
+      "dataGranularityDescription": "One version of one report.",
       "tags": [
         "subject:congress",
         "coverage:sampled"
@@ -2114,6 +2190,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "One row per dated package revision of an end-of-Congress committee activity report package, House or Senate (the table's name predates its Senate rows; the package id's `hrpt`/`srpt` says which), with what its print adds to its own MODS index. Joins `document_citations` on `package_id` = `document_key` and `text_sha256`."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -2129,8 +2210,8 @@
       "physicalName": "print_citations_document_file_outcomes.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "Print citations file conversion results",
-      "description": "Recorded original producer members and their exact native conversion mappings. Empty partition states have a state witness, without a physical file digest.",
+      "businessName": "Files behind the document citations dataset",
+      "description": "A maintenance log showing how each saved file of citations was turned into the published dataset. It doesn't list citations.",
       "properties": [
         {
           "name": "generation_id",
@@ -2364,7 +2445,7 @@
           "description": "Exact admitted native member mappings, including relative path, byte digest, size, and row count. Processing-only members have none."
         }
       ],
-      "dataGranularityDescription": "Recorded original producer members and their exact native conversion mappings. Empty partition states have a state witness, without a physical file digest.",
+      "dataGranularityDescription": "One file and the result of converting it.",
       "tags": [
         "subject:congress",
         "coverage:not_a_range"
@@ -2384,6 +2465,11 @@
           "vendor": "spicy-regs",
           "property": "parquetFooterVerified",
           "value": false
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Recorded original producer members and their exact native conversion mappings. Empty partition states have a state witness, without a physical file digest."
         },
         {
           "vendor": "ddk",
@@ -2428,12 +2514,12 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "3efd8eb073d303c9d563f786b87835750fdcbe9ca3e93d3eeafd10eeb1b2938e"
+      "value": "8d5665d464bfffa143df6cd7a450724e8f4e701f3d08aa6ea55f96206aa4437d"
     },
     {
       "vendor": "spicy-regs",
       "property": "tableJoinsSha256",
-      "value": "71d37aed0844e370cb1a799d7433a69726ad2f1547a9bff671ec50d526d10697"
+      "value": "1ccc3047c925cc11257ea2ebf3638d2e2cc68508e60b6167c71c85bde084acda"
     }
   ]
 }

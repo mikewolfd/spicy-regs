@@ -6,6 +6,8 @@
 
 Occupied statutory political-appointee executive positions (PAS, PA, NA, SC; excluding career CA and vacant seats) from OPM Plum SPA CSV/JSON and GovInfo GPO-PLUMBOOK-2024.pdf.
 
+**One row.** One occupied political-appointee executive position row keyed by position_record_id.
+
 **Coverage.** Not a range. Pinned snapshot of occupied statutory political-appointee executive positions (PAS, PA, NA, SC; career CA and vacant seats excluded) from OPM Plum Reporting and GovInfo GPO-PLUMBOOK-2024. *(measured 2026-12-23)*
 
 - **Parquet file:** `opm_plum_positions.parquet`

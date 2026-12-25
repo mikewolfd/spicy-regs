@@ -2,9 +2,13 @@
 
 # `comment_attachments`
 
-**Historical public comment attachments**
+**Files attached to older public comments**
 
-Join to comments using both comment_id and the parent modify_date. Use comment_attachment_coverage to interpret versions with no attachment rows.
+The files listed on past versions of public comments. A comment with no files here may still have had some. Check the attachment list status dataset before you say it had none.
+
+**One row.** One attached file on one version of a comment.
+
+**Technical notes.** Join to comments using both comment_id and the parent modify_date. Use comment_attachment_coverage to interpret versions with no attachment rows. Grain: One attachment position in a specific comment version.
 
 **Coverage.** Derived. Historical comment versions in the pinned release whose source copies agree on a stated attachment list. *(measured 2026-11-30)*
 

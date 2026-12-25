@@ -25,8 +25,8 @@
       "physicalName": "senate_expenditures.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "Secretary of the Senate expenditure tables",
-      "description": "One printed expenditure row, retaining cells and their stated header roles. Identity includes package, file, page, table, row and body version. A package has separate Part I and Part II files that repeat some summary pages; package ID alone is not a record key.",
+      "businessName": "Senate spending tables, as printed",
+      "description": "Rows from the tables in the Secretary of the Senate's spending reports since January 1, 2024. Only the first 80 pages of each file are read and some pages repeat, so don't add these up.",
       "properties": [
         {
           "name": "package_id",
@@ -427,7 +427,7 @@
           "description": "How many ruled columns it has.  Measured 7, 9 and 10 across the sample, one value per grid kind."
         }
       ],
-      "dataGranularityDescription": "One row per ruled row of one ruled table on one page of a Report of the Secretary of the Senate, with the cells exactly as the print states them and the roles its own header band names.",
+      "dataGranularityDescription": "One printed table row.",
       "tags": [
         "subject:spending",
         "coverage:sampled"
@@ -494,6 +494,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "One printed expenditure row, retaining cells and their stated header roles. Identity includes package, file, page, table, row and body version. A package has separate Part I and Part II files that repeat some summary pages; package ID alone is not a record key."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -513,8 +518,8 @@
       "physicalName": "senate_expenditures_document_file_outcomes.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "Senate expenditures file conversion results",
-      "description": "Recorded original producer members and their exact native conversion mappings. Empty partition states have a state witness, without a physical file digest.",
+      "businessName": "Files behind the Senate spending tables",
+      "description": "A maintenance log showing how each saved file of Senate spending was turned into the published dataset. It doesn't list payments.",
       "properties": [
         {
           "name": "generation_id",
@@ -748,7 +753,7 @@
           "description": "Exact admitted native member mappings, including relative path, byte digest, size, and row count. Processing-only members have none."
         }
       ],
-      "dataGranularityDescription": "Recorded original producer members and their exact native conversion mappings. Empty partition states have a state witness, without a physical file digest.",
+      "dataGranularityDescription": "One file and the result of converting it.",
       "tags": [
         "subject:congress",
         "coverage:not_a_range"
@@ -768,6 +773,11 @@
           "vendor": "spicy-regs",
           "property": "parquetFooterVerified",
           "value": false
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Recorded original producer members and their exact native conversion mappings. Empty partition states have a state witness, without a physical file digest."
         },
         {
           "vendor": "ddk",
@@ -812,12 +822,12 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "3efd8eb073d303c9d563f786b87835750fdcbe9ca3e93d3eeafd10eeb1b2938e"
+      "value": "8d5665d464bfffa143df6cd7a450724e8f4e701f3d08aa6ea55f96206aa4437d"
     },
     {
       "vendor": "spicy-regs",
       "property": "tableJoinsSha256",
-      "value": "71d37aed0844e370cb1a799d7433a69726ad2f1547a9bff671ec50d526d10697"
+      "value": "1ccc3047c925cc11257ea2ebf3638d2e2cc68508e60b6167c71c85bde084acda"
     }
   ]
 }

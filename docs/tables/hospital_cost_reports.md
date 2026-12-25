@@ -4,7 +4,11 @@
 
 **Hospital cost reports**
 
-Native CMS-2552-10 report identities, versions and fiscal periods.
+Yearly cost reports that hospitals sent to Medicare, for reporting years that began in fiscal year 2010. The government keeps only the latest status of each report, so earlier versions are missing.
+
+**One row.** One report by one hospital.
+
+**Technical notes.** Native CMS-2552-10 report identities, versions and fiscal periods. Grain: One pinned original and HCRIS report record number.
 
 **Coverage.** Sampled by design. Local candidate scope is CMS-2552-10 fiscal-year-start 2010. CMS publishes the highest status available for a facility/period; superseded submissions absent from its extract are unavailable. Every available filing and cell survives. No public delivery or wider historical coverage is implied. Costs, charges, revenue and Medicare settlement are distinct; settlement is not a selected measure. *(measured 2026-11-13)*
 

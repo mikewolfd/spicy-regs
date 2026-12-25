@@ -76,6 +76,7 @@
           "primaryKey": true,
           "primaryKeyPosition": 2,
           "description": "ISO 17442 20-character Legal Entity Identifier.",
+          "businessName": "Legal Entity Identifier",
           "logicalTypeOptions": {
             "pattern": "^[A-Z0-9]{20}$"
           }
@@ -199,6 +200,7 @@
           "primaryKey": true,
           "primaryKeyPosition": 2,
           "description": "ISO 17442 20-character Legal Entity Identifier.",
+          "businessName": "Legal Entity Identifier",
           "logicalTypeOptions": {
             "pattern": "^[A-Z0-9]{20}$"
           }
@@ -322,6 +324,7 @@
           "primaryKey": true,
           "primaryKeyPosition": 2,
           "description": "Issuer ISO 17442 20-character Legal Entity Identifier.",
+          "businessName": "Legal Entity Identifier",
           "logicalTypeOptions": {
             "pattern": "^[A-Z0-9]{20}$"
           }
@@ -458,6 +461,7 @@
           "primaryKey": true,
           "primaryKeyPosition": 2,
           "description": "Operating entity ISO 17442 20-character Legal Entity Identifier.",
+          "businessName": "Legal Entity Identifier",
           "logicalTypeOptions": {
             "pattern": "^[A-Z0-9]{20}$"
           }
@@ -530,7 +534,7 @@
       "logicalType": "object",
       "physicalType": "parquet",
       "businessName": "GLEIF OpenCorporates-to-LEI crosswalk (ODbL-restricted)",
-      "description": "Official GLEIF OpenCorporates-to-LEI crosswalk carrying license_tier='odbl_restricted'; consumers must honor export_tier before exporting.",
+      "description": "Official GLEIF OpenCorporates-to-LEI crosswalk tagged as ODbL-restricted; consumers must honor the export tier before exporting.",
       "properties": [
         {
           "name": "oc_jurisdiction_code",
@@ -607,6 +611,7 @@
           "primaryKey": true,
           "primaryKeyPosition": 2,
           "description": "ISO 17442 20-character Legal Entity Identifier.",
+          "businessName": "Legal Entity Identifier",
           "logicalTypeOptions": {
             "pattern": "^[A-Z0-9]{20}$"
           }
@@ -692,7 +697,7 @@
       "logicalType": "object",
       "physicalType": "parquet",
       "businessName": "GLEIF Golden Copy Level 1 legal entities",
-      "description": "One row per LEI in a coherent 08:00 UTC GLEIF Golden Copy Level 1 LEI-CDF snapshot. Namespaces local registration-authority IDs as composite gleif_ra_entity (<ra_code>|<jurisdiction>|<native_id>) to prevent Kill #6 bare-number collisions with FDIC RA000744 certificates.",
+      "description": "One row per LEI in a coherent 08:00 UTC GLEIF Golden Copy Level 1 LEI-CDF snapshot. Namespaces local registration-authority IDs as composite authority-jurisdiction-ID keys to prevent bare-number collisions with FDIC RA000744 certificates.",
       "properties": [
         {
           "name": "lei",
@@ -728,6 +733,7 @@
           "primaryKey": true,
           "primaryKeyPosition": 1,
           "description": "ISO 17442 20-character Legal Entity Identifier.",
+          "businessName": "Legal Entity Identifier",
           "logicalTypeOptions": {
             "pattern": "^[A-Z0-9]{20}$"
           }
@@ -1020,7 +1026,7 @@
       "logicalType": "object",
       "physicalType": "parquet",
       "businessName": "GLEIF Golden Copy Level 2 RR-CDF relationships",
-      "description": "Level 2 relationship records from a coherent 08:00 UTC GLEIF RR-CDF snapshot with RELATIONSHIP_PERIOD separated from ACCOUNTING_PERIOD and DOCUMENT_FILING_PERIOD.",
+      "description": "Level 2 relationship records from a coherent 08:00 UTC GLEIF RR-CDF snapshot with relationship periods separated from accounting periods and document filing periods.",
       "properties": [
         {
           "name": "child_lei",
@@ -1383,6 +1389,7 @@
           "primaryKey": true,
           "primaryKeyPosition": 1,
           "description": "Reporting entity LEI.",
+          "businessName": "Legal Entity Identifier",
           "logicalTypeOptions": {
             "pattern": "^[A-Z0-9]{20}$"
           }
@@ -1534,12 +1541,12 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "3efd8eb073d303c9d563f786b87835750fdcbe9ca3e93d3eeafd10eeb1b2938e"
+      "value": "8d5665d464bfffa143df6cd7a450724e8f4e701f3d08aa6ea55f96206aa4437d"
     },
     {
       "vendor": "spicy-regs",
       "property": "tableJoinsSha256",
-      "value": "71d37aed0844e370cb1a799d7433a69726ad2f1547a9bff671ec50d526d10697"
+      "value": "1ccc3047c925cc11257ea2ebf3638d2e2cc68508e60b6167c71c85bde084acda"
     }
   ]
 }

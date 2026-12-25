@@ -2,9 +2,13 @@
 
 # `fec_filing_definition_evidence`
 
-**FEC filing layout source links**
+**Where FEC form layouts come from**
 
-One exact association from a normalized filing definition to a source context witness. Resolves fec_filing_definitions.record_id to the actual workbook labels/rules at the captured context pointer. Source-record IDs are NULL for these context endpoints; no workbook cells are invented as source records.
+Points to the exact spreadsheet cells where the Federal Election Commission describes the layout of its filings. Useful for checking how a filing was read.
+
+**One row.** One layout and the place that describes it.
+
+**Technical notes.** One exact association from a normalized filing definition to a source context witness. Resolves fec_filing_definitions.record_id to the actual workbook labels/rules at the captured context pointer. Source-record IDs are NULL for these context endpoints; no workbook cells are invented as source records.
 
 **Coverage.** Sampled. Supported observations from verified retained filing specification workbook cells in collection context. The retained selection is explicit in fec_collections and its source-generation evidence; this declaration does not establish complete FEC history or current publication. *(measured 2026-10-01)*
 

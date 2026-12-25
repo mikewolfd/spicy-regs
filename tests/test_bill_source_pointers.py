@@ -71,6 +71,25 @@ def test_carry_requires_same_native_values_and_source_role(tmp_path, dataset, ol
     assert SOURCE_COLUMNS_KEY not in custom_metadata(current)
 
 
+@pytest.mark.parametrize(("dataset", "groups"), [("bill_cosponsors", [8_000, 8_000, 4_001]), ("bill_actions", [20_001])])
+def test_cosponsor_row_groups_are_small_and_rows_keep_their_order_and_links(tmp_path, dataset, groups):
+    current = tmp_path / "current.parquet"
+    prior = tmp_path / "selected.parquet"
+    rows = [(i, f"value {i}") for i in range(20_001)]
+    names = ("input_sha256", "source_path", "source_xml") if dataset == "bill_cosponsors" else ()
+    sources = {name: ["same"] * len(rows) for name in names}
+    _member(prior, rows, sources, pointers=[_A] * len(rows))
+    _member(current, rows, sources)
+
+    write_pointers(dataset, current, current, prior=prior)
+
+    metadata = pq.read_metadata(current)
+    assert [metadata.row_group(i).num_rows for i in range(metadata.num_row_groups)] == groups
+    table = pq.read_table(current)
+    assert table["id"].to_pylist() == list(range(20_001))
+    assert set(table[POINTER.name].to_pylist()) == {_A}
+
+
 @pytest.mark.parametrize(("links", "error"), [
     (["bad", None], "invalid selected source_sha256"),
     ([_A, _B], "multiple selected source rows"),

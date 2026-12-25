@@ -1035,3 +1035,53 @@ source-reader dependencies (`tests/test_mcp_lightweight_imports.py`,
   no bind parameters.
 - `R2_CATALOG_NAMESPACE` uses `or DEFAULT` rather than `get`'s default argument so
   an env var set to the empty string falls back to `default` instead of `""`.
+
+## Optional public entity resolver
+
+The existing `resolve_entity` tool uses the catalog by default. A host with the
+SpicyEntities resolver installed can mount an immutable public pack from the
+same approved release. Set `SPICYENTITIES_RESOLVER_DIR` to that directory and
+`SPICYENTITIES_RESOLVER_SEAL_SHA256` to the independently approved digest of
+its `resolver.json`. The public release receipt supplies `resolver.prefix` and
+`resolver.sealSha256`. Copy both `resolver.sqlite3` and `resolver.json` from
+that prefix. Check that the approved manifest digest matches
+`publicationSha256` in the seal. Restart the host for a new pack. Keep both variables
+unset on hosts without this capability. Neither clients nor SQL supply a path.
+
+The server verifies a mounted pack synchronously at startup. Partial configuration,
+a missing library or an invalid local pack fails startup. To use the
+[hosted reader](../deploy/cloudflare/README.md#optional-public-entity-lookup),
+set `SPICYENTITIES_RESOLVER_PUBLICATION_SHA256` to the approved public manifest
+digest in place of the local directory. Keep the seal digest. The server
+prepares the hosted pack once in the background. Successful hosted lookups
+include `publication_sha256` and `seal_sha256`.
+
+An unconfigured, loading or rejected hosted pack returns `status="unavailable"`
+without a verdict. A changed admitted pack, timeout or invalid snapshot date
+fails the tool call. Candidate mode always reads the public pack, including on
+hosts configured for local catalog access.
+
+```json
+{"system":"name","identifier":"Election Assistance Commission","mode":"candidate","role":"federal_agency"}
+```
+
+Use `system="entity_id"` or a native source system for exact identifiers.
+A `MATCH` names one supported current owner. Preserve `AMBIGUOUS` and
+`ABSTAIN` as separate outcomes. The optional `limit` controls the displayed
+list only. Pass `state` for an organization's two-letter state, `role` for a
+primary person role or organization kind, and `as_of_date` only for the
+effective date of the mounted snapshot.
+
+Use `entity_kind="gov_unit"` in candidate mode for government names such as
+`Supreme Court of Vermont`. Preserve leading zeros in Census county codes.
+The catalog mode cannot look up this kind.
+
+```json
+{"mode":"candidate","system":"census_county_fips","identifier":"46102","entity_kind":"gov_unit"}
+```
+
+For the opt-in acceptance tests, set `TEST_SPICYENTITIES_V42_PACK` and
+`TEST_SPICYENTITIES_V42_SEAL` to the reviewed v42 pack directory and pin.
+For the government cases, set the corresponding `TEST_SPICYENTITIES_V59_PACK`
+and `TEST_SPICYENTITIES_V59_SEAL` for the approved local candidate. Then
+run `pytest -q tests/test_mcp_candidate_resolver.py`.

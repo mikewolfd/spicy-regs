@@ -2,9 +2,13 @@
 
 # `court_people_positions`
 
-**CourtListener judicial and career positions**
+**Jobs held by judges**
 
-Judicial appointments, clerkships, government service, academic posts, and private-sector positions held by individuals in `court_people`, including court links, selection method, Senate Judiciary Committee and floor confirmation votes, start/termination/retirement dates, and appointer/predecessor/supervisor references.
+Judgeships, clerkships, government posts and private jobs held by people in the judges dataset, with appointment and confirmation details where recorded by CourtListener.
+
+**One row.** One job held by one person.
+
+**Technical notes.** Judicial appointments, clerkships, government service, academic posts, and private-sector positions held by individuals in `court_people`, including court links, selection method, Senate Judiciary Committee and floor confirmation votes, start/termination/retirement dates, and appointer/predecessor/supervisor references. Grain: One position or tenure record in the pinned CourtListener bulk export (`position_id`).
 
 **Coverage.** Not a range. Complete CourtListener People Database position, tenure, nomination, and confirmation history from the pinned quarterly bulk export (`2026-09-30`), refreshed quarterly. *(measured 2026-12-03)*
 

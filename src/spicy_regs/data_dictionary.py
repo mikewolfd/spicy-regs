@@ -226,7 +226,7 @@ def data_quality_prose_errors(table: str, data_quality: str) -> list[str]:
 
 def _prose_sentences(entry: dict | None) -> list[tuple[str, str]]:
     """``(field, sentence)`` for each sentence of one entry's prose; ``field`` as ``pinned_sentences`` names it."""
-    fields = {name: (entry or {}).get(name) for name in ("summary", "coverage", "data_quality")}
+    fields = {name: (entry or {}).get(name) for name in ("summary", "technical_notes", "coverage", "data_quality")}
     fields |= {f"columns.{name}": text for name, text in ((entry or {}).get("columns") or {}).items()}
     return [
         (field, sentence)
@@ -549,6 +549,7 @@ TABLES: tuple[str, ...] = (
     "documents",
     "comments",
     "comments_index",
+    "docket_daily_comment_volume",
     "feed_summary",
     "agency_stats",
     "agency_monthly_volume",
@@ -660,6 +661,11 @@ TABLES: tuple[str, ...] = (
     "state_business_charters",
     "state_corporate_managers",
     "state_statutory_agent_stoplist",
+    "geo_zip_cd119",
+    "geo_zip_county",
+    "geo_zip_cbsa",
+    "geo_cd119_county",
+    "geo_cd119_ct_town_bridge",
     "hospital_cost_reports", "hospital_cost_report_cells", "hospital_cost_report_measures",
     "grants_opportunity_observations",
     "fara_registrants",
@@ -701,6 +707,7 @@ TABLES: tuple[str, ...] = (
     "sam_opportunity_observations",
     "sam_opportunity_snapshots",
     "executive_order_observations",
+    "state_program_approvals",
     "federal_register_document_bodies",
     "executive_disclosure_filings",
     "executive_disclosure_facts",
@@ -788,6 +795,7 @@ MCP_QUERYABLE: frozenset[str] = frozenset(
         "documents",
         "comments",
         "comments_index",
+        "docket_daily_comment_volume",
         "feed_summary",
         "agency_stats",
         "agency_monthly_volume",
@@ -895,6 +903,11 @@ MCP_QUERYABLE: frozenset[str] = frozenset(
         "state_business_charters",
         "state_corporate_managers",
         "state_statutory_agent_stoplist",
+        "geo_zip_cd119",
+        "geo_zip_county",
+        "geo_zip_cbsa",
+        "geo_cd119_county",
+        "geo_cd119_ct_town_bridge",
         "hospital_cost_reports", "hospital_cost_report_cells", "hospital_cost_report_measures",
         "grants_opportunity_observations",
         "fara_registrants",
@@ -939,6 +952,7 @@ MCP_QUERYABLE: frozenset[str] = frozenset(
         "sam_opportunity_observations",
         "sam_opportunity_snapshots",
         "executive_order_observations",
+        "state_program_approvals",
         "federal_register_document_bodies",
         "executive_disclosure_filings",
         "executive_disclosure_facts",
@@ -1013,7 +1027,7 @@ MCP_QUERYABLE = frozenset(subject_tables(MCP_QUERYABLE)) | frozenset(ATTACHMENT_
 
 # Schemas for the derived rollups whose SQL is their only declaration: they mirror
 # src/spicy_regs/transforms/{build_feed_summary,build_agency_rollups,build_fr_docket_links,
-# build_discovery_signals}.py and sources/iceberg.py (_build_comments_index). A table whose
+# build_discovery_signals,build_docket_daily_comment_volume}.py. A table whose
 # transform declares its columns is read from that declaration in expected_schemas(), never
 # restated here. Types are DuckDB type names, matching what a DESCRIBE of the published
 # parquet returns (see `check --source r2`).
@@ -1212,6 +1226,7 @@ def expected_schemas(*, native: bool = True) -> dict[str, list[tuple[str, str]]]
     from spicy_regs.bill_source_pointers import DESCRIPTIONS as BILL_SOURCE_POINTERS, POINTER as BILL_SOURCE_POINTER
     from_fec = fec_typed_schemas()
     from spicy_regs.contract_types import described_schema
+    from spicy_regs.transforms.build_docket_daily_comment_volume import SCHEMA as DAILY_COMMENT_SCHEMA
     from spicy_regs.transforms.build_cms_part_d import SCHEMA as CMS_PART_D_SCHEMA
     from spicy_regs.transforms.build_cms_medicaid import SCHEMA as CMS_MEDICAID_SCHEMA
     from spicy_regs.transforms.build_cms_part_b import SCHEMA as CMS_PART_B_SCHEMA
@@ -1229,6 +1244,7 @@ def expected_schemas(*, native: bool = True) -> dict[str, list[tuple[str, str]]]
     from spicy_regs.transforms.build_epa_tri import SCHEMAS as EPA_TRI_SCHEMAS
     from spicy_regs.transforms.build_opm_plumbook import SCHEMAS as OPM_PLUMBOOK_SCHEMAS
     from spicy_regs.transforms.build_state_charters import SCHEMAS as STATE_CHARTERS_SCHEMAS
+    from spicy_regs.transforms.build_geo_crosswalks import SCHEMAS as GEO_CROSSWALKS_SCHEMAS
     from spicy_regs.transforms.build_hospital_cost_reports import SCHEMAS as HOSPITAL_SCHEMAS
     from spicy_regs.transforms.build_treasury_fiscal import SCHEMAS as TREASURY_SCHEMAS
     from spicy_regs.transforms.build_cbo_data import SCHEMAS as CBO_DATA_SCHEMAS
@@ -1248,6 +1264,7 @@ def expected_schemas(*, native: bool = True) -> dict[str, list[tuple[str, str]]]
     from spicy_regs.pipelines.white_house import TABLE as WHITE_HOUSE_TABLE, SCHEMA as WHITE_HOUSE_SCHEMA
     from spicy_regs.transforms.build_sam_sources import SCHEMAS as SAM_SOURCE_SCHEMAS
     from spicy_regs.transforms.build_executive_orders import SCHEMA as EXECUTIVE_ORDER_SCHEMA
+    from spicy_regs.transforms.build_state_program_approvals import SCHEMA as STATE_PROGRAM_APPROVALS_SCHEMA
     from spicy_regs.transforms.build_federal_register_bodies import SCHEMA as FEDERAL_REGISTER_BODIES_SCHEMA
     from spicy_regs.transforms.federal_register_layer1 import layer1_schemas as federal_register_layer1_schemas
     from spicy_regs.transforms.build_executive_disclosures import SCHEMAS as EXECUTIVE_DISCLOSURE_SCHEMAS
@@ -1374,6 +1391,7 @@ def expected_schemas(*, native: bool = True) -> dict[str, list[tuple[str, str]]]
     }
     # Writers that type their columns natively (DATE, INTEGER, BOOLEAN), spelled as DuckDB describes the file.
     builder_schemas = {
+        "docket_daily_comment_volume": DAILY_COMMENT_SCHEMA,
         "cms_part_d_drug_spending": CMS_PART_D_SCHEMA,
         "cms_medicaid_drug_spending": CMS_MEDICAID_SCHEMA,
         "cms_part_b_drug_spending": CMS_PART_B_SCHEMA,
@@ -1391,6 +1409,7 @@ def expected_schemas(*, native: bool = True) -> dict[str, list[tuple[str, str]]]
         **EPA_TRI_SCHEMAS,
         **OPM_PLUMBOOK_SCHEMAS,
         **STATE_CHARTERS_SCHEMAS,
+        **GEO_CROSSWALKS_SCHEMAS,
         **HOSPITAL_SCHEMAS,
         **TREASURY_SCHEMAS,
         **CBO_DATA_SCHEMAS,
@@ -1410,6 +1429,7 @@ def expected_schemas(*, native: bool = True) -> dict[str, list[tuple[str, str]]]
         WHITE_HOUSE_TABLE: WHITE_HOUSE_SCHEMA,
         **SAM_SOURCE_SCHEMAS,
         "executive_order_observations": EXECUTIVE_ORDER_SCHEMA,
+        "state_program_approvals": STATE_PROGRAM_APPROVALS_SCHEMA,
         "federal_register_document_bodies": FEDERAL_REGISTER_BODIES_SCHEMA,
         **federal_register_layer1_schemas(),
         **EXECUTIVE_DISCLOSURE_SCHEMAS,
@@ -1883,6 +1903,8 @@ def check_descriptions(
         entry = descriptions[table] or {}
         if not (entry.get("summary") or "").strip():
             errors.append(f"[{table}] missing a 'summary' in descriptions.yaml")
+        if not (entry.get("grain") or "").strip():
+            errors.append(f"[{table}] missing a 'grain' (what one row is) in descriptions.yaml")
         if not (entry.get("label") or "").strip():
             errors.append(f"[{table}] missing a 'label' in descriptions.yaml")
         if not (entry.get("coverage") or "").strip():
@@ -2017,7 +2039,7 @@ def table_labels(descriptions: dict) -> dict[str, str]:
 
 
 def table_coverage(descriptions: dict) -> dict[str, dict[str, str]]:
-    """Return ``{table: {label, coverage, data_quality, summary}}`` for a catalog.
+    """Return ``{table: {label, summary, grain, technical_notes, coverage, data_quality}}`` for a catalog.
 
     ``coverage`` is a written statement, not a computed min/max, because a
     computed range lies for three of these classes in three different ways: a
@@ -2038,6 +2060,8 @@ def table_coverage(descriptions: dict) -> dict[str, dict[str, str]]:
             "measured_on": str((entry or {}).get("measured_on", "")),
             "data_quality": (entry or {}).get("data_quality", ""),
             "summary": (entry or {}).get("summary", ""),
+            "grain": (entry or {}).get("grain", ""),
+            "technical_notes": (entry or {}).get("technical_notes", ""),
         }
         for table, entry in descriptions.items()
     }
@@ -2062,6 +2086,10 @@ def _render_table_page(
         lines += [f"**{label}**", ""]
     if summary:
         lines += [summary, ""]
+    if grain := (entry.get("grain") or "").strip():
+        lines += [f"**One row.** {grain}", ""]
+    if technical_notes := (entry.get("technical_notes") or "").strip():
+        lines += [f"**Technical notes.** {technical_notes}", ""]
     coverage = (entry.get("coverage") or "").strip()
     if coverage:
         measured_on = str(entry.get("measured_on") or "").strip()
@@ -2350,6 +2378,8 @@ def build_catalog(descriptions: dict, schemas: dict[str, list[tuple[str, str]]])
                 **({"category": descriptions[table]["category"]} if descriptions[table].get("category") else {}),
                 **({"category": table_category(table)} if table_category(table) else {}),
                 "summary": coverage[table]["summary"],
+                "grain": coverage[table]["grain"],
+                "technical_notes": coverage[table]["technical_notes"] or None,
                 "coverage": coverage[table]["coverage"],
                 "kind": coverage_kind(coverage[table]["coverage"]),
                 "measured_on": coverage[table]["measured_on"],

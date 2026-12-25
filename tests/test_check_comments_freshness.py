@@ -19,11 +19,14 @@ _SPEC.loader.exec_module(freshness)
 
 BASE = "https://data.example"
 _REAL_COMPACTED_SINCE = iceberg.compacted_since
+_REAL_PUBLIC_OBJECT_VERSION = publication.public_object_version
 SHA = "a" * 64
 SOURCE = {"table_uuid": "t", "snapshot_id": 7, "schema_id": 0,
           "receipts": {"table_uuid": "r", "snapshot_id": 9, "schema_id": 0}}
-FAMILY = {"artifactDigest": "sha256:" + "b" * 64, "prefix": "generations/comments/" + "b" * 64,
-          "tables": {"comments_index.parquet": {"rows": 3, "byteSize": 5, "sha256": "sha256:" + SHA}}}
+FAMILY: dict = {"artifactDigest": "sha256:" + "b" * 64, "prefix": "generations/comments/" + "b" * 64,
+          "tables": {"comments.parquet": {"rows": 2_000_000, "byteSize": 10, "sha256": "sha256:" + SHA},
+                     "comments_index.parquet": {"rows": 3, "byteSize": 5, "sha256": "sha256:" + SHA},
+                     "docket_daily_comment_volume.parquet": {"rows": 7, "byteSize": 8, "sha256": "sha256:" + SHA}}}
 
 
 def _receipt(**changes):
@@ -32,7 +35,7 @@ def _receipt(**changes):
         "comments_index.parquet": {"etag": '"i"', "bytes": 5, "rows": 3, "sha256": SHA},
         "comments/agency/agency_code=EPA/part-0.parquet": {"etag": '"e"', "bytes": 7, "rows": 2_000_000, "sha256": SHA},
     }
-    return {"format_version": 1, "source": SOURCE, "files": files, "generation": FAMILY, **changes}
+    return {"format_version": 1, "source": SOURCE, "files": files, "generation": FAMILY, "daily_etag": '"d"', **changes}
 
 
 @pytest.fixture
@@ -41,6 +44,7 @@ def published(monkeypatch):
     receipt = _receipt()
     versions = {f"{BASE}/{key}": {"etag": item["etag"], "bytes": item["bytes"]}
                 for key, item in receipt["files"].items()}
+    versions[f"{BASE}/{FAMILY['prefix']}/docket_daily_comment_volume.parquet"] = {"etag": '"d"', "bytes": 8}
     state: dict = {"receipt": receipt, "versions": versions, "family": FAMILY, "bound": True, "receipts_bound": True,
                    "catalog_errors": [], "verified": []}
     monkeypatch.setenv("SPICY_REGS_R2_URL", BASE)
@@ -112,9 +116,31 @@ def test_generation_is_the_artifact_digest_not_the_whole_entry(published):
     assert published["verified"] == []
 
 
+@pytest.mark.parametrize("actual", [None, {"etag": '"replaced"', "bytes": 8}, {"etag": '"d"', "bytes": 7}])
+def test_nightly_rejects_missing_or_changed_daily_file(published, actual, capsys):
+    url = f"{BASE}/{FAMILY['prefix']}/docket_daily_comment_volume.parquet"
+    published["versions"][url] = actual
+    assert freshness.main() == 1
+    assert "daily comment file" in capsys.readouterr().out.lower()
+    assert published["verified"] == []
+
+
+def test_daily_descriptor_cannot_disappear_or_change_under_the_same_generation(published):
+    tables = FAMILY["tables"].copy()
+    published["family"] = {**FAMILY, "tables": tables}
+    name = "docket_daily_comment_volume.parquet"
+    tables[name] = {**tables[name], "rows": 1}
+    assert freshness.main() == 1
+    del tables[name]
+    assert freshness.main() == 1
+
+
 def test_receipt_without_generation_or_pair_cannot_bind(published, capsys):
     published["receipt"] = _receipt(source={k: v for k, v in SOURCE.items() if k != "receipts"})
     del published["receipt"]["generation"]
+    del published["receipt"]["daily_etag"]
+    published["family"] = {**FAMILY, "tables": {k: v for k, v in FAMILY["tables"].items()
+                                              if k != "docket_daily_comment_volume.parquet"}}
     assert freshness.main() == 0
     out = capsys.readouterr().out
     assert "receipt names no generation" in out and "receipt predates pair snapshots" in out
@@ -165,6 +191,58 @@ def test_public_surface_skips_generation_and_catalog(published, monkeypatch):
     monkeypatch.setattr("sys.argv", ["check", "--surface", "public"])
     assert freshness.main() == 0
     assert published["verified"] == []
+
+
+@pytest.mark.parametrize("hours, expected", [(24, 0), (72, 1), (-72, 1), (None, 1), ("invalid", 1)])
+@pytest.mark.parametrize("surface", ["public", "both"])
+def test_full_check_uses_only_the_flat_files_last_modified(monkeypatch, surface, hours, expected, published):
+    from datetime import datetime, timedelta, timezone
+    from email.utils import format_datetime
+
+    import httpx
+
+    monkeypatch.setattr("sys.argv", ["check", "--surface", surface])
+    monkeypatch.setattr(publication, "public_object_version", _REAL_PUBLIC_OBJECT_VERSION)
+    seen = []
+
+    def head(url, **kwargs):
+        version = published["versions"][url]
+        headers = {"etag": version["etag"], "content-length": str(version["bytes"])}
+        if url == f"{BASE}/comments.parquet":
+            seen.append(url)
+            if isinstance(hours, int):
+                headers["last-modified"] = format_datetime(datetime.now(timezone.utc) - timedelta(hours=hours))
+            elif hours is not None:
+                headers["last-modified"] = hours
+        return httpx.Response(200, headers=headers, request=httpx.Request("HEAD", url))
+
+    monkeypatch.setattr(publication.httpx, "head", head)
+    assert freshness.main() == expected
+    assert seen == [f"{BASE}/comments.parquet"]
+    assert published["verified"] == []
+
+
+@pytest.mark.parametrize("args, limit", [(["--agency", "EPA"], None), (["--max-age-hours", "72"], 72)])
+def test_age_override_applies_only_to_the_whole_download(published, monkeypatch, args, limit):
+    checked = {}
+
+    def version(url, **options):
+        checked[url] = options.get("max_age_hours")
+        return published["versions"][url]
+
+    monkeypatch.setattr(publication, "public_object_version", version)
+    monkeypatch.setattr("sys.argv", ["check", *args])
+    assert freshness.main() == 0
+    assert checked.pop(f"{BASE}/comments.parquet") == limit
+    assert all(v is None for v in checked.values())
+
+
+@pytest.mark.parametrize("value", ["nan", "inf", "0", "-1"])
+def test_age_limit_must_be_finite_and_positive(published, monkeypatch, value):
+    monkeypatch.setenv("COMMENTS_MIRROR_MAX_AGE_HOURS", value)
+    with pytest.raises(SystemExit) as exc:
+        freshness.main()
+    assert exc.value.code == 2
 
 
 def test_one_throttled_head_is_retried(monkeypatch):
@@ -222,6 +300,8 @@ def test_publisher_and_freshness_share_one_binding_helper(published, monkeypatch
 
     receipt = published["receipt"]
     storage = {key: {"etag": item["etag"], "bytes": item["bytes"]} for key, item in receipt["files"].items()}
+    daily = f"{FAMILY['prefix']}/{mirror.DAILY_KEY}"
+    storage[daily] = published["versions"][f"{BASE}/{daily}"] = {"etag": '"d"', "bytes": 8}
     monkeypatch.setattr(r2, "object_version", lambda key: storage.get(key))
     monkeypatch.setattr(iceberg, "compacted_since", _REAL_COMPACTED_SINCE)
     monkeypatch.setattr(iceberg, "_connect", duckdb.connect)

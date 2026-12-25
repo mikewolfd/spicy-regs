@@ -2,9 +2,13 @@
 
 # `oira_reviews`
 
-**OIRA EO 12866 reviews**
+**White House reviews of federal rules**
 
-One row per Executive Order 12866 regulatory review conducted by OMB's Office of Information and Regulatory Affairs (OIRA), ingested from reginfo.gov bulk XML exports via `spicy_docs.sources.oira` and `build_oira_reviews`. Covers both concluded reviews and rules currently pending at OIRA (`review_status = 'Under Review'`), filling the lifecycle stage between agency drafting and Federal Register publication. Keyed by `rin` (not unique: a rule may undergo multiple reviews across stages or resubmissions) for joining to `unified_agenda`, `federal_register`, and `oira_meetings`. Each downloaded XML original is retained once in the shared raw archive and referenced by `source_sha256`.
+Rules sent to the White House regulatory office, OIRA, for review under Executive Order 12866, with how each review ended. Runs from 1981 and includes reviews still under way. A rule can be reviewed more than once.
+
+**One row.** One review of one rule.
+
+**Technical notes.** One row per Executive Order 12866 regulatory review conducted by OMB's Office of Information and Regulatory Affairs (OIRA), ingested from reginfo.gov bulk XML exports via `spicy_docs.sources.oira` and `build_oira_reviews`. Covers both concluded reviews and rules currently pending at OIRA (`review_status = 'Under Review'`), filling the lifecycle stage between agency drafting and Federal Register publication. Keyed by `rin` (not unique: a rule may undergo multiple reviews across stages or resubmissions) for joining to `unified_agenda`, `federal_register`, and `oira_meetings`. Each downloaded XML original is retained once in the shared raw archive and referenced by `source_sha256`.
 
 **Coverage.** True range. RegInfo.gov bulk XML exports of EO 12866 reviews from 1981 through the current year-to-date file plus rules currently under review; `source_file` names each XML export and `source_sha256` pins its retained bytes. Rebuilt in full on each run because reviews carry no publisher ID and reginfo.gov backfills `published_date` after review concludes. *(measured 2026-11-25)*
 

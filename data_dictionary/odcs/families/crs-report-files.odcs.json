@@ -24,8 +24,8 @@
       "physicalName": "crs_report_files.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "Congressional Research Service report files",
-      "description": "File subjects linked to qualified CRS metadata revisions and exact original receipts. Numbered PDF locators state an edition. Mutable HTML remains an unbound observation even when offered beside a numbered PDF. Text is a derivative pinned to its original digest and processor. Missing or corrupt retained bytes refuse reuse. Explicit printed report/version footer mismatches withhold qualified version and usable text.",
+      "businessName": "Files and text of Congressional Research Service reports",
+      "description": "The PDF and web copies of selected Congressional Research Service reports, with their text where it could be read. This isn't every report or every version.",
       "properties": [
         {
           "name": "report_id",
@@ -515,7 +515,7 @@
           "description": "Zero-based index in the pinned archive receipt's files array; the catalog adapter converts the source catalog's one-based receipt ordinal."
         }
       ],
-      "dataGranularityDescription": "File subjects linked to qualified CRS metadata revisions and exact original receipts. Numbered PDF locators state an edition. Mutable HTML remains an unbound observation even when offered beside a numbered PDF. Text is a derivative pinned to its original digest and processor. Missing or corrupt retained bytes refuse reuse. Explicit printed report/version footer mismatches withhold qualified version and usable text.",
+      "dataGranularityDescription": "One file of one report.",
       "tags": [
         "subject:oversight",
         "coverage:window"
@@ -582,6 +582,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "File subjects linked to qualified CRS metadata revisions and exact original receipts. Numbered PDF locators state an edition. Mutable HTML remains an unbound observation even when offered beside a numbered PDF. Text is a derivative pinned to its original digest and processor. Missing or corrupt retained bytes refuse reuse. Explicit printed report/version footer mismatches withhold qualified version and usable text."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -626,12 +631,12 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "3efd8eb073d303c9d563f786b87835750fdcbe9ca3e93d3eeafd10eeb1b2938e"
+      "value": "8d5665d464bfffa143df6cd7a450724e8f4e701f3d08aa6ea55f96206aa4437d"
     },
     {
       "vendor": "spicy-regs",
       "property": "tableJoinsSha256",
-      "value": "71d37aed0844e370cb1a799d7433a69726ad2f1547a9bff671ec50d526d10697"
+      "value": "1ccc3047c925cc11257ea2ebf3638d2e2cc68508e60b6167c71c85bde084acda"
     }
   ]
 }

@@ -4,7 +4,9 @@
 
 **Statutory registered-agent and commercial mail-drop stoplist**
 
-Combined deterministic seed list and dynamic DuckDB >20-charter high-fanout brake for commercial registered-agent names, commercial RA office buildings, and PO_BOX/PMB/CMRA mail-drops. Consumed read-only by SpicyEntities Stream 4A and Stream 4B to forbid false merges and blocking collapses.
+Combined deterministic seed list and dynamic DuckDB >20-charter high-fanout brake for commercial registered-agent names, commercial RA office buildings, and PO Box, PMB, or CMRA mail-drops. Consumed read-only by SpicyEntities to forbid false merges and blocking collapses.
+
+**One row.** One row per (entry_kind, normalized_key) stoplisted registered agent name or building address.
 
 **Coverage.** Not a range. Snapshot stoplist combining deterministic commercial registered-agent seeds with dynamic >20-charter high-fanout keys mined over the corresponding state_business_charters build. *(measured 2026-12-24)*
 

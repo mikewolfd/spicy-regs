@@ -24,8 +24,8 @@
       "physicalName": "sec_fact_scopes.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "SEC selected fact outcomes",
-      "description": "Explicit acquired-source outcomes for selected CIKs, concepts and fact-end dates.",
+      "businessName": "Which company figures were looked for",
+      "description": "Shows whether each requested figure was found for each selected company. It lets you tell \"not reported\" from \"not looked for\".",
       "properties": [
         {
           "name": "cik",
@@ -203,7 +203,7 @@
           "description": "JSON Pointer into the retained original. A filing pointer identifies its accession in compact arrays; matching indexes locate other columns."
         }
       ],
-      "dataGranularityDescription": "One CIK and taxonomy/concept in the selected fact-end window.",
+      "dataGranularityDescription": "One figure looked for at one company.",
       "tags": [
         "subject:reference",
         "coverage:window"
@@ -270,6 +270,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Explicit acquired-source outcomes for selected CIKs, concepts and fact-end dates. Grain: One CIK and taxonomy/concept in the selected fact-end window."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -286,8 +291,8 @@
       "physicalName": "sec_filings.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "SEC issuer filings",
-      "description": "Filing history for explicit CIKs and filing dates, with separate amendment accessions.",
+      "businessName": "Filings by selected public companies",
+      "description": "Reports that selected companies filed with the Securities and Exchange Commission. Covers chosen companies and dates, not the whole market. Amended filings are separate rows.",
       "properties": [
         {
           "name": "cik",
@@ -499,7 +504,7 @@
           "description": "JSON Pointer into the retained original. A filing pointer identifies its accession in compact arrays; matching indexes locate other columns."
         }
       ],
-      "dataGranularityDescription": "One CIK and accession in the selected filing-date window.",
+      "dataGranularityDescription": "One filing by one company.",
       "tags": [
         "subject:reference",
         "coverage:window"
@@ -566,6 +571,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Filing history for explicit CIKs and filing dates, with separate amendment accessions. Grain: One CIK and accession in the selected filing-date window."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -581,8 +591,8 @@
       "physicalName": "sec_issuer_sources.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "SEC issuer source captures",
-      "description": "Pinned official SEC JSON captures and literal issuer metadata.",
+      "businessName": "Files saved from the SEC for selected companies",
+      "description": "A maintenance log of the Securities and Exchange Commission files used for the company datasets. Covers only selected companies.",
       "properties": [
         {
           "name": "cik",
@@ -734,7 +744,7 @@
           "description": "JSON Pointer into the retained original. A filing pointer identifies its accession in compact arrays; matching indexes locate other columns."
         }
       ],
-      "dataGranularityDescription": "One selected CIK, API route and continuation capture.",
+      "dataGranularityDescription": "One saved file for one company.",
       "tags": [
         "subject:reference",
         "coverage:window"
@@ -756,6 +766,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Pinned official SEC JSON captures and literal issuer metadata. Grain: One selected CIK, API route and continuation capture."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -772,8 +787,8 @@
       "physicalName": "sec_reported_facts.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "SEC reported financial observations",
-      "description": "Every selected companyfacts observation, preserving units, periods, fiscal context and accessions.",
+      "businessName": "Financial figures reported by selected public companies",
+      "description": "Figures that selected companies reported to the Securities and Exchange Commission. The same figure can appear in several filings, so check the period and filing before you compare or add.",
       "properties": [
         {
           "name": "cik",
@@ -1129,7 +1144,7 @@
           "description": "JSON Pointer into the retained original. A filing pointer identifies its accession in compact arrays; matching indexes locate other columns."
         }
       ],
-      "dataGranularityDescription": "One original companyfacts JSON observation position.",
+      "dataGranularityDescription": "One figure in one filing.",
       "tags": [
         "subject:reference",
         "coverage:window"
@@ -1202,6 +1217,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Every selected companyfacts observation, preserving units, periods, fiscal context and accessions. Grain: One original companyfacts JSON observation position."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -1242,12 +1262,12 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "3efd8eb073d303c9d563f786b87835750fdcbe9ca3e93d3eeafd10eeb1b2938e"
+      "value": "8d5665d464bfffa143df6cd7a450724e8f4e701f3d08aa6ea55f96206aa4437d"
     },
     {
       "vendor": "spicy-regs",
       "property": "tableJoinsSha256",
-      "value": "71d37aed0844e370cb1a799d7433a69726ad2f1547a9bff671ec50d526d10697"
+      "value": "1ccc3047c925cc11257ea2ebf3638d2e2cc68508e60b6167c71c85bde084acda"
     }
   ]
 }

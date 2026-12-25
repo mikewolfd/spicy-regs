@@ -2,9 +2,13 @@
 
 # `fec_contribution_profiles`
 
-**Qualified selected-report contributions**
+**Contribution totals from selected campaign reports**
 
-Qualified selected-report contributions with exact source coordinates and explicit interpretation limits.
+Contributions added up from selected campaign finance reports, with refunds and small gifts kept separate. Covers single reports, not a whole election cycle.
+
+**One row.** One report and type of contribution.
+
+**Technical notes.** Qualified selected-report contributions with exact source coordinates and explicit interpretation limits. Grain: One effective report and contribution family.
 
 **Coverage.** Window. Complete selected recipient report with separate itemized, unitemized, signed-adjustment and refund measures; not a complete cycle. *(measured 2026-11-13)*
 

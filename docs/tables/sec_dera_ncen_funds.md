@@ -6,6 +6,8 @@
 
 Registered fund and series links to investment advisers, sub-advisers, custodians, and underwriters.
 
+**One row.** One Form N-CEN fund or series service-provider link keyed by (quarter, accession_number, service_provider_role, source_locator_json).
+
 **Coverage.** Window. Populated by Stream 3C canary-gated builds. *(measured 2026-12-23)*
 
 - **Parquet file:** `sec_dera_ncen_funds.parquet`

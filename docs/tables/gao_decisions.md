@@ -4,7 +4,11 @@
 
 **Government Accountability Office legal decisions**
 
-One GAO legal decision page, identified by its stated number and URL. A page can list several B-numbers, and one number can have several pages. Completed listing walks refresh named decisions; retained page captions can add the full number list and decision date. `outcome` classifies source decision-status text. Rows expose `listing_page`.
+Legal decisions listed by the Government Accountability Office since 2009, such as rulings on contract protests. Entries that GAO listed without a number aren't included.
+
+**One row.** One page with a decision. A decision can have more than one page.
+
+**Technical notes.** One GAO legal decision page, identified by its stated number and URL. A page can list several B-numbers, and one number can have several pages. Completed listing walks refresh named decisions; retained page captions can add the full number list and decision date. `outcome` classifies source decision-status text. Rows expose `listing_page`.
 
 **Coverage.** True range from 2009 on, within completed GAO Month in Review and Annual Index walks. Includes numbered legal decisions and Contract Appeals Board decisions; major-rule reports belong to `gao_reports`. Unnumbered entries are excluded. Year scopes can span several months. Missing rows alone cannot distinguish an unread scope from a completed listing with no decisions. *(measured 2026-10-03)*
 

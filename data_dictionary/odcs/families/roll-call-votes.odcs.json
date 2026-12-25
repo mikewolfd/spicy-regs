@@ -24,8 +24,8 @@
       "physicalName": "member_votes.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "Member vote positions",
-      "description": "One row per member's position on one roll call. `position` keeps the publisher's own word (the Clerk spells both Aye/No and Yea/Nay) and `position_normalized` carries the fold, so a count and a quotation are both answerable. All columns are stored as VARCHAR.",
+      "businessName": "How each member voted",
+      "description": "Each member's recorded position on each House and Senate roll-call vote in this catalog. Some votes are still missing, so don't work out attendance from it without checking.",
       "properties": [
         {
           "name": "vote_id",
@@ -273,7 +273,7 @@
           "description": "SHA-256 of the retained chamber roll-call file supplying this member's position. Null when the exact original is unresolved."
         }
       ],
-      "dataGranularityDescription": "One row per member's position on one roll call.",
+      "dataGranularityDescription": "One member's position on one vote.",
       "tags": [
         "subject:congress",
         "coverage:sampled"
@@ -378,6 +378,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "One row per member's position on one roll call. `position` keeps the publisher's own word (the Clerk spells both Aye/No and Yea/Nay) and `position_normalized` carries the fold, so a count and a quotation are both answerable. All columns are stored as VARCHAR."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -394,7 +399,7 @@
       "logicalType": "object",
       "physicalType": "parquet",
       "businessName": "House and Senate roll-call votes",
-      "description": "One row per roll call: the publisher's own tally, and the bill it refers to. The four tally columns are the publisher's own counts, NULL on a candidate election (a Speaker vote), whose choices `tallies` keeps under their own labels. A Senate count element the file leaves empty or omits (`<present/>`, `<absent/>`) is read as 0, which is what the Senate means by it (119-senate-1-15: 50 yea, 50 nay, 0 present, 0 absent).",
+      "description": "Votes in the U.S. House and Senate, with the official count and the bill where one is named. Votes are still being added and some are missing. Elections for Speaker have no yes or no count.",
       "properties": [
         {
           "name": "vote_id",
@@ -810,7 +815,8 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "The Clerk's own legis-num as the House vote file states it (H R 3354, H RES 682, QUORUM); empty when a captured Clerk file states none; NULL on Senate rows, linkage-only rows and House rows captured before this column."
+          "description": "The Clerk's own legis-num as the House vote file states it (H R 3354, H RES 682, QUORUM); empty when a captured Clerk file states none; NULL on Senate rows, linkage-only rows and House rows captured before this column.",
+          "businessName": "Measure"
         },
         {
           "name": "clerk_body_element",
@@ -1055,7 +1061,7 @@
           "description": "SHA-256 of the retained chamber roll-call file supplying the result and member positions. Null when the exact original is unresolved."
         }
       ],
-      "dataGranularityDescription": "One row per roll call: the publisher's own tally, and the bill it refers to.",
+      "dataGranularityDescription": "One vote held in one chamber.",
       "tags": [
         "subject:congress",
         "coverage:sampled"
@@ -1180,6 +1186,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "One row per roll call: the publisher's own tally, and the bill it refers to. The four tally columns are the publisher's own counts, NULL on a candidate election (a Speaker vote), whose choices `tallies` keeps under their own labels. A Senate count element the file leaves empty or omits (`<present/>`, `<absent/>`) is read as 0, which is what the Senate means by it (119-senate-1-15: 50 yea, 50 nay, 0 present, 0 absent)."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -1218,12 +1229,12 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "3efd8eb073d303c9d563f786b87835750fdcbe9ca3e93d3eeafd10eeb1b2938e"
+      "value": "8d5665d464bfffa143df6cd7a450724e8f4e701f3d08aa6ea55f96206aa4437d"
     },
     {
       "vendor": "spicy-regs",
       "property": "tableJoinsSha256",
-      "value": "71d37aed0844e370cb1a799d7433a69726ad2f1547a9bff671ec50d526d10697"
+      "value": "1ccc3047c925cc11257ea2ebf3638d2e2cc68508e60b6167c71c85bde084acda"
     }
   ]
 }

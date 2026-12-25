@@ -6,6 +6,8 @@
 
 Official GLEIF ISO 6166 ISIN security-to-issuer LEI mapping. Strictly a SpicyRegs security reference table, never an organization identity merge key.
 
+**One row.** One security-only ISO 6166 ISIN-to-LEI reference pair keyed by (isin, lei).
+
 **Coverage.** Not a range. Official GLEIF ISIN-to-LEI security reference crosswalk snapshot; never used as an organization merge key. *(measured 2026-12-23)*
 
 - **Parquet file:** `gleif_crosswalk_isin.parquet`

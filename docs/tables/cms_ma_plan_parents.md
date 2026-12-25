@@ -4,7 +4,9 @@
 
 **CMS Medicare Advantage and Part D contract parent organizations**
 
-Pinned CMS Medicare Advantage and Part D contract-to-legal-entity-to-parent-organization crosswalks keyed by contract_id and plan_year.
+Pinned CMS Medicare Advantage and Part D contract-to-legal-entity-to-parent-organization crosswalks keyed by contract ID and plan year.
+
+**One row.** One CMS Medicare Advantage or Part D contract legal-entity-to-parent crosswalk keyed by (contract_id, plan_year).
 
 **Coverage.** Not a range. Validated contract_id matching ^[HEMRS][0-9]{4}$ from pinned CMS CPSC Contract Info CSV/ZIP drops. *(measured 2026-12-23)*
 

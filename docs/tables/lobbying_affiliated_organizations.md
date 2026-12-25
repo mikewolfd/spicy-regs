@@ -2,9 +2,13 @@
 
 # `lobbying_affiliated_organizations`
 
-**Affiliated organizations disclosed on lobbying filings**
+**Other organizations behind lobbying work**
 
-The affiliated organizations an LDA filing discloses: organizations other than the client that contribute to the lobbying activities and actively participate in planning, supervising or controlling them. Each row is the organization as stated on this filing. Keyed `(filing_uuid, affiliated_organization_index)`, the entry's position in the filing's own list; joins to `lobbying_filings` on `filing_uuid`.
+Organizations, other than the client, that lobbyists said helped pay for and direct the lobbying. Comes from the filings in this catalog, which aren't complete.
+
+**One row.** One organization reported in one filing.
+
+**Technical notes.** The affiliated organizations an LDA filing discloses: organizations other than the client that contribute to the lobbying activities and actively participate in planning, supervising or controlling them. Each row is the organization as stated on this filing. Keyed `(filing_uuid, affiliated_organization_index)`, the entry's position in the filing's own list; joins to `lobbying_filings` on `filing_uuid`.
 
 **Coverage.** Sampled from the filings held in `lobbying_filings`. One row per affiliated organization a filing discloses. Most filings disclose none and have no rows here. *(measured 2026-10-31)*
 

@@ -2,9 +2,13 @@
 
 # `administration_policy_bill_links`
 
-**Explicit administration policy bill links**
+**Bills named in White House policy statements**
 
-One source-stated bill link within one administration policy statement. Multiple bill links remain separate; a link does not infer support, opposition or enacted-law identity.
+Which bills each White House statement of administration policy names. A link doesn't say whether the White House supported or opposed the bill.
+
+**One row.** One bill named in one statement.
+
+**Technical notes.** One source-stated bill link within one administration policy statement. Multiple bill links remain separate; a link does not infer support, opposition or enacted-law identity.
 
 **Coverage.** Sampled. Explicit bill tokens in selected retained administration metadata; statements without bill links remain in administration_policy_statements. *(measured 2026-10-10)*
 

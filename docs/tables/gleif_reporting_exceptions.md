@@ -6,6 +6,8 @@
 
 Read-only audit coverage table of GLEIF Level 2 parent-reporting exceptions. Never infer corporate parent links from reporting exceptions.
 
+**One row.** One audit-only GLEIF Level 2 parent-reporting exception row keyed by (lei, exception_category).
+
 **Coverage.** Not a range. Audit-only snapshot of GLEIF Level 2 parent-reporting exceptions; never used to infer corporate parent links. *(measured 2026-12-23)*
 
 - **Parquet file:** `gleif_reporting_exceptions.parquet`

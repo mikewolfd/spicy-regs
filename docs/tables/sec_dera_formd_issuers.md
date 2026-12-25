@@ -6,6 +6,8 @@
 
 Issuer CIK, jurisdiction, and PREVIOUSNAMES temporal aliases from FORMDSUBMISSION.tsv and ISSUERS.tsv only (RELATEDPERSONS.tsv excluded).
 
+**One row.** One Form D issuer and previous-names record keyed by (quarter, accession_number, issuer_cik); RELATEDPERSONS excluded.
+
 **Coverage.** Window. Populated by Stream 3C canary-gated builds. *(measured 2026-12-23)*
 
 - **Parquet file:** `sec_dera_formd_issuers.parquet`

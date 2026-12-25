@@ -23,8 +23,8 @@
       "physicalName": "cms_part_b_drug_spending.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "Medicare Part B drug spending",
-      "description": "Source-reported fee-for-service drug spending and utilization at HCPCS billing-code grain, for one explicitly selected benefit year.",
+      "businessName": "Medicare spending on drugs given by doctors (Part B)",
+      "description": "What Medicare spent in one year on drugs usually given in a doctor's office or clinic, in total and on average per billing unit. The averages aren't the prices patients pay. Private Medicare Advantage plans aren't included.",
       "properties": [
         {
           "name": "observation_id",
@@ -357,7 +357,7 @@
           "description": "Complete literal source row including all supplied years, trend fields, unknown fields and missing cells. Kept once, without multiplying historical rows or manufacturer associations."
         }
       ],
-      "dataGranularityDescription": "One selected source release, benefit year and HCPCS code. Manufacturer associations are separate and must not multiply or allocate this spending.",
+      "dataGranularityDescription": "One billing code (HCPCS) in one year. A code can cover more than one brand.",
       "tags": [
         "subject:spending",
         "coverage:sampled"
@@ -432,6 +432,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Source-reported fee-for-service drug spending and utilization at HCPCS billing-code grain, for one explicitly selected benefit year. Grain: One selected source release, benefit year and HCPCS code. Manufacturer associations are separate and must not multiply or allocate this spending."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -470,12 +475,12 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "3efd8eb073d303c9d563f786b87835750fdcbe9ca3e93d3eeafd10eeb1b2938e"
+      "value": "8d5665d464bfffa143df6cd7a450724e8f4e701f3d08aa6ea55f96206aa4437d"
     },
     {
       "vendor": "spicy-regs",
       "property": "tableJoinsSha256",
-      "value": "71d37aed0844e370cb1a799d7433a69726ad2f1547a9bff671ec50d526d10697"
+      "value": "1ccc3047c925cc11257ea2ebf3638d2e2cc68508e60b6167c71c85bde084acda"
     }
   ]
 }

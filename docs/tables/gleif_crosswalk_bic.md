@@ -6,6 +6,8 @@
 
 Official GLEIF ISO 9362 BIC to ISO 17442 LEI crosswalk.
 
+**One row.** One ISO 9362 BIC-to-LEI crosswalk pair keyed by (bic, lei).
+
 **Coverage.** Not a range. Official GLEIF BIC-to-LEI crosswalk snapshot. *(measured 2026-12-23)*
 
 - **Parquet file:** `gleif_crosswalk_bic.parquet`

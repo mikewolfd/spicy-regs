@@ -2,9 +2,13 @@
 
 # `court_citation_map`
 
-**Court opinion citation map**
+**Which court opinions cite which**
 
-Which court opinion cites which, and how often, as CourtListener's citator resolved it. Both ids are opinion ids, not decision ids: join each to court_opinions.opinion_id, then court_opinions.cluster_id to court_opinion_clusters, to ask what cites a decision or which decisions are cited most. Rebuilt whole from each quarterly export.
+Which court opinions cite each other, and how many times, as matched by CourtListener. Based on its June 30, 2026 file. A citation doesn't mean the later court agreed.
+
+**One row.** One opinion citing another.
+
+**Technical notes.** Which court opinion cites which, and how often, as CourtListener's citator resolved it. Both ids are opinion ids, not decision ids: join each to court_opinions.opinion_id, then court_opinions.cluster_id to court_opinion_clusters, to ask what cites a decision or which decisions are cited most. Rebuilt whole from each quarterly export. Grain: One citing opinion's citation of one cited opinion, with how many times it cites it.
 
 **Coverage.** Not a range. The complete 2026-06-30 CourtListener citation-map export: citing/cited opinion pairs, each unique as the publisher's schema requires, with no NULL depth. Only the publisher's surrogate row id is dropped. Citing and cited ids resolve through court_opinions of the same edition except a small residue (see data_quality). *(measured 2026-09-22)*
 

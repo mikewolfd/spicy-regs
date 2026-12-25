@@ -2,9 +2,13 @@
 
 # `unified_agenda`
 
-**Planned agency actions**
+**Rules agencies plan to make**
 
-One row per Regulation Identifier Number (RIN) per agenda edition, ingested from the OIRA/OMB Unified Agenda published at reginfo.gov by `build_unified_agenda`. A Tier-1 rulemaking-lifecycle source: the upstream, forward-looking catalog of rulemakings agencies *plan* to pursue, keyed by the same `rin` that appears in `federal_register` (`regulation_id_numbers`). Primary / dedup key is (`rin`, `agenda_edition`). An entry's reginfo.gov page is `https://www.reginfo.gov/public/do/eAgendaViewRule?pubId={agenda_edition}&RIN={rin}`, composed from the key and not stored (until 2026-11 only the per-row receipts held it).
+Rules that federal agencies said they were working on or planning, from the government's twice-yearly Unified Agenda. Editions run from October 1995. Spring 2012 was never published.
+
+**One row.** One planned rule in one edition of the agenda.
+
+**Technical notes.** One row per Regulation Identifier Number (RIN) per agenda edition, ingested from the OIRA/OMB Unified Agenda published at reginfo.gov by `build_unified_agenda`. A Tier-1 rulemaking-lifecycle source: the upstream, forward-looking catalog of rulemakings agencies *plan* to pursue, keyed by the same `rin` that appears in `federal_register` (`regulation_id_numbers`). Primary / dedup key is (`rin`, `agenda_edition`). An entry's reginfo.gov page is `https://www.reginfo.gov/public/do/eAgendaViewRule?pubId={agenda_edition}&RIN={rin}`, composed from the key and not stored (until 2026-11 only the per-row receipts held it).
 
 **Coverage.** True range: the published series starts at 199510 and excludes only the unpublished spring 1995 and spring 2012 editions; the two 2004 editions are included through narrowly qualified repairs (see docs/unified-agenda-retained-rebuild.md), and agenda_edition names each included edition. A rule has one row per edition that lists it, so count distinct rin, not rows, for a number of rules. *(measured 2026-11-27)*
 

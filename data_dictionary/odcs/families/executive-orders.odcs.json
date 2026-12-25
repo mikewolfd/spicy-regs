@@ -24,8 +24,8 @@
       "physicalName": "executive_order_observations.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "Executive order text and publisher history",
-      "description": "Every executive order the Federal Register API serves, with retained text, publisher attribution and literal history notes.",
+      "businessName": "Executive orders since 1994",
+      "description": "The text of executive orders published in the Federal Register, starting with Executive Order 12890 on January 5, 1994. Notes on later changes are the publisher's.",
       "properties": [
         {
           "name": "publication_year",
@@ -477,7 +477,7 @@
           "description": "SHA-256 of the retained API listing page the row was read from (`sha256:<hex>`, the locator's evidenceBlobRef); the bytes are `source-evidence/blobs/sha256/<hex>`."
         }
       ],
-      "dataGranularityDescription": "One dated Federal Register document in the admitted source release; EO number is a lookup value, not the sole source identity. History is the publisher's literal notes, not an inferred legal status.",
+      "dataGranularityDescription": "One executive order as published.",
       "tags": [
         "subject:reference",
         "coverage:true_range"
@@ -660,6 +660,11 @@
           "vendor": "spicy-regs",
           "property": "parquetFooterVerified",
           "value": false
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Every executive order the Federal Register API serves, with retained text, publisher attribution and literal history notes. Grain: One dated Federal Register document in the admitted source release; EO number is a lookup value, not the sole source identity. History is the publisher's literal notes, not an inferred legal status."
         }
       ]
     }
@@ -695,12 +700,12 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "3efd8eb073d303c9d563f786b87835750fdcbe9ca3e93d3eeafd10eeb1b2938e"
+      "value": "8d5665d464bfffa143df6cd7a450724e8f4e701f3d08aa6ea55f96206aa4437d"
     },
     {
       "vendor": "spicy-regs",
       "property": "tableJoinsSha256",
-      "value": "71d37aed0844e370cb1a799d7433a69726ad2f1547a9bff671ec50d526d10697"
+      "value": "1ccc3047c925cc11257ea2ebf3638d2e2cc68508e60b6167c71c85bde084acda"
     }
   ]
 }

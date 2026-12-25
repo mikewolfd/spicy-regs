@@ -4,7 +4,9 @@
 
 **CISA GetGov (.gov) domains**
 
-Canonical lowercase .gov domains from CISA cisagov/dotgov-data with security_contact_email PII stripped.
+Canonical lowercase .gov domains from CISA cisagov/dotgov-data with security contact email PII stripped.
+
+**One row.** One canonical lowercase .gov domain keyed by domain_name.
 
 **Coverage.** Not a range. Pinned snapshot of CISA GetGov cisagov/dotgov-data current-full.csv with security_contact_email PII stripped. *(measured 2026-12-23)*
 

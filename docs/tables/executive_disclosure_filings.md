@@ -2,9 +2,13 @@
 
 # `executive_disclosure_filings`
 
-**Executive disclosure filing lookup**
+**Financial disclosure reports by executive branch officials**
 
-Executive disclosure filing lookup for an explicitly selected public filing cohort.
+Selected financial reports posted publicly for White House and other executive branch officials. Reports that must be requested from an agency aren't included.
+
+**One row.** One report and whether it could be read.
+
+**Technical notes.** Executive disclosure filing lookup for an explicitly selected public filing cohort. Grain: One reviewed report/access outcome in a declared cohort.
 
 **Coverage.** Not a range. Explicitly selected publicly posted OGE Form 278e and 278-T packages from official White House archives and public OGE collections, excluding Form 201 agency-gated filings. Deterministic extraction covers qualified Form 278e Parts 2, 5, 6, and 7; amended, scanned, or unreviewed layouts remain lookup-only. No complete executive, amendment, historical or personal-profile coverage. See docs/executive-disclosures.md. *(measured 2026-11-28)*
 

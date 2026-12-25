@@ -23,8 +23,8 @@
       "physicalName": "gsa_iolp_leases.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "GSA IOLP lease observations",
-      "description": "Each GSA IOLP lease in one declared leases distribution, with native lease identity, dates, building address and original row evidence.",
+      "businessName": "Office space the federal government rents",
+      "description": "Leases held by the General Services Administration, the government's landlord, with address and start and end dates. A missing lease hasn't necessarily ended.",
       "properties": [
         {
           "name": "snapshot_id",
@@ -144,9 +144,42 @@
               "vendor": "spicy-regs",
               "property": "duckdbType",
               "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:entity"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:geography:concept:state-abbr"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Two-letter uppercase USPS/ANSI postal abbreviation for a U.S. state, District of Columbia, territory, or freely associated area, e.g. AL, CT, DC, PR."
             }
           ],
-          "description": "Literal source building state or territory code; no geographic correction is inferred."
+          "description": "Literal source building state or territory code; no geographic correction is inferred.",
+          "logicalTypeOptions": {
+            "pattern": "^[A-Z]{2}$"
+          },
+          "authoritativeDefinitions": [
+            {
+              "type": "canonicalUrl",
+              "url": "https://pe.usps.com/text/pub28/28apb.htm"
+            },
+            {
+              "type": "canonicalUrl",
+              "url": "https://www.census.gov/library/reference/code-lists/ansi.html"
+            }
+          ]
         },
         {
           "name": "zip_code",
@@ -524,7 +557,7 @@
           "description": "Parsed calendar date from source lease expiration text; does not by itself prove termination or active lease status."
         }
       ],
-      "dataGranularityDescription": "One snapshot and native Lease Number.",
+      "dataGranularityDescription": "One lease in one saved copy of the list.",
       "tags": [
         "subject:spending",
         "coverage:not_a_range"
@@ -633,6 +666,56 @@
               "vendor": "spicy-regs",
               "property": "reason",
               "value": "GSA IOLP lease districts matched to FEC federal election results on (state, 2-digit district) (433 of 439 = 98.63%; 6 non-voting territory or DC 98 delegate codes remain unjoined). geoid_district2 extracts the 2-digit district from GSA GEOIDs without mutating raw columns. Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json."
+            }
+          ]
+        },
+        {
+          "id": "fk-gsa_iolp_leases-zip_code-to-geo_zip_cd119-zip5",
+          "type": "foreignKey",
+          "from": "gsa_iolp_leases.zip_code",
+          "to": "geo_zip_cd119.zip5",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "unmeasured"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "many"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "geo-crosswalks"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "keyNormalization",
+              "value": {
+                "child_transforms": [
+                  "zip5"
+                ],
+                "parent_transforms": [
+                  "identity"
+                ]
+              }
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "GSA leased building postal codes truncated to 5 digits via zip5 join to HUD USPS 119th congressional district crosswalk rows."
             }
           ]
         },
@@ -927,6 +1010,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Each GSA IOLP lease in one declared leases distribution, with native lease identity, dates, building address and original row evidence. Grain: One snapshot and native Lease Number."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -942,8 +1030,8 @@
       "physicalName": "gsa_iolp_properties.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "GSA IOLP property observations",
-      "description": "Each GSA IOLP property in one declared buildings distribution, with native location identity, address, source units and original row evidence.",
+      "businessName": "Buildings the federal government owns or leases",
+      "description": "Buildings managed by the General Services Administration, the government's landlord, with address and size. Buildings run by other agencies aren't included. A missing building hasn't necessarily been sold.",
       "properties": [
         {
           "name": "snapshot_id",
@@ -1065,9 +1153,42 @@
               "vendor": "spicy-regs",
               "property": "duckdbType",
               "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:entity"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:geography:concept:state-abbr"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Two-letter uppercase USPS/ANSI postal abbreviation for a U.S. state, District of Columbia, territory, or freely associated area, e.g. AL, CT, DC, PR."
             }
           ],
-          "description": "Literal source building state or territory code; no geographic correction is inferred."
+          "description": "Literal source building state or territory code; no geographic correction is inferred.",
+          "logicalTypeOptions": {
+            "pattern": "^[A-Z]{2}$"
+          },
+          "authoritativeDefinitions": [
+            {
+              "type": "canonicalUrl",
+              "url": "https://pe.usps.com/text/pub28/28apb.htm"
+            },
+            {
+              "type": "canonicalUrl",
+              "url": "https://www.census.gov/library/reference/code-lists/ansi.html"
+            }
+          ]
         },
         {
           "name": "zip_code",
@@ -1424,7 +1545,7 @@
           "description": "Literal source Building Status; no current occupancy or disposal conclusion is inferred."
         }
       ],
-      "dataGranularityDescription": "One snapshot and native Location Code.",
+      "dataGranularityDescription": "One building in one saved copy of the list.",
       "tags": [
         "subject:spending",
         "coverage:not_a_range"
@@ -1470,6 +1591,56 @@
               "vendor": "spicy-regs",
               "property": "reason",
               "value": "GSA IOLP properties match Census ACS congressional districts directly on 4-digit district_geoid (435 of 439 = 99.09%; 4 island territories outside the 52-jurisdiction ACS baseline). Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json."
+            }
+          ]
+        },
+        {
+          "id": "fk-gsa_iolp_properties-zip_code-to-geo_zip_cd119-zip5",
+          "type": "foreignKey",
+          "from": "gsa_iolp_properties.zip_code",
+          "to": "geo_zip_cd119.zip5",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "unmeasured"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "many"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "geo-crosswalks"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "keyNormalization",
+              "value": {
+                "child_transforms": [
+                  "zip5"
+                ],
+                "parent_transforms": [
+                  "identity"
+                ]
+              }
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "GSA owned property postal codes truncated to 5 digits via zip5 join to HUD USPS 119th congressional district crosswalk rows."
             }
           ]
         },
@@ -1534,6 +1705,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Each GSA IOLP property in one declared buildings distribution, with native location identity, address, source units and original row evidence. Grain: One snapshot and native Location Code."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -1549,8 +1725,8 @@
       "physicalName": "gsa_iolp_snapshots.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "GSA IOLP declared snapshots",
-      "description": "The exact selected GSA IOLP buildings/leases pair, its timing limits, source pins and population reconciliation.",
+      "businessName": "When the federal building lists were downloaded",
+      "description": "A maintenance log of the General Services Administration files behind the buildings and leases datasets.",
       "properties": [
         {
           "name": "snapshot_id",
@@ -1742,7 +1918,7 @@
           "description": "Complete parsed source catalog record including unknown fields; exact original bytes remain in source evidence."
         }
       ],
-      "dataGranularityDescription": "One exact catalog and buildings/leases distribution selection.",
+      "dataGranularityDescription": "One pair of downloaded files.",
       "tags": [
         "subject:spending",
         "coverage:not_a_range"
@@ -1762,6 +1938,11 @@
           "vendor": "spicy-regs",
           "property": "parquetFooterVerified",
           "value": false
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "The exact selected GSA IOLP buildings/leases pair, its timing limits, source pins and population reconciliation. Grain: One exact catalog and buildings/leases distribution selection."
         },
         {
           "vendor": "ddk",
@@ -1802,12 +1983,12 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "3efd8eb073d303c9d563f786b87835750fdcbe9ca3e93d3eeafd10eeb1b2938e"
+      "value": "8d5665d464bfffa143df6cd7a450724e8f4e701f3d08aa6ea55f96206aa4437d"
     },
     {
       "vendor": "spicy-regs",
       "property": "tableJoinsSha256",
-      "value": "71d37aed0844e370cb1a799d7433a69726ad2f1547a9bff671ec50d526d10697"
+      "value": "1ccc3047c925cc11257ea2ebf3638d2e2cc68508e60b6167c71c85bde084acda"
     }
   ]
 }

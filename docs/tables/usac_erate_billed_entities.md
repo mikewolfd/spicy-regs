@@ -6,6 +6,8 @@
 
 E-Rate billed entities (BEN: schools, school districts, and libraries) from opendata.usac.org Socrata with 10-digit leading-zero-preserving TEXT FCC FRNs.
 
+**One row.** One E-Rate billed entity keyed by ben.
+
 **Coverage.** Not a range. Pinned USAC Open Data Socrata snapshot of E-Rate billed entities (schools, school districts, and libraries) with 10-digit leading-zero-preserving TEXT FCC FRNs. *(measured 2026-12-23)*
 
 - **Parquet file:** `usac_erate_billed_entities.parquet`

@@ -23,8 +23,8 @@
       "physicalName": "scorecard_items.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "Scorecard items",
-      "description": "One publisher-identified action or scoring item; multiple actions on one bill remain separate. Values and preferred actions belong to the named publisher. Source evidence defaults to metadata and hashes; original bodies are retained publicly only under an established redistribution policy. The current native schema includes the publisher's web address in `source_url` and the location within it in `source_path`.",
+      "businessName": "Votes and actions scorecards judge",
+      "description": "The votes, bills and other actions that groups chose for rating members of Congress, with the side each group wanted. One bill can have several.",
       "properties": [
         {
           "name": "scorecard_id",
@@ -319,7 +319,7 @@
           "description": "Source locator within the captured response, such as cell, JSON path or PDF page."
         }
       ],
-      "dataGranularityDescription": "One publisher-identified action or scoring item; multiple actions on one bill remain separate.",
+      "dataGranularityDescription": "One vote or action in one scorecard edition.",
       "tags": [
         "subject:congress",
         "coverage:sampled"
@@ -386,6 +386,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "One publisher-identified action or scoring item; multiple actions on one bill remain separate. Values and preferred actions belong to the named publisher. Source evidence defaults to metadata and hashes; original bodies are retained publicly only under an established redistribution policy. The current native schema includes the publisher's web address in `source_url` and the location within it in `source_path`."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -401,8 +406,8 @@
       "physicalName": "scorecard_member_item_results.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "Scorecard member item results",
-      "description": "One publisher-reported member result for an item, with optional source-stated metric participation. Metric-free grids require no fabricated measurement. Values and preferred actions belong to the named publisher. Source evidence defaults to metadata and hashes; original bodies are retained publicly only under an established redistribution policy. The current native schema includes the publisher's web address in `source_url` and the location within it in `source_path`.",
+      "businessName": "How scorecards judged each member's votes",
+      "description": "Whether each group counted a member's vote or action as right or wrong, by its own standards. This is the group's judgment, not the official vote.",
       "properties": [
         {
           "name": "scorecard_id",
@@ -647,7 +652,7 @@
           "description": "Source locator within the captured response, such as cell, JSON path or PDF page."
         }
       ],
-      "dataGranularityDescription": "One publisher-reported member result for an item, with optional source-stated metric participation. Metric-free grids require no fabricated measurement.",
+      "dataGranularityDescription": "One member's result on one vote or action.",
       "tags": [
         "subject:congress",
         "coverage:sampled"
@@ -865,6 +870,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "One publisher-reported member result for an item, with optional source-stated metric participation. Metric-free grids require no fabricated measurement. Values and preferred actions belong to the named publisher. Source evidence defaults to metadata and hashes; original bodies are retained publicly only under an established redistribution policy. The current native schema includes the publisher's web address in `source_url` and the location within it in `source_path`."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -882,8 +892,8 @@
       "physicalName": "scorecard_member_ratings.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "Scorecard member ratings",
-      "description": "One source-reported metric value for a member; different grades, ranks and scores remain distinct measurements. Values and preferred actions belong to the named publisher. Source evidence defaults to metadata and hashes; original bodies are retained publicly only under an established redistribution policy. The current native schema includes the publisher's web address in `source_url` and the location within it in `source_path`.",
+      "businessName": "Ratings given to members of Congress",
+      "description": "The scores, grades and ranks that advocacy groups gave to members of Congress. They reflect each group's own views, and scores from different groups can't be compared directly.",
       "properties": [
         {
           "name": "scorecard_id",
@@ -1048,7 +1058,7 @@
           "description": "Source locator within the captured response, such as cell, JSON path or PDF page."
         }
       ],
-      "dataGranularityDescription": "One source-reported metric value for a member; different grades, ranks and scores remain distinct measurements.",
+      "dataGranularityDescription": "One score, grade or rank for one member.",
       "tags": [
         "subject:congress",
         "coverage:sampled"
@@ -1213,6 +1223,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "One source-reported metric value for a member; different grades, ranks and scores remain distinct measurements. Values and preferred actions belong to the named publisher. Source evidence defaults to metadata and hashes; original bodies are retained publicly only under an established redistribution policy. The current native schema includes the publisher's web address in `source_url` and the location within it in `source_path`."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -1229,8 +1244,8 @@
       "physicalName": "scorecard_members.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "Scorecard members",
-      "description": "One source member occurrence/context in the edition, including ungraded or excluded members. Values and preferred actions belong to the named publisher. Source evidence defaults to metadata and hashes; original bodies are retained publicly only under an established redistribution policy. The current native schema includes the publisher's web address in `source_url` and the location within it in `source_path`.",
+      "businessName": "Members of Congress listed in scorecards",
+      "description": "Each member as named in each scorecard edition, including those who weren't given a rating. Names, states and parties are as the group printed them.",
       "properties": [
         {
           "name": "scorecard_id",
@@ -1459,7 +1474,7 @@
           "description": "Source locator within the captured response, such as cell, JSON path or PDF page."
         }
       ],
-      "dataGranularityDescription": "One source member occurrence/context in the edition, including ungraded or excluded members.",
+      "dataGranularityDescription": "One member in one scorecard edition.",
       "tags": [
         "subject:congress",
         "coverage:sampled"
@@ -1526,6 +1541,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "One source member occurrence/context in the edition, including ungraded or excluded members. Values and preferred actions belong to the named publisher. Source evidence defaults to metadata and hashes; original bodies are retained publicly only under an established redistribution policy. The current native schema includes the publisher's web address in `source_url` and the location within it in `source_path`."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -1541,8 +1561,8 @@
       "physicalName": "scorecard_methodologies.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "Scorecard methodologies",
-      "description": "One source-stated rule set in an edition, scoped to chamber and cohort as stated. Values and preferred actions belong to the named publisher. Source evidence defaults to metadata and hashes; original bodies are retained publicly only under an established redistribution policy. The current native schema includes the publisher's web address in `source_url` and the location within it in `source_path`.",
+      "businessName": "How scorecard groups work out their ratings",
+      "description": "The scoring rules each group published, such as how it treats absences. Covers only the scorecard editions in this catalog.",
       "properties": [
         {
           "name": "scorecard_id",
@@ -1705,7 +1725,7 @@
           "description": "Source locator within the captured response, such as cell, JSON path or PDF page."
         }
       ],
-      "dataGranularityDescription": "One source-stated rule set in an edition, scoped to chamber and cohort as stated.",
+      "dataGranularityDescription": "One set of rules in one scorecard edition.",
       "tags": [
         "subject:congress",
         "coverage:sampled"
@@ -1772,6 +1792,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "One source-stated rule set in an edition, scoped to chamber and cohort as stated. Values and preferred actions belong to the named publisher. Source evidence defaults to metadata and hashes; original bodies are retained publicly only under an established redistribution policy. The current native schema includes the publisher's web address in `source_url` and the location within it in `source_path`."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -1787,8 +1812,8 @@
       "physicalName": "scorecard_metric_components.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "Scorecard metric components",
-      "description": "One source-stated relationship between a component metric and its parent metric. Values and preferred actions belong to the named publisher. Source evidence defaults to metadata and hashes; original bodies are retained publicly only under an established redistribution policy. The current native schema includes the publisher's web address in `source_url` and the location within it in `source_path`.",
+      "businessName": "Scorecard scores made up of other scores",
+      "description": "Shows how some groups combine smaller scores into an overall one. Most groups don't say, so few scorecards appear here.",
       "properties": [
         {
           "name": "scorecard_id",
@@ -1927,7 +1952,7 @@
           "description": "Source locator within the captured response, such as cell, JSON path or PDF page."
         }
       ],
-      "dataGranularityDescription": "One source-stated relationship between a component metric and its parent metric.",
+      "dataGranularityDescription": "One smaller score that feeds one larger score.",
       "tags": [
         "subject:congress",
         "coverage:sampled"
@@ -2092,6 +2117,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "One source-stated relationship between a component metric and its parent metric. Values and preferred actions belong to the named publisher. Source evidence defaults to metadata and hashes; original bodies are retained publicly only under an established redistribution policy. The current native schema includes the publisher's web address in `source_url` and the location within it in `source_path`."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -2108,8 +2138,8 @@
       "physicalName": "scorecard_metric_items.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "Scorecard metric items",
-      "description": "One item's participation in a metric under a particular source rule. Values and preferred actions belong to the named publisher. Source evidence defaults to metadata and hashes; original bodies are retained publicly only under an established redistribution policy. The current native schema includes the publisher's web address in `source_url` and the location within it in `source_path`.",
+      "businessName": "Which votes count toward each scorecard score",
+      "description": "Links each score or grade to the votes and actions the group used to work it out.",
       "properties": [
         {
           "name": "scorecard_id",
@@ -2302,7 +2332,7 @@
           "description": "Source locator within the captured response, such as cell, JSON path or PDF page."
         }
       ],
-      "dataGranularityDescription": "One item's participation in a metric under a particular source rule.",
+      "dataGranularityDescription": "One vote or action counted toward one score.",
       "tags": [
         "subject:congress",
         "coverage:sampled"
@@ -2516,6 +2546,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "One item's participation in a metric under a particular source rule. Values and preferred actions belong to the named publisher. Source evidence defaults to metadata and hashes; original bodies are retained publicly only under an established redistribution policy. The current native schema includes the publisher's web address in `source_url` and the location within it in `source_path`."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -2533,8 +2568,8 @@
       "physicalName": "scorecard_metrics.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "Scorecard metrics",
-      "description": "One publisher measurement for an explicit chamber, cohort and period in an edition. Values and preferred actions belong to the named publisher. Source evidence defaults to metadata and hashes; original bodies are retained publicly only under an established redistribution policy. The current native schema includes the publisher's web address in `source_url` and the location within it in `source_path`.",
+      "businessName": "Scores and grades used in congressional scorecards",
+      "description": "The measures each group uses to rate members of Congress, such as a yearly score or a lifetime grade. Scores from different groups can't be compared directly.",
       "properties": [
         {
           "name": "scorecard_id",
@@ -2788,7 +2823,7 @@
           "description": "Source locator within the captured response, such as cell, JSON path or PDF page."
         }
       ],
-      "dataGranularityDescription": "One publisher measurement for an explicit chamber, cohort and period in an edition.",
+      "dataGranularityDescription": "One measure in one scorecard edition.",
       "tags": [
         "subject:congress",
         "coverage:sampled"
@@ -2904,6 +2939,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "One publisher measurement for an explicit chamber, cohort and period in an edition. Values and preferred actions belong to the named publisher. Source evidence defaults to metadata and hashes; original bodies are retained publicly only under an established redistribution policy. The current native schema includes the publisher's web address in `source_url` and the location within it in `source_path`."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -2919,8 +2959,8 @@
       "physicalName": "scorecard_publishers.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "Scorecard publishers",
-      "description": "One stable publisher identity; historical names remain on edition observations. Values and preferred actions belong to the named publisher. Source evidence defaults to metadata and hashes; original bodies are retained publicly only under an established redistribution policy. The current native schema includes the publisher's web address in `source_url` and the location within it in `source_path`.",
+      "businessName": "Groups that rate members of Congress",
+      "description": "Advocacy groups and others that publish scorecards rating members of Congress. Covers selected groups. Each scorecard reflects its publisher's own views.",
       "properties": [
         {
           "name": "publisher_id",
@@ -3045,7 +3085,7 @@
           "description": "Source locator within the captured response, such as cell, JSON path or PDF page."
         }
       ],
-      "dataGranularityDescription": "One stable publisher identity; historical names remain on edition observations.",
+      "dataGranularityDescription": "One group.",
       "tags": [
         "subject:congress",
         "coverage:sampled"
@@ -3067,6 +3107,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "One stable publisher identity; historical names remain on edition observations. Values and preferred actions belong to the named publisher. Source evidence defaults to metadata and hashes; original bodies are retained publicly only under an established redistribution policy. The current native schema includes the publisher's web address in `source_url` and the location within it in `source_path`."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -3081,8 +3126,8 @@
       "physicalName": "scorecard_snapshots.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "Scorecard snapshots",
-      "description": "One complete accepted edition capture and parse; unsuccessful attempts remain in the run journal. Values and preferred actions belong to the named publisher. Source evidence defaults to metadata and hashes; original bodies are retained publicly only under an established redistribution policy.",
+      "businessName": "When each congressional scorecard was collected",
+      "description": "A maintenance log of each time a scorecard edition was saved and read in full. Attempts that failed aren't listed.",
       "properties": [
         {
           "name": "snapshot_id",
@@ -3333,7 +3378,7 @@
           "description": "Source locator within the captured response, such as cell, JSON path or PDF page."
         }
       ],
-      "dataGranularityDescription": "One complete accepted edition capture and parse; unsuccessful attempts remain in the run journal.",
+      "dataGranularityDescription": "One saved copy of one scorecard edition.",
       "tags": [
         "subject:congress",
         "coverage:sampled"
@@ -3355,6 +3400,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "One complete accepted edition capture and parse; unsuccessful attempts remain in the run journal. Values and preferred actions belong to the named publisher. Source evidence defaults to metadata and hashes; original bodies are retained publicly only under an established redistribution policy."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -3369,8 +3419,8 @@
       "physicalName": "scorecards.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "Scorecards",
-      "description": "One publisher-defined edition, with a series_id for continuity; a live series is not itself an edition. Values and preferred actions belong to the named publisher. Source evidence defaults to metadata and hashes; original bodies are retained publicly only under an established redistribution policy. The current native schema includes the publisher's web address in `source_url` and the location within it in `source_path`.",
+      "businessName": "Scorecards rating members of Congress",
+      "description": "Editions of the ratings that advocacy groups publish about members of Congress. Covers selected groups and years. Each one reflects its publisher's own views.",
       "properties": [
         {
           "name": "scorecard_id",
@@ -3674,7 +3724,7 @@
           "description": "Source locator within the captured response, such as cell, JSON path or PDF page."
         }
       ],
-      "dataGranularityDescription": "One publisher-defined edition, with a series_id for continuity; a live series is not itself an edition.",
+      "dataGranularityDescription": "One edition of one group's scorecard.",
       "tags": [
         "subject:congress",
         "coverage:sampled"
@@ -3741,6 +3791,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "One publisher-defined edition, with a series_id for continuity; a live series is not itself an edition. Values and preferred actions belong to the named publisher. Source evidence defaults to metadata and hashes; original bodies are retained publicly only under an established redistribution policy. The current native schema includes the publisher's web address in `source_url` and the location within it in `source_path`."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -3779,12 +3834,12 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "3efd8eb073d303c9d563f786b87835750fdcbe9ca3e93d3eeafd10eeb1b2938e"
+      "value": "8d5665d464bfffa143df6cd7a450724e8f4e701f3d08aa6ea55f96206aa4437d"
     },
     {
       "vendor": "spicy-regs",
       "property": "tableJoinsSha256",
-      "value": "71d37aed0844e370cb1a799d7433a69726ad2f1547a9bff671ec50d526d10697"
+      "value": "1ccc3047c925cc11257ea2ebf3638d2e2cc68508e60b6167c71c85bde084acda"
     }
   ]
 }

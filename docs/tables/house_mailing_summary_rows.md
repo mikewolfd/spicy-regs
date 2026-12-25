@@ -2,9 +2,13 @@
 
 # `house_mailing_summary_rows`
 
-**House mailing summary rows**
+**House members' mass mailing summaries**
 
-Distinct printed summary rows with exact labels, periods and complete raw evidence.
+Lines from the tables on mass mailings and other mass messages sent by House offices, with labels as printed. Covers selected pages of reports from July 2009 through June 2026.
+
+**One row.** One printed line. Its figures are in House members' mass mailing amounts.
+
+**Technical notes.** Distinct printed summary rows with exact labels, periods and complete raw evidence.
 
 **Coverage.** Window. Selected native mailing and communications pages from House reports covering July 2009 through June 2026. Legacy postage-only tables, unread image or scan content, and unselected pages remain outside the qualified reading. *(measured 2026-11-28)*
 

@@ -24,8 +24,8 @@
       "physicalName": "irs_eo_bmf.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "IRS exempt organizations roster (EO BMF)",
-      "description": "Current IRS-recognized tax-exempt organizations from the four regional Exempt Organizations Business Master File CSV extracts, one row per EIN with literal codes and source-line locators.",
+      "businessName": "Tax-exempt organizations recognized by the IRS",
+      "description": "Charities and other groups that the IRS currently lists as tax-exempt, with their name, location and type. Organizations that have lost their status, or that don't have to apply, may be missing.",
       "properties": [
         {
           "name": "snapshot_date",
@@ -142,9 +142,42 @@
               "vendor": "spicy-regs",
               "property": "duckdbType",
               "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:entity"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:geography:concept:state-abbr"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Two-letter uppercase USPS/ANSI postal abbreviation for a U.S. state, District of Columbia, territory, or freely associated area, e.g. AL, CT, DC, PR."
             }
           ],
-          "description": "Two-letter US state, territory, or military post-office abbreviation (CSV STATE); NULL on international/stateless records in eo4."
+          "description": "Two-letter US state, territory, or military post-office abbreviation (CSV STATE); NULL on international/stateless records in eo4.",
+          "logicalTypeOptions": {
+            "pattern": "^[A-Z]{2}$"
+          },
+          "authoritativeDefinitions": [
+            {
+              "type": "canonicalUrl",
+              "url": "https://pe.usps.com/text/pub28/28apb.htm"
+            },
+            {
+              "type": "canonicalUrl",
+              "url": "https://www.census.gov/library/reference/code-lists/ansi.html"
+            }
+          ]
         },
         {
           "name": "zip_code",
@@ -497,12 +530,162 @@
           "description": "SHA-256 digest (sha256:...) of the exact retained regional CSV bytes."
         }
       ],
-      "dataGranularityDescription": "One IRS-recognized exempt organization EIN per dated EO BMF snapshot.",
+      "dataGranularityDescription": "One organization.",
       "tags": [
         "subject:reference",
         "coverage:not_a_range"
       ],
       "relationships": [
+        {
+          "id": "fk-irs_eo_bmf-zip_code-to-geo_zip_cbsa-zip5",
+          "type": "foreignKey",
+          "from": "irs_eo_bmf.zip_code",
+          "to": "geo_zip_cbsa.zip5",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "unmeasured"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "many"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "geo-crosswalks"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "keyNormalization",
+              "value": {
+                "child_transforms": [
+                  "zip5"
+                ],
+                "parent_transforms": [
+                  "identity"
+                ]
+              }
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "IRS Exempt Organizations Business Master File postal codes truncated to 5 digits via zip5 bridge irs990_filings (via ein) to OMB CBSAs using HUD USPS split-ZIP ratios."
+            }
+          ]
+        },
+        {
+          "id": "fk-irs_eo_bmf-zip_code-to-geo_zip_cd119-zip5",
+          "type": "foreignKey",
+          "from": "irs_eo_bmf.zip_code",
+          "to": "geo_zip_cd119.zip5",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "unmeasured"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "many"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "geo-crosswalks"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "keyNormalization",
+              "value": {
+                "child_transforms": [
+                  "zip5"
+                ],
+                "parent_transforms": [
+                  "identity"
+                ]
+              }
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "IRS Exempt Organizations Business Master File postal codes truncated to 5 digits via zip5 bridge irs990_filings (via ein) to 119th congressional districts using HUD USPS split-ZIP ratios."
+            }
+          ]
+        },
+        {
+          "id": "fk-irs_eo_bmf-zip_code-to-geo_zip_county-zip5",
+          "type": "foreignKey",
+          "from": "irs_eo_bmf.zip_code",
+          "to": "geo_zip_county.zip5",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "unmeasured"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "many"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "geo-crosswalks"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "keyNormalization",
+              "value": {
+                "child_transforms": [
+                  "zip5"
+                ],
+                "parent_transforms": [
+                  "identity"
+                ]
+              }
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "IRS Exempt Organizations Business Master File postal codes truncated to 5 digits via zip5 bridge irs990_filings (via ein) to Census 2022 counties using HUD USPS split-ZIP ratios."
+            }
+          ]
+        },
         {
           "id": "fk-irs_eo_bmf-ein-to-irs527_form8871-ein",
           "type": "foreignKey",
@@ -729,6 +912,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Current IRS-recognized tax-exempt organizations from the four regional Exempt Organizations Business Master File CSV extracts, one row per EIN with literal codes and source-line locators. Grain: One IRS-recognized exempt organization EIN per dated EO BMF snapshot."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -743,8 +931,8 @@
       "physicalName": "irs_eo_bmf_region_files.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "IRS EO BMF regional file inventory",
-      "description": "Per-region source file inventory, HTTP observation metadata, SHA-256 digests, and declared-versus-observed record-count reconciliation for the active IRS EO BMF snapshot.",
+      "businessName": "Files behind the IRS tax-exempt list",
+      "description": "A maintenance log of the four regional IRS files used for the tax-exempt organizations list, with the number of records in each.",
       "properties": [
         {
           "name": "snapshot_date",
@@ -964,7 +1152,7 @@
           "description": "Exact reconciliation statement explaining agreement between declared_record_count and snapshot_record_count, or citing the digest-pinned reviewed exception when the publisher page contains a verified count typo."
         }
       ],
-      "dataGranularityDescription": "One expected IRS EO BMF regional extract file (eo1–eo4) in the active snapshot.",
+      "dataGranularityDescription": "One regional file.",
       "tags": [
         "subject:reference",
         "coverage:not_a_range"
@@ -984,6 +1172,11 @@
           "vendor": "spicy-regs",
           "property": "parquetFooterVerified",
           "value": false
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Per-region source file inventory, HTTP observation metadata, SHA-256 digests, and declared-versus-observed record-count reconciliation for the active IRS EO BMF snapshot. Grain: One expected IRS EO BMF regional extract file (eo1–eo4) in the active snapshot."
         },
         {
           "vendor": "ddk",
@@ -1027,12 +1220,12 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "3efd8eb073d303c9d563f786b87835750fdcbe9ca3e93d3eeafd10eeb1b2938e"
+      "value": "8d5665d464bfffa143df6cd7a450724e8f4e701f3d08aa6ea55f96206aa4437d"
     },
     {
       "vendor": "spicy-regs",
       "property": "tableJoinsSha256",
-      "value": "71d37aed0844e370cb1a799d7433a69726ad2f1547a9bff671ec50d526d10697"
+      "value": "1ccc3047c925cc11257ea2ebf3638d2e2cc68508e60b6167c71c85bde084acda"
     }
   ]
 }

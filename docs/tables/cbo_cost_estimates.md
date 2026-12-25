@@ -2,9 +2,13 @@
 
 # `cbo_cost_estimates`
 
-**CBO cost-estimate publication index**
+**Cost estimates for bills**
 
-One row per bill and CBO publication, using build_bill_family's own cbo_cost_estimates output and spicy-docs' feed builder, merged by `merge_cbo_cost_estimates`: where both routes state one bill and publication, the BILLSTATUS row stands. One publication can stand under two bills, and both rows publish.
+Congressional Budget Office estimates matched to the bills they cover, from the 108th Congress (2003) onward. The dollar figures aren't here. An estimate that covers two bills appears twice.
+
+**One row.** One estimate for one bill.
+
+**Technical notes.** One row per bill and CBO publication, using build_bill_family's own cbo_cost_estimates output and spicy-docs' feed builder, merged by `merge_cbo_cost_estimates`: where both routes state one bill and publication, the BILLSTATUS row stands. One publication can stand under two bills, and both rows publish.
 
 **Coverage.** Sampled. CBO estimates linked to held bills from the 108th Congress onward, combining BILLSTATUS metadata and per-Congress CBO feeds. The 112th and 113th use the feed alone. A Congress's feed contributes only after a scoped run reads it. Items without a bill link stay in `cbo_feed_items`. Missing rows do not prove CBO never scored a bill; a weekly estimate may cover several bills. CBO document bodies are not acquired. *(measured 2026-10-03)*
 

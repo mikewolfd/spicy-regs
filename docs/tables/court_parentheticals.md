@@ -2,9 +2,13 @@
 
 # `court_parentheticals`
 
-**Court opinion parentheticals**
+**How later courts summed up earlier decisions**
 
-Short summaries of a decision written by the courts that later cite it, the text in parentheses after a citation, such as "(holding that an agency must explain a change in position)". described_opinion_id is the opinion summarized and describing_opinion_id the one that wrote it; join either to court_opinions.opinion_id to reach its decision. score is the publisher's estimate of how descriptive the text is. Rebuilt whole from each quarterly export.
+Short summaries that judges wrote in parentheses when citing an earlier decision. From CourtListener's June 30, 2026 file.
+
+**One row.** One summary of one opinion, written in another.
+
+**Technical notes.** Short summaries of a decision written by the courts that later cite it, the text in parentheses after a citation, such as "(holding that an agency must explain a change in position)". described_opinion_id is the opinion summarized and describing_opinion_id the one that wrote it; join either to court_opinions.opinion_id to reach its decision. score is the publisher's estimate of how descriptive the text is. Rebuilt whole from each quarterly export. Grain: One parenthetical summary one opinion wrote about another.
 
 **Coverage.** Not a range. The complete 2026-06-30 CourtListener parentheticals export, none with empty text; some have no group. Described and describing opinion ids resolve through court_opinions of the same edition except a small residue (see data_quality). *(measured 2026-09-22)*
 

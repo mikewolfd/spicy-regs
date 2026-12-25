@@ -24,8 +24,8 @@
       "physicalName": "cms_medicare_provider.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "Medicare provider payments and utilization",
-      "description": "Source-defined Original Medicare fee-for-service provider totals, utilization and drug/medical subsets for one selected calendar-year release.",
+      "businessName": "Medicare payments to doctors and other providers",
+      "description": "What Medicare paid each doctor or other provider in one year, with the number of patients and services. Private Medicare Advantage plans aren't included, so this isn't a provider's full practice.",
       "properties": [
         {
           "name": "observation_id",
@@ -121,6 +121,7 @@
             }
           ],
           "description": "Literal Rndrng_NPI from the selected CMS provider row. No external directory match required.",
+          "businessName": "National Provider Identifier",
           "logicalTypeOptions": {
             "pattern": "^[0-9]{10}$"
           }
@@ -646,7 +647,7 @@
           "description": "Complete literal CSV row including beneficiary demographics, risk scores, source blanks and unknown fields. CSV does not encode JSON null separately."
         }
       ],
-      "dataGranularityDescription": "One selected source release, calendar year and rendering NPI. Provider totals and drug/medical subsets are alternative columns; beneficiaries and HCPCS counts overlap. Do not add releases, rows from service/geographic products, or directory join duplicates. Filter year, source selection, specialty and geography before a comparison; no risk-adjusted quality ranking.",
+      "dataGranularityDescription": "One provider in one year.",
       "tags": [
         "subject:spending",
         "coverage:window"
@@ -666,6 +667,11 @@
           "vendor": "spicy-regs",
           "property": "parquetFooterVerified",
           "value": false
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Source-defined Original Medicare fee-for-service provider totals, utilization and drug/medical subsets for one selected calendar-year release. Grain: One selected source release, calendar year and rendering NPI. Provider totals and drug/medical subsets are alternative columns; beneficiaries and HCPCS counts overlap. Do not add releases, rows from service/geographic products, or directory join duplicates. Filter year, source selection, specialty and geography before a comparison; no risk-adjusted quality ranking."
         },
         {
           "vendor": "ddk",
@@ -708,12 +714,12 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "3efd8eb073d303c9d563f786b87835750fdcbe9ca3e93d3eeafd10eeb1b2938e"
+      "value": "8d5665d464bfffa143df6cd7a450724e8f4e701f3d08aa6ea55f96206aa4437d"
     },
     {
       "vendor": "spicy-regs",
       "property": "tableJoinsSha256",
-      "value": "71d37aed0844e370cb1a799d7433a69726ad2f1547a9bff671ec50d526d10697"
+      "value": "1ccc3047c925cc11257ea2ebf3638d2e2cc68508e60b6167c71c85bde084acda"
     }
   ]
 }

@@ -2,9 +2,13 @@
 
 # `bill_actions`
 
-**Bill actions**
+**Steps taken on bills**
 
-One row per entry of the bill's own action list, in publisher order. Committee, calendar and roll call references appear under the action that states them. Amendment actions have a separate scope. API rows carry the exact page digest, observation time and zero-based page position. Each row also carries the stage the action text implies.
+What happened to each bill, in the order the publisher lists it. Covers bills from the 108th Congress (2003) onward and selected earlier ones. The stage shown is worked out from the wording of each step.
+
+**One row.** One step in one bill's history.
+
+**Technical notes.** One row per entry of the bill's own action list, in publisher order. Committee, calendar and roll call references appear under the action that states them. Amendment actions have a separate scope. API rows carry the exact page digest, observation time and zero-based page position. Each row also carries the stage the action text implies.
 
 **Coverage.** Sampled. GovInfo BILLSTATUS from the 108th Congress onward, with explicitly selected Congress.gov action lists for bills in the 82nd–107th Congresses. *(measured 2026-09-28)*
 

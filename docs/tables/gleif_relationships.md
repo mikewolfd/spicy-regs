@@ -4,7 +4,9 @@
 
 **GLEIF Golden Copy Level 2 RR-CDF relationships**
 
-Level 2 relationship records from a coherent 08:00 UTC GLEIF RR-CDF snapshot with RELATIONSHIP_PERIOD separated from ACCOUNTING_PERIOD and DOCUMENT_FILING_PERIOD.
+Level 2 relationship records from a coherent 08:00 UTC GLEIF RR-CDF snapshot with relationship periods separated from accounting periods and document filing periods.
+
+**One row.** One GLEIF RR-CDF Level 2 relationship record keyed by (child_lei, parent_lei, relationship_type, relationship_period_start).
 
 **Coverage.** Not a range. Single coherent 08:00 UTC GLEIF Golden Copy Level 2 RR-CDF snapshot with RELATIONSHIP_PERIOD kept separate from accounting and filing dates. *(measured 2026-12-23)*
 

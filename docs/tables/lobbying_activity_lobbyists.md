@@ -2,9 +2,13 @@
 
 # `lobbying_activity_lobbyists`
 
-**Lobbyists named on lobbying activities**
+**Lobbyists named in lobbying filings**
 
-One row per lobbyist an LDA filing names on one of its activities, with the lobbyist's LDA id and name parts, any covered official position they held, and whether the filing lists them as new. Keyed `(filing_uuid, activity_index, lobbyist_index)`, positions in the filing's own lists. Joins to `lobbying_activities` on `(filing_uuid, activity_index)` and to `lobbying_filings` on `filing_uuid`.
+The people named as lobbyists on each issue, with any government job they reported having held. The same person appears once for every issue and filing, so don't count rows as people.
+
+**One row.** One lobbyist named on one issue in one filing.
+
+**Technical notes.** One row per lobbyist an LDA filing names on one of its activities, with the lobbyist's LDA id and name parts, any covered official position they held, and whether the filing lists them as new. Keyed `(filing_uuid, activity_index, lobbyist_index)`, positions in the filing's own lists. Joins to `lobbying_activities` on `(filing_uuid, activity_index)` and to `lobbying_filings` on `filing_uuid`.
 
 **Coverage.** Sampled from the filings held in `lobbying_filings`. One row per lobbyist named on each activity. An activity that names no lobbyist has no rows here. *(measured 2026-09-28)*
 

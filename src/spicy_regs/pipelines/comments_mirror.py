@@ -23,7 +23,8 @@ from spicy_regs.public_url import resolve_r2_base_url
 from spicy_regs.schemas import RecordType
 from spicy_regs.schemas.regulations import RECORD_TYPES
 from spicy_regs.sources import iceberg, r2, publication
-from spicy_regs.pipelines.comments_generation import TABLES, build_comments_generation
+from spicy_regs.pipelines.comments_generation import ADDED_TABLES, FIXED_KEYS, TABLES, build_comments_generation
+from spicy_regs.transforms.build_docket_daily_comment_volume import OUTPUT as DAILY_KEY
 from spicy_regs.transforms.partition_comments import agency_comments
 
 FORMAT_VERSION = 1
@@ -115,10 +116,10 @@ def receipt_files(receipt: Mapping | None) -> dict[str, dict] | None:
     hold the monolith's rows. A receipt failing these rules binds nothing.
     """
     files = receipt.get("files") if isinstance(receipt, Mapping) else None
-    if not isinstance(files, dict) or not {"comments.parquet", "comments_index.parquet"} < files.keys():
+    if not isinstance(files, dict) or not set(FIXED_KEYS) < files.keys():
         return None
     for key, item in files.items():
-        if key not in {"comments.parquet", "comments_index.parquet"} and not _AGENCY_KEY.fullmatch(key):
+        if key not in FIXED_KEYS and not _AGENCY_KEY.fullmatch(key):
             return None
         if not publication.comments_file_record(item) or item["bytes"] == 0:
             return None
@@ -148,10 +149,15 @@ def _generation_digest(entry: Any) -> str | None:
     return digest if isinstance(digest, str) and _GENERATION_DIGEST.fullmatch(digest) else None
 
 
-def public_receipt_drift(files: Mapping[str, Mapping], base_url: str, *, attempts: int = 1) -> list[str]:
+def public_receipt_drift(files: Mapping[str, Mapping], base_url: str, *, attempts: int = 1,
+                         max_age_hours: float | None = None) -> list[str]:
     """Public ETag/size mismatches for every file descriptor in a validated receipt."""
     base = base_url.rstrip("/")
-    return publication.public_version_drift({f"{base}/{key}": item for key, item in files.items()}, attempts=attempts)
+    # An agency file may be unchanged for months. Only the combined download has an age limit.
+    limits = {f"{base}/comments.parquet": max_age_hours} if max_age_hours is not None else None
+    return publication.public_version_drift(
+        {f"{base}/{key}": item for key, item in files.items()}, attempts=attempts, age_limits=limits,
+    )
 
 
 def _storage_version_drift(files: Mapping[str, Mapping]) -> list[str]:
@@ -273,6 +279,31 @@ def bind_comments_receipt(
     )
 
 
+def _daily_etag(family: Mapping, base_url: str, *, check_storage: bool = True, attempts: int = 1) -> str:
+    """Only the publication job needs private storage access."""
+    key = f"{family['prefix']}/{DAILY_KEY}"
+    public = publication.public_object_version(f"{base_url.rstrip('/')}/{key}", attempts=attempts)
+    if (not public or not public.get("etag") or public["bytes"] != family["tables"][DAILY_KEY]["byteSize"]
+            or (check_storage and r2.object_version(key) != public)):
+        raise RuntimeError(f"Missing or inconsistent daily comment file: {key}")
+    return public["etag"]
+
+
+def verify_daily_file(receipt: Mapping, family: Mapping | None, base_url: str, *,
+                      check_storage: bool = False, attempts: int = 1) -> None:
+    """The daily file lives under the selected generation, outside the fixed public URLs."""
+    recorded = receipt.get("generation") or {}
+    current = (family or {}).get("tables", {})
+    prior = recorded.get("tables", {})
+    if DAILY_KEY not in current and DAILY_KEY not in prior and "daily_etag" not in receipt:
+        return  # Both the receipt and the selection predate daily counts.
+    if (not family or not family.get("prefix") or family["prefix"] != recorded.get("prefix")
+            or not isinstance(current.get(DAILY_KEY), Mapping) or current[DAILY_KEY] != prior.get(DAILY_KEY)):
+        raise RuntimeError("Daily comment file disagrees with the published receipt")
+    if _daily_etag(family, base_url, check_storage=check_storage, attempts=attempts) != receipt.get("daily_etag"):
+        raise RuntimeError("Daily comment file version changed since publication")
+
+
 def _receipt_matches(receipt: Mapping | None, base_url: str, *, record_type: RecordType | None = None) -> bool:
     """A successful receipt plus compaction-only catalog and unchanged storage/public versions permits a no-op.
 
@@ -280,7 +311,7 @@ def _receipt_matches(receipt: Mapping | None, base_url: str, *, record_type: Rec
     receipt files, selected generation ``artifactDigest``, and compaction-only comments-table movement under
     the declared schema (ignoring receipt-table-only commits, ss-juz8), plus storage and public byte identities.
     """
-    return bind_comments_receipt(
+    binding = bind_comments_receipt(
         receipt,
         base_url,
         record_type=record_type,
@@ -288,7 +319,15 @@ def _receipt_matches(receipt: Mapping | None, base_url: str, *, record_type: Rec
         check_storage=True,
         check_public=True,
         short_circuit=True,
-    ).is_bound
+    )
+    # A matching older receipt still proves mirror freshness. It cannot
+    # satisfy the first build that also publishes the daily summary.
+    family = binding.family
+    if not binding.is_bound or family is None or not set(TABLES).issubset(family.get("tables", {})):
+        return False
+
+    verify_daily_file(receipt or {}, family, base_url, check_storage=True)
+    return True
 
 
 def publish_comments_mirror(output_dir: Path, *, resources: ExportResources | None = None,
@@ -300,7 +339,7 @@ def publish_comments_mirror(output_dir: Path, *, resources: ExportResources | No
     keys are not an atomic generation. Advance the receipt only after all files
     upload and their public bytes match; any interruption stays retryable.
 
-    The generation carries no ETL receipts (ss-juz8). Both tables' installed policies must be marked receipts
+    The generation carries no ETL receipts (ss-juz8). Both fixed files' policies must mark receipts
     retired (``subject_catalog.RECEIPTS_RETIRED``), the one owner of that (ss-ag1j): admission and publication then
     accept the generation and refuse receipts for it. The marker is asked first, through the registry's own rule,
     so an unmarked or half-marked family refuses in seconds, not after the export.
@@ -390,13 +429,15 @@ def publish_comments_mirror(output_dir: Path, *, resources: ExportResources | No
         client=r2.get_r2_client(),
         bucket=getenv("R2_BUCKET_NAME", "spicy-regs"),
         prior_index=prior_index,
+        added_tables=ADDED_TABLES,
         allow_shrink_tables=frozenset(),
-        copy_sources={key: key for key in TABLES},
-        copy_source_etags={key: descriptors[key]["etag"] for key in TABLES},
+        copy_sources={key: key for key in FIXED_KEYS},
+        copy_source_etags={key: descriptors[key]["etag"] for key in FIXED_KEYS},
         verify_remote_bytes=verify_bytes,
     )
+    family = published_index["families"]["comments"]
     receipt = {"format_version": FORMAT_VERSION, "source": asdict(snapshot), "files": descriptors,
-               "generation": published_index["families"]["comments"]}
+               "generation": family, "daily_etag": _daily_etag(family, base_url)}
     receipt_path = output_dir / RECEIPT_KEY
     receipt_path.write_text(json.dumps(receipt, indent=2, sort_keys=True) + "\n")
     r2.upload_file(

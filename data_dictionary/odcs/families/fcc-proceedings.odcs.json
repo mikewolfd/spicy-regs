@@ -23,8 +23,8 @@
       "physicalName": "fcc_proceedings.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "FCC proceedings",
-      "description": "One FCC ECFS docket, keyed by its name, with native proceeding ID retained separately. Full validated creation-date walks refresh its status. Where ECFS has several documents for a name, selection prefers the original docket and then the latest edited record. Unnamed or undated records are excluded. ECFS is separate from Regulations.gov and requires an api.data.gov key. Titles are not complete topic descriptions; open dockets may have placeholder close dates.",
+      "businessName": "Federal Communications Commission proceedings",
+      "description": "Dockets opened by the Federal Communications Commission, which runs its own system outside Regulations.gov. Covers proceedings created from 1991. The few with no creation date are left out.",
       "properties": [
         {
           "name": "name",
@@ -52,7 +52,8 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "ECFS numeric identifier, reused across some docket names in retained data (301759 appears with both 17-108 and 87-432). Native filing-to-proceeding joins require name AND id_proceeding; the numeric ID alone is not globally unique. The table's primary key remains name."
+          "description": "ECFS numeric identifier, reused across some docket names in retained data (301759 appears with both 17-108 and 87-432). Native filing-to-proceeding joins require name AND id_proceeding; the numeric ID alone is not globally unique. The table's primary key remains name.",
+          "businessName": "Proceeding ID"
         },
         {
           "name": "description",
@@ -198,7 +199,7 @@
           "description": "ECFS `rule_section`: the CFR part or section the proceeding concerns, as typed by FCC staff (96-82: `PART 80 AND 87`; 96-96: `73.202(B)`). Free text, not a normalized citation. Leading and trailing whitespace is stripped and a blank value is NULL (owner decision 2026-10-31): ECFS writes an empty string or a single space where it has none and pads some values (` Part 76`); the ECFS pages each run retains keep the value as ECFS wrote it. 11,259 of 21,705 dockets carry text, 16 of them stripped (retained walk 2026-10-08)."
         }
       ],
-      "dataGranularityDescription": "One FCC ECFS docket, keyed by its name, with native proceeding ID retained separately. Full validated creation-date walks refresh its status. Where ECFS has several documents for a name, selection prefers the original docket and then the latest edited record. Unnamed or undated records are excluded. ECFS is separate from Regulations.gov and requires an api.data.gov key. Titles are not complete topic descriptions; open dockets may have placeholder close dates.",
+      "dataGranularityDescription": "One FCC docket.",
       "tags": [
         "subject:rulemaking",
         "coverage:true_range"
@@ -218,6 +219,11 @@
           "vendor": "spicy-regs",
           "property": "parquetFooterVerified",
           "value": false
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "One FCC ECFS docket, keyed by its name, with native proceeding ID retained separately. Full validated creation-date walks refresh its status. Where ECFS has several documents for a name, selection prefers the original docket and then the latest edited record. Unnamed or undated records are excluded. ECFS is separate from Regulations.gov and requires an api.data.gov key. Titles are not complete topic descriptions; open dockets may have placeholder close dates."
         },
         {
           "vendor": "ddk",
@@ -258,12 +264,12 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "3efd8eb073d303c9d563f786b87835750fdcbe9ca3e93d3eeafd10eeb1b2938e"
+      "value": "8d5665d464bfffa143df6cd7a450724e8f4e701f3d08aa6ea55f96206aa4437d"
     },
     {
       "vendor": "spicy-regs",
       "property": "tableJoinsSha256",
-      "value": "71d37aed0844e370cb1a799d7433a69726ad2f1547a9bff671ec50d526d10697"
+      "value": "1ccc3047c925cc11257ea2ebf3638d2e2cc68508e60b6167c71c85bde084acda"
     }
   ]
 }

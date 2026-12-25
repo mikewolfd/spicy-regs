@@ -23,8 +23,8 @@
       "physicalName": "courtlistener_bankruptcy_dockets.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "CourtListener bankruptcy dockets (2022 export)",
-      "description": "Historical U.S. bankruptcy court docket metadata from CourtListener's one-off 2022-09-19 bulk export, typed natively with `DATE`, UTC `TIMESTAMP WITH TIME ZONE`, and `BOOLEAN` columns while preserving identifier strings and publisher NULL-versus-empty-string distinctions verbatim. Unlike `court_dockets` (which selects Administrative Procedure Act cases), this table covers federal bankruptcy districts captured by CourtListener's `court_id LIKE '%b'` export predicate. For strictly federal bankruptcy district totals, filter `court_id NOT IN ('neb', 'mspb', 'pactcomplcolumb', 'paorphctcolumb', 'nyoytermctalb')`. `cl_docket_id` matches `court_opinion_clusters.cl_docket_id`, though most PACER bankruptcy dockets have no published opinion.",
+      "businessName": "Bankruptcy court dockets up to September 2022",
+      "description": "Bankruptcy cases as CourtListener recorded them on September 19, 2022. The file hasn't been updated since and may include some courts that aren't federal bankruptcy courts.",
       "properties": [
         {
           "name": "cl_docket_id",
@@ -39,7 +39,8 @@
           ],
           "primaryKey": true,
           "primaryKeyPosition": 1,
-          "description": "CourtListener docket ID (source column `id`), stored as canonical positive integer text matching `court_dockets.cl_docket_id` and `court_opinion_clusters.cl_docket_id`. Primary key within the 2022-09-19 export."
+          "description": "CourtListener docket ID (source column `id`), stored as canonical positive integer text matching `court_dockets.cl_docket_id` and `court_opinion_clusters.cl_docket_id`. Primary key within the 2022-09-19 export.",
+          "businessName": "CourtListener docket ID"
         },
         {
           "name": "court_id",
@@ -208,7 +209,8 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Assigned judge display name as literal publisher text (`VARCHAR`); empty string `\"\"` when unpopulated."
+          "description": "Assigned judge display name as literal publisher text (`VARCHAR`); empty string `\"\"` when unpopulated.",
+          "businessName": "Assigned judge"
         },
         {
           "name": "referred_to_id",
@@ -234,7 +236,8 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Referred judge display name (`VARCHAR`). Retained for Layer 1 schema fidelity; 100% empty string `\"\"` in the 2022-09-19 export."
+          "description": "Referred judge display name (`VARCHAR`). Retained for Layer 1 schema fidelity; 100% empty string `\"\"` in the 2022-09-19 export.",
+          "businessName": "Referred judge"
         },
         {
           "name": "blocked",
@@ -326,7 +329,7 @@
           "description": "SHA-256 digest (`sha256:` and 64 hex digits) of the retained raw CourtListener `.csv.bz2` archive from which every row was decoded."
         }
       ],
-      "dataGranularityDescription": "One CourtListener docket object in the 2022-09-19 bankruptcy bulk export (`cl_docket_id`).",
+      "dataGranularityDescription": "One court docket.",
       "tags": [
         "subject:courts",
         "coverage:not_a_range"
@@ -393,6 +396,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Historical U.S. bankruptcy court docket metadata from CourtListener's one-off 2022-09-19 bulk export, typed natively with `DATE`, UTC `TIMESTAMP WITH TIME ZONE`, and `BOOLEAN` columns while preserving identifier strings and publisher NULL-versus-empty-string distinctions verbatim. Unlike `court_dockets` (which selects Administrative Procedure Act cases), this table covers federal bankruptcy districts captured by CourtListener's `court_id LIKE '%b'` export predicate. For strictly federal bankruptcy district totals, filter `court_id NOT IN ('neb', 'mspb', 'pactcomplcolumb', 'paorphctcolumb', 'nyoytermctalb')`. `cl_docket_id` matches `court_opinion_clusters.cl_docket_id`, though most PACER bankruptcy dockets have no published opinion. Grain: One CourtListener docket object in the 2022-09-19 bankruptcy bulk export (`cl_docket_id`)."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -431,12 +439,12 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "3efd8eb073d303c9d563f786b87835750fdcbe9ca3e93d3eeafd10eeb1b2938e"
+      "value": "8d5665d464bfffa143df6cd7a450724e8f4e701f3d08aa6ea55f96206aa4437d"
     },
     {
       "vendor": "spicy-regs",
       "property": "tableJoinsSha256",
-      "value": "71d37aed0844e370cb1a799d7433a69726ad2f1547a9bff671ec50d526d10697"
+      "value": "1ccc3047c925cc11257ea2ebf3638d2e2cc68508e60b6167c71c85bde084acda"
     }
   ]
 }

@@ -2,9 +2,13 @@
 
 # `foreign_assistance_observations`
 
-**Foreign assistance country and fiscal-period measures**
+**U.S. foreign aid by country and year**
 
-Reported recipient-country, regional and global assistance with distinct financial measures and dollar bases.
+How much foreign aid the United States reported for each country, region or worldwide program each fiscal year. Money promised and money spent are separate measures, and so are current and constant dollars, so don't add them.
+
+**One row.** One country or program, year and measure.
+
+**Technical notes.** Reported recipient-country, regional and global assistance with distinct financial measures and dollar bases. Grain: One source summary row and dollar basis per retained snapshot.
 
 **Coverage.** Window. Complete explicitly retained publisher country-summary files. Financial reporting may be partial or revised. Country or area recipients, regional programs and global programs remain distinct. Agency and program identities and the constant-dollar price base are not supplied by this summary. *(measured 2026-11-13)*
 

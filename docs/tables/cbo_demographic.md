@@ -2,9 +2,13 @@
 
 # `cbo_demographic`
 
-**CBO demographic projections**
+**Population projections**
 
-Population, fertility, mortality, migration, and Social Security area population projections across dimensions (`demographic`, Pub 57059).
+What the Congressional Budget Office expected for births, deaths, migration and the size of the U.S. population. These are estimates. Different measures sit side by side, so filter before you add.
+
+**One row.** One measure for one group and year, from one projection.
+
+**Technical notes.** Population, fertility, mortality, migration, and Social Security area population projections across dimensions (`demographic`, Pub 57059). Grain: One demographic cell in one domain, year, stratum, and vintage.
 
 **Coverage.** Sampled. Complete published CSV vintages from the pinned US-CBO/cbo-data commit across all six demographic domains; 2026-01 `people` and `marital` renames align to normalized columns while `raw_json` provenance stays in source captures. *(measured 2026-11-27)*
 

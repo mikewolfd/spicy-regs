@@ -2,9 +2,13 @@
 
 # `fec_reference_filing_feed_items`
 
-**FEC filing feed items**
+**Recent filings from the FEC news feed**
 
-One RSS item of the retained original FEC filing feed, keyed by guid within that capture. Inspect literal title, link, GUID and publication text. A feed item is not a resolved filing submission or a complete current filing population. Each row is its own witness; source_sha256 names the original and guid the item in it.
+Items from one saved copy of the Federal Election Commission's feed of new filings. It is a short moment in time, not a list of all filings.
+
+**One row.** One item in the feed.
+
+**Technical notes.** One RSS item of the retained original FEC filing feed, keyed by guid within that capture. Inspect literal title, link, GUID and publication text. A feed item is not a resolved filing submission or a complete current filing population. Each row is its own witness; source_sha256 names the original and guid the item in it. Grain: One RSS item occurrence in a captured source feed.
 
 **Coverage.** Sampled. Supported observations from retained FEC filing RSS item metadata. The retained originals are named in fec_original_selection.json with their acquisition receipts; this declaration does not establish complete FEC history or current publication. *(measured 2026-10-01)*
 

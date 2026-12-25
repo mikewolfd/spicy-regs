@@ -2,9 +2,13 @@
 
 # `cms_open_payments_summaries`
 
-**CMS Open Payments summaries**
+**Drug and device company payments to doctors, totals**
 
-Compare source-reported recipient, reporting-entity and state amounts for one explicit program year and release, with separate payment categories and research associations.
+Total payments that drug and medical device companies reported making to doctors and hospitals, for one program year. Doctor, hospital, state and national totals cover the same money, so don't add them together.
+
+**One row.** One total for one recipient, company or place.
+
+**Technical notes.** Compare source-reported recipient, reporting-entity and state amounts for one explicit program year and release, with separate payment categories and research associations. Grain: One native summary occurrence for a selected program year, publication and aggregation level. Do not combine overlapping levels or add investigator associations to payments received. Profile-type categories and payment-recipient-type categories are separate source classifications.
 
 **Coverage.** Windowed by design; one declared program year and publication across native reporting-entity, practitioner, hospital, state and supplied national summaries. This schema statement does not measure current public coverage. Complete local source verification, coordinator integration and public publication are separate evidence. Detailed payment records, deletion history and NPPES enrichment are outside this summary product. *(measured 2026-11-13)*
 

@@ -2,9 +2,13 @@
 
 # `house_disbursements`
 
-**House Statement of Disbursements detail ledger**
+**House of Representatives spending, payment by payment**
 
-One original detail CSV record, including payments, subtotals and organization totals. Filter row_kind to transaction before summing payments; printed totals are separate levels.
+Pay, travel, supplies and other spending by House offices, from the House's quarterly reports since 2016. Payments and subtotals are both here, so keep only the payments before you add.
+
+**One row.** One payment or one total, as printed.
+
+**Technical notes.** One original detail CSV record, including payments, subtotals and organization totals. Filter row_kind to transaction before summing payments; printed totals are separate levels.
 
 **Coverage.** Window. Explicitly selected official quarterly House CSVs, available from 2016 onward. Each admitted generation requires every file in its selected detail and summary scope. Earlier PDF reports are outside this CSV table population. *(measured 2026-11-06)*
 

@@ -23,8 +23,8 @@
       "physicalName": "agency_stats.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "Agency totals",
-      "description": "A per-agency dimension table — one row per agency with docket, document, and comment counts. Powers agency directory and profile pages. Built by `build_agency_rollups`, sorted by comment then document count descending.",
+      "businessName": "Agency totals for dockets, documents and comments",
+      "description": "How many dockets, documents and public comments each agency has in this catalog. Totals cover only what the catalog holds.",
       "properties": [
         {
           "name": "agency_code",
@@ -117,10 +117,10 @@
               "value": "BIGINT"
             }
           ],
-          "description": "Posted comments on the agency's dockets, summed from `comments_index`, less those on a posting Regulations.gov removed. These are posted comment records, not comments received: an agency posts one record for a mass-mail campaign that can stand for thousands of submissions (EPA-HQ-OW-2022-0114 has 1,629 posted records for about 122,200 comments EPA received). To estimate submissions received, sum `comments.duplicate_comments` as its description says; this table does not carry it."
+          "description": "Comment records posted on the agency's dockets, not comments received. An agency posts one record for a mass-mail campaign that can stand for thousands of submissions (EPA-HQ-OW-2022-0114 has 1,629 posted records for about 122,200 comments EPA received). Summed from `comments_index`, less those on a posting Regulations.gov removed. To estimate submissions received, sum `comments.duplicate_comments` as its description says; this table does not carry it."
         }
       ],
-      "dataGranularityDescription": "A per-agency dimension table — one row per agency with docket, document, and comment counts. Powers agency directory and profile pages. Built by `build_agency_rollups`, sorted by comment then document count descending.",
+      "dataGranularityDescription": "One federal agency.",
       "tags": [
         "subject:rulemaking",
         "coverage:derived"
@@ -140,6 +140,11 @@
           "vendor": "spicy-regs",
           "property": "parquetFooterVerified",
           "value": false
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "A per-agency dimension table — one row per agency with docket, document, and comment counts. Powers agency directory and profile pages. Built by `build_agency_rollups`, sorted by comment then document count descending."
         },
         {
           "vendor": "ddk",
@@ -180,12 +185,12 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "3efd8eb073d303c9d563f786b87835750fdcbe9ca3e93d3eeafd10eeb1b2938e"
+      "value": "8d5665d464bfffa143df6cd7a450724e8f4e701f3d08aa6ea55f96206aa4437d"
     },
     {
       "vendor": "spicy-regs",
       "property": "tableJoinsSha256",
-      "value": "71d37aed0844e370cb1a799d7433a69726ad2f1547a9bff671ec50d526d10697"
+      "value": "1ccc3047c925cc11257ea2ebf3638d2e2cc68508e60b6167c71c85bde084acda"
     }
   ]
 }

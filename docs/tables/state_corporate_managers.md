@@ -6,6 +6,8 @@
 
 Corporate entities listed as managers, managing members, officers, or general partners of state-chartered entities. Every natural-person LLC member, officer, director, or organizer and every commercial statutory registered agent is stripped at ingest.
 
+**One row.** One row per unique (charter_id, manager_name_norm, manager_role_raw) corporate manager assertion.
+
 **Coverage.** Not a range. Pinned public Secretary of State principals snapshot filtered strictly to corporate managers; all natural-person LLC members, officers, directors, and organizers are excluded at ingest. *(measured 2026-12-24)*
 
 - **Parquet file:** `state_corporate_managers.parquet`

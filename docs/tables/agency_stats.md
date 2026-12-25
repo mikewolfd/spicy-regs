@@ -2,9 +2,13 @@
 
 # `agency_stats`
 
-**Agency totals**
+**Agency totals for dockets, documents and comments**
 
-A per-agency dimension table — one row per agency with docket, document, and comment counts. Powers agency directory and profile pages. Built by `build_agency_rollups`, sorted by comment then document count descending.
+How many dockets, documents and public comments each agency has in this catalog. Totals cover only what the catalog holds.
+
+**One row.** One federal agency.
+
+**Technical notes.** A per-agency dimension table — one row per agency with docket, document, and comment counts. Powers agency directory and profile pages. Built by `build_agency_rollups`, sorted by comment then document count descending.
 
 **Coverage.** Derived. Totals over `dockets`, `documents` and `comments`; it covers exactly what those cover. *(measured 2026-09-06)*
 
@@ -18,4 +22,4 @@ A per-agency dimension table — one row per agency with docket, document, and c
 | `agency_code` | `VARCHAR` | Agency short code. One row per agency. |
 | `docket_count` | `BIGINT` | Number of dockets posted by the agency. |
 | `document_count` | `BIGINT` | Number of documents posted by the agency, less postings Regulations.gov removed (`documents.publisher_status`). |
-| `comment_count` | `BIGINT` | Posted comments on the agency's dockets, summed from `comments_index`, less those on a posting Regulations.gov removed. These are posted comment records, not comments received: an agency posts one record for a mass-mail campaign that can stand for thousands of submissions (EPA-HQ-OW-2022-0114 has 1,629 posted records for about 122,200 comments EPA received). To estimate submissions received, sum `comments.duplicate_comments` as its description says; this table does not carry it. |
+| `comment_count` | `BIGINT` | Comment records posted on the agency's dockets, not comments received. An agency posts one record for a mass-mail campaign that can stand for thousands of submissions (EPA-HQ-OW-2022-0114 has 1,629 posted records for about 122,200 comments EPA received). Summed from `comments_index`, less those on a posting Regulations.gov removed. To estimate submissions received, sum `comments.duplicate_comments` as its description says; this table does not carry it. |

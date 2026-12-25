@@ -481,8 +481,10 @@ def test_each_rulemaking_view_describes_as_the_dictionary_declares(tmp_path, mon
         assert actual == declared[table]
         assert all(column["description"] for column in described["columns"]), table
         assert described["publication"]["status"] == "rulemaking_snapshot"
-    # Source selection, rulemaking selection, the relationship registry and the archive record are each parsed once.
-    assert mcp_server._parsed_pin.cache_info().misses == 4
+    # Parse each distinct pinned JSON document just once across all descriptions.
+    info = mcp_server._parsed_pin.cache_info()
+    assert info.misses == info.currsize == 7  # publication, rules, registry, archive, FEC, entities, witnesses
+    assert info.hits > 0
     typed = dict(declared["rulemaking_lifecycles"])
     assert (typed["proposal_date"], typed["duration_days"], typed["pre_2008_coverage"]) == (
         "DATE",

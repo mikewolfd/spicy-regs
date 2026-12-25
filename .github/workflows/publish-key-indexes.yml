@@ -1,0 +1,166 @@
+name: Publish key indexes
+on:
+  workflow_dispatch:
+    inputs:
+      tables:
+        description: 'Optional space-separated table IDs to refresh (leave blank for all eligible tables)'
+        required: false
+        default: ''
+      max_rows:
+        description: 'Optional max row count cap (leave blank for unlimited)'
+        required: false
+        default: ''
+      skip_ci_gate:
+        description: 'Skip the main push CI gate (e.g. manual testing on a branch)'
+        type: boolean
+        required: false
+        default: false
+      dry_run:
+        description: 'Dry run without uploading to R2 (always enforced off main)'
+        type: boolean
+        required: false
+        default: false
+      upgrade_metadata:
+        description: 'Rebuild carried-forward indexes missing unique or footerSha256 metadata'
+        type: boolean
+        required: false
+        default: false
+  # etl-new-pipeline.yml calls this just before it publishes the DDK catalog, so that
+  # release can name indexes built from the files it pins.
+  workflow_call:
+    inputs:
+      skip_ci_gate:
+        description: 'For a caller that already runs this revision without waiting for its CI'
+        type: boolean
+        default: false
+  # The daily run serves spicygov.ai: shortly after the 02:00 UTC nightly rollups. Indexes whose
+  # ordered member SHA-256 digests are unchanged carry forward in O(1); unchanged runs exit in seconds.
+  schedule:
+    - cron: '27 3 * * *'
+permissions:
+  contents: read
+concurrency:
+  group: key-indexes
+  cancel-in-progress: false
+  # A third run waits too. The default would cancel the one already waiting, such as the nightly call.
+  queue: max
+jobs:
+  preflight:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      # Fail, never skip: a skipped run concludes success, and nobody saw two nights without
+      # indexes (2026-12-15 and 16). Checks the revision this run started from, which is the one
+      # checked out below.
+      - name: Require successful main CI for this revision
+        if: ${{ !inputs.skip_ci_gate }}
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const { owner, repo } = context.repo;
+            const sha = context.sha;
+            const { data } = await github.rest.actions.listWorkflowRuns({
+              owner, repo, workflow_id: 'ci.yml', branch: 'main', event: 'push', head_sha: sha, per_page: 100
+            });
+            const runs = data.workflow_runs
+              .filter(run => run.head_sha === sha && run.head_branch === 'main' && run.event === 'push')
+              .sort((a, b) => b.run_number - a.run_number || b.run_attempt - a.run_attempt);
+            const latest = runs[0];
+            if (!latest || latest.status !== 'completed' || latest.conclusion !== 'success') {
+              const state = latest ? `${latest.status}/${latest.conclusion ?? 'pending'}` : 'no push CI run yet';
+              core.setFailed(`Key indexes were not refreshed: main CI for ${sha} is ${state}.`);
+              return;
+            }
+            core.info(`Publishing key indexes from revision ${sha}, verified by CI run ${latest.id}.`);
+  publish:
+    needs: preflight
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          filter: blob:none
+      - uses: astral-sh/setup-uv@v4
+        with:
+          enable-cache: true
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install locked dependencies
+        run: uv sync --frozen --group source-readers --group dev
+      - name: Verify key index builder tests
+        env:
+          PYTHONPATH: src
+        run: uv run --frozen --no-sync pytest --noconftest tests/test_key_index.py -q
+      # A step that times out fails. A job that does is cancelled, which CI alerts ignores and which
+      # could hold back the nightly catalog. A rerun resumes from the last checkpoint.
+      - name: Build and publish changed key indexes to R2
+        timeout-minutes: 45
+        shell: bash
+        env:
+          PYTHONPATH: src
+          GITHUB_REF: ${{ github.ref }}
+          DRY_RUN: ${{ inputs.dry_run }}
+          UPGRADE_METADATA: ${{ inputs.upgrade_metadata }}
+          TABLES: ${{ inputs.tables }}
+          MAX_ROWS: ${{ inputs.max_rows }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+          R2_BUCKET_NAME: ${{ secrets.R2_BUCKET_NAME }}
+          R2_PUBLIC_URL: ${{ secrets.R2_PUBLIC_URL || format('https://data.{0}', vars.SPICYREGS_DOMAIN || 'spicy-regs.dev') }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ZONE_ID: ${{ secrets.CLOUDFLARE_ZONE_ID }}
+        run: |
+          set -euo pipefail
+          args=(--workers 4 --memory-limit 3GB --checkpoint-every 10 --continue-on-error)
+          if [[ "${GITHUB_REF:-}" == "refs/heads/main" && "${DRY_RUN:-false}" != "true" ]]; then
+            args=(--publish "${args[@]}")
+          else
+            echo "Dry-run mode active (ref=${GITHUB_REF:-unknown}, dry_run=${DRY_RUN:-false}); omitting --publish."
+          fi
+          if [[ "${TABLES:-}" == *$'\n'* || "${TABLES:-}" == *$'\r'* ]]; then
+            echo "tables must not contain newlines" >&2
+            exit 1
+          fi
+          if [[ "${MAX_ROWS:-}" == *$'\n'* || "${MAX_ROWS:-}" == *$'\r'* ]]; then
+            echo "max_rows must not contain newlines" >&2
+            exit 1
+          fi
+          if [ -n "${TABLES:-}" ]; then
+            read -r -a table_args <<< "$TABLES"
+            if [ "${#table_args[@]}" -gt 0 ]; then
+              for tbl in "${table_args[@]}"; do
+                if [[ ! "$tbl" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]]; then
+                  echo "tables entries must match [A-Za-z_][A-Za-z0-9_]*, got: $tbl" >&2
+                  exit 1
+                fi
+              done
+              args+=(--tables "${table_args[@]}")
+            fi
+          fi
+          if [ -n "${MAX_ROWS:-}" ]; then
+            if [[ ! "$MAX_ROWS" =~ ^[1-9][0-9]*$ ]]; then
+              echo "max_rows must be a positive integer, got: $MAX_ROWS" >&2
+              exit 1
+            fi
+            args+=(--max-rows "$MAX_ROWS")
+          fi
+          if [[ "${UPGRADE_METADATA:-false}" == "true" ]]; then
+            args+=(--upgrade-metadata)
+          elif [[ "${UPGRADE_METADATA:-false}" != "false" ]]; then
+            echo "upgrade_metadata must be true or false, got: ${UPGRADE_METADATA}" >&2
+            exit 1
+          fi
+          uv run --frozen --no-sync python scripts/publish_key_indexes.py "${args[@]}"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: key-indexes-manifest
+          path: output/key-indexes.v1.json
+          # A re-run of the job would otherwise fail on the name its first attempt used.
+          overwrite: true
+          retention-days: 7

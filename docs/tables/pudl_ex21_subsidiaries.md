@@ -4,7 +4,9 @@
 
 **Catalyst PUDL SEC 10-K Exhibit 21 subsidiaries (EIA/FERC quarantined)**
 
-Cleaned primary SEC 10-K Exhibit 21 parent-subsidiary disclosures from Catalyst Cooperative PUDL with all EIA/FERC fuzzy utility linkage columns hard-quarantined, HTML/OCR garbage removed, and bounded filing_period validity dates (coverage ends 2023).
+Cleaned primary SEC 10-K Exhibit 21 parent-subsidiary disclosures from Catalyst Cooperative PUDL with all EIA/FERC fuzzy utility linkage columns hard-quarantined, HTML/OCR garbage removed, and bounded filing-period validity dates (coverage ends 2023).
+
+**One row.** One cleaned SEC 10-K Exhibit 21 subsidiary disclosure row keyed by (parent_company_cik, report_date, subsidiary_company_name, subsidiary_company_location).
 
 **Coverage.** Window. Primary SEC 10-K Exhibit 21 subsidiary extractions whose coverage ends in 2023 with bounded filing_period validity and all EIA/FERC fuzzy linkage columns quarantined. *(measured 2026-12-23)*
 

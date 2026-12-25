@@ -24,8 +24,8 @@
       "physicalName": "lobbying_quarterly_profiles.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "Quarterly lobbying income and expense profiles",
-      "description": "Separate reported quarterly income and in-house expenses with source-linked original/amendment decisions and visible unresolved competitors.",
+      "businessName": "Lobbying income and spending by quarter",
+      "description": "What selected lobbying firms said they were paid, and what organizations said they spent on their own lobbying, each quarter. Where filings disagree, the choice is explained. No quarter should be treated as complete.",
       "properties": [
         {
           "name": "profile_id",
@@ -566,7 +566,7 @@
           "description": "Last calendar day of the declared quarter; no annual amount is allocated to quarters."
         }
       ],
-      "dataGranularityDescription": "One native registrant/client pair, reporting year and quarter. Activity and lobbyist rows never multiply or allocate money.",
+      "dataGranularityDescription": "One lobbying firm, client and quarter.",
       "tags": [
         "subject:lobbying",
         "coverage:derived"
@@ -719,6 +719,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Separate reported quarterly income and in-house expenses with source-linked original/amendment decisions and visible unresolved competitors. Grain: One native registrant/client pair, reporting year and quarter. Activity and lobbyist rows never multiply or allocate money."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -759,12 +764,12 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "3efd8eb073d303c9d563f786b87835750fdcbe9ca3e93d3eeafd10eeb1b2938e"
+      "value": "8d5665d464bfffa143df6cd7a450724e8f4e701f3d08aa6ea55f96206aa4437d"
     },
     {
       "vendor": "spicy-regs",
       "property": "tableJoinsSha256",
-      "value": "71d37aed0844e370cb1a799d7433a69726ad2f1547a9bff671ec50d526d10697"
+      "value": "1ccc3047c925cc11257ea2ebf3638d2e2cc68508e60b6167c71c85bde084acda"
     }
   ]
 }

@@ -2,9 +2,13 @@
 
 # `house_disbursement_pdf_pages`
 
-**House PDF page coverage**
+**Pages read for older House spending**
 
-Every selected physical House report page, including pending images and financial grids outside the ledger.
+Every page of the selected House spending PDFs, including pages that couldn't be read. Use it to check whether something may be missing.
+
+**One row.** One page of one report.
+
+**Technical notes.** Every selected physical House report page, including pending images and financial grids outside the ledger.
 
 **Coverage.** Window. The same selected PDFs as house_disbursement_pdf_rows. Visiting a page does not establish that image content or all financial tables were interpreted. *(measured 2026-11-06)*
 

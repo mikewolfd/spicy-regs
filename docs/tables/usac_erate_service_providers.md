@@ -6,6 +6,8 @@
 
 E-Rate telecom service providers (SPIN) from opendata.usac.org Socrata with 10-digit leading-zero-preserving TEXT FCC FRNs.
 
+**One row.** One E-Rate telecom service provider keyed by spin.
+
 **Coverage.** Not a range. Pinned USAC Open Data Socrata snapshot of E-Rate telecom service providers (SPIN) with 10-digit leading-zero-preserving TEXT FCC FRNs. *(measured 2026-12-23)*
 
 - **Parquet file:** `usac_erate_service_providers.parquet`

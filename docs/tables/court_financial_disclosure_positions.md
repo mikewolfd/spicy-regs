@@ -2,9 +2,13 @@
 
 # `court_financial_disclosure_positions`
 
-**CourtListener AO-10 outside positions**
+**Outside positions reported by federal judges**
 
-Outside positions held by federal judges (such as trustee, director, officer, or adjunct faculty roles) extracted from AO-10 Part I.
+Roles outside the court, such as trustee, director or adjunct professor, that judges listed on their financial disclosure reports.
+
+**One row.** One outside role on one report.
+
+**Technical notes.** Outside positions held by federal judges (such as trustee, director, officer, or adjunct faculty roles) extracted from AO-10 Part I. Grain: One AO-10 Part I outside position entry in the pinned CourtListener bulk export (`disclosure_position_id`).
 
 **Coverage.** Not a range. Complete CourtListener AO-10 Part I judicial outside positions table from the pinned quarterly bulk export (`2026-09-30`), refreshed quarterly. *(measured 2026-12-03)*
 

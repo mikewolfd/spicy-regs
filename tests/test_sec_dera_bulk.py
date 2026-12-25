@@ -132,7 +132,9 @@ def test_canary_2026q2_gates_backfill_and_matches_odcs_fragment(tmp_path: Path, 
     assert artifact.root["spec"]["family"] == "sec-dera-bulk"
     assert receipt["status"] == "passed"
     assert receipt["html_200_errors"] == 0
-    assert all(u.startswith(DERA_DSI_PREFIX + "/") for u in requested)
+    assert len(requested) == 4
+    assert sum(u.startswith(DERA_DSI_PREFIX + "/") for u in requested) == 3
+    assert dera_quarter_url("ncen", "2026q2") in requested
     assert receipt["counts"] == {
         "sec_dera_form345_owners": 1,
         "sec_dera_13f_managers": 1,

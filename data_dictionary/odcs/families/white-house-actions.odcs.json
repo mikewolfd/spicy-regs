@@ -23,8 +23,8 @@
       "physicalName": "white_house_action_versions.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "White House action source versions",
-      "description": "One exact retained White House action-page version with source text, native category and literal dates. Related official-document facts may overlap; equivalence remains unresolved.",
+      "businessName": "White House nominations and appointments",
+      "description": "Announcements of nominations and appointments from the White House website, with their text. Covers selected dates. Edited pages are kept as separate versions.",
       "properties": [
         {
           "name": "action_version_id",
@@ -289,7 +289,7 @@
           "description": "Always unresolved on every emitted row: related official facts may exist; no equivalent legal identity is asserted. Exact proven representation matches reuse the existing route instead of emitting a row."
         }
       ],
-      "dataGranularityDescription": "One exact retained White House action-page version with source text, native category and literal dates. Related official-document facts may overlap; equivalence remains unresolved.",
+      "dataGranularityDescription": "One version of one web page.",
       "tags": [
         "subject:congress",
         "coverage:window"
@@ -309,6 +309,11 @@
           "vendor": "spicy-regs",
           "property": "parquetFooterVerified",
           "value": false
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "One exact retained White House action-page version with source text, native category and literal dates. Related official-document facts may overlap; equivalence remains unresolved."
         },
         {
           "vendor": "ddk",
@@ -349,12 +354,12 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "3efd8eb073d303c9d563f786b87835750fdcbe9ca3e93d3eeafd10eeb1b2938e"
+      "value": "8d5665d464bfffa143df6cd7a450724e8f4e701f3d08aa6ea55f96206aa4437d"
     },
     {
       "vendor": "spicy-regs",
       "property": "tableJoinsSha256",
-      "value": "71d37aed0844e370cb1a799d7433a69726ad2f1547a9bff671ec50d526d10697"
+      "value": "1ccc3047c925cc11257ea2ebf3638d2e2cc68508e60b6167c71c85bde084acda"
     }
   ]
 }

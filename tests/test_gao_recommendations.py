@@ -306,6 +306,87 @@ def test_no_generation_or_evidence_file_holds_a_director_phone(tmp_path, monkeyp
     assert capture["requested_url"] == EXPORT_URL
 
 
+def _phoneless(body: bytes = EXCERPT) -> bytes:
+    """The export as GAO has written it since 2026-12-22: no phone column, every other column as before."""
+    start = body.index(b'"Publication Name"')
+    rows = list(csv.reader(io.StringIO(body[start:].decode(), newline="")))
+    out = io.StringIO(newline="")
+    csv.writer(out, lineterminator="\n").writerows(row[:4] + row[5:] for row in rows)
+    return body[:start] + out.getvalue().removesuffix("\n").encode()
+
+
+def test_an_export_without_the_phone_column_folds_into_a_prior_that_had_it(tmp_path):
+    """GAO's change of 2026-12-22 retires nothing, adds nothing and changes no published value but the day."""
+    first = _run(tmp_path / "first")
+    second = _run(tmp_path / "second", _phoneless(EXCERPT.replace(STAMP, NEXT_DAY)), prior=first)
+    day = {"last_seen": "2026-09-29", "status_as_of": "Sep 29, 2026 at 7:06 PM EST"}
+    assert _rows(second) == {key: {**row, **day} for key, row in _rows(first).items()}
+
+
+def test_a_phoneless_export_is_retained_as_gao_wrote_it(tmp_path, monkeypatch):
+    from spicy_regs.source_evidence import EvidenceMemberSource
+
+    pipeline = _rollup(tmp_path, monkeypatch, _phoneless())
+    pipeline.run()
+    assert pipeline.source_evidence is not None
+    source = EvidenceMemberSource(pipeline.source_evidence.artifact_dir)
+    blobs = []
+    for key in source.keys():
+        if key.startswith("blobs/sha256/"):
+            with source.open(key) as stream:
+                blobs.append(stream.read())
+    assert _phoneless() in blobs and _phones_in(tmp_path) == []
+
+
+def test_a_published_column_going_missing_still_refuses_the_export(tmp_path):
+    changed = _phoneless().replace(b"Status,Priority", b"Priority", 1)
+    with pytest.raises(GaoRecommendationsSourceError, match="header"):
+        _run(tmp_path, changed)
+    assert not (tmp_path / build.OUTPUT).exists()
+
+
+BANNED = "Zyte acquisition failed with HTTP 520 (/download/website-ban)"
+
+
+def _failing(*messages: str):
+    """``_zyte_transport`` whose first requests fail as Zyte's client does, then serve the export."""
+    from spicy_docs.sources.zyte import ZyteTransportError
+
+    left, calls = list(messages), []
+
+    class Served(Export):
+        def handle_request(self, request: httpx.Request) -> httpx.Response:
+            if left:
+                raise ZyteTransportError(left.pop(0))
+            return super().handle_request(request)
+
+    def make(_budget, _evidence):
+        calls.append(None)
+        return Served()
+
+    return make, calls
+
+
+def test_a_download_zyte_could_not_complete_is_asked_again_after_each_wait(monkeypatch):
+    make, calls = _failing(BANNED, BANNED)
+    monkeypatch.setattr(build, "_zyte_transport", make)
+    slept: list[float] = []
+    export, _capture = build._acquire(None, None, sleep=slept.append)
+    assert len(export.recommendations) == 35 and len(calls) == 3
+    assert slept == list(build.RETRY_WAITS_SECONDS)
+
+
+def test_the_last_refusal_fails_the_run_and_no_other_failure_is_repeated(monkeypatch):
+    from spicy_docs.sources.zyte import ZyteTransportError
+
+    for messages, requests in (([BANNED] * 3, 3), (["Zyte acquisition failed with HTTP 401"], 1)):
+        make, calls = _failing(*messages)
+        monkeypatch.setattr(build, "_zyte_transport", make)
+        with pytest.raises(ZyteTransportError):
+            build._acquire(None, None, sleep=lambda _seconds: None)
+        assert len(calls) == requests
+
+
 def test_a_refused_export_leaves_no_director_phone_behind_either(tmp_path, monkeypatch):
     changed = EXCERPT.replace(b'"Publication  Number"', b'"Publication Number"')
     with pytest.raises(GaoRecommendationsSourceError, match="header"):

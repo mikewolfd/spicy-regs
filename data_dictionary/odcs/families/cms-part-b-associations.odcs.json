@@ -23,8 +23,8 @@
       "physicalName": "cms_part_b_drug_use_information.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "Medicare Part B drug use information",
-      "description": "Literal HCPCS-level brand/generic display names and clinical drug-use summaries from the CMS Part B supporting workbook, at one row per HCPCS code per benefit year.",
+      "businessName": "What drugs covered by Medicare Part B are used for",
+      "description": "The brand name, generic name and a short note on what each drug is used for, as Medicare describes it. This isn't medical advice.",
       "properties": [
         {
           "name": "drug_use_id",
@@ -295,7 +295,7 @@
           "description": "Complete literal worksheet row keyed by exact column header strings."
         }
       ],
-      "dataGranularityDescription": "One selected benefit year and HCPCS billing code (1:1 with cms_part_b_drug_spending on (benefit_year, hcpcs_code); one literal worksheet row in Drug Use Information).",
+      "dataGranularityDescription": "One billing code (HCPCS) in one year.",
       "tags": [
         "subject:spending",
         "coverage:sampled"
@@ -368,6 +368,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Literal HCPCS-level brand/generic display names and clinical drug-use summaries from the CMS Part B supporting workbook, at one row per HCPCS code per benefit year. Grain: One selected benefit year and HCPCS billing code (1:1 with cms_part_b_drug_spending on (benefit_year, hcpcs_code); one literal worksheet row in Drug Use Information)."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -382,8 +387,8 @@
       "physicalName": "cms_part_b_manufacturer_associations.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "Medicare Part B drug manufacturer associations",
-      "description": "Literal HCPCS-to-brand, generic, and manufacturer association rows from the CMS Part B supporting workbook, kept separate from spending totals so manufacturer multiplicity never inflates spending.",
+      "businessName": "Makers of drugs covered by Medicare Part B",
+      "description": "Which brands and manufacturers share each Medicare billing code for drugs given by doctors. It holds no spending, because spending is reported for the code as a whole.",
       "properties": [
         {
           "name": "association_id",
@@ -654,7 +659,7 @@
           "description": "Complete literal worksheet row keyed by exact column header strings."
         }
       ],
-      "dataGranularityDescription": "One literal worksheet row (source_sheet, source_row_number) in the selected benefit year's CMS Part B supporting workbook; many-to-one with cms_part_b_drug_spending on (benefit_year, hcpcs_code). Aggregate or navigate associations separately rather than summing spending across a flat join.",
+      "dataGranularityDescription": "One brand and manufacturer under one billing code.",
       "tags": [
         "subject:spending",
         "coverage:sampled"
@@ -869,6 +874,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Literal HCPCS-to-brand, generic, and manufacturer association rows from the CMS Part B supporting workbook, kept separate from spending totals so manufacturer multiplicity never inflates spending. Grain: One literal worksheet row (source_sheet, source_row_number) in the selected benefit year's CMS Part B supporting workbook; many-to-one with cms_part_b_drug_spending on (benefit_year, hcpcs_code). Aggregate or navigate associations separately rather than summing spending across a flat join."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -907,12 +917,12 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "3efd8eb073d303c9d563f786b87835750fdcbe9ca3e93d3eeafd10eeb1b2938e"
+      "value": "8d5665d464bfffa143df6cd7a450724e8f4e701f3d08aa6ea55f96206aa4437d"
     },
     {
       "vendor": "spicy-regs",
       "property": "tableJoinsSha256",
-      "value": "71d37aed0844e370cb1a799d7433a69726ad2f1547a9bff671ec50d526d10697"
+      "value": "1ccc3047c925cc11257ea2ebf3638d2e2cc68508e60b6167c71c85bde084acda"
     }
   ]
 }

@@ -2,9 +2,13 @@
 
 # `cbo_potential_gdp`
 
-**CBO standalone potential GDP (pre-2020)**
+**Potential economic output, August 2019 estimate**
 
-Legacy standalone estimates of potential GDP and underlying inputs through August 2019 in chained 2012 dollars (`potential_gdp`, Pub 51137).
+How much the U.S. economy could produce at full strength, as the Congressional Budget Office estimated it in August 2019. For newer estimates, use Ten-year economic projections.
+
+**One row.** One measure for one period.
+
+**Technical notes.** Legacy standalone estimates of potential GDP and underlying inputs through August 2019 in chained 2012 dollars (`potential_gdp`, Pub 51137). Grain: One source row in one potential-GDP CSV vintage.
 
 **Coverage.** Sampled. Complete published August 2019 vintage from the pinned US-CBO/cbo-data commit; post-2020 series live in `cbo_historical_economic` and `cbo_economic_projections`. *(measured 2026-11-27)*
 

@@ -2,9 +2,13 @@
 
 # `grants_opportunity_observations`
 
-**Grants.gov opportunity and forecast observations**
+**Federal grant opportunities**
 
-One observation per source notice in a declared Grants.gov daily XML snapshot, with literal eligibility, deadlines, amounts and source revisions.
+Grants the federal government is offering or plans to offer, from Grants.gov, with who can apply, deadlines and amounts. Taken from one day's list, so earlier notices may be missing.
+
+**One row.** One grant notice or forecast.
+
+**Technical notes.** One observation per source notice in a declared Grants.gov daily XML snapshot, with literal eligibility, deadlines, amounts and source revisions. Grain: One source release, notice kind and native opportunity ID; publisher versions and older selected snapshots remain distinct.
 
 **Coverage.** Not a range. Every admitted record of each explicitly selected daily export is retained. Each refresh replaces the published snapshot with the export it selects; earlier snapshots are in earlier generations, not in this table. Snapshot membership does not establish active/open status, withdrawal, deletion or historical completeness. *(measured 2026-10-20)*
 

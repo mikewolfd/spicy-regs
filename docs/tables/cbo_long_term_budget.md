@@ -2,9 +2,13 @@
 
 # `cbo_long_term_budget`
 
-**CBO long-term budget outlook**
+**Thirty-year federal budget projections**
 
-Thirty-year federal revenues, outlays, deficits, and debt projections as shares of GDP (`long_term_budget`, Pub 51119).
+What the Congressional Budget Office expected for federal revenue, spending and debt over about 30 years, as a share of the economy. These are estimates.
+
+**One row.** One measure for one fiscal year, from one projection.
+
+**Technical notes.** Thirty-year federal revenues, outlays, deficits, and debt projections as shares of GDP (`long_term_budget`, Pub 51119). Grain: One variable observation in one fiscal year and vintage.
 
 **Coverage.** Sampled. Complete published CSV vintages from the pinned US-CBO/cbo-data commit only; earlier unarchived CBO editions are excluded. *(measured 2026-11-27)*
 

@@ -6,6 +6,8 @@
 
 Official GLEIF Global Energy Monitor entity ID to LEI crosswalk.
 
+**One row.** One Global Energy Monitor-to-LEI crosswalk pair keyed by (gem_id, lei).
+
 **Coverage.** Not a range. Official GLEIF Global Energy Monitor-to-LEI crosswalk snapshot. *(measured 2026-12-23)*
 
 - **Parquet file:** `gleif_crosswalk_gem.parquet`

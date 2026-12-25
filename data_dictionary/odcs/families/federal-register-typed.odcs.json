@@ -24,8 +24,8 @@
       "physicalName": "federal_register_agencies.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "Federal Register typed document agencies (Layer 1)",
-      "description": "Physical typed child table (`federal_register_agencies.parquet`) holding one row per publisher agency entry on a Federal Register document in zero-based source order, including `id`, `parent_id`, `raw_name`, `name`, `slug`, `url`, `json_url`, and `member_names`. Distinct from the legacy MCP SQL relationship views `federal_register_agencies_occurrences` and `federal_register_agencies_pairs` over `federal_register`, which expose only `(document_number, publication_date, source_ordinal, target_key)` without full agency attributes or URLs.",
+      "businessName": "Agencies named on Federal Register documents",
+      "description": "The agencies each Federal Register document lists as its publisher. A document from two agencies appears twice, so count documents, not rows. Runs from January 3, 1994.",
       "properties": [
         {
           "name": "source_record_id",
@@ -316,7 +316,7 @@
           "description": "Federal Register web page URL for this agency; omitted on legacy `federal_register` and preserved here."
         }
       ],
-      "dataGranularityDescription": "One row per publisher agency entry (`document_number`, `publication_date`, `position`).",
+      "dataGranularityDescription": "One agency listed on one document.",
       "tags": [
         "subject:rulemaking",
         "coverage:derived"
@@ -389,6 +389,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Physical typed child table (`federal_register_agencies.parquet`) holding one row per publisher agency entry on a Federal Register document in zero-based source order, including `id`, `parent_id`, `raw_name`, `name`, `slug`, `url`, `json_url`, and `member_names`. Distinct from the legacy MCP SQL relationship views `federal_register_agencies_occurrences` and `federal_register_agencies_pairs` over `federal_register`, which expose only `(document_number, publication_date, source_ordinal, target_key)` without full agency attributes or URLs. Grain: One row per publisher agency entry (`document_number`, `publication_date`, `position`)."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -405,8 +410,8 @@
       "physicalName": "federal_register_cfr_references.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "Federal Register typed CFR references (Layer 1)",
-      "description": "Physical typed child table (`federal_register_cfr_references.parquet`) holding one row per Code of Federal Regulations reference listed on a Federal Register document in zero-based source order, with native `BIGINT` `title`, `VARCHAR` `part` and `chapter` preserving mixed numeric/Roman/alphanumeric spellings, and `citation_url` (which legacy `federal_register.cfr_references` strips).",
+      "businessName": "Regulations cited by Federal Register documents",
+      "description": "The parts of the Code of Federal Regulations that each Federal Register document lists. Runs from January 3, 1994.",
       "properties": [
         {
           "name": "source_record_id",
@@ -551,6 +556,13 @@
               "vendor": "spicy-regs",
               "property": "duckdbType",
               "value": "BIGINT"
+            },
+            {
+              "vendor": "ddk",
+              "property": "semantics",
+              "value": {
+                "default_aggregation": "none"
+              }
             }
           ],
           "description": "Native `BIGINT` CFR title number (e.g. `40` for Title 40 CFR); NULL when omitted."
@@ -595,7 +607,7 @@
           "description": "Publisher-stated CFR citation URL when present; omitted on legacy `federal_register` and preserved here."
         }
       ],
-      "dataGranularityDescription": "One row per publisher CFR reference entry (`document_number`, `publication_date`, `position`).",
+      "dataGranularityDescription": "One regulation listed on one document.",
       "tags": [
         "subject:rulemaking",
         "coverage:derived"
@@ -731,6 +743,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Physical typed child table (`federal_register_cfr_references.parquet`) holding one row per Code of Federal Regulations reference listed on a Federal Register document in zero-based source order, with native `BIGINT` `title`, `VARCHAR` `part` and `chapter` preserving mixed numeric/Roman/alphanumeric spellings, and `citation_url` (which legacy `federal_register.cfr_references` strips). Grain: One row per publisher CFR reference entry (`document_number`, `publication_date`, `position`)."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -747,8 +764,8 @@
       "physicalName": "federal_register_docket_candidates.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "Federal Register normalized docket candidates (Layer 1)",
-      "description": "Physical typed child table (`federal_register_docket_candidates.parquet`) extracting normalized Regulations.gov docket candidates from each literal `docket_ids` label using SpicyDocs' shared plural docket normalizer (`normalize_docket_references` / `linked_docket_ids`), preserving both the zero-based `label_position` and zero-based `candidate_position` within multi-docket labels.",
+      "businessName": "Possible dockets named in Federal Register documents",
+      "description": "Docket numbers read from the labels printed on Federal Register documents and put into the Regulations.gov format. These are possible matches. Some may not be real Regulations.gov dockets.",
       "properties": [
         {
           "name": "source_record_id",
@@ -935,7 +952,7 @@
           "description": "Normalized Regulations.gov docket identifier candidate returned by SpicyDocs' shared plural normalizer; distinct from `regulations_dot_gov_info.docket_id`."
         }
       ],
-      "dataGranularityDescription": "One row per normalized docket candidate (`document_number`, `publication_date`, `label_position`, `candidate_position`).",
+      "dataGranularityDescription": "One possible docket read from one printed label.",
       "tags": [
         "subject:rulemaking",
         "coverage:derived"
@@ -1051,6 +1068,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Physical typed child table (`federal_register_docket_candidates.parquet`) extracting normalized Regulations.gov docket candidates from each literal `docket_ids` label using SpicyDocs' shared plural docket normalizer (`normalize_docket_references` / `linked_docket_ids`), preserving both the zero-based `label_position` and zero-based `candidate_position` within multi-docket labels. Grain: One row per normalized docket candidate (`document_number`, `publication_date`, `label_position`, `candidate_position`)."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -1068,8 +1090,8 @@
       "physicalName": "federal_register_documents.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "Federal Register typed documents (Layer 1)",
-      "description": "One natively typed row per dated Federal Register record, keyed by (`document_number`, `publication_date`), derived by streaming immutable 31-field federalregister.gov API JSON pages referenced by `federal_register.source_sha256`. Adds native `DATE` and `BIGINT` columns, `full_text_xml_url`, `agency_names`, `source_record_id`, `source_locator`, and `member_names` sparsity tracking alongside the compatibility `federal_register` table.",
+      "businessName": "Federal Register documents with full dates and text links",
+      "description": "The same Federal Register documents as the main list, with dates and numbers ready to sort and links to the full text. Runs from January 3, 1994.",
       "properties": [
         {
           "name": "source_record_id",
@@ -1753,6 +1775,13 @@
               "vendor": "spicy-regs",
               "property": "duckdbType",
               "value": "BIGINT"
+            },
+            {
+              "vendor": "ddk",
+              "property": "semantics",
+              "value": {
+                "default_aggregation": "none"
+              }
             }
           ],
           "description": "Native `BIGINT` Federal Register volume number."
@@ -1774,7 +1803,7 @@
           "description": "Ordered `VARCHAR[]` of JSON member keys present on the raw source document object, distinguishing absent keys from explicit JSON `null`, `false`, `[]`, and `{}`."
         }
       ],
-      "dataGranularityDescription": "One row per dated Federal Register document (`document_number`, `publication_date`).",
+      "dataGranularityDescription": "One published document.",
       "tags": [
         "subject:rulemaking",
         "coverage:derived"
@@ -1861,6 +1890,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "One natively typed row per dated Federal Register record, keyed by (`document_number`, `publication_date`), derived by streaming immutable 31-field federalregister.gov API JSON pages referenced by `federal_register.source_sha256`. Adds native `DATE` and `BIGINT` columns, `full_text_xml_url`, `agency_names`, `source_record_id`, `source_locator`, and `member_names` sparsity tracking alongside the compatibility `federal_register` table. Grain: One row per dated Federal Register document (`document_number`, `publication_date`)."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -1902,12 +1936,12 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "3efd8eb073d303c9d563f786b87835750fdcbe9ca3e93d3eeafd10eeb1b2938e"
+      "value": "8d5665d464bfffa143df6cd7a450724e8f4e701f3d08aa6ea55f96206aa4437d"
     },
     {
       "vendor": "spicy-regs",
       "property": "tableJoinsSha256",
-      "value": "71d37aed0844e370cb1a799d7433a69726ad2f1547a9bff671ec50d526d10697"
+      "value": "1ccc3047c925cc11257ea2ebf3638d2e2cc68508e60b6167c71c85bde084acda"
     }
   ]
 }

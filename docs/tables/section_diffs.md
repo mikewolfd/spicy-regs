@@ -2,9 +2,13 @@
 
 # `section_diffs`
 
-**Bill version comparisons**
+**Bill versions compared**
 
-One row per compared pair of consecutive printings of one bill. `engine_name`, `engine_version` and `engine_revision` record which diff engine produced the row.
+Pairs of printings of the same bill that were compared to find what changed. Only printings whose text was collected are compared.
+
+**One row.** One pair of printings of one bill.
+
+**Technical notes.** One row per compared pair of consecutive printings of one bill. `engine_name`, `engine_version` and `engine_revision` record which diff engine produced the row.
 
 **Coverage.** Sampled: consecutive printings of a bill are compared only when both bodies were acquired and parsed, from the Congresses the bill family has read. *(measured 2026-09-28)*
 

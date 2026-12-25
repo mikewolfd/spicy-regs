@@ -2,9 +2,13 @@
 
 # `foreign_assistance_snapshots`
 
-**Foreign assistance retained summary observations**
+**When the foreign aid files were downloaded**
 
-Retained country-summary versions and their separately pinned official dictionary.
+A maintenance log of each copy of the government's foreign aid summary used in this catalog.
+
+**One row.** One downloaded file.
+
+**Technical notes.** Retained country-summary versions and their separately pinned official dictionary. Grain: One retained country-summary and dictionary capture selection.
 
 **Coverage.** Window. Explicitly captured complete country-summary distributions, including valid empty files. Capture time is separate from publisher release date. An absent key in a later file is unobserved, never inferred deleted or zero. *(measured 2026-11-13)*
 

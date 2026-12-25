@@ -2,9 +2,13 @@
 
 # `uscode_editions`
 
-**Retained U.S. Code edition members**
+**Editions of the U.S. Code in this catalog**
 
-One native annual or release-point archive member observed in its edition. Requested year, native publication year, carried-forward state and appendices remain separate.
+Shows which editions and titles of the U.S. Code are included: 2000, and the versions current through Public Laws 119-102 and 119-138. Other years aren't here.
+
+**One row.** One title or appendix in one edition.
+
+**Technical notes.** One native annual or release-point archive member observed in its edition. Requested year, native publication year, carried-forward state and appendices remain separate.
 
 **Coverage.** Sampled. Every member of the selected editions only, each added by explicit decision -- the 2000 annual XHTML archive and the complete release-point XML corpora at 119-102 and 119-138 (current through Public Law 119-138); other years and release points are not held. Edition membership and source structure do not establish complete section-body qualification. *(measured 2026-11-11)*
 

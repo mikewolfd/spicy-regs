@@ -6,6 +6,8 @@
 
 Facility-chemical release quantities kept strictly in spicy-regs (never exported into spicyentities).
 
+**One row.** One facility-year-chemical release record keyed by release_record_id.
+
 **Coverage.** Window. Pinned annual EPA TRI Basic Data Files chemical release quantities kept strictly in spicy-regs (never exported to spicyentities). *(measured 2026-12-23)*
 
 - **Parquet file:** `epa_tri_releases.parquet`

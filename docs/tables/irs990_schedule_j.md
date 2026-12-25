@@ -6,6 +6,8 @@
 
 Compensation from the filing organization and related organizations appears separately. The report may overlap Part VII. Never sum the schedules together.
 
+**One row.** One reported officer, trustee or key employee compensation group on Schedule J.
+
 **Coverage.** Window. Local review covers the retained 2023_TEOS_XML_01A archive. Annual coverage depends on the selected forms and qualified versions. Missing groups cannot establish zero activity. *(measured 2026-12-20)*
 
 - **Parquet file:** `irs990_schedule_j.parquet`

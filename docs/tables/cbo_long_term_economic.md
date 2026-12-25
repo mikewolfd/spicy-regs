@@ -2,9 +2,13 @@
 
 # `cbo_long_term_economic`
 
-**CBO long-term economic projections**
+**Thirty-year economic projections**
 
-Thirty-year macroeconomic growth rates, levels, and labor force participation rates by sex and age group (`long_term_economic`, Pub 57054).
+What the Congressional Budget Office expected for growth, prices and the workforce over 30 years. These are estimates.
+
+**One row.** One measure for one year, from one projection.
+
+**Technical notes.** Thirty-year macroeconomic growth rates, levels, and labor force participation rates by sex and age group (`long_term_economic`, Pub 57054). Grain: One source row in one long-term economic CSV vintage.
 
 **Coverage.** Sampled. Complete published CSV vintages from the pinned US-CBO/cbo-data commit only; `rates`, `levels`, and `lfp_rates` remain distinguished by `file_type`. *(measured 2026-11-27)*
 

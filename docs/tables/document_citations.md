@@ -2,9 +2,13 @@
 
 # `document_citations`
 
-**Document citation link table**
+**Bills, laws and dockets cited in documents**
 
-One cited target occurrence in one version of a document's text, retaining the cited key, exact matched text and character span. Repeated mentions stay separate. Citation kinds include bills, laws, RINs, dockets and GAO products. Read outcomes distinguish successful zero findings from missing evidence.
+Where committee reports, budget volumes and selected other documents mention a bill, law, docket or report. Only selected documents were read, so no mention here doesn't mean there was none.
+
+**One row.** One mention in one document.
+
+**Technical notes.** One cited target occurrence in one version of a document's text, retaining the cited key, exact matched text and character span. Repeated mentions stay separate. Citation kinds include bills, laws, RINs, dockets and GAO products. Read outcomes distinguish successful zero findings from missing evidence.
 
 **Coverage.** Derived, and selective. Citation occurrences from held House activity reports and budget volumes, plus operator-selected fields from bills, reports, lobbying records, comments, communications and court opinions, at most 100 selected fields per run. `document_citation_read_outcomes` records exact read scopes and successful zero findings. No citation rows can mean unread, refused or no matches; this table is not an inventory of held text. Use `document_citation_read_outcomes` for current page-read evidence and the archived receipt pins for historical generations. *(measured 2026-10-03)*
 

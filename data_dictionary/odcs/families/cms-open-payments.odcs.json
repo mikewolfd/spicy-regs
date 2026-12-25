@@ -24,8 +24,8 @@
       "physicalName": "cms_open_payments_summaries.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "CMS Open Payments summaries",
-      "description": "Compare source-reported recipient, reporting-entity and state amounts for one explicit program year and release, with separate payment categories and research associations.",
+      "businessName": "Drug and device company payments to doctors, totals",
+      "description": "Total payments that drug and medical device companies reported making to doctors and hospitals, for one program year. Doctor, hospital, state and national totals cover the same money, so don't add them together.",
       "properties": [
         {
           "name": "observation_id",
@@ -160,6 +160,7 @@
             }
           ],
           "description": "Literal source NPI; empty stays empty. No NPPES enrichment or matching is required.",
+          "businessName": "National Provider Identifier",
           "logicalTypeOptions": {
             "pattern": "^[0-9]{10}$"
           }
@@ -511,7 +512,7 @@
           "description": "All literal source fields, including unknown columns, raw amount spelling, aliases, multiple-ID flags, means, medians and original values. No correction is inferred."
         }
       ],
-      "dataGranularityDescription": "One native summary occurrence for a selected program year, publication and aggregation level. Do not combine overlapping levels or add investigator associations to payments received. Profile-type categories and payment-recipient-type categories are separate source classifications.",
+      "dataGranularityDescription": "One total for one recipient, company or place.",
       "tags": [
         "subject:spending",
         "coverage:window"
@@ -640,6 +641,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Compare source-reported recipient, reporting-entity and state amounts for one explicit program year and release, with separate payment categories and research associations. Grain: One native summary occurrence for a selected program year, publication and aggregation level. Do not combine overlapping levels or add investigator associations to payments received. Profile-type categories and payment-recipient-type categories are separate source classifications."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -680,12 +686,12 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "3efd8eb073d303c9d563f786b87835750fdcbe9ca3e93d3eeafd10eeb1b2938e"
+      "value": "8d5665d464bfffa143df6cd7a450724e8f4e701f3d08aa6ea55f96206aa4437d"
     },
     {
       "vendor": "spicy-regs",
       "property": "tableJoinsSha256",
-      "value": "71d37aed0844e370cb1a799d7433a69726ad2f1547a9bff671ec50d526d10697"
+      "value": "1ccc3047c925cc11257ea2ebf3638d2e2cc68508e60b6167c71c85bde084acda"
     }
   ]
 }

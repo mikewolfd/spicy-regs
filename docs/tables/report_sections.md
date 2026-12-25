@@ -2,9 +2,13 @@
 
 # `report_sections`
 
-**Committee report heading and text blocks**
+**Text of committee reports by section**
 
-One row per heading or unheaded text block in one part of a committee report, keyed `(package_id, part_id, last_modified, seq)`. `heading` preserves the source title; agency identity fields remain unresolved. `pattern` records which header pattern fired, which is this table's provenance column.
+The words of the committee reports in this catalog, split by heading. Some blocks have no heading.
+
+**One row.** One heading and its text, or one block without a heading.
+
+**Technical notes.** One row per heading or unheaded text block in one part of a committee report, keyed `(package_id, part_id, last_modified, seq)`. `heading` preserves the source title; agency identity fields remain unresolved. `pattern` records which header pattern fired, which is this table's provenance column.
 
 **Coverage.** Sampled. Heading/text blocks of the reports in committee_reports. heading retains the source title while agency_label and agency_key remain unresolved NULLs. HTML bodies carry no page boundaries, so none are inferred. *(measured 2026-09-28)*
 

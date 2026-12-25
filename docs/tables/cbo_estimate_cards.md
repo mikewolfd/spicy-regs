@@ -2,9 +2,13 @@
 
 # `cbo_estimate_cards`
 
-**Archived CBO cost-estimate cards**
+**Budget effects of bills at a glance**
 
-One qualified card per CBO publication, with three positional fiscal windows, literal and typed millions, PAYGO and mandate answers, source context and original evidence. Join publication_id to cbo_cost_estimates for source-stated bill links; cards exist independently of whether those bill links resolve.
+The summary table from Congressional Budget Office cost estimates, in millions of dollars over three time spans. Covers selected estimates from the 119th Congress, starting February 11, 2025.
+
+**One row.** One cost estimate.
+
+**Technical notes.** One qualified card per CBO publication, with three positional fiscal windows, literal and typed millions, PAYGO and mandate answers, source context and original evidence. Join publication_id to cbo_cost_estimates for source-stated bill links; cards exist independently of whether those bill links resolve.
 
 **Coverage.** Sampled. Qualified 119th Congress CBO cost-estimate publication pages captured from Common Crawl archives and published in the bill-family generation, ordered by publication_date starting 2025-02-11. Builds use explicit retained captures selected through the bill-family archive manifest, account for every item of the selected feed, and record unretained pages, observed absence, and unresolved PDF candidates separately; existing published cards carry forward across routine bill-family refreshes. *(measured 2026-11-26)*
 

@@ -8,7 +8,10 @@ resolution-markers = [
 ]
 
 [manifest]
-overrides = [{ name = "spicy-docs-citations", path = "vendor/spicy_docs_citations-1.2.3+ss.kew8.20261207.43-py3-none-any.whl" }]
+overrides = [
+    { name = "rulespec-artifacts", path = "vendor/rulespec_artifacts-1.1.4-py3-none-any.whl" },
+    { name = "spicy-docs-citations", path = "vendor/spicy_docs_citations-1.2.3+ss.kew8.20261207.43-py3-none-any.whl" },
+]
 
 [[package]]
 name = "annotated-types"
@@ -295,40 +298,53 @@ wheels = [
 
 [[package]]
 name = "data-design-kit"
-version = "0.2.0"
-source = { path = "vendor/data_design_kit-0.2.0-py3-none-any.whl" }
+version = "0.3.4"
+source = { path = "vendor/data_design_kit-0.3.4-py3-none-any.whl" }
 dependencies = [
     { name = "blake3" },
     { name = "jsonschema" },
-    { name = "mcp" },
     { name = "pyarrow" },
-    { name = "rdflib" },
     { name = "referencing" },
 ]
 wheels = [
-    { filename = "data_design_kit-0.2.0-py3-none-any.whl", hash = "sha256:64c49f5c364fd3baa87d8a54a699d7153393111e201573bd5db4f570398abf77" },
+    { filename = "data_design_kit-0.3.4-py3-none-any.whl", hash = "sha256:87330586e7ea9a7e4fbc959c59bd3e7d82dd529e7cddd9071131efcf751c5805" },
+]
+
+[package.optional-dependencies]
+rdf = [
+    { name = "rdflib" },
 ]
 
 [package.metadata]
 requires-dist = [
     { name = "blake3", specifier = ">=0.4" },
+    { name = "boto3", marker = "extra == 'all'", specifier = ">=1.36" },
+    { name = "boto3", marker = "extra == 's3'", specifier = ">=1.36" },
     { name = "datacontract-cli", marker = "extra == 'quality-cli'", specifier = ">=1.2.9" },
-    { name = "duckdb", marker = "extra == 'conformance'", specifier = ">=1.1" },
-    { name = "duckdb", marker = "extra == 'quality-cli'", specifier = ">=1.1" },
+    { name = "duckdb", marker = "extra == 'all'", specifier = ">=2.0" },
+    { name = "duckdb", marker = "extra == 'conformance'", specifier = ">=2.0" },
+    { name = "duckdb", marker = "extra == 'federation'", specifier = ">=2.0" },
+    { name = "duckdb", marker = "extra == 'quality-cli'", specifier = ">=2.0" },
     { name = "ibis-framework", marker = "extra == 'quality-cli'", specifier = ">=9.0" },
     { name = "jsonschema", specifier = ">=4.23" },
-    { name = "mcp", specifier = ">=1.2" },
+    { name = "mcp", marker = "extra == 'all'", specifier = ">=1.2" },
+    { name = "mcp", marker = "extra == 'conformance'", specifier = ">=1.2" },
+    { name = "mcp", marker = "extra == 'dev'", specifier = ">=1.2" },
+    { name = "mcp", marker = "extra == 'mcp'", specifier = ">=1.2" },
     { name = "open-data-contract-standard", marker = "extra == 'quality-cli'", specifier = ">=3.2.0" },
     { name = "pandas", marker = "extra == 'quality-cli'", specifier = ">=2.2" },
     { name = "pyarrow", specifier = ">=18.0" },
     { name = "pytest", marker = "extra == 'conformance'", specifier = ">=8.0" },
     { name = "pytest", marker = "extra == 'dev'", specifier = ">=8.0" },
-    { name = "rdflib", specifier = ">=7.1" },
+    { name = "rdflib", marker = "extra == 'all'", specifier = ">=7.1" },
+    { name = "rdflib", marker = "extra == 'conformance'", specifier = ">=7.1" },
+    { name = "rdflib", marker = "extra == 'dev'", specifier = ">=7.1" },
+    { name = "rdflib", marker = "extra == 'rdf'", specifier = ">=7.1" },
     { name = "referencing", specifier = ">=0.35" },
     { name = "sqlglot", marker = "extra == 'conformance'", specifier = ">=25.0" },
     { name = "sqlglot", marker = "extra == 'quality-cli'", specifier = ">=25.0" },
 ]
-provides-extras = ["conformance", "dev", "quality-cli"]
+provides-extras = ["all", "conformance", "dev", "federation", "mcp", "quality-cli", "rdf", "s3"]
 
 [[package]]
 name = "deltatrack"
@@ -1702,10 +1718,10 @@ wheels = [
 
 [[package]]
 name = "rulespec-artifacts"
-version = "1.1.3"
-source = { path = "vendor/rulespec_artifacts-1.1.3-py3-none-any.whl" }
+version = "1.1.4"
+source = { path = "vendor/rulespec_artifacts-1.1.4-py3-none-any.whl" }
 wheels = [
-    { filename = "rulespec_artifacts-1.1.3-py3-none-any.whl", hash = "sha256:c551f489c54ef912fdc33fb056d37e5f079bbeb1a8cb4e6f6e52844aecb333ca" },
+    { filename = "rulespec_artifacts-1.1.4-py3-none-any.whl", hash = "sha256:43c92c680cf6eec5e220fcf82db9046bdf380b934fb77167adea6757902c8e13" },
 ]
 
 [[package]]
@@ -1847,8 +1863,8 @@ wheels = [
 
 [[package]]
 name = "spicy-docs"
-version = "0.85.0+readers.20261207.1"
-source = { path = "vendor/spicy_docs-0.85.0+readers.20261207.1-py3-none-any.whl" }
+version = "0.85.0+readers.20261224.1"
+source = { path = "vendor/spicy_docs-0.85.0+readers.20261224.1-py3-none-any.whl" }
 dependencies = [
     { name = "inflate64" },
     { name = "jsonschema" },
@@ -1856,7 +1872,7 @@ dependencies = [
     { name = "spicy-docs-citations" },
 ]
 wheels = [
-    { filename = "spicy_docs-0.85.0+readers.20261207.1-py3-none-any.whl", hash = "sha256:7210324ec541eea48f50a251851d56e4d6e4db7b2b545b2be666d1f3b5c1cd93" },
+    { filename = "spicy_docs-0.85.0+readers.20261224.1-py3-none-any.whl", hash = "sha256:3daa93a7dde19b42076ebe84f21d34cfdaf01709a159d3d0792d1b915428ba33" },
 ]
 
 [package.optional-dependencies]
@@ -1942,6 +1958,14 @@ wheels = [
 ]
 
 [[package]]
+name = "spicy-docs-persons"
+version = "0.1.0"
+source = { url = "https://raw.githubusercontent.com/Formspec-Labs/RefSpec/0053f9c8e5003ded2317695cbc85cb77cd95140d/vendor/spicy_docs_persons-0.1.0-py3-none-any.whl" }
+wheels = [
+    { url = "https://raw.githubusercontent.com/Formspec-Labs/RefSpec/0053f9c8e5003ded2317695cbc85cb77cd95140d/vendor/spicy_docs_persons-0.1.0-py3-none-any.whl", hash = "sha256:c5c6735d504dc026cdcb160c8e6ac87749f542d60c603316f272ef83cec983b8" },
+]
+
+[[package]]
 name = "spicy-regs"
 version = "0.1.6+crsops.20261114.2"
 source = { editable = "." }
@@ -1969,7 +1993,7 @@ comments-reader = [
     { name = "pyiceberg", extra = ["pyarrow"] },
 ]
 ddk-bridge = [
-    { name = "data-design-kit" },
+    { name = "data-design-kit", extra = ["rdf"] },
 ]
 embed = [
     { name = "sentence-transformers" },
@@ -1988,7 +2012,7 @@ source-readers = [
 
 [package.dev-dependencies]
 ddk-bridge = [
-    { name = "data-design-kit" },
+    { name = "data-design-kit", extra = ["rdf"] },
 ]
 dev = [
     { name = "pre-commit" },
@@ -2000,6 +2024,9 @@ dev = [
 ]
 docs = [
     { name = "mkdocs-material" },
+]
+resolver = [
+    { name = "spicy-docs-persons" },
 ]
 source-readers = [
     { name = "deltatrack" },
@@ -2013,7 +2040,7 @@ source-readers = [
 requires-dist = [
     { name = "boto3" },
     { name = "cyclopts" },
-    { name = "data-design-kit", marker = "extra == 'ddk-bridge'", path = "vendor/data_design_kit-0.2.0-py3-none-any.whl" },
+    { name = "data-design-kit", extras = ["rdf"], marker = "extra == 'ddk-bridge'", path = "vendor/data_design_kit-0.3.4-py3-none-any.whl" },
     { name = "deltatrack", marker = "extra == 'source-readers'", path = "vendor/deltatrack-0.1.0-py3-none-any.whl" },
     { name = "duckdb", specifier = ">=1.5.3" },
     { name = "httpx" },
@@ -2030,10 +2057,10 @@ requires-dist = [
     { name = "python-dotenv" },
     { name = "pytz", specifier = ">=2026.4" },
     { name = "pyyaml" },
-    { name = "rulespec-artifacts", marker = "extra == 'source-readers'", path = "vendor/rulespec_artifacts-1.1.3-py3-none-any.whl" },
+    { name = "rulespec-artifacts", marker = "extra == 'source-readers'", path = "vendor/rulespec_artifacts-1.1.4-py3-none-any.whl" },
     { name = "sentence-transformers", marker = "extra == 'embed'" },
     { name = "smart-open", extras = ["s3"], marker = "extra == 'source-readers'", specifier = "==8.0.1" },
-    { name = "spicy-docs", extras = ["acquisition", "html", "pdf", "pdf-pypdf", "bill-diff", "courtlistener-local", "word", "yaml"], marker = "extra == 'source-readers'", path = "vendor/spicy_docs-0.85.0+readers.20261207.1-py3-none-any.whl" },
+    { name = "spicy-docs", extras = ["acquisition", "html", "pdf", "pdf-pypdf", "bill-diff", "courtlistener-local", "word", "yaml"], marker = "extra == 'source-readers'", path = "vendor/spicy_docs-0.85.0+readers.20261224.1-py3-none-any.whl" },
     { name = "spicy-docs-citations", path = "vendor/spicy_docs_citations-1.2.3+ss.kew8.20261207.43-py3-none-any.whl" },
     { name = "torch", marker = "extra == 'embed'" },
     { name = "tqdm" },
@@ -2041,7 +2068,7 @@ requires-dist = [
 provides-extras = ["operational-runner", "comments-reader", "ddk-bridge", "source-readers", "embed"]
 
 [package.metadata.requires-dev]
-ddk-bridge = [{ name = "data-design-kit", path = "vendor/data_design_kit-0.2.0-py3-none-any.whl" }]
+ddk-bridge = [{ name = "data-design-kit", extras = ["rdf"], path = "vendor/data_design_kit-0.3.4-py3-none-any.whl" }]
 dev = [
     { name = "pre-commit" },
     { name = "psutil", specifier = "==7.2.2" },
@@ -2051,12 +2078,13 @@ dev = [
     { name = "ty" },
 ]
 docs = [{ name = "mkdocs-material" }]
+resolver = [{ name = "spicy-docs-persons", url = "https://raw.githubusercontent.com/Formspec-Labs/RefSpec/0053f9c8e5003ded2317695cbc85cb77cd95140d/vendor/spicy_docs_persons-0.1.0-py3-none-any.whl" }]
 source-readers = [
     { name = "deltatrack", path = "vendor/deltatrack-0.1.0-py3-none-any.whl" },
     { name = "pypdf", specifier = "==6.14.2" },
-    { name = "rulespec-artifacts", path = "vendor/rulespec_artifacts-1.1.3-py3-none-any.whl" },
+    { name = "rulespec-artifacts", path = "vendor/rulespec_artifacts-1.1.4-py3-none-any.whl" },
     { name = "smart-open", extras = ["s3"], specifier = "==8.0.1" },
-    { name = "spicy-docs", extras = ["acquisition", "html", "pdf", "pdf-pypdf", "bill-diff", "courtlistener-local", "word", "yaml"], path = "vendor/spicy_docs-0.85.0+readers.20261207.1-py3-none-any.whl" },
+    { name = "spicy-docs", extras = ["acquisition", "html", "pdf", "pdf-pypdf", "bill-diff", "courtlistener-local", "word", "yaml"], path = "vendor/spicy_docs-0.85.0+readers.20261224.1-py3-none-any.whl" },
 ]
 
 [[package]]

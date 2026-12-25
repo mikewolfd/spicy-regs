@@ -23,8 +23,8 @@
       "physicalName": "documents.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "Docket documents",
-      "description": "One row per document posted to a docket — proposed rules, final rules, notices, supporting analyses, and public-submission stubs. Joins to `dockets` on `docket_id`; join `document_attributes` 1:1 on `document_id` for fine-grained agency `subtype` values (e.g. NPRM, Extension of Comment Period, Interim Final Rule, Withdrawal). Two payload fields are not carried: `comment` (the inline submission body) and `restrictReasonType` (why a document is withheld). Read those from the acquisition source, the raw Mirrulations payload or spicy-docs' source-native release, not from this table.",
+      "businessName": "Documents in rulemaking dockets",
+      "description": "Proposed rules, final rules, notices and supporting papers that agencies posted to Regulations.gov. Built up from several collections, so some documents may be missing or out of date.",
       "properties": [
         {
           "name": "document_id",
@@ -416,7 +416,8 @@
               "value": "Document number assigned to a Federal Register publication."
             }
           ],
-          "description": "Federal Register document number, when the document was published in the FR. Often null."
+          "description": "Federal Register document number, when the document was published in the FR. Often null.",
+          "businessName": "Federal Register document number"
         },
         {
           "name": "withdrawn",
@@ -564,7 +565,7 @@
           "description": "SHA-256 of the retained Regulations.gov document detail response. Attached files and extracted text have their own provenance."
         }
       ],
-      "dataGranularityDescription": "One row per document posted to a docket — proposed rules, final rules, notices, supporting analyses, and public-submission stubs. Joins to `dockets` on `docket_id`; join `document_attributes` 1:1 on `document_id` for fine-grained agency `subtype` values (e.g. NPRM, Extension of Comment Period, Interim Final Rule, Withdrawal). Two payload fields are not carried: `comment` (the inline submission body) and `restrictReasonType` (why a document is withheld). Read those from the acquisition source, the raw Mirrulations payload or spicy-docs' source-native release, not from this table.",
+      "dataGranularityDescription": "One document posted to a docket.",
       "tags": [
         "subject:rulemaking",
         "coverage:sampled"
@@ -674,6 +675,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "One row per document posted to a docket — proposed rules, final rules, notices, supporting analyses, and public-submission stubs. Joins to `dockets` on `docket_id`; join `document_attributes` 1:1 on `document_id` for fine-grained agency `subtype` values (e.g. NPRM, Extension of Comment Period, Interim Final Rule, Withdrawal). Two payload fields are not carried: `comment` (the inline submission body) and `restrictReasonType` (why a document is withheld). Read those from the acquisition source, the raw Mirrulations payload or spicy-docs' source-native release, not from this table."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -712,12 +718,12 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "3efd8eb073d303c9d563f786b87835750fdcbe9ca3e93d3eeafd10eeb1b2938e"
+      "value": "8d5665d464bfffa143df6cd7a450724e8f4e701f3d08aa6ea55f96206aa4437d"
     },
     {
       "vendor": "spicy-regs",
       "property": "tableJoinsSha256",
-      "value": "71d37aed0844e370cb1a799d7433a69726ad2f1547a9bff671ec50d526d10697"
+      "value": "1ccc3047c925cc11257ea2ebf3638d2e2cc68508e60b6167c71c85bde084acda"
     }
   ]
 }

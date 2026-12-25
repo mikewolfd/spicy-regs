@@ -4,7 +4,9 @@
 
 **EPA TRI reporting facilities and parent companies**
 
-Annual Toxics Release Inventory facility registry metadata (TRIFD, FRS ID, NAICS, standardized parent company, parent DUNS) from official EPA TRI Basic Data Files (forbidding broken mv_tri_basic_download).
+Annual Toxics Release Inventory facility registry metadata (TRIFD, FRS ID, NAICS, standardized parent company, parent DUNS) from official EPA TRI Basic Data Files.
+
+**One row.** One EPA TRI reporting facility per reporting year keyed by facility_year_id.
 
 **Coverage.** Window. Pinned annual EPA TRI Basic Data Files facility and standardized parent-company records (broken mv_tri_basic_download endpoint forbidden). *(measured 2026-12-23)*
 

@@ -25,7 +25,7 @@
       "logicalType": "object",
       "physicalType": "parquet",
       "businessName": "U.S. state business charters",
-      "description": "One row per jurisdiction-scoped state corporate charter filing (US-<STATE>|<charter_number>), partitioned by jurisdiction. Preserves charter numbers strictly as text (including leading zeros), keeps blank publisher status verbatim as 'unknown', and flags commercial registered-agent names and mail-drop/high-fanout addresses.",
+      "description": "One row per jurisdiction-scoped state corporate charter filing, partitioned by jurisdiction. Preserves charter numbers strictly as text (including leading zeros), keeps blank publisher status verbatim as 'unknown', and flags commercial registered-agent names and mail-drop or high-fanout addresses.",
       "properties": [
         {
           "name": "state_charter_id",
@@ -566,7 +566,7 @@
       "logicalType": "object",
       "physicalType": "parquet",
       "businessName": "Statutory registered-agent and commercial mail-drop stoplist",
-      "description": "Combined deterministic seed list and dynamic DuckDB >20-charter high-fanout brake for commercial registered-agent names, commercial RA office buildings, and PO_BOX/PMB/CMRA mail-drops. Consumed read-only by SpicyEntities Stream 4A and Stream 4B to forbid false merges and blocking collapses.",
+      "description": "Combined deterministic seed list and dynamic DuckDB >20-charter high-fanout brake for commercial registered-agent names, commercial RA office buildings, and PO Box, PMB, or CMRA mail-drops. Consumed read-only by SpicyEntities to forbid false merges and blocking collapses.",
       "properties": [
         {
           "name": "entry_kind",
@@ -704,12 +704,12 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "3efd8eb073d303c9d563f786b87835750fdcbe9ca3e93d3eeafd10eeb1b2938e"
+      "value": "8d5665d464bfffa143df6cd7a450724e8f4e701f3d08aa6ea55f96206aa4437d"
     },
     {
       "vendor": "spicy-regs",
       "property": "tableJoinsSha256",
-      "value": "71d37aed0844e370cb1a799d7433a69726ad2f1547a9bff671ec50d526d10697"
+      "value": "1ccc3047c925cc11257ea2ebf3638d2e2cc68508e60b6167c71c85bde084acda"
     }
   ]
 }

@@ -2,9 +2,13 @@
 
 # `fec_relationships`
 
-**Source-reported FEC relationship observations**
+**Links between committees, candidates and sponsors**
 
-Source-stated roles and associations. Explicit absence states (a missing field, null, empty string or list, or a reported none) are rows too, so a row is not by itself an edge.
+Roles and connections stated in Federal Election Commission records. Some rows record that a link was blank or reported as none, so don't count rows as links.
+
+**One row.** One stated link, or one blank answer, in one record.
+
+**Technical notes.** Source-stated roles and associations. Explicit absence states (a missing field, null, empty string or list, or a reported none) are rows too, so a row is not by itself an edge. Grain: One reported relationship or explicit absence state at one source location.
 
 **Coverage.** Sampled. Relationships mapped from the selected committee, candidate, bulk and original filing inputs. Missing, null, empty and reported-none states remain rows, so this is not a count of positive relationships, and it is not complete family coverage or full FEC history. *(measured 2026-09-21)*
 

@@ -2,9 +2,13 @@
 
 # `senate_financial_summary_values`
 
-**Senate financial summary values**
+**Senate office spending summary amounts**
 
-Typed numeric cells with explicit metric, unit, precision and blank-cell status.
+The dollar amounts and other figures printed in Senate spending summary tables. Covers April 2011 through March 2026, plus a few earlier pages.
+
+**One row.** One figure on one printed line.
+
+**Technical notes.** Typed numeric cells with explicit metric, unit, precision and blank-cell status.
 
 **Coverage.** Window. Selected financial summary pages from native Senate reports covering April 2011 through March 2026, plus reviewed office-summary pages from April–September 2008 and October 2010–March 2011 Part I scans. Other scan pages and unread portions of native and mixed pages remain outside the qualified reading. *(measured 2026-11-28)*
 

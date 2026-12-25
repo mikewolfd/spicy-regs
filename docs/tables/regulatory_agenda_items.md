@@ -2,10 +2,14 @@
 
 # `regulatory_agenda_items`
 
-**Regulatory Agenda items**
+**Planned rules by tracking number**
 
-One row per Regulation Identifier Number: the durable Regulatory Agenda item a RIN identifies, with how many proceedings evidence links it to and whether its scope is resolved. Keyed `agenda_item_id` (`urn:rkaf:us:rin:<rin>`), one per `rin`; joined by `agenda_item_proceedings` on `agenda_item_id`, and to `unified_agenda` on `rin`. Built by `build_regulatory_agenda`.
-Receipt retirement drops `scope_basis`. Read `scope_status` and `linked_proceeding_count` to distinguish recurring items, one linked proceeding, and unresolved items with zero or several links.
+Each rule tracking number (RIN) that agencies have used, with how many rulemakings it connects to. Some numbers are reused for recurring actions, so one number can cover more than one rulemaking.
+
+**One row.** One rule tracking number.
+
+**Technical notes.** One row per Regulation Identifier Number: the durable Regulatory Agenda item a RIN identifies, with how many proceedings evidence links it to and whether its scope is resolved. Keyed `agenda_item_id` (`urn:rkaf:us:rin:<rin>`), one per `rin`; joined by `agenda_item_proceedings` on `agenda_item_id`, and to `unified_agenda` on `rin`. Built by `build_regulatory_agenda`.
+Receipt retirement drops `scope_basis`. Read `scope_status` and `linked_proceeding_count` to distinguish recurring items, one linked proceeding, and unresolved items with zero or several links. Grain: One durable Regulatory Agenda item per RIN.
 
 **Coverage.** Derived, and bounded by its inputs: every RIN that `unified_agenda`, `dockets`, `documents` or `federal_register` states. *(measured 2026-09-28)*
 

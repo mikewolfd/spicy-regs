@@ -6,6 +6,8 @@
 
 Source reports from Schedule R Parts II through V. Organization entries, filing-level answers and individual transactions remain separate. An employer identification number (EIN) cannot establish a shared legal identity.
 
+**One row.** One direct Schedule R organization group, transaction group or Part V indicator in a filing.
+
 **Coverage.** Window. Full Form 990 returns admitted by the selected submission-year build. Local review covers the retained 2023_TEOS_XML_01A archive. The filing period can differ from the submission year. Parts I, VI and VII are outside scope. A missing item establishes no negative finding. *(measured 2026-12-20)*
 
 - **Parquet file:** `irs990_schedule_r.parquet`

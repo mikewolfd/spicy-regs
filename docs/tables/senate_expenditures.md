@@ -2,9 +2,13 @@
 
 # `senate_expenditures`
 
-**Secretary of the Senate expenditure tables**
+**Senate spending tables, as printed**
 
-One printed expenditure row, retaining cells and their stated header roles. Identity includes package, file, page, table, row and body version. A package has separate Part I and Part II files that repeat some summary pages; package ID alone is not a record key.
+Rows from the tables in the Secretary of the Senate's spending reports since January 1, 2024. Only the first 80 pages of each file are read and some pages repeat, so don't add these up.
+
+**One row.** One printed table row.
+
+**Technical notes.** One printed expenditure row, retaining cells and their stated header roles. Identity includes package, file, page, table, row and body version. A package has separate Part I and Part II files that repeat some summary pages; package ID alone is not a record key.
 
 **Coverage.** Sampled. GovInfo CDOC expenditure reports from the 2024-01-01 issue floor, limited by a per-run package cap and the first 80 pages of each file. Counts are lower bounds. Part I and Part II repeat summary pages before diverging into detailed statements. The later compensation and mail-allocation sections lie outside this page window. Page-limit evidence is retained separately from the printed main rows. *(measured 2026-09-28)*
 

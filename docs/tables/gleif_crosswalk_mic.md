@@ -6,6 +6,8 @@
 
 Official GLEIF ISO 10383 MIC to ISO 17442 LEI crosswalk.
 
+**One row.** One ISO 10383 MIC-to-LEI crosswalk pair keyed by (mic, lei).
+
 **Coverage.** Not a range. Official GLEIF MIC-to-LEI crosswalk snapshot. *(measured 2026-12-23)*
 
 - **Parquet file:** `gleif_crosswalk_mic.parquet`

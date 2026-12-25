@@ -298,6 +298,56 @@ def test_pilot_ddk_domain_tags_and_secondary_domains():
         assert ddk_custom["secondaryDomains"] == list(secondary)
 
 
+def test_geography_identifiers_match_refspec_and_retain_observation_grain():
+    definitions = json.loads(odcs._REFSPEC_BUNDLE.read_bytes())["definitions"]
+    for (table, column), key in odcs._GEOGRAPHY_FIELDS.items():
+        family = odcs.family_for_table(table)
+        assert family is not None
+        prop = _prop_by_name(_enrolled_contract(family), table, column)
+        definition = definitions[key]
+        ddk = _custom_map(prop, "ddk")
+        assert ddk["concept"] == f"urn:ddk:geography:concept:{key}"
+        assert ddk["conceptKind"] == "identifier"
+        assert ddk["conceptDescription"] == definition["description"]
+        assert prop["logicalType"] == definition["logicalType"] == "string"
+        assert prop["physicalType"] == "Utf8"
+        assert prop["logicalTypeOptions"] == definition["logicalTypeOptions"]
+        assert prop["authoritativeDefinitions"] == definition["authoritativeDefinitions"]
+        assert "multiplicity" not in _custom_map(prop, "refspec")
+
+    for table in _enrolled_contract("census-acs")["schema"]:
+        geo = "county_geoid" if "county" in table["name"] else "district_geoid"
+        key = {p["primaryKeyPosition"]: p["name"] for p in table["properties"] if p.get("primaryKey")}
+        assert key == {1: "vintage", 2: geo, 3: "measure"}
+
+
+def test_geography_requires_reviewed_context_and_string_type():
+    for table, column in [
+        ("sam_entities", "state"), ("lobbying_clients", "state"), ("fec_committees", "state"),
+        ("member_terms", "term_district"), ("state_program_approvals", "jurisdiction"),
+        ("gsa_iolp_leases", "congressional_district"), ("gsa_iolp_properties", "congressional_district"),
+        ("census_acs_congressional_district_observations", "congressional_district"),
+        ("unknown_vintage", "county_geoid"), ("unknown_vintage", "district_geoid"),
+    ]:
+        mapping, _ = odcs.resolve_refspec_mapping(table, column, {})
+        assert mapping is None or not mapping.ddk_concept.startswith("urn:ddk:geography:")
+    metadata, _ = odcs.load_table_metadata()
+    name = "census_acs_county_observations"
+    state = next(col for col in metadata[name]["columns"] if col["column_name"] == "state_code")
+    state["column_type"] = "INTEGER"
+    with pytest.raises(odcs.ODCSContractError, match="Utf8 geography"):
+        odcs.build_table_schema_object(name, metadata[name])
+
+
+def test_geography_definition_digest_is_checked_before_use(tmp_path, monkeypatch):
+    changed = tmp_path / "changed.json"
+    changed.write_bytes(odcs._REFSPEC_BUNDLE.read_bytes() + b"\n")
+    monkeypatch.setattr(odcs, "_REFSPEC_BUNDLE", changed)
+    odcs._geography_mappings.cache_clear()
+    with pytest.raises(odcs.ODCSContractError, match="digest mismatch"):
+        odcs.resolve_refspec_mapping("bill_cosponsors", "state", {})
+
+
 def test_person_identity_review_event_id_excludes_congress_event_concept():
     contract = _enrolled_contract("person-identity-decisions")
     prop = _prop_by_name(contract, "person_identity_decisions", "event_id")
@@ -1127,3 +1177,42 @@ def test_verify_family_schemas_enforces_committed_pilot_contracts_directly(tmp_p
     pq.write_table(_table_for_schema(widened), bad_dir / "amendments.parquet")
     with pytest.raises(publication.PublicationError, match=r"congress \(expected string, got int32\)"):
         local_publication._verify_family_schemas(bad_dir, "amendments", ok_root)
+
+
+def test_column_facts_reach_the_contracts_and_name_only_what_exists() -> None:
+    metadata, _ = odcs.load_table_metadata()
+    facts = odcs.load_column_facts()
+    assert odcs.column_facts_errors(facts, metadata) == []
+
+    def column(table: str, name: str) -> dict:
+        properties = odcs.build_table_schema_object(table, metadata[table])["properties"]
+        return next(prop for prop in properties if prop["name"] == name)
+
+    def semantics(table: str, name: str) -> list:
+        return [
+            item["value"] for item in column(table, name)["customProperties"]
+            if (item["vendor"], item["property"]) == ("ddk", "semantics")
+        ]
+
+    assert column("roll_call_votes", "legis_num")["businessName"] == "Measure"
+    assert "businessName" not in column("roll_call_votes", "question")
+    assert semantics("scdb_cases", "issue_area") == [{"default_aggregation": "none"}]
+    assert semantics("scdb_cases", "maj_votes") == []
+    assert semantics("cms_provider_enrollments", "incorporation_date") == [{"is_time": False}]
+    # The column can be text in one table and a number in another. Only the number is marked.
+    assert semantics("census_acs_county_observations", "vintage") == [{"default_aggregation": "none"}]
+    assert semantics("cbo_automatic_stabilizers", "vintage") == []
+
+
+def test_column_facts_about_a_missing_column_are_named() -> None:
+    metadata = {"votes": {"columns": [{"column_name": "day"}]}}
+    facts = {
+        "labels": {"gone": "Gone"},
+        "dates": {"votes": {"day": True, "night": True}},
+        "not_amounts": {"columns": ["day"], "tables": {"bills": ["code"]}},
+    }
+    assert odcs.column_facts_errors(facts, metadata) == [
+        "column_facts.yaml names gone, which no table has",
+        "column_facts.yaml names votes.night, which does not exist",
+        "column_facts.yaml names bills.code, which does not exist",
+    ]

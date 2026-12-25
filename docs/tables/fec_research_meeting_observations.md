@@ -2,9 +2,13 @@
 
 # `fec_research_meeting_observations`
 
-**FEC meeting table observations**
+**FEC meetings**
 
-One native HTML table row describing a meeting listing, read from the retained original page. Keeps meeting type, title, source date cells, links and explicit reported cancellation status. Repeated listings remain source observations, and no meeting-to-matter relation is inferred. Each row is its own witness; source_sha256 names the original and table_ordinal and table_row its table row.
+Meetings listed on the Federal Election Commission's website, with the date, type, links and whether the meeting was canceled. Covers one saved copy of the page.
+
+**One row.** One line in the meetings list.
+
+**Technical notes.** One native HTML table row describing a meeting listing, read from the retained original page. Keeps meeting type, title, source date cells, links and explicit reported cancellation status. Repeated listings remain source observations, and no meeting-to-matter relation is inferred. Each row is its own witness; source_sha256 names the original and table_ordinal and table_row its table row.
 
 **Coverage.** Sampled. Supported observations from the retained FEC meetings HTML table and its exact cells/links. The retained originals are named in fec_original_selection.json with their acquisition receipts; this declaration does not establish complete FEC history or current publication. *(measured 2026-10-01)*
 

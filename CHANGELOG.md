@@ -7,7 +7,85 @@ Entries link to the pull request that introduced the change.
 
 ## [Unreleased]
 
+### Added
+
+- **The DDK site's combined lists stay current.** After each federation refresh, a
+  second job builds the index behind every combined list the federation names, such
+  as FCC filings by proceeding, and publishes it under `ddk-indexes/`. An index
+  whose source files haven't changed is not built again.
+
+### Removed
+
+- **Two agency links that could lead to the wrong agency.** `unified_agenda` uses
+  the White House's agency codes, so its link to SpicyEntities as a
+  Regulations.gov agency code is gone: `OST` there is "Office of the Secretary".
+  `grants_opportunity_observations` no longer links to `agency_stats`: only 31 of
+  its 713 Grants.gov codes were found there. No table, column or value changes.
+
+### Fixed
+
+- **Tables that are described but not published yet no longer stop the DDK
+  catalog.** Five new IRS Form 990 tables were described on December 23 and have
+  no published files yet, so every catalog publish failed. A full publish now
+  leaves such tables out, names them in its summary, and adds them once they are
+  published. It still stops if a table already in the catalog disappears.
+- **A changed record left for a later night is no longer forgotten.** When a
+  House communication or committee meeting had changed at Congress.gov but its
+  detail was not read that night, nothing recorded that. After January 3, when
+  the 119th Congress becomes the previous one, such a record might never have
+  been listed again. Each run now names these records for the next one.
+
 ### Changed
+
+- **The DDK catalog says what unclear columns hold.** `column_facts.yaml` gives 47
+  columns a plainer name, such as "Measure" for `legis_num`, says which date counts
+  where the DDK site would pick another, and marks numbers that are codes, such as
+  the Supreme Court Database's, so they are not added up or charted. No stored name,
+  type or value changes.
+
+- **The federation refresh keeps what a site shows first.** The vendored DDK wheel is
+  now built from `417c039`. The one before dropped the front page picks, the combined
+  FCC list and the SpicyRegs feed from the published list when it refreshed it.
+
+- **Nominations save a night's progress when Congress.gov is slow.** The
+  nominations job stops asking for details 20 minutes into a run and publishes
+  what it read; the next run takes the rest, newest first. From December 20 to
+  24 the nominations job hit its 30-minute limit each night and published nothing.
+- **Bill cosponsors download in smaller pieces.** `bill_cosponsors` is written
+  in row groups of 8,000 rows instead of 32,000, so spicygov.ai can read one
+  bill's cosponsors straight from the table. Rows, order and columns are
+  unchanged.
+- **Comment counts open by saying they are posted records.** The notes on
+  `feed_summary`, `agency_stats` and `comments_index` now start with "not comments
+  received", because the DDK site shows the first sentence beside the number. No
+  value changes.
+
+- **The DDK catalog says where each table comes from and when it was published.**
+  339 of 352 tables name their original sources, with links, from
+  `explorer_sources.json`; six had the wrong or missing ones and are corrected.
+  Each table also carries its family's publish date. The vendored DDK wheel is
+  now built from `f5e45c6`. ([#512](https://github.com/mikewolfd/spicy-regs/pull/512),
+  [#513](https://github.com/mikewolfd/spicy-regs/pull/513))
+
+- **Linking tables are marked in the DDK catalog, and five links are added.**
+  Twelve tables that only join others carry the tag `kind:linking`, which the
+  DDK viewer reads to show them inside connections. Scorecard links and
+  member-vote terms now state their links to members, votes and bills; a
+  scorecard link applies only where `resolution_status` is `resolved`.
+
+- **GAO recommendations update again after GAO dropped a column.** Between
+  2026-12-21 and 2026-12-22 GAO removed Director Phone, which was never
+  published, from its export, and every run since refused the file. The reader
+  now accepts it with or without that column and still refuses any other
+  change. A download Zyte cannot complete (HTTP 520) is asked again after 2 and
+  5 minutes.
+
+- **Every dataset has a plain title, description and row meaning.** All 362
+  dictionary entries have a new `label`, `summary` and `grain`, written for a
+  reader who has never seen the data. The former summary is kept word for word
+  in `technical_notes`, which the docs, `catalog.json`, the MCP metadata and the
+  ODCS contracts (as `technicalNotes`) carry. `grain` is now required. Table
+  names, columns and keys are unchanged.
 
 - **The Unified Agenda and CFR sections tables publish without per-row
   receipts** (ss-vse3). `unified_agenda` and `cfr_sections` are marked

@@ -37,9 +37,6 @@ from urllib.parse import quote, unquote, urlsplit
 from uuid import uuid4
 
 import duckdb
-import pyarrow.parquet as pq
-
-from spicy_regs.parquet_layout import write_table
 
 CATALOG_URN = "urn:spicyentities:catalog"
 OUTPUT_SET_EXT = "urn:ddk:catalog:output-set"
@@ -335,6 +332,295 @@ SCHEME_METADATA: dict[str, dict[str, Any]] = {
         "multiplicity": "multiple",
         "resolver": None,
     },
+    # Additional Phase 2 & Wave 2/3/4 identifier schemes (100% parity with spicyentities seed-v71)
+    "google_entity_id": {
+        "label": "Google Knowledge Graph Entity ID",
+        "concept": "urn:ddk:entity:concept:google-entity-id",
+        "multiplicity": "once_per_entity",
+        "resolver": None,
+    },
+    "maplight": {
+        "label": "MapLight ID",
+        "concept": "urn:ddk:campaign-finance:concept:maplight-id",
+        "multiplicity": "once_per_entity",
+        "resolver": None,
+    },
+    "pictorial": {
+        "label": "Congressional Pictorial Directory ID",
+        "concept": "urn:ddk:legislative:concept:pictorial-id",
+        "multiplicity": "once_per_entity",
+        "resolver": None,
+    },
+    "ipeds_system": {
+        "label": "IPEDS System Code",
+        "concept": None,
+        "multiplicity": "once_per_entity",
+        "resolver": None,
+    },
+    "ipeds_unitid_previous": {
+        "label": "IPEDS Unit ID (prior tenure)",
+        "concept": None,
+        "multiplicity": "multiple",
+        "resolver": "https://nces.ed.gov/collegenavigator/?id=$1",
+    },
+    "sec_series": {
+        "label": "SEC Series ID",
+        "concept": "urn:ddk:corporate:concept:sec-series-id",
+        "multiplicity": "multiple",
+        "resolver": None,
+    },
+    "ecfr_agency": {
+        "label": "eCFR Agency Slug",
+        "concept": None,
+        "multiplicity": "multiple",
+        "resolver": None,
+    },
+    "opm_subelement": {
+        "label": "OPM EHRI Subelement Code",
+        "concept": None,
+        "multiplicity": "multiple",
+        "resolver": None,
+    },
+    "fjc_court_label": {
+        "label": "FJC Court Label Digest",
+        "concept": None,
+        "multiplicity": "multiple",
+        "resolver": None,
+    },
+    "congressional_institution": {
+        "label": "Congressional Institution ID",
+        "concept": "urn:ddk:legislative:concept:congressional-institution-id",
+        "multiplicity": "once_per_entity",
+        "resolver": None,
+    },
+    "fara_reg": {
+        "label": "DOJ FARA Registration Number",
+        "concept": "urn:ddk:lobbying:concept:fara-reg-id",
+        "multiplicity": "once_per_entity",
+        "resolver": "https://efile.fara.gov/ords/fara/f?p=1235:10:::NO::P10_REG_NUM:$1",
+        "spicygov_tables": [("fara_registrants", "registration_number")],
+    },
+    "ofac_uid": {
+        "label": "OFAC SDN Entity UID",
+        "concept": "urn:ddk:sanctions:concept:ofac-uid",
+        "multiplicity": "once_per_entity",
+        "resolver": "https://sanctionssearch.ofac.treas.gov/Details.aspx?id=$1",
+    },
+    "sam_exclusion_id": {
+        "label": "SAM.gov Exclusion Record ID",
+        "concept": "urn:ddk:procurement:concept:sam-exclusion-id",
+        "multiplicity": "multiple",
+        "resolver": None,
+    },
+    "cms_pac_id": {
+        "label": "CMS PECOS Associate Control ID",
+        "concept": "urn:ddk:healthcare:concept:cms-pac-id",
+        "multiplicity": "once_per_entity",
+        "resolver": None,
+    },
+    "cms_ccn": {
+        "label": "CMS Certification Number (CCN)",
+        "concept": "urn:ddk:healthcare:concept:cms-ccn",
+        "multiplicity": "multiple",
+        "resolver": None,
+    },
+    "npi": {
+        "label": "CMS Organization NPI (Type 2)",
+        "concept": "urn:ddk:healthcare:concept:npi",
+        "multiplicity": "once_per_entity",
+        "resolver": "https://npiregistry.cms.hhs.gov/provider-view/$1",
+    },
+    "gleif_ra_entity": {
+        "label": "GLEIF Registration Authority Entity ID",
+        "concept": "urn:ddk:corporate:concept:gleif-ra-entity-id",
+        "multiplicity": "multiple",
+        "resolver": None,
+    },
+    "bic": {
+        "label": "ISO BIC / SWIFT Code",
+        "concept": "urn:ddk:corporate:concept:iso-bic",
+        "multiplicity": "multiple",
+        "resolver": None,
+    },
+    "mic": {
+        "label": "ISO Market Identifier Code (MIC)",
+        "concept": "urn:ddk:corporate:concept:iso-mic",
+        "multiplicity": "multiple",
+        "resolver": None,
+    },
+    "pudl_ex21_sub": {
+        "label": "SEC Exhibit 21 Subsidiary Anchor",
+        "concept": None,
+        "multiplicity": "once_per_entity",
+        "resolver": None,
+    },
+    "sec_crd": {
+        "label": "SEC / FINRA CRD Number",
+        "concept": "urn:ddk:corporate:concept:sec-crd-number",
+        "multiplicity": "once_per_entity",
+        "resolver": "https://adviserinfo.sec.gov/firm/summary/$1",
+    },
+    "sec_adv_file": {
+        "label": "SEC Form ADV File Number",
+        "concept": "urn:ddk:corporate:concept:sec-adv-file-number",
+        "multiplicity": "once_per_entity",
+        "resolver": None,
+    },
+    "dotgov_domain": {
+        "label": ".gov Domain",
+        "concept": "urn:ddk:gov-infra:concept:dotgov-domain",
+        "multiplicity": "multiple",
+        "resolver": "https://$1",
+    },
+    "ocd_person": {
+        "label": "Open Civic Data Person ID",
+        "concept": "urn:ddk:legislative:concept:ocd-person-id",
+        "multiplicity": "once_per_entity",
+        "resolver": None,
+    },
+    "ocd_organization": {
+        "label": "Open Civic Data Organization ID",
+        "concept": "urn:ddk:legislative:concept:ocd-organization-id",
+        "multiplicity": "once_per_entity",
+        "resolver": None,
+    },
+    "fcc_frn": {
+        "label": "FCC Registration Number (FRN)",
+        "concept": "urn:ddk:telecom:concept:fcc-frn",
+        "multiplicity": "once_per_entity",
+        "resolver": None,
+    },
+    "epa_frs": {
+        "label": "EPA FRS Registry ID",
+        "concept": "urn:ddk:environment:concept:epa-frs-id",
+        "multiplicity": "multiple",
+        "resolver": "https://ofmpub.epa.gov/frs_public2/fii_query_detail.disp_program_facility?p_registry_id=$1",
+    },
+    "epa_tri_facility": {
+        "label": "EPA TRI Facility ID",
+        "concept": "urn:ddk:environment:concept:epa-tri-facility-id",
+        "multiplicity": "multiple",
+        "resolver": None,
+    },
+    "cisa_dotgov_org": {
+        "label": "CISA .gov Organization Anchor",
+        "concept": None,
+        "multiplicity": "once_per_entity",
+        "resolver": None,
+    },
+    "epa_tri_org": {
+        "label": "EPA TRI Facility Organization Anchor",
+        "concept": None,
+        "multiplicity": "once_per_entity",
+        "resolver": None,
+    },
+    "opm_plum_appointee": {
+        "label": "OPM Plum Book Appointee Anchor",
+        "concept": None,
+        "multiplicity": "once_per_entity",
+        "resolver": None,
+    },
+    "state_charter": {
+        "label": "U.S. State Business Charter ID",
+        "concept": "urn:ddk:corporate:concept:state-charter-id",
+        "multiplicity": "once_per_entity",
+        "resolver": None,
+        "spicygov_tables": [("state_charters", "charter_id")],
+    },
+    # seed-v73 institutional, financial, licensing, and regulatory identifier schemes
+    # (100% parity with RefSpec definitions; non-merge-key systems carry non_merge_key=True)
+    "cage": {
+        "label": "CAGE Code",
+        "concept": "urn:ddk:procurement:concept:cage",
+        "multiplicity": "multiple",
+        "resolver": None,
+        "non_merge_key": True,
+    },
+    "duns": {
+        "label": "D-U-N-S Number",
+        "concept": "urn:ddk:corporate:concept:duns",
+        "multiplicity": "multiple",
+        "resolver": None,
+        "non_merge_key": True,
+    },
+    "fed_rssd": {
+        "label": "Federal Reserve RSSD ID",
+        "concept": "urn:ddk:corporate:concept:fed-rssd",
+        "multiplicity": "once_per_entity",
+        "resolver": "https://www.ffiec.gov/npw/Institution/Profile/$1",
+    },
+    "permid": {
+        "label": "Open PermID",
+        "concept": "urn:ddk:corporate:concept:permid",
+        "multiplicity": "once_per_entity",
+        "resolver": "https://permid.org/1-$1",
+    },
+    "qcc": {
+        "label": "GLEIF QCC Entity ID",
+        "concept": "urn:ddk:corporate:concept:qcc",
+        "multiplicity": "multiple",
+        "resolver": None,
+        "non_merge_key": True,
+    },
+    "nrc_docket": {
+        "label": "NRC Docket Number",
+        "concept": "urn:ddk:energy:concept:nrc-docket",
+        "multiplicity": "multiple",
+        "resolver": None,
+        "non_merge_key": True,
+    },
+    "faa_n_number": {
+        "label": "FAA Aircraft N-Number",
+        "concept": "urn:ddk:transportation:concept:faa-n-number",
+        "multiplicity": "multiple",
+        "resolver": None,
+        "non_merge_key": True,
+    },
+    "fcc_facility_id": {
+        "label": "FCC Broadcast Facility ID",
+        "concept": "urn:ddk:telecom:concept:fcc-facility-id",
+        "multiplicity": "multiple",
+        "resolver": None,
+        "non_merge_key": True,
+    },
+    "pcaob_firm_id": {
+        "label": "PCAOB Registered Firm ID",
+        "concept": "urn:ddk:corporate:concept:pcaob-firm-id",
+        "multiplicity": "once_per_entity",
+        "resolver": "https://rasr.pcaobus.org/Firms/FirmSummaryPublic.aspx?FirmID=$1",
+    },
+    "olms_file_num": {
+        "label": "DOL OLMS File Number",
+        "concept": "urn:ddk:labor:concept:olms-file-num",
+        "multiplicity": "multiple",
+        "resolver": None,
+        "non_merge_key": True,
+    },
+    "faca_committee_id": {
+        "label": "GSA FACA Committee ID",
+        "concept": "urn:ddk:regulatory:concept:faca-committee-id",
+        "multiplicity": "once_per_entity",
+        "resolver": None,
+    },
+    "ncua_charter": {
+        "label": "NCUA Credit Union Charter Number",
+        "concept": "urn:ddk:corporate:concept:ncua-charter",
+        "multiplicity": "once_per_entity",
+        "resolver": None,
+    },
+    "ferc_cid": {
+        "label": "FERC Company Identifier (CID)",
+        "concept": "urn:ddk:energy:concept:ferc-cid",
+        "multiplicity": "once_per_entity",
+        "resolver": None,
+    },
+    "dol_ebsa_ein_pn": {
+        "label": "DOL EBSA Form 5500 Plan Key (EIN-PN)",
+        "concept": "urn:ddk:labor:concept:dol-ebsa-ein-pn",
+        "multiplicity": "multiple",
+        "resolver": None,
+        "non_merge_key": True,
+    },
 }
 
 #: Friendly aliases accepted by resolve_identifier (e.g. "uei" -> "sam", "cik" -> "sec").
@@ -343,7 +629,8 @@ SCHEME_ALIASES: dict[str, str] = {
     "sam_uei": "sam",
     "cik": "sec",
     "sec_cik": "sec",
-    "npi": "nppes",
+    "nppes_npi": "nppes",
+    "org_npi": "npi",
     "bioguide_id": "bioguide",
     "committee_id": "fec_committee",
     "candidate_id": "fec_candidate",
@@ -360,7 +647,106 @@ SCHEME_ALIASES: dict[str, str] = {
     "scdb_justice_id": "scdb_justice",
     "nomination_id": "senate_nomination",
     "senate_nomination_id": "senate_nomination",
+    "fara": "fara_reg",
+    "fara_reg_num": "fara_reg",
+    "fara_registration": "fara_reg",
+    "ofac": "ofac_uid",
+    "exclusion_id": "sam_exclusion_id",
+    "pac_id": "cms_pac_id",
+    "ccn": "cms_ccn",
+    "crd": "sec_crd",
+    "crd_number": "sec_crd",
+    "adv_file": "sec_adv_file",
+    "frn": "fcc_frn",
+    "frs": "epa_frs",
+    "tri_facility": "epa_tri_facility",
+    "swift": "bic",
+    "iso_bic": "bic",
+    "iso_mic": "mic",
+    "domain": "dotgov_domain",
+    "gov_domain": "dotgov_domain",
+    "charter": "state_charter",
+    "state_charter_id": "state_charter",
+    "plum": "opm_plum_appointee",
+    "cage_code": "cage",
+    "duns_number": "duns",
+    "rssd": "fed_rssd",
+    "rssd_id": "fed_rssd",
+    "open_permid": "permid",
+    "qcc_id": "qcc",
+    "pcaob": "pcaob_firm_id",
+    "olms": "olms_file_num",
+    "faca": "faca_committee_id",
+    "ncua": "ncua_charter",
+    "ferc": "ferc_cid",
+    "ebsa_ein_pn": "dol_ebsa_ein_pn",
 }
+
+#: Single-kind person identifier schemes (parity with spicyentities/guards.py PERSON_SYSTEMS).
+PERSON_IDENTIFIER_SCHEMES: frozenset[str] = frozenset(
+    {
+        "bioguide",
+        "bioguide_previous",
+        "ballotpedia",
+        "bonica_rid",
+        "courtlistener_person",
+        "cspan",
+        "ct_witness_appearance",
+        "fec_candidate",
+        "fjc",
+        "google_entity_id",
+        "govtrack",
+        "house_history",
+        "icpsr",
+        "lda_lobbyist",
+        "lis",
+        "maplight",
+        "nppes",
+        "ocd_person",
+        "opensecrets",
+        "opm_plum_appointee",
+        "pictorial",
+        "scdb_justice",
+        "sec_person",
+        "senate_nomination",
+        "thomas",
+        "votesmart",
+        "wikidata",
+        "wikipedia",
+    }
+)
+
+#: Single-kind organization identifier schemes (all non-person schemes in SCHEME_METADATA except dual-lookup ``npi``).
+ORGANIZATION_IDENTIFIER_SCHEMES: frozenset[str] = frozenset(SCHEME_METADATA) - PERSON_IDENTIFIER_SCHEMES - {"npi"}
+
+#: Hard non-merge-key identifier schemes (crosswalk/facility/asset/plan/directory keys never used as standalone merge anchors).
+NON_MERGE_KEY_SCHEMES: frozenset[str] = frozenset(
+    {
+        "ein",
+        "cms_ccn",
+        "dotgov_domain",
+        "epa_frs",
+        "epa_tri_facility",
+        "cage",
+        "duns",
+        "qcc",
+        "nrc_docket",
+        "faa_n_number",
+        "fcc_facility_id",
+        "olms_file_num",
+        "dol_ebsa_ein_pn",
+    }
+)
+
+
+def infer_entity_kind_for_scheme(scheme: str) -> str | None:
+    """Infer ``'person'`` or ``'organization'`` for known single-kind schemes (``None`` for ``npi`` or unknown)."""
+    norm = normalize_scheme(scheme)
+    if norm in PERSON_IDENTIFIER_SCHEMES:
+        return "person"
+    if norm in ORGANIZATION_IDENTIFIER_SCHEMES:
+        return "organization"
+    return None
 
 
 class SpicyEntitiesCatalogError(RuntimeError):
@@ -588,14 +974,23 @@ class SpicyEntitiesCatalog:
             return {"resolved": False, "reason": "empty_identifier", "source_system": system}
 
         kind_sql = "AND entity_kind = ?" if entity_kind else ""
-        params: list[Any] = [system, ident] + ([entity_kind] if entity_kind else [])
+        if system == "npi" and entity_kind == "person":
+            sys_clause = "source_system = ?"
+            sys_params: list[Any] = ["nppes"]
+        elif system == "npi" and entity_kind is None:
+            sys_clause = "source_system IN (?, ?)"
+            sys_params = ["npi", "nppes"]
+        else:
+            sys_clause = "source_system = ?"
+            sys_params = [system]
+        params: list[Any] = [*sys_params, ident] + ([entity_kind] if entity_kind else [])
         rows = self._con.execute(
             f"""
             SELECT entity_kind, source_system, source_identifier,
                    COALESCE(person_id, org_id) AS entity_id,
                    is_primary, CAST(valid_from AS VARCHAR), CAST(valid_through AS VARCHAR)
             FROM {self._pq('linked/entity-identifiers')}
-            WHERE source_system = ? AND source_identifier = ? {kind_sql}
+            WHERE {sys_clause} AND source_identifier = ? {kind_sql}
             ORDER BY valid_through IS NOT NULL, is_primary DESC, entity_id
             """,
             params,
@@ -1174,6 +1569,10 @@ class SpicyEntitiesCatalog:
         internal IDs, and zero ``sec_person`` / ``sec_insider`` /
         ``sec_reporting_trust`` / quarantined entities or identifiers).
         """
+        # Only the offline browser exporter needs Arrow. The serving image omits it.
+        import pyarrow.parquet as pq
+        from spicy_regs.parquet_layout import write_table
+
         out = Path(output_dir).expanduser().resolve()
         out.mkdir(parents=True, exist_ok=True)
 

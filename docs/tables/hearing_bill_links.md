@@ -2,9 +2,13 @@
 
 # `hearing_bill_links`
 
-**Hearing-to-bill links**
+**Bills discussed at hearings**
 
-One row per package revision, bill and link source, keyed by package_id, last_modified, bill_id and link source.
+Bills listed on the cover of selected published hearings. A hearing may have covered other bills that aren't on its cover.
+
+**One row.** One bill linked to one hearing.
+
+**Technical notes.** One row per package revision, bill and link source, keyed by package_id, last_modified, bill_id and link source.
 
 **Coverage.** Sampled. Bill references that the selected hearing packages' MODS records state on their cover. It does not show bills named only in constituent records, agendas, bill actions or transcript text, and does not measure recall; agenda acquisition remains deferred. *(measured 2026-09-28)*
 

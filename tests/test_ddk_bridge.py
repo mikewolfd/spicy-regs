@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from hashlib import sha256
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from importlib.util import find_spec
 import io
 import json
 from pathlib import Path
 import threading
+from types import SimpleNamespace
 from typing import Any
 import urllib.error
 import urllib.request
@@ -17,7 +20,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
-from spicy_regs import ddk_bridge, generation_retention as retention, odcs_contracts
+from spicy_regs import ddk_bridge, generation_retention as retention, key_index, odcs_contracts, table_joins
 from spicy_regs.sources import cloudflare, publication as pub, r2
 
 
@@ -399,6 +402,14 @@ def _seed_pilot_subset_bucket(
             "tables": tables_entry,
         }
 
+    # A partial catalog still reads the complete publication index.
+    if "rulemaking" in families:
+        for table in ("dockets", "documents", "federal_register", "fr_docket_links", "unified_agenda"):
+            owner = table.replace("_", "-")
+            pub_families.setdefault(owner, {
+                "artifactDigest": "sha256:" + sha256(owner.encode()).hexdigest(),
+                "tables": {table + ".parquet": {"sha256": "sha256:" + "a" * 64, "byteSize": 100}},
+            })
     pub_doc = {"format": "spicy-regs-publication", "version": 2, "families": pub_families}
     pub_bytes = json.dumps(pub_doc, sort_keys=True).encode()
     pub_etag = server.seed(pub.INDEX_V2_KEY, pub_bytes, content_type="application/json", cache_control="no-store")
@@ -440,6 +451,10 @@ def _seed_pilot_subset_bucket(
             "format_version": 2,
             "snapshot_id": snap_id,
             "asserted_at": rulemaking_asserted_at,
+            "inputs": {"native_inputs": {
+                key: {"publication": pub.table_pin(pub_doc, key + ".parquet")}
+                for key in ("dockets", "documents", "federal_register", "fr_docket_links", "unified_agenda")
+            }},
             "artifacts": rm_artifacts,
         }
         rm_manifest_bytes = json.dumps(rm_manifest, sort_keys=True).encode()
@@ -473,8 +488,18 @@ def test_lazy_import_missing_ddk_gives_clear_import_error_hint(monkeypatch: pyte
 
     monkeypatch.setattr(ddk_bridge.importlib, "import_module", _missing_ddk)
     assert ddk_bridge.ddk_bridge_available() is False
+    assert ddk_bridge._ddk_accepts_key_index_footer_sha256() is False
     with pytest.raises(ImportError, match="ddk-bridge"):
         ddk_bridge._load_ddk_publication()
+    with pytest.raises(ImportError, match="ddk-bridge"):
+        ddk_bridge._load_ddk_federation()
+    fed_adapter = ddk_bridge.Boto3BridgeStorageAdapter(
+        _LoopbackR2Server(), bucket="spicy-regs", bridge_prefix=ddk_bridge.FEDERATION_PREFIX,
+    )
+    with pytest.raises(ImportError, match="ddk-bridge"):
+        fed_adapter.put_bytes(
+            f"{ddk_bridge.FEDERATION_PREFIX}/objects/{'a' * 64}/profile.json", b"{}", if_none_match=True,
+        )
 
 
 def test_storage_adapter_hard_refuses_parquet_put_and_out_of_prefix_writes() -> None:
@@ -783,6 +808,42 @@ def test_full_table_layers_cover_the_export_inventory() -> None:
     assert classify("cbo_projection_error_summary_stats") == layer("source", "source_record", "publisher")
 
 
+def _named_sources(*tables: tuple[str, str]) -> dict[str, list[str]]:
+    collected: Any = [SimpleNamespace(family=family, table_name=name) for family, name in tables]
+    stated = ddk_bridge._publisher_discovery(collected)
+    return {
+        record["target"]["dataset"]: [publisher["name"] for publisher in record["publishers"]]
+        for record in stated["records"]
+    }
+
+
+def test_sources_are_named_by_table_then_family_and_left_out_when_unknown() -> None:
+    assert _named_sources(
+        ("bill-family", "cbo_estimate_cards"),
+        ("fara", "fara_filings"),
+        ("scorecards", "scorecard_items"),
+        ("not-listed", "not_listed"),
+    ) == {
+        "cbo-estimate-cards": ["Congressional Budget Office"],
+        "fara-filings": ["Department of Justice Foreign Agents Registration Act (FARA) filings"],
+    }
+
+
+def test_every_enrolled_table_with_sources_fits_the_discovery_limits() -> None:
+    tables: Any = [
+        SimpleNamespace(family=path.name.removesuffix(".odcs.json"), table_name=schema["name"])
+        for path in sorted((odcs_contracts.DEFAULT_ODCS_DIR / "families").glob("*.odcs.json"))
+        for schema in json.loads(path.read_text(encoding="utf-8"))["schema"]
+    ]
+    stated = ddk_bridge._publisher_discovery(tables)
+    # The site reads at most 1,024 records, 20 publishers in each and 512 KiB in all.
+    assert 300 < len(stated["records"]) <= 1024
+    assert all(len(record["publishers"]) <= 20 for record in stated["records"])
+    assert all(item["url"].startswith("https://") for record in stated["records"] for item in record["publishers"])
+    # DDK adds each table's contract to its record, about 350 bytes.
+    assert len(json.dumps(stated)) + 350 * len(stated["records"]) < 512 * 1024
+
+
 def test_derivations_and_read_presets_reference_known_tables_and_columns() -> None:
     all_derivs = ddk_bridge._all_derivations()
     assert len(all_derivs) >= 120
@@ -813,10 +874,65 @@ def test_derivations_and_read_presets_reference_known_tables_and_columns() -> No
         assert set(lk["fields"]) <= set(schema.names), lk
         assert lk["cardinality"] in {"one-to-many", "partial", "many-to-many"}
 
+    assert {
+        ("cms_open_payments_summaries", ("native_id",)),
+        ("cms_open_payments_summaries", ("npi",)),
+        ("court_opinion_clusters", ("scdb_id",)),
+        ("court_opinions", ("author_id",)),
+        ("court_parentheticals", ("described_opinion_id",)),
+        ("hearing_transcripts", ("congress", "chamber", "event_id")),
+        ("lobbying_filings", ("client_id",)),
+        ("lobbying_filings", ("registrant_id",)),
+        ("sam_opportunity_observations", ("naics_code_raw",)),
+    } <= set(key_index.SECOND_KEYS)
+    for table, key_columns in key_index.SECOND_KEYS:
+        family = odcs_contracts.family_for_table(table)
+        assert family is not None
+        loaded = odcs_contracts.load_enrolled_family_contract(family)
+        assert loaded is not None
+        schema = odcs_contracts.contract_declared_schemas(loaded[0])[table]
+        for column in key_columns:
+            key_index._unwrap_identity_type(schema.field(column).type, column)  # raises unless indexable
+    assert len(set(key_index.SECOND_KEYS)) == len(key_index.SECOND_KEYS)
+
     for table, guidance in ddk_bridge._TABLE_SCOPE_GUIDANCE.items():
         assert table in ddk_bridge.TABLE_LAYERS
-        assert guidance.get("purpose")
         assert guidance.get("limitations")
+
+
+def _contract_properties(table: str) -> dict[str, Any]:
+    family = odcs_contracts.family_for_table(table)
+    assert family is not None
+    loaded = odcs_contracts.load_enrolled_family_contract(family)
+    assert loaded is not None
+    schema = next(item for item in loaded[0]["schema"] if item["name"] == table)
+    return {prop["name"]: prop for prop in schema["properties"]}
+
+
+def test_linking_tables_are_known_and_their_copied_ids_link_to_a_single_key() -> None:
+    assert ddk_bridge.LINKING_TABLES <= ddk_bridge.TABLE_LAYERS.keys()
+    tables = {name for child, _, parent, _, _ in ddk_bridge._COPIED_ID_LINKS for name in (child, parent)}
+    props = {table: _contract_properties(table) for table in tables}
+    links = list(ddk_bridge._copied_id_relationships(props))
+    assert len(links) == len(ddk_bridge._COPIED_ID_LINKS) == 5
+    for child, column, parent, when, _ in ddk_bridge._COPIED_ID_LINKS:
+        assert props[child][column]["logicalType"] == props[parent][column]["logicalType"]
+        assert [name for name, prop in props[parent].items() if prop.get("primaryKey")] == [column]
+        assert when is None or props[child][when["field"]]["logicalType"] == "string"
+    resolved = {link["source"]["dataset"]: link["source"].get("when") for link in links}
+    assert resolved["scorecard-member-links"] == {"field": "resolution_status", "equals": "resolved"}
+    # A release without the other table, or without the column, states no link.
+    assert not list(ddk_bridge._copied_id_relationships({"member_vote_terms": props["member_vote_terms"]}))
+
+
+def test_other_agency_code_lists_are_not_linked_as_regulations_gov_codes() -> None:
+    """Unified Agenda and OIRA use White House codes, and Grants.gov has its own, so a match can be another agency."""
+    other_lists = {"unified_agenda", "oira_reviews", "oira_meetings", "grants_opportunity_observations"}
+    assert not [
+        link for link in ddk_bridge.CROSS_CATALOG_LINKS
+        if link.source_table in other_lists and link.source_column == "agency_code"
+    ]
+    assert not [join for join in table_joins.JOINS if join.child in other_lists and join.parent == "agency_stats"]
 
 
 def test_e2e_scope_guidance_and_lookup_keys_published_into_catalog() -> None:
@@ -869,20 +985,22 @@ def test_e2e_scope_guidance_and_lookup_keys_published_into_catalog() -> None:
         ds_by_alias = {ds["alias"]: ds for ds in catalog_doc["datasets"]}
         awards_desc = ds_by_alias["usaspending-awards"]["contract"]["description"]
         assert "Denali Commission" in awards_desc["limitations"]
-        assert "513" in awards_desc["limitations"]
+        assert "fiscal year 2025" in awards_desc["limitations"]
         noms_desc = ds_by_alias["nominations"]["contract"]["description"]
-        assert "108–119" in noms_desc["limitations"]
+        assert "108th Congress (2003) to the 119th" in noms_desc["limitations"]
         grants_desc = ds_by_alias["grants-opportunity-observations"]["contract"]["description"]
-        assert "Grants.gov" in grants_desc["limitations"]
+        assert "not grants that were awarded or paid" in grants_desc["limitations"]
         recip_desc = ds_by_alias["usaspending-recipients"]["contract"]["description"]
-        assert "trailing-12-month" in recip_desc["limitations"]
+        assert "12 months before each update" in recip_desc["limitations"]
         press_desc = ds_by_alias["press-releases"]["contract"]["description"]
-        assert "Appropriations" in press_desc["limitations"]
-        assert "appropriations.house.gov" in press_desc["limitations"]
+        assert "only the House and Senate Appropriations committees" in press_desc["limitations"]
         sc_desc = ds_by_alias["scorecards"]["contract"]["description"]
-        assert "lcv:2025" in sc_desc["limitations"]
+        assert "selected group of organizations" in sc_desc["limitations"]
         pub_desc = ds_by_alias["scorecard-publishers"]["contract"]["description"]
-        assert "publisher_id" in pub_desc["limitations"]
+        assert "not every group that rates members of Congress" in pub_desc["limitations"]
+
+        marked = {alias for alias, ds in ds_by_alias.items() if "kind:linking" in ds["contract"].get("tags", ())}
+        assert marked == {"scorecard-item-links", "scorecard-member-links"}
 
         project_exts = catalog_doc["extensions"]["urn:ddk:catalog:assembly"]["projectExtensions"][0]["extensions"]
         preset_ids = {p["id"] for p in project_exts["urn:ddk:read-presets"]}
@@ -895,6 +1013,542 @@ def test_e2e_scope_guidance_and_lookup_keys_published_into_catalog() -> None:
             "scorecard-publishers-directory",
             "published-scorecard-editions",
         } <= preset_ids
+
+
+KEY_INDEX_FAMILIES = ("bill-family", "court-citations")
+# These fixture families have two seeded primary indexes and the following linked columns.
+EXPECTED_SECOND_KEYS = {
+    "court-citation-map": [["cited_opinion_id"]],
+    "court-citations": [["cluster_id"]],
+    "court-parentheticals": [["described_opinion_id"], ["describing_opinion_id"]],
+}
+SECOND_KEY_COUNT = sum(map(len, EXPECTED_SECOND_KEYS.values()))
+
+
+def _seed_key_indexes(srv: _LoopbackR2Server, collection: ddk_bridge.PilotCollection) -> dict[str, Any]:
+    """Publish an index file and manifest entry for each second key and primary-key identity of ``collection``."""
+    sections: dict[str, dict[str, Any]] = {"tables": {}, key_index.SECOND_KEYS_SECTION: {}}
+
+    def add(section: str, name: str, table: ddk_bridge.CollectedTable, columns: list[str], **extra: Any) -> None:
+        body = f"index of {name} by {columns}".encode()
+        digest = sha256(body).hexdigest()
+        srv.seed(f"key-indexes/v1/{digest}.parquet", body)
+        sections[section][name] = {
+            "key": f"key-indexes/v1/{digest}.parquet",
+            "sha256": f"sha256:{digest}",
+            "byteSize": len(body),
+            "rows": sum(m.rows for m in table.members),
+            "identity": columns,
+            "members": [{"sha256": f"sha256:{m.sha256}", "rows": m.rows, "byteSize": m.size} for m in table.members],
+            **extra,
+        }
+
+    tables = {table.table_name: table for table in collection.tables}
+    for name in ("bill_sections", "court_citations"):
+        add("tables", name, tables[name], [tables[name].arrow_schema.names[0]], unique=True)
+    for name, columns in key_index.SECOND_KEYS:
+        if name in tables:
+            add(
+                key_index.SECOND_KEYS_SECTION,
+                key_index.index_id(name, columns),
+                tables[name],
+                list(columns),
+                unique=False,
+                footerSha256=sha256(f"footer:{name}:{columns}".encode()).hexdigest(),
+            )
+    return key_index.make_manifest(sections["tables"], sections[key_index.SECOND_KEYS_SECTION])
+
+
+def test_key_indexes_are_listed_only_for_the_exact_files_the_release_pins(monkeypatch: pytest.MonkeyPatch) -> None:
+    with _LoopbackR2Server(require_explicit_ua=True) as srv:
+        _seed_pilot_subset_bucket(srv, families=KEY_INDEX_FAMILIES)
+        fetcher = ddk_bridge.AnonymousPublicFetcher(srv.base_url, allow_insecure_http=True)
+        collection = ddk_bridge.collect_pilot_external_tables(
+            families=KEY_INDEX_FAMILIES, public_base_url=srv.base_url, fetcher=fetcher, allow_insecure_http=True,
+        )
+        # The seeded bill_sections parts hold identical bytes. Tell them apart, or their order could not matter.
+        collection = replace(collection, tables=tuple(
+            replace(t, members=(replace(t.members[0], sha256="1" * 64), *t.members[1:]))
+            if t.table_name == "bill_sections" else t for t in collection.tables
+        ))
+        sizes = {t.table_name: sum(m.size for m in t.members) for t in collection.tables}
+        manifest = _seed_key_indexes(srv, collection)
+        second = manifest[key_index.SECOND_KEYS_SECTION]
+        everything = {
+            "bill-sections": [manifest["tables"]["bill_sections"]["identity"]],
+            **EXPECTED_SECOND_KEYS,
+            "court-citations": sorted([
+                manifest["tables"]["court_citations"]["identity"], *EXPECTED_SECOND_KEYS["court-citations"],
+            ]),
+        }
+        # Only these two identities are large enough to list here.
+        monkeypatch.setattr(
+            ddk_bridge, "KEY_INDEX_IDENTITY_MIN_BYTES", min(sizes["bill_sections"], sizes["court_citations"])
+        )
+        large = {name for name, size in sizes.items() if size >= ddk_bridge.KEY_INDEX_IDENTITY_MIN_BYTES}
+        unindexed = sorted(large - {"bill_sections", "court_citations"})
+
+        def collect(changed: dict[str, Any]) -> tuple[dict[str, list], dict[str, Any], list[dict[str, Any]]]:
+            srv.seed(key_index.MANIFEST_KEY, json.dumps(changed).encode())
+            extension, report = ddk_bridge.collect_key_indexes(collection, fetcher)
+            indexes = extension["indexes"] if extension else []
+            listed: dict[str, list] = {}
+            for index in indexes:
+                listed.setdefault(index["dataset"], []).append(index["columns"])
+            assert report["matched"] == len(indexes)
+            return {name: sorted(keys) for name, keys in listed.items()}, report, indexes
+
+        listed, report, indexes = collect(manifest)
+        assert listed == everything
+        assert set(report["absent_reasons"]) == set(unindexed)
+        assert set(report["absent_reasons"].values()) <= {"missing_manifest_entry", "no_declared_identity"}
+        assert report == {
+            "manifest": "read",
+            "matched": sum(map(len, everything.values())),
+            "mismatched": [],
+            "absent": unindexed,
+            "unlistable": [],
+            "absent_reasons": report["absent_reasons"],
+        }
+        entry = second["court_citation_map.cited_opinion_id"]
+        assert [i for i in indexes if i["dataset"] == "court-citation-map"] == [{
+            "dataset": "court-citation-map",
+            "columns": ["cited_opinion_id"],
+            "url": f"{srv.base_url}/{entry['key']}",
+            "sha256": entry["sha256"].removeprefix("sha256:"),
+            "byteSize": entry["byteSize"],
+            "rows": entry["rows"],
+            "unique": False,
+            **({"footerSha256": entry["footerSha256"]} if find_spec("ddk") is not None else {}),
+        }]
+        assert [i["unique"] for i in indexes if i["dataset"] == "bill-sections"] == [True]
+
+        def changed_entry(section: str, name: str, **change: Any) -> dict[str, Any]:
+            return {**manifest, section: {**manifest[section], name: {**manifest[section][name], **change}}}
+
+        # The same files in another order put every row position in the wrong place.
+        members = manifest["tables"]["bill_sections"]["members"]
+        for bad in (members[::-1], members[:1], [{**members[0], "rows": 4}, members[1]],
+                    [{**members[0], "byteSize": 1}, members[1]], [{**members[0], "sha256": "sha256:" + "0" * 64}, members[1]]):
+            listed, report, _ = collect(changed_entry("tables", "bill_sections", members=bad))
+            assert listed == {k: v for k, v in everything.items() if k != "bill-sections"}
+            assert len(report["mismatched"]) == 1 and report["mismatched"][0].startswith("bill_sections.")
+
+        # A column the public contract lacks, and more columns than the extension allows.
+        for columns in (["cited_opinion_id", "internal_note"], [f"c{i}" for i in range(9)]):
+            listed, report, _ = collect(changed_entry("tables", "court_citations", identity=columns))
+            assert listed["court-citations"] == [["cluster_id"]]
+            assert report["unlistable"] == [".".join(["court_citations", *columns])]
+
+        # No entry, and an entry whose file is gone.
+        no_entry = {k: v for k, v in second.items() if k != "court_citations.cluster_id"}
+        _, report, _ = collect({**manifest, key_index.SECOND_KEYS_SECTION: no_entry})
+        assert "court_citations.cluster_id" in report["absent"]
+        # A file of another size is not the file the entry describes.
+        for body in (b"short", None):
+            srv.seed(entry["key"], body) if body else srv.objects.pop(entry["key"])
+            listed, report, _ = collect(manifest)
+            assert "court-citation-map" not in listed and "court_citation_map.cited_opinion_id" in report["absent"]
+
+
+def test_only_a_refusal_of_the_key_indexes_builds_the_catalog_again_without_them(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    offered = {"schemaVersion": 1, "indexes": [{"dataset": "a"}, {"dataset": "b"}]}
+    attempts: list[Any] = []
+    collection: Any = None
+
+    def run(*problems: Exception) -> dict[str, Any]:
+        """Build with ``offered``; each attempt raises the next of ``problems`` while any remain."""
+        remaining = list(problems)
+
+        def build(collection: Any, *, key_indexes: Any = None, **options: Any) -> Any:
+            attempts.append(key_indexes)
+            if remaining:
+                raise remaining.pop(0)
+            extensions = {ddk_bridge.KEY_INDEXES_EXT: key_indexes} if key_indexes else {}
+            (tmp_path / "catalog.ddk.json").write_text(json.dumps({"extensions": extensions}))
+            return SimpleNamespace(catalog_dir=tmp_path)
+
+        attempts.clear()
+        monkeypatch.setattr(ddk_bridge, "build_pilot_bridge_bundle", build)
+        report: dict[str, Any] = {}
+        ddk_bridge._build_bundle_with_key_indexes(collection, offered, report)
+        return report
+
+    assert run() == {"listed": 2} and attempts == [offered]
+
+    refused = ddk_bridge._catalog_error("CATALOG-KEY-INDEX", "entry 1 is bad")
+    report = run(refused)
+    assert attempts == [offered, None] and report["listed"] == 0
+    assert report["refused"].startswith("CATALOG-KEY-INDEX: ") and "entry 1 is bad" in report["refused"]
+
+    # Any other error stops the publish at once, even if its message names the extension.
+    for code in ("CATALOG-PUBLICATION", "CATALOG-DISCLOSURE", "CATALOG-REMOTE-IO"):
+        other = ddk_bridge._catalog_error(code, f"stop {ddk_bridge.KEY_INDEXES_EXT}")
+        with pytest.raises(type(other), match="stop"):
+            run(other)
+        assert attempts == [offered]
+    # So does an error in the second build, and there is no third.
+    with pytest.raises(type(refused), match="stop"):
+        run(refused, ddk_bridge._catalog_error("CATALOG-KEY-INDEX", "stop"))
+    assert attempts == [offered, None]
+
+    # Missing or null extensions block in catalog.ddk.json does not raise KeyError/AttributeError.
+    def build_no_ext(collection: Any, *, key_indexes: Any = None, **options: Any) -> Any:
+        (tmp_path / "catalog.ddk.json").write_text(json.dumps({"extensions": None}))
+        return SimpleNamespace(catalog_dir=tmp_path)
+
+    monkeypatch.setattr(ddk_bridge, "build_pilot_bridge_bundle", build_no_ext)
+    no_ext_report: dict[str, Any] = {}
+    ddk_bridge._build_bundle_with_key_indexes(collection, None, no_ext_report)
+    assert no_ext_report == {"listed": 0}
+
+
+def test_key_indexes_isolate_malformed_entries_truthful_unique_and_footer_gating(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    with _LoopbackR2Server(require_explicit_ua=True) as srv:
+        _seed_pilot_subset_bucket(srv, families=KEY_INDEX_FAMILIES)
+        fetcher = ddk_bridge.AnonymousPublicFetcher(srv.base_url, allow_insecure_http=True)
+        collection = ddk_bridge.collect_pilot_external_tables(
+            families=KEY_INDEX_FAMILIES, public_base_url=srv.base_url, fetcher=fetcher, allow_insecure_http=True,
+        )
+        sizes = {t.table_name: sum(m.size for m in t.members) for t in collection.tables}
+        monkeypatch.setattr(
+            ddk_bridge, "KEY_INDEX_IDENTITY_MIN_BYTES", min(sizes["bill_sections"], sizes["court_citations"])
+        )
+        base_manifest = _seed_key_indexes(srv, collection)
+        total = len(base_manifest["tables"]) + SECOND_KEY_COUNT
+        valid_cc = dict(base_manifest["tables"]["court_citations"])
+        valid_sk = dict(base_manifest[key_index.SECOND_KEYS_SECTION]["court_citation_map.cited_opinion_id"])
+
+        # 1. Per-entry isolation: ANY malformed entry on one key routes only itself into unlistable;
+        #    every remaining valid index still loads without throwing KeyError/TypeError.
+        malformed_tables_cases: list[Any] = [
+            "corrupted-string",
+            {},
+            {**valid_cc, "identity": "id"},
+            {**valid_cc, "identity": [123]},
+            {**valid_cc, "identity": []},
+            {**valid_cc, "identity": ["citation_id", "citation_id"]},
+            {**valid_cc, "members": "not-a-list"},
+            {**valid_cc, "members": [{"rows": 2}]},
+            {**valid_cc, "rows": 0},
+            {**valid_cc, "rows": True},
+            {**valid_cc, "rows": valid_cc["rows"] + 1},
+            {**valid_cc, "byteSize": 0},
+            {**valid_cc, "byteSize": True},
+            {**valid_cc, "sha256": "not-hex"},
+            {k: v for k, v in valid_cc.items() if k != "key"},
+            {**valid_cc, "key": "key-indexes/v1/" + "0" * 64 + ".parquet"},
+            {**valid_cc, "unique": "yes"},
+            {**valid_cc, "footerSha256": "bad-digest"},
+        ]
+        for bad_entry in malformed_tables_cases:
+            mutated = {
+                **base_manifest,
+                "tables": {**base_manifest["tables"], "court_citations": bad_entry},
+            }
+            srv.seed(key_index.MANIFEST_KEY, json.dumps(mutated).encode())
+            ext, report = ddk_bridge.collect_key_indexes(collection, fetcher)
+            assert ext is not None
+            assert report["matched"] == total - 1, (bad_entry, report)
+            assert len(report["unlistable"]) == 1, (bad_entry, report)
+            assert set(report["unlistable_reasons"]) == set(report["unlistable"])
+
+        # Nested (non-scalar) column on bill_sections (match_path) is caught as unlistable.
+        bs_valid = base_manifest["tables"]["bill_sections"]
+        nested_mutated = {
+            **base_manifest,
+            "tables": {**base_manifest["tables"], "bill_sections": {**bs_valid, "identity": ["match_path"]}},
+        }
+        srv.seed(key_index.MANIFEST_KEY, json.dumps(nested_mutated).encode())
+        ext, report = ddk_bridge.collect_key_indexes(collection, fetcher)
+        assert ext is not None and report["matched"] == total - 1
+        assert report["unlistable"] == ["bill_sections.match_path"]
+        assert "not scalar" in report["unlistable_reasons"]["bill_sections.match_path"]
+
+        # secondKeys malformed cases: identity != declared columns, missing unique, non-bool unique, non-object.
+        for bad_sk in (
+            "not-an-object",
+            {**valid_sk, "identity": ["citing_opinion_id"]},
+            {k: v for k, v in valid_sk.items() if k != "unique"},
+            {**valid_sk, "unique": 1},
+        ):
+            mutated = {
+                **base_manifest,
+                key_index.SECOND_KEYS_SECTION: {
+                    **base_manifest[key_index.SECOND_KEYS_SECTION],
+                    "court_citation_map.cited_opinion_id": bad_sk,
+                },
+            }
+            srv.seed(key_index.MANIFEST_KEY, json.dumps(mutated).encode())
+            ext, report = ddk_bridge.collect_key_indexes(collection, fetcher)
+            assert ext is not None and report["matched"] == total - 1
+            assert report["unlistable"] == ["court_citation_map.cited_opinion_id"]
+
+        # 2. Truthful unique on tables entries: False stays False, omitted becomes False (not True).
+        for table_entry in ({**valid_cc, "unique": False}, {k: v for k, v in valid_cc.items() if k != "unique"}):
+            mutated = {**base_manifest, "tables": {**base_manifest["tables"], "court_citations": table_entry}}
+            srv.seed(key_index.MANIFEST_KEY, json.dumps(mutated).encode())
+            ext, report = ddk_bridge.collect_key_indexes(collection, fetcher)
+            assert ext is not None and report["matched"] == total
+            cc_primary = [
+                i for i in ext["indexes"]
+                if i["dataset"] == "court-citations" and i["columns"] == valid_cc["identity"]
+            ]
+            assert len(cc_primary) == 1 and cc_primary[0]["unique"] is False
+
+        # 3. The bridge release installs DDK 0.3.2. Core CI intentionally omits this optional dependency.
+        srv.seed(key_index.MANIFEST_KEY, json.dumps(base_manifest).encode())
+        current, _ = ddk_bridge.collect_key_indexes(collection, fetcher)
+        assert current is not None
+        sk_entry, = [i for i in current["indexes"] if i["dataset"] == "court-citation-map"]
+        if find_spec("ddk") is not None:
+            assert sk_entry["footerSha256"] == valid_sk["footerSha256"]
+        else:
+            assert all("footerSha256" not in idx for idx in current["indexes"])
+
+        def _reject_footer(raw: Any) -> Any:
+            raise ValueError("footerSha256 unsupported")
+
+        with monkeypatch.context() as mp:
+            legacy = SimpleNamespace(_validate_key_indexes=_reject_footer)
+            mp.setattr(ddk_bridge, "_load_ddk_publication", lambda: legacy)
+            ext_legacy, _ = ddk_bridge.collect_key_indexes(collection, fetcher)
+            assert ext_legacy is not None
+            assert ext_legacy["indexes"] == [
+                {key: value for key, value in idx.items() if key != "footerSha256"}
+                for idx in current["indexes"]
+            ]
+
+        # 4. Poisoned tables entry cannot shadow valid secondKeys entry on the same (dataset, columns).
+        valid_cc_sk = base_manifest[key_index.SECOND_KEYS_SECTION]["court_citations.cluster_id"]
+        poisoned_shadow = {
+            **base_manifest,
+            "tables": {
+                **base_manifest["tables"],
+                "court_citations": {**valid_cc_sk, "byteSize": -1},
+            },
+        }
+        srv.seed(key_index.MANIFEST_KEY, json.dumps(poisoned_shadow).encode())
+        ext_shadow, rep_shadow = ddk_bridge.collect_key_indexes(collection, fetcher)
+        assert ext_shadow is not None
+        assert rep_shadow["matched"] == total - 1
+        assert any(
+            i["dataset"] == "court-citations" and i["columns"] == ["cluster_id"]
+            for i in ext_shadow["indexes"]
+        )
+        assert "court_citations.cluster_id" in rep_shadow["unlistable"]
+
+        # 5. Machine-readable absent_reasons distinguish schema exclusions, rulemaking snapshots,
+        #    missing manifest entries, and missing R2 objects.
+        bill_table = next(t for t in collection.tables if t.table_name == "bill_sections")
+        fec_cols = key_index._load_table_metadata()["fec_record_evidence"]["identity_columns"]
+        synthetic_cols = [
+            replace(
+                bill_table,
+                members=(replace(bill_table.members[0], size=100),),
+            ),
+            replace(
+                bill_table,
+                table_name="grants_opportunity_observations",
+                family="grants-opportunities",
+                members=(replace(bill_table.members[0], size=100),),
+            ),
+            replace(
+                bill_table,
+                table_name="fec_record_evidence",
+                family="fec",
+                arrow_schema=pa.schema([pa.field(c, pa.string()) for c in fec_cols]),
+                schema_obj={"properties": [{"name": c} for c in fec_cols]},
+                members=(replace(bill_table.members[0], size=100),),
+            ),
+            replace(
+                bill_table,
+                table_name="rulemaking_dockets",
+                family="rulemaking",
+                members=(replace(bill_table.members[0], size=100),),
+            ),
+        ]
+        synth_collection = replace(collection, tables=tuple(synthetic_cols))
+        monkeypatch.setattr(ddk_bridge, "KEY_INDEX_IDENTITY_MIN_BYTES", 10)
+        srv.seed(
+            key_index.MANIFEST_KEY,
+            json.dumps(
+                {
+                    **base_manifest,
+                    "tables": {},
+                    key_index.SECOND_KEYS_SECTION: {"court_citation_map.cited_opinion_id": valid_sk},
+                }
+            ).encode(),
+        )
+        _, synth_rep = ddk_bridge.collect_key_indexes(synth_collection, fetcher)
+        assert synth_rep["absent_reasons"]["bill_sections"] == "missing_manifest_entry"
+        assert synth_rep["absent_reasons"]["grants_opportunity_observations"] == "no_declared_identity"
+        assert synth_rep["absent_reasons"]["fec_record_evidence"] == "identity_exceeds_max_columns"
+        assert synth_rep["absent_reasons"]["rulemaking_dockets"] == "rulemaking_snapshot_not_in_publication_v2"
+        srv.objects.pop(valid_sk["key"])
+        srv.seed(key_index.MANIFEST_KEY, json.dumps(base_manifest).encode())
+        _, r2_miss_rep = ddk_bridge.collect_key_indexes(collection, fetcher)
+        assert r2_miss_rep["absent_reasons"]["court_citation_map.cited_opinion_id"] == "missing_r2_object"
+
+
+def test_publish_bridge_reads_key_indexes_from_origin_while_dry_run_uses_fetcher(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    pytest.importorskip("ddk")
+    with _LoopbackR2Server(require_explicit_ua=True) as srv:
+        _seed_pilot_subset_bucket(srv, families=KEY_INDEX_FAMILIES)
+        fetcher = ddk_bridge.AnonymousPublicFetcher(srv.base_url, allow_insecure_http=True)
+        collection = ddk_bridge.collect_pilot_external_tables(
+            families=KEY_INDEX_FAMILIES, public_base_url=srv.base_url, fetcher=fetcher, allow_insecure_http=True,
+        )
+        fresh_manifest = _seed_key_indexes(srv, collection)
+        # Re-point index URLs to public origin so DDK allows them inside publish/dry-run.
+        adapter = ddk_bridge.Boto3BridgeStorageAdapter(srv, bucket="spicy-regs")
+        # Origin has fresh_manifest; simulate stale 60s CDN cache on fetcher returning empty/404 for MANIFEST_KEY.
+        origin_bytes = json.dumps(fresh_manifest).encode()
+        srv.seed(key_index.MANIFEST_KEY, origin_bytes)
+
+        orig_get = adapter.get_bytes
+
+        def origin_get_bytes(key: str, **kwargs: Any) -> bytes:
+            if key == key_index.MANIFEST_KEY:
+                return origin_bytes
+            return orig_get(key, **kwargs)
+
+        monkeypatch.setattr(adapter, "get_bytes", origin_get_bytes)
+        # Make HTTP fetcher return stale 404/empty manifest so CDN race would miss all indexes!
+        srv.objects.pop(key_index.MANIFEST_KEY)
+
+        dry = ddk_bridge.dry_run_bridge(
+            families=KEY_INDEX_FAMILIES,
+            public_base_url=srv.base_url,
+            storage=adapter,
+            fetcher=fetcher,
+            expected_prior_release_id="none",
+            allow_insecure_http=True,
+        )
+        assert dry["key_indexes"]["manifest"].startswith("unavailable (")
+        assert dry["key_indexes"]["matched"] == 0
+
+        dp = ddk_bridge._load_ddk_publication()
+        orig_build = dp.build_external_generation_bundle
+
+        def rewrite_index_urls(**kwargs: Any) -> Any:
+            ext = (kwargs.get("extensions") or {}).get(ddk_bridge.KEY_INDEXES_EXT)
+            if ext:
+                for entry in ext.get("indexes", ()):
+                    entry["url"] = entry["url"].replace(srv.base_url, ddk_bridge.DEFAULT_PUBLIC_BASE_URL)
+            return orig_build(**kwargs)
+
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setattr(dp, "build_external_generation_bundle", rewrite_index_urls)
+            receipt = ddk_bridge.publish_bridge(
+                families=KEY_INDEX_FAMILIES,
+                public_base_url=srv.base_url,
+                storage=adapter,
+                fetcher=fetcher,
+                expected_prior_release_id="none",
+                purge_pointer_cache=False,
+                allow_insecure_http=True,
+            )
+        assert receipt["status"] == "committed"
+        assert receipt["key_indexes"]["manifest"] == "read"
+        assert receipt["key_indexes"]["matched"] == SECOND_KEY_COUNT
+        assert receipt["key_indexes"]["listed"] == SECOND_KEY_COUNT
+
+
+def test_catalog_publishes_without_key_indexes_when_the_manifest_is_unusable(tmp_path: Path) -> None:
+    """Every state of the index manifest ends in a published catalog; the receipt says which indexes it names."""
+    pytest.importorskip("ddk")
+    with _LoopbackR2Server(require_explicit_ua=True) as srv:
+        _seed_pilot_subset_bucket(srv, families=KEY_INDEX_FAMILIES)
+        fetcher = ddk_bridge.AnonymousPublicFetcher(srv.base_url, allow_insecure_http=True)
+        dp = ddk_bridge._load_ddk_publication()
+        offered: list[dict[str, Any]] = []
+        refusal = [ddk_bridge._catalog_error("CATALOG-KEY-INDEX", "entry 1 is bad")]
+        build = dp.build_external_generation_bundle
+
+        def record(**kwargs: Any) -> Any:
+            offered.append(kwargs["extensions"] or {})
+            if refusal and ddk_bridge.KEY_INDEXES_EXT in offered[-1]:
+                raise refusal[0]
+            # DDK refuses a loopback index URL, so give it the public origin.
+            for index in offered[-1].get(ddk_bridge.KEY_INDEXES_EXT, {}).get("indexes", ()):
+                index["url"] = index["url"].replace(srv.base_url, ddk_bridge.DEFAULT_PUBLIC_BASE_URL)
+            return build(**kwargs)
+
+        def publish() -> dict[str, Any]:
+            return ddk_bridge.publish_bridge(
+                families=KEY_INDEX_FAMILIES, public_base_url=srv.base_url,
+                storage=ddk_bridge.Boto3BridgeStorageAdapter(srv, bucket="spicy-regs"), fetcher=fetcher,
+                purge_pointer_cache=False, allow_insecure_http=True,
+            )
+
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setattr(dp, "build_external_generation_bundle", record)
+            for body in (None, b"<html>not found</html>", b"[]", b'{"format": "spicy-regs-key-indexes", "version": 2}'):
+                if body is not None:
+                    srv.seed(key_index.MANIFEST_KEY, body)
+                receipt = publish()
+                assert receipt["status"] in {"committed", "idempotent"}, receipt["status"]
+                assert receipt["key_indexes"]["manifest"].startswith("unavailable (")
+                assert receipt["key_indexes"]["matched"] == receipt["key_indexes"]["listed"] == 0
+                assert ddk_bridge.KEY_INDEXES_EXT not in offered[-1]
+
+            collection = ddk_bridge.collect_pilot_external_tables(
+                families=KEY_INDEX_FAMILIES, public_base_url=srv.base_url, fetcher=fetcher, allow_insecure_http=True,
+            )
+            srv.seed(key_index.MANIFEST_KEY, json.dumps(_seed_key_indexes(srv, collection)).encode())
+            receipt = publish()
+            assert receipt["status"] in {"committed", "idempotent"}
+            assert receipt["key_indexes"]["refused"].startswith("CATALOG-KEY-INDEX: ")
+            assert (receipt["key_indexes"]["matched"], receipt["key_indexes"]["listed"]) == (SECOND_KEY_COUNT, 0)
+            assert ddk_bridge.KEY_INDEXES_EXT in offered[-2] and ddk_bridge.KEY_INDEXES_EXT not in offered[-1]
+            refusal.clear()
+            receipt = publish()
+            assert "refused" not in receipt["key_indexes"]
+        extension = offered[-1][ddk_bridge.KEY_INDEXES_EXT]
+        assert set(extension) == {"schemaVersion", "indexes"} and extension["schemaVersion"] == 1
+        assert receipt["key_indexes"]["matched"] == len(extension["indexes"]) == SECOND_KEY_COUNT
+        pointer = json.loads(srv.objects[ddk_bridge.BRIDGE_POINTER_KEY])
+        catalog = json.loads(srv.objects[f"{ddk_bridge.BRIDGE_RELEASES_PREFIX}/{pointer['release_id']}/catalog/catalog.ddk.json"])
+        published = catalog["extensions"].get(ddk_bridge.KEY_INDEXES_EXT, {"indexes": []})["indexes"]
+        # The receipt must say which happened.
+        assert receipt["key_indexes"]["listed"] == len(published)
+        assert published == extension["indexes"]
+
+
+def test_public_bridge_advertises_federation_without_changing_release(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The scheduled bridge rebuilds current.json. Only that pointer gains discovery."""
+    pytest.importorskip("ddk")
+    with _LoopbackR2Server(require_explicit_ua=True) as srv:
+        families = ("members",)
+        _seed_pilot_subset_bucket(srv, families=families)
+        adapter = ddk_bridge.Boto3BridgeStorageAdapter(srv, bucket="spicy-regs")
+        collection = ddk_bridge.collect_pilot_external_tables(
+            families=families, public_base_url=srv.base_url, allow_insecure_http=True,
+        )
+
+        def build(name: str):
+            return ddk_bridge.build_pilot_bridge_bundle(
+                collection, output_dir=tmp_path / name, storage=adapter, allow_insecure_http=True,
+            )
+
+        preview = build("preview")
+        before = json.loads(preview.plan.pointer_bytes)
+        assert "federation" not in before
+        monkeypatch.setattr(ddk_bridge, "DEFAULT_PUBLIC_BASE_URL", srv.base_url)
+        public = build("public")
+        after = json.loads(public.plan.pointer_bytes)
+        assert after.pop("federation")["url"] == "https://data.spicygov.ai/ddk-catalogs/federation/current.json"
+        assert after == before
+        assert public.lock_sha256 == preview.lock_sha256
+        assert public.plan.manifest_bytes == preview.plan.manifest_bytes
+        assert srv.put_log == []
 
 
 def test_e2e_loopback_pilot_subset_dry_run_publish_full_and_range_readback() -> None:
@@ -979,6 +1633,19 @@ def test_e2e_loopback_pilot_subset_dry_run_publish_full_and_range_readback() -> 
         assembly = catalog_doc["extensions"]["urn:ddk:catalog:assembly"]
         assert assembly.get("unknownOrigins", []) == []
         extensions = assembly["projectExtensions"][0]["extensions"]
+        named = {
+            record["target"]["datasetId"]: record for record in extensions["urn:ddk:publisher:discovery"]["records"]
+        }
+        published = [version.get("dates", {}).get("publishedAt") for version in catalog_doc["versions"]]
+        assert all(published)
+        # Each record must carry the published contract's own fingerprint, or the site refuses it.
+        for alias in ("bill-sections", "cbo-cost-estimates", "proceedings"):
+            dataset = ds_by_alias[alias]
+            target = named[dataset["id"]]["target"]
+            assert target["definition"]["sourceSha256"] == dataset["definition"]["source"]["sha256"]
+        assert named[ds_by_alias["cbo-cost-estimates"]["id"]]["publishers"] == [
+            {"name": "Congressional Budget Office", "url": "https://www.cbo.gov/cost-estimates"}
+        ]
         published_derivs = {
             (edge["upstream"], edge["downstream"])
             for edge in extensions["urn:ddk:lineage:derivations"]
@@ -996,26 +1663,26 @@ def test_e2e_loopback_pilot_subset_dry_run_publish_full_and_range_readback() -> 
         assert [preset["dataset"] for preset in extensions["urn:ddk:read-presets"]] == ["rulemaking-lifecycles"]
         assert ds_by_alias["bill-family-document-file-outcomes"]["role"] == "evidence"
         assert ds_by_alias["bill-family-document-file-outcomes"]["origin"] == "rule"
-        assert "layer:original" in ds_by_alias["bill-family-document-file-outcomes"]["tags"]
+        assert ds_by_alias["bill-family-document-file-outcomes"]["layer"] == "original"
         assert ds_by_alias["members"]["role"] == "source_record"
         assert ds_by_alias["members"]["origin"] == "third_party"
-        assert "layer:source" in ds_by_alias["members"]["tags"]
+        assert ds_by_alias["members"]["layer"] == "source"
         assert ds_by_alias["bill-sections"]["role"] == "derived"
         assert ds_by_alias["bill-sections"]["origin"] == "rule"
-        assert "layer:extracted" in ds_by_alias["bill-sections"]["tags"]
+        assert ds_by_alias["bill-sections"]["layer"] == "extracted"
         assert ds_by_alias["section-classifications"]["role"] == "derived"
         assert ds_by_alias["section-classifications"]["origin"] == "model"
-        assert "layer:extracted" in ds_by_alias["section-classifications"]["tags"]
+        assert ds_by_alias["section-classifications"]["layer"] == "extracted"
         assert ds_by_alias["cbo-cost-estimates"]["role"] == "derived"
-        assert "layer:linked" in ds_by_alias["cbo-cost-estimates"]["tags"]
+        assert ds_by_alias["cbo-cost-estimates"]["layer"] == "linked"
         assert ds_by_alias["proceedings"]["role"] == "derived"
-        assert "layer:linked" in ds_by_alias["proceedings"]["tags"]
+        assert ds_by_alias["proceedings"]["layer"] == "linked"
         assert ds_by_alias["agency-lifecycle-stats"]["role"] == "application"
         assert ds_by_alias["agency-lifecycle-stats"]["origin"] == "rule"
-        assert "layer:answers" in ds_by_alias["agency-lifecycle-stats"]["tags"]
+        assert ds_by_alias["agency-lifecycle-stats"]["layer"] == "answers"
         assert ds_by_alias["bill-summaries"]["role"] == "application"
         assert ds_by_alias["bill-summaries"]["origin"] == "model"
-        assert "layer:answers" in ds_by_alias["bill-summaries"]["tags"]
+        assert ds_by_alias["bill-summaries"]["layer"] == "answers"
 
         for snap in manifest_doc["iceberg_snapshots"]:
             meta_bytes, _ = fetcher.fetch_url(snap["metadata_location"])
@@ -2010,19 +2677,23 @@ def test_e2e_search_source_map_single_and_multi_collection_ddk_disclosure() -> N
         assert single_ext["federal_register_bodies"]["searchCollection"] == "federal_register"
 
         # 3. Partial-family build safety: requesting 'legislation' when only 'amendments' is bridged.
+        # Use a separate catalog so the smaller example cannot hide the Register bodies.
+        partial_prefix = "ddk-catalogs/amendments"
         pub_partial = ddk_bridge.publish_bridge(
             families=("amendments",),
             public_base_url=srv.base_url,
-            storage=adapter,
+            bridge_prefix=partial_prefix,
+            storage=ddk_bridge.Boto3BridgeStorageAdapter(srv, bucket="spicy-regs", bridge_prefix=partial_prefix),
             fetcher=fetcher,
-            expected_prior_release_id=pub_single["release_id"],
+            expected_prior_release_id="none",
             indexed_collections=("legislation",),
             verify_member_bytes=False,
             purge_pointer_cache=False,
             allow_insecure_http=True,
         )
         assert pub_partial["search_source_map_count"] == 1
-        cat_partial = _read_catalog_doc(srv, pub_partial["release_id"])
+        cat_partial = json.loads(srv.objects[f"{partial_prefix}/releases/{pub_partial['release_id']}/catalog/catalog.ddk.json"])
+        assert json.loads(srv.objects[ddk_bridge.BRIDGE_POINTER_KEY])["release_id"] == pub_single["release_id"]
         assert list(cat_partial["extensions"][ddk_bridge.SEARCH_SOURCE_MAP_EXT]) == ["amendments"]
 
         # 4. Full multi-collection emission across all 19 non-comment collections (135 datasets),
@@ -2032,7 +2703,7 @@ def test_e2e_search_source_map_single_and_multi_collection_ddk_disclosure() -> N
             public_base_url=srv.base_url,
             storage=adapter,
             fetcher=fetcher,
-            expected_prior_release_id=pub_partial["release_id"],
+            expected_prior_release_id=pub_single["release_id"],
             indexed_collections=ddk_bridge.SEARCH_COLLECTIONS,
             verify_member_bytes=False,
             purge_pointer_cache=False,
@@ -2232,6 +2903,8 @@ def test_e2e_dry_run_cli_and_zero_overlap_search_source_map(tmp_path: Path) -> N
         rc_ok = ddk_bridge.main(
             [
                 "--dry-run",
+                "--bridge-prefix",
+                "ddk-catalogs/preview",
                 "--families",
                 "federal-register-bodies",
                 "--indexed-collections",
@@ -2657,6 +3330,8 @@ def test_e2e_cross_catalog_imports_and_relationships_ss_k8lf(tmp_path: Path) -> 
         rc = ddk_bridge.main(
             [
                 "--dry-run",
+                "--bridge-prefix",
+                "ddk-catalogs/preview",
                 "--families",
                 "members,dockets",
                 "--import-peers",
@@ -2723,3 +3398,751 @@ def test_e2e_cross_catalog_imports_and_relationships_ss_k8lf(tmp_path: Path) -> 
                     fetcher=fetcher,
                     allow_insecure_http=True,
                 )
+
+
+def test_scheduled_ddk_waits_for_successful_consumer_refresh() -> None:
+    import yaml
+
+    workflows = Path(__file__).resolve().parents[1] / ".github/workflows"
+    bridge = yaml.safe_load((workflows / "publish-ddk-bridge.yml").read_text())
+    etl = yaml.safe_load((workflows / "etl-new-pipeline.yml").read_text())
+    assert set(bridge[True]) == {"workflow_call", "workflow_dispatch"}
+    approvals = etl["jobs"]["refresh-approvals"]
+    assert approvals["needs"] == "refresh-consumers"
+    assert approvals["uses"] == "./.github/workflows/_rollup.yml"
+    assert approvals["with"]["command"] == "run-rollup-state-program-approvals"
+    assert approvals["with"]["approvals_if_changed"] is True
+    assert approvals["with"]["resume_mode"] == "off"
+    assert approvals["if"] == (
+        "needs.refresh-consumers.result == 'success' && github.ref == 'refs/heads/main' && "
+        "(github.event_name == 'schedule' || inputs.resume_scheduled_sweep)"
+    )
+    rollup = yaml.safe_load((workflows / "_rollup.yml").read_text())
+    inputs = rollup[True]["workflow_call"]["inputs"]
+    assert inputs["approvals_if_changed"]["default"] is False
+    assert approvals["with"].get("skip_upload", inputs["skip_upload"]["default"]) is False
+    [run] = [s for s in rollup["jobs"]["rollup"]["steps"] if 'uv run --frozen "$COMMAND"' in s.get("run", "")]
+    assert run["env"]["APPROVALS_IF_CHANGED"] == "${{ inputs.approvals_if_changed }}"
+
+    job = etl["jobs"]["publish-ddk"]
+    # The approvals refresh must succeed. The index job may fail or be skipped: indexes only speed up reads.
+    assert job["needs"] == ["refresh-approvals", "key-indexes"]
+    assert job["if"] == "${{ !cancelled() && needs.refresh-approvals.result == 'success' }}"
+    assert job["uses"] == "./.github/workflows/publish-ddk-bridge.yml"
+    assert job["with"] == {"mode": "publish"}
+    assert bridge[True]["workflow_call"]["inputs"]["mode"]["required"]
+    publish = next(step for step in bridge["jobs"]["publish"]["steps"] if step.get("name") == "Execute DDK catalog bridge")
+    assert "--rebuild-on-input-change" in publish["run"].split("publish)", 1)[1]
+    assert etl[True]["workflow_dispatch"]["inputs"]["resume_scheduled_sweep"]["default"] is False
+
+
+def test_key_index_job_runs_before_the_catalog_and_cannot_skip_silently() -> None:
+    import yaml
+
+    workflows = Path(__file__).resolve().parents[1] / ".github/workflows"
+    indexes = yaml.safe_load((workflows / "publish-key-indexes.yml").read_text())
+    etl = yaml.safe_load((workflows / "etl-new-pipeline.yml").read_text())
+    alerts = yaml.safe_load((workflows / "ci-alerts.yml").read_text())
+    assert etl["jobs"]["key-indexes"] == {
+        "needs": "refresh-approvals", "uses": "./.github/workflows/publish-key-indexes.yml",
+        "with": {"skip_ci_gate": True}, "secrets": "inherit",
+    }
+    assert indexes[True]["workflow_call"]["inputs"]["skip_ci_gate"]["default"] is False
+    assert {"workflow_call", "schedule", "workflow_dispatch"} == set(indexes[True])
+    # Two callers share the group: neither is cancelled, and it differs from the group the ETL run holds.
+    assert indexes["concurrency"] == {"group": "key-indexes", "cancel-in-progress": False, "queue": "max"}
+    assert indexes["concurrency"]["group"] != etl["concurrency"]["group"]
+    # A called job cannot hold more than its caller grants.
+    for job in indexes["jobs"].values():
+        assert job.get("permissions", indexes["permissions"]).items() <= etl["permissions"].items()
+
+    preflight, publish = indexes["jobs"]["preflight"], indexes["jobs"]["publish"]
+    # The gate is a step: skipping it for the nightly call leaves the job green, so publish still runs.
+    # tests/test_explorer_metadata_workflow.py runs its script.
+    [gate] = preflight["steps"]
+    assert gate["if"] == "${{ !inputs.skip_ci_gate }}" and "if" not in preflight
+    assert publish["needs"] == "preflight" and "if" not in publish
+    # A slow build must fail as a step. The job limit would cancel it, which nothing reports.
+    [build] = [step for step in publish["steps"] if "publish_key_indexes.py" in step.get("run", "")]
+    assert build["timeout-minutes"] <= publish["timeout-minutes"] / 2
+    assert indexes["name"] in alerts[True]["workflow_run"]["workflows"]
+
+
+def test_agency_rollup_checks_generation_and_contents_before_publication() -> None:
+    from rulespec_artifacts import canonical_json_bytes, expected_artifact_digest
+
+    with _LoopbackR2Server(require_explicit_ua=True) as srv:
+        families = ("agency-stats",)
+        _seed_pilot_subset_bucket(srv, families=families)
+        index = json.loads(srv.objects[pub.INDEX_V2_KEY])
+        for family, files in {"dockets": ["dockets"], "documents": ["documents"],
+                              "comments": ["comments", "comments_index"]}.items():
+            index["families"][family] = {
+                "artifactDigest": "sha256:" + sha256(family.encode()).hexdigest(),
+                "tables": {key + ".parquet": {"byteSize": 12, "sha256": "sha256:" + "c" * 64} for key in files},
+            }
+        entry = index["families"]["agency-stats"]
+        expected = {k: pub.table_pin(index, k)
+                    for k in ("dockets.parquet", "documents.parquet", "comments.parquet", "comments_index.parquet")}
+
+        def collect(parents):
+            root = {"logicalId": entry["logicalId"], "inputs": [], "spec": {"family": "agency-stats", "parents": parents}}
+            digest = expected_artifact_digest(root)
+            root["artifactDigest"] = entry["artifactDigest"] = digest
+            prefix = "generations/agency-stats/" + digest.split(":")[1]
+            entry["prefix"] = prefix
+            srv.seed(f"{prefix}/artifact.json", canonical_json_bytes(root))
+            srv.seed(pub.INDEX_V2_KEY, json.dumps(index).encode())
+            return ddk_bridge.collect_pilot_external_tables(
+                families=families, public_base_url=srv.base_url, allow_insecure_http=True,
+                verify_artifact_roots=False,
+            )
+
+        for change in ({"artifactDigest": "sha256:" + "d" * 64}, {"sha256": "sha256:" + "e" * 64}, {"byteSize": 11}):
+            with pytest.raises(ddk_bridge.BridgeError, match="agency-stats.*dockets.parquet"):
+                collect({**expected, "dockets.parquet": {**expected["dockets.parquet"], **change}})
+        with pytest.raises(ddk_bridge.BridgeError, match="agency-stats.*comments.parquet"):
+            collect({k: v for k, v in expected.items() if k != "comments.parquet"})
+        assert collect(expected).rollup_inputs == {"agency-stats": expected}
+        assert not srv.put_log
+
+
+def test_rulemaking_refuses_stale_input_and_changed_pointer_before_commit() -> None:
+    with _LoopbackR2Server(require_explicit_ua=True) as srv:
+        _seed_pilot_subset_bucket(srv, families=("rulemaking",))
+        adapter = ddk_bridge.Boto3BridgeStorageAdapter(srv, bucket="spicy-regs")
+
+        def collect():
+            return ddk_bridge.collect_pilot_external_tables(
+                families=("rulemaking",), public_base_url=srv.base_url, allow_insecure_http=True,
+            )
+
+        collection = collect()
+        original = srv.objects[pub.INDEX_V2_KEY]
+        index = json.loads(original)
+        index["families"]["dockets"]["artifactDigest"] = "sha256:" + "9" * 64
+        srv.seed(pub.INDEX_V2_KEY, json.dumps(index).encode())
+        with pytest.raises(ddk_bridge.BridgeError, match="rulemaking.*dockets.parquet"):
+            collect()
+        guarded = ddk_bridge._PointerCommitHookStorage(
+            adapter, pointer_key=ddk_bridge.BRIDGE_POINTER_KEY, collection=collection, purge=False, prior_release_id=None,
+        )
+        with pytest.raises(ddk_bridge.BridgeError, match="publication.v2.json"):
+            guarded.put_bytes(ddk_bridge.BRIDGE_POINTER_KEY, b"candidate", if_none_match=True)
+        srv.seed(pub.INDEX_V2_KEY, original)
+        srv.seed(pub.SNAPSHOT_POINTER, b"{}")
+        with pytest.raises(ddk_bridge.BridgeError, match="rulemaking/latest.json"):
+            guarded.put_bytes(ddk_bridge.BRIDGE_POINTER_KEY, b"candidate", if_none_match=True)
+        assert not srv.put_log
+
+
+def _build_test_federation_catalog(
+    root: Path,
+    *,
+    name: str,
+    catalog_id: str,
+    table_name: str,
+    concept: str,
+    anchor_entity: bool,
+) -> tuple[Any, dict[str, str], dict[str, bytes]]:
+    """Build a minimal real public DDK catalog bundle with identifier concepts for federation tests."""
+    from importlib import import_module
+
+    dp = import_module("ddk.publication")
+    pq_path = root / f"{name}_{table_name}.parquet"
+    if anchor_entity:
+        table_data = pa.table({"entity_id": ["E1", "E2"], "label": ["A", "B"]})
+        properties: list[dict[str, Any]] = [
+            {
+                "name": "entity_id",
+                "logicalType": "string",
+                "primaryKey": True,
+                "required": True,
+                "customProperties": [
+                    {"property": "concept", "vendor": "ddk", "value": concept},
+                    {"property": "conceptKind", "vendor": "ddk", "value": "identifier"},
+                    {"property": "conceptDescription", "vendor": "ddk", "value": "Canonical entity identifier"},
+                ],
+            },
+            {"name": "label", "logicalType": "string"},
+        ]
+    else:
+        table_data = pa.table(
+            {"row_id": ["R1", "R2"], "entity_id": ["E1", "E2"], "related_entity_id": ["E2", "E1"]},
+        )
+        properties = [
+            {"name": "row_id", "logicalType": "string", "primaryKey": True, "required": True},
+            {
+                "name": "entity_id",
+                "logicalType": "string",
+                "customProperties": [
+                    {"property": "concept", "vendor": "ddk", "value": concept},
+                    {"property": "conceptKind", "vendor": "ddk", "value": "identifier"},
+                    {"property": "conceptDescription", "vendor": "ddk", "value": "Canonical entity identifier"},
+                ],
+            },
+            {
+                "name": "related_entity_id",
+                "logicalType": "string",
+                "customProperties": [
+                    {"property": "concept", "vendor": "ddk", "value": concept},
+                    {"property": "conceptKind", "vendor": "ddk", "value": "identifier"},
+                    {"property": "conceptDescription", "vendor": "ddk", "value": "Canonical entity identifier"},
+                ],
+            },
+        ]
+    pq.write_table(table_data, pq_path)
+    raw = pq_path.read_bytes()
+    remote_key = f"data/{name}/{table_name}.parquet"
+    base_url = f"https://{name}.example.org"
+    contract = {
+        "apiVersion": "v3.2.0",
+        "kind": "DataContract",
+        "id": f"urn:test:{name}:{table_name}",
+        "name": table_name,
+        "version": "1.0.0",
+        "status": "active",
+        "schema": [
+            {
+                "name": table_name,
+                "physicalType": "table",
+                "properties": properties,
+            }
+        ],
+    }
+    member = dp.ExternalParquetObjectSpec(
+        table_name=table_name,
+        remote_key=remote_key,
+        sha256=sha256(raw).hexdigest(),
+        size=len(raw),
+        rows=2,
+        url=f"{base_url}/{remote_key}",
+    )
+    table = dp.ExternalTableSpec(table_name=table_name, contract=contract, members=(member,))
+    dest = dp.RemoteDestination(
+        owned_prefix=f"s3://bucket-{name}/ddk-catalogs/{name}",
+        release_prefix=f"ddk-catalogs/{name}/releases",
+        pointer_key=f"ddk-catalogs/{name}/current.json",
+    )
+    bundle = dp.build_external_generation_bundle(
+        tables=[table],
+        destination=dest,
+        output_dir=root / f"bundle_{name}",
+        dataset=name,
+        catalog_id=catalog_id,
+        project_id=f"urn:test:{name}:project",
+        version="1.0.0",
+        authority=f"urn:test:{name}:authority",
+        observed_at="2026-01-01T00:00:00Z",
+        local_parquet_paths={remote_key: pq_path},
+        base_url=base_url,
+        synthesize_iceberg=False,
+        exports=(),
+    )
+    rel_prefix = f"ddk-catalogs/{name}/releases/{bundle.release_id}/catalog"
+    urls: dict[str, bytes] = {
+        f"{base_url}/ddk-catalogs/{name}/current.json": bundle.plan.pointer_bytes,
+        f"{base_url}/{rel_prefix}/release.manifest.json": bundle.plan.manifest_bytes,
+    }
+    for path in bundle.catalog_dir.rglob("*"):
+        if path.is_file():
+            rel = path.relative_to(bundle.catalog_dir).as_posix()
+            urls[f"{base_url}/{rel_prefix}/{rel}"] = path.read_bytes()
+    spec = {
+        "id": catalog_id,
+        "title": name.title(),
+        "url": f"{base_url}/{rel_prefix}/catalog.ddk.json",
+        "lockSha256": bundle.lock_sha256,
+        "current": f"{base_url}/ddk-catalogs/{name}/current.json",
+    }
+    return bundle, spec, urls
+
+
+def test_federation_publication_is_scoped_and_create_only() -> None:
+    pytest.importorskip("ddk")
+    srv = _LoopbackR2Server()
+    prefix = ddk_bridge.FEDERATION_PREFIX
+    adapter = ddk_bridge.Boto3BridgeStorageAdapter(srv, bucket="spicy-regs", bridge_prefix=prefix)
+    digest = sha256(b"{}").hexdigest()
+    allowed_keys = (
+        f"{prefix}/objects/{digest}/record-graph.json",
+        f"{prefix}/objects/{digest}/routes.sql",
+        f"{prefix}/objects/{digest}/traverse.sql",
+        f"{prefix}/objects/{digest}/ontology-index.json",
+        f"{prefix}/objects/{digest}/ontology-concepts-000.json",
+        f"{prefix}/objects/{digest}/profile.json",
+        f"{prefix}/releases/{digest}/federation.json",
+    )
+    for key in allowed_keys:
+        adapter.put_bytes(key, b"{}", if_none_match=True)
+        assert srv.cache_controls[key] == ddk_bridge.CACHE_CONTROL_IMMUTABLE
+
+    existing_key = f"{prefix}/objects/{digest}/record-graph.json"
+    for bad, create, expected_code in [
+        (existing_key, True, "CATALOG-REMOTE-CONFLICT"),
+        (existing_key, False, "CATALOG-REMOTE-CONFLICT"),
+        (f"{prefix}/objects/{digest}/other", True, "CATALOG-WRITE-OUTSIDE-PREFIX"),
+        (f"{prefix}/objects/{digest}/ontology-concepts-0.json", True, "CATALOG-WRITE-OUTSIDE-PREFIX"),
+        (f"{prefix}/releases/{digest}/other.json", True, "CATALOG-WRITE-OUTSIDE-PREFIX"),
+        (f"{prefix}/releases/not-a-sha/federation.json", True, "CATALOG-WRITE-OUTSIDE-PREFIX"),
+        (ddk_bridge.BRIDGE_POINTER_KEY, True, "CATALOG-WRITE-OUTSIDE-PREFIX"),
+        (adapter.pointer_key, False, "CATALOG-REMOTE-CONFLICT"),
+    ]:
+        with pytest.raises(Exception) as exc:
+            adapter.put_bytes(bad, b"{}", if_none_match=create)
+        assert getattr(exc.value, "code", None) == expected_code
+
+    # Reject current.json on the non-pointer branch even when pointer_key is overridden.
+    alt_adapter = ddk_bridge.Boto3BridgeStorageAdapter(
+        srv, bucket="spicy-regs", bridge_prefix=prefix, pointer_key=f"{prefix}/alt.json",
+    )
+    with pytest.raises(Exception) as exc:
+        alt_adapter.put_bytes(f"{prefix}/current.json", b"{}", if_none_match=True)
+    assert getattr(exc.value, "code", None) == "CATALOG-WRITE-OUTSIDE-PREFIX"
+    assert len(srv.put_log) == len(allowed_keys)
+
+
+def test_federation_storage_adapter_accepts_every_key_emitted_by_build_federation(tmp_path: Path) -> None:
+    """Contract test: every key emitted by ddk.federation.build_federation() passes Boto3BridgeStorageAdapter."""
+    from importlib import import_module
+
+    pytest.importorskip("ddk")
+    ddk_fed = import_module("ddk.federation")
+    concept = "urn:test:concept:entity-id"
+    b_alpha, s_alpha, _ = _build_test_federation_catalog(
+        tmp_path,
+        name="alpha",
+        catalog_id="urn:test:catalog:alpha",
+        table_name="entities",
+        concept=concept,
+        anchor_entity=True,
+    )
+    b_beta, s_beta, _ = _build_test_federation_catalog(
+        tmp_path,
+        name="beta",
+        catalog_id="urn:test:catalog:beta",
+        table_name="filings",
+        concept=concept,
+        anchor_entity=False,
+    )
+    rel_id = "urn:test:rel:alpha-beta-entity"
+    fed_base = f"{ddk_bridge.DEFAULT_PUBLIC_BASE_URL}/{ddk_bridge.FEDERATION_PREFIX}/"
+    profile = {
+        "id": fed_base,
+        "title": "Contract Test Federation",
+        "catalogs": {"alpha": s_alpha, "beta": s_beta},
+        "relationships": [
+            {
+                "id": rel_id,
+                "source": {"catalog": "alpha", "dataset": "entities", "fields": ["entity_id"]},
+                "target": {"catalog": "beta", "dataset": "filings", "fields": ["entity_id"]},
+            }
+        ],
+        "deriveJoins": True,
+        "example": {
+            "description": "Traverse alpha entities to beta filings",
+            "path": [{"id": rel_id, "direction": "forward"}],
+            "start": "E1",
+            "end": "E1",
+        },
+    }
+    emitted = ddk_fed.build_federation(profile, {"alpha": b_alpha.catalog_dir, "beta": b_beta.catalog_dir})
+
+    # Verify build_federation() actually emitted every expected federation asset class.
+    basenames = {Path(rel_key).name for rel_key in emitted}
+    assert {
+        "current.json",
+        "federation.json",
+        "record-graph.json",
+        "profile.json",
+        "ontology-index.json",
+        "ontology-concepts-000.json",
+        "routes.sql",
+        "traverse.sql",
+    } <= basenames
+    graph = json.loads(next(v for k, v in emitted.items() if k.endswith("/record-graph.json")))
+    assert any(edge.get("origin") == "derived" for edge in graph["edges"])
+
+    srv = _LoopbackR2Server()
+    prefix = ddk_bridge.FEDERATION_PREFIX
+    adapter = ddk_bridge.Boto3BridgeStorageAdapter(srv, bucket="spicy-regs", bridge_prefix=prefix)
+
+    # Every non-pointer emitted key succeeds create-only with immutable Cache-Control.
+    for rel_key, payload in sorted(emitted.items()):
+        if rel_key == "current.json":
+            continue
+        full_key = f"{prefix}/{rel_key}"
+        result = adapter.put_bytes(full_key, payload, if_none_match=True)
+        assert result["key"] == full_key
+        assert srv.cache_controls[full_key] == ddk_bridge.CACHE_CONTROL_IMMUTABLE
+        assert srv.objects[full_key] == payload
+        with pytest.raises(Exception) as exc:
+            adapter.put_bytes(full_key, payload, if_none_match=False)
+        assert getattr(exc.value, "code", None) == "CATALOG-REMOTE-CONFLICT"
+        with pytest.raises(Exception) as exc:
+            adapter.put_bytes(full_key, payload, if_match=result["etag"])
+        assert getattr(exc.value, "code", None) == "CATALOG-REMOTE-CONFLICT"
+
+    # Pointer key succeeds with initial create CAS and conditional if_match CAS update.
+    pointer_key = f"{prefix}/current.json"
+    first_ptr = adapter.put_bytes(pointer_key, emitted["current.json"], if_none_match=True)
+    assert srv.cache_controls[pointer_key] == ddk_bridge.CACHE_CONTROL_POINTER
+    second_ptr = adapter.put_bytes(pointer_key, emitted["current.json"], if_match=first_ptr["etag"])
+    assert second_ptr["key"] == pointer_key
+    assert srv.cache_controls[pointer_key] == ddk_bridge.CACHE_CONTROL_POINTER
+
+    # Keys outside FEDERATION_PREFIX or unknown filenames under objects/<sha>/ fail with CATALOG-WRITE-OUTSIDE-PREFIX.
+    sample_digest = sha256(b"unknown").hexdigest()
+    for disallowed_key in (
+        f"ddk-catalogs/spicy-regs/objects/{sample_digest}/profile.json",
+        f"other-prefix/objects/{sample_digest}/record-graph.json",
+        f"{prefix}/objects/{sample_digest}/unknown.json",
+        f"{prefix}/objects/{sample_digest}/profile.json.bak",
+        f"{prefix}/releases/{sample_digest}/unexpected.json",
+    ):
+        with pytest.raises(Exception) as exc:
+            adapter.put_bytes(disallowed_key, b"{}", if_none_match=True)
+        assert getattr(exc.value, "code", None) == "CATALOG-WRITE-OUTSIDE-PREFIX"
+
+
+def test_refresh_uses_published_profile_and_forwards_allow_origin(monkeypatch, tmp_path: Path) -> None:
+    from importlib import import_module
+    import sys
+
+    from spicy_regs import ddk_federation
+
+    pytest.importorskip("ddk")
+    federation_refresh = import_module("ddk.federation_refresh")
+    calls: list[tuple[str, Path, Any, Any]] = []
+
+    def record(federation_url, output, *, storage, allowed_origins):
+        assert federation_url == ddk_bridge.FEDERATION_URL
+        calls.append((federation_url, output, storage, allowed_origins))
+        return {"status": "checked"}
+
+    monkeypatch.setattr(federation_refresh, "refresh_published_federation", record)
+    monkeypatch.setattr(r2, "verified_target_client", lambda: (_LoopbackR2Server(), r2.VERIFIED_BUCKET))
+    base_args = ["refresh", "--output", str(tmp_path)]
+
+    # Default dry-run: storage=None, allowed_origins=None, and no wheel fallback_profile passed.
+    monkeypatch.setattr(sys, "argv", base_args)
+    ddk_federation.main()
+    assert calls[-1] == (ddk_bridge.FEDERATION_URL, tmp_path, None, None)
+
+    # --publish binds the scoped federation storage adapter.
+    monkeypatch.setattr(sys, "argv", [*base_args, "--publish"])
+    ddk_federation.main()
+    assert calls[-1][2].pointer_key == "ddk-catalogs/federation/current.json"
+    assert calls[-1][3] is None
+
+    # Repeatable --allow-origin forwards the exact list of origins.
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            *base_args,
+            "--allow-origin",
+            "https://data.spicygov.ai",
+            "--allow-origin",
+            "https://dad.spicygov.ai",
+        ],
+    )
+    ddk_federation.main()
+    assert calls[-1][2] is None
+    assert calls[-1][3] == ["https://data.spicygov.ai", "https://dad.spicygov.ai"]
+
+
+def test_ddk_federation_main_discovers_published_profile_without_wheel_rebuild(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Published profile.json with a new catalog is discovered by ddk_federation.main without rebuilding the wheel."""
+    import functools
+    import hashlib
+    from importlib import import_module
+
+    from spicy_regs import ddk_federation
+
+    pytest.importorskip("ddk")
+    ddk_fed = import_module("ddk.federation")
+    federation_refresh = import_module("ddk.federation_refresh")
+
+    concept = "urn:test:concept:entity-id"
+    b_alpha, s_alpha, u_alpha = _build_test_federation_catalog(
+        tmp_path,
+        name="alpha",
+        catalog_id="urn:test:catalog:alpha",
+        table_name="entities",
+        concept=concept,
+        anchor_entity=True,
+    )
+    # "gamma" does not exist in the wheel's bundled fallback federation.json.
+    b_gamma, s_gamma, u_gamma = _build_test_federation_catalog(
+        tmp_path,
+        name="gamma",
+        catalog_id="urn:test:catalog:gamma",
+        table_name="records",
+        concept=concept,
+        anchor_entity=False,
+    )
+    fed_base = f"{ddk_bridge.DEFAULT_PUBLIC_BASE_URL}/{ddk_bridge.FEDERATION_PREFIX}/"
+    published_profile = {
+        "id": fed_base,
+        "title": "Published Federation With Newly Added Catalog",
+        "catalogs": {"alpha": s_alpha, "gamma": s_gamma},
+        "relationships": [
+            {
+                "id": "urn:test:rel:alpha-gamma",
+                "source": {"catalog": "alpha", "dataset": "entities", "fields": ["entity_id"]},
+                "target": {"catalog": "gamma", "dataset": "records", "fields": ["entity_id"]},
+            }
+        ],
+        "deriveJoins": True,
+    }
+    fed_files = ddk_fed.build_federation(
+        published_profile,
+        {"alpha": b_alpha.catalog_dir, "gamma": b_gamma.catalog_dir},
+    )
+    remote_urls = {**u_alpha, **u_gamma, **{fed_base + rel: data for rel, data in fed_files.items()}}
+
+    def fake_fetch(url: str) -> bytes:
+        if url not in remote_urls:
+            raise AssertionError(f"Unexpected remote fetch URL: {url}")
+        return remote_urls[url]
+
+    real_refresh = federation_refresh.refresh_published_federation
+    monkeypatch.setattr(
+        federation_refresh,
+        "refresh_published_federation",
+        functools.partial(real_refresh, fetch=fake_fetch),
+    )
+
+    # Default CLI run discovers both alpha and newly added gamma directly from published profile.json
+    # without reading any packaged federation profile from the ddk wheel.
+    import importlib.resources as importlib_resources
+
+    real_files = importlib_resources.files
+
+    def forbid_packaged_federation(package: Any) -> Any:
+        if package == "ddk" or getattr(package, "__name__", None) == "ddk":
+            raise AssertionError("ddk_federation.main must not read packaged ddk wheel resources")
+        return real_files(package)
+
+    monkeypatch.setattr(importlib_resources, "files", forbid_packaged_federation)
+    out_default = tmp_path / "refresh-default"
+    ddk_federation.main(["--output", str(out_default)])
+    receipt = json.loads(capsys.readouterr().out)
+    assert set(receipt["members"]) == {"alpha", "gamma"}
+    assert receipt["status"] == "unchanged"
+
+    # --allow-origin pins origins when supplied: omitting gamma's origin fails closed, supplying all three succeeds.
+    with pytest.raises(ValueError, match="allowed_origins"):
+        ddk_federation.main([
+            "--output",
+            str(tmp_path / "refresh-blocked"),
+            "--allow-origin",
+            "https://data.spicygov.ai",
+            "--allow-origin",
+            "https://alpha.example.org",
+        ])
+
+    out_pinned = tmp_path / "refresh-pinned"
+    ddk_federation.main([
+        "--output",
+        str(out_pinned),
+        "--allow-origin",
+        "https://data.spicygov.ai",
+        "--allow-origin",
+        "https://alpha.example.org",
+        "--allow-origin",
+        "https://gamma.example.org",
+    ])
+    pinned_receipt = json.loads(capsys.readouterr().out)
+    assert set(pinned_receipt["members"]) == {"alpha", "gamma"}
+
+    # Without a pinned published profile, ddk_federation.main fails closed instead of falling back to wheel resources.
+    current = json.loads(remote_urls[fed_base + "current.json"])
+    manifest = json.loads(remote_urls[current["federation"]["url"]])
+    manifest.pop("profile", None)
+    legacy_manifest_bytes = json.dumps(manifest, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    legacy_digest = hashlib.sha256(legacy_manifest_bytes).hexdigest()
+    legacy_url = fed_base + f"releases/{legacy_digest}/federation.json"
+    remote_urls[legacy_url] = legacy_manifest_bytes
+    current["release_id"] = legacy_digest
+    current["federation"] = {"url": legacy_url, "sha256": legacy_digest, "size": len(legacy_manifest_bytes)}
+    remote_urls[fed_base + "current.json"] = json.dumps(current, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    with pytest.raises(ValueError, match="lacks a pinned profile"):
+        ddk_federation.main(["--output", str(tmp_path / "refresh-missing-profile")])
+
+
+def test_federation_workflow_only_follows_actual_publication() -> None:
+    import yaml
+
+    workflows = Path(__file__).resolve().parents[1] / ".github/workflows"
+    bridge = yaml.safe_load((workflows / "publish-ddk-bridge.yml").read_text())
+    refresh = yaml.safe_load((workflows / "refresh-ddk-federation.yml").read_text())
+    job = bridge["jobs"]["refresh-federation"]
+    assert job["needs"] == "publish" and job["with"]["publish"] is True
+    assert "inputs.mode == 'publish'" in job["if"]
+    assert "github.ref == 'refs/heads/main'" in job["if"]
+    assert job["uses"] == "./.github/workflows/refresh-ddk-federation.yml"
+    assert refresh["concurrency"]["cancel-in-progress"] is False
+    assert refresh[True]["schedule"] and refresh[True]["workflow_dispatch"]["inputs"]["publish"]["default"] is False
+    assert "github.repository == 'mikewolfd/spicy-regs'" in refresh["jobs"]["refresh"]["if"]
+
+
+@pytest.mark.parametrize("change", ["once", "twice", "stale-rollup", "competing-publisher", "no-rebuild"])
+def test_bridge_rebuilds_once_only_for_precommit_input_drift(monkeypatch, tmp_path, change):
+    """Exercise the real publisher against a changing index, including its conditional pointer write."""
+    pytest.importorskip("ddk")
+    with _LoopbackR2Server(require_explicit_ua=True) as srv:
+        _seed_pilot_subset_bucket(srv, families=("rulemaking",))
+        storage = ddk_bridge.Boto3BridgeStorageAdapter(srv, bucket="spicy-regs")
+        monkeypatch.setattr(ddk_bridge, "Boto3BridgeStorageAdapter", lambda **kwargs: storage)
+        monkeypatch.setattr(cloudflare, "purge_urls", lambda urls: None)
+        get = storage.get_bytes
+        observed = []
+
+        def drift(key, **kwargs):
+            if key == pub.INDEX_V2_KEY:
+                observed.append(key)
+                if len(observed) == 1 or change == "twice":
+                    raw = srv.objects[key]
+                    if change == "stale-rollup":
+                        index = json.loads(raw)
+                        index["families"]["dockets"]["artifactDigest"] = "sha256:" + "9" * 64
+                        raw = json.dumps(index).encode()
+                    elif change == "competing-publisher":
+                        srv.seed(ddk_bridge.BRIDGE_POINTER_KEY, json.dumps({"release_id": "a" * 64}).encode())
+                    srv.seed(key, raw + b"\n")
+            return get(key, **kwargs)
+
+        monkeypatch.setattr(storage, "get_bytes", drift)
+        out = tmp_path / "receipt.json"
+        status = ddk_bridge.main([
+            "--publish", *([] if change == "no-rebuild" else ["--rebuild-on-input-change"]),
+            "--families", "rulemaking", "--public-base-url", srv.base_url,
+            "--allow-insecure-http", "--output", str(out),
+        ])
+        writes = [w for w in srv.put_log if w["key"] == ddk_bridge.BRIDGE_POINTER_KEY]
+        if change == "once":
+            assert status == 0 and len(observed) == 2
+            [write] = writes
+            assert write["if_none_match"] == "*"
+            selected = json.loads(srv.objects[ddk_bridge.BRIDGE_POINTER_KEY])
+            assert selected["release_id"] == json.loads(out.read_bytes())["release_id"]
+        else:
+            assert status == 1 and not writes and not out.exists()
+            assert len(observed) == (2 if change == "twice" else 1)
+
+
+@pytest.mark.parametrize("failures", [1, 2])
+def test_public_head_timeout_retries_once_on_a_new_connection(monkeypatch, failures):
+    from http.client import HTTPConnection
+
+    with _LoopbackR2Server(require_explicit_ua=True) as srv:
+        srv.seed("held.parquet", b"held")
+        fetcher = ddk_bridge.AnonymousPublicFetcher(srv.base_url, allow_insecure_http=True)
+        connections = []
+        getresponse = HTTPConnection.getresponse
+
+        def respond(conn, *args, **kwargs):
+            if connections:
+                assert connections[-1].sock is None
+            connections.append(conn)
+            if len(connections) <= failures:
+                raise TimeoutError("The read operation timed out")
+            return getresponse(conn, *args, **kwargs)
+
+        monkeypatch.setattr(HTTPConnection, "getresponse", respond)
+        if failures == 1:
+            assert fetcher.head_key("held.parquet")["size"] == 4
+        else:
+            with pytest.raises(Exception, match="Failed HEAD") as error:
+                fetcher.head_key("held.parquet")
+            assert getattr(error.value, "code", None) == "CATALOG-REMOTE-IO"
+            assert isinstance(error.value.__cause__, TimeoutError)
+        assert len(connections) == 2 and connections[0] is not connections[1]
+
+
+@pytest.mark.parametrize("wrapped", [False, True])
+def test_public_get_retries_the_same_range_and_identifies_a_persistent_timeout(monkeypatch, wrapped):
+    with _LoopbackR2Server(require_explicit_ua=True) as srv:
+        srv.seed("body.parquet", b"first-last")
+        fetcher = ddk_bridge.AnonymousPublicFetcher(srv.base_url, allow_insecure_http=True)
+        calls = []
+        open_request = fetcher._opener.open
+
+        def flaky(req, **kwargs):
+            calls.append((req.get_method(), req.get_header("Range"), req.get_header("User-agent")))
+            if len(calls) != 2:
+                error = TimeoutError("The read operation timed out")
+                if wrapped:
+                    raise urllib.error.URLError(error)
+                raise error
+            return open_request(req, **kwargs)
+
+        monkeypatch.setattr(fetcher._opener, "open", flaky)
+        assert fetcher.get_range("body.parquet", 6, 9) == b"last"
+        with pytest.raises(Exception, match="GET .*body.parquet.*timed out") as error:
+            fetcher("body.parquet")
+        assert getattr(error.value, "code", None) == "CATALOG-REMOTE-IO"
+        assert calls == [("GET", "bytes=6-9", fetcher.user_agent)] * 2 + [("GET", None, fetcher.user_agent)] * 2
+
+
+def test_a_family_with_unpublished_tables_does_not_hold_back_the_catalog(monkeypatch: pytest.MonkeyPatch) -> None:
+    pytest.importorskip("ddk")
+    # Rulemaking reads its inputs from the same publication index.
+    families = (
+        "dockets", "documents", "federal-register", "fr-docket-links", "irs-form990", "rulemaking", "unified-agenda",
+    )
+    monkeypatch.setattr(odcs_contracts, "FAMILY_TABLES", {f: odcs_contracts.FAMILY_TABLES[f] for f in families})
+    waiting = ["irs990_pf_grants", "irs990_schedule_c"]
+    index_key = ddk_bridge.pub.INDEX_V2_KEY
+
+    with _LoopbackR2Server() as srv:
+        _seed_pilot_subset_bucket(srv, families=families)
+        complete = srv.objects[index_key]
+        partial = json.loads(complete)
+        for name in waiting:
+            del partial["families"]["irs-form990"]["tables"][f"{name}.parquet"]
+        srv.seed(index_key, json.dumps(partial).encode())
+        options: dict[str, Any] = dict(public_base_url=srv.base_url, allow_insecure_http=True)
+        adapter = ddk_bridge.Boto3BridgeStorageAdapter(srv, bucket="spicy-regs")
+
+        # Naming the family is a request for all of it, so that stays strict.
+        with pytest.raises(ddk_bridge.BridgeError, match="ODCS tables disagree.*irs990_schedule_c"):
+            ddk_bridge.collect_pilot_external_tables(families=["irs-form990"], **options)
+
+        first = ddk_bridge.publish_bridge(
+            families=("all",), storage=adapter, expected_prior_release_id="none", purge_pointer_cache=False, **options
+        )
+        assert first["unpublished_tables"] == {"irs-form990": waiting}
+        read = ddk_bridge.verify_live_bridge_readback(families=("all",), **options)
+        assert "irs990_filings" in read["verified_schemas"]
+        assert not set(waiting) & read["verified_schemas"].keys()
+
+        # The tables join the catalog once their generation is published.
+        srv.seed(index_key, complete)
+        second = ddk_bridge.publish_bridge(
+            families=("all",), storage=adapter, expected_prior_release_id="auto", purge_pointer_cache=False, **options
+        )
+        assert second["unpublished_tables"] == {}
+        assert second["tables"] == first["tables"] + len(waiting)
+
+        # A published table that disappears still stops the run.
+        srv.seed(index_key, json.dumps(partial).encode())
+        with pytest.raises(ddk_bridge.BridgeError, match="previously published.*irs990_schedule_c"):
+            ddk_bridge.publish_bridge(
+                families=("all",), storage=adapter, expected_prior_release_id="auto", purge_pointer_cache=False,
+                **options,
+            )
+
+        # So does a live table that no contract declares.
+        extra = json.loads(complete)
+        tables = extra["families"]["irs-form990"]["tables"]
+        tables["irs990_surprise.parquet"] = tables["irs990_grants.parquet"]
+        srv.seed(index_key, json.dumps(extra).encode())
+        with pytest.raises(ddk_bridge.BridgeError, match="extra=.*irs990_surprise"):
+            ddk_bridge.collect_pilot_external_tables(families=("all",), **options)

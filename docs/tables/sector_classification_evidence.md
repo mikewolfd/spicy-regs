@@ -2,9 +2,13 @@
 
 # `sector_classification_evidence`
 
-**Sector classification evidence**
+**How industries were assigned**
 
-Separate qualified FEC and lobbying measures with source-local classifications, exact evidence and visible uncertainty.
+Shows why each contribution or lobbying record was put in a broad industry group, including those that couldn't be sorted. Supports Political money and lobbying by industry.
+
+**One row.** One record and its industry group.
+
+**Technical notes.** Separate qualified FEC and lobbying measures with source-local classifications, exact evidence and visible uncertainty. Grain: One declared source measure and classification group, or one native classification/issue observation.
 
 **Coverage.** Derived. Bounded selected source profiles and a versioned broad-sector mapping. Unknown classifications, unresolved quarters and overlapping issues remain visible; not a national or complete annual sector total. *(measured 2026-11-13)*
 

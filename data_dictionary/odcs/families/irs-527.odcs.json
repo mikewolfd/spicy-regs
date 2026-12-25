@@ -24,8 +24,8 @@
       "physicalName": "irs527_contributions.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "IRS Form 8872 Schedule A contributions",
-      "description": "Itemized contributions (record type A) reported on IRS Form 8872 Schedule A in PolOrgsFullData.zip, retaining literal amounts, dates, and ISO-8859-1 text.",
+      "businessName": "Contributions to political organizations",
+      "description": "Contributions that political organizations (527 groups) reported to the IRS, with the contributor and amount. A contribution can repeat in an amended report.",
       "properties": [
         {
           "name": "form_id_number",
@@ -163,9 +163,42 @@
               "vendor": "spicy-regs",
               "property": "duckdbType",
               "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:entity"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:geography:concept:state-abbr"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Two-letter uppercase USPS/ANSI postal abbreviation for a U.S. state, District of Columbia, territory, or freely associated area, e.g. AL, CT, DC, PR."
             }
           ],
-          "description": "Contributor state code."
+          "description": "Contributor state code.",
+          "logicalTypeOptions": {
+            "pattern": "^[A-Z]{2}$"
+          },
+          "authoritativeDefinitions": [
+            {
+              "type": "canonicalUrl",
+              "url": "https://pe.usps.com/text/pub28/28apb.htm"
+            },
+            {
+              "type": "canonicalUrl",
+              "url": "https://www.census.gov/library/reference/code-lists/ansi.html"
+            }
+          ]
         },
         {
           "name": "contributor_address_zip_code",
@@ -399,12 +432,62 @@
           "description": "UTC timestamp when PolOrgsFullData.zip was captured."
         }
       ],
-      "dataGranularityDescription": "One Schedule A contribution record line in the captured IRS 527 archive.",
+      "dataGranularityDescription": "One contribution on one report.",
       "tags": [
         "subject:campaign_finance",
         "coverage:not_a_range"
       ],
       "relationships": [
+        {
+          "id": "fk-irs527_contributions-contributor_address_zip_code-to-geo_zip_cd119-zip5",
+          "type": "foreignKey",
+          "from": "irs527_contributions.contributor_address_zip_code",
+          "to": "geo_zip_cd119.zip5",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "unmeasured"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "many"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "geo-crosswalks"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "keyNormalization",
+              "value": {
+                "child_transforms": [
+                  "zip5"
+                ],
+                "parent_transforms": [
+                  "identity"
+                ]
+              }
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "IRS Section 527 contributor postal codes truncated to 5 digits via zip5 join to HUD USPS 119th congressional district crosswalk rows."
+            }
+          ]
+        },
         {
           "id": "fk-irs527_contributions-form_id_number-to-irs527_form8872-form_id_number",
           "type": "foreignKey",
@@ -466,6 +549,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Itemized contributions (record type A) reported on IRS Form 8872 Schedule A in PolOrgsFullData.zip, retaining literal amounts, dates, and ISO-8859-1 text. Grain: One Schedule A contribution record line in the captured IRS 527 archive."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -481,8 +569,8 @@
       "physicalName": "irs527_directors.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "IRS Form 8871 directors and officers",
-      "description": "Directors, officers, and highly compensated employees (record type D) listed on IRS Form 8871 notices in PolOrgsFullData.zip.",
+      "businessName": "Leaders of political organizations",
+      "description": "Directors, officers and highly paid employees that political organizations (527 groups) named when they registered with the IRS.",
       "properties": [
         {
           "name": "form_id_number",
@@ -633,9 +721,42 @@
               "vendor": "spicy-regs",
               "property": "duckdbType",
               "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:entity"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:geography:concept:state-abbr"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Two-letter uppercase USPS/ANSI postal abbreviation for a U.S. state, District of Columbia, territory, or freely associated area, e.g. AL, CT, DC, PR."
             }
           ],
-          "description": "Address state code."
+          "description": "Address state code.",
+          "logicalTypeOptions": {
+            "pattern": "^[A-Z]{2}$"
+          },
+          "authoritativeDefinitions": [
+            {
+              "type": "canonicalUrl",
+              "url": "https://pe.usps.com/text/pub28/28apb.htm"
+            },
+            {
+              "type": "canonicalUrl",
+              "url": "https://www.census.gov/library/reference/code-lists/ansi.html"
+            }
+          ]
         },
         {
           "name": "entity_address_zip_code",
@@ -723,7 +844,7 @@
           "description": "UTC timestamp when PolOrgsFullData.zip was captured."
         }
       ],
-      "dataGranularityDescription": "One director/officer record line in the captured IRS 527 archive.",
+      "dataGranularityDescription": "One person named on one notice.",
       "tags": [
         "subject:campaign_finance",
         "coverage:not_a_range"
@@ -790,6 +911,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Directors, officers, and highly compensated employees (record type D) listed on IRS Form 8871 notices in PolOrgsFullData.zip. Grain: One director/officer record line in the captured IRS 527 archive."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -805,8 +931,8 @@
       "physicalName": "irs527_eains.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "IRS Form 8871 election authority ID numbers",
-      "description": "State or local election authority identification numbers (record type E) reported on IRS Form 8871 notices in PolOrgsFullData.zip.",
+      "businessName": "State and local ID numbers of political organizations",
+      "description": "ID numbers given to political organizations (527 groups) by state or local election offices, as reported to the IRS.",
       "properties": [
         {
           "name": "form_id_number",
@@ -920,7 +1046,7 @@
           "description": "UTC timestamp when PolOrgsFullData.zip was captured."
         }
       ],
-      "dataGranularityDescription": "One EAIN record line in the captured IRS 527 archive.",
+      "dataGranularityDescription": "One ID number on one notice.",
       "tags": [
         "subject:campaign_finance",
         "coverage:not_a_range"
@@ -1042,6 +1168,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "State or local election authority identification numbers (record type E) reported on IRS Form 8871 notices in PolOrgsFullData.zip. Grain: One EAIN record line in the captured IRS 527 archive."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -1057,8 +1188,8 @@
       "physicalName": "irs527_expenditures.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "IRS Form 8872 Schedule B expenditures",
-      "description": "Itemized expenditures (record type B) reported on IRS Form 8872 Schedule B in PolOrgsFullData.zip, retaining literal amounts, dates, and ISO-8859-1 text.",
+      "businessName": "Spending by political organizations",
+      "description": "Payments that political organizations (527 groups) reported to the IRS, with who was paid and why. A payment can repeat in an amended report.",
       "properties": [
         {
           "name": "form_id_number",
@@ -1196,9 +1327,42 @@
               "vendor": "spicy-regs",
               "property": "duckdbType",
               "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:entity"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:geography:concept:state-abbr"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Two-letter uppercase USPS/ANSI postal abbreviation for a U.S. state, District of Columbia, territory, or freely associated area, e.g. AL, CT, DC, PR."
             }
           ],
-          "description": "Recipient state code."
+          "description": "Recipient state code.",
+          "logicalTypeOptions": {
+            "pattern": "^[A-Z]{2}$"
+          },
+          "authoritativeDefinitions": [
+            {
+              "type": "canonicalUrl",
+              "url": "https://pe.usps.com/text/pub28/28apb.htm"
+            },
+            {
+              "type": "canonicalUrl",
+              "url": "https://www.census.gov/library/reference/code-lists/ansi.html"
+            }
+          ]
         },
         {
           "name": "recipient_address_zip_code",
@@ -1406,7 +1570,7 @@
           "description": "UTC timestamp when PolOrgsFullData.zip was captured."
         }
       ],
-      "dataGranularityDescription": "One Schedule B expenditure record line in the captured IRS 527 archive.",
+      "dataGranularityDescription": "One payment on one report.",
       "tags": [
         "subject:campaign_finance",
         "coverage:not_a_range"
@@ -1473,6 +1637,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Itemized expenditures (record type B) reported on IRS Form 8872 Schedule B in PolOrgsFullData.zip, retaining literal amounts, dates, and ISO-8859-1 text. Grain: One Schedule B expenditure record line in the captured IRS 527 archive."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -1488,8 +1657,8 @@
       "physicalName": "irs527_form8871.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "IRS Form 8871 Section 527 notices",
-      "description": "IRS Form 8871 political organization notice of Section 527 status records (record type 1) from PolOrgsFullData.zip, retaining literal dates and ISO-8859-1 text.",
+      "businessName": "Political organizations registered with the IRS",
+      "description": "Groups that told the IRS on Form 8871 that they are tax-exempt political organizations, also called 527 groups. Amended notices are kept, so a group can appear more than once.",
       "properties": [
         {
           "name": "form_type",
@@ -1653,9 +1822,42 @@
               "vendor": "spicy-regs",
               "property": "duckdbType",
               "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:entity"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:geography:concept:state-abbr"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Two-letter uppercase USPS/ANSI postal abbreviation for a U.S. state, District of Columbia, territory, or freely associated area, e.g. AL, CT, DC, PR."
             }
           ],
-          "description": "Mailing address state code."
+          "description": "Mailing address state code.",
+          "logicalTypeOptions": {
+            "pattern": "^[A-Z]{2}$"
+          },
+          "authoritativeDefinitions": [
+            {
+              "type": "canonicalUrl",
+              "url": "https://pe.usps.com/text/pub28/28apb.htm"
+            },
+            {
+              "type": "canonicalUrl",
+              "url": "https://www.census.gov/library/reference/code-lists/ansi.html"
+            }
+          ]
         },
         {
           "name": "mailing_address_zip_code",
@@ -1890,9 +2092,42 @@
               "vendor": "spicy-regs",
               "property": "duckdbType",
               "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:entity"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:geography:concept:state-abbr"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Two-letter uppercase USPS/ANSI postal abbreviation for a U.S. state, District of Columbia, territory, or freely associated area, e.g. AL, CT, DC, PR."
             }
           ],
-          "description": "Contact person state code."
+          "description": "Contact person state code.",
+          "logicalTypeOptions": {
+            "pattern": "^[A-Z]{2}$"
+          },
+          "authoritativeDefinitions": [
+            {
+              "type": "canonicalUrl",
+              "url": "https://pe.usps.com/text/pub28/28apb.htm"
+            },
+            {
+              "type": "canonicalUrl",
+              "url": "https://www.census.gov/library/reference/code-lists/ansi.html"
+            }
+          ]
         },
         {
           "name": "contact_address_zip_code",
@@ -2191,12 +2426,62 @@
           "description": "UTC timestamp when PolOrgsFullData.zip was captured."
         }
       ],
-      "dataGranularityDescription": "One Form 8871 record line in the captured IRS 527 archive.",
+      "dataGranularityDescription": "One notice filed with the IRS.",
       "tags": [
         "subject:campaign_finance",
         "coverage:not_a_range"
       ],
       "relationships": [
+        {
+          "id": "fk-irs527_form8871-mailing_address_zip_code-to-geo_zip_cd119-zip5",
+          "type": "foreignKey",
+          "from": "irs527_form8871.mailing_address_zip_code",
+          "to": "geo_zip_cd119.zip5",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "unmeasured"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "many"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "geo-crosswalks"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "keyNormalization",
+              "value": {
+                "child_transforms": [
+                  "zip5"
+                ],
+                "parent_transforms": [
+                  "identity"
+                ]
+              }
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "IRS Section 527 political organization mailing postal codes truncated to 5 digits via zip5 join to HUD USPS 119th congressional district crosswalk rows."
+            }
+          ]
+        },
         {
           "id": "fk-irs527_form8871-ein-to-irs990_filings-ein",
           "type": "foreignKey",
@@ -2325,6 +2610,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "IRS Form 8871 political organization notice of Section 527 status records (record type 1) from PolOrgsFullData.zip, retaining literal dates and ISO-8859-1 text. Grain: One Form 8871 record line in the captured IRS 527 archive."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -2340,8 +2630,8 @@
       "physicalName": "irs527_form8872.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "IRS Form 8872 Section 527 periodic reports",
-      "description": "IRS Form 8872 political organization report of contributions and expenditures (record type 2) from PolOrgsFullData.zip, with exact decimal totals and literal source fields.",
+      "businessName": "Money reports by political organizations",
+      "description": "Total contributions and spending that political organizations (527 groups) reported to the IRS on Form 8872. Amended reports are kept, so check before you add.",
       "properties": [
         {
           "name": "form_type",
@@ -2602,9 +2892,42 @@
               "vendor": "spicy-regs",
               "property": "duckdbType",
               "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:entity"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:geography:concept:state-abbr"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Two-letter uppercase USPS/ANSI postal abbreviation for a U.S. state, District of Columbia, territory, or freely associated area, e.g. AL, CT, DC, PR."
             }
           ],
-          "description": "Mailing address state code."
+          "description": "Mailing address state code.",
+          "logicalTypeOptions": {
+            "pattern": "^[A-Z]{2}$"
+          },
+          "authoritativeDefinitions": [
+            {
+              "type": "canonicalUrl",
+              "url": "https://pe.usps.com/text/pub28/28apb.htm"
+            },
+            {
+              "type": "canonicalUrl",
+              "url": "https://www.census.gov/library/reference/code-lists/ansi.html"
+            }
+          ]
         },
         {
           "name": "mailing_address_zip_code",
@@ -2839,9 +3162,42 @@
               "vendor": "spicy-regs",
               "property": "duckdbType",
               "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:entity"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:geography:concept:state-abbr"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Two-letter uppercase USPS/ANSI postal abbreviation for a U.S. state, District of Columbia, territory, or freely associated area, e.g. AL, CT, DC, PR."
             }
           ],
-          "description": "Contact person state code."
+          "description": "Contact person state code.",
+          "logicalTypeOptions": {
+            "pattern": "^[A-Z]{2}$"
+          },
+          "authoritativeDefinitions": [
+            {
+              "type": "canonicalUrl",
+              "url": "https://pe.usps.com/text/pub28/28apb.htm"
+            },
+            {
+              "type": "canonicalUrl",
+              "url": "https://www.census.gov/library/reference/code-lists/ansi.html"
+            }
+          ]
         },
         {
           "name": "contact_address_zip_code",
@@ -3218,7 +3574,7 @@
           "description": "UTC timestamp when PolOrgsFullData.zip was captured."
         }
       ],
-      "dataGranularityDescription": "One Form 8872 record line in the captured IRS 527 archive.",
+      "dataGranularityDescription": "One report for one period.",
       "tags": [
         "subject:campaign_finance",
         "coverage:not_a_range"
@@ -3352,6 +3708,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "IRS Form 8872 political organization report of contributions and expenditures (record type 2) from PolOrgsFullData.zip, with exact decimal totals and literal source fields. Grain: One Form 8872 record line in the captured IRS 527 archive."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -3367,8 +3728,8 @@
       "physicalName": "irs527_related_entities.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "IRS Form 8871 related entities",
-      "description": "Connected organizations and related entities (record type R) disclosed on IRS Form 8871 notices in PolOrgsFullData.zip.",
+      "businessName": "Organizations connected to political organizations",
+      "description": "Related and connected groups that political organizations (527 groups) named when they registered with the IRS.",
       "properties": [
         {
           "name": "form_id_number",
@@ -3519,9 +3880,42 @@
               "vendor": "spicy-regs",
               "property": "duckdbType",
               "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:entity"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:geography:concept:state-abbr"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Two-letter uppercase USPS/ANSI postal abbreviation for a U.S. state, District of Columbia, territory, or freely associated area, e.g. AL, CT, DC, PR."
             }
           ],
-          "description": "Address state code."
+          "description": "Address state code.",
+          "logicalTypeOptions": {
+            "pattern": "^[A-Z]{2}$"
+          },
+          "authoritativeDefinitions": [
+            {
+              "type": "canonicalUrl",
+              "url": "https://pe.usps.com/text/pub28/28apb.htm"
+            },
+            {
+              "type": "canonicalUrl",
+              "url": "https://www.census.gov/library/reference/code-lists/ansi.html"
+            }
+          ]
         },
         {
           "name": "entity_address_zip_code",
@@ -3609,7 +4003,7 @@
           "description": "UTC timestamp when PolOrgsFullData.zip was captured."
         }
       ],
-      "dataGranularityDescription": "One related-entity record line in the captured IRS 527 archive.",
+      "dataGranularityDescription": "One related group named on one notice.",
       "tags": [
         "subject:campaign_finance",
         "coverage:not_a_range"
@@ -3676,6 +4070,11 @@
           "value": false
         },
         {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Connected organizations and related entities (record type R) disclosed on IRS Form 8871 notices in PolOrgsFullData.zip. Grain: One related-entity record line in the captured IRS 527 archive."
+        },
+        {
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
@@ -3691,8 +4090,8 @@
       "physicalName": "irs527_transmissions.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "IRS Section 527 bulk archive transmission metadata",
-      "description": "Header and footer transmission metadata from the IRS PolOrgsFullData.zip Section 527 bulk export, comparing footer counts with observed data records.",
+      "businessName": "When the IRS political organizations file was downloaded",
+      "description": "A maintenance log of the IRS file behind the political organization (Section 527) datasets, with the number of records expected and found.",
       "properties": [
         {
           "name": "transmission_date_raw",
@@ -3878,7 +4277,7 @@
           "description": "UTC timestamp when PolOrgsFullData.zip was captured."
         }
       ],
-      "dataGranularityDescription": "One captured PolOrgsFullData.zip transmission.",
+      "dataGranularityDescription": "One downloaded file.",
       "tags": [
         "subject:campaign_finance",
         "coverage:not_a_range"
@@ -3898,6 +4297,11 @@
           "vendor": "spicy-regs",
           "property": "parquetFooterVerified",
           "value": false
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Header and footer transmission metadata from the IRS PolOrgsFullData.zip Section 527 bulk export, comparing footer counts with observed data records. Grain: One captured PolOrgsFullData.zip transmission."
         },
         {
           "vendor": "ddk",
@@ -3940,12 +4344,12 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "3efd8eb073d303c9d563f786b87835750fdcbe9ca3e93d3eeafd10eeb1b2938e"
+      "value": "8d5665d464bfffa143df6cd7a450724e8f4e701f3d08aa6ea55f96206aa4437d"
     },
     {
       "vendor": "spicy-regs",
       "property": "tableJoinsSha256",
-      "value": "71d37aed0844e370cb1a799d7433a69726ad2f1547a9bff671ec50d526d10697"
+      "value": "1ccc3047c925cc11257ea2ebf3638d2e2cc68508e60b6167c71c85bde084acda"
     }
   ]
 }

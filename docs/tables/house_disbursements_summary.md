@@ -2,9 +2,13 @@
 
 # `house_disbursements_summary`
 
-**House Statement of Disbursements quarterly summary**
+**House of Representatives spending by office**
 
-One original summary CSV record with separate year-to-date and quarter-to-date amounts. Category and total rows remain as published; these summary amounts must not be added to the detail ledger.
+Spending by each House office and type of cost, for the quarter and the year so far, since 2016. Totals and their parts are both here, so don't add up a whole column.
+
+**One row.** One office and type of cost, or one total, in one quarter.
+
+**Technical notes.** One original summary CSV record with separate year-to-date and quarter-to-date amounts. Category and total rows remain as published; these summary amounts must not be added to the detail ledger.
 
 **Coverage.** Window. Explicitly selected official quarterly House CSVs, available from 2016 onward. Each admitted generation requires every file in its selected detail and summary scope. Earlier PDF reports are outside this CSV table population. *(measured 2026-11-06)*
 

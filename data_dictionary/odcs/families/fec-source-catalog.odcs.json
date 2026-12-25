@@ -23,8 +23,8 @@
       "physicalName": "fec_source_catalog.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "FEC source directory",
-      "description": "Source discovery metadata from SpicyDocs' official FEC inventory. Join source_family to fec_collections and fec_source_records to inspect which selected collections have been retained. The catalogue covers API, bulk, legal, agency and other official access paths; each has its own scope.",
+      "businessName": "Where the FEC publishes its data",
+      "description": "A directory of the Federal Election Commission's data sources and how to reach them. A source listed here may not have been collected.",
       "properties": [
         {
           "name": "observation_ordinal",
@@ -175,7 +175,7 @@
           "description": "Explicit scope limitation: catalogue entries describe routes and do not certify underlying data acquisition or publication."
         }
       ],
-      "dataGranularityDescription": "One row per official source family in the SpicyDocs FEC registry.",
+      "dataGranularityDescription": "One FEC data source.",
       "tags": [
         "subject:campaign_finance",
         "coverage:not_a_range"
@@ -195,6 +195,11 @@
           "vendor": "spicy-regs",
           "property": "parquetFooterVerified",
           "value": false
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Source discovery metadata from SpicyDocs' official FEC inventory. Join source_family to fec_collections and fec_source_records to inspect which selected collections have been retained. The catalogue covers API, bulk, legal, agency and other official access paths; each has its own scope. Grain: One row per official source family in the SpicyDocs FEC registry."
         },
         {
           "vendor": "ddk",
@@ -235,12 +240,12 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "3efd8eb073d303c9d563f786b87835750fdcbe9ca3e93d3eeafd10eeb1b2938e"
+      "value": "8d5665d464bfffa143df6cd7a450724e8f4e701f3d08aa6ea55f96206aa4437d"
     },
     {
       "vendor": "spicy-regs",
       "property": "tableJoinsSha256",
-      "value": "71d37aed0844e370cb1a799d7433a69726ad2f1547a9bff671ec50d526d10697"
+      "value": "1ccc3047c925cc11257ea2ebf3638d2e2cc68508e60b6167c71c85bde084acda"
     }
   ]
 }
