@@ -22218,7 +22218,7 @@
   "crs_reports": {
     "table": "crs_reports",
     "label": "Congressional Research Service reports",
-    "summary": "One retained revision of a Congressional Research Service report, keyed by `report_id` and `update_date`. Distinct dated revisions survive incremental merges. Bounded detail enrichment adds the complete summary, authors, topics, file locators and related materials only when the report, update instant and stated version agree. Qualified detail and the latest attempt have separate states, so a failed retry or ordinary list refresh preserves earlier qualified values and their witnesses. List walks check their declared population without proving an atomic snapshot or complete revision history. Listed file locators do not establish acquired bodies. `published_date` dates a retained version and does not establish the report's first issue. Source locators and role-specific capture witnesses belong to retained capture evidence.",
+    "summary": "One retained revision of a Congressional Research Service report, keyed by `report_id` and `update_date`. Distinct dated revisions survive incremental merges. Bounded detail enrichment adds the complete summary, authors, topics, file locators and related materials only when the report and update instant agree and the report page's version is not below the list's. `version` is the list's number and `detail_version` is the page's; the list can lag at the same update instant. Qualified detail and the latest attempt have separate states, so a failed retry or ordinary list refresh preserves earlier qualified values and their witnesses. List walks check their declared population without proving an atomic snapshot or complete revision history. Listed file locators do not establish acquired bodies. `published_date` dates a retained version and does not establish the report's first issue. Source locators and role-specific capture witnesses belong to retained capture evidence.",
     "coverage": "True range: reports whose current version is dated from 1993-10-22 on (`published_date` is the current version's date, not first issue).",
     "kind": "true_range",
     "measured_on": "2026-09-23",
@@ -22257,7 +22257,7 @@
       {
         "column_name": "version",
         "column_type": "BIGINT",
-        "description": "Version number of the report as returned by the list endpoint. Detail enrichment requires an explicitly stated matching version."
+        "description": "Version number stated by the list route. It can be lower than the report page's own number, kept in `detail_version`."
       },
       {
         "column_name": "summary",
@@ -22303,6 +22303,11 @@
         "column_name": "detail_error",
         "column_type": "VARCHAR",
         "description": "Reason for a failed detail attempt, when present. Previously qualified values may remain available with their original witness."
+      },
+      {
+        "column_name": "detail_version",
+        "column_type": "BIGINT",
+        "description": "Version number stated by the report's own page (`currentVersion`), where the summary, authors, topics and files come from. Equal to `version`, or higher when the list lags at the same `update_date`. NULL when no detail is retained, or when the detail was matched before this column existed; those matched only when the two numbers were equal."
       }
     ],
     "subject": "oversight",
@@ -22320,7 +22325,8 @@
       "detail_state",
       "detail_attempt_state",
       "detail_fields",
-      "detail_error"
+      "detail_error",
+      "detail_version"
     ]
   },
   "court_dockets": {

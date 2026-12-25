@@ -24,7 +24,7 @@ from spicy_regs.pipelines.rollups.usaspending_recipients import UsaSpendingRecip
 from tests.table_parity import receipt_files, receipt_free_prior, table_differences
 from spicy_regs.sources import publication
 from tests.government_receipt_fixtures import _legacy_schema, migrate_outputs
-from spicy_regs.transforms.government_source_shapes import IDENTITY_FIELDS, SUBJECT_SCHEMAS, map_subject
+from spicy_regs.transforms.government_source_shapes import IDENTITY_FIELDS, PRODUCER_SCHEMAS, SUBJECT_SCHEMAS, map_subject
 
 
 def _receipt_route(directory: Path, dataset: str, rows: list[dict], *, generation_id: str = "switch-gen") -> Path:
@@ -395,19 +395,22 @@ def test_all_six_government_rollups_admit_receiptless_generations_and_enforce_ar
 ):
     gen_dir = tmp_path / "gen"
     files = []
+    published = {ds: PRODUCER_SCHEMAS.get(ds, SUBJECT_SCHEMAS[ds]) for ds in sample_rows}
     for ds, rows in sample_rows.items():
         path = tmp_path / f"{ds}.parquet"
         mapped = [map_subject(ds, row, generation_id="g1" if ds == "fcc_filings" else None) for row in rows]
-        pq.write_table(pa.Table.from_pylist(mapped, schema=SUBJECT_SCHEMAS[ds]), path)
+        pq.write_table(pa.Table.from_pylist(mapped, schema=published[ds]), path)
         files.append(path)
     artifact = build_generation(
         gen_dir,
         family=rollup_cls.name,
         files=files,
         expected_keys=[p.name for p in files],
-        schemas={p.stem: described_schema(SUBJECT_SCHEMAS[p.stem]) for p in files},
+        schemas=rollup_cls(output_dir=tmp_path / "declared", skip_upload=True).generation_schemas(),
     )
     verified = verify_generation(gen_dir, expected_pin=artifact.pin)
+    for ds, schema in published.items():
+        assert verified.root["spec"]["tables"][f"{ds}.parquet"]["columns"] == [list(c) for c in described_schema(schema)]
     assert "etlReceipts" not in verified.root["spec"]
     assert receipt_files(gen_dir) == []
 

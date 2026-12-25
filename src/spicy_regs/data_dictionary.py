@@ -1258,7 +1258,7 @@ def expected_schemas(*, native: bool = True) -> dict[str, list[tuple[str, str]]]
     from spicy_regs.schemas.disbursement_summaries import SCHEMAS as DISBURSEMENT_SUMMARY_SCHEMAS
     from spicy_regs.transforms.build_fec_financial_profiles import SCHEMA as FEC_PROFILE_SCHEMA
     from spicy_regs.transforms.build_lobbying_quarterly_profiles import SCHEMA as LDA_QUARTERLY_SCHEMA
-    from spicy_regs.transforms.government_source_shapes import LOBBYING_SOURCE_SCHEMAS
+    from spicy_regs.transforms.government_source_shapes import PRODUCER_SCHEMAS
     from spicy_regs.pipelines.fec_research_profiles import SCHEMAS as FEC_RESEARCH_SCHEMAS
     from spicy_regs.transforms.fec_election_results import SCHEMAS as FEC_ELECTION_SCHEMAS
     from spicy_regs.transforms.sector_comparisons import SCHEMAS as SECTOR_SCHEMAS
@@ -1458,8 +1458,8 @@ def expected_schemas(*, native: bool = True) -> dict[str, list[tuple[str, str]]]
         })
     installed = subject_policies() if native else {}
     for name in TABLES if native else LEGACY_TABLES:
-        if native and name in LOBBYING_SOURCE_SCHEMAS:
-            schemas[name] = described_schema(LOBBYING_SOURCE_SCHEMAS[name])
+        if native and name in PRODUCER_SCHEMAS:
+            schemas[name] = described_schema(PRODUCER_SCHEMAS[name])
         elif name in installed:
             schemas[name] = described_schema(installed[name].subject_schema)
         elif name in builder_columns:
@@ -1608,11 +1608,11 @@ def load_descriptions(path: Path = DEFAULT_DESCRIPTIONS, *, native: bool = True)
             entry["columns"] = overrides[name]["columns"]
         entry["identity_columns"] = list(policy.identity_fields)
     if not native:
-        from spicy_regs.transforms.government_source_shapes import LOBBYING_SOURCE_SCHEMAS
+        from spicy_regs.transforms.government_source_shapes import PRODUCER_SCHEMAS
 
-        for name in LOBBYING_SOURCE_SCHEMAS:
+        for name, schema in PRODUCER_SCHEMAS.items():
             if name in tables:
-                tables[name]["columns"].pop("source_sha256", None)
+                tables[name]["columns"].pop(schema.names[-1], None)
     # A selected receiptless FEC generation still exposes the captured source
     # fields. Keep their qualified meanings independently of current native
     # fields, whose versioned interpretation can legitimately change.
@@ -1723,8 +1723,8 @@ def accept_pending_policy_columns(index: dict, base_url: str, descriptions: dict
     not yet published: reported as a notice, not a failure. It is recognised from the generation itself, never from a
     list: the family root states the policy the table was written under (or, for a ``receipts_retired`` generation with
     nested struct additions or a source pointer addition, its root table columns must match a declared
-    earlier policy in ``receipt_policies``). Bill and lobbying source pointers also admit their exact earlier
-    native columns if the selected family's immutable root confirms them.
+    earlier policy in ``receipt_policies``). Bill and lobbying source pointers and the CRS page version also admit
+    their exact earlier native columns if the selected family's immutable root confirms them.
     A column both policies hold that the file lacks, an unrelated type drift, and an unrecognized root remain errors.
     """
     from spicy_regs.bill_source_pointers import DESCRIPTIONS as BILL_SOURCE_POINTERS, POINTER as BILL_SOURCE_POINTER
@@ -1735,14 +1735,16 @@ def accept_pending_policy_columns(index: dict, base_url: str, descriptions: dict
     from spicy_regs.schemas.regulations_original import DETAIL_TABLES
     from spicy_regs.sources import publication
     from spicy_regs.subject_catalog import retired_receipt_datasets
-    from spicy_regs.transforms.government_source_shapes import LOBBYING_SOURCE_SCHEMAS
+    from spicy_regs.transforms.government_source_shapes import PRODUCER_SCHEMAS
 
     load_root = load_root or publication.load_family_root
     installed, retired, roots, notices = installed_policies(), retired_receipt_datasets(), {}, []
     descriptions, expected = dict(descriptions), dict(expected)
-    pointer_families = {
-        **dict.fromkeys(BILL_SOURCE_POINTERS, "bill-family"),
-        **dict.fromkeys(LOBBYING_SOURCE_SCHEMAS, "lobbying-filings"),
+    # Each table's owning family and the one trailing column its selected generation may predate.
+    trailing_columns = {
+        **dict.fromkeys(BILL_SOURCE_POINTERS, ("bill-family", BILL_SOURCE_POINTER.name)),
+        **{table: ("crs-reports" if table == "crs_reports" else "lobbying-filings", schema.names[-1])
+           for table, schema in PRODUCER_SCHEMAS.items()},
     }
     versioned_source_pointers = VOTE_SOURCE_TABLES | DETAIL_TABLES | {
         "unified_agenda", "court_dockets", "court_opinion_clusters",
@@ -1753,9 +1755,10 @@ def accept_pending_policy_columns(index: dict, base_url: str, descriptions: dict
         extra = set(live_map) - set(exp_map)
         type_mismatches = {name for name in set(exp_map) & set(live_map) if exp_map[name] != live_map[name]}
         owner = publication.table_owner(index, table + ".parquet")
+        trailing_family, trailing = trailing_columns.get(table, (None, None))
         if (
-            owner is not None and owner[0] == pointer_families.get(table)
-            and "etlReceipts" not in owner[1] and missing == {BILL_SOURCE_POINTER.name}
+            owner is not None and owner[0] == trailing_family
+            and "etlReceipts" not in owner[1] and missing == {trailing}
             and live[table] == expected[table][:-1]
         ):
             family, entry = owner
@@ -1766,9 +1769,9 @@ def accept_pending_policy_columns(index: dict, base_url: str, descriptions: dict
             if "etlReceipts" not in root_spec and stated == [list(pair) for pair in live[table]]:
                 expected[table] = live[table]
                 columns = {name: desc for name, desc in descriptions[table]["columns"].items()
-                           if name != BILL_SOURCE_POINTER.name}
+                           if name != trailing}
                 descriptions[table] = {**descriptions[table], "columns": columns}
-                notices.append(f"[{table}] source_sha256 is pending in the selected generation")
+                notices.append(f"[{table}] {trailing} is pending in the selected generation")
                 continue
         if (not missing and not extra and not type_mismatches) or table not in installed or owner is None:
             continue

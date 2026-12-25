@@ -2181,7 +2181,9 @@ tables:
       One retained revision of a Congressional Research Service report, keyed by
       `report_id` and `update_date`. Distinct dated revisions survive incremental merges.
       Bounded detail enrichment adds the complete summary, authors, topics, file locators
-      and related materials only when the report, update instant and stated version agree.
+      and related materials only when the report and update instant agree and the report
+      page's version is not below the list's. `version` is the list's number and
+      `detail_version` is the page's; the list can lag at the same update instant.
       Qualified detail and the latest attempt have separate states, so a failed retry or
       ordinary list refresh preserves earlier qualified values and their witnesses.
       List walks check their declared population without proving an atomic snapshot or
@@ -2196,7 +2198,7 @@ tables:
       status: "Congress.gov's own status, `Active` or `Archived`, as stated; the list route does not define it, and an `Archived` report can carry a recent `published_date`."
       published_date: "The publisher's `publishDate` for this retained report version, as the list route states it. Dates the version, not necessarily the first issue (R44997, first issued in 2017, carries 2026-04-29 at version 16). The list route gives no first-issue date."
       update_date: "Source timestamp when the Congress.gov record was updated. Together with report_id, identifies one retained revision; separate from the discovery checkpoint."
-      version: "Version number stated by the list endpoint. Detail enrichment requires an explicitly stated matching version."
+      version: "Version number stated by the list route. It can be lower than the report page's own number, kept in `detail_version`."
       url: "Congress.gov API URL for the report's detail resource."
   crs_report_files:
     label: "Congressional Research Service report files"

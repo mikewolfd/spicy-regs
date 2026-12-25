@@ -522,6 +522,8 @@ LOBBYING_SOURCE_SCHEMAS = {
 
 # The CRS builder owns the page's version; the historical receipt policy keeps its exact schema.
 CRS_SOURCE_SCHEMA = SUBJECT_SCHEMAS["crs_reports"].append(pa.field(DETAIL_VERSION, pa.int64()))
+#: Published schemas whose producer owns one trailing column its receipt policy never held.
+PRODUCER_SCHEMAS = {**LOBBYING_SOURCE_SCHEMAS, "crs_reports": CRS_SOURCE_SCHEMA}
 
 #: Text columns published with edge whitespace stripped and a blank (empty or whitespace-only) value as NULL. The
 #: run's retained source pages keep the value as written. fcc_proceedings ``rule_section`` (owner, 2026-10-31): FCC staff
