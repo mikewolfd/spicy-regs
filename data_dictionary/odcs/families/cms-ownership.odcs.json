@@ -221,7 +221,8 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Primary facility CCN (buyer CCN, falling back to seller CCN)."
+          "description": "Primary facility CCN (buyer CCN, falling back to seller CCN).",
+          "businessName": "CMS certification number"
         },
         {
           "name": "seller_ccn",
@@ -517,7 +518,8 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "6-character CMS Certification Number (facility slot, never a legal-entity merge key)."
+          "description": "6-character CMS Certification Number (facility slot, never a legal-entity merge key).",
+          "businessName": "CMS certification number"
         },
         {
           "name": "npi",
@@ -556,6 +558,7 @@
             }
           ],
           "description": "10-digit National Provider Identifier preserved as text.",
+          "businessName": "National Provider Identifier",
           "logicalTypeOptions": {
             "pattern": "^[0-9]{10}$"
           }
@@ -599,7 +602,8 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Literal DOING BUSINESS AS NAME reported in PECOS."
+          "description": "Literal DOING BUSINESS AS NAME reported in PECOS.",
+          "businessName": "Doing business as"
         },
         {
           "name": "city",
@@ -665,6 +669,13 @@
               "vendor": "spicy-regs",
               "property": "duckdbType",
               "value": "DATE"
+            },
+            {
+              "vendor": "ddk",
+              "property": "semantics",
+              "value": {
+                "is_time": false
+              }
             }
           ],
           "description": "Incorporation date parsed from MM/DD/YYYY or YYYY-MM-DD."

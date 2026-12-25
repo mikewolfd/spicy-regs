@@ -725,6 +725,13 @@
               "vendor": "spicy-regs",
               "property": "duckdbType",
               "value": "BIGINT"
+            },
+            {
+              "vendor": "ddk",
+              "property": "semantics",
+              "value": {
+                "default_aggregation": "none"
+              }
             }
           ],
           "description": "Null for formula text; exact displayed native blocks are retained in the source record."
@@ -1541,6 +1548,13 @@
               "vendor": "spicy-regs",
               "property": "duckdbType",
               "value": "BIGINT"
+            },
+            {
+              "vendor": "ddk",
+              "property": "semantics",
+              "value": {
+                "default_aggregation": "none"
+              }
             }
           ],
           "description": "Null for formula text; exact displayed native blocks are retained in the source record."

@@ -2949,7 +2949,8 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Treasury Identification Number for the budget account."
+          "description": "Treasury Identification Number for the budget account.",
+          "businessName": "Treasury account number"
         },
         {
           "name": "title",
@@ -2975,7 +2976,8 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Discretionary or Mandatory classification."
+          "description": "Discretionary or Mandatory classification.",
+          "businessName": "Discretionary or mandatory"
         },
         {
           "name": "category",

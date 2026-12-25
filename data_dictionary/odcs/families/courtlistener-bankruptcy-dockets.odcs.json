@@ -39,7 +39,8 @@
           ],
           "primaryKey": true,
           "primaryKeyPosition": 1,
-          "description": "CourtListener docket ID (source column `id`), stored as canonical positive integer text matching `court_dockets.cl_docket_id` and `court_opinion_clusters.cl_docket_id`. Primary key within the 2022-09-19 export."
+          "description": "CourtListener docket ID (source column `id`), stored as canonical positive integer text matching `court_dockets.cl_docket_id` and `court_opinion_clusters.cl_docket_id`. Primary key within the 2022-09-19 export.",
+          "businessName": "CourtListener docket ID"
         },
         {
           "name": "court_id",
@@ -208,7 +209,8 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Assigned judge display name as literal publisher text (`VARCHAR`); empty string `\"\"` when unpopulated."
+          "description": "Assigned judge display name as literal publisher text (`VARCHAR`); empty string `\"\"` when unpopulated.",
+          "businessName": "Assigned judge"
         },
         {
           "name": "referred_to_id",
@@ -234,7 +236,8 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Referred judge display name (`VARCHAR`). Retained for Layer 1 schema fidelity; 100% empty string `\"\"` in the 2022-09-19 export."
+          "description": "Referred judge display name (`VARCHAR`). Retained for Layer 1 schema fidelity; 100% empty string `\"\"` in the 2022-09-19 export.",
+          "businessName": "Referred judge"
         },
         {
           "name": "blocked",

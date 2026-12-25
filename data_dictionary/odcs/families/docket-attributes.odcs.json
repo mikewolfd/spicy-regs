@@ -233,7 +233,8 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "A petition number."
+          "description": "A petition number.",
+          "businessName": "Petition number"
         },
         {
           "name": "program",

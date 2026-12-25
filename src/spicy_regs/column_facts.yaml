@@ -1,0 +1,141 @@
+# What the DDK viewer can't tell from a column's stored name: a plainer name to show, whether a date says when a
+# row happened, and which numbers are codes or positions. `export-odcs-contracts` writes these into the contracts,
+# and fails when a table or column named here no longer exists. Leave out a column whose stored name already works.
+
+# Shown instead of the stored name, in every table that has the column.
+labels:
+  assigned_to_str: Assigned judge
+  author_str: Author
+  baseline: Usual documents a month
+  bus_ratio: Share of business addresses
+  cage_code: CAGE code
+  ccn: CMS certification number
+  cl_docket_id: CourtListener docket ID
+  date_dob: Date of birth
+  date_dod: Date of death
+  date_filed_noa: Notice of appeal filed
+  date_judgment_eod: Judgment entered
+  date_rearg: Reargued
+  date_received_coa: Received by the appeals court
+  dba_name: Doing business as
+  disc_or_mand: Discretionary or mandatory
+  dob_city: City of birth
+  dob_country: Country of birth
+  dob_state: State of birth
+  dod_city: City of death
+  dod_state: State of death
+  dt_posted: Posted
+  dt_updated: Last updated
+  exparte_or_late_filed: Ex parte or late filed
+  fr_doc_num: Federal Register document number
+  ftm_eid: Follow The Money ID
+  ftm_total_received: Campaign contributions received
+  gov_agency: Government body
+  gov_agency_type: Level of government
+  id_proceeding: Proceeding ID
+  id_submission: Submission ID
+  joined_by_str: Judges joining
+  legis_num: Measure
+  lei: Legal Entity Identifier
+  npi: National Provider Identifier
+  oth_ratio: Share of other addresses
+  petition_nbr: Petition number
+  ratio: Times the usual
+  recent_30d: Documents in the last 30 days
+  referred_to_str: Referred judge
+  res_ratio: Share of home addresses
+  rin: Regulation Identifier Number
+  rmse_pct: Root mean squared error, percentage points
+  submitter_rep: Submitter's representative
+  tin: Treasury account number
+  tot_ratio: Share of all addresses
+  tracking_nbr: Tracking number
+  uei: Unique Entity ID
+
+# `true` marks the date that says when a row happened. `false` rules one out.
+dates:
+  cms_provider_enrollments:
+    incorporation_date: false
+  fjc_appointments:
+    nomination_date: true
+
+# Whole numbers that stand for something else, so adding or charting them means nothing.
+not_amounts:
+  # In every table that has the column.
+  columns:
+    - char_end
+    - char_start
+    - cycle
+    - letter_span_end
+    - letter_span_start
+    - mention_span_end
+    - mention_span_start
+    - report_quarter
+    - reported_cycle
+    - sentence_end
+    - sentence_start
+    - source_cycle
+    - source_line
+    - source_line_end
+    - source_line_start
+    - span_end
+    - span_start
+    - text_span_end
+    - text_span_start
+    - vintage
+  tables:
+    court_people_positions: [sector]
+    federal_register_cfr_references: [title]
+    federal_register_documents: [volume]
+    geo_zip_cbsa: [quarter]
+    # The Supreme Court Database writes most of its answers as numeric codes.
+    scdb_cases:
+      - admin_action
+      - admin_action_state
+      - authority_decision_1
+      - authority_decision_2
+      - case_disposition
+      - case_disposition_unusual
+      - case_origin
+      - case_origin_state
+      - case_source
+      - case_source_state
+      - cert_reason
+      - decision_direction
+      - decision_direction_dissent
+      - decision_type
+      - declaration_uncon
+      - issue
+      - issue_area
+      - jurisdiction
+      - law_supp
+      - law_type
+      - lc_disagreement
+      - lc_disposition
+      - lc_disposition_direction
+      - maj_opin_assigner
+      - maj_opin_writer
+      - natural_court
+      - party_winning
+      - petitioner
+      - petitioner_state
+      - precedent_alteration
+      - respondent
+      - respondent_state
+      - split_vote
+      - term
+      - three_judge_fdc
+      - vote_unclear
+    scdb_justice_votes:
+      - decision_direction
+      - direction
+      - first_agreement
+      - issue_area
+      - justice
+      - majority
+      - opinion
+      - second_agreement
+      - split_vote
+      - term
+      - vote
+    state_program_approvals: [cfr_title]

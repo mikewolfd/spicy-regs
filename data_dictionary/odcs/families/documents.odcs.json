@@ -416,7 +416,8 @@
               "value": "Document number assigned to a Federal Register publication."
             }
           ],
-          "description": "Federal Register document number, when the document was published in the FR. Often null."
+          "description": "Federal Register document number, when the document was published in the FR. Often null.",
+          "businessName": "Federal Register document number"
         },
         {
           "name": "withdrawn",

@@ -160,6 +160,7 @@
             }
           ],
           "description": "Literal source NPI; empty stays empty. No NPPES enrichment or matching is required.",
+          "businessName": "National Provider Identifier",
           "logicalTypeOptions": {
             "pattern": "^[0-9]{10}$"
           }

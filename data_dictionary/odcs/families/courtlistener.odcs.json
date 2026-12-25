@@ -39,7 +39,8 @@
           ],
           "primaryKey": true,
           "primaryKeyPosition": 1,
-          "description": "CourtListener docket id (e.g. `73613631`). Primary key / dedup key of a docket object, not of a case: one case can be several rows (`court_docket_groups`). Distinct from the regulations.gov `docket_id`."
+          "description": "CourtListener docket id (e.g. `73613631`). Primary key / dedup key of a docket object, not of a case: one case can be several rows (`court_docket_groups`). Distinct from the regulations.gov `docket_id`.",
+          "businessName": "CourtListener docket ID"
         },
         {
           "name": "case_name",

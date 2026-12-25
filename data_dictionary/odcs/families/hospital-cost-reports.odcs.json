@@ -341,7 +341,8 @@
               "value": "RefSpec CMS Certification Number definition"
             }
           ],
-          "description": "Six-character CMS Certification Number validated through RefSpec; not a hospital system identifier."
+          "description": "Six-character CMS Certification Number validated through RefSpec; not a hospital system identifier.",
+          "businessName": "CMS certification number"
         },
         {
           "name": "fiscal_begin",
@@ -726,7 +727,8 @@
               "value": "RefSpec CMS Certification Number definition"
             }
           ],
-          "description": "Six-character CMS Certification Number validated through RefSpec; not a hospital system identifier."
+          "description": "Six-character CMS Certification Number validated through RefSpec; not a hospital system identifier.",
+          "businessName": "CMS certification number"
         },
         {
           "name": "form",

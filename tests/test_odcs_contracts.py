@@ -1177,3 +1177,42 @@ def test_verify_family_schemas_enforces_committed_pilot_contracts_directly(tmp_p
     pq.write_table(_table_for_schema(widened), bad_dir / "amendments.parquet")
     with pytest.raises(publication.PublicationError, match=r"congress \(expected string, got int32\)"):
         local_publication._verify_family_schemas(bad_dir, "amendments", ok_root)
+
+
+def test_column_facts_reach_the_contracts_and_name_only_what_exists() -> None:
+    metadata, _ = odcs.load_table_metadata()
+    facts = odcs.load_column_facts()
+    assert odcs.column_facts_errors(facts, metadata) == []
+
+    def column(table: str, name: str) -> dict:
+        properties = odcs.build_table_schema_object(table, metadata[table])["properties"]
+        return next(prop for prop in properties if prop["name"] == name)
+
+    def semantics(table: str, name: str) -> list:
+        return [
+            item["value"] for item in column(table, name)["customProperties"]
+            if (item["vendor"], item["property"]) == ("ddk", "semantics")
+        ]
+
+    assert column("roll_call_votes", "legis_num")["businessName"] == "Measure"
+    assert "businessName" not in column("roll_call_votes", "question")
+    assert semantics("scdb_cases", "issue_area") == [{"default_aggregation": "none"}]
+    assert semantics("scdb_cases", "maj_votes") == []
+    assert semantics("cms_provider_enrollments", "incorporation_date") == [{"is_time": False}]
+    # The column can be text in one table and a number in another. Only the number is marked.
+    assert semantics("census_acs_county_observations", "vintage") == [{"default_aggregation": "none"}]
+    assert semantics("cbo_automatic_stabilizers", "vintage") == []
+
+
+def test_column_facts_about_a_missing_column_are_named() -> None:
+    metadata = {"votes": {"columns": [{"column_name": "day"}]}}
+    facts = {
+        "labels": {"gone": "Gone"},
+        "dates": {"votes": {"day": True, "night": True}},
+        "not_amounts": {"columns": ["day"], "tables": {"bills": ["code"]}},
+    }
+    assert odcs.column_facts_errors(facts, metadata) == [
+        "column_facts.yaml names gone, which no table has",
+        "column_facts.yaml names votes.night, which does not exist",
+        "column_facts.yaml names bills.code, which does not exist",
+    ]

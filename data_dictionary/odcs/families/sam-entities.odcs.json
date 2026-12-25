@@ -66,6 +66,7 @@
           "primaryKey": true,
           "primaryKeyPosition": 1,
           "description": "Unique Entity ID (SAM `ueiSAM`, 12-char alphanumeric, e.g. `Q93HWX24PGA4`). With `entity_eft_indicator`, the registration key; alone, the entity-resolution join key.",
+          "businessName": "Unique Entity ID",
           "logicalTypeOptions": {
             "pattern": "^[A-Z0-9]{12}$"
           }
@@ -96,7 +97,8 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Commercial and Government Entity (CAGE) code assigned to the entity. Often null for newly registered entities."
+          "description": "Commercial and Government Entity (CAGE) code assigned to the entity. Often null for newly registered entities.",
+          "businessName": "CAGE code"
         },
         {
           "name": "legal_business_name",
@@ -122,7 +124,8 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "'Doing business as' name, when the entity registered one. Often null."
+          "description": "'Doing business as' name, when the entity registered one. Often null.",
+          "businessName": "Doing business as"
         },
         {
           "name": "entity_structure_desc",

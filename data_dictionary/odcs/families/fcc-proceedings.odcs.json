@@ -52,7 +52,8 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "ECFS numeric identifier, reused across some docket names in retained data (301759 appears with both 17-108 and 87-432). Native filing-to-proceeding joins require name AND id_proceeding; the numeric ID alone is not globally unique. The table's primary key remains name."
+          "description": "ECFS numeric identifier, reused across some docket names in retained data (301759 appears with both 17-108 and 87-432). Native filing-to-proceeding joins require name AND id_proceeding; the numeric ID alone is not globally unique. The table's primary key remains name.",
+          "businessName": "Proceeding ID"
         },
         {
           "name": "description",

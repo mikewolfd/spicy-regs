@@ -238,7 +238,8 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Doing-business-as name when reported."
+          "description": "Doing-business-as name when reported.",
+          "businessName": "Doing business as"
         },
         {
           "name": "fcc_frn",

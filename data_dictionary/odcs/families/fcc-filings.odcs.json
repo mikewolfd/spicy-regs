@@ -39,7 +39,8 @@
           ],
           "primaryKey": true,
           "primaryKeyPosition": 1,
-          "description": "ECFS submission id (e.g. `26109947027`). Primary key / dedup key. The filing's page on fcc.gov is `https://www.fcc.gov/ecfs/filing/<id_submission>`: the former `filing_url` column, which this table does not hold."
+          "description": "ECFS submission id (e.g. `26109947027`). Primary key / dedup key. The filing's page on fcc.gov is `https://www.fcc.gov/ecfs/filing/<id_submission>`: the former `filing_url` column, which this table does not hold.",
+          "businessName": "Submission ID"
         },
         {
           "name": "proceedings",
@@ -215,7 +216,8 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "`Y` if the filing is ex-parte or late-filed, else `N`."
+          "description": "`Y` if the filing is ex-parte or late-filed, else `N`.",
+          "businessName": "Ex parte or late filed"
         },
         {
           "name": "filers",

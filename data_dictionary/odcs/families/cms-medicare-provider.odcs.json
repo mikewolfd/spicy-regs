@@ -121,6 +121,7 @@
             }
           ],
           "description": "Literal Rndrng_NPI from the selected CMS provider row. No external directory match required.",
+          "businessName": "National Provider Identifier",
           "logicalTypeOptions": {
             "pattern": "^[0-9]{10}$"
           }

@@ -1881,7 +1881,8 @@
               "value": "TIMESTAMP WITH TIME ZONE"
             }
           ],
-          "description": "Timestamp the filing was posted to the LDA system (ISO 8601 string with timezone). Sort key. Publisher-native pre-1999 literals remain verbatim pending authoritative publisher corrections (see `data_quality`)."
+          "description": "Timestamp the filing was posted to the LDA system (ISO 8601 string with timezone). Sort key. Publisher-native pre-1999 literals remain verbatim pending authoritative publisher corrections (see `data_quality`).",
+          "businessName": "Posted"
         },
         {
           "name": "registrant_name",
@@ -3079,7 +3080,8 @@
               "value": "TIMESTAMP WITH TIME ZONE"
             }
           ],
-          "description": "When LDA last updated this registrant record, as LDA states it."
+          "description": "When LDA last updated this registrant record, as LDA states it.",
+          "businessName": "Last updated"
         },
         {
           "name": "captured_at",

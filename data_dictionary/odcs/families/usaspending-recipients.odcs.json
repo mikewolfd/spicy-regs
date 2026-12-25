@@ -79,6 +79,7 @@
             }
           ],
           "description": "SAM.gov Unique Entity Identifier (UEI), when supplied. Links to related SAM registrations; older records can lack it.",
+          "businessName": "Unique Entity ID",
           "logicalTypeOptions": {
             "pattern": "^[A-Z0-9]{12}$"
           }

@@ -869,7 +869,8 @@
               "value": "DOUBLE"
             }
           ],
-          "description": "Root mean squared error in percentage points on error_basis."
+          "description": "Root mean squared error in percentage points on error_basis.",
+          "businessName": "Root mean squared error, percentage points"
         },
         {
           "name": "two_thirds_spread_pct",

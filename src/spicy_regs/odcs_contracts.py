@@ -27,6 +27,7 @@ from typing import Any
 
 import pyarrow as pa
 import pyarrow.parquet as pq
+import yaml
 
 from spicy_regs.disbursement_summary_tables import FAMILY_TABLES as DISBURSEMENT_SUMMARY_FAMILIES
 from spicy_regs.transforms.build_cbo_data import SCHEMAS as CBO_DATA_SCHEMAS
@@ -38,6 +39,7 @@ from spicy_regs.schemas.senate_disbursements import TABLES as SENATE_DISBURSEMEN
 REPO_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_TABLE_METADATA_PATH = Path(__file__).with_name("table_metadata.json")
 DEFAULT_TABLE_JOINS_PATH = Path(__file__).with_name("table_joins.json")
+COLUMN_FACTS_PATH = Path(__file__).with_name("column_facts.yaml")
 DEFAULT_ODCS_DIR = REPO_ROOT / "data_dictionary" / "odcs"
 DEFAULT_ODCS_MANIFEST_PATH = DEFAULT_ODCS_DIR / "manifest.json"
 
@@ -1850,6 +1852,44 @@ def load_table_joins(path: Path = DEFAULT_TABLE_JOINS_PATH) -> tuple[dict[str, A
     return json.loads(raw), _sha256_bytes(raw)
 
 
+@cache
+def load_column_facts(path: Path = COLUMN_FACTS_PATH) -> dict[str, Any]:
+    """Plainer column names, dates that count and numbers that are codes, as ``column_facts.yaml`` explains them."""
+    return yaml.safe_load(path.read_text(encoding="utf-8"))
+
+
+def column_facts_errors(facts: Mapping[str, Any], table_metadata: Mapping[str, Any]) -> list[str]:
+    """Every table or column the facts name that the data dictionary no longer has."""
+    columns = {table: {col["column_name"] for col in meta["columns"]} for table, meta in table_metadata.items()}
+    known = set().union(*columns.values()) if columns else set()
+    anywhere = [*facts["labels"], *facts["not_amounts"]["columns"]]
+    in_table = [
+        (table, column)
+        for section in (facts["dates"], facts["not_amounts"]["tables"])
+        for table, names in section.items()
+        for column in names
+    ]
+    return [f"column_facts.yaml names {name}, which no table has" for name in anywhere if name not in known] + [
+        f"column_facts.yaml names {table}.{column}, which does not exist"
+        for table, column in in_table
+        if column not in columns.get(table, ())
+    ]
+
+
+def _column_semantics(table_name: str, prop: Mapping[str, Any], facts: Mapping[str, Any]) -> dict[str, Any]:
+    """What DDK's ``semantics`` property says of one column. Empty when its name and type already say enough."""
+    name = prop["name"]
+    codes = facts["not_amounts"]
+    semantics: dict[str, Any] = {}
+    if (is_time := facts["dates"].get(table_name, {}).get(name)) is not None:
+        semantics["is_time"] = is_time
+    if prop.get("logicalType") in {"integer", "number"} and (
+        name in codes["columns"] or name in codes["tables"].get(table_name, ())
+    ):
+        semantics["default_aggregation"] = "none"
+    return semantics
+
+
 def _metadata_arrow_schema(table_meta: Mapping[str, Any], *, required: Collection[str] = ()) -> pa.Schema:
     fields: list[pa.Field] = []
     for col in table_meta["columns"]:
@@ -1957,6 +1997,7 @@ def build_table_schema_object(
     identity_cols = list(table_meta.get("identity_columns") or ())
     identity_pos = {col: idx for idx, col in enumerate(identity_cols, start=1)}
 
+    facts = load_column_facts()
     properties: list[dict[str, Any]] = []
     for field in effective_schema:
         col_meta = col_meta_by_name[field.name]
@@ -1971,8 +2012,12 @@ def build_table_schema_object(
             prop["primaryKeyPosition"] = identity_pos[field.name]
         if description := col_meta.get("description"):
             prop["description"] = str(description)
+        if label := facts["labels"].get(field.name):
+            prop["businessName"] = label
 
         custom_props: list[dict[str, Any]] = list(prop.get("customProperties", ()))
+        if semantics := _column_semantics(table_name, prop, facts):
+            custom_props.append({"vendor": "ddk", "property": "semantics", "value": semantics})
         auth_defs: list[dict[str, Any]] = []
 
         mapping, documented = resolve_refspec_mapping(table_name, field.name, table_meta)
@@ -2483,6 +2528,10 @@ def build_odcs_bundle(
     table_metadata, metadata_sha = load_table_metadata(metadata_path)
     joins_doc, joins_sha = load_table_joins(joins_path)
     joins = joins_doc.get("joins") or []
+    if metadata_path == DEFAULT_TABLE_METADATA_PATH and (
+        stale := column_facts_errors(load_column_facts(), table_metadata)
+    ):
+        raise ODCSContractError("; ".join(stale))
 
     selected = resolve_families_to_export(
         scope=scope,

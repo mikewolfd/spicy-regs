@@ -1307,6 +1307,13 @@
               "vendor": "spicy-regs",
               "property": "duckdbType",
               "value": "INTEGER"
+            },
+            {
+              "vendor": "ddk",
+              "property": "semantics",
+              "value": {
+                "default_aggregation": "none"
+              }
             }
           ],
           "primaryKey": true,
@@ -1468,7 +1475,8 @@
               "value": "DOUBLE"
             }
           ],
-          "description": "Share of residential USPS addresses in this ZIP located in this CBSA or non-CBSA bucket (in [0, 1])."
+          "description": "Share of residential USPS addresses in this ZIP located in this CBSA or non-CBSA bucket (in [0, 1]).",
+          "businessName": "Share of home addresses"
         },
         {
           "name": "bus_ratio",
@@ -1484,7 +1492,8 @@
               "value": "DOUBLE"
             }
           ],
-          "description": "Share of business USPS addresses in this ZIP located in this CBSA or non-CBSA bucket (in [0, 1])."
+          "description": "Share of business USPS addresses in this ZIP located in this CBSA or non-CBSA bucket (in [0, 1]).",
+          "businessName": "Share of business addresses"
         },
         {
           "name": "oth_ratio",
@@ -1500,7 +1509,8 @@
               "value": "DOUBLE"
             }
           ],
-          "description": "Share of other USPS addresses in this ZIP located in this CBSA or non-CBSA bucket (in [0, 1])."
+          "description": "Share of other USPS addresses in this ZIP located in this CBSA or non-CBSA bucket (in [0, 1]).",
+          "businessName": "Share of other addresses"
         },
         {
           "name": "tot_ratio",
@@ -1516,7 +1526,8 @@
               "value": "DOUBLE"
             }
           ],
-          "description": "Share of all USPS addresses in this ZIP located in this CBSA or non-CBSA bucket (in [0, 1]; strictly sums to 1.0 +/- 0.001 per ZIP/period)."
+          "description": "Share of all USPS addresses in this ZIP located in this CBSA or non-CBSA bucket (in [0, 1]; strictly sums to 1.0 +/- 0.001 per ZIP/period).",
+          "businessName": "Share of all addresses"
         },
         {
           "name": "is_split_zip",
@@ -1922,7 +1933,8 @@
               "value": "DOUBLE"
             }
           ],
-          "description": "Share of residential USPS addresses in this ZIP located in this 119th Congressional District (in [0, 1]; sums to 1.0 per ZIP/period or exact 0.0 for non-residential ZIPs)."
+          "description": "Share of residential USPS addresses in this ZIP located in this 119th Congressional District (in [0, 1]; sums to 1.0 per ZIP/period or exact 0.0 for non-residential ZIPs).",
+          "businessName": "Share of home addresses"
         },
         {
           "name": "bus_ratio",
@@ -1938,7 +1950,8 @@
               "value": "DOUBLE"
             }
           ],
-          "description": "Share of business USPS addresses in this ZIP located in this 119th Congressional District (in [0, 1]; sums to 1.0 per ZIP/period or exact 0.0 for ZIPs without business addresses)."
+          "description": "Share of business USPS addresses in this ZIP located in this 119th Congressional District (in [0, 1]; sums to 1.0 per ZIP/period or exact 0.0 for ZIPs without business addresses).",
+          "businessName": "Share of business addresses"
         },
         {
           "name": "oth_ratio",
@@ -1954,7 +1967,8 @@
               "value": "DOUBLE"
             }
           ],
-          "description": "Share of other USPS addresses (such as PO boxes) in this ZIP located in this 119th Congressional District (in [0, 1]; sums to 1.0 per ZIP/period or exact 0.0)."
+          "description": "Share of other USPS addresses (such as PO boxes) in this ZIP located in this 119th Congressional District (in [0, 1]; sums to 1.0 per ZIP/period or exact 0.0).",
+          "businessName": "Share of other addresses"
         },
         {
           "name": "tot_ratio",
@@ -1970,7 +1984,8 @@
               "value": "DOUBLE"
             }
           ],
-          "description": "Share of all USPS addresses in this ZIP located in this 119th Congressional District (in [0, 1]; strictly sums to 1.0 +/- 0.001 for every ZIP/period)."
+          "description": "Share of all USPS addresses in this ZIP located in this 119th Congressional District (in [0, 1]; strictly sums to 1.0 +/- 0.001 for every ZIP/period).",
+          "businessName": "Share of all addresses"
         },
         {
           "name": "is_split_zip",
@@ -2416,7 +2431,8 @@
               "value": "DOUBLE"
             }
           ],
-          "description": "Share of residential USPS addresses in this ZIP located in this county (in [0, 1]; sums to 1.0 per ZIP/period or exact 0.0 for non-residential ZIPs)."
+          "description": "Share of residential USPS addresses in this ZIP located in this county (in [0, 1]; sums to 1.0 per ZIP/period or exact 0.0 for non-residential ZIPs).",
+          "businessName": "Share of home addresses"
         },
         {
           "name": "bus_ratio",
@@ -2432,7 +2448,8 @@
               "value": "DOUBLE"
             }
           ],
-          "description": "Share of business USPS addresses in this ZIP located in this county (in [0, 1]; sums to 1.0 per ZIP/period or exact 0.0)."
+          "description": "Share of business USPS addresses in this ZIP located in this county (in [0, 1]; sums to 1.0 per ZIP/period or exact 0.0).",
+          "businessName": "Share of business addresses"
         },
         {
           "name": "oth_ratio",
@@ -2448,7 +2465,8 @@
               "value": "DOUBLE"
             }
           ],
-          "description": "Share of other USPS addresses in this ZIP located in this county (in [0, 1]; sums to 1.0 per ZIP/period or exact 0.0)."
+          "description": "Share of other USPS addresses in this ZIP located in this county (in [0, 1]; sums to 1.0 per ZIP/period or exact 0.0).",
+          "businessName": "Share of other addresses"
         },
         {
           "name": "tot_ratio",
@@ -2464,7 +2482,8 @@
               "value": "DOUBLE"
             }
           ],
-          "description": "Share of all USPS addresses in this ZIP located in this county (in [0, 1]; strictly sums to 1.0 +/- 0.001 for every ZIP/period)."
+          "description": "Share of all USPS addresses in this ZIP located in this county (in [0, 1]; strictly sums to 1.0 +/- 0.001 for every ZIP/period).",
+          "businessName": "Share of all addresses"
         },
         {
           "name": "is_split_zip",
