@@ -307,7 +307,7 @@ dependencies = [
     { name = "referencing" },
 ]
 wheels = [
-    { filename = "data_design_kit-0.3.4-py3-none-any.whl", hash = "sha256:0ba7d6b49844f2f6bcec2219e5bbbb0b571973080798c8c284bfac2513c99ddc" },
+    { filename = "data_design_kit-0.3.4-py3-none-any.whl", hash = "sha256:8cd1a2c4c86f7a256983281647828bdc3ea955566a448ace0a6a998f70c7025b" },
 ]
 
 [package.optional-dependencies]
@@ -321,10 +321,10 @@ requires-dist = [
     { name = "boto3", marker = "extra == 'all'", specifier = ">=1.36" },
     { name = "boto3", marker = "extra == 's3'", specifier = ">=1.36" },
     { name = "datacontract-cli", marker = "extra == 'quality-cli'", specifier = ">=1.2.9" },
-    { name = "duckdb", marker = "extra == 'all'", specifier = ">=1.1" },
-    { name = "duckdb", marker = "extra == 'conformance'", specifier = ">=1.1" },
-    { name = "duckdb", marker = "extra == 'federation'", specifier = ">=1.1" },
-    { name = "duckdb", marker = "extra == 'quality-cli'", specifier = ">=1.1" },
+    { name = "duckdb", marker = "extra == 'all'", specifier = ">=2.0" },
+    { name = "duckdb", marker = "extra == 'conformance'", specifier = ">=2.0" },
+    { name = "duckdb", marker = "extra == 'federation'", specifier = ">=2.0" },
+    { name = "duckdb", marker = "extra == 'quality-cli'", specifier = ">=2.0" },
     { name = "ibis-framework", marker = "extra == 'quality-cli'", specifier = ">=9.0" },
     { name = "jsonschema", specifier = ">=4.23" },
     { name = "mcp", marker = "extra == 'all'", specifier = ">=1.2" },

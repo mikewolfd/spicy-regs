@@ -25,6 +25,16 @@ Entries link to the pull request that introduced the change.
 
 ### Changed
 
+- **The DDK catalog says what unclear columns hold.** `column_facts.yaml` gives 47
+  columns a plainer name, such as "Measure" for `legis_num`, says which date counts
+  where the DDK site would pick another, and marks numbers that are codes, such as
+  the Supreme Court Database's, so they are not added up or charted. No stored name,
+  type or value changes.
+
+- **The federation refresh keeps what a site shows first.** The vendored DDK wheel is
+  now built from `417c039`. The one before dropped the front page picks, the combined
+  FCC list and the SpicyRegs feed from the published list when it refreshed it.
+
 - **Nominations save a night's progress when Congress.gov is slow.** The
   nominations job stops asking for details 20 minutes into a run and publishes
   what it read; the next run takes the rest, newest first. From December 20 to
