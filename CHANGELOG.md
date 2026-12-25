@@ -7,6 +7,13 @@ Entries link to the pull request that introduced the change.
 
 ## [Unreleased]
 
+### Added
+
+- **The DDK site's combined lists stay current.** After each federation refresh, a
+  second job builds the index behind every combined list the federation names, such
+  as FCC filings by proceeding, and publishes it under `ddk-indexes/`. An index
+  whose source files haven't changed is not built again.
+
 ### Removed
 
 - **Two agency links that could lead to the wrong agency.** `unified_agenda` uses

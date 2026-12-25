@@ -68,3 +68,38 @@ jobs:
             ${{ runner.temp }}/federation/resolved.json
           if-no-files-found: ignore
           retention-days: 14
+
+  # The site stops offering a combined list, such as FCC filings, once its index is older than the catalogs.
+  view-indexes:
+    needs: refresh
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          filter: blob:none
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: astral-sh/setup-uv@v4
+        with:
+          enable-cache: true
+      - name: Install the pinned DDK publisher
+        run: uv sync --frozen --group ddk-bridge
+      - name: Bring each combined list's index up to date
+        env:
+          PUBLISH: ${{ github.event_name == 'schedule' || inputs.publish }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+          R2_BUCKET_NAME: ${{ secrets.R2_BUCKET_NAME }}
+        run: |
+          set -euo pipefail
+          ARGS=()
+          if [[ "$PUBLISH" == true ]]; then ARGS+=(--publish); fi
+          uv run --no-sync python -m spicy_regs.ddk_view_indexes \
+            --output "$RUNNER_TEMP/indexes" "${ARGS[@]}" \
+            | tee "$RUNNER_TEMP/indexes.json"
+          jq -r '.[] | "Index \(.view) \(.status): \(.rows) rows."' \
+            "$RUNNER_TEMP/indexes.json" >> "$GITHUB_STEP_SUMMARY"
