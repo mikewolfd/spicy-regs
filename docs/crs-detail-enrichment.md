@@ -39,6 +39,24 @@ observed revisions admitted into the merge. Limit failures preserve the prior.
 These limits bound work; Parquet decoded bytes are not a measurement of process
 memory.
 
+## Publish retained details by hand
+
+The scheduled rollup reads only the list, so details already in the raw archive
+are added by one hand build. It starts from the published table, makes no origin
+request, carries the discovery cursor forward and pins every original it used:
+
+```sh
+# details.json: [{"report_id": "R43563", "sha256": "sha256:<hex>", "byte_size": 7387}, ...]
+$UV python -m spicy_regs.pipelines.crs_detail_import --selection details.json \
+  --read-index "$LIVE_INDEX" --prior-table "$LIVE_CRS/crs_reports.parquet" --output-dir "$WORK/crs"
+```
+
+Then follow [the publish steps](local-family-refresh.md) with
+`--family crs-reports`. The generation records the index it read, so both the dry
+run and the publish refuse it once the scheduled rollup has published again;
+rebuild from the new live table. A generation that records no index is refused.
+The deployed rollup must already read `detail_version` before this is published.
+
 ## Prepare a local detail cohort
 
 The installed module command uses `build_crs_reports`, `CaptureEvidence` and the
@@ -88,16 +106,21 @@ it never derives progress from report dates.
 SpicyDocs reads the complete original through the same native checks for live
 and retained input. List `version` and item `currentVersion` name the publication
 version; when both item spellings are present they must agree. The report ID and
-update instant must match the selected row. Congress.gov's list can state a lower
-version than the report's page at the same instant, so an equal or higher page
-version pairs: `version` keeps the list's number and `detail_version` records the
+update instant must match the selected row. Congress.gov's list keeps the version
+it first gave a report and never raises it, while the page's version rises with
+each edition and names the current PDF. So an equal or higher page version pairs: `version` keeps the list's number and `detail_version` records the
 page's. A different ID or instant, a lower, missing or unreadable version, or
 incompatible shared metadata refuses replacement. Full exact responses enter `CaptureEvidence` and the central raw
 archive before parsing. Unknown members stay recoverable through their exact raw
 witness rather than a second stored copy of the response.
 
-A later list can correct its lagging number without moving the update instant.
-The refresh accepts that only when the new list version is above the retained one
+Measured on 2026-12-25: of the 14,137 reports also listed on 2026-09-23, none had
+a different list version, including 506 whose page version had risen; every
+report first listed in between was listed as version 1. The two numbers agreed
+for 11,930 of 14,331 reports, the page was higher for 2,401 and never lower.
+
+Should a later list correct its number without moving the update instant, the
+refresh accepts that only when the new list version is above the retained one
 and not above the row's `detail_version`, and every other fact the list states
 agrees. The row takes the new `version` and keeps its qualified detail. A
 `crs-list-version-correction` evidence event records the earlier version, the

@@ -133,7 +133,7 @@ def test_later_revision_enriches_without_changing_older_rows_and_preserves_multi
 
 
 def test_higher_page_version_at_the_same_instant_pairs_and_keeps_both_versions(tmp_path, monkeypatch):
-    """Congress.gov's list lagged its own report pages for 2,401 reports on 2026-12-25."""
+    """Congress.gov's list keeps a report's first listed version; 2,401 report pages were higher on 2026-12-25."""
     build, incoming, response, asked = setup_builder(tmp_path, monkeypatch)
     response["report"]["currentVersion"] = 5
     path = build()

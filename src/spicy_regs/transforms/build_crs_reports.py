@@ -162,11 +162,13 @@ def build_crs_reports(
     max_list_rows: int = 100000, list_transport: httpx.BaseTransport | None = None,
 ) -> Path:
     """Build ``crs_reports.parquet`` (incremental merge with the prior table)."""
-    if type(detail_limit) is not int or not 0 <= detail_limit <= 100:
-        raise ValueError("detail_limit must be an integer between 0 and 100")
     if any(type(value) is not int or value < 1
            for value in (max_prior_bytes, max_prior_rows, max_list_bytes, max_list_rows)):
         raise ValueError("CRS table, receipt and list bounds must be positive integers")
+    # 100 bounds the origin requests of one call; a pass over retained originals makes none.
+    most_details = 100 if retained_details is None else max_prior_rows
+    if type(detail_limit) is not int or not 0 <= detail_limit <= most_details:
+        raise ValueError(f"detail_limit must be an integer between 0 and {most_details}")
     if type(max_requests) is not int or max_requests < 0:
         raise ValueError("CRS max_requests must be a nonnegative integer")
     if reconcile and (since is not None or not refresh_list):

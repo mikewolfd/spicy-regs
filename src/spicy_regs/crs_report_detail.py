@@ -32,8 +32,8 @@ def merge_list_observation(prior: dict, report: dict) -> dict:
 def merge_list_refresh(prior: dict, report: dict) -> tuple[dict, str | None]:
     """Merge a fresh list row into a retained row; also return the list version it corrected, if any.
 
-    The list's version can lag the report page's at one update instant (``match_detail_version``). A later
-    list may therefore raise only its version, up to the version the qualified page already stated, when every
+    The list keeps the version it first gave a report (``match_detail_version``). Should the publisher ever
+    correct that at one update instant, the list may raise only its version, up to the version the qualified page already stated, when every
     other fact it states agrees. Any other change at the coordinate keeps ``merge_list_observation``'s refusal.
     """
     from spicy_regs.transforms.government_source_shapes import GovernmentShapeError
@@ -81,9 +81,9 @@ def _version_number(value: Any) -> int | None:
 def match_detail_version(report: dict, update_date: str, version: Any) -> int:
     """Pair one report page with its list row and return the page's own version.
 
-    The same update instant is required. Congress.gov's list can state a lower version than the report's page
-    at that same instant (2,401 of 14,331 reports on 2026-12-25, unchanged by a complete list reread), so a
-    higher page version pairs. A lower, missing, unreadable or self-contradicting version still refuses.
+    The same update instant is required. Congress.gov's list keeps the version it first gave a report, while the
+    page's rises with each edition: none of 506 reports whose page rose between September and December 2026
+    changed in the list. So a higher page version pairs. A lower, missing, unreadable or self-contradicting version still refuses.
     """
     from spicy_docs.sources.congress.crs_summaries import CrsRevisionMismatchError, match_revision, report_version
 
