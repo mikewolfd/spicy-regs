@@ -55,13 +55,16 @@ name, so their digests are recorded here, hashed from the bytes at `000770ea`:
 - **Prior reader provider** `spicy_docs-0.85.0+readers.20261203.5` (paired with `spicy_docs_citations-1.2.3-py3-none-any.whl`, `sha256:c43bff00...`, unchanged from `.4`) is built offline (`sha256:f8521e9b...`) from `spicy-docs` `fork/main` commit `223f0999`. It adds spicy-docs#103 (GPO `BGsddV01` bold minus mapped to hyphen-minus; body-text derivation `007`, with htm/xml/uslm/txt reading as `006`) atop `.4` (`28d74f90`: `spicy-docs-citations==1.2.3` `ss-h2fh`, `ss-paxv`, `ss-balb`, `ss-3u95`). CRPT/CHRG rule versions carry `text=007`, so PDF bodies re-read on their next rollup. Paired RefSpec wheel `refspec-0.1.0.dev31` (`sha256:56d1cf48...`) is built from RefSpec `60983de0`.
 
 - **Optional DDK catalog bridge wheel** `data_design_kit-0.3.4-py3-none-any.whl` was built
-  from `data-design-kit` commit `417c0394fbc4ed1864e910668cdcc2204d61f073` with
+  from `data-design-kit` commit `57bec2d68063b1ca557533faa674accff4d7ee8d` with
   `SOURCE_DATE_EPOCH=1700000000`
-  (`sha256:8cd1a2c4c86f7a256983281647828bdc3ea955566a448ace0a6a998f70c7025b`, 980,008 bytes,
+  (`sha256:c965b1f3e8ca8a6b64f6665c54e7be7e4e68730eac252576a0538f92f36318a7`, 981,316 bytes,
   the same from two clean `git archive` builds).
-  It keeps the `picks`, `combinedViews` and `feeds` of a federation profile, which earlier builds drop when they
-  refresh it, and passes on the synonyms and `semantics` a contract gives its columns.
-  It supersedes the build with the same name and version from `f5e45c6ed7ba6a6861a9631f6f9fe8c01f3997d3`
+  It keeps the `websites` of a federation profile, which earlier builds drop when they refresh it.
+  It supersedes the build with the same name and version from `417c0394fbc4ed1864e910668cdcc2204d61f073`
+  (`sha256:8cd1a2c4c86f7a256983281647828bdc3ea955566a448ace0a6a998f70c7025b`, 980,008 bytes),
+  which keeps a profile's `picks`, `combinedViews` and `feeds`
+  and passes on the synonyms and `semantics` a contract gives its columns.
+  That build superseded one with the same name and version from `f5e45c6ed7ba6a6861a9631f6f9fe8c01f3997d3`
   (`sha256:0ba7d6b49844f2f6bcec2219e5bbbb0b571973080798c8c284bfac2513c99ddc`, 916,224 bytes),
   which superseded an earlier one (`8666a134`,
   `sha256:b8cd1f710629528c7ac74985201497a2367be36531b32fb8d8352e4dd9b9922a`, 746,576 bytes):
