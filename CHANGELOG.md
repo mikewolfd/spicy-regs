@@ -17,6 +17,11 @@ Entries link to the pull request that introduced the change.
 
 ### Fixed
 
+- **Tables that are described but not published yet no longer stop the DDK
+  catalog.** Five new IRS Form 990 tables were described on December 23 and have
+  no published files yet, so every catalog publish failed. A full publish now
+  leaves such tables out, names them in its summary, and adds them once they are
+  published. It still stops if a table already in the catalog disappears.
 - **A changed record left for a later night is no longer forgotten.** When a
   House communication or committee meeting had changed at Congress.gov but its
   detail was not read that night, nothing recorded that. After January 3, when

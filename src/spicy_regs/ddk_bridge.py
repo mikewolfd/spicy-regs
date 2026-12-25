@@ -19,7 +19,7 @@ from __future__ import annotations
 import argparse
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from functools import partial
 from hashlib import sha256
@@ -3259,6 +3259,8 @@ class PilotCollection:
     odcs_manifest_sha256: str
     family_generations: Mapping[str, str]
     rollup_inputs: dict[str, dict[str, dict]]
+    #: Tables a live family declares but has not published yet, left out of an automatic ``all`` selection.
+    unpublished_tables: Mapping[str, list[str]] = field(default_factory=dict)
 
     @property
     def member_count(self) -> int:
@@ -3698,6 +3700,7 @@ def collect_pilot_external_tables(
 
     rollups = _regulatory_rollups()
     rollup_inputs: dict[str, dict[str, dict]] = {}
+    unpublished_tables: dict[str, list[str]] = {}
     for family in standard_families:
         loaded = odcs_contracts.load_enrolled_family_contract(family, contracts_dir=contracts_dir)
         if loaded is None:
@@ -3754,6 +3757,13 @@ def collect_pilot_external_tables(
             _require_legacy_comments_generation(gen_digest, active_fetcher, root_raw=art_raw)
             schemas = [schema for schema in schemas if schema["name"] != "docket_daily_comment_volume"]
             contract_keys.remove(daily)
+        if all_scope and contract_keys & tables_map.keys() and (absent := contract_keys - tables_map.keys()):
+            # A family can declare tables before the generation that holds them is published. Leave them
+            # out and name them, so one family cannot hold back the rest. ``_bridge_prior`` still refuses
+            # to drop a table that an earlier catalog release published.
+            unpublished_tables[family] = sorted(key.removesuffix(".parquet") for key in absent)
+            schemas = [schema for schema in schemas if f"{schema['name']}.parquet" not in absent]
+            contract_keys -= absent
         if contract_keys != tables_map.keys():
             raise BridgeError(
                 f"Family {family!r} ODCS tables disagree with {pub.INDEX_V2_KEY} "
@@ -4089,6 +4099,7 @@ def collect_pilot_external_tables(
         odcs_manifest_sha256=odcs_manifest_sha256,
         family_generations=family_generations,
         rollup_inputs=rollup_inputs,
+        unpublished_tables=unpublished_tables,
     )
 
 
@@ -4821,6 +4832,7 @@ def dry_run_bridge(
         "catalog_reused_count": len(dry_receipt["catalog_reused"]),
         "family_generations": dict(collection.family_generations),
         "rollup_inputs": collection.rollup_inputs,
+        "unpublished_tables": dict(collection.unpublished_tables),
         "search_source_map_count": len(emitted_search_map),
         "search_collections": list(dict.fromkeys(v["searchCollection"] for v in emitted_search_map.values())),
         "key_indexes": key_index_report,
@@ -5041,6 +5053,7 @@ def publish_bridge(
         "imported_catalogs": sorted(eff_imports),
         "family_generations": dict(collection.family_generations),
         "rollup_inputs": collection.rollup_inputs,
+        "unpublished_tables": dict(collection.unpublished_tables),
         "search_source_map_count": len(emitted_search_map),
         "search_collections": list(dict.fromkeys(v["searchCollection"] for v in emitted_search_map.values())),
         "key_indexes": key_index_report,
@@ -5139,6 +5152,14 @@ def verify_live_bridge_readback(
         selection = _ReadbackSelection(active_fetcher, destination.pointer_key)
         if all_scope and "state_program_approvals" not in selection.tables:
             eff_schemas.pop("state_program_approvals", None)
+        if all_scope and (absent := eff_schemas.keys() - selection.tables.keys() - {daily}):
+            # Accept a missing table only while its live family has not published it either.
+            index = json.loads(active_fetcher(pub.INDEX_V2_KEY)[0])
+            live = odcs_contracts.published_family_tables(index)
+            for table in absent:
+                family = odcs_contracts.family_for_table(table)
+                if family in live and table not in live[family]:
+                    del eff_schemas[table]
         if daily in eff_schemas and daily not in selection.tables:
             # The prior release must pin the same historical comments generation for both files.
             digests = set()
