@@ -11,11 +11,14 @@ read-only validation against published ``house_disclosure_filings.parquet``.
 from __future__ import annotations
 
 import ast
+from contextlib import contextmanager
 from datetime import date
 from hashlib import sha256
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import inspect
 import json
 from pathlib import Path
+import threading
 
 import duckdb
 import httpx
@@ -23,8 +26,14 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
+from spicy_regs.spicyentities_remote_client import (
+    DEFAULT_SPICYENTITIES_PUBLICATION_URL,
+    SpicyEntitiesUnavailableError,
+    clear_spicyentities_remote_cache,
+)
 from spicy_regs.transforms import house_disclosure_filer_index as mod
 from spicy_regs.transforms.house_disclosure_filer_index import (
+    DEFAULT_SPICYENTITIES_MANIFEST_URL,
     FEC_SAFE_COLUMNS,
     FORBIDDEN_DISCLOSURE_COLUMNS,
     FORBIDDEN_FEC_PII_COLUMNS,
@@ -885,6 +894,274 @@ def test_p1_5_and_p2_dotted_del_deterministic_sort_and_missing_safe_columns(tmp_
 
 
 # ---------------------------------------------------------------------------
+# 4b. Remote publication.v2.json (sharded) + Legacy v1 Manifest Loading
+# ---------------------------------------------------------------------------
+
+
+@contextmanager
+def _serve_local_files(root: Path):
+    requested_paths: list[str] = []
+
+    class _Handler(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            requested_paths.append(self.path)
+            target = (root / self.path.lstrip("/")).resolve()
+            if not target.is_file() or not str(target).startswith(str(root.resolve())):
+                self.send_response(404)
+                self.end_headers()
+                return
+            payload = target.read_bytes()
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(payload)))
+            self.end_headers()
+            self.wfile.write(payload)
+
+        def log_message(self, format: str, *args: object) -> None:
+            return None
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), _Handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        host, port = server.server_address
+        yield f"http://{host}:{port}", requested_paths
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=5)
+
+
+def _write_parquet_with_meta(path: Path, table: pa.Table) -> dict[str, object]:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    pq.write_table(table, path)
+    raw = path.read_bytes()
+    return {
+        "sha256": sha256(raw).hexdigest(),
+        "bytes": len(raw),
+        "rows": table.num_rows,
+    }
+
+
+def _stub_required_table_entry(
+    se_root: Path,
+    prefix: str,
+    name: str,
+    schema_version: str,
+) -> dict[str, object]:
+    rel = f"{prefix}/{name}.parquet"
+    meta = _write_parquet_with_meta(
+        se_root / rel,
+        pa.table({"audience": ["publishable"]}),
+    )
+    if schema_version == "spicyentities.publication.v1":
+        return {"audience": "publishable", "path": rel, **meta}
+    return {
+        "audience": "publishable",
+        "partitionKeys": [],
+        "path": rel,
+        **meta,
+        "parts": [{"partId": "single", "partitionValues": {}, "path": rel, **meta}],
+    }
+
+
+def test_remote_publication_v2_sharded_pruning_and_v1_compat(tmp_path: Path) -> None:
+    """Default manifest points to publication.v2.json, prunes org shards, concatenates person shards, and supports v1."""
+    assert DEFAULT_SPICYENTITIES_MANIFEST_URL == "https://data.spicygov.ai/spicyentities/publication.v2.json"
+    assert DEFAULT_SPICYENTITIES_MANIFEST_URL == DEFAULT_SPICYENTITIES_PUBLICATION_URL
+
+    clear_spicyentities_remote_cache()
+    web_root = tmp_path / "web"
+    se_root = web_root / "spicyentities"
+    prefix_v2 = "releases/seed-v72-test"
+    lock_v2 = "2" * 64
+
+    # Write sharded entity_identifiers: 1 org shard (must NOT be fetched!) + 2 person shards
+    org_rel = f"{prefix_v2}/entity_identifiers/entity_kind=organization/shard_bucket=00/part-org.parquet"
+    p0_rel = f"{prefix_v2}/entity_identifiers/entity_kind=person/shard_bucket=00/part-p0.parquet"
+    p1_rel = f"{prefix_v2}/entity_identifiers/entity_kind=person/shard_bucket=01/part-p1.parquet"
+    pc_rel = f"{prefix_v2}/person_crosswalk.parquet"
+
+    org_meta = _write_parquet_with_meta(
+        se_root / org_rel,
+        pa.table(
+            {
+                "entity_kind": ["organization"],
+                "source_system": ["ein"],
+                "source_identifier": ["12-3456789"],
+                "person_id": pa.array([None], type=pa.string()),
+                "org_id": ["org:acme001"],
+            }
+        ),
+    )
+    p0_meta = _write_parquet_with_meta(
+        se_root / p0_rel,
+        pa.table(
+            {
+                "entity_kind": ["person"],
+                "source_system": ["bioguide"],
+                "source_identifier": ["P000197"],
+                "person_id": ["person:pelosi001"],
+                "org_id": pa.array([None], type=pa.string()),
+            }
+        ),
+    )
+    p1_meta = _write_parquet_with_meta(
+        se_root / p1_rel,
+        pa.table(
+            {
+                "entity_kind": ["person", "person"],
+                "source_system": ["fec_candidate", "bioguide_previous"],
+                "source_identifier": ["H8CA05035", "P000197_OLD"],
+                "person_id": ["person:pelosi001", "person:pelosi001"],
+                "org_id": pa.array([None, None], type=pa.string()),
+            }
+        ),
+    )
+    pc_meta = _write_parquet_with_meta(
+        se_root / pc_rel,
+        pa.table(
+            {
+                "person_id": ["person:pelosi001"],
+                "bioguide_id": ["P000197"],
+                "fec_candidate_id": pa.array([None], type=pa.string()),
+                "audience": ["publishable"],
+            }
+        ),
+    )
+
+    with _serve_local_files(web_root) as (origin, requested_paths):
+        v2_tables = {
+            name: _stub_required_table_entry(se_root, prefix_v2, name, "spicyentities.publication.v2")
+            for name in ("projected_relationships", "people", "organizations", "entity_resolution")
+        }
+        v2_tables["entity_identifiers"] = {
+            "audience": "publishable",
+            "partitionKeys": ["entity_kind", "shard_bucket"],
+            "bytes": int(org_meta["bytes"]) + int(p0_meta["bytes"]) + int(p1_meta["bytes"]),
+            "rows": int(org_meta["rows"]) + int(p0_meta["rows"]) + int(p1_meta["rows"]),
+            "parts": [
+                {
+                    "partId": "entity_kind=organization/shard_bucket=00",
+                    "partitionValues": {"entity_kind": "organization", "shard_bucket": "00"},
+                    "path": org_rel,
+                    **org_meta,
+                },
+                {
+                    "partId": "entity_kind=person/shard_bucket=00",
+                    "partitionValues": {"entity_kind": "person", "shard_bucket": "00"},
+                    "path": p0_rel,
+                    **p0_meta,
+                },
+                {
+                    "partId": "entity_kind=person/shard_bucket=01",
+                    "partitionValues": {"entity_kind": "person", "shard_bucket": "01"},
+                    "path": p1_rel,
+                    **p1_meta,
+                },
+            ],
+        }
+        v2_tables["person_crosswalk"] = {
+            "audience": "publishable",
+            "partitionKeys": [],
+            "path": pc_rel,
+            **pc_meta,
+            "parts": [{"partId": "single", "partitionValues": {}, "path": pc_rel, **pc_meta}],
+        }
+        v2_doc = {
+            "schemaVersion": "spicyentities.publication.v2",
+            "releaseId": "urn:spicyentities:release:seed-v72:test",
+            "lockSha256": lock_v2,
+            "prefix": prefix_v2,
+            "baseUrl": f"{origin}/spicyentities",
+            "privacyAudit": {"passed": True},
+            "tables": v2_tables,
+        }
+        (se_root / "publication.v2.json").write_text(json.dumps(v2_doc), encoding="utf-8")
+
+        snap_v2 = load_spicyentities_snapshot(
+            manifest_url=f"{origin}/spicyentities/publication.v2.json",
+            cache_dir=tmp_path / "cache-v2",
+            allow_loopback_http=True,
+        )
+        assert snap_v2.release_id == "urn:spicyentities:release:seed-v72:test"
+        assert snap_v2.lock_sha256 == lock_v2
+        assert snap_v2.bioguide_to_person_id["P000197"] == "person:pelosi001"
+        assert snap_v2.bioguide_to_person_id["P000197_OLD"] == "person:pelosi001"
+        assert snap_v2.fec_candidate_to_person_id["H8CA05035"] == "person:pelosi001"
+        # Organization shard must NEVER have been requested!
+        assert not any("entity_kind=organization" in req for req in requested_paths), requested_paths
+        assert any("part-p0.parquet" in req for req in requested_paths)
+        assert any("part-p1.parquet" in req for req in requested_paths)
+
+        # Fail-closed when manifest omits person_crosswalk
+        v2_no_pc = dict(v2_doc)
+        v2_no_pc["tables"] = {k: v for k, v in v2_tables.items() if k != "person_crosswalk"}
+        (se_root / "publication.v2.no_pc.json").write_text(json.dumps(v2_no_pc), encoding="utf-8")
+        with pytest.raises(ValueError, match="without person_crosswalk"):
+            load_spicyentities_snapshot(
+                manifest_url=f"{origin}/spicyentities/publication.v2.no_pc.json",
+                cache_dir=tmp_path / "cache-no-pc",
+                allow_loopback_http=True,
+            )
+
+        # Legacy publication.v1.json single-file backward compatibility
+        prefix_v1 = "releases/seed-v34-legacy"
+        lock_v1 = "1" * 64
+        v1_ei_rel = f"{prefix_v1}/entity_identifiers.parquet"
+        v1_pc_rel = f"{prefix_v1}/person_crosswalk.parquet"
+        v1_ei_meta = _write_parquet_with_meta(
+            se_root / v1_ei_rel,
+            pa.table(
+                {
+                    "entity_kind": ["person"],
+                    "source_system": ["fec_candidate"],
+                    "source_identifier": ["H0KS01172"],
+                    "person_id": ["person:barnett001"],
+                    "org_id": pa.array([None], type=pa.string()),
+                }
+            ),
+        )
+        v1_pc_meta = _write_parquet_with_meta(
+            se_root / v1_pc_rel,
+            pa.table(
+                {
+                    "person_id": ["person:barnett001"],
+                    "bioguide_id": pa.array([None], type=pa.string()),
+                    "fec_candidate_id": ["H0KS01172"],
+                    "audience": ["publishable"],
+                }
+            ),
+        )
+        v1_tables = {
+            name: _stub_required_table_entry(se_root, prefix_v1, name, "spicyentities.publication.v1")
+            for name in ("projected_relationships", "people", "organizations", "entity_resolution")
+        }
+        v1_tables["entity_identifiers"] = {"audience": "publishable", "path": v1_ei_rel, **v1_ei_meta}
+        v1_tables["person_crosswalk"] = {"audience": "publishable", "path": v1_pc_rel, **v1_pc_meta}
+        v1_doc = {
+            "schemaVersion": "spicyentities.publication.v1",
+            "releaseId": "urn:spicyentities:release:seed-v34:legacy",
+            "lockSha256": lock_v1,
+            "prefix": prefix_v1,
+            "baseUrl": f"{origin}/spicyentities",
+            "privacyAudit": {"passed": True},
+            "tables": v1_tables,
+        }
+        (se_root / "publication.v1.json").write_text(json.dumps(v1_doc), encoding="utf-8")
+
+        snap_v1 = load_spicyentities_snapshot(
+            manifest_url=f"{origin}/spicyentities/publication.v1.json",
+            cache_dir=tmp_path / "cache-v1",
+            allow_loopback_http=True,
+        )
+        assert snap_v1.release_id == "urn:spicyentities:release:seed-v34:legacy"
+        assert snap_v1.lock_sha256 == lock_v1
+        assert snap_v1.fec_candidate_to_person_id["H0KS01172"] == "person:barnett001"
+
+    clear_spicyentities_remote_cache()
+
+
+# ---------------------------------------------------------------------------
 # 5. Live Read-Only Validation against Published House Filings + Public SpicyEntities
 # ---------------------------------------------------------------------------
 
@@ -893,7 +1170,7 @@ def test_live_readonly_house_disclosure_filer_index(tmp_path: Path) -> None:
     """Validate read-only join against live house_disclosure_filings.parquet + public spicyentities."""
     try:
         table = build_house_disclosure_filer_index(cache_dir=tmp_path)
-    except (httpx.HTTPError, OSError) as exc:
+    except (httpx.HTTPError, OSError, SpicyEntitiesUnavailableError) as exc:
         pytest.skip(f"Live data.spicygov.ai unreachable in this environment: {exc}")
 
     assert table.schema.equals(OUTPUT_SCHEMA)

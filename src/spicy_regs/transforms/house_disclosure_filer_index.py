@@ -29,12 +29,17 @@ import re
 import tempfile
 from typing import Any
 import unicodedata
-from urllib.parse import unquote, urljoin, urlsplit
+from urllib.parse import unquote, urlsplit
 
 import duckdb
 import httpx
 import pyarrow as pa
 import pyarrow.parquet as pq
+
+from spicy_regs.spicyentities_remote_client import (
+    ensure_spicyentities_table_parts_cached,
+    load_spicyentities_publication,
+)
 
 #: Strict public filing index header allowlist (ZERO financial asset/transaction fields).
 HOUSE_FILINGS_SAFE_COLUMNS: tuple[str, ...] = (
@@ -111,7 +116,7 @@ VALID_MATCH_STATUSES: frozenset[str] = frozenset(
 )
 
 #: Default public endpoints for read-only manifest discovery.
-DEFAULT_SPICYENTITIES_MANIFEST_URL = "https://data.spicygov.ai/spicyentities/publication.v1.json"
+DEFAULT_SPICYENTITIES_MANIFEST_URL = "https://data.spicygov.ai/spicyentities/publication.v2.json"
 DEFAULT_DATA_MANIFEST_URL = "https://data.spicygov.ai/publication.v2.json"
 DEFAULT_USER_AGENT = "spicy-regs-house-disclosure-filer-index/1.0"
 
@@ -2178,10 +2183,11 @@ def load_spicyentities_snapshot(
     release_id: str | None = None,
     lock_sha256: str | None = None,
     cache_dir: Path | None = None,
+    allow_loopback_http: bool | None = None,
 ) -> SpicyEntitiesSnapshot:
-    """Load public ``spicyentities`` crosswalk maps dynamically (works across seed-v32/v33/v34)."""
-    ei_path: Path | None = None
-    pc_path: Path | None = None
+    """Load public ``spicyentities`` crosswalk maps dynamically (supports ``publication.v2.json`` and legacy ``v1``)."""
+    ei_paths: tuple[Path, ...] = ()
+    pc_paths: tuple[Path, ...] = ()
     needs_remote = (
         (entity_identifiers_path is None and person_crosswalk_path is None and catalog_dir is None)
         or (isinstance(entity_identifiers_path, str) and entity_identifiers_path.startswith(("http://", "https://")))
@@ -2200,17 +2206,13 @@ def load_spicyentities_snapshot(
                     "person_crosswalk_path (with required 'audience' column) must be provided alongside "
                     "entity_identifiers_path to enforce publishable-only visibility fail-closed"
                 )
-            ei_path = (
-                _download_or_open(entity_identifiers_path, cache_dir=effective_cache)
-                if entity_identifiers_path
-                else None
-            )
-            pc_path = (
-                _download_or_open(person_crosswalk_path, cache_dir=effective_cache)
-                if person_crosswalk_path
-                else None
-            )
+            if entity_identifiers_path:
+                ei_paths = (_download_or_open(entity_identifiers_path, cache_dir=effective_cache),)
+            if person_crosswalk_path:
+                pc_paths = (_download_or_open(person_crosswalk_path, cache_dir=effective_cache),)
         elif catalog_dir is not None:
+            ei_path: Path | None = None
+            pc_path: Path | None = None
             root = Path(catalog_dir).expanduser().resolve(strict=True)
             lock_file = root / "catalog.lock.json"
             if lock_file.is_file():
@@ -2243,43 +2245,59 @@ def load_spicyentities_snapshot(
                     f"Catalog {root} provides entity_identifiers.parquet without person_crosswalk.parquet "
                     "(required for publishable-only audience enforcement)"
                 )
+            if ei_path is not None:
+                ei_paths = (ei_path,)
+            if pc_path is not None:
+                pc_paths = (pc_path,)
         else:
-            with httpx.Client(headers={"User-Agent": DEFAULT_USER_AGENT}, timeout=60.0, follow_redirects=True) as client:
-                manifest = _fetch_json(manifest_url, client=client)
-                release_id = release_id or manifest.get("releaseId")
-                lock_sha256 = lock_sha256 or manifest.get("lockSha256")
-                tables = manifest.get("tables") or {}
-                base_url = manifest.get("baseUrl") or manifest_url.rsplit("/", 1)[0]
-                if "entity_identifiers" in tables:
-                    url = tables["entity_identifiers"].get("url") or urljoin(
-                        f"{base_url.rstrip('/')}/", tables["entity_identifiers"]["path"]
-                    )
-                    ei_path = _download_or_open(url, cache_dir=effective_cache, client=client)
-                if "person_crosswalk" in tables:
-                    url = tables["person_crosswalk"].get("url") or urljoin(
-                        f"{base_url.rstrip('/')}/", tables["person_crosswalk"]["path"]
-                    )
-                    pc_path = _download_or_open(url, cache_dir=effective_cache, client=client)
-            if ei_path is not None and pc_path is None:
+            pub = load_spicyentities_publication(
+                pointer_url=manifest_url,
+                allow_loopback_http=allow_loopback_http,
+            )
+            release_id = release_id or pub.release_id
+            lock_sha256 = lock_sha256 or pub.lock_sha256
+            if "entity_identifiers" in pub.tables and "person_crosswalk" not in pub.tables:
                 raise ValueError(
                     "SpicyEntities manifest provides entity_identifiers without person_crosswalk "
                     "(required for publishable-only audience enforcement)"
                 )
+            if "entity_identifiers" in pub.tables:
+                ei_paths = ensure_spicyentities_table_parts_cached(
+                    pub,
+                    "entity_identifiers",
+                    partition_filter={"entity_kind": "person"},
+                    cache_dir=effective_cache,
+                )
+            if "person_crosswalk" in pub.tables:
+                pc_paths = ensure_spicyentities_table_parts_cached(
+                    pub,
+                    "person_crosswalk",
+                    cache_dir=effective_cache,
+                )
 
+        ei_tables = [
+            pq.read_table(path, columns=["entity_kind", "source_system", "source_identifier", "person_id"])
+            for path in ei_paths
+        ]
         ei_table = (
-            pq.read_table(ei_path, columns=["entity_kind", "source_system", "source_identifier", "person_id"])
-            if ei_path is not None
-            else None
+            ei_tables[0]
+            if len(ei_tables) == 1
+            else (pa.concat_tables(ei_tables, promote_options="default") if ei_tables else None)
         )
-        pc_table: pa.Table | None = None
-        if pc_path is not None:
-            pc_schema = pq.read_schema(pc_path)
+        pc_tables: list[pa.Table] = []
+        for path in pc_paths:
+            pc_schema = pq.read_schema(path)
             if "audience" not in pc_schema.names:
                 raise ValueError(
-                    f"person_crosswalk ({pc_path}) is missing required 'audience' column for publishable-only enforcement"
+                    f"person_crosswalk ({path}) is missing required 'audience' column for publishable-only enforcement"
                 )
             pc_cols = [c for c in ("person_id", "bioguide_id", "fec_candidate_id", "audience") if c in pc_schema.names]
-            pc_table = pq.read_table(pc_path, columns=pc_cols)
+            pc_tables.append(pq.read_table(path, columns=pc_cols))
+        pc_table = (
+            pc_tables[0]
+            if len(pc_tables) == 1
+            else (pa.concat_tables(pc_tables, promote_options="default") if pc_tables else None)
+        )
 
         return load_spicyentities_snapshot_from_tables(
             entity_identifiers=ei_table,
@@ -2313,7 +2331,7 @@ def build_house_disclosure_filer_index(
 
     Any omitted source (``filings``, ``members``, ``member_terms``, ``fec_candidates``) is
     resolved dynamically from ``publication.v2.json``; ``spicyentities`` is resolved
-    dynamically from ``publication.v1.json`` (or ``spicyentities_catalog_dir``). When
+    dynamically from ``spicyentities/publication.v2.json`` (or ``spicyentities_catalog_dir``). When
     ``cache_dir`` is omitted and remote downloads are needed, a scoped temporary directory
     is created and cleaned up automatically.
     """
