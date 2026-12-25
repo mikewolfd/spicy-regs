@@ -462,7 +462,7 @@ def test_empty_success_keeps_prior_rows_or_builds_zero(monkeypatch, tmp_path, ki
     assert out.name == output_name
     result = pq.read_table(out)
     from tests.government_receipt_fixtures import BUILD_METADATA
-    from spicy_regs.transforms.government_source_shapes import SUBJECT_SCHEMAS, map_subject
+    from spicy_regs.transforms.government_source_shapes import PRODUCER_SCHEMAS, SUBJECT_SCHEMAS, map_subject
 
     assert not (tmp_path / BUILD_METADATA).exists()
     assert not (tmp_path / "etl_receipts.parquet").exists()
@@ -471,8 +471,11 @@ def test_empty_success_keeps_prior_rows_or_builds_zero(monkeypatch, tmp_path, ki
         if "generation_id" in result.column_names and result.num_rows
         else None
     )
-    assert result.to_pylist() == [map_subject(out.stem, row, generation_id=generation) for row in expected]
-    assert result.schema == SUBJECT_SCHEMAS[out.stem]
+    schema = PRODUCER_SCHEMAS.get(out.stem, SUBJECT_SCHEMAS[out.stem])
+    assert result.to_pylist() == [
+        {**dict.fromkeys(schema.names), **map_subject(out.stem, row, generation_id=generation)} for row in expected
+    ]
+    assert result.schema == schema
 
 
 def test_fcc_proceedings_refuse_an_empty_whole_walk_and_keep_the_output(monkeypatch, tmp_path):
