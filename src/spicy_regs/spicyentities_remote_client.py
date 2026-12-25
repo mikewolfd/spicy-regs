@@ -42,6 +42,7 @@ import os
 from pathlib import Path
 import re
 import stat
+import sys
 import tempfile
 import threading
 from time import monotonic
@@ -1686,6 +1687,8 @@ def _parse_and_verify_publication(pointer_url: str, *, expected_sha256: str | No
             prefix=prefix,
             resolver_base=None,
             label="resolver",
+            top_level_bounds_are_compressed=True,
+            require_compressed_bounds=True,
         )
         if zst_info is not None:
             resolver_zst_url, _, resolver_zst_bytes, resolver_zst_sha256 = zst_info
@@ -1779,8 +1782,14 @@ def _extract_zst_pin_from_mapping(
     prefix: str,
     resolver_base: str | None,
     label: str,
+    top_level_bounds_are_compressed: bool = False,
+    require_compressed_bounds: bool = False,
 ) -> tuple[str, int, int | None, str | None] | None:
     """Inspect a seal or manifest mapping for an optional ``.zst`` resolver advertisement.
+
+    When ``top_level_bounds_are_compressed`` is True (``publication.v2.json`` ``resolver`` block),
+    flat top-level ``bytes``/``sha256`` are honored as the compressed artifact bounds; on a
+    ``resolver.json`` seal, top-level ``bytes``/``sha256`` describe the uncompressed SQLite file.
 
     Returns ``(zst_url, compressed_cap, compressed_exact_bytes, compressed_sha256)`` or ``None``.
     """
@@ -1838,11 +1847,13 @@ def _extract_zst_pin_from_mapping(
                     break
         if url_val is None and path_val is None:
             return None
-        for key in ("compressedBytes", "zstBytes"):
+        bytes_keys = ("compressedBytes", "zstBytes", "bytes") if top_level_bounds_are_compressed else ("compressedBytes", "zstBytes")
+        sha_keys = ("compressedSha256", "zstSha256", "sha256") if top_level_bounds_are_compressed else ("compressedSha256", "zstSha256")
+        for key in bytes_keys:
             if entry.get(key) is not None:
                 bytes_val = entry[key]
                 break
-        for key in ("compressedSha256", "zstSha256"):
+        for key in sha_keys:
             if entry.get(key) is not None:
                 sha_val = entry[key]
                 break
@@ -1870,6 +1881,11 @@ def _extract_zst_pin_from_mapping(
             )
         validated_url = explicit_url
     assert validated_url is not None
+
+    if require_compressed_bounds and (bytes_val is None or sha_val is None):
+        raise SpicyEntitiesIntegrityError(
+            f"Refusing {pin_label}: .zst resolver pin must declare both compressed bytes and sha256."
+        )
 
     compressed_exact_bytes: int | None = None
     compressed_cap = MAX_RESOLVER_BYTES
@@ -1946,6 +1962,7 @@ def _stream_decompress_zst_to_file(
     max_compressed_bytes: int,
     expected_compressed_bytes: int | None = None,
     expected_compressed_sha256: str | None = None,
+    expected_uncompressed_sha256: str | None = None,
     zstd_module: Any | None = None,
 ) -> int:
     """Safely stream-decompress a ``.zst`` resolver into ``dest`` with strict uncompressed bounds."""
@@ -1965,12 +1982,15 @@ def _stream_decompress_zst_to_file(
         raise SpicyEntitiesIntegrityError(
             f"Resolver compressed cap {max_compressed_bytes!r} exceeds MAX_RESOLVER_BYTES ({MAX_RESOLVER_BYTES})."
         )
+    if expected_uncompressed_sha256 is not None:
+        expected_uncompressed_sha256 = _validate_hex64(expected_uncompressed_sha256, "resolver.sha256")
     zstd = zstd_module if zstd_module is not None else _import_zstandard()
     if zstd is None:
         raise SpicyEntitiesUnavailableError("zstandard is required to decode .zst resolver archives.")
 
     uncompressed_cap = min(expected_uncompressed_bytes, MAX_RESOLVER_BYTES)
     reader_src = _BoundedChunkReader(chunks, max_bytes=max_compressed_bytes)
+    uncompressed_digest = hashlib.sha256()
     zstd_error_cls = getattr(zstd, "ZstdError", None)
     written = 0
     try:
@@ -1986,6 +2006,7 @@ def _stream_decompress_zst_to_file(
                     raise SpicyEntitiesIntegrityError(
                         f"Decompressed resolver exceeds {uncompressed_cap}-byte safety cap (refusing decompression bomb)."
                     )
+                uncompressed_digest.update(out)
                 dest.write(out)
                 written += len(out)
         # Drain any trailing unread bytes so compressed size / SHA-256 checks reflect the full stream.
@@ -2010,6 +2031,11 @@ def _stream_decompress_zst_to_file(
         raise SpicyEntitiesIntegrityError(
             f"Decompressed resolver size mismatch: expected {expected_uncompressed_bytes}, got {written}."
         )
+    if expected_uncompressed_sha256 is not None and uncompressed_digest.hexdigest() != expected_uncompressed_sha256:
+        raise SpicyEntitiesIntegrityError(
+            f"Decompressed resolver SHA-256 mismatch: expected {expected_uncompressed_sha256}, "
+            f"got {uncompressed_digest.hexdigest()}."
+        )
     return written
 
 
@@ -2017,6 +2043,13 @@ def _install_resolver(directory: Path, publication_sha256: str, seal_sha256: str
     """Admit one approved pack in a new, process-private directory, outside the SQL cache."""
     # Supplied by the image or by the host when this optional feature is enabled.
     from spicyentities.resolver import DATABASE, FORMAT, RUNTIME, SEAL, Resolver  # ty: ignore[unresolved-import]
+
+    resolver_mod = sys.modules.get("spicyentities.resolver")
+    supported_formats = tuple(getattr(resolver_mod, "SUPPORTED_FORMATS", (FORMAT,)))
+
+    if directory.is_symlink():
+        raise SpicyEntitiesIntegrityError(f"Resolver directory must not be a symlink: {directory}")
+    _ensure_private_dir(directory)
 
     pointer = resolve_spicyentities_publication_url(allow_loopback_http=False)
     pub = _parse_and_verify_publication(pointer, expected_sha256=publication_sha256)
@@ -2026,8 +2059,9 @@ def _install_resolver(directory: Path, publication_sha256: str, seal_sha256: str
         raise SpicyEntitiesIntegrityError("Unexpected resolver seal")
     seal = _parse_json_bytes(raw, SEAL)
     size = _validate_non_negative_int(seal.get("bytes"), "resolver.bytes")
+    expected_db_sha256 = _validate_hex64(seal.get("sha256"), "resolver.sha256")
     if not 0 < size <= MAX_RESOLVER_BYTES or (
-        seal.get("format") != FORMAT
+        seal.get("format") not in supported_formats
         or seal.get("runtime") != RUNTIME
         or seal.get("privacy") != REQUIRED_AUDIENCE
         or seal.get("releaseId") != pub.release_id
@@ -2050,12 +2084,12 @@ def _install_resolver(directory: Path, publication_sha256: str, seal_sha256: str
     if zst_spec is not None and zstd_mod is None:
         logger.info("zstandard is not installed; falling back to uncompressed resolver download.")
 
-    with (directory / SEAL).open("xb") as file:
-        file.write(raw)
-        os.fchmod(file.fileno(), 0o400)
-
+    seal_path = directory / SEAL
     db_path = directory / DATABASE
     try:
+        with seal_path.open("xb") as file:
+            file.write(raw)
+            os.fchmod(file.fileno(), 0o400)
         with db_path.open("xb") as file:
             if zst_spec is not None and zstd_mod is not None:
                 zst_url, compressed_cap, compressed_exact_bytes, compressed_sha256 = zst_spec
@@ -2070,6 +2104,7 @@ def _install_resolver(directory: Path, publication_sha256: str, seal_sha256: str
                     max_compressed_bytes=compressed_cap,
                     expected_compressed_bytes=compressed_exact_bytes,
                     expected_compressed_sha256=compressed_sha256,
+                    expected_uncompressed_sha256=expected_db_sha256,
                     zstd_module=zstd_mod,
                 )
             else:
@@ -2080,16 +2115,17 @@ def _install_resolver(directory: Path, publication_sha256: str, seal_sha256: str
                 ):
                     file.write(chunk)
             os.fchmod(file.fileno(), 0o400)
+        # The owner verifies the final file size, digest, SQLite snapshot and runtime. A
+        # pointer change during download must not install the previous generation.
+        _parse_and_verify_publication(pointer, expected_sha256=publication_sha256)
+        return Resolver(directory, seal_sha256=seal_sha256)
     except BaseException:
-        try:
-            db_path.unlink(missing_ok=True)
-        except OSError:
-            pass
+        for artifact_path in (db_path, seal_path):
+            try:
+                artifact_path.unlink(missing_ok=True)
+            except OSError:
+                pass
         raise
-    # The owner verifies the final file size, digest, SQLite snapshot and runtime. A
-    # pointer change during download must not install the previous generation.
-    _parse_and_verify_publication(pointer, expected_sha256=publication_sha256)
-    return Resolver(directory, seal_sha256=seal_sha256)
 
 
 class HostedResolver:

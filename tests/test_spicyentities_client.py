@@ -120,33 +120,60 @@ def test_wave34_scheme_metadata_parity_and_aliases():
 
 
 def test_seed_v73_scheme_metadata_registration_and_aliases():
-    """Verify all 14 new seed-v73 organization schemes are registered in SCHEME_METADATA."""
-    from spicy_regs.spicyentities_client import ORGANIZATION_IDENTIFIER_SCHEMES, infer_entity_kind_for_scheme
-
-    v73_schemes = (
-        "cage",
-        "duns",
-        "fed_rssd",
-        "permid",
-        "qcc",
-        "nrc_docket",
-        "faa_n_number",
-        "fcc_facility_id",
-        "pcaob_firm_id",
-        "olms_file_num",
-        "faca_committee_id",
-        "ncua_charter",
-        "ferc_cid",
-        "dol_ebsa_ein_pn",
+    """Verify all 14 new seed-v73 organization schemes match RefSpec concepts, multiplicities, resolvers, and merge policy."""
+    from spicy_regs.spicyentities_client import (
+        NON_MERGE_KEY_SCHEMES,
+        ORGANIZATION_IDENTIFIER_SCHEMES,
+        infer_entity_kind_for_scheme,
     )
-    assert len(v73_schemes) == 14
-    for scheme in v73_schemes:
+
+    expected_v73: dict[str, tuple[str, str, str | None, bool]] = {
+        "cage": ("urn:ddk:procurement:concept:cage", "multiple", None, True),
+        "duns": ("urn:ddk:corporate:concept:duns", "multiple", None, True),
+        "fed_rssd": (
+            "urn:ddk:corporate:concept:fed-rssd",
+            "once_per_entity",
+            "https://www.ffiec.gov/npw/Institution/Profile/$1",
+            False,
+        ),
+        "permid": (
+            "urn:ddk:corporate:concept:permid",
+            "once_per_entity",
+            "https://permid.org/1-$1",
+            False,
+        ),
+        "qcc": ("urn:ddk:corporate:concept:qcc", "multiple", None, True),
+        "nrc_docket": ("urn:ddk:energy:concept:nrc-docket", "multiple", None, True),
+        "faa_n_number": ("urn:ddk:transportation:concept:faa-n-number", "multiple", None, True),
+        "fcc_facility_id": ("urn:ddk:telecom:concept:fcc-facility-id", "multiple", None, True),
+        "pcaob_firm_id": (
+            "urn:ddk:corporate:concept:pcaob-firm-id",
+            "once_per_entity",
+            "https://rasr.pcaobus.org/Firms/FirmSummaryPublic.aspx?FirmID=$1",
+            False,
+        ),
+        "olms_file_num": ("urn:ddk:labor:concept:olms-file-num", "multiple", None, True),
+        "faca_committee_id": ("urn:ddk:regulatory:concept:faca-committee-id", "once_per_entity", None, False),
+        "ncua_charter": ("urn:ddk:corporate:concept:ncua-charter", "once_per_entity", None, False),
+        "ferc_cid": ("urn:ddk:energy:concept:ferc-cid", "once_per_entity", None, False),
+        "dol_ebsa_ein_pn": ("urn:ddk:labor:concept:dol-ebsa-ein-pn", "multiple", None, True),
+    }
+    assert len(expected_v73) == 14
+    for scheme, (exp_concept, exp_mult, exp_resolver, exp_non_merge) in expected_v73.items():
         assert scheme in SCHEME_METADATA, f"Missing seed-v73 scheme metadata for {scheme!r}"
         meta = SCHEME_METADATA[scheme]
         assert isinstance(meta.get("label"), str) and meta["label"].strip()
-        assert meta.get("multiplicity") in ("once_per_entity", "multiple")
+        assert meta.get("concept") == exp_concept, f"Concept mismatch for {scheme!r}: {meta.get('concept')!r}"
+        assert meta.get("multiplicity") == exp_mult, f"Multiplicity mismatch for {scheme!r}: {meta.get('multiplicity')!r}"
+        assert meta.get("resolver") == exp_resolver, f"Resolver mismatch for {scheme!r}: {meta.get('resolver')!r}"
         assert scheme in ORGANIZATION_IDENTIFIER_SCHEMES
         assert infer_entity_kind_for_scheme(scheme) == "organization"
+        if exp_non_merge:
+            assert scheme in NON_MERGE_KEY_SCHEMES
+            assert meta.get("non_merge_key") is True
+        else:
+            assert scheme not in NON_MERGE_KEY_SCHEMES
+            assert not meta.get("non_merge_key")
 
     assert normalize_scheme("rssd") == "fed_rssd"
     assert normalize_scheme("cage-code") == "cage"
@@ -157,6 +184,11 @@ def test_seed_v73_scheme_metadata_registration_and_aliases():
     assert normalize_scheme("ncua") == "ncua_charter"
     assert normalize_scheme("ferc") == "ferc_cid"
     assert resolve_external_url("fed_rssd", "1039502") == "https://www.ffiec.gov/npw/Institution/Profile/1039502"
+    assert resolve_external_url("permid", "4295905573") == "https://permid.org/1-4295905573"
+    assert (
+        resolve_external_url("pcaob_firm_id", "34")
+        == "https://rasr.pcaobus.org/Firms/FirmSummaryPublic.aspx?FirmID=34"
+    )
 
 
 @pytest.mark.skipif(not (LOCAL_CATALOG / "catalog.lock.json").is_file(), reason="Local compiled spicyentities catalog not present")
@@ -1800,15 +1832,15 @@ def test_publication_v2_six_families_and_graph_artifacts_active_schema(
                 ) TO '{nodes_path}' (FORMAT PARQUET)
                 """
             )
-            # Active v73-style nodes WITHOUT redundant `node` column and WITH optional `hub_class` column
+            # Active v73-style nodes WITHOUT redundant `node` column and WITH locked HUB_CLASSES `hub_class` column
             con.execute(
                 f"""
                 COPY (
                     SELECT * FROM (VALUES
                         (0::INT, 'org:dddd4444dddd4444'::VARCHAR, 1::TINYINT,
-                         1::INT, 1::INT, 'Foundation Grantor'::VARCHAR, 'standard'::VARCHAR),
+                         1::INT, 1::INT, 'Foundation Grantor'::VARCHAR, 'none'::VARCHAR),
                         (1::INT, 'org:cccc3333cccc3333'::VARCHAR, 1::TINYINT,
-                         1::INT, 1::INT, 'Grantee Institute'::VARCHAR, 'hub'::VARCHAR)
+                         1::INT, 1::INT, 'Grantee Institute'::VARCHAR, 'daf_conduit'::VARCHAR)
                     ) AS t(node_idx, entity_id, entity_kind, link_degree, strict_degree, canonical_name, hub_class)
                 ) TO '{active_nodes_path}' (FORMAT PARQUET)
                 """

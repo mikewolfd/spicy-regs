@@ -3402,9 +3402,16 @@ def test_v73_six_families_73_live_predicates_classifiers_and_active_graph(
     for pred, fam in expected_family.items():
         assert power.classify_relationship_family(pred) == fam
 
+    # Explicit RELATIONSHIP_FAMILY_PREDICATES is authoritative (no ambiguous grant/payment substring fallback)
+    assert power.classify_relationship_family("unknown_grant_foo") == "other"
+    assert power.classify_relationship_family("unknown_payment_bar") == "other"
+
     # Ownership tree & PowerDiffBucket classifiers for new seed-v73 predicates
-    assert "bank_holding_parent_of" in power.PARENT_TO_CHILD_PREDICATES
-    assert "telecom_holding_parent_of" in power.PARENT_TO_CHILD_PREDICATES
+    # Per wave2_contract_lock.md §2.2: (subject=child, object=parent) for bank/telecom holding parent predicates
+    assert "bank_holding_parent_of" in power.CHILD_TO_PARENT_PREDICATES
+    assert "telecom_holding_parent_of" in power.CHILD_TO_PARENT_PREDICATES
+    assert "bank_holding_parent_of" not in power.PARENT_TO_CHILD_PREDICATES
+    assert "telecom_holding_parent_of" not in power.PARENT_TO_CHILD_PREDICATES
     assert "gleif_subfund_of" in power.CHILD_TO_PARENT_PREDICATES
     assert power.classify_power_diff_bucket("bank_holding_parent_of") == "ownership"
     assert power.classify_power_diff_bucket("telecom_holding_parent_of") == "ownership"
@@ -3419,8 +3426,9 @@ def test_v73_six_families_73_live_predicates_classifiers_and_active_graph(
     assert power.classify_power_diff_bucket("union_persuader_for") == "lobbying"
     assert power.classify_power_diff_bucket("enforcement_action_against") == "sanctions_exclusions"
 
-    # End-to-end Six Degrees & Shared Neighbors with graphArtifacts.active (no `node` col, with `hub_class`)
-    # AND grants_payments family shard!
+    # End-to-end Six Degrees, Shared Neighbors, and Dossier ownership orientation with graphArtifacts.active
+    # (no redundant `node` col, locked HUB_CLASSES `hub_class` col), int8 `hub_class`, multi-family active filter,
+    # absent family shard fallback to `full`, and single-family shard on shared_neighbors!
     monkeypatch.setenv("SPICYENTITIES_ALLOW_LOOPBACK_HTTP", "1")
     remote.clear_spicyentities_remote_cache()
     srv_root = tmp_path / "v73_graph_srv"
@@ -3434,20 +3442,114 @@ def test_v73_six_families_73_live_predicates_classifiers_and_active_graph(
         rel_dir = se_root / prefix
         pub_base = doc["baseUrl"]
 
+        # Append bank_holding_parent_of (sub1 -> mid1) and telecom_holding_parent_of (mid1 -> top1) partitions
+        # to projected_relationships to prove dossier child->parent orientation end-to-end.
+        pr_dir = rel_dir / "projected_relationships"
+        bh_part_path = pr_dir / "relationship_type=bank_holding_parent_of" / "part-000.parquet"
+        th_part_path = pr_dir / "relationship_type=telecom_holding_parent_of" / "part-000.parquet"
+        bh_part_path.parent.mkdir(parents=True, exist_ok=True)
+        th_part_path.parent.mkdir(parents=True, exist_ok=True)
+        with duckdb.connect() as con:
+            con.execute(
+                f"""
+                COPY (
+                    SELECT
+                        'k_bh_sub_mid'::VARCHAR AS relationship_key,
+                        DATE '2026-12-23' AS as_of,
+                        'bank_holding_parent_of'::VARCHAR AS relationship_type,
+                        'organization'::VARCHAR AS subject_kind,
+                        'fed_rssd'::VARCHAR AS subject_system,
+                        '100001'::VARCHAR AS subject_identifier,
+                        'org:sub1'::VARCHAR AS subject_entity_id,
+                        'organization'::VARCHAR AS object_kind,
+                        'fed_rssd'::VARCHAR AS object_system,
+                        '200002'::VARCHAR AS object_identifier,
+                        'org:mid1'::VARCHAR AS object_entity_id,
+                        'bank_subsidiary'::VARCHAR AS role_detail,
+                        DATE '2024-01-01' AS valid_from,
+                        NULL::DATE AS valid_through,
+                        TRUE::BOOLEAN AS is_current,
+                        FALSE::BOOLEAN AS assumed_open,
+                        'ffiec:nic'::VARCHAR AS asserted_by,
+                        1::BIGINT AS episode_count,
+                        FALSE::BOOLEAN AS conflict,
+                        'publishable'::VARCHAR AS audience
+                ) TO '{bh_part_path}' (FORMAT PARQUET)
+                """
+            )
+            con.execute(
+                f"""
+                COPY (
+                    SELECT
+                        'k_th_mid_top'::VARCHAR AS relationship_key,
+                        DATE '2026-12-23' AS as_of,
+                        'telecom_holding_parent_of'::VARCHAR AS relationship_type,
+                        'organization'::VARCHAR AS subject_kind,
+                        'fcc_frn'::VARCHAR AS subject_system,
+                        '0001112222'::VARCHAR AS subject_identifier,
+                        'org:mid1'::VARCHAR AS subject_entity_id,
+                        'organization'::VARCHAR AS object_kind,
+                        'fcc_frn'::VARCHAR AS object_system,
+                        '0003334444'::VARCHAR AS object_identifier,
+                        'org:top1'::VARCHAR AS object_entity_id,
+                        'telecom_subsidiary'::VARCHAR AS role_detail,
+                        DATE '2024-01-01' AS valid_from,
+                        NULL::DATE AS valid_through,
+                        TRUE::BOOLEAN AS is_current,
+                        FALSE::BOOLEAN AS assumed_open,
+                        'fcc:uls'::VARCHAR AS asserted_by,
+                        1::BIGINT AS episode_count,
+                        FALSE::BOOLEAN AS conflict,
+                        'publishable'::VARCHAR AS audience
+                ) TO '{th_part_path}' (FORMAT PARQUET)
+                """
+            )
+
+        # Replace gleif_direct_parent with bank_holding_parent_of (sub1 -> mid1) and telecom_holding_parent_of
+        # (mid1 -> top1) so the dossier ownership walk proves their child->parent orientation unambiguously!
+        doc["tables"]["projected_relationships"]["parts"] = [
+            p
+            for p in doc["tables"]["projected_relationships"]["parts"]
+            if p["partitionValues"].get("relationship_type") != "gleif_direct_parent"
+        ]
+        for rtype_name, ppath in (
+            ("bank_holding_parent_of", bh_part_path),
+            ("telecom_holding_parent_of", th_part_path),
+        ):
+            raw_b = ppath.read_bytes()
+            rel_p = f"{prefix}/projected_relationships/relationship_type={rtype_name}/part-000.parquet"
+            doc["tables"]["projected_relationships"]["parts"].append(
+                {
+                    "partId": f"relationship_type={rtype_name}",
+                    "partitionValues": {"relationship_type": rtype_name},
+                    "path": rel_p,
+                    "url": f"{pub_base}/{rel_p}",
+                    "sha256": sha256(raw_b).hexdigest(),
+                    "bytes": len(raw_b),
+                    "rows": 1,
+                }
+            )
+        doc["tables"]["projected_relationships"]["bytes"] = sum(
+            p["bytes"] for p in doc["tables"]["projected_relationships"]["parts"]
+        )
+        doc["tables"]["projected_relationships"]["rows"] = sum(
+            p["rows"] for p in doc["tables"]["projected_relationships"]["parts"]
+        )
+
         active_nodes_p = rel_dir / "graph_nodes_active.parquet"
         active_topo_p = rel_dir / "graph_topology_active.parquet"
         grants_shard_p = rel_dir / "graph_topology_grants_payments.parquet"
         vocab_json = json.dumps(["granted_to", "bank_holding_parent_of"])
 
         with duckdb.connect() as con:
-            # Active node shard intentionally omits redundant `node` column and adds `hub_class`
+            # Active node shard intentionally omits redundant `node` column and uses locked HUB_CLASSES values
             con.execute(
                 f"""
                 COPY (
                     SELECT * FROM (VALUES
-                        (0::INT, 'org:sub1'::VARCHAR, 1::TINYINT, 2::INT, 2::INT, 'Acme Operating Sub LLC'::VARCHAR, 'standard'::VARCHAR),
-                        (1::INT, 'org:mid1'::VARCHAR, 1::TINYINT, 2::INT, 2::INT, 'Acme Intermediate Holdings'::VARCHAR, 'connector'::VARCHAR),
-                        (2::INT, 'org:top1'::VARCHAR, 1::TINYINT, 2::INT, 2::INT, 'Apex Sovereign Capital'::VARCHAR, 'hub'::VARCHAR)
+                        (0::INT, 'org:sub1'::VARCHAR, 1::TINYINT, 2::INT, 2::INT, 'Acme Operating Sub LLC'::VARCHAR, 'none'::VARCHAR),
+                        (1::INT, 'org:mid1'::VARCHAR, 1::TINYINT, 2::INT, 2::INT, 'Acme Intermediate Holdings'::VARCHAR, 'daf_conduit'::VARCHAR),
+                        (2::INT, 'org:top1'::VARCHAR, 1::TINYINT, 2::INT, 2::INT, 'Apex Sovereign Capital'::VARCHAR, 'fund_custodian'::VARCHAR)
                     ) AS t(node_idx, entity_id, entity_kind, link_degree, strict_degree, canonical_name, hub_class)
                 ) TO '{active_nodes_p}' (FORMAT PARQUET)
                 """
@@ -3457,7 +3559,7 @@ def test_v73_six_families_73_live_predicates_classifiers_and_active_graph(
                 COPY (
                     SELECT * FROM (VALUES
                         (0::INT, 0::INT, 1::INT, 0::SMALLINT, 97::UTINYINT, DATE '2025-01-01', NULL::DATE, 1::INT),
-                        (1::INT, 2::INT, 1::INT, 1::SMALLINT, 97::UTINYINT, DATE '2025-01-01', NULL::DATE, 1::INT)
+                        (1::INT, 1::INT, 2::INT, 1::SMALLINT, 97::UTINYINT, DATE '2025-01-01', NULL::DATE, 1::INT)
                     ) AS t(edge_idx, src_idx, dst_idx, rel_type_id, flags, valid_from, valid_through, episode_count)
                 ) TO '{active_topo_p}' (
                     FORMAT PARQUET,
@@ -3465,14 +3567,14 @@ def test_v73_six_families_73_live_predicates_classifiers_and_active_graph(
                 )
                 """
             )
-            # grants_payments shard aligned to full graph_nodes (node 1=org:sub1, 2=org:mid1)
+            # grants_payments shard aligned to full graph_nodes (node 1=org:sub1, 2=org:mid1, 4=org:top1)
             con.execute(
                 f"""
                 COPY (
-                    SELECT 0::INT AS edge_idx, 1::INT AS src_idx, 2::INT AS dst_idx,
-                           0::SMALLINT AS rel_type_id, 97::UTINYINT AS flags,
-                           DATE '2025-01-01' AS valid_from, NULL::DATE AS valid_through,
-                           1::INT AS episode_count
+                    SELECT * FROM (VALUES
+                        (0::INT, 1::INT, 2::INT, 0::SMALLINT, 97::UTINYINT, DATE '2025-01-01', NULL::DATE, 1::INT),
+                        (1::INT, 4::INT, 2::INT, 0::SMALLINT, 97::UTINYINT, DATE '2025-01-01', NULL::DATE, 1::INT)
+                    ) AS t(edge_idx, src_idx, dst_idx, rel_type_id, flags, valid_from, valid_through, episode_count)
                 ) TO '{grants_shard_p}' (
                     FORMAT PARQUET,
                     KV_METADATA {{'spicyentities.rel_type_vocab': '{json.dumps(["granted_to"])}'}}
@@ -3491,7 +3593,7 @@ def test_v73_six_families_73_live_predicates_classifiers_and_active_graph(
             }
 
         doc["graphArtifacts"]["familyShards"]["grants_payments"] = _gpin(
-            grants_shard_p, f"{prefix}/graph_topology_grants_payments.parquet", 1
+            grants_shard_p, f"{prefix}/graph_topology_grants_payments.parquet", 2
         )
         doc["graphArtifacts"]["active"] = {
             "topology": _gpin(active_topo_p, f"{prefix}/graph_topology_active.parquet", 2),
@@ -3499,7 +3601,24 @@ def test_v73_six_families_73_live_predicates_classifiers_and_active_graph(
         }
         pub_path.write_bytes(json.dumps(doc, indent=2).encode("utf-8"))
 
-        # Unfiltered six_degrees picks up graphArtifacts.active and surfaces hub_class
+        # 1. Dossier ownership orientation: (subsidiary -> holding_company) puts holding_company in parents
+        # and subsidiary in subsidiaries for both bank_holding_parent_of and telecom_holding_parent_of!
+        dos_sub = power.query_entity_dossier(entity_id="org:sub1", pointer_url=ptr, cache_dir=cache_dir)
+        assert dos_sub["found"] is True
+        sub_parent_ids = {p["entity_id"] for p in dos_sub["ownership_tree"]["parents"]}
+        assert {"org:mid1", "org:top1"} <= sub_parent_ids
+        dos_mid = power.query_entity_dossier(entity_id="org:mid1", pointer_url=ptr, cache_dir=cache_dir)
+        assert dos_mid["found"] is True
+        assert any(
+            p["entity_id"] == "org:top1" and p["relationship_type"] == "telecom_holding_parent_of"
+            for p in dos_mid["ownership_tree"]["parents"]
+        )
+        assert any(
+            s["entity_id"] == "org:sub1" and s["relationship_type"] == "bank_holding_parent_of"
+            for s in dos_mid["ownership_tree"]["subsidiaries"]
+        )
+
+        # 2. Unfiltered six_degrees picks up graphArtifacts.active and surfaces locked HUB_CLASSES values
         sd_active = power.query_entity_six_degrees(
             src_entity_id="org:sub1",
             dst_entity_id="org:top1",
@@ -3508,12 +3627,23 @@ def test_v73_six_families_73_live_predicates_classifiers_and_active_graph(
         )
         assert sd_active["status"] == "ok" and sd_active["found"] is True
         assert sd_active["provenance"]["graph_artifacts"]["shard"] == "active"
-        assert sd_active["src_entity"]["hub_class"] == "standard"
-        assert sd_active["dst_entity"]["hub_class"] == "hub"
+        assert sd_active["src_entity"]["hub_class"] == "none"
+        assert sd_active["dst_entity"]["hub_class"] == "fund_custodian"
         edge_fams = [e["relationship_family"] for e in sd_active["paths"][0]["edges"]]
         assert edge_fams == ["grants_payments", "ownership_control"]
 
-        # Shared neighbors pairwise also works seamlessly on graphArtifacts.active
+        # 3. Multi-family filter also executes over graphArtifacts.active
+        sd_multi = power.query_entity_six_degrees(
+            src_entity_id="org:sub1",
+            dst_entity_id="org:top1",
+            relationship_families=["grants_payments", "ownership_control"],
+            pointer_url=ptr,
+            cache_dir=cache_dir,
+        )
+        assert sd_multi["status"] == "ok" and sd_multi["found"] is True
+        assert sd_multi["provenance"]["graph_artifacts"]["shard"] == "active"
+
+        # 4. Shared neighbors pairwise works on graphArtifacts.active AND single-family grants_payments shard
         sn_active = power.query_entity_shared_neighbors(
             entity_id_a="org:sub1",
             entity_id_b="org:top1",
@@ -3523,9 +3653,21 @@ def test_v73_six_families_73_live_predicates_classifiers_and_active_graph(
         assert sn_active["status"] == "ok" and sn_active["found"] is True
         assert sn_active["provenance"]["graph_artifacts"]["shard"] == "active"
         assert sn_active["shared_connectors"][0]["connector"]["entity_id"] == "org:mid1"
-        assert sn_active["shared_connectors"][0]["connector"]["hub_class"] == "connector"
+        assert sn_active["shared_connectors"][0]["connector"]["hub_class"] == "daf_conduit"
 
-        # Single-family grants_payments filter uses the grants_payments family shard
+        sn_grants = power.query_entity_shared_neighbors(
+            entity_id_a="org:sub1",
+            entity_id_b="org:top1",
+            relationship_families=["grants_payments"],
+            pointer_url=ptr,
+            cache_dir=cache_dir,
+        )
+        assert sn_grants["status"] == "ok" and sn_grants["found"] is True
+        assert sn_grants["provenance"]["graph_artifacts"]["shard"] == "grants_payments"
+        assert sn_grants["shared_connectors"][0]["connector"]["entity_id"] == "org:mid1"
+        assert sn_grants["shared_connectors"][0]["edge_from_a"]["relationship_type"] == "granted_to"
+
+        # 5. Single-family grants_payments filter on six_degrees uses grants_payments shard & omits hub_class on v72 nodes
         sd_grants = power.query_entity_six_degrees(
             src_entity_id="org:sub1",
             dst_entity_id="org:mid1",
@@ -3537,5 +3679,43 @@ def test_v73_six_families_73_live_predicates_classifiers_and_active_graph(
         assert sd_grants["provenance"]["graph_artifacts"]["shard"] == "grants_payments"
         assert sd_grants["paths"][0]["edges"][0]["relationship_type"] == "granted_to"
         assert sd_grants["paths"][0]["edges"][0]["relationship_family"] == "grants_payments"
-        # Full v72 graph_nodes omits hub_class -> key is not injected on seed-v72 nodes
         assert "hub_class" not in sd_grants["src_entity"]
+
+        # 6. Absent family shard falls back cleanly to `full` topology + rel_type_vocab filter
+        sd_absent_shard = power.query_entity_six_degrees(
+            src_entity_id="org:sub1",
+            dst_entity_id="org:top1",
+            relationship_families=["ownership_control"],
+            pointer_url=ptr,
+            cache_dir=cache_dir,
+        )
+        assert sd_absent_shard["status"] == "ok" and sd_absent_shard["found"] is True
+        assert sd_absent_shard["provenance"]["graph_artifacts"]["shard"] == "full"
+
+        # 7. int8 (TINYINT) `hub_class` encoding compatibility on active node shards
+        remote.clear_spicyentities_remote_cache()
+        with duckdb.connect() as con:
+            con.execute(
+                f"""
+                COPY (
+                    SELECT * FROM (VALUES
+                        (0::INT, 'org:sub1'::VARCHAR, 1::TINYINT, 2::INT, 2::INT, 'Acme Operating Sub LLC'::VARCHAR, 0::TINYINT),
+                        (1::INT, 'org:mid1'::VARCHAR, 1::TINYINT, 2::INT, 2::INT, 'Acme Intermediate Holdings'::VARCHAR, 1::TINYINT),
+                        (2::INT, 'org:top1'::VARCHAR, 1::TINYINT, 2::INT, 2::INT, 'Apex Sovereign Capital'::VARCHAR, 4::TINYINT)
+                    ) AS t(node_idx, entity_id, entity_kind, link_degree, strict_degree, canonical_name, hub_class)
+                ) TO '{active_nodes_p}' (FORMAT PARQUET)
+                """
+            )
+        doc["graphArtifacts"]["active"]["nodes"] = _gpin(
+            active_nodes_p, f"{prefix}/graph_nodes_active.parquet", 3
+        )
+        pub_path.write_bytes(json.dumps(doc, indent=2).encode("utf-8"))
+        sd_int8 = power.query_entity_six_degrees(
+            src_entity_id="org:sub1",
+            dst_entity_id="org:top1",
+            pointer_url=ptr,
+            cache_dir=tmp_path / "v73_graph_cache_int8",
+        )
+        assert sd_int8["status"] == "ok" and sd_int8["found"] is True
+        assert sd_int8["src_entity"]["hub_class"] == 0
+        assert sd_int8["dst_entity"]["hub_class"] == 4

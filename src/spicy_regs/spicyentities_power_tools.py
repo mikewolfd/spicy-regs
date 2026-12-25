@@ -290,6 +290,8 @@ CHILD_TO_PARENT_PREDICATES: frozenset[str] = frozenset(
         "controlled_by_exempt_org",
         "cms_ma_parent_of",
         "epa_tri_parent_of",
+        "bank_holding_parent_of",
+        "telecom_holding_parent_of",
         "subsidiary_of",
         "owned_by",
         "majority_owned_by",
@@ -298,8 +300,6 @@ CHILD_TO_PARENT_PREDICATES: frozenset[str] = frozenset(
 PARENT_TO_CHILD_PREDICATES: frozenset[str] = frozenset(
     {
         "parent_of",
-        "bank_holding_parent_of",
-        "telecom_holding_parent_of",
         "cms_direct_owner_of",
         "cms_indirect_owner_of",
         "sec_adv_direct_owner_of",
@@ -367,8 +367,6 @@ def classify_relationship_family(relationship_type: str) -> str:
         return "lobbying_fara"
     if any(tok in rtype for tok in ("sanction", "exclusion", "excluded", "debar", "ofac", "enforcement")):
         return "sanctions_exclusions"
-    if any(tok in rtype for tok in ("grant", "payment", "paid_vendor")):
-        return "grants_payments"
     if any(tok in rtype for tok in ("owner", "parent", "subsidiary", "chow", "licensee")):
         return "ownership_control"
     if any(tok in rtype for tok in ("director", "officer", "manager", "fiduciary", "trustee", "chair", "president")):

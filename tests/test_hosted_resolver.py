@@ -363,13 +363,13 @@ def test_resolver_v2_bounds_timeout_and_zst_streaming_and_bomb_refusal(monkeypat
     assert any(u.endswith("/resolver.sqlite3") for u in seen_urls)
     assert not any(u.endswith("/resolver.sqlite3.zst") for u in seen_urls)
 
-    # 2c. Decompression bomb exceeding declared uncompressed bytes fails closed & removes partial file
+    # 2c. Decompression bomb exceeding declared uncompressed bytes fails closed & removes BOTH SEAL and DATABASE
     s_sha, _ = _run_zst_case(zstd_mod=_make_fake_zstd(bomb_bytes=len(database) + 1024 * 1024))
     bomb_dir = tmp_path / "zst-bomb"
     bomb_dir.mkdir()
     with pytest.raises(remote.SpicyEntitiesIntegrityError, match="decompression bomb|exceeds"):
         remote._install_resolver(bomb_dir, pub_digest, s_sha)
-    assert not (bomb_dir / "resolver.sqlite3").exists()
+    assert list(bomb_dir.iterdir()) == []
 
     # 2d. Direct helper check: refusing expected_uncompressed_bytes > MAX_RESOLVER_BYTES fail-closed
     with pytest.raises(remote.SpicyEntitiesIntegrityError, match="MAX_RESOLVER_BYTES"):
@@ -381,30 +381,221 @@ def test_resolver_v2_bounds_timeout_and_zst_streaming_and_bomb_refusal(monkeypat
             zstd_module=_make_fake_zstd(),
         )
 
-    # 2e. Corrupt zstd frame fails closed as SpicyEntitiesIntegrityError
+    # 2e. Corrupt zstd frame fails closed as SpicyEntitiesIntegrityError & cleans up BOTH SEAL and DATABASE
     s_sha, _ = _run_zst_case(zstd_mod=_make_fake_zstd(corrupt=True))
     corrupt_dir = tmp_path / "zst-corrupt"
     corrupt_dir.mkdir()
     with pytest.raises(remote.SpicyEntitiesIntegrityError, match="Malformed .zst"):
         remote._install_resolver(corrupt_dir, pub_digest, s_sha)
-    assert not (corrupt_dir / "resolver.sqlite3").exists()
+    assert list(corrupt_dir.iterdir()) == []
 
-    # 2f. Compressed SHA-256 mismatch fails closed
+    # 2f. Compressed SHA-256 mismatch fails closed & cleans up BOTH SEAL and DATABASE
     s_sha, _ = _run_zst_case(zstd_mod=_make_fake_zstd(), compressed_sha_override="0" * 64)
     bad_sha_dir = tmp_path / "zst-bad-sha"
     bad_sha_dir.mkdir()
     with pytest.raises(remote.SpicyEntitiesIntegrityError, match="SHA-256 mismatch"):
         remote._install_resolver(bad_sha_dir, pub_digest, s_sha)
-    assert not (bad_sha_dir / "resolver.sqlite3").exists()
+    assert list(bad_sha_dir.iterdir()) == []
 
-    # 2g. Cross-origin .zst URL in resolver.json fails closed before any database download
+    # 2g. Cross-origin .zst URL and ../ path traversal in resolver.json fail closed before any DB download
+    for bad_zst in (
+        "https://evil.example/releases/approved-v73/resolver.sqlite3.zst",
+        "../other/resolver.sqlite3.zst",
+        f"{base}/{prefix}/../escape/resolver.sqlite3.zst",
+    ):
+        s_sha, seen_urls = _run_zst_case(zstd_mod=_make_fake_zstd(), zst_url_override=bad_zst)
+        bad_dir = tmp_path / f"zst-bad-{sha(bad_zst.encode())[:8]}"
+        bad_dir.mkdir()
+        with pytest.raises(remote.SpicyEntitiesIntegrityError):
+            remote._install_resolver(bad_dir, pub_digest, s_sha)
+        assert len(seen_urls) == 2  # pointer + seal only
+        assert list(bad_dir.iterdir()) == []
+
+    # 2h. Uncompressed SHA-256 mismatch inside .zst decode fails closed BEFORE Resolver() and cleans up both files
+    bad_payload = b"X" * len(database)
+    bad_comp = zlib.compress(bad_payload)
     s_sha, seen_urls = _run_zst_case(
         zstd_mod=_make_fake_zstd(),
-        zst_url_override="https://evil.example/releases/approved-v73/resolver.sqlite3.zst",
+        extra_seal={
+            "sha256": sha(database),
+            "bytes": len(database),
+            "compressed": {
+                "codec": "zstd",
+                "path": "resolver.sqlite3.zst",
+                "bytes": len(bad_comp),
+                "sha256": sha(bad_comp),
+            },
+        },
     )
-    bad_orig_dir = tmp_path / "zst-bad-origin"
-    bad_orig_dir.mkdir()
-    with pytest.raises(remote.SpicyEntitiesIntegrityError, match="same-origin"):
-        remote._install_resolver(bad_orig_dir, pub_digest, s_sha)
-    assert len(seen_urls) == 2  # pointer + seal only, never touched evil.example
+    # Override mock transport to serve bad_comp for .zst
+    loc_bad_uncomp = f"{base}/{prefix}/resolver/{s_sha}"
+    seal_bad_uncomp_bytes = json.dumps({
+        "format": "test",
+        "runtime": ["approved"],
+        "privacy": "publishable",
+        "releaseId": "reviewed-v73",
+        "publicationSha256": pub_digest,
+        "sha256": sha(database),
+        "bytes": len(database),
+        "compressed": {
+            "codec": "zstd",
+            "path": "resolver.sqlite3.zst",
+            "bytes": len(bad_comp),
+            "sha256": sha(bad_comp),
+        },
+    }).encode()
+    assert sha(seal_bad_uncomp_bytes) == s_sha
+    resolver_called = []
+
+    def _respond_bad_uncomp(request):
+        url = str(request.url)
+        if url == pointer:
+            return httpx.Response(200, stream=httpx.ByteStream(pub_bytes))
+        if url == f"{loc_bad_uncomp}/resolver.json":
+            return httpx.Response(200, stream=httpx.ByteStream(seal_bad_uncomp_bytes))
+        if url == f"{loc_bad_uncomp}/resolver.sqlite3.zst":
+            return httpx.Response(200, stream=httpx.ByteStream(bad_comp))
+        raise AssertionError(url)
+
+    class _NeverCalledReader:
+        def __init__(self, folder, *, seal_sha256):
+            resolver_called.append(True)
+
+    monkeypatch.setattr(
+        remote.httpx, "Client", lambda **kw: orig_httpx_client(transport=httpx.MockTransport(_respond_bad_uncomp), **kw)
+    )
+    monkeypatch.setitem(
+        sys.modules,
+        "spicyentities.resolver",
+        SimpleNamespace(DATABASE="resolver.sqlite3", SEAL="resolver.json", FORMAT="test", RUNTIME=["approved"], Resolver=_NeverCalledReader),
+    )
+    bad_uncomp_dir = tmp_path / "zst-bad-uncomp-sha"
+    bad_uncomp_dir.mkdir()
+    with pytest.raises(remote.SpicyEntitiesIntegrityError, match="Decompressed resolver SHA-256 mismatch"):
+        remote._install_resolver(bad_uncomp_dir, pub_digest, s_sha)
+    assert resolver_called == []
+    assert list(bad_uncomp_dir.iterdir()) == []
+
+    # 2i. Truncated .zst stream (decompressed bytes < expected_uncompressed_bytes) fails closed
+    trunc_comp = zlib.compress(database[:16])
+    with pytest.raises(remote.SpicyEntitiesIntegrityError, match="Decompressed resolver size mismatch"):
+        remote._stream_decompress_zst_to_file(
+            iter([trunc_comp]),
+            io.BytesIO(),
+            expected_uncompressed_bytes=len(database),
+            max_compressed_bytes=len(trunc_comp),
+            expected_compressed_bytes=len(trunc_comp),
+            expected_compressed_sha256=sha(trunc_comp),
+            expected_uncompressed_sha256=sha(database),
+            zstd_module=_make_fake_zstd(),
+        )
+
+    # 2j. Symlink resolver directory is refused fail-closed BEFORE any network call or file write
+    real_target = tmp_path / "real-dir"
+    real_target.mkdir()
+    sym_dir = tmp_path / "sym-dir"
+    sym_dir.symlink_to(real_target)
+    s_sha, seen_urls = _run_zst_case(zstd_mod=_make_fake_zstd())
+    with pytest.raises(remote.SpicyEntitiesIntegrityError, match="symlink"):
+        remote._install_resolver(sym_dir, pub_digest, s_sha)
+    assert seen_urls == []
+    assert list(real_target.iterdir()) == []
+
+    # 2k. SUPPORTED_FORMATS allows smooth v1/v2 resolver format transition
+    s_sha, _ = _run_zst_case(zstd_mod=_make_fake_zstd(), extra_seal={"format": "spicyentities.resolver.v2"})
+    monkeypatch.setitem(
+        sys.modules,
+        "spicyentities.resolver",
+        SimpleNamespace(
+            DATABASE="resolver.sqlite3",
+            SEAL="resolver.json",
+            FORMAT="spicyentities.resolver.v1",
+            SUPPORTED_FORMATS=("spicyentities.resolver.v1", "spicyentities.resolver.v2"),
+            RUNTIME=["approved"],
+            Resolver=sys.modules["spicyentities.resolver"].Resolver,
+        ),
+    )
+    v2_fmt_dir = tmp_path / "zst-v2-fmt"
+    v2_fmt_dir.mkdir()
+    v2_reader = remote._install_resolver(v2_fmt_dir, pub_digest, s_sha)
+    assert v2_reader.resolve(source_system="sam")["verdict"] == "MATCH"
+
+    # 2l. publication.v2.json top-level "resolver" .zst block honors top-level bytes/sha256 end-to-end AND rejects unbounded pins
+    pub_base_doc = json.loads(pub_bytes)
+    placeholder_pub = {
+        **pub_base_doc,
+        "resolver": {
+            "audience": "publishable",
+            "path": f"{prefix}/resolver/{'1' * 64}/resolver.sqlite3.zst",
+            "bytes": len(compressed),
+            "sha256": sha(compressed),
+        },
+    }
+    remote.clear_spicyentities_remote_cache()
+    good_pub_bytes = json.dumps(placeholder_pub).encode()
+    monkeypatch.setattr(
+        remote.httpx,
+        "Client",
+        lambda **kw: orig_httpx_client(
+            transport=httpx.MockTransport(lambda req: httpx.Response(200, stream=httpx.ByteStream(good_pub_bytes))),
+            **kw,
+        ),
+    )
+    parsed_pub = remote._parse_and_verify_publication(pointer)
+    assert parsed_pub.resolver_zst_url == f"{base}/{prefix}/resolver/{'1' * 64}/resolver.sqlite3.zst"
+    assert parsed_pub.resolver_zst_bytes == len(compressed)
+    assert parsed_pub.resolver_zst_sha256 == sha(compressed)
+
+    # Ambiguous manifest resolver .zst block missing compressed bytes or sha256 fails closed!
+    for bad_res_block in (
+        {"audience": "publishable", "path": f"{prefix}/resolver/{'1' * 64}/resolver.sqlite3.zst"},
+        {"audience": "publishable", "path": f"{prefix}/resolver/{'1' * 64}/resolver.sqlite3.zst", "bytes": len(compressed)},
+        {"audience": "publishable", "path": f"{prefix}/resolver/../escape.zst", "bytes": len(compressed), "sha256": sha(compressed)},
+    ):
+        bad_pub_bytes = json.dumps({**pub_base_doc, "resolver": bad_res_block}).encode()
+        def _bad_client(_b=bad_pub_bytes, **kw):
+            return orig_httpx_client(
+                transport=httpx.MockTransport(lambda req, body=_b: httpx.Response(200, stream=httpx.ByteStream(body))),
+                **kw,
+            )
+
+        monkeypatch.setattr(remote.httpx, "Client", _bad_client)
+        with pytest.raises(remote.SpicyEntitiesIntegrityError):
+            remote._parse_and_verify_publication(pointer)
+
+
+@pytest.mark.skipif(remote._import_zstandard() is None, reason="zstandard package not installed in this environment")
+def test_real_zstandard_bounded_decode_and_bomb_refusal():
+    """Exercise real zstandard streaming decode and real zstd decompression-bomb refusal when zstandard is installed."""
+    import io
+
+    zstd = remote._import_zstandard()
+    assert zstd is not None
+    payload = b"real-zstd-resolver-sqlite-page-" * 1024
+    cctx = zstd.ZstdCompressor()
+    compressed = cctx.compress(payload)
+
+    out = io.BytesIO()
+    written = remote._stream_decompress_zst_to_file(
+        iter([compressed[:32], compressed[32:]]),
+        out,
+        expected_uncompressed_bytes=len(payload),
+        max_compressed_bytes=len(compressed),
+        expected_compressed_bytes=len(compressed),
+        expected_compressed_sha256=sha(compressed),
+        expected_uncompressed_sha256=sha(payload),
+    )
+    assert written == len(payload)
+    assert out.getvalue() == payload
+
+    # Real zstd bomb: 1 MiB of zeros compresses to ~100 bytes; refuse when cap is 4 KiB
+    bomb_compressed = cctx.compress(b"\x00" * (1024 * 1024))
+    assert len(bomb_compressed) < 1024
+    with pytest.raises(remote.SpicyEntitiesIntegrityError, match="decompression bomb|exceeds"):
+        remote._stream_decompress_zst_to_file(
+            iter([bomb_compressed]),
+            io.BytesIO(),
+            expected_uncompressed_bytes=4096,
+            max_compressed_bytes=len(bomb_compressed),
+        )
 

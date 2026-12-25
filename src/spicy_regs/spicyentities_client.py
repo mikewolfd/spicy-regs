@@ -528,21 +528,24 @@ SCHEME_METADATA: dict[str, dict[str, Any]] = {
         "spicygov_tables": [("state_charters", "charter_id")],
     },
     # seed-v73 institutional, financial, licensing, and regulatory identifier schemes
+    # (100% parity with RefSpec definitions; non-merge-key systems carry non_merge_key=True)
     "cage": {
         "label": "CAGE Code",
-        "concept": "urn:ddk:procurement:concept:cage-code",
+        "concept": "urn:ddk:procurement:concept:cage",
         "multiplicity": "multiple",
         "resolver": None,
+        "non_merge_key": True,
     },
     "duns": {
         "label": "D-U-N-S Number",
-        "concept": "urn:ddk:entity:concept:duns",
+        "concept": "urn:ddk:corporate:concept:duns",
         "multiplicity": "multiple",
         "resolver": None,
+        "non_merge_key": True,
     },
     "fed_rssd": {
         "label": "Federal Reserve RSSD ID",
-        "concept": "urn:ddk:corporate:concept:fed-rssd-id",
+        "concept": "urn:ddk:corporate:concept:fed-rssd",
         "multiplicity": "once_per_entity",
         "resolver": "https://www.ffiec.gov/npw/Institution/Profile/$1",
     },
@@ -550,43 +553,48 @@ SCHEME_METADATA: dict[str, dict[str, Any]] = {
         "label": "Open PermID",
         "concept": "urn:ddk:corporate:concept:permid",
         "multiplicity": "once_per_entity",
-        "resolver": None,
+        "resolver": "https://permid.org/1-$1",
     },
     "qcc": {
         "label": "GLEIF QCC Entity ID",
-        "concept": "urn:ddk:corporate:concept:qcc-id",
-        "multiplicity": "once_per_entity",
+        "concept": "urn:ddk:corporate:concept:qcc",
+        "multiplicity": "multiple",
         "resolver": None,
+        "non_merge_key": True,
     },
     "nrc_docket": {
         "label": "NRC Docket Number",
         "concept": "urn:ddk:energy:concept:nrc-docket",
         "multiplicity": "multiple",
         "resolver": None,
+        "non_merge_key": True,
     },
     "faa_n_number": {
         "label": "FAA Aircraft N-Number",
-        "concept": "urn:ddk:aviation:concept:faa-n-number",
+        "concept": "urn:ddk:transportation:concept:faa-n-number",
         "multiplicity": "multiple",
         "resolver": None,
+        "non_merge_key": True,
     },
     "fcc_facility_id": {
         "label": "FCC Broadcast Facility ID",
         "concept": "urn:ddk:telecom:concept:fcc-facility-id",
         "multiplicity": "multiple",
         "resolver": None,
+        "non_merge_key": True,
     },
     "pcaob_firm_id": {
         "label": "PCAOB Registered Firm ID",
         "concept": "urn:ddk:corporate:concept:pcaob-firm-id",
         "multiplicity": "once_per_entity",
-        "resolver": None,
+        "resolver": "https://rasr.pcaobus.org/Firms/FirmSummaryPublic.aspx?FirmID=$1",
     },
     "olms_file_num": {
         "label": "DOL OLMS File Number",
         "concept": "urn:ddk:labor:concept:olms-file-num",
         "multiplicity": "multiple",
         "resolver": None,
+        "non_merge_key": True,
     },
     "faca_committee_id": {
         "label": "GSA FACA Committee ID",
@@ -611,6 +619,7 @@ SCHEME_METADATA: dict[str, dict[str, Any]] = {
         "concept": "urn:ddk:labor:concept:dol-ebsa-ein-pn",
         "multiplicity": "multiple",
         "resolver": None,
+        "non_merge_key": True,
     },
 }
 
@@ -709,6 +718,25 @@ PERSON_IDENTIFIER_SCHEMES: frozenset[str] = frozenset(
 
 #: Single-kind organization identifier schemes (all non-person schemes in SCHEME_METADATA except dual-lookup ``npi``).
 ORGANIZATION_IDENTIFIER_SCHEMES: frozenset[str] = frozenset(SCHEME_METADATA) - PERSON_IDENTIFIER_SCHEMES - {"npi"}
+
+#: Hard non-merge-key identifier schemes (crosswalk/facility/asset/plan/directory keys never used as standalone merge anchors).
+NON_MERGE_KEY_SCHEMES: frozenset[str] = frozenset(
+    {
+        "ein",
+        "cms_ccn",
+        "dotgov_domain",
+        "epa_frs",
+        "epa_tri_facility",
+        "cage",
+        "duns",
+        "qcc",
+        "nrc_docket",
+        "faa_n_number",
+        "fcc_facility_id",
+        "olms_file_num",
+        "dol_ebsa_ein_pn",
+    }
+)
 
 
 def infer_entity_kind_for_scheme(scheme: str) -> str | None:
