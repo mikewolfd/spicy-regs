@@ -1,0 +1,495 @@
+{
+  "apiVersion": "v3.2.0",
+  "kind": "DataContract",
+  "id": "urn:spicy-regs:odcs:family:amendment-cosponsors",
+  "version": "1.0.0",
+  "name": "spicy-regs amendment-cosponsors",
+  "status": "active",
+  "domain": "spicycongress",
+  "dataProduct": "spicycongress",
+  "description": {
+    "purpose": "Deterministic ODCS v3.2.0 DataContract for spicy-regs publication family 'amendment-cosponsors' (1 table(s)), targeting DDK domain 'spicycongress'.",
+    "usage": "Verify Parquet Arrow schema parity before publishing or consuming generations."
+  },
+  "tags": [
+    "ddk-domain:spicycongress",
+    "ddk-secondary-domain:SpicyEntities",
+    "family:amendment-cosponsors",
+    "subject:congress"
+  ],
+  "schema": [
+    {
+      "id": "amendment_cosponsors",
+      "name": "amendment_cosponsors",
+      "physicalName": "amendment_cosponsors.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "Cosponsors of amendments",
+      "description": "Senators who signed on to each other's amendments since 2003, including the few who later withdrew.",
+      "properties": [
+        {
+          "name": "amendment_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:legal-location"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:legislative:concept:amendment-id"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Identifier combining Congress, amendment type and amendment number."
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "The amendment: Congress, type and number, as in `amendments.amendment_id`."
+        },
+        {
+          "name": "item_ordinal",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i32"
+          },
+          "physicalType": "Int32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "INTEGER"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 2,
+          "description": "The entry's position in the amendment's list, from 1."
+        },
+        {
+          "name": "bioguide_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:entity"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:legislative:concept:bioguide-id"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Identifier for a person in the Biographical Directory of the United States Congress."
+            }
+          ],
+          "description": "Biographical Directory identifier of the cosponsor, as in `members.bioguide_id`.",
+          "logicalTypeOptions": {
+            "pattern": "^[A-Z][0-9]{6}$"
+          }
+        },
+        {
+          "name": "full_name",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "The cosponsor's name, party and state as the publisher prints them."
+        },
+        {
+          "name": "state",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:entity"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:geography:concept:state-abbr"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Two-letter uppercase USPS/ANSI postal abbreviation for a U.S. state, District of Columbia, territory, or freely associated area, e.g. AL, CT, DC, PR."
+            }
+          ],
+          "description": "The cosponsor's state, as a two-letter code.",
+          "logicalTypeOptions": {
+            "pattern": "^[A-Z]{2}$"
+          },
+          "authoritativeDefinitions": [
+            {
+              "type": "canonicalUrl",
+              "url": "https://pe.usps.com/text/pub28/28apb.htm"
+            },
+            {
+              "type": "canonicalUrl",
+              "url": "https://www.census.gov/library/reference/code-lists/ansi.html"
+            }
+          ]
+        },
+        {
+          "name": "party",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "The cosponsor's party letter as stated on this entry."
+        },
+        {
+          "name": "sponsorship_date",
+          "logicalType": "date",
+          "logicalTypeOptions": {
+            "format": "yyyy-MM-dd"
+          },
+          "physicalType": "Date32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DATE"
+            }
+          ],
+          "description": "The date the member became a cosponsor."
+        },
+        {
+          "name": "withdrawal_date",
+          "logicalType": "date",
+          "logicalTypeOptions": {
+            "format": "yyyy-MM-dd"
+          },
+          "physicalType": "Date32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DATE"
+            }
+          ],
+          "description": "The date the member withdrew. NULL when the publisher states none."
+        },
+        {
+          "name": "is_original",
+          "logicalType": "boolean",
+          "physicalType": "Boolean",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BOOLEAN"
+            }
+          ],
+          "description": "Whether the publisher marks the member an original cosponsor, one who joined when the amendment was submitted."
+        },
+        {
+          "name": "stated_count",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i32"
+          },
+          "physicalType": "Int32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "INTEGER"
+            }
+          ],
+          "description": "The publisher's own count of current cosponsors for the amendment, the same on each of its rows."
+        },
+        {
+          "name": "stated_count_including_withdrawn",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i32"
+          },
+          "physicalType": "Int32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "INTEGER"
+            }
+          ],
+          "description": "The publisher's own count including withdrawn cosponsors, the same on each of the amendment's rows."
+        },
+        {
+          "name": "xml_update",
+          "logicalType": "timestamp",
+          "logicalTypeOptions": {
+            "format": "yyyy-MM-dd'T'HH:mm:ss.SSSSSSXXX",
+            "timezone": true,
+            "defaultTimezone": "UTC"
+          },
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "TIMESTAMP WITH TIME ZONE"
+            }
+          ],
+          "description": "When the publisher last updated the amendment, as its BILLSTATUS entry states."
+        },
+        {
+          "name": "source_sha256",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "SHA-256 digest (`sha256:<hex>`) of the retained BILLSTATUS ZIP."
+        },
+        {
+          "name": "zip_member",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Name of the bill's XML file inside the ZIP."
+        },
+        {
+          "name": "xml_sha256",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "SHA-256 digest (`sha256:<hex>`) of that XML file."
+        },
+        {
+          "name": "amendment_start_line",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i32"
+          },
+          "physicalType": "Int32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "INTEGER"
+            }
+          ],
+          "description": "Line of the XML file on which the amendment's entry starts, from 1."
+        }
+      ],
+      "dataGranularityDescription": "One listed cosponsor of one amendment.",
+      "tags": [
+        "subject:congress",
+        "coverage:true_range"
+      ],
+      "relationships": [
+        {
+          "id": "fk-amendment_cosponsors-amendment_id-to-amendments-amendment_id",
+          "type": "foreignKey",
+          "from": "amendment_cosponsors.amendment_id",
+          "to": "amendments.amendment_id",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "unmeasured"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "unspecified"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "amendments"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "The amendment the entry is listed under. amendments keeps every version of an amendment, so select one before joining, and its Congresses may be fewer than this table's."
+            }
+          ]
+        },
+        {
+          "id": "fk-amendment_cosponsors-bioguide_id-to-members-bioguide_id",
+          "type": "foreignKey",
+          "from": "amendment_cosponsors.bioguide_id",
+          "to": "members.bioguide_id",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "unmeasured"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "members"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Source-listed member identifier for the cosponsorship entry."
+            }
+          ]
+        }
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "91c7ce859b0f05a48acd5af0b63ea9673bc664c9f8d9fa1e795e1fda37fda436"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "One `<item>` of `bill/amendments/amendment/cosponsors` in one BILLSTATUS XML file, never the cosponsors of the bill being amended. An amendment without a row either has no list in its file or, for some House amendments of the 115th Congress, a list stating zero. Its sponsor, and any senator it was offered on behalf of, are not cosponsors and are not here. `source_sha256`, `zip_member`, `amendment_start_line` and `item_ordinal` locate the entry in the retained original. Grain: One listed entry, keyed by (amendment_id, item_ordinal)."
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "amendment_id",
+            "item_ordinal"
+          ]
+        }
+      ]
+    }
+  ],
+  "customProperties": [
+    {
+      "vendor": "ddk",
+      "property": "targetDomain",
+      "value": "spicycongress"
+    },
+    {
+      "vendor": "ddk",
+      "property": "secondaryDomains",
+      "value": [
+        "SpicyEntities"
+      ]
+    },
+    {
+      "vendor": "ddk",
+      "property": "arrowSchemaProfile",
+      "value": "urn:ddk:odcs:arrow-declaration:3"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "family",
+      "value": "amendment-cosponsors"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "pilotWave",
+      "value": false
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "tableMetadataSha256",
+      "value": "e886c3dd4e61f3e92f44dfc0333d5119607da796539a0450cd031583ca099bf4"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "tableJoinsSha256",
+      "value": "32ff2615bbb766d87b30aae0acaf5300ce1bce3a16115fd33c3daa887c5815b4"
+    }
+  ]
+}

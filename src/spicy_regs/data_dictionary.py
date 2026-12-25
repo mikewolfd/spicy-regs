@@ -612,6 +612,7 @@ TABLES: tuple[str, ...] = (
     "court_financial_disclosure_positions",
     "court_financial_disclosure_reimbursements",
     "court_financial_disclosure_spousal_income",
+    "amendment_cosponsors",
     "scdb_cases",
     "scdb_justice_votes",
     "member_vote_terms",
@@ -858,6 +859,7 @@ MCP_QUERYABLE: frozenset[str] = frozenset(
         "court_financial_disclosure_positions",
         "court_financial_disclosure_reimbursements",
         "court_financial_disclosure_spousal_income",
+        "amendment_cosponsors",
         "scdb_cases",
         "scdb_justice_votes",
         "usaspending_recipients",
@@ -1329,6 +1331,10 @@ def expected_schemas(*, native: bool = True) -> dict[str, list[tuple[str, str]]]
     from spicy_regs.transforms.build_courtlistener_reference import (
         SCHEMAS as COURTLISTENER_REFERENCE_SCHEMAS,
     )
+    from spicy_regs.transforms.build_amendment_cosponsors import (
+        SCHEMA as AMENDMENT_COSPONSOR_SCHEMA,
+        TABLE as AMENDMENT_COSPONSOR_TABLE,
+    )
     from spicy_regs.transforms.build_scdb import (
         SCHEMAS as SCDB_SCHEMAS,
     )
@@ -1461,6 +1467,7 @@ def expected_schemas(*, native: bool = True) -> dict[str, list[tuple[str, str]]]
         "courtlistener_bankruptcy_dockets": COURTLISTENER_BANKRUPTCY_DOCKETS_SCHEMA,
         **COURTLISTENER_REFERENCE_SCHEMAS,
         **SCDB_SCHEMAS,
+        AMENDMENT_COSPONSOR_TABLE: AMENDMENT_COSPONSOR_SCHEMA,
         "oira_reviews": OIRA_REVIEW_SCHEMA,
         "oira_meetings": OIRA_MEETING_SCHEMA,
     }

@@ -158,6 +158,7 @@ nav:
       - court_financial_disclosure_positions: tables/court_financial_disclosure_positions.md
       - court_financial_disclosure_reimbursements: tables/court_financial_disclosure_reimbursements.md
       - court_financial_disclosure_spousal_income: tables/court_financial_disclosure_spousal_income.md
+      - amendment_cosponsors: tables/amendment_cosponsors.md
       - scdb_cases: tables/scdb_cases.md
       - scdb_justice_votes: tables/scdb_justice_votes.md
       - irs_eo_bmf: tables/irs_eo_bmf.md
