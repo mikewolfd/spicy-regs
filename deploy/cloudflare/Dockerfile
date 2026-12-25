@@ -14,6 +14,7 @@
 # - pytz: DuckDB imports it to return TIMESTAMPTZ values.
 # - marko / numpy: opinion text search and DuckDB Python scalar UDF registration
 #   (DuckDB requires numpy for create_function even without Arrow UDFs).
+# - zstandard: bounded streaming decompression of `.sqlite3.zst` resolver packs.
 # - pyarrow is NOT installed (~117 MB smaller runtime image, ss-cn90 Part 2):
 #   live MCP citation resolution (`citation_receipts`, `legislative_tables`,
 #   `fec_receipt_adapter`), `court_text_search`, and `runtime_readers.py` run
@@ -28,12 +29,12 @@ WORKDIR /app
 
 # Use only the read-only resolver from the reviewed SpicyEntities commit. Its
 # full project includes the private catalog builder and unrelated ETL packages.
-ARG ENTITY_SOURCE=https://raw.githubusercontent.com/mikewolfd/spicyentities/2c39161262024b558e145e5c27e52bd86ef45303
+ARG ENTITY_SOURCE=https://raw.githubusercontent.com/mikewolfd/spicyentities/6f4e10ea99d699544a0b6cbad8348b67a9412b54
 ADD --checksum=sha256:e4a4094df3960f9a557ef866eba933a8a23eec91f07737a85d00073dc6407123 \
     ${ENTITY_SOURCE}/src/spicyentities/__init__.py /usr/local/lib/python3.12/site-packages/spicyentities/
-ADD --checksum=sha256:e781fac60492ea809b4a4c46c6643fffd32ed172a193c59446853965d5a64bf4 \
+ADD --checksum=sha256:597006e61694a6db72eb68c409cdf8e9c865e6f8dff3053af44ab8f65df93607 \
     ${ENTITY_SOURCE}/src/spicyentities/names.py /usr/local/lib/python3.12/site-packages/spicyentities/
-ADD --checksum=sha256:69b50cfb41d830e019bbea1f43cc327cdd4338dba64d33443570759d5b83b81c \
+ADD --checksum=sha256:6a73291c1a6ac77caf023fda92d85e356b221a3ce4e238add4b04aa5a021771a \
     ${ENTITY_SOURCE}/src/spicyentities/resolver.py /usr/local/lib/python3.12/site-packages/spicyentities/
 ADD --checksum=sha256:c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4 \
     ${ENTITY_SOURCE}/LICENSE /usr/local/lib/python3.12/site-packages/spicyentities/
@@ -44,7 +45,7 @@ ADD --checksum=sha256:c5c6735d504dc026cdcb160c8e6ac87749f542d60c603316f272ef83ce
 
 COPY uv.lock deploy/cloudflare/lock_pins.py /app/lock/
 RUN python /app/lock/lock_pins.py constraints /app/lock/uv.lock > /app/lock/constraints.txt \
-    && pip install -c /app/lock/constraints.txt mcp duckdb uvicorn loguru httpx pytz marko numpy && pip check
+    && pip install -c /app/lock/constraints.txt mcp duckdb uvicorn loguru httpx pytz marko numpy zstandard && pip check
 
 # Install the package code and vendored runtime wheels without ETL deps
 # (boto3/polars/etc stay out of the image). Only site-packages and the uvicorn
@@ -85,8 +86,10 @@ COPY uv.lock \
 # Verify locked versions, pyarrow-free citation resolution, ordinary MCP discovery/
 # query/error/recovery, and request-time runtime imports directly inside the slim final image.
 RUN python /app/lock/lock_pins.py check /app/lock/uv.lock
-RUN python -c "import sqlite3; from spicyentities.resolver import Resolver, RUNTIME; \
+RUN python -c "import sqlite3, sys, zstandard; from spicyentities.resolver import FORMAT, RUNTIME, SUPPORTED_FORMATS, Resolver; \
+    assert FORMAT == 'spicyentities.resolver.v2' and SUPPORTED_FORMATS == frozenset({'spicyentities.resolver.v1', 'spicyentities.resolver.v2'}); \
     assert RUNTIME == ['name-normalize@2', '0.1.0', 'df959ccb7aac112d063d93c234fc7649f4c2e12e63097fd2d97e76e26a543e77']; \
+    assert 'pyarrow' not in sys.modules and 'duckdb' not in sys.modules; \
     sqlite3.connect(':memory:').execute('CREATE VIRTUAL TABLE smoke USING fts5(label)')"
 RUN python /app/lock/runtime_readers.py
 RUN python -c "import sys, spicy_regs.mcp_server, spicy_regs.mcp_rule_tools, spicy_regs.sources.publication, spicy_regs.local_data; import spicy_regs.fec_receipt_adapter, spicy_regs.citation_receipts, spicy_regs.legislative_tables, spicy_regs.legislative_documents; import spicy_regs.subject_catalog; assert spicy_regs.subject_catalog.descriptors(); import spicy_regs.relationship_views, spicy_regs.citation_resolution, spicy_regs.acquisition_queue; from spicy_regs.vocabulary_mapping import lookup_agency; assert lookup_agency('regulations.gov:agency', 'OPM')['status'] == 'reviewed_mapping'; import duckdb; duckdb.sql(\"SELECT TIMESTAMPTZ '2026-01-01 00:00:00+00'\").fetchall(); assert 'pyarrow' not in sys.modules"
