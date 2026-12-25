@@ -29,6 +29,25 @@ def merge_list_observation(prior: dict, report: dict) -> dict:
     return {**prior, **report}
 
 
+def merge_list_refresh(prior: dict, report: dict) -> tuple[dict, str | None]:
+    """Merge a fresh list row into a retained row; also return the list version it corrected, if any.
+
+    The list's version can lag the report page's at one update instant (``match_detail_version``). A later
+    list may therefore raise only its version, up to the version the qualified page already stated, when every
+    other fact it states agrees. Any other change at the coordinate keeps ``merge_list_observation``'s refusal.
+    """
+    from spicy_regs.transforms.government_source_shapes import GovernmentShapeError
+
+    held = {field: prior.get(column) for column, field in LIST_SOURCE_FIELDS.items()}
+    paged = _version_number(prior.get(DETAIL_VERSION)) if prior.get("detail_state") == "ok" else None
+    earlier, stated = _version_number(held["version"]), _version_number(report.get("version"))
+    if earlier is None or stated is None or paged is None or not earlier < stated <= paged:
+        return merge_list_observation(held, report), None
+    if any(held[field] not in (None, "") and report[field] != held[field] for field in report if field != "version"):
+        raise GovernmentShapeError("CRS list version correction changes other list metadata; prior preserved")
+    return {**held, **report}, held["version"]
+
+
 DETAIL_COLUMNS = (
     "summary", "authors_json", "topics_json", "formats_json", "related_materials_json",
     "detail_state", "detail_attempt_state", "detail_fields_json",

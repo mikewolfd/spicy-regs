@@ -35,7 +35,7 @@ from spicy_regs.crs_report_detail import (
     LIST_SOURCE_FIELDS,
     check_detail_replacement,
     json_text,
-    merge_list_observation,
+    merge_list_refresh,
     qualified_detail,
 )
 from spicy_regs.sources import r2
@@ -235,6 +235,7 @@ def build_crs_reports(
     # unrequested detail from authoritative explicit null/empty values.
     merged = {(row["report_id"], row["update_date"]): {**dict.fromkeys(COLUMNS), **row}
               for row in native_to_legacy_rows("crs_reports", prior_file)} if have_prior else {}
+    version_corrections = 0
     for row, fields in records:
         key = (row["report_id"], row["update_date"])
         witnesses = getattr(reader, "witnesses", {}).get(key)
@@ -242,16 +243,22 @@ def build_crs_reports(
             row["list_witness_json"] = json_text(witnesses)
         prior = merged.get(key)
         if prior:
-            source = merge_list_observation(
-                {field: prior.get(column) for column, field in LIST_SOURCE_FIELDS.items()},
-                {field: row[column] for column, field in LIST_SOURCE_FIELDS.items() if field in fields},
-            )
+            source, corrected_version = merge_list_refresh(
+                prior, {field: row[column] for column, field in LIST_SOURCE_FIELDS.items() if field in fields})
             row.update({column: source.get(field) for column, field in LIST_SOURCE_FIELDS.items()})
             for name in DETAIL_COLUMNS:
                 row[name] = prior.get(name)
             row[DETAIL_VERSION] = prior.get(DETAIL_VERSION)
             old_witnesses = json.loads(prior.get("list_witness_json") or "[]")
             fresh_witnesses = getattr(reader, "witnesses", {}).get(key, [])
+            if corrected_version is not None:
+                version_corrections += 1
+                if evidence is not None:
+                    evidence.event("crs-list-version-correction", report_id=key[0], update_date=key[1],
+                                   earlier_version=corrected_version, version=source["version"],
+                                   detail_version=str(prior[DETAIL_VERSION]),
+                                   earlier_table=(prior_admission or {}).get("members"), earlier_witnesses=list(old_witnesses),
+                                   witnesses=fresh_witnesses)
             for witness in fresh_witnesses:
                 if witness not in old_witnesses:
                     old_witnesses.append(witness)
@@ -327,7 +334,7 @@ def build_crs_reports(
     status = {"discovery": "complete" if refresh_list else "not_requested",
               "scope": "detail-cohort" if not refresh_list else "native-inventory" if reconcile or since is None else "date-window",
               "since": str(since) if since is not None else None,
-              "listed": list_rows, "detail_failed": failed_details_this_run,
+              "listed": list_rows, "list_version_corrections": version_corrections, "detail_failed": failed_details_this_run,
               "retained_detail_failed": retained_failed_details,
               "table_generation": "prepared", "atomic_snapshot": False,
               "whole_history_complete": False, "origin_requests": requests.requests,

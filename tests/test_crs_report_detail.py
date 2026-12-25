@@ -1,6 +1,7 @@
 """The maintained CRS list/detail merge, including consumer-visible recovery."""
 from __future__ import annotations
 
+import hashlib
 import importlib
 import json
 import shutil
@@ -104,7 +105,6 @@ def test_incompatible_native_answer_keeps_prior_and_original(tmp_path, monkeypat
     # Full original JSON survives even when source identity/coordinate is refused.
     if change != "list":
         raw = json.dumps({"CRSReport": response["report"]}, separators=(",", ":")).encode()
-        import hashlib
         digest = hashlib.sha256(raw).hexdigest()
         assert (tmp_path / "raw/objects/sha256" / digest[:2] / digest).read_bytes() == raw
 
@@ -183,3 +183,70 @@ def test_list_row_without_a_version_refuses(tmp_path, monkeypatch):
     incoming[0]["version"] = None
     with pytest.raises(GovernmentShapeError, match="revision mismatch"):
         build()
+
+
+def lagging_table(tmp_path, monkeypatch):
+    """A retained row whose list states version 2 while its qualified page states version 4."""
+    build, incoming, response, asked = setup_builder(tmp_path, monkeypatch)
+    response["report"]["currentVersion"] = 4
+    return build(), incoming
+
+
+def refresh(tmp_path, path):
+    from spicy_regs.source_evidence import CaptureEvidence
+
+    module = importlib.import_module("spicy_regs.transforms.build_crs_reports")
+    prior = tmp_path / "prior.parquet"
+    shutil.copyfile(path, prior)
+    output, coverage = tmp_path / "refresh", {}
+    output.mkdir()
+    evidence = CaptureEvidence(output, "crs-reports")
+    try:
+        built = module.build_crs_reports(output, prior_subject=prior, evidence=evidence, coverage=coverage)
+    finally:
+        assert prior.read_bytes() == path.read_bytes()
+    events = [json.loads(line) for journal in output.glob("source-evidence/*/artifact/journal.jsonl")
+              for line in journal.read_text().splitlines()]
+    return built, coverage, [event for event in events if event["event"] == "crs-list-version-correction"]
+
+
+@pytest.mark.parametrize("version", [3, 4])
+def test_list_version_correction_keeps_detail_and_records_the_earlier_value(tmp_path, monkeypatch, version):
+    path, incoming = lagging_table(tmp_path, monkeypatch)
+    [before] = literal(path)
+    incoming[0]["version"] = version
+    built, coverage, events = refresh(tmp_path, path)
+    assert literal(built) == [{**before, "version": str(version)}]
+    assert coverage["list_version_corrections"] == 1
+    [event] = events
+    assert (event["report_id"], event["update_date"]) == ("R1", LIST["updateDate"])
+    assert (event["earlier_version"], event["version"], event["detail_version"]) == ("2", str(version), "4")
+    [table] = event["earlier_table"]
+    assert table["sha256"] == "sha256:" + hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def test_unchanged_lagging_list_version_is_not_a_correction(tmp_path, monkeypatch):
+    path, _ = lagging_table(tmp_path, monkeypatch)
+    built, coverage, events = refresh(tmp_path, path)
+    assert literal(built) == literal(path) and coverage["list_version_corrections"] == 0 and events == []
+
+
+@pytest.mark.parametrize("change", [
+    {"version": 5}, {"version": 1}, {"version": "3a"},
+    {"version": 3, "title": "Another title"}, {"version": 3, "title": None}, {"version": 3, "status": "Archived"},
+    {"version": 3, "publishDate": "2026-10-01T00:00:00Z"}, {"version": 3, "contentType": "Posts"},
+])
+def test_other_list_changes_at_the_coordinate_keep_the_prior(tmp_path, monkeypatch, change):
+    path, incoming = lagging_table(tmp_path, monkeypatch)
+    incoming[0].update(change)
+    with pytest.raises(GovernmentShapeError, match="prior preserved"):
+        refresh(tmp_path, path)
+    assert not (tmp_path / "refresh/crs_reports.parquet").exists()
+
+
+def test_list_version_change_without_qualified_detail_refuses(tmp_path, monkeypatch):
+    build, incoming, _, _ = setup_builder(tmp_path, monkeypatch)
+    path = build(limit=0)
+    incoming[0]["version"] = 3
+    with pytest.raises(GovernmentShapeError, match="prior preserved"):
+        refresh(tmp_path, path)

@@ -96,6 +96,16 @@ incompatible shared metadata refuses replacement. Full exact responses enter `Ca
 archive before parsing. Unknown members stay recoverable through their exact raw
 witness rather than a second stored copy of the response.
 
+A later list can correct its lagging number without moving the update instant.
+The refresh accepts that only when the new list version is above the retained one
+and not above the row's `detail_version`, and every other fact the list states
+agrees. The row takes the new `version` and keeps its qualified detail. A
+`crs-list-version-correction` evidence event records the earlier version, the
+prior table that held it and the list response that replaced it;
+`coverage.list_version_corrections` counts them. Every other populated change at
+the same coordinate still refuses the refresh and preserves the prior, including
+a correction to a row that holds no qualified detail.
+
 The table exposes the literal summary and ordered arrays `authors`, `topics`,
 `formats` and `related_materials`. Repeated members remain repeated. The actual
 JSON uses `formats[].url` and `relatedMaterials[].URL`; the latter becomes native
