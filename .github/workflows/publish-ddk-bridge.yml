@@ -167,6 +167,8 @@ jobs:
               for reason in ("mismatched", "absent", "unlistable"):
                   if names := keys.get(reason):
                       print(f"  - {len(names)} {reason}: {', '.join(names)}")
+          for name, waiting in sorted(data.get("unpublished_tables", {}).items()):
+              print(f"- **Left out of {name}, declared but not published yet:** {', '.join(waiting)}")
           for name, parents in sorted(data.get("rollup_inputs", {}).items()):
               print(f"- Verified {name} against {len(parents)} selected inputs")
           fams = data.get("family_generations") or {}

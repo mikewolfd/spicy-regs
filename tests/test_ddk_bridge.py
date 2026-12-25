@@ -4089,3 +4089,60 @@ def test_public_get_retries_the_same_range_and_identifies_a_persistent_timeout(m
             fetcher("body.parquet")
         assert getattr(error.value, "code", None) == "CATALOG-REMOTE-IO"
         assert calls == [("GET", "bytes=6-9", fetcher.user_agent)] * 2 + [("GET", None, fetcher.user_agent)] * 2
+
+
+def test_a_family_with_unpublished_tables_does_not_hold_back_the_catalog(monkeypatch: pytest.MonkeyPatch) -> None:
+    pytest.importorskip("ddk")
+    # Rulemaking reads its inputs from the same publication index.
+    families = (
+        "dockets", "documents", "federal-register", "fr-docket-links", "irs-form990", "rulemaking", "unified-agenda",
+    )
+    monkeypatch.setattr(odcs_contracts, "FAMILY_TABLES", {f: odcs_contracts.FAMILY_TABLES[f] for f in families})
+    waiting = ["irs990_pf_grants", "irs990_schedule_c"]
+    index_key = ddk_bridge.pub.INDEX_V2_KEY
+
+    with _LoopbackR2Server() as srv:
+        _seed_pilot_subset_bucket(srv, families=families)
+        complete = srv.objects[index_key]
+        partial = json.loads(complete)
+        for name in waiting:
+            del partial["families"]["irs-form990"]["tables"][f"{name}.parquet"]
+        srv.seed(index_key, json.dumps(partial).encode())
+        options: dict[str, Any] = dict(public_base_url=srv.base_url, allow_insecure_http=True)
+        adapter = ddk_bridge.Boto3BridgeStorageAdapter(srv, bucket="spicy-regs")
+
+        # Naming the family is a request for all of it, so that stays strict.
+        with pytest.raises(ddk_bridge.BridgeError, match="ODCS tables disagree.*irs990_schedule_c"):
+            ddk_bridge.collect_pilot_external_tables(families=["irs-form990"], **options)
+
+        first = ddk_bridge.publish_bridge(
+            families=("all",), storage=adapter, expected_prior_release_id="none", purge_pointer_cache=False, **options
+        )
+        assert first["unpublished_tables"] == {"irs-form990": waiting}
+        read = ddk_bridge.verify_live_bridge_readback(families=("all",), **options)
+        assert "irs990_filings" in read["verified_schemas"]
+        assert not set(waiting) & read["verified_schemas"].keys()
+
+        # The tables join the catalog once their generation is published.
+        srv.seed(index_key, complete)
+        second = ddk_bridge.publish_bridge(
+            families=("all",), storage=adapter, expected_prior_release_id="auto", purge_pointer_cache=False, **options
+        )
+        assert second["unpublished_tables"] == {}
+        assert second["tables"] == first["tables"] + len(waiting)
+
+        # A published table that disappears still stops the run.
+        srv.seed(index_key, json.dumps(partial).encode())
+        with pytest.raises(ddk_bridge.BridgeError, match="previously published.*irs990_schedule_c"):
+            ddk_bridge.publish_bridge(
+                families=("all",), storage=adapter, expected_prior_release_id="auto", purge_pointer_cache=False,
+                **options,
+            )
+
+        # So does a live table that no contract declares.
+        extra = json.loads(complete)
+        tables = extra["families"]["irs-form990"]["tables"]
+        tables["irs990_surprise.parquet"] = tables["irs990_grants.parquet"]
+        srv.seed(index_key, json.dumps(extra).encode())
+        with pytest.raises(ddk_bridge.BridgeError, match="extra=.*irs990_surprise"):
+            ddk_bridge.collect_pilot_external_tables(families=("all",), **options)
