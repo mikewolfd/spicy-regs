@@ -4092,6 +4092,7 @@ def test_public_get_retries_the_same_range_and_identifies_a_persistent_timeout(m
 
 
 def test_a_family_with_unpublished_tables_does_not_hold_back_the_catalog(monkeypatch: pytest.MonkeyPatch) -> None:
+    pytest.importorskip("ddk")
     # Rulemaking reads its inputs from the same publication index.
     families = (
         "dockets", "documents", "federal-register", "fr-docket-links", "irs-form990", "rulemaking", "unified-agenda",
