@@ -140,6 +140,13 @@
               "vendor": "spicy-regs",
               "property": "duckdbType",
               "value": "BIGINT"
+            },
+            {
+              "vendor": "ddk",
+              "property": "semantics",
+              "value": {
+                "default_aggregation": "none"
+              }
             }
           ],
           "description": "Supreme Court October Term year (`BIGINT`, 1791-2025)."
@@ -156,6 +163,13 @@
               "vendor": "spicy-regs",
               "property": "duckdbType",
               "value": "BIGINT"
+            },
+            {
+              "vendor": "ddk",
+              "property": "semantics",
+              "value": {
+                "default_aggregation": "none"
+              }
             }
           ],
           "description": "SCDB natural court numeric code identifying a period of unchanged Court membership (`BIGINT`)."
@@ -271,7 +285,8 @@
               "value": "DATE"
             }
           ],
-          "description": "Reargument date parsed to native `DATE` (nullable)."
+          "description": "Reargument date parsed to native `DATE` (nullable).",
+          "businessName": "Reargued"
         },
         {
           "name": "date_rearg_raw",
@@ -298,6 +313,13 @@
               "vendor": "spicy-regs",
               "property": "duckdbType",
               "value": "BIGINT"
+            },
+            {
+              "vendor": "ddk",
+              "property": "semantics",
+              "value": {
+                "default_aggregation": "none"
+              }
             }
           ],
           "description": "SCDB decision type numeric code (e.g. `1` signed opinion, `2` per curiam; `BIGINT`, nullable)."
@@ -366,6 +388,13 @@
               "vendor": "spicy-regs",
               "property": "duckdbType",
               "value": "BIGINT"
+            },
+            {
+              "vendor": "ddk",
+              "property": "semantics",
+              "value": {
+                "default_aggregation": "none"
+              }
             }
           ],
           "description": "SCDB petitioner party category code (`BIGINT`, nullable)."
@@ -382,6 +411,13 @@
               "vendor": "spicy-regs",
               "property": "duckdbType",
               "value": "BIGINT"
+            },
+            {
+              "vendor": "ddk",
+              "property": "semantics",
+              "value": {
+                "default_aggregation": "none"
+              }
             }
           ],
           "description": "SCDB petitioner state code (`BIGINT`, nullable)."
@@ -398,6 +434,13 @@
               "vendor": "spicy-regs",
               "property": "duckdbType",
               "value": "BIGINT"
+            },
+            {
+              "vendor": "ddk",
+              "property": "semantics",
+              "value": {
+                "default_aggregation": "none"
+              }
             }
           ],
           "description": "SCDB respondent party category code (`BIGINT`, nullable)."
@@ -414,6 +457,13 @@
               "vendor": "spicy-regs",
               "property": "duckdbType",
               "value": "BIGINT"
+            },
+            {
+              "vendor": "ddk",
+              "property": "semantics",
+              "value": {
+                "default_aggregation": "none"
+              }
             }
           ],
           "description": "SCDB respondent state code (`BIGINT`, nullable)."
@@ -430,6 +480,13 @@
               "vendor": "spicy-regs",
               "property": "duckdbType",
               "value": "BIGINT"
+            },
+            {
+              "vendor": "ddk",
+              "property": "semantics",
+              "value": {
+                "default_aggregation": "none"
+              }
             }
           ],
           "description": "SCDB manner in which the Court took jurisdiction (`BIGINT`, nullable)."
@@ -446,6 +503,13 @@
               "vendor": "spicy-regs",
               "property": "duckdbType",
               "value": "BIGINT"
+            },
+            {
+              "vendor": "ddk",
+              "property": "semantics",
+              "value": {
+                "default_aggregation": "none"
+              }
             }
           ],
           "description": "SCDB administrative agency action code preceding litigation (`BIGINT`, nullable)."
@@ -462,6 +526,13 @@
               "vendor": "spicy-regs",
               "property": "duckdbType",
               "value": "BIGINT"
+            },
+            {
+              "vendor": "ddk",
+              "property": "semantics",
+              "value": {
+                "default_aggregation": "none"
+              }
             }
           ],
           "description": "SCDB state code for state administrative action (`BIGINT`, nullable)."
@@ -478,6 +549,13 @@
               "vendor": "spicy-regs",
               "property": "duckdbType",
               "value": "BIGINT"
+            },
+            {
+              "vendor": "ddk",
+              "property": "semantics",
+              "value": {
+                "default_aggregation": "none"
+              }
             }
           ],
           "description": "SCDB indicator for whether the case was heard by a three-judge federal district court (`BIGINT`, nullable)."
@@ -494,6 +572,13 @@
               "vendor": "spicy-regs",
               "property": "duckdbType",
               "value": "BIGINT"
+            },
+            {
+              "vendor": "ddk",
+              "property": "semantics",
+              "value": {
+                "default_aggregation": "none"
+              }
             }
           ],
           "description": "SCDB court of origin numeric code (`BIGINT`, nullable)."
@@ -510,6 +595,13 @@
               "vendor": "spicy-regs",
               "property": "duckdbType",
               "value": "BIGINT"
+            },
+            {
+              "vendor": "ddk",
+              "property": "semantics",
+              "value": {
+                "default_aggregation": "none"
+              }
             }
           ],
           "description": "SCDB state code for court of origin (`BIGINT`, nullable)."
@@ -526,6 +618,13 @@
               "vendor": "spicy-regs",
               "property": "duckdbType",
               "value": "BIGINT"
+            },
+            {
+              "vendor": "ddk",
+              "property": "semantics",
+              "value": {
+                "default_aggregation": "none"
+              }
             }
           ],
           "description": "SCDB lower court immediately below the Supreme Court (`BIGINT`, nullable)."
@@ -542,6 +641,13 @@
               "vendor": "spicy-regs",
               "property": "duckdbType",
               "value": "BIGINT"
+            },
+            {
+              "vendor": "ddk",
+              "property": "semantics",
+              "value": {
+                "default_aggregation": "none"
+              }
             }
           ],
           "description": "SCDB state code for immediate lower court (`BIGINT`, nullable)."
@@ -558,6 +664,13 @@
               "vendor": "spicy-regs",
               "property": "duckdbType",
               "value": "BIGINT"
+            },
+            {
+              "vendor": "ddk",
+              "property": "semantics",
+              "value": {
+                "default_aggregation": "none"
+              }
             }
           ],
           "description": "SCDB indicator of disagreement among lower court judges (`BIGINT`, nullable)."
@@ -574,6 +687,13 @@
               "vendor": "spicy-regs",
               "property": "duckdbType",
               "value": "BIGINT"
+            },
+            {
+              "vendor": "ddk",
+              "property": "semantics",
+              "value": {
+                "default_aggregation": "none"
+              }
             }
           ],
           "description": "SCDB stated reason for granting certiorari (`BIGINT`, nullable)."
@@ -590,6 +710,13 @@
               "vendor": "spicy-regs",
               "property": "duckdbType",
               "value": "BIGINT"
+            },
+            {
+              "vendor": "ddk",
+              "property": "semantics",
+              "value": {
+                "default_aggregation": "none"
+              }
             }
           ],
           "description": "SCDB lower court disposition code (`BIGINT`, nullable)."
@@ -606,6 +733,13 @@
               "vendor": "spicy-regs",
               "property": "duckdbType",
               "value": "BIGINT"
+            },
+            {
+              "vendor": "ddk",
+              "property": "semantics",
+              "value": {
+                "default_aggregation": "none"
+              }
             }
           ],
           "description": "SCDB ideological direction of lower court disposition (`1` conservative, `2` liberal, `3` unspecifiable; `BIGINT`, nullable)."
@@ -622,6 +756,13 @@
               "vendor": "spicy-regs",
               "property": "duckdbType",
               "value": "BIGINT"
+            },
+            {
+              "vendor": "ddk",
+              "property": "semantics",
+              "value": {
+                "default_aggregation": "none"
+              }
             }
           ],
           "description": "SCDB indicator of whether the Court declared a federal, state, or local law unconstitutional (`BIGINT`, nullable)."
@@ -638,6 +779,13 @@
               "vendor": "spicy-regs",
               "property": "duckdbType",
               "value": "BIGINT"
+            },
+            {
+              "vendor": "ddk",
+              "property": "semantics",
+              "value": {
+                "default_aggregation": "none"
+              }
             }
           ],
           "description": "SCDB Supreme Court disposition code (`BIGINT`, nullable)."
@@ -654,6 +802,13 @@
               "vendor": "spicy-regs",
               "property": "duckdbType",
               "value": "BIGINT"
+            },
+            {
+              "vendor": "ddk",
+              "property": "semantics",
+              "value": {
+                "default_aggregation": "none"
+              }
             }
           ],
           "description": "SCDB indicator of an unusual case disposition (`BIGINT`, nullable)."
@@ -670,6 +825,13 @@
               "vendor": "spicy-regs",
               "property": "duckdbType",
               "value": "BIGINT"
+            },
+            {
+              "vendor": "ddk",
+              "property": "semantics",
+              "value": {
+                "default_aggregation": "none"
+              }
             }
           ],
           "description": "SCDB winning party indicator (`0` petitioning party lost, `1` petitioning party won, `2` unclear; `BIGINT`, nullable)."
@@ -686,6 +848,13 @@
               "vendor": "spicy-regs",
               "property": "duckdbType",
               "value": "BIGINT"
+            },
+            {
+              "vendor": "ddk",
+              "property": "semantics",
+              "value": {
+                "default_aggregation": "none"
+              }
             }
           ],
           "description": "SCDB indicator of whether the decision formally altered precedent (`BIGINT`, nullable)."
@@ -702,6 +871,13 @@
               "vendor": "spicy-regs",
               "property": "duckdbType",
               "value": "BIGINT"
+            },
+            {
+              "vendor": "ddk",
+              "property": "semantics",
+              "value": {
+                "default_aggregation": "none"
+              }
             }
           ],
           "description": "SCDB indicator of whether the vote split was unclear (`BIGINT`, nullable)."
@@ -718,6 +894,13 @@
               "vendor": "spicy-regs",
               "property": "duckdbType",
               "value": "BIGINT"
+            },
+            {
+              "vendor": "ddk",
+              "property": "semantics",
+              "value": {
+                "default_aggregation": "none"
+              }
             }
           ],
           "description": "SCDB detailed substantive legal issue code (`BIGINT`, nullable)."
@@ -734,6 +917,13 @@
               "vendor": "spicy-regs",
               "property": "duckdbType",
               "value": "BIGINT"
+            },
+            {
+              "vendor": "ddk",
+              "property": "semantics",
+              "value": {
+                "default_aggregation": "none"
+              }
             }
           ],
           "description": "SCDB broad legal issue area code (`1`-`14`; `BIGINT`, nullable)."
@@ -750,6 +940,13 @@
               "vendor": "spicy-regs",
               "property": "duckdbType",
               "value": "BIGINT"
+            },
+            {
+              "vendor": "ddk",
+              "property": "semantics",
+              "value": {
+                "default_aggregation": "none"
+              }
             }
           ],
           "description": "SCDB ideological direction of the decision (`1` conservative, `2` liberal, `3` unspecifiable; `BIGINT`, nullable)."
@@ -766,6 +963,13 @@
               "vendor": "spicy-regs",
               "property": "duckdbType",
               "value": "BIGINT"
+            },
+            {
+              "vendor": "ddk",
+              "property": "semantics",
+              "value": {
+                "default_aggregation": "none"
+              }
             }
           ],
           "description": "SCDB indicator that ideological direction was coded from dissent (`BIGINT`, nullable)."
@@ -782,6 +986,13 @@
               "vendor": "spicy-regs",
               "property": "duckdbType",
               "value": "BIGINT"
+            },
+            {
+              "vendor": "ddk",
+              "property": "semantics",
+              "value": {
+                "default_aggregation": "none"
+              }
             }
           ],
           "description": "SCDB primary basis of decision authority (`BIGINT`, nullable)."
@@ -798,6 +1009,13 @@
               "vendor": "spicy-regs",
               "property": "duckdbType",
               "value": "BIGINT"
+            },
+            {
+              "vendor": "ddk",
+              "property": "semantics",
+              "value": {
+                "default_aggregation": "none"
+              }
             }
           ],
           "description": "SCDB secondary basis of decision authority (`BIGINT`, nullable)."
@@ -814,6 +1032,13 @@
               "vendor": "spicy-regs",
               "property": "duckdbType",
               "value": "BIGINT"
+            },
+            {
+              "vendor": "ddk",
+              "property": "semantics",
+              "value": {
+                "default_aggregation": "none"
+              }
             }
           ],
           "description": "SCDB broad legal provision type code (`BIGINT`, nullable)."
@@ -830,6 +1055,13 @@
               "vendor": "spicy-regs",
               "property": "duckdbType",
               "value": "BIGINT"
+            },
+            {
+              "vendor": "ddk",
+              "property": "semantics",
+              "value": {
+                "default_aggregation": "none"
+              }
             }
           ],
           "description": "SCDB specific constitutional/statutory provision code (`BIGINT`, nullable)."
@@ -859,6 +1091,13 @@
               "vendor": "spicy-regs",
               "property": "duckdbType",
               "value": "BIGINT"
+            },
+            {
+              "vendor": "ddk",
+              "property": "semantics",
+              "value": {
+                "default_aggregation": "none"
+              }
             }
           ],
           "description": "SCDB justice numeric ID of the majority opinion author (`BIGINT`, nullable)."
@@ -875,6 +1114,13 @@
               "vendor": "spicy-regs",
               "property": "duckdbType",
               "value": "BIGINT"
+            },
+            {
+              "vendor": "ddk",
+              "property": "semantics",
+              "value": {
+                "default_aggregation": "none"
+              }
             }
           ],
           "description": "SCDB justice numeric ID of the majority opinion assigner (`BIGINT`, nullable)."
@@ -891,6 +1137,13 @@
               "vendor": "spicy-regs",
               "property": "duckdbType",
               "value": "BIGINT"
+            },
+            {
+              "vendor": "ddk",
+              "property": "semantics",
+              "value": {
+                "default_aggregation": "none"
+              }
             }
           ],
           "description": "SCDB split-vote indicator (`BIGINT`, nullable)."
@@ -1125,6 +1378,13 @@
               "vendor": "spicy-regs",
               "property": "duckdbType",
               "value": "BIGINT"
+            },
+            {
+              "vendor": "ddk",
+              "property": "semantics",
+              "value": {
+                "default_aggregation": "none"
+              }
             }
           ],
           "description": "Supreme Court October Term year (`BIGINT`, 1791-2025)."
@@ -1293,6 +1553,13 @@
               "vendor": "spicy-regs",
               "property": "duckdbType",
               "value": "BIGINT"
+            },
+            {
+              "vendor": "ddk",
+              "property": "semantics",
+              "value": {
+                "default_aggregation": "none"
+              }
             }
           ],
           "description": "SCDB case-level ideological decision direction (`BIGINT`, nullable)."
@@ -1309,6 +1576,13 @@
               "vendor": "spicy-regs",
               "property": "duckdbType",
               "value": "BIGINT"
+            },
+            {
+              "vendor": "ddk",
+              "property": "semantics",
+              "value": {
+                "default_aggregation": "none"
+              }
             }
           ],
           "description": "SCDB broad legal issue area code (`BIGINT`, nullable)."
@@ -1325,6 +1599,13 @@
               "vendor": "spicy-regs",
               "property": "duckdbType",
               "value": "BIGINT"
+            },
+            {
+              "vendor": "ddk",
+              "property": "semantics",
+              "value": {
+                "default_aggregation": "none"
+              }
             }
           ],
           "description": "SCDB split-vote indicator (`BIGINT`, nullable; `-99` in Legacy sentinel rows)."
@@ -1341,6 +1622,13 @@
               "vendor": "spicy-regs",
               "property": "duckdbType",
               "value": "BIGINT"
+            },
+            {
+              "vendor": "ddk",
+              "property": "semantics",
+              "value": {
+                "default_aggregation": "none"
+              }
             }
           ],
           "primaryKey": true,
@@ -1372,6 +1660,13 @@
               "vendor": "spicy-regs",
               "property": "duckdbType",
               "value": "BIGINT"
+            },
+            {
+              "vendor": "ddk",
+              "property": "semantics",
+              "value": {
+                "default_aggregation": "none"
+              }
             }
           ],
           "description": "SCDB individual justice vote code (`1` majority, `2` dissent, `3` regular concurrence, `4` special concurrence, `5`-`8` judgment/jurisdictional; `BIGINT`, nullable)."
@@ -1388,6 +1683,13 @@
               "vendor": "spicy-regs",
               "property": "duckdbType",
               "value": "BIGINT"
+            },
+            {
+              "vendor": "ddk",
+              "property": "semantics",
+              "value": {
+                "default_aggregation": "none"
+              }
             }
           ],
           "description": "SCDB justice opinion authorship code (`1` none, `2` majority, `3` co-authored; `BIGINT`, nullable)."
@@ -1404,6 +1706,13 @@
               "vendor": "spicy-regs",
               "property": "duckdbType",
               "value": "BIGINT"
+            },
+            {
+              "vendor": "ddk",
+              "property": "semantics",
+              "value": {
+                "default_aggregation": "none"
+              }
             }
           ],
           "description": "SCDB ideological direction of the individual justice's vote (`1` conservative, `2` liberal; `BIGINT`, nullable)."
@@ -1420,6 +1729,13 @@
               "vendor": "spicy-regs",
               "property": "duckdbType",
               "value": "BIGINT"
+            },
+            {
+              "vendor": "ddk",
+              "property": "semantics",
+              "value": {
+                "default_aggregation": "none"
+              }
             }
           ],
           "description": "SCDB indicator of whether the justice voted with the majority (`1` dissent, `2` majority; `BIGINT`, nullable)."
@@ -1436,6 +1752,13 @@
               "vendor": "spicy-regs",
               "property": "duckdbType",
               "value": "BIGINT"
+            },
+            {
+              "vendor": "ddk",
+              "property": "semantics",
+              "value": {
+                "default_aggregation": "none"
+              }
             }
           ],
           "description": "SCDB justice ID of the first opinion writer this justice joined (`BIGINT`, nullable)."
@@ -1452,6 +1775,13 @@
               "vendor": "spicy-regs",
               "property": "duckdbType",
               "value": "BIGINT"
+            },
+            {
+              "vendor": "ddk",
+              "property": "semantics",
+              "value": {
+                "default_aggregation": "none"
+              }
             }
           ],
           "description": "SCDB justice ID of the second opinion writer this justice joined (`BIGINT`, nullable)."

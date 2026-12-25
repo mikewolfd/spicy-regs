@@ -910,6 +910,13 @@
               "vendor": "spicy-regs",
               "property": "duckdbType",
               "value": "BIGINT"
+            },
+            {
+              "vendor": "ddk",
+              "property": "semantics",
+              "value": {
+                "default_aggregation": "none"
+              }
             }
           ],
           "description": "Inclusive 0-based start offset of the observed element's text in text_rendition, as decimal text in text_offset_unit; NULL when the element carries no text or no text map was produced."
@@ -926,6 +933,13 @@
               "vendor": "spicy-regs",
               "property": "duckdbType",
               "value": "BIGINT"
+            },
+            {
+              "vendor": "ddk",
+              "property": "semantics",
+              "value": {
+                "default_aggregation": "none"
+              }
             }
           ],
           "description": "Exclusive 0-based end offset of the observed element's text in text_rendition, as decimal text in text_offset_unit, so slicing text_rendition yields span_text; NULL when text_span_start is NULL."

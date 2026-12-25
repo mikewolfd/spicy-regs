@@ -815,7 +815,8 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "The Clerk's own legis-num as the House vote file states it (H R 3354, H RES 682, QUORUM); empty when a captured Clerk file states none; NULL on Senate rows, linkage-only rows and House rows captured before this column."
+          "description": "The Clerk's own legis-num as the House vote file states it (H R 3354, H RES 682, QUORUM); empty when a captured Clerk file states none; NULL on Senate rows, linkage-only rows and House rows captured before this column.",
+          "businessName": "Measure"
         },
         {
           "name": "clerk_body_element",

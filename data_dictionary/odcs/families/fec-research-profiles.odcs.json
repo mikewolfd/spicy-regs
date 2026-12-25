@@ -745,6 +745,13 @@
               "vendor": "spicy-regs",
               "property": "duckdbType",
               "value": "INTEGER"
+            },
+            {
+              "vendor": "ddk",
+              "property": "semantics",
+              "value": {
+                "default_aggregation": "none"
+              }
             }
           ],
           "description": "Selected two-year FEC cycle or completed result edition."
@@ -1251,6 +1258,13 @@
               "vendor": "spicy-regs",
               "property": "duckdbType",
               "value": "INTEGER"
+            },
+            {
+              "vendor": "ddk",
+              "property": "semantics",
+              "value": {
+                "default_aggregation": "none"
+              }
             }
           ],
           "description": "Selected two-year FEC cycle or completed result edition."
@@ -1642,6 +1656,13 @@
               "vendor": "spicy-regs",
               "property": "duckdbType",
               "value": "INTEGER"
+            },
+            {
+              "vendor": "ddk",
+              "property": "semantics",
+              "value": {
+                "default_aggregation": "none"
+              }
             }
           ],
           "description": "Selected two-year FEC cycle or completed result edition."
@@ -2029,6 +2050,13 @@
               "vendor": "spicy-regs",
               "property": "duckdbType",
               "value": "INTEGER"
+            },
+            {
+              "vendor": "ddk",
+              "property": "semantics",
+              "value": {
+                "default_aggregation": "none"
+              }
             }
           ],
           "description": "Selected two-year FEC cycle or completed result edition."

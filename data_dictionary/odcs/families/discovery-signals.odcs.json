@@ -85,7 +85,8 @@
               "value": "BIGINT"
             }
           ],
-          "description": "Documents the agency posted in the trailing 30 days."
+          "description": "Documents the agency posted in the trailing 30 days.",
+          "businessName": "Documents in the last 30 days"
         },
         {
           "name": "baseline",
@@ -101,7 +102,8 @@
               "value": "DOUBLE"
             }
           ],
-          "description": "Prior-year monthly mean document count (months 2–13 back)."
+          "description": "Prior-year monthly mean document count (months 2–13 back).",
+          "businessName": "Usual documents a month"
         },
         {
           "name": "ratio",
@@ -117,7 +119,8 @@
               "value": "DOUBLE"
             }
           ],
-          "description": "`recent_30d` divided by `baseline` — the spike multiple."
+          "description": "`recent_30d` divided by `baseline` — the spike multiple.",
+          "businessName": "Times the usual"
         }
       ],
       "dataGranularityDescription": "One agency with an unusual jump.",

@@ -896,6 +896,13 @@
               "vendor": "spicy-regs",
               "property": "duckdbType",
               "value": "INTEGER"
+            },
+            {
+              "vendor": "ddk",
+              "property": "semantics",
+              "value": {
+                "default_aggregation": "none"
+              }
             }
           ],
           "description": "Election cycle established by the selected source evidence. Distinct from transaction year, candidate election year and agency fiscal year."
@@ -3292,6 +3299,13 @@
               "vendor": "spicy-regs",
               "property": "duckdbType",
               "value": "INTEGER"
+            },
+            {
+              "vendor": "ddk",
+              "property": "semantics",
+              "value": {
+                "default_aggregation": "none"
+              }
             }
           ],
           "description": "Election cycle established by the selected source evidence. Distinct from transaction year, candidate election year and agency fiscal year."
@@ -4866,6 +4880,13 @@
               "vendor": "spicy-regs",
               "property": "duckdbType",
               "value": "INTEGER"
+            },
+            {
+              "vendor": "ddk",
+              "property": "semantics",
+              "value": {
+                "default_aggregation": "none"
+              }
             }
           ],
           "description": "Election cycle established by the selected source evidence. Distinct from transaction year, candidate election year and agency fiscal year."
@@ -5893,6 +5914,13 @@
               "vendor": "spicy-regs",
               "property": "duckdbType",
               "value": "INTEGER"
+            },
+            {
+              "vendor": "ddk",
+              "property": "semantics",
+              "value": {
+                "default_aggregation": "none"
+              }
             }
           ],
           "description": "Election cycle established by the selected source evidence. Distinct from transaction year, candidate election year and agency fiscal year."
@@ -7346,6 +7374,13 @@
               "vendor": "spicy-regs",
               "property": "duckdbType",
               "value": "INTEGER"
+            },
+            {
+              "vendor": "ddk",
+              "property": "semantics",
+              "value": {
+                "default_aggregation": "none"
+              }
             }
           ],
           "description": "Election cycle established by the selected source evidence. Distinct from transaction year, candidate election year and agency fiscal year."
@@ -8390,6 +8425,13 @@
               "vendor": "spicy-regs",
               "property": "duckdbType",
               "value": "INTEGER"
+            },
+            {
+              "vendor": "ddk",
+              "property": "semantics",
+              "value": {
+                "default_aggregation": "none"
+              }
             }
           ],
           "description": "Election cycle established by the selected source evidence. Distinct from transaction year, candidate election year and agency fiscal year."
@@ -8909,6 +8951,13 @@
               "vendor": "spicy-regs",
               "property": "duckdbType",
               "value": "INTEGER"
+            },
+            {
+              "vendor": "ddk",
+              "property": "semantics",
+              "value": {
+                "default_aggregation": "none"
+              }
             }
           ],
           "description": "Election cycle established by the selected source evidence. Distinct from transaction year, candidate election year and agency fiscal year."
@@ -9163,6 +9212,13 @@
               "vendor": "spicy-regs",
               "property": "duckdbType",
               "value": "INTEGER"
+            },
+            {
+              "vendor": "ddk",
+              "property": "semantics",
+              "value": {
+                "default_aggregation": "none"
+              }
             }
           ],
           "description": "Cycle exactly as supplied by the history source; raw PostgreSQL text is retained without inferring a new integer value."
@@ -10293,6 +10349,13 @@
               "vendor": "spicy-regs",
               "property": "duckdbType",
               "value": "INTEGER"
+            },
+            {
+              "vendor": "ddk",
+              "property": "semantics",
+              "value": {
+                "default_aggregation": "none"
+              }
             }
           ],
           "description": "NULL for general committee API profiles. Activity query cycles remain in retained capture evidence; they do not establish a historical effective cycle for profile fields."
@@ -11045,6 +11108,13 @@
               "vendor": "spicy-regs",
               "property": "duckdbType",
               "value": "INTEGER"
+            },
+            {
+              "vendor": "ddk",
+              "property": "semantics",
+              "value": {
+                "default_aggregation": "none"
+              }
             }
           ],
           "description": "Election cycle established by the selected source evidence. Distinct from transaction year, candidate election year and agency fiscal year."
@@ -11534,6 +11604,13 @@
               "vendor": "spicy-regs",
               "property": "duckdbType",
               "value": "INTEGER"
+            },
+            {
+              "vendor": "ddk",
+              "property": "semantics",
+              "value": {
+                "default_aggregation": "none"
+              }
             }
           ],
           "description": "Election cycle established by the selected source evidence. Distinct from transaction year, candidate election year and agency fiscal year."
@@ -12520,6 +12597,13 @@
               "vendor": "spicy-regs",
               "property": "duckdbType",
               "value": "INTEGER"
+            },
+            {
+              "vendor": "ddk",
+              "property": "semantics",
+              "value": {
+                "default_aggregation": "none"
+              }
             }
           ],
           "description": "Election cycle established by the selected source evidence. Distinct from transaction year, candidate election year and agency fiscal year."
@@ -14023,6 +14107,13 @@
               "vendor": "spicy-regs",
               "property": "duckdbType",
               "value": "INTEGER"
+            },
+            {
+              "vendor": "ddk",
+              "property": "semantics",
+              "value": {
+                "default_aggregation": "none"
+              }
             }
           ],
           "description": "Election cycle established by the selected source evidence. Distinct from transaction year, candidate election year and agency fiscal year."
@@ -15220,6 +15311,13 @@
               "vendor": "spicy-regs",
               "property": "duckdbType",
               "value": "INTEGER"
+            },
+            {
+              "vendor": "ddk",
+              "property": "semantics",
+              "value": {
+                "default_aggregation": "none"
+              }
             }
           ],
           "description": "Election cycle established by the selected source evidence. Distinct from transaction year, candidate election year and agency fiscal year."
@@ -16789,6 +16887,13 @@
               "vendor": "spicy-regs",
               "property": "duckdbType",
               "value": "INTEGER"
+            },
+            {
+              "vendor": "ddk",
+              "property": "semantics",
+              "value": {
+                "default_aggregation": "none"
+              }
             }
           ],
           "description": "Election cycle established by the selected source evidence. Distinct from transaction year, candidate election year and agency fiscal year."
@@ -18064,6 +18169,13 @@
               "vendor": "spicy-regs",
               "property": "duckdbType",
               "value": "INTEGER"
+            },
+            {
+              "vendor": "ddk",
+              "property": "semantics",
+              "value": {
+                "default_aggregation": "none"
+              }
             }
           ],
           "description": "Election cycle established by the selected source evidence. Distinct from transaction year, candidate election year and agency fiscal year."
@@ -18872,6 +18984,13 @@
               "vendor": "spicy-regs",
               "property": "duckdbType",
               "value": "INTEGER"
+            },
+            {
+              "vendor": "ddk",
+              "property": "semantics",
+              "value": {
+                "default_aggregation": "none"
+              }
             }
           ],
           "description": "Election cycle established by the selected source evidence. Distinct from transaction year, candidate election year and agency fiscal year."
@@ -19483,6 +19602,13 @@
               "vendor": "spicy-regs",
               "property": "duckdbType",
               "value": "INTEGER"
+            },
+            {
+              "vendor": "ddk",
+              "property": "semantics",
+              "value": {
+                "default_aggregation": "none"
+              }
             }
           ],
           "description": "Election cycle established by the selected source evidence. Distinct from transaction year, candidate election year and agency fiscal year."
@@ -20543,6 +20669,13 @@
               "vendor": "spicy-regs",
               "property": "duckdbType",
               "value": "INTEGER"
+            },
+            {
+              "vendor": "ddk",
+              "property": "semantics",
+              "value": {
+                "default_aggregation": "none"
+              }
             }
           ],
           "description": "Election cycle established by the selected source evidence. Distinct from transaction year, candidate election year and agency fiscal year."
@@ -20687,6 +20820,13 @@
               "vendor": "spicy-regs",
               "property": "duckdbType",
               "value": "INTEGER"
+            },
+            {
+              "vendor": "ddk",
+              "property": "semantics",
+              "value": {
+                "default_aggregation": "none"
+              }
             }
           ],
           "description": "Cycle exactly as reported in a native field; kept separate from the selection's source_cycle."
@@ -22112,6 +22252,13 @@
               "vendor": "spicy-regs",
               "property": "duckdbType",
               "value": "INTEGER"
+            },
+            {
+              "vendor": "ddk",
+              "property": "semantics",
+              "value": {
+                "default_aggregation": "none"
+              }
             }
           ],
           "description": "Election cycle established by the selected source evidence. Distinct from transaction year, candidate election year and agency fiscal year."
@@ -22965,6 +23112,13 @@
               "vendor": "spicy-regs",
               "property": "duckdbType",
               "value": "INTEGER"
+            },
+            {
+              "vendor": "ddk",
+              "property": "semantics",
+              "value": {
+                "default_aggregation": "none"
+              }
             }
           ],
           "description": "Election cycle established by the selected source evidence. Distinct from transaction year, candidate election year and agency fiscal year."
@@ -24437,6 +24591,13 @@
               "vendor": "spicy-regs",
               "property": "duckdbType",
               "value": "INTEGER"
+            },
+            {
+              "vendor": "ddk",
+              "property": "semantics",
+              "value": {
+                "default_aggregation": "none"
+              }
             }
           ],
           "description": "Election cycle established by the selected source evidence. Distinct from transaction year, candidate election year and agency fiscal year."
@@ -26394,6 +26555,13 @@
               "vendor": "spicy-regs",
               "property": "duckdbType",
               "value": "INTEGER"
+            },
+            {
+              "vendor": "ddk",
+              "property": "semantics",
+              "value": {
+                "default_aggregation": "none"
+              }
             }
           ],
           "description": "Cycle exactly as reported in a native field; kept separate from the selection's source_cycle."
@@ -27713,6 +27881,13 @@
               "vendor": "spicy-regs",
               "property": "duckdbType",
               "value": "INTEGER"
+            },
+            {
+              "vendor": "ddk",
+              "property": "semantics",
+              "value": {
+                "default_aggregation": "none"
+              }
             }
           ],
           "description": "Election cycle established by the selected source evidence. Distinct from transaction year, candidate election year and agency fiscal year."
@@ -28976,6 +29151,13 @@
               "vendor": "spicy-regs",
               "property": "duckdbType",
               "value": "INTEGER"
+            },
+            {
+              "vendor": "ddk",
+              "property": "semantics",
+              "value": {
+                "default_aggregation": "none"
+              }
             }
           ],
           "description": "Election cycle established by the selected source evidence. Distinct from transaction year, candidate election year and agency fiscal year."
@@ -30095,6 +30277,13 @@
               "vendor": "spicy-regs",
               "property": "duckdbType",
               "value": "INTEGER"
+            },
+            {
+              "vendor": "ddk",
+              "property": "semantics",
+              "value": {
+                "default_aggregation": "none"
+              }
             }
           ],
           "description": "Election cycle established by the selected source evidence. Distinct from transaction year, candidate election year and agency fiscal year."
@@ -30938,6 +31127,13 @@
               "vendor": "spicy-regs",
               "property": "duckdbType",
               "value": "INTEGER"
+            },
+            {
+              "vendor": "ddk",
+              "property": "semantics",
+              "value": {
+                "default_aggregation": "none"
+              }
             }
           ],
           "description": "Election cycle established by the selected source evidence. Distinct from transaction year, candidate election year and agency fiscal year."
@@ -31649,6 +31845,13 @@
               "vendor": "spicy-regs",
               "property": "duckdbType",
               "value": "INTEGER"
+            },
+            {
+              "vendor": "ddk",
+              "property": "semantics",
+              "value": {
+                "default_aggregation": "none"
+              }
             }
           ],
           "description": "Election cycle established by the selected source evidence. Distinct from transaction year, candidate election year and agency fiscal year."
@@ -32403,6 +32606,13 @@
               "vendor": "spicy-regs",
               "property": "duckdbType",
               "value": "INTEGER"
+            },
+            {
+              "vendor": "ddk",
+              "property": "semantics",
+              "value": {
+                "default_aggregation": "none"
+              }
             }
           ],
           "description": "Cycle exactly as supplied by the history source; raw PostgreSQL text is retained without inferring a new integer value."
@@ -33384,6 +33594,13 @@
               "vendor": "spicy-regs",
               "property": "duckdbType",
               "value": "INTEGER"
+            },
+            {
+              "vendor": "ddk",
+              "property": "semantics",
+              "value": {
+                "default_aggregation": "none"
+              }
             }
           ],
           "description": "Election cycle established by the selected source evidence. Distinct from transaction year, candidate election year and agency fiscal year."
@@ -34032,6 +34249,13 @@
               "vendor": "spicy-regs",
               "property": "duckdbType",
               "value": "INTEGER"
+            },
+            {
+              "vendor": "ddk",
+              "property": "semantics",
+              "value": {
+                "default_aggregation": "none"
+              }
             }
           ],
           "description": "Election cycle established by the selected source evidence. Distinct from transaction year, candidate election year and agency fiscal year."
@@ -36876,6 +37100,13 @@
               "vendor": "spicy-regs",
               "property": "duckdbType",
               "value": "INTEGER"
+            },
+            {
+              "vendor": "ddk",
+              "property": "semantics",
+              "value": {
+                "default_aggregation": "none"
+              }
             }
           ],
           "description": "Election cycle established by the selected source evidence. Distinct from transaction year, candidate election year and agency fiscal year."
@@ -37966,6 +38197,13 @@
               "vendor": "spicy-regs",
               "property": "duckdbType",
               "value": "INTEGER"
+            },
+            {
+              "vendor": "ddk",
+              "property": "semantics",
+              "value": {
+                "default_aggregation": "none"
+              }
             }
           ],
           "description": "Election cycle established by the selected source evidence. Distinct from transaction year, candidate election year and agency fiscal year."

@@ -311,6 +311,13 @@
               "vendor": "spicy-regs",
               "property": "duckdbType",
               "value": "DATE"
+            },
+            {
+              "vendor": "ddk",
+              "property": "semantics",
+              "value": {
+                "is_time": true
+              }
             }
           ],
           "description": "Full native Nomination Date, if parseable as YYYY-MM-DD or MM/DD/YYYY; otherwise NULL with explicit date status and original string retained."

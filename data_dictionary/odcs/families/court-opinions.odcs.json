@@ -111,7 +111,8 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Author as the publisher's source text names them; not resolved to a person."
+          "description": "Author as the publisher's source text names them; not resolved to a person.",
+          "businessName": "Author"
         },
         {
           "name": "per_curiam",
@@ -137,7 +138,8 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Judges joining the opinion, as the publisher's source text names them."
+          "description": "Judges joining the opinion, as the publisher's source text names them.",
+          "businessName": "Judges joining"
         },
         {
           "name": "page_count",

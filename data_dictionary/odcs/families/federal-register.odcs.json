@@ -593,6 +593,7 @@
             }
           ],
           "description": "The host's derived first RIN of `regulation_id_numbers`; NULL when it states none.",
+          "businessName": "Regulation Identifier Number",
           "logicalTypeOptions": {
             "pattern": "^[0-9]{4}-[A-Z]{2}[0-9]{2}$"
           }

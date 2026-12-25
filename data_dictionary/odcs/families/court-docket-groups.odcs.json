@@ -39,7 +39,8 @@
           ],
           "primaryKey": true,
           "primaryKeyPosition": 1,
-          "description": "CourtListener docket id of a grouped row in `court_dockets`. Primary key."
+          "description": "CourtListener docket id of a grouped row in `court_dockets`. Primary key.",
+          "businessName": "CourtListener docket ID"
         },
         {
           "name": "parent_cl_docket_id",

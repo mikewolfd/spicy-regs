@@ -76,6 +76,7 @@
           "primaryKey": true,
           "primaryKeyPosition": 2,
           "description": "ISO 17442 20-character Legal Entity Identifier.",
+          "businessName": "Legal Entity Identifier",
           "logicalTypeOptions": {
             "pattern": "^[A-Z0-9]{20}$"
           }
@@ -199,6 +200,7 @@
           "primaryKey": true,
           "primaryKeyPosition": 2,
           "description": "ISO 17442 20-character Legal Entity Identifier.",
+          "businessName": "Legal Entity Identifier",
           "logicalTypeOptions": {
             "pattern": "^[A-Z0-9]{20}$"
           }
@@ -322,6 +324,7 @@
           "primaryKey": true,
           "primaryKeyPosition": 2,
           "description": "Issuer ISO 17442 20-character Legal Entity Identifier.",
+          "businessName": "Legal Entity Identifier",
           "logicalTypeOptions": {
             "pattern": "^[A-Z0-9]{20}$"
           }
@@ -458,6 +461,7 @@
           "primaryKey": true,
           "primaryKeyPosition": 2,
           "description": "Operating entity ISO 17442 20-character Legal Entity Identifier.",
+          "businessName": "Legal Entity Identifier",
           "logicalTypeOptions": {
             "pattern": "^[A-Z0-9]{20}$"
           }
@@ -607,6 +611,7 @@
           "primaryKey": true,
           "primaryKeyPosition": 2,
           "description": "ISO 17442 20-character Legal Entity Identifier.",
+          "businessName": "Legal Entity Identifier",
           "logicalTypeOptions": {
             "pattern": "^[A-Z0-9]{20}$"
           }
@@ -728,6 +733,7 @@
           "primaryKey": true,
           "primaryKeyPosition": 1,
           "description": "ISO 17442 20-character Legal Entity Identifier.",
+          "businessName": "Legal Entity Identifier",
           "logicalTypeOptions": {
             "pattern": "^[A-Z0-9]{20}$"
           }
@@ -1383,6 +1389,7 @@
           "primaryKey": true,
           "primaryKeyPosition": 1,
           "description": "Reporting entity LEI.",
+          "businessName": "Legal Entity Identifier",
           "logicalTypeOptions": {
             "pattern": "^[A-Z0-9]{20}$"
           }

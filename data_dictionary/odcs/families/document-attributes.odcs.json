@@ -367,7 +367,8 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "The government body that submitted the document."
+          "description": "The government body that submitted the document.",
+          "businessName": "Government body"
         },
         {
           "name": "gov_agency_type",
@@ -380,7 +381,8 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "That body's level: Federal, State, Local, Tribal, Regional, U.S. House of Representatives or U.S. Senate."
+          "description": "That body's level: Federal, State, Local, Tribal, Regional, U.S. House of Representatives or U.S. Senate.",
+          "businessName": "Level of government"
         },
         {
           "name": "implementation_date",
@@ -655,7 +657,8 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "The name of the submitter's representative."
+          "description": "The name of the submitter's representative.",
+          "businessName": "Submitter's representative"
         },
         {
           "name": "subtype",
@@ -697,7 +700,8 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "The portal's tracking number."
+          "description": "The portal's tracking number.",
+          "businessName": "Tracking number"
         },
         {
           "name": "within_comment_period",

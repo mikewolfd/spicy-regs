@@ -3231,7 +3231,8 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Originating-court assigned judge display name as literal text (`VARCHAR`)."
+          "description": "Originating-court assigned judge display name as literal text (`VARCHAR`).",
+          "businessName": "Assigned judge"
         },
         {
           "name": "ordering_judge_str",
@@ -3309,7 +3310,8 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Lower-court judgment entered-on-docket date as literal ISO text (`VARCHAR`, nullable)."
+          "description": "Lower-court judgment entered-on-docket date as literal ISO text (`VARCHAR`, nullable).",
+          "businessName": "Judgment entered"
         },
         {
           "name": "date_filed_noa",
@@ -3322,7 +3324,8 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Notice of appeal filing date as literal ISO text (`VARCHAR`, nullable)."
+          "description": "Notice of appeal filing date as literal ISO text (`VARCHAR`, nullable).",
+          "businessName": "Notice of appeal filed"
         },
         {
           "name": "date_received_coa",
@@ -3335,7 +3338,8 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Date record was received by the court of appeals as literal ISO text (`VARCHAR`, nullable)."
+          "description": "Date record was received by the court of appeals as literal ISO text (`VARCHAR`, nullable).",
+          "businessName": "Received by the appeals court"
         },
         {
           "name": "assigned_to_id",
@@ -3678,7 +3682,8 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Date of birth as literal ISO text (`VARCHAR`, nullable); interpret with `date_granularity_dob`."
+          "description": "Date of birth as literal ISO text (`VARCHAR`, nullable); interpret with `date_granularity_dob`.",
+          "businessName": "Date of birth"
         },
         {
           "name": "date_granularity_dob",
@@ -3704,7 +3709,8 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Date of death as literal ISO text (`VARCHAR`, nullable); interpret with `date_granularity_dod`."
+          "description": "Date of death as literal ISO text (`VARCHAR`, nullable); interpret with `date_granularity_dod`.",
+          "businessName": "Date of death"
         },
         {
           "name": "date_granularity_dod",
@@ -3730,7 +3736,8 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "City of birth (`VARCHAR`)."
+          "description": "City of birth (`VARCHAR`).",
+          "businessName": "City of birth"
         },
         {
           "name": "dob_state",
@@ -3743,7 +3750,8 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "State or territory of birth (`VARCHAR`)."
+          "description": "State or territory of birth (`VARCHAR`).",
+          "businessName": "State of birth"
         },
         {
           "name": "dob_country",
@@ -3756,7 +3764,8 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Country of birth (`VARCHAR`)."
+          "description": "Country of birth (`VARCHAR`).",
+          "businessName": "Country of birth"
         },
         {
           "name": "dod_city",
@@ -3769,7 +3778,8 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "City of death (`VARCHAR`)."
+          "description": "City of death (`VARCHAR`).",
+          "businessName": "City of death"
         },
         {
           "name": "dod_state",
@@ -3782,7 +3792,8 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "State or territory of death (`VARCHAR`)."
+          "description": "State or territory of death (`VARCHAR`).",
+          "businessName": "State of death"
         },
         {
           "name": "dod_country",
@@ -3837,7 +3848,8 @@
               "value": "DOUBLE"
             }
           ],
-          "description": "Total campaign contributions recorded by Follow The Money (`DOUBLE`, nullable)."
+          "description": "Total campaign contributions recorded by Follow The Money (`DOUBLE`, nullable).",
+          "businessName": "Campaign contributions received"
         },
         {
           "name": "ftm_eid",
@@ -3850,7 +3862,8 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Follow The Money entity identifier (`VARCHAR`, nullable)."
+          "description": "Follow The Money entity identifier (`VARCHAR`, nullable).",
+          "businessName": "Follow The Money ID"
         },
         {
           "name": "has_photo",
@@ -4632,6 +4645,13 @@
               "vendor": "spicy-regs",
               "property": "duckdbType",
               "value": "BIGINT"
+            },
+            {
+              "vendor": "ddk",
+              "property": "semantics",
+              "value": {
+                "default_aggregation": "none"
+              }
             }
           ],
           "description": "CourtListener numeric employment sector code (`BIGINT`, nullable)."

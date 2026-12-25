@@ -92,7 +92,8 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Primary business DBA name when distinct from legal_name."
+          "description": "Primary business DBA name when distinct from legal_name.",
+          "businessName": "Doing business as"
         },
         {
           "name": "cik",
@@ -162,6 +163,7 @@
             }
           ],
           "description": "Optional 20-character ISO 17442 LEI reported on Item 1.N.",
+          "businessName": "Legal Entity Identifier",
           "logicalTypeOptions": {
             "pattern": "^[A-Z0-9]{20}$"
           }
