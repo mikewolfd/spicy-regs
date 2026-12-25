@@ -9,6 +9,8 @@ on:
   schedule:
     # Reconcile independently published peers, including missed notifications.
     - cron: '17 */6 * * *'
+    # Both FCC rollups land at about 18:45, and the index of the combined FCC list must follow them.
+    - cron: '17 19 * * *'
   workflow_dispatch:
     inputs:
       publish:
