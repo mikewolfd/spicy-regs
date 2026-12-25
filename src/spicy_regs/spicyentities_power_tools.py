@@ -117,6 +117,33 @@ VALID_POWER_DIFF_BUCKETS: tuple[PowerDiffBucket, ...] = (
 )
 MAX_POWER_DIFF_ENTITY_IDS = 25
 
+# Canonical CSR edge flag bitmask & hub class constants (parity with schema_contract.v1.json)
+EDGE_FLAG_IS_CURRENT = 1
+EDGE_FLAG_ASSUMED_OPEN = 2
+EDGE_FLAG_SOURCE_CONFLICT = 4
+EDGE_FLAG_CYCLE_QUARANTINED = 8
+EDGE_FLAG_CONFLICT = 16
+EDGE_FLAG_IS_LINK = 32
+EDGE_FLAG_IS_STRICT_LINK = 64
+EDGE_FLAG_RESERVED_BIT7 = 128
+CONFLICT_MASK = EDGE_FLAG_SOURCE_CONFLICT | EDGE_FLAG_CYCLE_QUARANTINED | EDGE_FLAG_CONFLICT
+RESERVED_BIT7_MASK = EDGE_FLAG_RESERVED_BIT7
+HARD_NEVER_TRAVERSE_MASK = CONFLICT_MASK | RESERVED_BIT7_MASK
+
+CANONICAL_HUB_CLASSES: tuple[str, ...] = (
+    "none",
+    "daf_conduit",
+    "gov_chamber",
+    "registered_agent",
+    "fund_custodian",
+)
+CONDUIT_HUB_CLASSES: tuple[str, ...] = (
+    "daf_conduit",
+    "gov_chamber",
+    "registered_agent",
+    "fund_custodian",
+)
+
 _ISO_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
 # ---------------------------------------------------------------------------
@@ -222,8 +249,8 @@ RELATIONSHIP_FAMILY_PREDICATES: Mapping[RelationshipFamily, frozenset[str]] = {
             "epa_tri_parent_of",
             "state_charter_merged_into",
             # seed-v73 ownership_control predicates
-            "bank_holding_parent_of",
-            "telecom_holding_parent_of",
+            "bank_holding_subsidiary_of",
+            "telecom_holding_subsidiary_of",
             "broadcast_licensee_of",
             "nuclear_licensee_of",
         }
@@ -290,8 +317,8 @@ CHILD_TO_PARENT_PREDICATES: frozenset[str] = frozenset(
         "controlled_by_exempt_org",
         "cms_ma_parent_of",
         "epa_tri_parent_of",
-        "bank_holding_parent_of",
-        "telecom_holding_parent_of",
+        "bank_holding_subsidiary_of",
+        "telecom_holding_subsidiary_of",
         "subsidiary_of",
         "owned_by",
         "majority_owned_by",
@@ -306,13 +333,23 @@ PARENT_TO_CHILD_PREDICATES: frozenset[str] = frozenset(
         "sec_adv_indirect_owner_of",
     }
 )
+PREDECESSOR_TO_SUCCESSOR_PREDICATES: frozenset[str] = frozenset(
+    {
+        "ror_successor_of",
+        "state_charter_merged_into",
+    }
+)
+SUCCESSOR_TO_PREDECESSOR_PREDICATES: frozenset[str] = frozenset(
+    {
+        "cms_chow_successor_of",
+    }
+)
 OWNERSHIP_TREE_PREDICATES: frozenset[str] = CHILD_TO_PARENT_PREDICATES | PARENT_TO_CHILD_PREDICATES
 OWNERSHIP_BUCKET_PREDICATES: frozenset[str] = OWNERSHIP_TREE_PREDICATES | frozenset(
     {
         "ten_percent_owner_of",
         "beneficial_owner_of",
         "cms_chow_successor_of",
-        "cms_managing_control_of",
         "affiliated_exempt_org",
         "fiscally_sponsored_by",
         "related_taxable_org",
@@ -332,6 +369,7 @@ LEADERSHIP_PREDICATES: frozenset[str] = frozenset(
         "nonprofit_officer_or_director_of",
         "political_org_director_of",
         "fiduciary_of",
+        "cms_managing_control_of",
         "committee_member",
         "judge_of",
         "appointed_by",

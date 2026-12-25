@@ -295,8 +295,8 @@ RelationshipType = Literal[
     "fec_enforcement_respondent",
     "protested_procurement_at",
     # seed-v73 institutional predicates
-    "bank_holding_parent_of",
-    "telecom_holding_parent_of",
+    "bank_holding_subsidiary_of",
+    "telecom_holding_subsidiary_of",
     "broadcast_licensee_of",
     "nuclear_licensee_of",
     "utility_interlock_director_of",

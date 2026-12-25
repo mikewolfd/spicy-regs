@@ -3317,8 +3317,8 @@ def test_v73_six_families_73_live_predicates_classifiers_and_active_graph(
         "ultimate_parent",
     }
     seed_v73_12 = {
-        "bank_holding_parent_of",
-        "telecom_holding_parent_of",
+        "bank_holding_subsidiary_of",
+        "telecom_holding_subsidiary_of",
         "broadcast_licensee_of",
         "nuclear_licensee_of",
         "utility_interlock_director_of",
@@ -3364,8 +3364,8 @@ def test_v73_six_families_73_live_predicates_classifiers_and_active_graph(
         "gleif_fund_managed_by": "ownership_control",
         "gleif_subfund_of": "ownership_control",
         "state_charter_merged_into": "ownership_control",
-        "bank_holding_parent_of": "ownership_control",
-        "telecom_holding_parent_of": "ownership_control",
+        "bank_holding_subsidiary_of": "ownership_control",
+        "telecom_holding_subsidiary_of": "ownership_control",
         "broadcast_licensee_of": "ownership_control",
         "nuclear_licensee_of": "ownership_control",
         "supports_candidate": "boards_leadership",
@@ -3407,14 +3407,21 @@ def test_v73_six_families_73_live_predicates_classifiers_and_active_graph(
     assert power.classify_relationship_family("unknown_payment_bar") == "other"
 
     # Ownership tree & PowerDiffBucket classifiers for new seed-v73 predicates
-    # Per wave2_contract_lock.md §2.2: (subject=child, object=parent) for bank/telecom holding parent predicates
-    assert "bank_holding_parent_of" in power.CHILD_TO_PARENT_PREDICATES
-    assert "telecom_holding_parent_of" in power.CHILD_TO_PARENT_PREDICATES
-    assert "bank_holding_parent_of" not in power.PARENT_TO_CHILD_PREDICATES
-    assert "telecom_holding_parent_of" not in power.PARENT_TO_CHILD_PREDICATES
+    # Per schema_contract.v1.json: (subject=child, object=parent) for bank/telecom holding subsidiary predicates
+    assert "bank_holding_subsidiary_of" in power.CHILD_TO_PARENT_PREDICATES
+    assert "telecom_holding_subsidiary_of" in power.CHILD_TO_PARENT_PREDICATES
+    assert "bank_holding_subsidiary_of" not in power.PARENT_TO_CHILD_PREDICATES
+    assert "telecom_holding_subsidiary_of" not in power.PARENT_TO_CHILD_PREDICATES
+    assert "bank_holding_parent_of" not in power.CHILD_TO_PARENT_PREDICATES
+    assert "telecom_holding_parent_of" not in power.CHILD_TO_PARENT_PREDICATES
+    assert "cms_managing_control_of" not in power.PARENT_TO_CHILD_PREDICATES
+    assert "cms_managing_control_of" not in power.CHILD_TO_PARENT_PREDICATES
+    assert "cms_managing_control_of" not in power.OWNERSHIP_BUCKET_PREDICATES
     assert "gleif_subfund_of" in power.CHILD_TO_PARENT_PREDICATES
-    assert power.classify_power_diff_bucket("bank_holding_parent_of") == "ownership"
-    assert power.classify_power_diff_bucket("telecom_holding_parent_of") == "ownership"
+    assert power.classify_power_diff_bucket("bank_holding_subsidiary_of") == "ownership"
+    assert power.classify_power_diff_bucket("telecom_holding_subsidiary_of") == "ownership"
+    assert power.classify_power_diff_bucket("cms_managing_control_of") == "leadership"
+    assert power.classify_dossier_bucket("cms_managing_control_of") == "leadership_and_roles"
     assert power.classify_power_diff_bucket("broadcast_licensee_of") == "ownership"
     assert power.classify_power_diff_bucket("nuclear_licensee_of") == "ownership"
     assert power.classify_power_diff_bucket("utility_interlock_director_of") == "leadership"
@@ -3442,11 +3449,11 @@ def test_v73_six_families_73_live_predicates_classifiers_and_active_graph(
         rel_dir = se_root / prefix
         pub_base = doc["baseUrl"]
 
-        # Append bank_holding_parent_of (sub1 -> mid1) and telecom_holding_parent_of (mid1 -> top1) partitions
+        # Append bank_holding_subsidiary_of (sub1 -> mid1) and telecom_holding_subsidiary_of (mid1 -> top1) partitions
         # to projected_relationships to prove dossier child->parent orientation end-to-end.
         pr_dir = rel_dir / "projected_relationships"
-        bh_part_path = pr_dir / "relationship_type=bank_holding_parent_of" / "part-000.parquet"
-        th_part_path = pr_dir / "relationship_type=telecom_holding_parent_of" / "part-000.parquet"
+        bh_part_path = pr_dir / "relationship_type=bank_holding_subsidiary_of" / "part-000.parquet"
+        th_part_path = pr_dir / "relationship_type=telecom_holding_subsidiary_of" / "part-000.parquet"
         bh_part_path.parent.mkdir(parents=True, exist_ok=True)
         th_part_path.parent.mkdir(parents=True, exist_ok=True)
         with duckdb.connect() as con:
@@ -3456,7 +3463,7 @@ def test_v73_six_families_73_live_predicates_classifiers_and_active_graph(
                     SELECT
                         'k_bh_sub_mid'::VARCHAR AS relationship_key,
                         DATE '2026-12-23' AS as_of,
-                        'bank_holding_parent_of'::VARCHAR AS relationship_type,
+                        'bank_holding_subsidiary_of'::VARCHAR AS relationship_type,
                         'organization'::VARCHAR AS subject_kind,
                         'fed_rssd'::VARCHAR AS subject_system,
                         '100001'::VARCHAR AS subject_identifier,
@@ -3483,7 +3490,7 @@ def test_v73_six_families_73_live_predicates_classifiers_and_active_graph(
                     SELECT
                         'k_th_mid_top'::VARCHAR AS relationship_key,
                         DATE '2026-12-23' AS as_of,
-                        'telecom_holding_parent_of'::VARCHAR AS relationship_type,
+                        'telecom_holding_subsidiary_of'::VARCHAR AS relationship_type,
                         'organization'::VARCHAR AS subject_kind,
                         'fcc_frn'::VARCHAR AS subject_system,
                         '0001112222'::VARCHAR AS subject_identifier,
@@ -3505,7 +3512,7 @@ def test_v73_six_families_73_live_predicates_classifiers_and_active_graph(
                 """
             )
 
-        # Replace gleif_direct_parent with bank_holding_parent_of (sub1 -> mid1) and telecom_holding_parent_of
+        # Replace gleif_direct_parent with bank_holding_subsidiary_of (sub1 -> mid1) and telecom_holding_subsidiary_of
         # (mid1 -> top1) so the dossier ownership walk proves their child->parent orientation unambiguously!
         doc["tables"]["projected_relationships"]["parts"] = [
             p
@@ -3513,8 +3520,8 @@ def test_v73_six_families_73_live_predicates_classifiers_and_active_graph(
             if p["partitionValues"].get("relationship_type") != "gleif_direct_parent"
         ]
         for rtype_name, ppath in (
-            ("bank_holding_parent_of", bh_part_path),
-            ("telecom_holding_parent_of", th_part_path),
+            ("bank_holding_subsidiary_of", bh_part_path),
+            ("telecom_holding_subsidiary_of", th_part_path),
         ):
             raw_b = ppath.read_bytes()
             rel_p = f"{prefix}/projected_relationships/relationship_type={rtype_name}/part-000.parquet"
@@ -3539,7 +3546,7 @@ def test_v73_six_families_73_live_predicates_classifiers_and_active_graph(
         active_nodes_p = rel_dir / "graph_nodes_active.parquet"
         active_topo_p = rel_dir / "graph_topology_active.parquet"
         grants_shard_p = rel_dir / "graph_topology_grants_payments.parquet"
-        vocab_json = json.dumps(["granted_to", "bank_holding_parent_of"])
+        vocab_json = json.dumps(["granted_to", "bank_holding_subsidiary_of"])
 
         with duckdb.connect() as con:
             # Active node shard intentionally omits redundant `node` column and uses locked HUB_CLASSES values
@@ -3602,7 +3609,7 @@ def test_v73_six_families_73_live_predicates_classifiers_and_active_graph(
         pub_path.write_bytes(json.dumps(doc, indent=2).encode("utf-8"))
 
         # 1. Dossier ownership orientation: (subsidiary -> holding_company) puts holding_company in parents
-        # and subsidiary in subsidiaries for both bank_holding_parent_of and telecom_holding_parent_of!
+        # and subsidiary in subsidiaries for both bank_holding_subsidiary_of and telecom_holding_subsidiary_of!
         dos_sub = power.query_entity_dossier(entity_id="org:sub1", pointer_url=ptr, cache_dir=cache_dir)
         assert dos_sub["found"] is True
         sub_parent_ids = {p["entity_id"] for p in dos_sub["ownership_tree"]["parents"]}
@@ -3610,11 +3617,11 @@ def test_v73_six_families_73_live_predicates_classifiers_and_active_graph(
         dos_mid = power.query_entity_dossier(entity_id="org:mid1", pointer_url=ptr, cache_dir=cache_dir)
         assert dos_mid["found"] is True
         assert any(
-            p["entity_id"] == "org:top1" and p["relationship_type"] == "telecom_holding_parent_of"
+            p["entity_id"] == "org:top1" and p["relationship_type"] == "telecom_holding_subsidiary_of"
             for p in dos_mid["ownership_tree"]["parents"]
         )
         assert any(
-            s["entity_id"] == "org:sub1" and s["relationship_type"] == "bank_holding_parent_of"
+            s["entity_id"] == "org:sub1" and s["relationship_type"] == "bank_holding_subsidiary_of"
             for s in dos_mid["ownership_tree"]["subsidiaries"]
         )
 
@@ -3719,3 +3726,151 @@ def test_v73_six_families_73_live_predicates_classifiers_and_active_graph(
         assert sd_int8["status"] == "ok" and sd_int8["found"] is True
         assert sd_int8["src_entity"]["hub_class"] == 0
         assert sd_int8["dst_entity"]["hub_class"] == 4
+
+
+def test_schema_contract_v1_offline_drift_gate() -> None:
+    """Offline drift gate against canonical schema_contract.v1.json (live check when sibling checkout exists)."""
+    assert remote.VALID_RELATIONSHIP_FAMILIES == (
+        "lobbying_fara",
+        "boards_leadership",
+        "ownership_control",
+        "grants_payments",
+        "sanctions_exclusions",
+        "revolving_door_hearings",
+    )
+    assert len(remote.STANDING_RELATIONSHIP_TYPES) == 99
+    assert len(remote.STANDING_RELATIONSHIP_TYPE_SET) == 99
+
+    # Retired holding-company names must never appear in active sets
+    for retired in ("bank_holding_parent_of", "telecom_holding_parent_of"):
+        assert retired not in remote.STANDING_RELATIONSHIP_TYPE_SET
+        assert retired not in power.CHILD_TO_PARENT_PREDICATES
+        assert retired not in power.PARENT_TO_CHILD_PREDICATES
+        assert retired not in power.OWNERSHIP_BUCKET_PREDICATES
+        for fam, members in power.RELATIONSHIP_FAMILY_PREDICATES.items():
+            assert retired not in members, f"Retired predicate {retired!r} leaked into {fam!r}"
+
+    # Exact 18 verified ownership/succession orientations (keeping cms_managing_control_of out!)
+    canon_child_to_parent = {
+        "bank_holding_subsidiary_of",
+        "cms_ma_parent_of",
+        "controlled_by_exempt_org",
+        "epa_tri_parent_of",
+        "gleif_direct_parent",
+        "gleif_subfund_of",
+        "gleif_ultimate_parent",
+        "pudl_ex21_subsidiary_of",
+        "ror_parent_of",
+        "telecom_holding_subsidiary_of",
+        "ultimate_parent",
+    }
+    canon_parent_to_child = {
+        "cms_direct_owner_of",
+        "cms_indirect_owner_of",
+        "sec_adv_direct_owner_of",
+        "sec_adv_indirect_owner_of",
+    }
+    canon_pred_to_succ = {"ror_successor_of", "state_charter_merged_into"}
+    canon_succ_to_pred = {"cms_chow_successor_of"}
+    assert (
+        len(canon_child_to_parent)
+        + len(canon_parent_to_child)
+        + len(canon_pred_to_succ)
+        + len(canon_succ_to_pred)
+        == 18
+    )
+    assert canon_child_to_parent <= power.CHILD_TO_PARENT_PREDICATES
+    assert canon_parent_to_child <= power.PARENT_TO_CHILD_PREDICATES
+    assert power.PREDECESSOR_TO_SUCCESSOR_PREDICATES == canon_pred_to_succ
+    assert power.SUCCESSOR_TO_PREDECESSOR_PREDICATES == canon_succ_to_pred
+
+    # cms_managing_control_of stays OUT of ownership orientation/buckets and IN leadership
+    assert "cms_managing_control_of" not in power.PARENT_TO_CHILD_PREDICATES
+    assert "cms_managing_control_of" not in power.CHILD_TO_PARENT_PREDICATES
+    assert "cms_managing_control_of" not in power.OWNERSHIP_BUCKET_PREDICATES
+    assert power.classify_relationship_family("cms_managing_control_of") == "boards_leadership"
+    assert power.classify_dossier_bucket("cms_managing_control_of") == "leadership_and_roles"
+    assert power.classify_power_diff_bucket("cms_managing_control_of") == "leadership"
+
+    # faca_committee_member_of parity: revolving_door_hearings family + consistent role bucket
+    assert power.classify_relationship_family("faca_committee_member_of") == "revolving_door_hearings"
+    assert power.classify_dossier_bucket("faca_committee_member_of") == power.classify_dossier_bucket("committee_member")
+    assert power.classify_power_diff_bucket("faca_committee_member_of") == power.classify_power_diff_bucket(
+        "committee_member"
+    )
+
+    # Edge flags, hub classes, and exact 26 forbidden internal tables
+    assert power.CONFLICT_MASK == 28
+    assert power.RESERVED_BIT7_MASK == 128
+    assert power.HARD_NEVER_TRAVERSE_MASK == 156
+    assert power.CANONICAL_HUB_CLASSES == (
+        "none",
+        "daf_conduit",
+        "gov_chamber",
+        "registered_agent",
+        "fund_custodian",
+    )
+    assert power.CONDUIT_HUB_CLASSES == (
+        "daf_conduit",
+        "gov_chamber",
+        "registered_agent",
+        "fund_custodian",
+    )
+    assert len(remote._FORBIDDEN_INTERNAL_TABLES) == 26
+    assert remote._FORBIDDEN_TABLE_PREFIXES == ("quarantine",)
+
+    # Live 100% parity against local sibling spicyentities/src/spicyentities/data/schema_contract.v1.json when present
+    candidates = (
+        ROOT.parent.parent / "spicyentities" / "src" / "spicyentities" / "data" / "schema_contract.v1.json",
+        ROOT.parent / "spicyentities" / "src" / "spicyentities" / "data" / "schema_contract.v1.json",
+    )
+    contract_path = next((p for p in candidates if p.is_file()), None)
+    if contract_path is not None:
+        contract = json.loads(contract_path.read_text(encoding="utf-8"))
+        assert contract["schemaVersion"] == "spicyentities.schema_contract.v1"
+        assert tuple(contract["relationshipFamilies"].keys()) == remote.VALID_RELATIONSHIP_FAMILIES
+
+        preds = contract["predicates"]
+        assert set(preds.keys()) == remote.STANDING_RELATIONSHIP_TYPE_SET
+
+        live_c2p = {p for p, m in preds.items() if m["ownershipOrientation"] == "child_to_parent"}
+        live_p2c = {p for p, m in preds.items() if m["ownershipOrientation"] == "parent_to_child"}
+        live_p2s = {p for p, m in preds.items() if m["ownershipOrientation"] == "predecessor_to_successor"}
+        live_s2p = {p for p, m in preds.items() if m["ownershipOrientation"] == "successor_to_predecessor"}
+        assert len(live_c2p) + len(live_p2c) + len(live_p2s) + len(live_s2p) == 18
+        assert live_c2p <= power.CHILD_TO_PARENT_PREDICATES
+        assert live_p2c <= power.PARENT_TO_CHILD_PREDICATES
+        assert power.PREDECESSOR_TO_SUCCESSOR_PREDICATES == live_p2s
+        assert power.SUCCESSOR_TO_PREDECESSOR_PREDICATES == live_s2p
+
+        for pred, meta in preds.items():
+            fam = meta["family"]
+            assert pred in power.RELATIONSHIP_FAMILY_PREDICATES[fam], f"{pred} missing from {fam}"
+            assert power.classify_relationship_family(pred) == fam
+            if meta["ownershipOrientation"] != "child_to_parent":
+                assert pred not in power.CHILD_TO_PARENT_PREDICATES
+            if meta["ownershipOrientation"] != "parent_to_child":
+                assert pred not in power.PARENT_TO_CHILD_PREDICATES
+            for alias in meta.get("deprecatedAliases", ()):
+                assert alias not in remote.STANDING_RELATIONSHIP_TYPE_SET
+                assert alias not in power.CHILD_TO_PARENT_PREDICATES
+                assert alias not in power.PARENT_TO_CHILD_PREDICATES
+                for fmembers in power.RELATIONSHIP_FAMILY_PREDICATES.values():
+                    assert alias not in fmembers
+
+        assert tuple(contract["hubClasses"]) == power.CANONICAL_HUB_CLASSES
+        assert tuple(contract["conduitHubClasses"]) == power.CONDUIT_HUB_CLASSES
+        ef = contract["edgeFlags"]
+        assert ef["bits"]["is_current"] == power.EDGE_FLAG_IS_CURRENT
+        assert ef["bits"]["assumed_open"] == power.EDGE_FLAG_ASSUMED_OPEN
+        assert ef["bits"]["source_conflict"] == power.EDGE_FLAG_SOURCE_CONFLICT
+        assert ef["bits"]["cycle_quarantined"] == power.EDGE_FLAG_CYCLE_QUARANTINED
+        assert ef["bits"]["conflict"] == power.EDGE_FLAG_CONFLICT
+        assert ef["bits"]["is_link"] == power.EDGE_FLAG_IS_LINK
+        assert ef["bits"]["is_strict_link"] == power.EDGE_FLAG_IS_STRICT_LINK
+        assert ef["bits"]["forbidden_reserved"] == power.EDGE_FLAG_RESERVED_BIT7
+        assert ef["conflictMask"] == power.CONFLICT_MASK
+        assert ef["reservedBit7Mask"] == power.RESERVED_BIT7_MASK
+        assert ef["hardNeverTraverseMask"] == power.HARD_NEVER_TRAVERSE_MASK
+        assert frozenset(contract["forbiddenInternalTables"]) == remote._FORBIDDEN_INTERNAL_TABLES
+        assert tuple(contract["forbiddenTablePrefixes"]) == remote._FORBIDDEN_TABLE_PREFIXES
