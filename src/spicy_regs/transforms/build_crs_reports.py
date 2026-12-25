@@ -31,6 +31,7 @@ from loguru import logger
 
 from spicy_regs.crs_report_detail import (
     DETAIL_COLUMNS,
+    DETAIL_VERSION,
     LIST_SOURCE_FIELDS,
     check_detail_replacement,
     json_text,
@@ -41,7 +42,7 @@ from spicy_regs.sources import r2
 from spicy_regs.sources.crs_reports import CrsReportDetailReader, CrsReportsReader
 from spicy_regs.transforms.government_source_shapes import (
     CRS_DETAIL_WITNESSES_METADATA,
-    SUBJECT_SCHEMAS,
+    CRS_SOURCE_SCHEMA,
     GovernmentShapeError,
     encode_kv_json,
     map_subject,
@@ -248,6 +249,7 @@ def build_crs_reports(
             row.update({column: source.get(field) for column, field in LIST_SOURCE_FIELDS.items()})
             for name in DETAIL_COLUMNS:
                 row[name] = prior.get(name)
+            row[DETAIL_VERSION] = prior.get(DETAIL_VERSION)
             old_witnesses = json.loads(prior.get("list_witness_json") or "[]")
             fresh_witnesses = getattr(reader, "witnesses", {}).get(key, [])
             for witness in fresh_witnesses:
@@ -291,6 +293,7 @@ def build_crs_reports(
                         raise GovernmentShapeError("CRS incompatible list/detail metadata; prior preserved")
                     check_detail_replacement(row, outcome["report"])
                     row.update(qualified_detail(outcome["report"], outcome["witnesses"]))
+                    row[DETAIL_VERSION] = outcome["version"]
                 else:
                     failed_details_this_run += 1
                     row.update(detail_attempt_state="failed", detail_error=outcome["error"],
@@ -301,7 +304,9 @@ def build_crs_reports(
     for row in rows:
         if row.get("update_date") in (None, ""):
             raise GovernmentShapeError("crs_reports: update_date is required")
+        paged = row.pop(DETAIL_VERSION, None)
         subject = map_subject("crs_reports", row)
+        subject[DETAIL_VERSION] = None if paged is None else int(paged)
         mapped.append(subject)
         if (witness := row.get("detail_witness_json")) is not None:
             stamp = subject["update_date"].astimezone(UTC).isoformat().replace("+00:00", "Z")
@@ -309,7 +314,7 @@ def build_crs_reports(
     mapped.sort(key=lambda row: (row["update_date"], row["report_id"]), reverse=True)
     metadata = {CRS_DETAIL_WITNESSES_METADATA: encode_kv_json(detail_witnesses)} if detail_witnesses else None
     # Atomically replace only after every source-specific compatibility check.
-    write_native_table(mapped, out_file, SUBJECT_SCHEMAS["crs_reports"], metadata=metadata)
+    write_native_table(mapped, out_file, CRS_SOURCE_SCHEMA, metadata=metadata)
     logger.info("CRS reports: read {:,} list rows; prepared {:,} retained revisions", list_rows, len(mapped))
 
     # Housekeeping: drop scratch files so they aren't mistaken for outputs.

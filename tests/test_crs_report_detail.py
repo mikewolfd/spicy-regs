@@ -89,7 +89,7 @@ def test_incompatible_native_answer_keeps_prior_and_original(tmp_path, monkeypat
     if change == "race":
         response["report"]["updateDate"] = "2026-10-02T00:00:00Z"
     elif change == "version":
-        response["report"]["currentVersion"] = 3
+        response["report"]["currentVersion"] = 1
     elif change == "id":
         response["report"]["id"] = "R2"
     elif change == "content":
@@ -130,3 +130,56 @@ def test_later_revision_enriches_without_changing_older_rows_and_preserves_multi
                            "FROM read_parquet(?) ORDER BY update_date", [str(path)]).fetchall() == [
                                ("Source summary", "A", 2, 2), ("Source summary", "A", 2, 2)]
         assert con.execute("SELECT count(*) FROM read_parquet(?)", [str(path)]).fetchone() == (2,)
+
+
+def test_higher_page_version_at_the_same_instant_pairs_and_keeps_both_versions(tmp_path, monkeypatch):
+    """Congress.gov's list lagged its own report pages for 2,401 reports on 2026-12-25."""
+    build, incoming, response, asked = setup_builder(tmp_path, monkeypatch)
+    response["report"]["currentVersion"] = 5
+    path = build()
+    with duckdb.connect() as con:
+        query = "SELECT version, detail_version, summary, detail_state FROM read_parquet(?)"
+        expected = (2, 5, "Source summary", "ok")
+        assert con.execute(query, [str(path)]).fetchall() == [expected]
+        assert json.loads(literal(path)[0]["detail_witness_json"])[-1]["body_version"] == "5"
+        path = build(limit=0)  # An ordinary list refresh keeps the page's version.
+        assert con.execute(query, [str(path)]).fetchall() == [expected]
+        response["status"] = 404
+        path = build(retry=True)  # So does a failed later attempt.
+        assert con.execute(query, [str(path)]).fetchall() == [expected]
+
+
+def test_unrequested_detail_has_no_page_version(tmp_path, monkeypatch):
+    build, *_ = setup_builder(tmp_path, monkeypatch)
+    with duckdb.connect() as con:
+        assert con.execute("SELECT version, detail_version FROM read_parquet(?)", [str(build(limit=0))]).fetchall() == [(2, None)]
+
+
+@pytest.mark.parametrize(("change", "match"), [
+    ({"currentVersion": 1}, "revision mismatch"),
+    ({"currentVersion": None}, "revision mismatch"),
+    ({"currentVersion": "3a"}, "revision mismatch"),
+    ({"currentVersion": 3.5}, "revision mismatch"),
+    ({"currentVersion": True}, "revision mismatch"),
+    ({"currentVersion": 3, "version": 4}, "revision mismatch"),
+    ({"currentVersion": 3, "updateDate": "2026-10-01T00:00:01Z"}, "revision mismatch"),
+    ({"currentVersion": 3, "updateDate": "2026-10-01T00:00:00"}, "revision mismatch"),
+    ({"currentVersion": 3, "id": "R2"}, "revision mismatch"),
+    ({"currentVersion": 3, "title": "Another report"}, "incompatible list/detail metadata"),
+    ({"currentVersion": 3, "contentType": "Posts"}, "incompatible list/detail metadata"),
+    ({"currentVersion": 3, "status": "Archived"}, "incompatible list/detail metadata"),
+    ({"currentVersion": 3, "publishDate": "2026-09-29T00:00:00Z"}, "incompatible list/detail metadata"),
+])
+def test_higher_version_admits_nothing_else(tmp_path, monkeypatch, change, match):
+    build, incoming, response, asked = setup_builder(tmp_path, monkeypatch)
+    response["report"].update(change)
+    with pytest.raises(GovernmentShapeError, match=match):
+        build()
+    assert not (tmp_path / "crs_reports.parquet").exists()
+
+
+def test_list_row_without_a_version_refuses(tmp_path, monkeypatch):
+    build, incoming, response, asked = setup_builder(tmp_path, monkeypatch)
+    incoming[0]["version"] = None
+    with pytest.raises(GovernmentShapeError, match="revision mismatch"):
+        build()

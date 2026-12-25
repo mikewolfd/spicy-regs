@@ -326,7 +326,12 @@ def test_crs_reports_matches_receipt_route_and_offline_seams_run_without_receipt
 
     assert receipt_files(build_dir) == []
     expected = _receipt_route(tmp_path / "expected", "crs_reports", [mod._shape(fresh_doc), mod._shape(prior_doc)])
-    assert table_differences(out, expected, key=IDENTITY_FIELDS["crs_reports"]) == []
+    # The builder's own detail_version is the one column the historical receipt route never held.
+    built = pq.read_table(out)
+    assert built.column_names[-1] == "detail_version" and built["detail_version"].null_count == built.num_rows
+    shared = tmp_path / "shared.parquet"
+    pq.write_table(built.drop_columns(["detail_version"]), shared)
+    assert table_differences(shared, expected, key=IDENTITY_FIELDS["crs_reports"]) == []
 
     # Offline CRS operations + file preparation work on the retired receiptless table alone.
     detail_payload = {

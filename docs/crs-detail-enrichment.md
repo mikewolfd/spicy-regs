@@ -87,10 +87,12 @@ it never derives progress from report dates.
 
 SpicyDocs reads the complete original through the same native checks for live
 and retained input. List `version` and item `currentVersion` name the publication
-version; when both item spellings are present they must agree. The report ID,
-update instant and stated version must match the selected row. A different ID,
-advanced detail, contradictory version, or incompatible shared metadata refuses
-replacement. Full exact responses enter `CaptureEvidence` and the central raw
+version; when both item spellings are present they must agree. The report ID and
+update instant must match the selected row. Congress.gov's list can state a lower
+version than the report's page at the same instant, so an equal or higher page
+version pairs: `version` keeps the list's number and `detail_version` records the
+page's. A different ID or instant, a lower, missing or unreadable version, or
+incompatible shared metadata refuses replacement. Full exact responses enter `CaptureEvidence` and the central raw
 archive before parsing. Unknown members stay recoverable through their exact raw
 witness rather than a second stored copy of the response.
 

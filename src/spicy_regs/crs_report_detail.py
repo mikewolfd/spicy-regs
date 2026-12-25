@@ -33,6 +33,9 @@ DETAIL_COLUMNS = (
     "detail_state", "detail_attempt_state", "detail_fields_json",
     "list_witness_json", "detail_witness_json", "detail_attempt_witness_json", "detail_error",
 )
+#: The version the report's own page states, beside the list's ``version``. The builder owns this column; the
+#: historical receipt policies keep their exact schemas, so it is not one of ``DETAIL_COLUMNS``.
+DETAIL_VERSION = "detail_version"
 RECEIPT_COLUMNS = ("list_witness_json", "detail_witness_json", "detail_attempt_witness_json")
 DETAIL_ARRAYS = {
     "authors": (("author", pa.string()),),
@@ -44,6 +47,34 @@ DETAIL_ARRAYS = {
 }
 SOURCE_FIELDS = {"summary": "summary", "authors_json": "authors", "topics_json": "topics",
                  "formats_json": "formats", "related_materials_json": "relatedMaterials"}
+
+
+def _version_number(value: Any) -> int | None:
+    """A positive whole version, as the page's JSON integer or the table's decimal text; None for anything else."""
+    if type(value) is int:
+        return value if value > 0 else None
+    if isinstance(value, str) and value.isascii() and value.isdecimal():
+        return int(value) or None
+    return None
+
+
+def match_detail_version(report: dict, update_date: str, version: Any) -> int:
+    """Pair one report page with its list row and return the page's own version.
+
+    The same update instant is required. Congress.gov's list can state a lower version than the report's page
+    at that same instant (2,401 of 14,331 reports on 2026-12-25, unchanged by a complete list reread), so a
+    higher page version pairs. A lower, missing, unreadable or self-contradicting version still refuses.
+    """
+    from spicy_docs.sources.congress.crs_summaries import CrsRevisionMismatchError, match_revision, report_version
+
+    stated = report_version(report)
+    listed, paged = _version_number(version), _version_number(stated)
+    if listed is None or paged is None:
+        raise CrsRevisionMismatchError("CRS detail pairing requires a whole publication version on both records")
+    if paged < listed:
+        raise CrsRevisionMismatchError(f"CRS detail states version {paged}, below the list's version {listed}")
+    match_revision(report, update_date, stated)  # The maintained instant check; the versions are settled above.
+    return paged
 
 
 def json_text(value: Any) -> str:
