@@ -12,7 +12,10 @@ Pass qualified literal metadata rows with `detail_state='ok'`,
 `detail_witness_json`, and `formats_json` (or native `formats`). The builder reads
 the pinned original from `CentralRawArchiveStore`, checks the native report,
 update instant, version and stated URLs, then resolves retained bodies before
-acquisition. It never derives a family from the report id or guesses version
+acquisition. The files belong to the report page's version: when the list lags,
+`detail_version` names it and must equal both the pinned original's version and
+the numbered PDF's, while the list's `version` stays below it. `publisher_version`
+records that number. A row without `detail_version` needs all of them equal. It never derives a family from the report id or guesses version
 numbers. `retained_file_pin` translates a selected file-catalog occurrence into
 the `retained_files` map keyed by exact source URL. Historical reconciliation
 keeps unknown acquisition time, capture id and final URL unknown.

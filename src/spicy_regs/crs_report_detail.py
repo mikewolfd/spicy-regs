@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import hashlib
+from collections.abc import Mapping
 from typing import Any
 
 import pyarrow as pa
@@ -75,6 +76,28 @@ def match_detail_version(report: dict, update_date: str, version: Any) -> int:
         raise CrsRevisionMismatchError(f"CRS detail states version {paged}, below the list's version {listed}")
     match_revision(report, update_date, stated)  # The maintained instant check; the versions are settled above.
     return paged
+
+
+def paired_edition(row: Mapping) -> int:
+    """The report edition a qualified row's page and files belong to.
+
+    Rows written before ``detail_version`` existed qualified only when both versions were equal.
+    """
+    listed = _version_number(row.get("version"))
+    paged = _version_number(row.get(DETAIL_VERSION)) if row.get(DETAIL_VERSION) is not None else listed
+    if listed is None or paged is None or paged < listed:
+        raise ValueError("CRS qualified detail requires a page version at or above the list's version")
+    return paged
+
+
+def read_paired_original(body: bytes, row: Mapping) -> dict:
+    """Read a row's pinned page original; its ID, update instant and recorded edition must all agree."""
+    from spicy_docs.sources.congress.crs_summaries import CrsRevisionMismatchError, read_report
+
+    report = read_report(body, row["report_id"])
+    if match_detail_version(report, row["update_date"], row["version"]) != paired_edition(row):
+        raise CrsRevisionMismatchError("CRS detail original states a different version from its metadata row")
+    return report
 
 
 def json_text(value: Any) -> str:
