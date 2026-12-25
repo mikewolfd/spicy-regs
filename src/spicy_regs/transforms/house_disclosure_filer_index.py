@@ -2186,6 +2186,8 @@ def load_spicyentities_snapshot(
     allow_loopback_http: bool | None = None,
 ) -> SpicyEntitiesSnapshot:
     """Load public ``spicyentities`` crosswalk maps dynamically (supports ``publication.v2.json`` and legacy ``v1``)."""
+    if allow_loopback_http is not None and not isinstance(allow_loopback_http, bool):
+        raise TypeError(f"allow_loopback_http must be bool or None, got {type(allow_loopback_http).__name__}")
     ei_paths: tuple[Path, ...] = ()
     pc_paths: tuple[Path, ...] = ()
     needs_remote = (
@@ -2282,7 +2284,7 @@ def load_spicyentities_snapshot(
         ei_table = (
             ei_tables[0]
             if len(ei_tables) == 1
-            else (pa.concat_tables(ei_tables, promote_options="default") if ei_tables else None)
+            else (pa.concat_tables(ei_tables, promote_options="permissive") if ei_tables else None)
         )
         pc_tables: list[pa.Table] = []
         for path in pc_paths:
@@ -2296,7 +2298,7 @@ def load_spicyentities_snapshot(
         pc_table = (
             pc_tables[0]
             if len(pc_tables) == 1
-            else (pa.concat_tables(pc_tables, promote_options="default") if pc_tables else None)
+            else (pa.concat_tables(pc_tables, promote_options="permissive") if pc_tables else None)
         )
 
         return load_spicyentities_snapshot_from_tables(
