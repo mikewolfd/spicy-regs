@@ -1,8 +1,8 @@
 # Medicaid drug spending
 
 `cms_medicaid_drug_spending` exposes the five reported measures for an explicitly
-selected benefit year from one complete admitted CMS Medicaid release. The first
-scope is national drug/manufacturer observations for 2024. The `program` column
+selected benefit year and each earlier year in one complete admitted CMS Medicaid
+release. The first scope is national drug/manufacturer observations, 2020 to 2024. The `program` column
 is `Medicaid`; Part D populations and beneficiary measures do not apply.
 
 SpicyDocs owns the catalog, versioned API selection, original dictionary, bounded
@@ -10,7 +10,8 @@ page acquisition and source replay. This domain path acquires nothing. It shares
 exact-value parsing, population checks, original retention and ordinary atomic
 publication with Part D. Each program owns its measure names and schema. Every
 wide source row is retained once, including earlier years and unknown fields.
-The normalized columns describe only the selected benefit year.
+Each year has its own row; earlier rows leave out `raw_row_json`. Pick one
+`benefit_year` before adding.
 
 ## What the amounts mean
 

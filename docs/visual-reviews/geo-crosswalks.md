@@ -2,6 +2,8 @@
 
 This record documents the mandatory bounded raw visual review of the verified local HUD USPS ZIP crosswalks (`2026Q3`) and U.S. Census Bureau 2020 Relationship Files (119th Congressional Districts to 2022+ counties and Connecticut town bridge) used to build the offline tabular `geo-crosswalks` family (`< 5 MB`, zero DuckDB spatial extension).
 
+> **Changed December 26, 2026:** `geo_zip_cd119` is no longer copied from HUD's ZIP-to-district file, and now also reads the ZIP-to-tract file this review left out. This record covers the files as they were on December 24. See [How ZIP Codes get a district](../geo-crosswalks.md#how-zip-codes-get-a-district).
+
 ## Review Method & Sample Limits
 
 - **Zero new downloads (local asset reuse):** All 5 source Parquet inputs were read directly from the retained local corpus (`hud-usps-crosswalks-2026q3`), verified byte-for-byte against each companion `.sha256.json` receipt (`parquet_sha256`, `size_bytes`, `row_count`, `col_count`) prior to visual rendering or transformation.

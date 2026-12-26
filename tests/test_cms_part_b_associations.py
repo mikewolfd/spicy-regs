@@ -375,7 +375,7 @@ def test_querying_associations_leaves_part_b_spending_totals_unchanged(tmp_path,
     monkeypatch.setattr(mcp_server, "DATA_DIR", data_dir)
     with mcp_server._build_connection() as con:
         baseline_row = con.execute(
-            "SELECT SUM(total_spending_usd) FROM cms_part_b_drug_spending"
+            "SELECT SUM(total_spending_usd) FROM cms_part_b_drug_spending WHERE benefit_year = 2024"
         ).fetchone()
         assert baseline_row is not None
         baseline_total = baseline_row[0]
@@ -396,6 +396,7 @@ def test_querying_associations_leaves_part_b_spending_totals_unchanged(tmp_path,
             FROM cms_part_b_drug_spending AS s
             LEFT JOIN m USING (benefit_year, hcpcs_code)
             LEFT JOIN cms_part_b_drug_use_information AS u USING (benefit_year, hcpcs_code)
+            WHERE s.benefit_year = 2024
             ORDER BY s.hcpcs_code
             """
         ).fetchall()

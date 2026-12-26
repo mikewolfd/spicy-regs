@@ -1647,8 +1647,8 @@
       "physicalName": "geo_zip_cd119.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "USPS ZIP to 119th Congressional District crosswalk",
-      "description": "Offline HUD USPS crosswalk mapping 5-digit USPS ZIP codes to 119th U.S. Congressional Districts with residential, business, other, and total address allocation ratios. Enables plain SQL geographic aggregation of donors, nonprofits, lobbyists, and federal award recipients without per-row geocoding API calls or spatial extensions.",
+      "businessName": "ZIP Code to congressional district (119th Congress)",
+      "description": "Which district of the 119th Congress (2025 to January 3, 2027) each ZIP Code is in, with the share of addresses in each when a ZIP Code crosses district lines. Useful for sharing out totals by district.",
       "properties": [
         {
           "name": "year",
@@ -1740,7 +1740,7 @@
           ],
           "primaryKey": true,
           "primaryKeyPosition": 4,
-          "description": "Verbatim four-character HUD congressional district code prior to delegate normalization or anomaly nulling."
+          "description": "The district in HUD's spelling, which writes 1100 where the Census writes 1198 for the District of Columbia. Use district_geoid to join."
         },
         {
           "name": "district_geoid",
@@ -1933,7 +1933,7 @@
               "value": "DOUBLE"
             }
           ],
-          "description": "Share of residential USPS addresses in this ZIP located in this 119th Congressional District (in [0, 1]; sums to 1.0 per ZIP/period or exact 0.0 for non-residential ZIPs).",
+          "description": "Estimated share of residential USPS addresses in this ZIP located in this 119th Congressional District (in [0, 1]; sums to 1.0 per ZIP/period or exact 0.0 for non-residential ZIPs).",
           "businessName": "Share of home addresses"
         },
         {
@@ -1950,7 +1950,7 @@
               "value": "DOUBLE"
             }
           ],
-          "description": "Share of business USPS addresses in this ZIP located in this 119th Congressional District (in [0, 1]; sums to 1.0 per ZIP/period or exact 0.0 for ZIPs without business addresses).",
+          "description": "Estimated share of business USPS addresses in this ZIP located in this 119th Congressional District (in [0, 1]; sums to 1.0 per ZIP/period or exact 0.0 for ZIPs without business addresses).",
           "businessName": "Share of business addresses"
         },
         {
@@ -1967,7 +1967,7 @@
               "value": "DOUBLE"
             }
           ],
-          "description": "Share of other USPS addresses (such as PO boxes) in this ZIP located in this 119th Congressional District (in [0, 1]; sums to 1.0 per ZIP/period or exact 0.0).",
+          "description": "Estimated share of other USPS addresses (such as PO boxes) in this ZIP located in this 119th Congressional District (in [0, 1]; sums to 1.0 per ZIP/period or exact 0.0).",
           "businessName": "Share of other addresses"
         },
         {
@@ -1984,7 +1984,7 @@
               "value": "DOUBLE"
             }
           ],
-          "description": "Share of all USPS addresses in this ZIP located in this 119th Congressional District (in [0, 1]; strictly sums to 1.0 +/- 0.001 for every ZIP/period).",
+          "description": "Estimated share of all USPS addresses in this ZIP located in this 119th Congressional District (in [0, 1]; strictly sums to 1.0 +/- 0.001 for every ZIP/period).",
           "businessName": "Share of all addresses"
         },
         {
@@ -2011,7 +2011,7 @@
               "value": "BOOLEAN"
             }
           ],
-          "description": "TRUE for the single highest-weight district row per (year, quarter, zip5) using deterministic tie-breaking on tot_ratio, res_ratio, bus_ratio, and source_cd_geoid."
+          "description": "TRUE for the single highest-weight district row per (year, quarter, zip5) using deterministic tie-breaking on tot_ratio, res_ratio, bus_ratio, and source_cd_geoid. No row is TRUE where that district holds under 5% of the ZIP area's 2020 housing, because the two sources disagree."
         },
         {
           "name": "is_non_residential_zip",
@@ -2037,7 +2037,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Exact SHA-256 digest (sha256:<hex>) of the verified local HUD USPS Parquet input file."
+          "description": "Exact SHA-256 digest (sha256:<hex>) of the verified local HUD USPS Parquet input file the addresses came from: the tract file, or the district file where district_method says so."
         },
         {
           "name": "raw_source_sha256",
@@ -2064,9 +2064,80 @@
             }
           ],
           "description": "RefSpec geography authority resource identifier governing the GEOID composition rules."
+        },
+        {
+          "name": "congress",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i32"
+          },
+          "physicalType": "Int32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "INTEGER"
+            }
+          ],
+          "description": "The Congress whose district lines these are. The 119th ends on January 3, 2027, and several states have new districts after it."
+        },
+        {
+          "name": "district_method",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "How the district was assigned. `hud_tract_shares_on_census_blocks`: HUD's address shares by tract, placed on the Census block file. `hud_district_file`: HUD's own ZIP-to-district file, where the tracts couldn't be placed or only that file agrees with 2020 housing."
+        },
+        {
+          "name": "census_housing_share",
+          "logicalType": "number",
+          "logicalTypeOptions": {
+            "format": "f64"
+          },
+          "physicalType": "Float64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DOUBLE"
+            }
+          ],
+          "description": "Share of the ZIP area's 2020 housing units that the Census block file puts in this district. NULL for ZIP Codes with no Census ZIP area (ZCTA) or no housing, such as PO box ZIP Codes."
+        },
+        {
+          "name": "hud_primary_district_geoid",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "The main district HUD's own ZIP-to-district file states for this ZIP Code. It can follow lines used before 2023, so use it only to compare. NULL where that file has no district for the ZIP Code."
+        },
+        {
+          "name": "census_source_sha256",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "SHA-256 digest (sha256:<hex>) of the table of Census blocks by tract, ZIP area and district that placed the tracts."
         }
       ],
-      "dataGranularityDescription": "One (year, quarter, zip5, source_cd_geoid) address-allocation row from one quarterly HUD USPS crosswalk release.",
+      "dataGranularityDescription": "One ZIP Code and one district it reaches into, in one quarterly release.",
       "tags": [
         "subject:reference",
         "coverage:not_a_range"
@@ -2120,12 +2191,17 @@
         {
           "vendor": "spicy-regs",
           "property": "arrowSchemaSha256",
-          "value": "eab1e85d29543a401cd14094aff44bb3d387c9700ab17b1be361d503a29bdcc1"
+          "value": "315d82f5be192dee76558bc324eff3b53b30a1c30771a167281652643611967c"
         },
         {
           "vendor": "spicy-regs",
           "property": "parquetFooterVerified",
           "value": false
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Each ZIP's addresses come from HUD's USPS ZIP-to-tract file. Each tract is placed in a district by 2020 Census housing on the Census Bureau's block file for the 119th Congress, measured inside the ZIP's own Census area (ZCTA) where there is one. HUD's own ZIP-to-district file isn't used for this, because it still puts some ZIP Codes on lines from before 2023. hud_primary_district_geoid keeps what it said."
         },
         {
           "vendor": "ddk",
@@ -2669,7 +2745,7 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "995bbee12d3349031218ca8dc9c49eb49fe647a6f20b4cbaa65533f415a44aef"
+      "value": "66acd97b0f0fbcce7870e0ba66cd0783e08c850d69254757ce92fa665a910188"
     },
     {
       "vendor": "spicy-regs",

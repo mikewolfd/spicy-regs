@@ -52,8 +52,16 @@ def test_actual_hcpcs_values_source_markers_and_ordinary_query(tmp_path, monkeyp
     assert metadata["metadataStatus"] == metadata["sourceStatus"] == "documented"
     assert metadata["recordIdentity"]["columns"] == ["observation_id"]
     path = tmp_path / "generation" / module.OUTPUT
-    rows = pq.read_table(path).to_pylist()
+    every_year = pq.read_table(path).to_pylist()
+    rows = [row for row in every_year if row["benefit_year"] == 2024]
     assert pq.read_schema(path).equals(module.SCHEMA)
+    earlier = {(row["hcpcs_code"], row["benefit_year"]): row for row in every_year if row["benefit_year"] != 2024}
+    assert {year for code, year in earlier if code == "90371"} == {2020, 2021, 2022, 2023}
+    past = earlier[("90371", 2023)]
+    assert past["total_spending_usd"] == Decimal("71285.73") and past["beneficiaries"] == 59
+    # The release states the average sales price payment for its newest year only.
+    assert past["average_sales_price_payment_usd"] is None and past["raw_row_json"] is None
+    assert json.loads(past["value_statuses_json"])["average_sales_price_payment_usd"] == "not_supplied"
     first, second = rows
     assert first["hcpcs_code"] == "90371" and first["brand_name"] == "HyperHEP B*"
     assert first["total_spending_usd"] == Decimal("53811.85")
@@ -69,7 +77,7 @@ def test_actual_hcpcs_values_source_markers_and_ordinary_query(tmp_path, monkeyp
     monkeypatch.setattr(mcp_server, "DATA_DIR", tmp_path / "generation")
     with mcp_server._build_connection() as connection:
         actual = connection.execute(
-            f"SELECT hcpcs_code, benefit_year, total_spending_usd FROM {module.TABLE} ORDER BY hcpcs_code"
+            f"SELECT hcpcs_code, benefit_year, total_spending_usd FROM {module.TABLE} WHERE benefit_year = 2024 ORDER BY hcpcs_code"
         ).fetchall()
     assert actual == [("90371", 2024, Decimal("53811.85")), ("90375", 2024, Decimal("10531197.21"))]
 

@@ -35,6 +35,7 @@ def observations(reader, *, year):
         series_title="Medicaid Spending by Drug",
         label="Medicaid",
         map_observation=observation,
+        measures=MEASURES,
     )
 
 
