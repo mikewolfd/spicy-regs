@@ -159,6 +159,31 @@ def test_the_live_check_holds_each_join_to_its_floor(tmp_path, child, declared, 
     assert (status in live.FAILING) == (status in {"BELOW", "UNBASELINED", "EMPTIED"})
 
 
+@pytest.mark.parametrize(("kind", "baseline", "measured", "status"), [
+    # 2026-12-21: 298 lines of laws Table III does not hold yet; 48 new RINs, 21 of them unlisted.
+    ("scope", (2_835, 614), (3_137, 916), "GROWN"),
+    ("scope", (14_531, 1_018), (14_579, 1_039), "GROWN"),
+    # The same day: GPO moved the law number and 32 matched keys left the child. The missing count did not move.
+    ("scope", (2_253, 242), (2_221, 242), "BELOW"),
+    # One matched key lost behind new ones, past the lag allowance.
+    ("scope", (1_000, 100), (1_100, 201), "BELOW"),
+    # A complete join has no unmatched keys to grow by.
+    ("complete", (1_000, 0), (1_100, 50), "BELOW"),
+    # A baseline that matched nothing cannot vouch for a later one.
+    ("scope", (1_000, 1_000), (1_100, 1_100), "OK"),
+])
+def test_a_partial_join_that_only_grew_does_not_fail(kind, baseline, measured, status):
+    assert live.verdict(_declared(*baseline, kind), *measured)["status"] == status
+    assert (status in live.FAILING) == (status == "BELOW")
+
+
+@pytest.mark.parametrize(("measured", "status"), [((1_685, 272), "OK"), ((1_600, 1_000), "BELOW"), ((1_600, 1_600), "BELOW")])
+def test_a_rolling_join_replaces_its_keys_and_fails_only_on_a_collapse(measured, status):
+    """statute_compilations.current_through_law_number on 2026-12-21: 12 new laws in, three matched ones out."""
+    rolling = dataclasses.replace(_declared(1_676, 260, "scope"), rolling=True)
+    assert live.verdict(rolling, *measured)["status"] == status
+
+
 @pytest.mark.parametrize(("missing", "status"), [(9_216, "LAG"), (9_218, "LAG"), (9_219, "BELOW")])
 def test_a_growing_design_join_lags_on_its_rate_not_its_baseline_count(missing, status):
     """court_dockets on 2026-09-26: two new PACER dockets without an opinion took 19.7037% to 19.7003%."""

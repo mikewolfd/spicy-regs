@@ -6,7 +6,9 @@ the parent. A join fails below its floor, the baseline rate truncated to four
 decimals, so a new orphan or a narrowed parent shows as a failing number. A
 join reports a few orphans beyond those its floor admits as LAG
 (``Join.lag_allowance``) rather than failing, since a growing child can name a
-key its parent publishes a run later. A declared-empty child that now publishes
+key its parent publishes a run later. A partial join below its floor that still
+matches at least its baseline's count of keys reports GROWN and does not fail
+(``Join.has_only_grown``). A declared-empty child that now publishes
 keys fails too, until its baseline is recorded. Each key projection is scanned
 once and retained in DuckDB only until its last join. HTTP 404 is reported per
 join, never as zero keys.
@@ -773,15 +775,17 @@ def verdict(join: table_joins.Join, keys: int, missing: int, examples: Sequence[
         status = "UNBASELINED"
     elif pct is not None and pct >= floor:
         status = "OK"
-    elif bounded and join.kind in ("scope", "design"):
+    elif (bounded or join.rolling) and join.kind in ("scope", "design"):
         # A prefix sample of a giant scope/design child can skew moderately from the global baseline
-        # rate, so enforce a conservative 50% relative floor plus non-zero overlap whenever the
+        # rate, and a rolling child replaces its keys, so enforce a conservative 50% relative floor plus non-zero overlap whenever the
         # baseline had matches; catastrophic drops fail closed as BELOW. Complete joins stay strict.
         had_matches = join.baseline_keys > join.baseline_missing
         conservative_floor = floor * 0.5
         status = "BELOW" if ((had_matches and missing >= keys) or (pct is not None and pct < conservative_floor)) else "OK"
+    elif missing <= join.admitted_missing(keys) + join.lag_allowance(keys):
+        status = "LAG"
     else:
-        status = "LAG" if missing <= join.admitted_missing(keys) + join.lag_allowance(keys) else "BELOW"
+        status = "GROWN" if join.has_only_grown(keys, missing) else "BELOW"
     return {**_declaration(join), "status": status, "keys": keys, "missing": missing,
             "resolved_pct": None if pct is None else round(pct, 4), "examples": list(examples)}
 

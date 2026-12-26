@@ -181,6 +181,9 @@ class Join:
     child_filter: tuple[tuple[str, str], ...] = ()
     child_transforms: tuple[str, ...] = ()
     parent_transforms: tuple[str, ...] = ()
+    #: The child column states the newest of something (the latest law a compilation is current through), so its old
+    #: keys leave as it moves on and neither its rate nor its matched count holds still. Read by the live check only.
+    rolling: bool = False
 
     @property
     def name(self) -> str:
@@ -207,6 +210,15 @@ class Join:
         floor = self.floor_pct
         return 0 if floor is None else keys - math.ceil(keys * floor / 100)
 
+    def has_only_grown(self, keys: int, missing: int) -> bool:
+        """Whether a partial join still matches as many keys as its baseline did, however many new ones it cannot.
+
+        New keys miss far more often than old ones: a new law is not in Table III yet, nor a new RIN in the last
+        Unified Agenda. The rate of a scope or design join therefore sinks as its child grows with nothing wrong,
+        while a key that stops resolving, or leaves the child, takes the matched count down with it.
+        """
+        return self.kind in ("scope", "design") and keys - missing >= self.baseline_keys - self.baseline_missing > 0
+
     def lag_allowance(self, keys: int) -> int:
         """Orphans a join tolerates as lag, beyond those its floor admits, before it fails.
 
@@ -226,11 +238,11 @@ def _join(child: str, child_columns: str | tuple[str, ...], parent: str, parent_
           expected_cardinality: str = "unspecified", measurement: dict | None = None,
           child_filter: tuple[tuple[str, str], ...] = (),
           child_transforms: str | tuple[str, ...] = (),
-          parent_transforms: str | tuple[str, ...] = ()) -> Join:
+          parent_transforms: str | tuple[str, ...] = (), rolling: bool = False) -> Join:
     as_tuple = lambda columns: (columns,) if isinstance(columns, str) else columns  # noqa: E731
     return Join(child, as_tuple(child_columns), parent, as_tuple(parent_columns), keys, missing, kind, reason,
                 measured_via, expected_cardinality, measurement, child_filter,
-                as_tuple(child_transforms), as_tuple(parent_transforms))
+                as_tuple(child_transforms), as_tuple(parent_transforms), rolling)
 
 
 #: Why the model-written bill tables publish no rows: an owner decision, not a missing key. The financial pairing has
@@ -485,10 +497,6 @@ JOINS: tuple[Join, ...] = (
     _join("state_program_approvals", ("document_number", "publication_date"),
           "federal_register_documents", ("document_number", "publication_date"), 0, 0, "unmeasured",
           "Use the typed Register record for readers that require DATE on both sides of a relationship.",
-          expected_cardinality="one"),
-    _join("state_program_approvals", ("document_number", "publication_date"),
-          "federal_register_document_bodies", ("document_number", "publication_date"), 0, 0, "unmeasured",
-          "The body collection covers a subset of dated rules and proposals. Use a left join and check citation_status.",
           expected_cardinality="one"),
     _join("state_program_approvals", ("document_number", "publication_date", "cfr_position", "cfr_title", "cfr_part"),
           "federal_register_cfr_references", ("document_number", "publication_date", "position", "title", "part"),
@@ -1822,7 +1830,7 @@ JOINS += (
           1_676, 260, "scope",
           "Match the latest amending public law recorded for each compilation to its U.S. Code classification "
           "records in Table III. Some amending laws have no classification in the published table.",
-          expected_cardinality="many"),
+          expected_cardinality="many", rolling=True),
     _join("statute_compilations", "enacted_law_id", "laws", "law_id",
           2_253, 983, "scope",
           "Match the public law that enacted each compilation to the published laws table, which covers the 113th "
@@ -1832,7 +1840,7 @@ JOINS += (
           1_676, 453, "scope",
           "Match the latest amending public law recorded for each compilation to the published laws table, which "
           "covers the 113th through 119th Congresses.",
-          expected_cardinality="one"),
+          expected_cardinality="one", rolling=True),
     _join("table3_historical_records", "congress", "congress_sessions", "congress",
           119, 0, "complete",
           "All 119 Congresses in historical OLRC Table III resolve 100% to congress_sessions. cast_varchar aligns "

@@ -1927,26 +1927,6 @@
       "child": "state_program_approvals",
       "child_columns": [
         "document_number",
-        "publication_date"
-      ],
-      "parent": "federal_register_document_bodies",
-      "parent_columns": [
-        "document_number",
-        "publication_date"
-      ],
-      "kind": "unmeasured",
-      "reason": "The body collection covers a subset of dated rules and proposals. Use a left join and check citation_status.",
-      "measured_via": null,
-      "baseline_keys": 0,
-      "baseline_missing": 0,
-      "floor_pct": null,
-      "expected_cardinality": "one",
-      "measurement": null
-    },
-    {
-      "child": "state_program_approvals",
-      "child_columns": [
-        "document_number",
         "publication_date",
         "cfr_position",
         "cfr_title",
@@ -18526,17 +18506,6 @@
           "publication_date"
         ],
         "parent_table": "federal_register_documents",
-        "parent_columns": [
-          "document_number",
-          "publication_date"
-        ]
-      },
-      {
-        "child_columns": [
-          "document_number",
-          "publication_date"
-        ],
-        "parent_table": "federal_register_document_bodies",
         "parent_columns": [
           "document_number",
           "publication_date"
