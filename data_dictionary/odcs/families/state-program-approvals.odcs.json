@@ -484,50 +484,6 @@
           ]
         },
         {
-          "id": "fk-state_program_approvals-document_number_publication_date-to-federal_register_document_bodies-document_number_publication_date",
-          "type": "foreignKey",
-          "from": [
-            "state_program_approvals.document_number",
-            "state_program_approvals.publication_date"
-          ],
-          "to": [
-            "federal_register_document_bodies.document_number",
-            "federal_register_document_bodies.publication_date"
-          ],
-          "customProperties": [
-            {
-              "vendor": "spicy-regs",
-              "property": "joinKind",
-              "value": "unmeasured"
-            },
-            {
-              "vendor": "spicy-regs",
-              "property": "expectedCardinality",
-              "value": "one"
-            },
-            {
-              "vendor": "spicy-regs",
-              "property": "baselineKeys",
-              "value": 0
-            },
-            {
-              "vendor": "spicy-regs",
-              "property": "baselineMissing",
-              "value": 0
-            },
-            {
-              "vendor": "spicy-regs",
-              "property": "targetFamily",
-              "value": "federal-register-bodies"
-            },
-            {
-              "vendor": "spicy-regs",
-              "property": "reason",
-              "value": "The body collection covers a subset of dated rules and proposals. Use a left join and check citation_status."
-            }
-          ]
-        },
-        {
           "id": "fk-state_program_approvals-document_number_publication_date-to-federal_register_documents-document_number_publication_date",
           "type": "foreignKey",
           "from": [
@@ -641,7 +597,7 @@
     {
       "vendor": "spicy-regs",
       "property": "tableJoinsSha256",
-      "value": "88f12d690f696793c9f0d62589c1189dfa14e4084327a5eef3b3da36dd0a8dee"
+      "value": "d77c5c1a8d7cd85e94cdb462dbefc2141012055ea292f890ea2ea79710af4290"
     }
   ]
 }
