@@ -919,7 +919,7 @@ def _build_zip_cd119_table(
                     for name in ratios:
                         totals[district][name] += row[name] * share
             first = placed[0][0]
-            members = []
+            members: list[dict[str, Any]] = []
             for district, values in totals.items():
                 if not any(values.values()):
                     continue
