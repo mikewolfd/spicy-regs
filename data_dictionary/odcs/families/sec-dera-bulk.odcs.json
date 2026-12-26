@@ -1137,6 +1137,161 @@
         "subject:reference",
         "coverage:window"
       ],
+      "relationships": [
+        {
+          "id": "fk-sec_dera_ncen_funds-provider_lei-to-gleif_lei_entities-lei",
+          "type": "foreignKey",
+          "from": "sec_dera_ncen_funds.provider_lei",
+          "to": "gleif_lei_entities.lei",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "scope"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 899
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 14
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 98.4427
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "gleif-goldencopy"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "keyNormalization",
+              "value": {
+                "child_transforms": [
+                  "nonempty"
+                ],
+                "parent_transforms": [
+                  "nonempty"
+                ]
+              }
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "The company that provides a service to the fund."
+            }
+          ]
+        },
+        {
+          "id": "fk-sec_dera_ncen_funds-registrant_lei-to-gleif_lei_entities-lei",
+          "type": "foreignKey",
+          "from": "sec_dera_ncen_funds.registrant_lei",
+          "to": "gleif_lei_entities.lei",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "scope"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 760
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 1
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 99.8684
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "gleif-goldencopy"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "The registered company that the fund belongs to."
+            }
+          ]
+        },
+        {
+          "id": "fk-sec_dera_ncen_funds-series_lei-to-gleif_lei_entities-lei",
+          "type": "foreignKey",
+          "from": "sec_dera_ncen_funds.series_lei",
+          "to": "gleif_lei_entities.lei",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "scope"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 4422
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 3
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 99.9321
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "gleif-goldencopy"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "keyNormalization",
+              "value": {
+                "child_transforms": [
+                  "nonempty"
+                ],
+                "parent_transforms": [
+                  "nonempty"
+                ]
+              }
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "The fund."
+            }
+          ]
+        }
+      ],
       "customProperties": [
         {
           "vendor": "ddk",
@@ -1197,12 +1352,12 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "586aad5501c664a4ffc9df368e340501bb33238addce00c9c2b5e1ba3a896725"
+      "value": "2f51ced96207c5ad2e71efa25dc0e1ee396c7d3dcbb01ac48bad3231d7c273ba"
     },
     {
       "vendor": "spicy-regs",
       "property": "tableJoinsSha256",
-      "value": "32ff2615bbb766d87b30aae0acaf5300ce1bce3a16115fd33c3daa887c5815b4"
+      "value": "88f12d690f696793c9f0d62589c1189dfa14e4084327a5eef3b3da36dd0a8dee"
     }
   ]
 }

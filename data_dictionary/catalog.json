@@ -5090,7 +5090,7 @@
       "label": "Congressional Research Service reports",
       "summary": "Reports that the Congressional Research Service wrote for Congress, with topics and summaries where available. The dates show the current version, not when a report first came out.",
       "grain": "One version of one report.",
-      "technical_notes": "One retained revision of a Congressional Research Service report, keyed by `report_id` and `update_date`. Distinct dated revisions survive incremental merges. Bounded detail enrichment adds the complete summary, authors, topics, file locators and related materials only when the report, update instant and stated version agree. Qualified detail and the latest attempt have separate states, so a failed retry or ordinary list refresh preserves earlier qualified values and their witnesses. List walks check their declared population without proving an atomic snapshot or complete revision history. Listed file locators do not establish acquired bodies. `published_date` dates a retained version and does not establish the report's first issue. Source locators and role-specific capture witnesses belong to retained capture evidence.",
+      "technical_notes": "One retained revision of a Congressional Research Service report, keyed by `report_id` and `update_date`. Distinct dated revisions survive incremental merges. Bounded detail enrichment adds the complete summary, authors, topics, file locators and related materials only when the report and update instant agree and the report page's version is not below the list's. `version` is the list's number and `detail_version` is the page's; the list keeps the number it first gave a report, so only `detail_version` names the current edition. Qualified detail and the latest attempt have separate states, so a failed retry or ordinary list refresh preserves earlier qualified values and their witnesses. List walks check their declared population without proving an atomic snapshot or complete revision history. Listed file locators do not establish acquired bodies. `published_date` dates a retained version and does not establish the report's first issue. Source locators and role-specific capture witnesses belong to retained capture evidence.",
       "coverage": "True range: reports whose current version is dated from 1993-10-22 on (`published_date` is the current version's date, not first issue).",
       "kind": "true_range",
       "measured_on": "2026-09-23",
@@ -5111,7 +5111,8 @@
         "detail_state",
         "detail_attempt_state",
         "detail_fields",
-        "detail_error"
+        "detail_error",
+        "detail_version"
       ]
     },
     {
@@ -7327,7 +7328,7 @@
       "summary": "One row per jurisdiction-scoped state corporate charter filing, partitioned by jurisdiction. Preserves charter numbers strictly as text (including leading zeros), keeps blank publisher status verbatim as 'unknown', and flags commercial registered-agent names and mail-drop or high-fanout addresses.",
       "grain": "One row per composite state_charter_id (US-<STATE>|<charter_number>) in the latest verified state bulk snapshot.",
       "technical_notes": null,
-      "coverage": "Not a range. Pinned public Secretary of State bulk registry snapshot starting with the Connecticut Socrata canary (US-CT) and expanding to additional free bulk states; blocked endpoints are recorded as explicit unavailable_gap receipts without bypassing WAF or CAPTCHA gates.",
+      "coverage": "Not a range. Pinned public Secretary of State bulk registry snapshot starting with the Connecticut Socrata canary (US-CT) and expanding to additional free bulk states; a state whose site blocks automated downloads is left out, since the build does not bypass WAF or CAPTCHA gates.",
       "kind": "not_a_range",
       "measured_on": "2026-12-24",
       "data_quality": null,

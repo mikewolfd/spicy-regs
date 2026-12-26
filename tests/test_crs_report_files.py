@@ -19,6 +19,11 @@ PDF = make_pdf(["Cover date 2026-10-01", "Numbered edition two"])
 HTML = b'<html><body data-prod-type="RA"><div class="CoverDate">October 1, 2026 (RL12345)</div><p>Later mutable edition three</p></body></html>'
 
 
+def lagging(*, listed="1", **changes):
+    """A row whose list states a lower version than its page and numbered PDF (both 2)."""
+    return {**report(), "version": listed, "detail_version": "2", **changes}
+
+
 def report(*, update="2026-10-01T00:00:00Z", number=2):
     from spicy_docs.storage.raw_archive import CentralRawArchiveStore
 
@@ -500,3 +505,40 @@ def test_cli_main_forwards_publishable_and_read_index(tmp_path, monkeypatch, cap
     assert seen["kwargs"]["prior_bundle"] == tmp_path / "prior"
     assert seen["kwargs"]["prior_subject_sha256"] == "sha256:" + "a" * 64
     assert json.loads(capsys.readouterr().out)["publication_status"] == "complete-family"
+
+
+def test_lagging_list_version_selects_the_file_of_the_page_version(tmp_path, source):
+    asked, transport = source
+    result = files.build_crs_report_files(tmp_path / "out", [lagging()], transport=transport, allow_network=True)
+    [pdf] = rows(result)
+    assert asked == [PDF_URL]
+    assert pdf["publisher_version"] == pdf["qualified_publisher_version"] == "2" and pdf["body_state"] == "ok"
+    journal = [json.loads(line) for path in tmp_path.glob("out/source-evidence/*/artifact/journal.jsonl")
+               for line in path.read_text().splitlines()]
+    assert {event["source_version"] for event in journal if event.get("stage") == "crs-file-metadata-input"} == {"2"}
+
+
+@pytest.mark.parametrize("row", [
+    lambda: lagging(detail_version=None),  # No recorded page version: only an equal list version qualified.
+    lambda: lagging(detail_version="3"),  # The recorded page version is not the pinned page's or the PDF's.
+    lambda: lagging(listed="3"),
+    lambda: lagging(listed="3", detail_version="3"),
+    lambda: lagging(listed="x"),
+    lambda: lagging(listed=None),
+    lambda: lagging(update_date="2026-02-02T00:00:00Z"),
+    lambda: lagging(report_id="RL99999"),
+])
+def test_other_version_instant_and_identity_differences_refuse_before_download(tmp_path, source, row):
+    asked, transport = source
+    with pytest.raises(ValueError):
+        files.build_crs_report_files(tmp_path / "out", [row()], transport=transport, allow_network=True)
+    assert asked == []
+
+
+def test_numbered_pdf_must_match_the_page_version_not_the_list_version(tmp_path, source):
+    asked, transport = source
+    selected = lagging()
+    selected["formats_json"] = selected["formats_json"].replace(".2.pdf", ".1.pdf")
+    with pytest.raises(ValueError, match="stated file differs"):
+        files.build_crs_report_files(tmp_path / "out", [selected], transport=transport, allow_network=True)
+    assert asked == []

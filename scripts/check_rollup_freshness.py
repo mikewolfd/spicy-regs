@@ -17,6 +17,9 @@ The comment corpus gets a coverage check instead of a date watermark: per-agency
 row counts from ``comments_index.parquet``, compared with the last known-good
 counts in the state file (see :func:`evaluate_comment_coverage`).
 
+Recent votes are held against ``member_terms``: someone who cast a vote and has no
+term for that day means the member roster is behind (:func:`read_votes_without_a_term`).
+
 Every family's age since its last publication is printed beside its declared
 cadence (:data:`FAMILY_CADENCE`), so a finite or slow-moving family is not read
 as stale, and one that missed its publisher's release is.
@@ -124,6 +127,8 @@ EXTERNAL_DATE_CHECKS = (
 DATE_CHECKS = BASE_TABLE_CHECKS + EXTERNAL_DATE_CHECKS
 
 RULEMAKING_BUDGET_DAYS = 4
+#: How far back a cast vote must have a member term.
+VOTE_TERM_WINDOW_DAYS = 30
 COMMENTS_POINTER_BUDGET_DAYS = 4
 ROW_CHANGE_BUDGETS = {"usaspending_recipients": 14}
 SKIPPED = {
@@ -361,6 +366,41 @@ COVERAGE_STATE_KEY = "comments_coverage"
 COVERAGE_MAX_AGENCY_DROP = 0.5
 COVERAGE_MIN_AGENCY_DROP = 1_000
 COVERAGE_MAX_TOTAL_DROP = 0.02
+
+
+def read_votes_without_a_term(base_url: str, index: Mapping, today: date) -> list[tuple[str, str, str, int]]:
+    """``(member, chamber, first day, votes)`` for recent cast votes with no row in ``member_vote_terms``.
+
+    That table leaves out a vote it finds no term for, so a roster that stopped moving shows here and nowhere
+    else: its own rows carry the run's date, and its families publish every night. A "Not Voting" row is not
+    counted, since a roll can list someone for a day after they leave. From 2003 to October 2026 only two cast
+    votes had no term; from 2026-11-09 to 12-21, with the roster held at 2026-10-05, 282 had none.
+    """
+    votes, casts, terms = (
+        publication.parquet_scan([f"{base_url.rstrip('/')}/{member.path}"
+                                  for member in publication.table_members(index, f"{table}.parquet")])
+        for table in ("roll_call_votes", "member_votes", "member_vote_terms")
+    )
+    since = (today - timedelta(days=VOTE_TERM_WINDOW_DAYS)).isoformat()
+    with _connect_public_duckdb() as con:
+        recent = [row[0] for row in con.execute(
+            f"SELECT DISTINCT vote_id FROM {votes} WHERE vote_day >= ?", [since]).fetchall()]
+        if not recent:
+            return []
+        # A literal list, so both scans skip the row groups that hold only older votes.
+        chosen = ", ".join("'" + vote.replace("'", "''") + "'" for vote in recent)
+        return con.execute(f"""
+            SELECT any_value(c.member_name), c.chamber, min(v.vote_day), count(*)
+            FROM {casts} c JOIN {votes} v USING (vote_id)
+            WHERE c.vote_id IN ({chosen}) AND c.position_normalized IN ('yea', 'nay', 'present')
+              AND NOT EXISTS (SELECT 1 FROM {terms} t WHERE t.vote_id IN ({chosen})
+                              AND t.vote_id = c.vote_id AND t.member_key = c.member_key)
+            GROUP BY c.member_key, c.chamber ORDER BY 3, 1""").fetchall()
+
+
+def evaluate_votes_without_a_term(rows: Sequence[tuple[str, str, str, int]]) -> list[str]:
+    return [f"member_terms: {member} cast {count:,} {chamber} vote(s) from {first} with no term on record; "
+            "the member roster is behind" for member, chamber, first, count in rows]
 
 
 def read_comment_counts(base_url: str) -> dict[str, int]:
@@ -602,6 +642,7 @@ def main() -> int:
         # The family ages read the same pointer observation the table measurements are bound to.
         with publication.snapshot(args.base_url) as index:
             rows = read_freshness_rows(args.base_url, args.table)
+            unplaced = read_votes_without_a_term(args.base_url, index, args.today) if args.table is None else []
         comment_counts = read_comment_counts(args.base_url) if args.table is None else None
         check_rulemaking = args.table is None and bool(index["families"])
         rulemaking_snapshot = read_rulemaking_snapshot(args.base_url) if check_rulemaking else None
@@ -611,6 +652,7 @@ def main() -> int:
 
     failures = evaluate_date_rows(rows, args.today)
     failures.extend(evaluate_row_changes(rows, state, args.today))
+    failures.extend(evaluate_votes_without_a_term(unplaced))
     if comment_counts is not None:
         failures.extend(evaluate_comment_coverage(comment_counts, state, args.today, args.accept_comment_coverage))
     args.state_file.write_text(json.dumps(state, indent=2, sort_keys=True) + "\n")

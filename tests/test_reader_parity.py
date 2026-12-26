@@ -305,7 +305,7 @@ def test_unrelated_local_families_never_import_spicy_docs(tmp_path):
     from spicy_regs.source_evidence import CaptureEvidence
     from spicy_regs.transforms.build_census_acs import SCHEMAS as CENSUS_SCHEMAS
 
-    def make_generation(family: str, table_schemas: dict[str, pa.Schema]) -> Path:
+    def make_generation(family: str, table_schemas: Mapping[str, pa.Schema]) -> Path:
         table_dir = tmp_path / f"{family}-tables"
         table_dir.mkdir()
         files: list[Path] = []

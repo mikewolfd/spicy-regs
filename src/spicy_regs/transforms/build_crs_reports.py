@@ -31,17 +31,18 @@ from loguru import logger
 
 from spicy_regs.crs_report_detail import (
     DETAIL_COLUMNS,
+    DETAIL_VERSION,
     LIST_SOURCE_FIELDS,
     check_detail_replacement,
     json_text,
-    merge_list_observation,
+    merge_list_refresh,
     qualified_detail,
 )
 from spicy_regs.sources import r2
 from spicy_regs.sources.crs_reports import CrsReportDetailReader, CrsReportsReader
 from spicy_regs.transforms.government_source_shapes import (
     CRS_DETAIL_WITNESSES_METADATA,
-    SUBJECT_SCHEMAS,
+    CRS_SOURCE_SCHEMA,
     GovernmentShapeError,
     encode_kv_json,
     map_subject,
@@ -161,11 +162,13 @@ def build_crs_reports(
     max_list_rows: int = 100000, list_transport: httpx.BaseTransport | None = None,
 ) -> Path:
     """Build ``crs_reports.parquet`` (incremental merge with the prior table)."""
-    if type(detail_limit) is not int or not 0 <= detail_limit <= 100:
-        raise ValueError("detail_limit must be an integer between 0 and 100")
     if any(type(value) is not int or value < 1
            for value in (max_prior_bytes, max_prior_rows, max_list_bytes, max_list_rows)):
         raise ValueError("CRS table, receipt and list bounds must be positive integers")
+    # 100 bounds the origin requests of one call; a pass over retained originals makes none.
+    most_details = 100 if retained_details is None else max_prior_rows
+    if type(detail_limit) is not int or not 0 <= detail_limit <= most_details:
+        raise ValueError(f"detail_limit must be an integer between 0 and {most_details}")
     if type(max_requests) is not int or max_requests < 0:
         raise ValueError("CRS max_requests must be a nonnegative integer")
     if reconcile and (since is not None or not refresh_list):
@@ -234,6 +237,7 @@ def build_crs_reports(
     # unrequested detail from authoritative explicit null/empty values.
     merged = {(row["report_id"], row["update_date"]): {**dict.fromkeys(COLUMNS), **row}
               for row in native_to_legacy_rows("crs_reports", prior_file)} if have_prior else {}
+    version_corrections = 0
     for row, fields in records:
         key = (row["report_id"], row["update_date"])
         witnesses = getattr(reader, "witnesses", {}).get(key)
@@ -241,15 +245,22 @@ def build_crs_reports(
             row["list_witness_json"] = json_text(witnesses)
         prior = merged.get(key)
         if prior:
-            source = merge_list_observation(
-                {field: prior.get(column) for column, field in LIST_SOURCE_FIELDS.items()},
-                {field: row[column] for column, field in LIST_SOURCE_FIELDS.items() if field in fields},
-            )
+            source, corrected_version = merge_list_refresh(
+                prior, {field: row[column] for column, field in LIST_SOURCE_FIELDS.items() if field in fields})
             row.update({column: source.get(field) for column, field in LIST_SOURCE_FIELDS.items()})
             for name in DETAIL_COLUMNS:
                 row[name] = prior.get(name)
+            row[DETAIL_VERSION] = prior.get(DETAIL_VERSION)
             old_witnesses = json.loads(prior.get("list_witness_json") or "[]")
             fresh_witnesses = getattr(reader, "witnesses", {}).get(key, [])
+            if corrected_version is not None:
+                version_corrections += 1
+                if evidence is not None:
+                    evidence.event("crs-list-version-correction", report_id=key[0], update_date=key[1],
+                                   earlier_version=corrected_version, version=source["version"],
+                                   detail_version=str(prior[DETAIL_VERSION]),
+                                   earlier_table=(prior_admission or {}).get("members"), earlier_witnesses=list(old_witnesses),
+                                   witnesses=fresh_witnesses)
             for witness in fresh_witnesses:
                 if witness not in old_witnesses:
                     old_witnesses.append(witness)
@@ -291,6 +302,7 @@ def build_crs_reports(
                         raise GovernmentShapeError("CRS incompatible list/detail metadata; prior preserved")
                     check_detail_replacement(row, outcome["report"])
                     row.update(qualified_detail(outcome["report"], outcome["witnesses"]))
+                    row[DETAIL_VERSION] = outcome["version"]
                 else:
                     failed_details_this_run += 1
                     row.update(detail_attempt_state="failed", detail_error=outcome["error"],
@@ -301,7 +313,9 @@ def build_crs_reports(
     for row in rows:
         if row.get("update_date") in (None, ""):
             raise GovernmentShapeError("crs_reports: update_date is required")
+        paged = row.pop(DETAIL_VERSION, None)
         subject = map_subject("crs_reports", row)
+        subject[DETAIL_VERSION] = None if paged is None else int(paged)
         mapped.append(subject)
         if (witness := row.get("detail_witness_json")) is not None:
             stamp = subject["update_date"].astimezone(UTC).isoformat().replace("+00:00", "Z")
@@ -309,7 +323,7 @@ def build_crs_reports(
     mapped.sort(key=lambda row: (row["update_date"], row["report_id"]), reverse=True)
     metadata = {CRS_DETAIL_WITNESSES_METADATA: encode_kv_json(detail_witnesses)} if detail_witnesses else None
     # Atomically replace only after every source-specific compatibility check.
-    write_native_table(mapped, out_file, SUBJECT_SCHEMAS["crs_reports"], metadata=metadata)
+    write_native_table(mapped, out_file, CRS_SOURCE_SCHEMA, metadata=metadata)
     logger.info("CRS reports: read {:,} list rows; prepared {:,} retained revisions", list_rows, len(mapped))
 
     # Housekeeping: drop scratch files so they aren't mistaken for outputs.
@@ -322,7 +336,7 @@ def build_crs_reports(
     status = {"discovery": "complete" if refresh_list else "not_requested",
               "scope": "detail-cohort" if not refresh_list else "native-inventory" if reconcile or since is None else "date-window",
               "since": str(since) if since is not None else None,
-              "listed": list_rows, "detail_failed": failed_details_this_run,
+              "listed": list_rows, "list_version_corrections": version_corrections, "detail_failed": failed_details_this_run,
               "retained_detail_failed": retained_failed_details,
               "table_generation": "prepared", "atomic_snapshot": False,
               "whole_history_complete": False, "origin_requests": requests.requests,

@@ -57,7 +57,7 @@ def test_shape_handles_missing_scalars():
 
 
 def test_build_retains_revisions_and_repeated_imports_deduplicate(tmp_path, monkeypatch):
-    from spicy_regs.transforms.government_source_shapes import SUBJECT_SCHEMAS, map_subject
+    from spicy_regs.transforms.government_source_shapes import CRS_SOURCE_SCHEMA, map_subject
 
     module = importlib.import_module("spicy_regs.transforms.build_crs_reports")
     monkeypatch.setattr(module.r2, "download", lambda *_: False)
@@ -86,9 +86,9 @@ def test_build_retains_revisions_and_repeated_imports_deduplicate(tmp_path, monk
         expected = min(index + 1, 3)
         assert pq.ParquetFile(output).metadata.num_rows == expected
         assert not (tmp_path / "etl_receipts.parquet").exists()
-    assert pq.read_schema(output).equals(SUBJECT_SCHEMAS["crs_reports"])
+    assert pq.read_schema(output).equals(CRS_SOURCE_SCHEMA)
     actual = pq.read_table(output).to_pylist()
-    assert actual == [map_subject("crs_reports", _shape(raw)) for raw in (corrected, revised, original)]
+    assert actual == [{**map_subject("crs_reports", _shape(raw)), "detail_version": None} for raw in (corrected, revised, original)]
     with duckdb.connect() as con:
         assert con.execute(
             "SELECT report_id, min(published_date), count(*) FROM read_parquet(?) GROUP BY report_id", [str(output)],

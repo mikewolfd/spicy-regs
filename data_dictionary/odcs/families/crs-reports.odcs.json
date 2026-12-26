@@ -131,7 +131,7 @@
               "value": "BIGINT"
             }
           ],
-          "description": "Version number of the report as returned by the list endpoint. Detail enrichment requires an explicitly stated matching version."
+          "description": "Version number stated by the list route. It can be lower than the report page's own number, kept in `detail_version`."
         },
         {
           "name": "summary",
@@ -327,6 +327,22 @@
             }
           ],
           "description": "Reason for a failed detail attempt, when present. Previously qualified values may remain available with their original witness."
+        },
+        {
+          "name": "detail_version",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "Version number stated by the report's own page (`currentVersion`), where the summary, authors, topics and files come from. Equal to `version`, or higher when the list lags at the same `update_date`. NULL when no detail is retained, or when the detail was matched before this column existed; those matched only when the two numbers were equal."
         }
       ],
       "dataGranularityDescription": "One version of one report.",
@@ -343,7 +359,7 @@
         {
           "vendor": "spicy-regs",
           "property": "arrowSchemaSha256",
-          "value": "77a923abba62d6faefb598da70b19cd6fb526ac4e3802dc1745e96db4e421f71"
+          "value": "1b4b0823014ff53418e8b25b812e020dbf8e84b8d4c20bc3206ffca6683ca60f"
         },
         {
           "vendor": "spicy-regs",
@@ -353,7 +369,7 @@
         {
           "vendor": "spicy-regs",
           "property": "technicalNotes",
-          "value": "One retained revision of a Congressional Research Service report, keyed by `report_id` and `update_date`. Distinct dated revisions survive incremental merges. Bounded detail enrichment adds the complete summary, authors, topics, file locators and related materials only when the report, update instant and stated version agree. Qualified detail and the latest attempt have separate states, so a failed retry or ordinary list refresh preserves earlier qualified values and their witnesses. List walks check their declared population without proving an atomic snapshot or complete revision history. Listed file locators do not establish acquired bodies. `published_date` dates a retained version and does not establish the report's first issue. Source locators and role-specific capture witnesses belong to retained capture evidence."
+          "value": "One retained revision of a Congressional Research Service report, keyed by `report_id` and `update_date`. Distinct dated revisions survive incremental merges. Bounded detail enrichment adds the complete summary, authors, topics, file locators and related materials only when the report and update instant agree and the report page's version is not below the list's. `version` is the list's number and `detail_version` is the page's; the list keeps the number it first gave a report, so only `detail_version` names the current edition. Qualified detail and the latest attempt have separate states, so a failed retry or ordinary list refresh preserves earlier qualified values and their witnesses. List walks check their declared population without proving an atomic snapshot or complete revision history. Listed file locators do not establish acquired bodies. `published_date` dates a retained version and does not establish the report's first issue. Source locators and role-specific capture witnesses belong to retained capture evidence."
         },
         {
           "vendor": "ddk",
@@ -397,12 +413,12 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "586aad5501c664a4ffc9df368e340501bb33238addce00c9c2b5e1ba3a896725"
+      "value": "2f51ced96207c5ad2e71efa25dc0e1ee396c7d3dcbb01ac48bad3231d7c273ba"
     },
     {
       "vendor": "spicy-regs",
       "property": "tableJoinsSha256",
-      "value": "32ff2615bbb766d87b30aae0acaf5300ce1bce3a16115fd33c3daa887c5815b4"
+      "value": "88f12d690f696793c9f0d62589c1189dfa14e4084327a5eef3b3da36dd0a8dee"
     }
   ]
 }

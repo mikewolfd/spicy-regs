@@ -925,6 +925,40 @@ def test_linking_tables_are_known_and_their_copied_ids_link_to_a_single_key() ->
     assert not list(ddk_bridge._copied_id_relationships({"member_vote_terms": props["member_vote_terms"]}))
 
 
+def test_catalog_links_reach_lists_and_columns_that_hold_two_kinds_of_id() -> None:
+    tables = {name for link in ddk_bridge._CATALOG_LINKS for name in (link[0], link[2])}
+    props = {table: _contract_properties(table) for table in tables}
+    links = {link["id"]: link for link in ddk_bridge._copied_id_relationships(props)}
+    assert len(links) == len(ddk_bridge._CATALOG_LINKS) == 10
+    for child, path, parent, parent_column, when, _, _ in ddk_bridge._CATALOG_LINKS:
+        source = props[child][path[0]["field"]]
+        if {"each": True} in path:
+            assert source["logicalType"] == "array"
+            source = source["items"]
+        assert source["logicalType"] == props[parent][parent_column]["logicalType"] == "string"
+        assert when is None or when["field"] in props[child]
+    dockets = links["urn:spicy-regs:rel:comment_periods:docket_ids:to:dockets:docket_id"]
+    assert dockets["source"]["paths"] == [[{"field": "docket_ids"}, {"each": True}]]
+    subjects = [link["source"]["when"]["equals"] for link in links.values()
+                if link["source"]["paths"] == [[{"field": "subject_id"}]]]
+    assert sorted(subjects) == ["candidate", "committee"]
+
+
+def test_links_to_one_row_name_the_whole_declared_key() -> None:
+    """DDK refuses the whole catalog (CATALOG-KEY-INCOMPLETE) for one link that says "one" about part of a key."""
+    keys = {
+        schema["name"]: ddk_bridge._odcs_primary_key_columns(schema)
+        for path in (Path(__file__).parents[1] / "data_dictionary/odcs/families").glob("*.odcs.json")
+        for schema in json.loads(path.read_bytes())["schema"]
+    }
+    tables = {ddk_bridge._normalize_dataset_alias(name): name for name in keys}
+    props = {name: _contract_properties(name) for name in keys}
+    for link in ddk_bridge._copied_id_relationships(props):
+        key = keys[tables[link["target"]["dataset"]]]
+        if link["cardinality"].endswith("_to_one") and key:
+            assert tuple(path[0]["field"] for path in link["target"]["paths"]) == key, link["id"]
+
+
 def test_other_agency_code_lists_are_not_linked_as_regulations_gov_codes() -> None:
     """Unified Agenda and OIRA use White House codes, and Grants.gov has its own, so a match can be another agency."""
     other_lists = {"unified_agenda", "oira_reviews", "oira_meetings", "grants_opportunity_observations"}

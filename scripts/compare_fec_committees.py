@@ -6,6 +6,7 @@ Run python scripts/compare_fec_committees.py manifest.json --report audit.json
 Each entry in the manifest names a table, for example
 {"fork": {"rows": 42, "files": [{"path": "fork.parquet", "sha256": "..."}]}}.
 Include "upstream", the child tables in table_joins.JOINS and "entity_identifiers".
+A table with several committee columns is reported once per column, as "table.column".
 List all parts of partitioned tables. The directory comparison still runs when a
 related table is unavailable, but an incomplete or different result exits 1.
 The bulk master provides per-cycle context. It cannot establish the API's
@@ -37,6 +38,12 @@ SIDES = ("fork", "upstream")
 JOINS = tuple(join for join in table_joins.JOINS if join.parent == TABLE)
 (PEER,) = (link for link in CROSS_CATALOG_LINKS if link.source_table == TABLE)
 IDENTIFIERS = PEER.target_dataset.replace("-", "_")
+_LINKS_PER_CHILD = Counter(join.child for join in JOINS)
+
+
+def link_name(join) -> str:
+    """The child table, plus the column when that table links to committees more than once."""
+    return join.child if _LINKS_PER_CHILD[join.child] == 1 else f"{join.child}.{join.child_columns[0]}"
 
 
 def _verify(entry: dict, base: Path) -> list[str]:
@@ -260,7 +267,7 @@ def _links(con, present):
         entry["lost"] = sorted((parents["fork"].keys() - parents["upstream"].keys()) & child.keys())
         entry["gained"] = sorted((parents["upstream"].keys() - parents["fork"].keys()) & child.keys())
         entry["required"] = join.kind == "complete"
-        results[join.child] = entry
+        results[link_name(join)] = entry
     if IDENTIFIERS in present:
         filters = [(f["field"], f["equals"]) for f in (PEER.target_when or {})["all"]]
         parent = _keys(con, IDENTIFIERS, PEER.target_column, filters=filters)

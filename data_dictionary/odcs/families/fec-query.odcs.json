@@ -1189,6 +1189,51 @@
         "subject:campaign_finance",
         "coverage:sampled"
       ],
+      "relationships": [
+        {
+          "id": "fk-fec_account_transfers-reporting_committee_id-to-fec_committees-committee_id",
+          "type": "foreignKey",
+          "from": "fec_account_transfers.reporting_committee_id",
+          "to": "fec_committees.committee_id",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "complete"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 11
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 100.0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "fec-committees"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "The committee that filed the report."
+            }
+          ]
+        }
+      ],
       "customProperties": [
         {
           "vendor": "ddk",
@@ -4050,6 +4095,51 @@
         "subject:campaign_finance",
         "coverage:sampled"
       ],
+      "relationships": [
+        {
+          "id": "fk-fec_allocated_disbursements-reporting_committee_id-to-fec_committees-committee_id",
+          "type": "foreignKey",
+          "from": "fec_allocated_disbursements.reporting_committee_id",
+          "to": "fec_committees.committee_id",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "complete"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 20
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 100.0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "fec-committees"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "The committee that filed the report."
+            }
+          ]
+        }
+      ],
       "customProperties": [
         {
           "vendor": "ddk",
@@ -5469,6 +5559,51 @@
         "subject:campaign_finance",
         "coverage:sampled"
       ],
+      "relationships": [
+        {
+          "id": "fk-fec_allocation_bases-reporting_committee_id-to-fec_committees-committee_id",
+          "type": "foreignKey",
+          "from": "fec_allocation_bases.reporting_committee_id",
+          "to": "fec_committees.committee_id",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "complete"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 11
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 100.0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "fec-committees"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "The committee that filed the report."
+            }
+          ]
+        }
+      ],
       "customProperties": [
         {
           "vendor": "ddk",
@@ -6341,6 +6476,51 @@
       "tags": [
         "subject:campaign_finance",
         "coverage:sampled"
+      ],
+      "relationships": [
+        {
+          "id": "fk-fec_audit_findings-matter_record_id-to-fec_legal_matters-record_id",
+          "type": "foreignKey",
+          "from": "fec_audit_findings.matter_record_id",
+          "to": "fec_legal_matters.record_id",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "complete"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 2
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 100.0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "fec-query"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "The case that the audit finding belongs to."
+            }
+          ]
+        }
       ],
       "customProperties": [
         {
@@ -9257,6 +9437,49 @@
       ],
       "relationships": [
         {
+          "id": "fk-fec_committee_master_observations-committee_id-to-fec_committees-committee_id",
+          "type": "foreignKey",
+          "from": "fec_committee_master_observations.committee_id",
+          "to": "fec_committees.committee_id",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "scope"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 89710
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 21
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 99.9765
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "fec-committees"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "The committee. A few older IDs aren't in the committee register."
+            }
+          ]
+        },
+        {
           "id": "fk-fec_committee_master_observations-zip-to-geo_zip_cd119-zip5",
           "type": "foreignKey",
           "from": "fec_committee_master_observations.zip",
@@ -11153,6 +11376,51 @@
       "tags": [
         "subject:campaign_finance",
         "coverage:sampled"
+      ],
+      "relationships": [
+        {
+          "id": "fk-fec_communication_costs-candidate_id-to-fec_candidate_history-candidate_id",
+          "type": "foreignKey",
+          "from": "fec_communication_costs.candidate_id",
+          "to": "fec_candidate_history.candidate_id",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "complete"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "many"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 1864
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 100.0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "fec-candidate-history"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "The candidate named in the report. A candidate has one row per two-year cycle, so one ID can match several rows."
+            }
+          ]
+        }
       ],
       "customProperties": [
         {
@@ -14598,6 +14866,51 @@
         "subject:campaign_finance",
         "coverage:sampled"
       ],
+      "relationships": [
+        {
+          "id": "fk-fec_debts-reporting_committee_id-to-fec_committees-committee_id",
+          "type": "foreignKey",
+          "from": "fec_debts.reporting_committee_id",
+          "to": "fec_committees.committee_id",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "complete"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 55
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 100.0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "fec-committees"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "The committee that filed the report."
+            }
+          ]
+        }
+      ],
       "customProperties": [
         {
           "vendor": "ddk",
@@ -16090,6 +16403,104 @@
       ],
       "relationships": [
         {
+          "id": "fk-fec_disbursements-beneficiary_committee_id-to-fec_committees-committee_id",
+          "type": "foreignKey",
+          "from": "fec_disbursements.beneficiary_committee_id",
+          "to": "fec_committees.committee_id",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "scope"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 629
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 1
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 99.841
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "fec-committees"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "keyNormalization",
+              "value": {
+                "child_transforms": [
+                  "nonempty"
+                ],
+                "parent_transforms": [
+                  "nonempty"
+                ]
+              }
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "The committee that the payment was for, where the filing names one."
+            }
+          ]
+        },
+        {
+          "id": "fk-fec_disbursements-reporting_committee_id-to-fec_committees-committee_id",
+          "type": "foreignKey",
+          "from": "fec_disbursements.reporting_committee_id",
+          "to": "fec_committees.committee_id",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "scope"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 9060
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 3
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 99.9668
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "fec-committees"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "The committee that reported the payment."
+            }
+          ]
+        },
+        {
           "id": "fk-fec_disbursements-payee_zip-to-geo_zip_cd119-zip5",
           "type": "foreignKey",
           "from": "fec_disbursements.payee_zip",
@@ -16977,6 +17388,63 @@
       "tags": [
         "subject:campaign_finance",
         "coverage:sampled"
+      ],
+      "relationships": [
+        {
+          "id": "fk-fec_electioneering_communications-candidate_id-to-fec_candidate_history-candidate_id",
+          "type": "foreignKey",
+          "from": "fec_electioneering_communications.candidate_id",
+          "to": "fec_candidate_history.candidate_id",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "scope"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "many"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 309
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 3
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 99.0291
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "fec-candidate-history"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "keyNormalization",
+              "value": {
+                "child_transforms": [
+                  "nonempty"
+                ],
+                "parent_transforms": [
+                  "nonempty"
+                ]
+              }
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "The candidate named in the report. A candidate has one row per two-year cycle, so one ID can match several rows."
+            }
+          ]
+        }
       ],
       "customProperties": [
         {
@@ -18186,6 +18654,106 @@
         "subject:campaign_finance",
         "coverage:sampled"
       ],
+      "relationships": [
+        {
+          "id": "fk-fec_filing_links-source_filing_record_id-to-fec_filings-record_id",
+          "type": "foreignKey",
+          "from": "fec_filing_links.source_filing_record_id",
+          "to": "fec_filings.record_id",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "complete"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 159
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 100.0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "fec-query"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "The filing that points to another filing."
+            }
+          ]
+        },
+        {
+          "id": "fk-fec_filing_links-target_filing_key-to-fec_filings-filing_key",
+          "type": "foreignKey",
+          "from": "fec_filing_links.target_filing_key",
+          "to": "fec_filings.filing_key",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "scope"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "many"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 78
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 5
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 93.5897
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "fec-query"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "keyNormalization",
+              "value": {
+                "child_transforms": [
+                  "nonempty"
+                ],
+                "parent_transforms": [
+                  "nonempty"
+                ]
+              }
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "The filing that is pointed to. The same filing can be listed more than once."
+            }
+          ]
+        }
+      ],
       "customProperties": [
         {
           "vendor": "ddk",
@@ -19162,6 +19730,63 @@
         "subject:campaign_finance",
         "coverage:sampled"
       ],
+      "relationships": [
+        {
+          "id": "fk-fec_filing_report_observations-reporting_committee_id-to-fec_committees-committee_id",
+          "type": "foreignKey",
+          "from": "fec_filing_report_observations.reporting_committee_id",
+          "to": "fec_committees.committee_id",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "scope"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 655
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 3
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 99.5419
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "fec-committees"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "keyNormalization",
+              "value": {
+                "child_transforms": [
+                  "nonempty"
+                ],
+                "parent_transforms": [
+                  "nonempty"
+                ]
+              }
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "The committee that filed the report. Some IDs aren't in the committee register."
+            }
+          ]
+        }
+      ],
       "customProperties": [
         {
           "vendor": "ddk",
@@ -19668,6 +20293,63 @@
       "tags": [
         "subject:campaign_finance",
         "coverage:sampled"
+      ],
+      "relationships": [
+        {
+          "id": "fk-fec_filing_text_observations-reporting_committee_id-to-fec_committees-committee_id",
+          "type": "foreignKey",
+          "from": "fec_filing_text_observations.reporting_committee_id",
+          "to": "fec_committees.committee_id",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "scope"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 67
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 3
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 95.5223
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "fec-committees"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "keyNormalization",
+              "value": {
+                "child_transforms": [
+                  "nonempty"
+                ],
+                "parent_transforms": [
+                  "nonempty"
+                ]
+              }
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "The committee that filed the text. Some IDs aren't in the committee register."
+            }
+          ]
+        }
       ],
       "customProperties": [
         {
@@ -21565,6 +22247,118 @@
         "subject:campaign_finance",
         "coverage:sampled"
       ],
+      "relationships": [
+        {
+          "id": "fk-fec_historical_ie_statistics-candidate_native_id-to-fec_candidate_history-candidate_id",
+          "type": "foreignKey",
+          "from": "fec_historical_ie_statistics.candidate_native_id",
+          "to": "fec_candidate_history.candidate_id",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "scope"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "many"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 313
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 48
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 84.6645
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "fec-candidate-history"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "keyNormalization",
+              "value": {
+                "child_transforms": [
+                  "nonempty"
+                ],
+                "parent_transforms": [
+                  "nonempty"
+                ]
+              }
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "The candidate named in the total. Some rows hold a code for a group of candidates. A candidate has one row per two-year cycle, so one ID can match several rows."
+            }
+          ]
+        },
+        {
+          "id": "fk-fec_historical_ie_statistics-reporting_native_id-to-fec_committees-committee_id",
+          "type": "foreignKey",
+          "from": "fec_historical_ie_statistics.reporting_native_id",
+          "to": "fec_committees.committee_id",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "scope"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 429
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 333
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 22.3776
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "fec-committees"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "keyNormalization",
+              "value": {
+                "child_transforms": [
+                  "nonempty"
+                ],
+                "parent_transforms": [
+                  "nonempty"
+                ]
+              }
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "The committee that reported the spending. Many of these older IDs aren't in the committee register."
+            }
+          ]
+        }
+      ],
       "customProperties": [
         {
           "vendor": "ddk",
@@ -22388,6 +23182,51 @@
       "tags": [
         "subject:campaign_finance",
         "coverage:sampled"
+      ],
+      "relationships": [
+        {
+          "id": "fk-fec_inaugural_donations-reporting_committee_id-to-fec_committees-committee_id",
+          "type": "foreignKey",
+          "from": "fec_inaugural_donations.reporting_committee_id",
+          "to": "fec_committees.committee_id",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "complete"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 5
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 100.0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "fec-committees"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "The inaugural committee that reported the donation."
+            }
+          ]
+        }
       ],
       "customProperties": [
         {
@@ -24669,6 +25508,161 @@
       "tags": [
         "subject:campaign_finance",
         "coverage:sampled"
+      ],
+      "relationships": [
+        {
+          "id": "fk-fec_intercommittee_transactions-candidate_id-to-fec_candidate_history-candidate_id",
+          "type": "foreignKey",
+          "from": "fec_intercommittee_transactions.candidate_id",
+          "to": "fec_candidate_history.candidate_id",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "scope"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "many"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 2028
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 84
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 95.8579
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "fec-candidate-history"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "keyNormalization",
+              "value": {
+                "child_transforms": [
+                  "nonempty"
+                ],
+                "parent_transforms": [
+                  "nonempty"
+                ]
+              }
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "The candidate named in the transaction, where there is one. A candidate has one row per two-year cycle, so one ID can match several rows."
+            }
+          ]
+        },
+        {
+          "id": "fk-fec_intercommittee_transactions-other_native_id-to-fec_committees-committee_id",
+          "type": "foreignKey",
+          "from": "fec_intercommittee_transactions.other_native_id",
+          "to": "fec_committees.committee_id",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "scope"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 11212
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 2507
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 77.64
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "fec-committees"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "keyNormalization",
+              "value": {
+                "child_transforms": [
+                  "nonempty"
+                ],
+                "parent_transforms": [
+                  "nonempty"
+                ]
+              }
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "The other committee named in the transaction. Its role depends on the type of transaction, and some IDs aren't in the committee register."
+            }
+          ]
+        },
+        {
+          "id": "fk-fec_intercommittee_transactions-reporting_committee_id-to-fec_committees-committee_id",
+          "type": "foreignKey",
+          "from": "fec_intercommittee_transactions.reporting_committee_id",
+          "to": "fec_committees.committee_id",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "complete"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 9573
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 100.0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "fec-committees"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "The committee that reported the transaction."
+            }
+          ]
+        }
       ],
       "customProperties": [
         {
@@ -31173,6 +32167,51 @@
         "subject:campaign_finance",
         "coverage:sampled"
       ],
+      "relationships": [
+        {
+          "id": "fk-fec_lobbyist_registrations-committee_id-to-fec_committees-committee_id",
+          "type": "foreignKey",
+          "from": "fec_lobbyist_registrations.committee_id",
+          "to": "fec_committees.committee_id",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "scope"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 2762
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 13
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 99.5293
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "fec-committees"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "The committee connected to the lobbyist or registrant."
+            }
+          ]
+        }
+      ],
       "customProperties": [
         {
           "vendor": "ddk",
@@ -31583,6 +32622,51 @@
       "tags": [
         "subject:campaign_finance",
         "coverage:sampled"
+      ],
+      "relationships": [
+        {
+          "id": "fk-fec_oversight_recommendations-report_id-to-fec_agency_reports-report_id",
+          "type": "foreignKey",
+          "from": "fec_oversight_recommendations.report_id",
+          "to": "fec_agency_reports.report_id",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "complete"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 6
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 100.0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "fec-query"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "The report that made the recommendation."
+            }
+          ]
+        }
       ],
       "customProperties": [
         {
@@ -33192,6 +34276,51 @@
       "tags": [
         "subject:campaign_finance",
         "coverage:sampled"
+      ],
+      "relationships": [
+        {
+          "id": "fk-fec_postgres_committee_history_observations-committee_id-to-fec_committees-committee_id",
+          "type": "foreignKey",
+          "from": "fec_postgres_committee_history_observations.committee_id",
+          "to": "fec_committees.committee_id",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "scope"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 76277
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 22
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 99.9711
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "fec-committees"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "The committee. A few older IDs aren't in the committee register."
+            }
+          ]
+        }
       ],
       "customProperties": [
         {
@@ -35311,6 +36440,104 @@
       ],
       "relationships": [
         {
+          "id": "fk-fec_receipts-other_native_id-to-fec_committees-committee_id",
+          "type": "foreignKey",
+          "from": "fec_receipts.other_native_id",
+          "to": "fec_committees.committee_id",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "scope"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 5660
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 1206
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 78.6925
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "fec-committees"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "keyNormalization",
+              "value": {
+                "child_transforms": [
+                  "nonempty"
+                ],
+                "parent_transforms": [
+                  "nonempty"
+                ]
+              }
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "The other committee named in the transaction. Its role depends on the type of transaction, and some IDs aren't in the committee register."
+            }
+          ]
+        },
+        {
+          "id": "fk-fec_receipts-reporting_committee_id-to-fec_committees-committee_id",
+          "type": "foreignKey",
+          "from": "fec_receipts.reporting_committee_id",
+          "to": "fec_committees.committee_id",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "scope"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 9410
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 1
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 99.9893
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "fec-committees"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "The committee that reported the money."
+            }
+          ]
+        },
+        {
           "id": "fk-fec_receipts-contributor_zip-to-geo_zip_cbsa-zip5",
           "type": "foreignKey",
           "from": "fec_receipts.contributor_zip",
@@ -36150,6 +37377,118 @@
       "tags": [
         "subject:campaign_finance",
         "coverage:sampled"
+      ],
+      "relationships": [
+        {
+          "id": "fk-fec_reference_filing_feed_items-candidate_id-to-fec_candidate_history-candidate_id",
+          "type": "foreignKey",
+          "from": "fec_reference_filing_feed_items.candidate_id",
+          "to": "fec_candidate_history.candidate_id",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "complete"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "many"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 33
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 100.0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "fec-candidate-history"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "keyNormalization",
+              "value": {
+                "child_transforms": [
+                  "nonempty"
+                ],
+                "parent_transforms": [
+                  "nonempty"
+                ]
+              }
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "The candidate who made the filing. It is blank for committees' filings. A candidate has one row per two-year cycle, so one ID can match several rows."
+            }
+          ]
+        },
+        {
+          "id": "fk-fec_reference_filing_feed_items-committee_id-to-fec_committees-committee_id",
+          "type": "foreignKey",
+          "from": "fec_reference_filing_feed_items.committee_id",
+          "to": "fec_committees.committee_id",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "complete"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 573
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 100.0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "fec-committees"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "keyNormalization",
+              "value": {
+                "child_transforms": [
+                  "nonempty"
+                ],
+                "parent_transforms": [
+                  "nonempty"
+                ]
+              }
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "The committee that made the filing. It is blank for candidates' filings."
+            }
+          ]
+        }
       ],
       "customProperties": [
         {
@@ -37216,6 +38555,118 @@
       "tags": [
         "subject:campaign_finance",
         "coverage:sampled"
+      ],
+      "relationships": [
+        {
+          "id": "fk-fec_registration_statements-candidate_id-to-fec_candidate_history-candidate_id",
+          "type": "foreignKey",
+          "from": "fec_registration_statements.candidate_id",
+          "to": "fec_candidate_history.candidate_id",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "scope"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "many"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 8261
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 32
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 99.6126
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "fec-candidate-history"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "keyNormalization",
+              "value": {
+                "child_transforms": [
+                  "nonempty"
+                ],
+                "parent_transforms": [
+                  "nonempty"
+                ]
+              }
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "The candidate who registered. It is blank for committees' statements. A candidate has one row per two-year cycle, so one ID can match several rows."
+            }
+          ]
+        },
+        {
+          "id": "fk-fec_registration_statements-committee_id-to-fec_committees-committee_id",
+          "type": "foreignKey",
+          "from": "fec_registration_statements.committee_id",
+          "to": "fec_committees.committee_id",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "complete"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 12311
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 100.0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "fec-committees"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "keyNormalization",
+              "value": {
+                "child_transforms": [
+                  "nonempty"
+                ],
+                "parent_transforms": [
+                  "nonempty"
+                ]
+              }
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "The committee that registered. It is blank for candidates' statements."
+            }
+          ]
+        }
       ],
       "customProperties": [
         {
@@ -38686,12 +40137,12 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "586aad5501c664a4ffc9df368e340501bb33238addce00c9c2b5e1ba3a896725"
+      "value": "2f51ced96207c5ad2e71efa25dc0e1ee396c7d3dcbb01ac48bad3231d7c273ba"
     },
     {
       "vendor": "spicy-regs",
       "property": "tableJoinsSha256",
-      "value": "32ff2615bbb766d87b30aae0acaf5300ce1bce3a16115fd33c3daa887c5815b4"
+      "value": "88f12d690f696793c9f0d62589c1189dfa14e4084327a5eef3b3da36dd0a8dee"
     }
   ]
 }

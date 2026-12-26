@@ -2560,7 +2560,10 @@ tables:
       One retained revision of a Congressional Research Service report, keyed by
       `report_id` and `update_date`. Distinct dated revisions survive incremental merges.
       Bounded detail enrichment adds the complete summary, authors, topics, file locators
-      and related materials only when the report, update instant and stated version agree.
+      and related materials only when the report and update instant agree and the report
+      page's version is not below the list's. `version` is the list's number and
+      `detail_version` is the page's; the list keeps the number
+      it first gave a report, so only `detail_version` names the current edition.
       Qualified detail and the latest attempt have separate states, so a failed retry or
       ordinary list refresh preserves earlier qualified values and their witnesses.
       List walks check their declared population without proving an atomic snapshot or
@@ -2575,7 +2578,7 @@ tables:
       status: "Congress.gov's own status, `Active` or `Archived`, as stated; the list route does not define it, and an `Archived` report can carry a recent `published_date`."
       published_date: "The publisher's `publishDate` for this retained report version, as the list route states it. Dates the version, not necessarily the first issue (R44997, first issued in 2017, carries 2026-04-29 at version 16). The list route gives no first-issue date."
       update_date: "Source timestamp when the Congress.gov record was updated. Together with report_id, identifies one retained revision; separate from the discovery checkpoint."
-      version: "Version number stated by the list endpoint. Detail enrichment requires an explicitly stated matching version."
+      version: "Version number the list route gave the report when it first listed it. It does not rise with later editions; `detail_version` names the current one."
       url: "Congress.gov API URL for the report's detail resource."
   crs_report_files:
     label: "Files and text of Congressional Research Service reports"
@@ -20814,8 +20817,8 @@ tables:
       Preserves charter numbers strictly as text (including leading zeros), keeps blank publisher status
       verbatim as 'unknown', and flags commercial registered-agent names and mail-drop or high-fanout addresses.
     coverage: Not a range. Pinned public Secretary of State bulk registry snapshot starting with the Connecticut
-      Socrata canary (US-CT) and expanding to additional free bulk states; blocked endpoints are recorded
-      as explicit unavailable_gap receipts without bypassing WAF or CAPTCHA gates.
+      Socrata canary (US-CT) and expanding to additional free bulk states; a state whose site blocks
+      automated downloads is left out, since the build does not bypass WAF or CAPTCHA gates.
     measured_on: '2026-12-24'
     grain: One row per composite state_charter_id (US-<STATE>|<charter_number>) in the latest verified state
       bulk snapshot.
@@ -20948,7 +20951,7 @@ tables:
       is_primary_cd: TRUE for the single highest-weight district row per (year, quarter, zip5) using deterministic tie-breaking on tot_ratio, res_ratio, bus_ratio, and source_cd_geoid.
       is_non_residential_zip: TRUE when total res_ratio across the ZIP/period is exact 0.0 (PO-box-only, military, or unique-organization business ZIPs).
       source_sha256: Exact SHA-256 digest (sha256:<hex>) of the verified local HUD USPS Parquet input file.
-      raw_source_sha256: Exact SHA-256 digest (sha256:<hex>) of the upstream HUD User API JSON response recorded in the companion receipt.
+      raw_source_sha256: Exact SHA-256 digest (sha256:<hex>) of the upstream HUD User API JSON response the row was read from.
       geography_authority: RefSpec geography authority resource identifier governing the GEOID composition rules.
   geo_zip_county:
     label: USPS ZIP to Census 2022 county crosswalk
@@ -21001,7 +21004,7 @@ tables:
       is_primary_county: TRUE for the single highest-weight county row per (year, quarter, zip5) using deterministic tie-breaking on tot_ratio, res_ratio, bus_ratio, and source_county_geoid.
       is_non_residential_zip: TRUE when total res_ratio across the ZIP/period is exact 0.0 (PO-box-only, military, or unique-organization business ZIPs).
       source_sha256: Exact SHA-256 digest (sha256:<hex>) of the verified local HUD USPS Parquet input file.
-      raw_source_sha256: Exact SHA-256 digest (sha256:<hex>) of the upstream HUD User API JSON response recorded in the companion receipt.
+      raw_source_sha256: Exact SHA-256 digest (sha256:<hex>) of the upstream HUD User API JSON response the row was read from.
       geography_authority: RefSpec geography authority resource identifier governing the GEOID composition rules.
   geo_zip_cbsa:
     label: USPS ZIP to OMB Core-Based Statistical Area (CBSA) crosswalk
@@ -21049,7 +21052,7 @@ tables:
       is_primary_cbsa: TRUE for the single highest-weight CBSA or non-CBSA row per (year, quarter, zip5).
       is_non_residential_zip: TRUE when total res_ratio across the ZIP/period is exact 0.0.
       source_sha256: Exact SHA-256 digest (sha256:<hex>) of the verified local HUD USPS Parquet input file.
-      raw_source_sha256: Exact SHA-256 digest (sha256:<hex>) of the upstream HUD User API JSON response recorded in the companion receipt.
+      raw_source_sha256: Exact SHA-256 digest (sha256:<hex>) of the upstream HUD User API JSON response the row was read from.
       geography_authority: RefSpec geography authority resource identifier governing the GEOID composition rules.
   geo_cd119_county:
     label: 119th Congressional District to Census 2022 county relationship crosswalk

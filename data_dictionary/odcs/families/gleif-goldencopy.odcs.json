@@ -116,6 +116,51 @@
         "subject:reference",
         "coverage:not_a_range"
       ],
+      "relationships": [
+        {
+          "id": "fk-gleif_crosswalk_bic-lei-to-gleif_lei_entities-lei",
+          "type": "foreignKey",
+          "from": "gleif_crosswalk_bic.lei",
+          "to": "gleif_lei_entities.lei",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "complete"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 19519
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 100.0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "gleif-goldencopy"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "The company or other organization that holds the LEI."
+            }
+          ]
+        }
+      ],
       "customProperties": [
         {
           "vendor": "ddk",
@@ -239,6 +284,51 @@
       "tags": [
         "subject:reference",
         "coverage:not_a_range"
+      ],
+      "relationships": [
+        {
+          "id": "fk-gleif_crosswalk_gem-lei-to-gleif_lei_entities-lei",
+          "type": "foreignKey",
+          "from": "gleif_crosswalk_gem.lei",
+          "to": "gleif_lei_entities.lei",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "complete"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 6947
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 100.0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "gleif-goldencopy"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "The company or other organization that holds the LEI."
+            }
+          ]
+        }
       ],
       "customProperties": [
         {
@@ -377,6 +467,51 @@
         "subject:reference",
         "coverage:not_a_range"
       ],
+      "relationships": [
+        {
+          "id": "fk-gleif_crosswalk_isin-lei-to-gleif_lei_entities-lei",
+          "type": "foreignKey",
+          "from": "gleif_crosswalk_isin.lei",
+          "to": "gleif_lei_entities.lei",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "complete"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 99211
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 100.0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "gleif-goldencopy"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "The company or other organization that holds the LEI."
+            }
+          ]
+        }
+      ],
       "customProperties": [
         {
           "vendor": "ddk",
@@ -500,6 +635,51 @@
       "tags": [
         "subject:reference",
         "coverage:not_a_range"
+      ],
+      "relationships": [
+        {
+          "id": "fk-gleif_crosswalk_mic-lei-to-gleif_lei_entities-lei",
+          "type": "foreignKey",
+          "from": "gleif_crosswalk_mic.lei",
+          "to": "gleif_lei_entities.lei",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "complete"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 932
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 100.0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "gleif-goldencopy"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "The company or other organization that holds the LEI."
+            }
+          ]
+        }
       ],
       "customProperties": [
         {
@@ -663,6 +843,51 @@
       "tags": [
         "subject:reference",
         "coverage:not_a_range"
+      ],
+      "relationships": [
+        {
+          "id": "fk-gleif_crosswalk_oc-lei-to-gleif_lei_entities-lei",
+          "type": "foreignKey",
+          "from": "gleif_crosswalk_oc.lei",
+          "to": "gleif_lei_entities.lei",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "complete"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 1738015
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 100.0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "gleif-goldencopy"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "The company or other organization that holds the LEI."
+            }
+          ]
+        }
       ],
       "customProperties": [
         {
@@ -1318,6 +1543,94 @@
         "subject:reference",
         "coverage:not_a_range"
       ],
+      "relationships": [
+        {
+          "id": "fk-gleif_relationships-child_lei-to-gleif_lei_entities-lei",
+          "type": "foreignKey",
+          "from": "gleif_relationships.child_lei",
+          "to": "gleif_lei_entities.lei",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "complete"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 308250
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 100.0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "gleif-goldencopy"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "The company or fund that has the parent."
+            }
+          ]
+        },
+        {
+          "id": "fk-gleif_relationships-parent_lei-to-gleif_lei_entities-lei",
+          "type": "foreignKey",
+          "from": "gleif_relationships.parent_lei",
+          "to": "gleif_lei_entities.lei",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "scope"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 79124
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 4
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 99.9949
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "gleif-goldencopy"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "The parent company, directly above or at the top of the group."
+            }
+          ]
+        }
+      ],
       "customProperties": [
         {
           "vendor": "ddk",
@@ -1483,6 +1796,51 @@
         "subject:reference",
         "coverage:not_a_range"
       ],
+      "relationships": [
+        {
+          "id": "fk-gleif_reporting_exceptions-lei-to-gleif_lei_entities-lei",
+          "type": "foreignKey",
+          "from": "gleif_reporting_exceptions.lei",
+          "to": "gleif_lei_entities.lei",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "complete"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 3299209
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 100.0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "gleif-goldencopy"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "The company or other organization that holds the LEI."
+            }
+          ]
+        }
+      ],
       "customProperties": [
         {
           "vendor": "ddk",
@@ -1541,12 +1899,12 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "586aad5501c664a4ffc9df368e340501bb33238addce00c9c2b5e1ba3a896725"
+      "value": "2f51ced96207c5ad2e71efa25dc0e1ee396c7d3dcbb01ac48bad3231d7c273ba"
     },
     {
       "vendor": "spicy-regs",
       "property": "tableJoinsSha256",
-      "value": "32ff2615bbb766d87b30aae0acaf5300ce1bce3a16115fd33c3daa887c5815b4"
+      "value": "88f12d690f696793c9f0d62589c1189dfa14e4084327a5eef3b3da36dd0a8dee"
     }
   ]
 }

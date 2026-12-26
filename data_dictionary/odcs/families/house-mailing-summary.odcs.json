@@ -933,6 +933,57 @@
         "subject:spending",
         "coverage:window"
       ],
+      "relationships": [
+        {
+          "id": "fk-house_mailing_summary_rows-source_sha256_source_page-to-house_mailing_summary_pages-source_sha256_source_page",
+          "type": "foreignKey",
+          "from": [
+            "house_mailing_summary_rows.source_sha256",
+            "house_mailing_summary_rows.source_page"
+          ],
+          "to": [
+            "house_mailing_summary_pages.source_sha256",
+            "house_mailing_summary_pages.source_page"
+          ],
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "complete"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 1844
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 100.0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "house-mailing-summary"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "The page of the report that this line was read from."
+            }
+          ]
+        }
+      ],
       "customProperties": [
         {
           "vendor": "ddk",
@@ -1525,6 +1576,108 @@
         "subject:spending",
         "coverage:window"
       ],
+      "relationships": [
+        {
+          "id": "fk-house_mailing_summary_values-source_sha256_source_page-to-house_mailing_summary_pages-source_sha256_source_page",
+          "type": "foreignKey",
+          "from": [
+            "house_mailing_summary_values.source_sha256",
+            "house_mailing_summary_values.source_page"
+          ],
+          "to": [
+            "house_mailing_summary_pages.source_sha256",
+            "house_mailing_summary_pages.source_page"
+          ],
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "complete"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 1844
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 100.0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "house-mailing-summary"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "The page of the report that this line was read from."
+            }
+          ]
+        },
+        {
+          "id": "fk-house_mailing_summary_values-source_sha256_source_page_summary_row_index-to-house_mailing_summary_rows-source_sha256_source_page_summary_row_index",
+          "type": "foreignKey",
+          "from": [
+            "house_mailing_summary_values.source_sha256",
+            "house_mailing_summary_values.source_page",
+            "house_mailing_summary_values.summary_row_index"
+          ],
+          "to": [
+            "house_mailing_summary_rows.source_sha256",
+            "house_mailing_summary_rows.source_page",
+            "house_mailing_summary_rows.summary_row_index"
+          ],
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "complete"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 57786
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 100.0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "house-mailing-summary"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "The printed line that the amount belongs to."
+            }
+          ]
+        }
+      ],
       "customProperties": [
         {
           "vendor": "ddk",
@@ -1590,12 +1743,12 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "586aad5501c664a4ffc9df368e340501bb33238addce00c9c2b5e1ba3a896725"
+      "value": "2f51ced96207c5ad2e71efa25dc0e1ee396c7d3dcbb01ac48bad3231d7c273ba"
     },
     {
       "vendor": "spicy-regs",
       "property": "tableJoinsSha256",
-      "value": "32ff2615bbb766d87b30aae0acaf5300ce1bce3a16115fd33c3daa887c5815b4"
+      "value": "88f12d690f696793c9f0d62589c1189dfa14e4084327a5eef3b3da36dd0a8dee"
     }
   ]
 }

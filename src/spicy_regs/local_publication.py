@@ -100,6 +100,9 @@ LOCAL_FAMILIES = frozenset({
     "white-house-actions",
     *_HISTORICAL_DISBURSEMENT_FAMILIES,
 })
+#: Families a hosted workflow refreshes that a hand build may also publish, for an import too large for the
+#: workflow. Each must be bound to the live generation it read, so it never replaces a later hosted run.
+HOSTED_FAMILIES_BY_HAND = frozenset({"crs-reports"})
 RAW_ROOT_ENV = "SPICYGOV_RAW_ROOT"
 #: Either one loosens the publisher's shrink guard (``r2._assert_upload_safe``).
 SHRINK_OVERRIDES = ("R2_ALLOW_SHRINK", "R2_MIN_SIZE_RATIO")
@@ -109,7 +112,7 @@ DRY_RUN_FREE_FLOOR_BYTES = 40 * 1024**3
 BULK_EVIDENCE_BLOB_LIMIT_BYTES = BULK_ARCHIVE_HASH_ONLY_BYTES
 
 
-def _family_schemas(family: str) -> dict | None:
+def _family_schemas(family: str) -> Mapping | None:
     """Declared Arrow ``SCHEMAS`` for local families with explicit Arrow schema modules."""
     if summary_tables := DISBURSEMENT_SUMMARY_FAMILIES.get(family):
         from spicy_regs.schemas.disbursement_summaries import SCHEMAS
@@ -117,6 +120,9 @@ def _family_schemas(family: str) -> dict | None:
     if family == "amendment-cosponsors":
         from spicy_regs.transforms.build_amendment_cosponsors import SCHEMA, TABLE
         return {TABLE: SCHEMA}
+    if family == "crs-reports":
+        from spicy_regs.transforms.government_source_shapes import CRS_SOURCE_SCHEMA
+        return {"crs_reports": CRS_SOURCE_SCHEMA}
     if family == "cbo-data":
         from spicy_regs.transforms.build_cbo_data import SCHEMAS
         return SCHEMAS
@@ -515,6 +521,9 @@ def _candidate(
         raise PublicationError(f"Generation is family {root['spec']['family']}, not the expected {family}")
     if not evidence or not any(item["role"] == INPUT_ROLE for item in root["inputs"]):
         raise PublicationError(f"A {family} generation is published with the source evidence it pins; pass --evidence")
+    if family in HOSTED_FAMILIES_BY_HAND and family not in (root["spec"]["readSnapshot"] or {}).get("families", {}):
+        raise PublicationError(f"A hosted workflow also publishes {family}; build from the live generation so a "
+                               "later one is never replaced")
     if verify_schemas:
         _verify_family_schemas(
             directory,
@@ -1443,7 +1452,7 @@ def publish(args, root: dict) -> dict:
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--generation", type=Path, required=True, help="The built generation directory")
-    parser.add_argument("--family", required=True, choices=sorted(LOCAL_FAMILIES), help="The family it must be")
+    parser.add_argument("--family", required=True, choices=sorted(LOCAL_FAMILIES | HOSTED_FAMILIES_BY_HAND), help="The family it must be")
     parser.add_argument("--evidence", type=Path, action="append", default=[],
                         help="A source-evidence artifact directory the generation pins, repeatable")
     parser.add_argument("--added-table", action="append", default=[],

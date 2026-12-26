@@ -333,7 +333,8 @@ def test_intentional_reconciliation_uses_unfiltered_inventory_without_deleting_h
     def key(row):
         return row["report_id"], row["update_date"]
 
-    assert sorted(pq.read_table(path).to_pylist(), key=key) == sorted(pq.read_table(prior).to_pylist(), key=key)
+    assert sorted(pq.read_table(path).to_pylist(), key=key) == sorted(
+        ({**row, "detail_version": None} for row in pq.read_table(prior).to_pylist()), key=key)  # A prior without the column.
     journal = [json.loads(line) for line in (evidence.artifact_dir / "journal.jsonl").read_text().splitlines()]
     discovery = [event for event in journal if event["event"] == "crs-discovery"][-1]
     assert discovery["mode"] == "reconcile" and discovery["cursor"] is not None

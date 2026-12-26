@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import hashlib
+from collections.abc import Mapping
 from typing import Any
 
 import pyarrow as pa
@@ -28,11 +29,33 @@ def merge_list_observation(prior: dict, report: dict) -> dict:
     return {**prior, **report}
 
 
+def merge_list_refresh(prior: dict, report: dict) -> tuple[dict, str | None]:
+    """Merge a fresh list row into a retained row; also return the list version it corrected, if any.
+
+    The list keeps the version it first gave a report (``match_detail_version``). Should the publisher ever
+    correct that at one update instant, the list may raise only its version, up to the version the qualified page already stated, when every
+    other fact it states agrees. Any other change at the coordinate keeps ``merge_list_observation``'s refusal.
+    """
+    from spicy_regs.transforms.government_source_shapes import GovernmentShapeError
+
+    held = {field: prior.get(column) for column, field in LIST_SOURCE_FIELDS.items()}
+    paged = _version_number(prior.get(DETAIL_VERSION)) if prior.get("detail_state") == "ok" else None
+    earlier, stated = _version_number(held["version"]), _version_number(report.get("version"))
+    if earlier is None or stated is None or paged is None or not earlier < stated <= paged:
+        return merge_list_observation(held, report), None
+    if any(held[field] not in (None, "") and report[field] != held[field] for field in report if field != "version"):
+        raise GovernmentShapeError("CRS list version correction changes other list metadata; prior preserved")
+    return {**held, **report}, held["version"]
+
+
 DETAIL_COLUMNS = (
     "summary", "authors_json", "topics_json", "formats_json", "related_materials_json",
     "detail_state", "detail_attempt_state", "detail_fields_json",
     "list_witness_json", "detail_witness_json", "detail_attempt_witness_json", "detail_error",
 )
+#: The version the report's own page states, beside the list's ``version``. The builder owns this column; the
+#: historical receipt policies keep their exact schemas, so it is not one of ``DETAIL_COLUMNS``.
+DETAIL_VERSION = "detail_version"
 RECEIPT_COLUMNS = ("list_witness_json", "detail_witness_json", "detail_attempt_witness_json")
 DETAIL_ARRAYS = {
     "authors": (("author", pa.string()),),
@@ -44,6 +67,56 @@ DETAIL_ARRAYS = {
 }
 SOURCE_FIELDS = {"summary": "summary", "authors_json": "authors", "topics_json": "topics",
                  "formats_json": "formats", "related_materials_json": "relatedMaterials"}
+
+
+def _version_number(value: Any) -> int | None:
+    """A positive whole version, as the page's JSON integer or the table's decimal text; None for anything else."""
+    if type(value) is int:
+        return value if value > 0 else None
+    if isinstance(value, str) and value.isascii() and value.isdecimal():
+        return int(value) or None
+    return None
+
+
+def match_detail_version(report: dict, update_date: str, version: Any) -> int:
+    """Pair one report page with its list row and return the page's own version.
+
+    The same update instant is required. Congress.gov's list keeps the version it first gave a report, while the
+    page's rises with each edition: none of 506 reports whose page rose between September and December 2026
+    changed in the list. So a higher page version pairs. A lower, missing, unreadable or self-contradicting version still refuses.
+    """
+    from spicy_docs.sources.congress.crs_summaries import CrsRevisionMismatchError, match_revision, report_version
+
+    stated = report_version(report)
+    listed, paged = _version_number(version), _version_number(stated)
+    if listed is None or paged is None:
+        raise CrsRevisionMismatchError("CRS detail pairing requires a whole publication version on both records")
+    if paged < listed:
+        raise CrsRevisionMismatchError(f"CRS detail states version {paged}, below the list's version {listed}")
+    match_revision(report, update_date, stated)  # The maintained instant check; the versions are settled above.
+    return paged
+
+
+def paired_edition(row: Mapping) -> int:
+    """The report edition a qualified row's page and files belong to.
+
+    Rows written before ``detail_version`` existed qualified only when both versions were equal.
+    """
+    listed = _version_number(row.get("version"))
+    paged = _version_number(row.get(DETAIL_VERSION)) if row.get(DETAIL_VERSION) is not None else listed
+    if listed is None or paged is None or paged < listed:
+        raise ValueError("CRS qualified detail requires a page version at or above the list's version")
+    return paged
+
+
+def read_paired_original(body: bytes, row: Mapping) -> dict:
+    """Read a row's pinned page original; its ID, update instant and recorded edition must all agree."""
+    from spicy_docs.sources.congress.crs_summaries import CrsRevisionMismatchError, read_report
+
+    report = read_report(body, row["report_id"])
+    if match_detail_version(report, row["update_date"], row["version"]) != paired_edition(row):
+        raise CrsRevisionMismatchError("CRS detail original states a different version from its metadata row")
+    return report
 
 
 def json_text(value: Any) -> str:

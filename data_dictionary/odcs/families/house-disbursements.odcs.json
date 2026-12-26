@@ -578,6 +578,59 @@
         "subject:spending",
         "coverage:window"
       ],
+      "relationships": [
+        {
+          "id": "fk-house_disbursements-organization_report_year_report_quarter-to-house_disbursements_summary-organization_report_year_report_quarter",
+          "type": "foreignKey",
+          "from": [
+            "house_disbursements.organization",
+            "house_disbursements.report_year",
+            "house_disbursements.report_quarter"
+          ],
+          "to": [
+            "house_disbursements_summary.organization",
+            "house_disbursements_summary.report_year",
+            "house_disbursements_summary.report_quarter"
+          ],
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "scope"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "many"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 44388
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 22035
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 50.3582
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "house-disbursements"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "The office's totals for the same quarter. The office's name is matched as printed, and the two files don't always print it the same way."
+            }
+          ]
+        }
+      ],
       "customProperties": [
         {
           "vendor": "ddk",
@@ -1054,12 +1107,12 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "586aad5501c664a4ffc9df368e340501bb33238addce00c9c2b5e1ba3a896725"
+      "value": "2f51ced96207c5ad2e71efa25dc0e1ee396c7d3dcbb01ac48bad3231d7c273ba"
     },
     {
       "vendor": "spicy-regs",
       "property": "tableJoinsSha256",
-      "value": "32ff2615bbb766d87b30aae0acaf5300ce1bce3a16115fd33c3daa887c5815b4"
+      "value": "88f12d690f696793c9f0d62589c1189dfa14e4084327a5eef3b3da36dd0a8dee"
     }
   ]
 }

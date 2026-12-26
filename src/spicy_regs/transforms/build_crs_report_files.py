@@ -22,6 +22,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 from rulespec_artifacts import LocalMemberSource, iter_member_descriptors, publish_directory_no_replace
 
+from spicy_regs.crs_report_detail import paired_edition, read_paired_original
 from spicy_regs.parquet_layout import write_table
 from spicy_regs.etl_receipts import DatasetPolicy
 from spicy_regs.local_data import file_signature
@@ -281,20 +282,19 @@ def _qualified_report(report: Mapping) -> tuple[CrsReportSelection, str]:
         raise ValueError("CRS file selection requires its exact detail original witness")
     formats = report.get("formats", report.get("formats_json"))
     selection = crs_report_selection(json.loads(formats) if isinstance(formats, str) else formats)
-    if selection.pdf.report_id != report.get("report_id") or str(selection.pdf.version) != str(report.get("version")):
+    if selection.pdf.report_id != report.get("report_id") or selection.pdf.version != paired_edition(report):
         raise ValueError("CRS stated file differs from selected report/version")
     return selection, witnesses[-1]["sha256"]
 
 
 def _check_metadata_original(evidence, report: Mapping, selection, digest: str) -> None:
     from spicy_docs.sources.congress.crs_files import crs_report_selection
-    from spicy_docs.sources.congress.crs_summaries import read_report
 
     with evidence.store.open(digest) as stream:
         body = stream.read(2 * 1024 * 1024 + 1)
     if len(body) > 2 * 1024 * 1024 or _sha(body) != digest:
         raise ValueError("CRS metadata original differs from its digest/byte bound")
-    native = read_report(body, report["report_id"], update_date=report["update_date"], version=report["version"])
+    native = read_paired_original(body, report)
     formats = native.get("formats")
     if not isinstance(formats, list):
         raise ValueError("CRS metadata original must state a formats array")
@@ -302,7 +302,7 @@ def _check_metadata_original(evidence, report: Mapping, selection, digest: str) 
         raise ValueError("CRS selected file locators differ from the pinned metadata original")
     evidence.retain_bytes(body, stage="crs-file-metadata-input", raw_source=True,
                           dataset_id="family:crs-reports", native_id=report["report_id"],
-                          source_version=str(report["version"]), metadata_update_date=report["update_date"])
+                          source_version=str(paired_edition(report)), metadata_update_date=report["update_date"])
 
 
 def _recover_captures(output_dir: Path, *, max_bytes: int, max_rows: int) -> dict:
