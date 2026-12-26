@@ -88,7 +88,7 @@ def changed_archives(
     ``default_congresses`` still names the outgoing one; after that, as for any other Congress, a missing folder raises.
     """
     from spicy_docs.sources.congress.bill_status import BILL_TYPES, BillSourceError
-    from spicy_docs.sources.congress.bulk_status import MAX_BULK_STATUS_BYTES, BulkStatusAcquirer
+    from spicy_docs.sources.congress.bulk_status import MAX_BULK_STATUS_BYTES, BulkStatusAcquirer, bulk_status_locator
 
     newest = current_congress(today)
     opening = {newest} if len(default_congresses(today)) > 1 else set()
@@ -110,6 +110,8 @@ def changed_archives(
                 if congress not in reread and folder in held and held[folder]["byte_size"] == sizes[folder]:
                     continue
                 capture = acquirer.acquire(*folder).capture
+                if capture is None:
+                    raise RuntimeError(f"No original was captured for {bulk_status_locator(*folder)}")
                 changed[folder] = {"congress": congress, "bill_type": folder[1], "sha256": capture.sha256,
                                    "byte_size": capture.byte_size}
     return changed
