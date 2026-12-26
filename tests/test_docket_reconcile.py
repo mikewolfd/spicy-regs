@@ -158,18 +158,50 @@ def test_a_listing_cut_at_the_page_cap_never_implies_removal(working):
 
 def test_the_run_stops_at_its_cap_and_the_next_day_resumes_where_it_left_off(working):
     publisher = Publisher(details={UTAH: 200})
-    first = _run(working, publisher, max_requests=1)
-    assert publisher.asked == ["FNA-2026-0301"] and first["left"] == 2
-    assert _outcomes(working) == {}, "the docket in flight when the cap was reached records nothing"
-    second = _run(working, publisher, max_requests=2)
-    assert publisher.asked[1:] == ["FNA-2026-0301", UTAH] and second["left"] == 1
+    first = _run(working, publisher, max_requests=2)
+    assert publisher.asked == ["FNA-2026-0301", UTAH] and first["left"] == 1
     # The same day, a docket already done is not asked again; the one left waits for the next run.
-    third = _run(working, publisher, max_requests=5)
-    assert publisher.asked[3:] == ["FNA-2026-0313"] and third["left"] == 0
+    second = _run(working, publisher, max_requests=5)
+    assert publisher.asked[2:] == ["FNA-2026-0313"] and second["left"] == 0
     # The next day the longest-unreconciled lead.
     publisher.asked.clear()
     _run(working, publisher, now=NOW + timedelta(days=1), max_requests=1)
     assert publisher.asked == ["FNA-2026-0301"]
+
+
+def test_a_docket_that_needs_more_than_a_run_keeps_its_answers_and_lets_the_others_pass(working):
+    """EPA_FRDOC_0001 needed at least 1,326 reads by id on a budget of 1,100 and led the queue every day."""
+    missing = [f"AAA-2026-0001-{n:04}" for n in range(1, 6)]
+    held = [(d, "AAA-2026-0001", "2026-10-01T04:00:00Z", "2026-10-01T04:00:00Z") for d in [*missing, "AAA-2026-0001-0009"]]
+    schema = ["document_id", "docket_id", "posted_date", "modify_date"]
+    pl.DataFrame(held + HELD, schema=schema, orient="row").write_parquet(working / "documents.parquet")
+    publisher = Publisher(listings={"AAA-2026-0001": _listing(["AAA-2026-0001-0009"])},
+                          details=dict.fromkeys(missing, 404))
+
+    first = _run(working, publisher, max_requests=4)
+    assert publisher.asked == ["AAA-2026-0001", *missing[:3]]
+    assert (first["reconciled"], first["unfinished"], first["left"]) == (0, 1, 3)
+    outcomes = _outcomes(working)
+    assert {d: row["publisher_status"] for d, row in outcomes.items()} == {
+        **dict.fromkeys(missing[:3], "removed"), "AAA-2026-0001-0009": "listed"}, "an unread document has no answer"
+
+    publisher.asked.clear()
+    second = _run(working, publisher, now=NOW + timedelta(days=1), max_requests=4)
+    assert publisher.asked == ["FNA-2026-0301", UTAH, "FNA-2026-0313", "AAA-2026-0001"], "the others go first"
+    assert second["reconciled"] == 2
+
+    publisher.asked.clear()
+    third = _run(working, publisher, now=NOW + timedelta(days=2), max_requests=10)
+    assert set(publisher.asked) >= {"AAA-2026-0001", *missing[3:]}
+    assert not set(publisher.asked) & set(missing[:3]), "answers already held are not read again"
+    assert (third["unfinished"], third["left"]) == (0, 0)
+    assert all(_outcomes(working)[d]["publisher_status"] == "removed" for d in missing)
+
+
+def test_a_budget_that_runs_out_during_a_listing_records_nothing_for_its_docket(working):
+    publisher = Publisher(listings={"FNA-2026-0301": _listing(["FNA-2026-0301-0001"], total=2, has_next=True)})
+    counts = _run(working, publisher, max_requests=1)
+    assert _outcomes(working) == {} and (counts["unfinished"], counts["left"]) == (0, 2)
 
 
 def test_a_removal_is_not_read_again_until_its_retry_window_passes(working):

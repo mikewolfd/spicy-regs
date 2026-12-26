@@ -13,6 +13,9 @@ family joins as ``publisher_status`` and ``removed_observed_at`` (:func:`with_pu
 
 - A run makes at most ``max_requests`` keyed requests and stops before the next; the dockets it did not reach lead
   the next day's run. A docket is listed at most once a UTC day, the longest-unreconciled first.
+- A docket whose reads by id outlast the budget keeps the answers it got and goes to the back of the queue; its next
+  turn skips them and reads the rest. Otherwise one needing more than a whole run starts over daily and holds back
+  every docket behind it, as EPA_FRDOC_0001 (at least 1,326 reads) did from 2026-11-26.
 - A listing the publisher cuts at its 40-page cap never implies removal: only the documents it names are recorded.
 - A document read by id is not read again for ``RETRY_AFTER``; the listing's silence meanwhile leaves its answer.
 - A transport failure, a 429 or a refusal answers nothing: the docket in flight records nothing, the dockets done
@@ -120,25 +123,33 @@ def _listing(reader, docket_id: str, budget: _Budget) -> tuple[set[str], bool]:
 
 def reconcile_docket(
     reader, docket_id: str, held: set[str], prior: Mapping[str, Mapping[str, Any]], budget: _Budget, now: datetime
-) -> tuple[list[dict], bool]:
-    """This docket's new answers, one per held document it settles, and whether its listing was cut."""
+) -> tuple[list[dict], bool, bool]:
+    """This docket's new answers, one per held document it settles; whether its listing was cut; whether it is done.
+
+    It is not done when the run's budget ran out among its reads by id. Its listing still answers for every document
+    it names. A budget that runs out during the listing raises instead: a part of a listing settles nothing.
+    """
     from spicy_docs.sources.regulations_gov.api import RegulationsGovApiUnavailableError
 
     observed_at = now.isoformat()
     listed, cut = _listing(reader, docket_id, budget)
-    rows = []
-    for document_id in sorted(held):
+    rows = [
+        {"document_id": document_id, "docket_id": docket_id, "observed_at": observed_at, "publisher_status": "listed"}
+        for document_id in sorted(held & listed)
+    ]
+    if cut:
+        return rows, True, True
+    for document_id in sorted(held - listed):
         base = {"document_id": document_id, "docket_id": docket_id, "observed_at": observed_at}
-        if document_id in listed:
-            rows.append({**base, "publisher_status": "listed"})
-            continue
         before = prior.get(document_id) or {}
-        read_recently = before.get("http_status") is not None and (
+        if before.get("http_status") is not None and (
             now - datetime.fromisoformat(before["observed_at"]) < RETRY_AFTER
-        )
-        if cut or read_recently:
+        ):
             continue
-        budget.take()
+        try:
+            budget.take()
+        except _CapReached:
+            return rows, False, False
         try:
             detail = reader.document(document_id)
         except RegulationsGovApiUnavailableError as error:
@@ -149,7 +160,7 @@ def reconcile_docket(
         else:
             rows.append({**base, "publisher_status": "listed", "http_status": detail.capture.status_code,
                          "body_sha256": hashlib.sha256(detail.capture.body).hexdigest()})
-    return rows, cut
+    return rows, False, True
 
 
 def reconcile(
@@ -179,11 +190,11 @@ def reconcile(
     prior_rows = {row["document_id"]: row for row in prior.iter_rows(named=True)}
     budget = _Budget(max_requests)
     rows: list[dict] = []
-    counts = dict.fromkeys(("reconciled", "cut", "unanswered"), 0)
+    counts = dict.fromkeys(("reconciled", "cut", "unfinished", "unanswered"), 0)
     try:
         for docket_id in queue:
             try:
-                answers, cut = reconcile_docket(reader, docket_id, held[docket_id], prior_rows, budget, started)
+                answers, cut, done = reconcile_docket(reader, docket_id, held[docket_id], prior_rows, budget, started)
             except _CapReached:
                 break
             except PagedJsonSourceError as error:
@@ -191,6 +202,10 @@ def reconcile(
                 counts["unanswered"] += 1
                 continue
             rows.extend(answers)
+            if not done:
+                logger.info("docket reconcile: {} outlasted the budget; its next turn reads the rest", docket_id)
+                counts["unfinished"] += 1
+                break
             counts["reconciled"] += 1
             counts["cut"] += cut
     finally:
