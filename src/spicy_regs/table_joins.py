@@ -2298,10 +2298,6 @@ JOINS += (
           "The candidate who made the filing. It is blank for committees' filings. A candidate has one row per "
           "two-year cycle, so one ID can match several rows.",
           expected_cardinality="many", child_transforms="nonempty", parent_transforms="nonempty"),
-    _join("fec_source_records", "committee_id", "fec_committees", "committee_id",
-          91_852, 2_162, "scope",
-          "The committee named in the record. Some older IDs aren't in the committee register.",
-          expected_cardinality="one", child_transforms="nonempty", parent_transforms="nonempty"),
     _join("fec_communication_costs", "candidate_id", "fec_candidate_history", "candidate_id",
           1_864, 0, "complete",
           "The candidate named in the report. A candidate has one row per two-year cycle, so one ID can match "

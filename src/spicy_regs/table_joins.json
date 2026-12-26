@@ -12781,32 +12781,6 @@
       }
     },
     {
-      "child": "fec_source_records",
-      "child_columns": [
-        "committee_id"
-      ],
-      "parent": "fec_committees",
-      "parent_columns": [
-        "committee_id"
-      ],
-      "kind": "scope",
-      "reason": "The committee named in the record. Some older IDs aren't in the committee register.",
-      "measured_via": null,
-      "baseline_keys": 91852,
-      "baseline_missing": 2162,
-      "floor_pct": 97.6462,
-      "expected_cardinality": "one",
-      "measurement": null,
-      "normalization": {
-        "child_transforms": [
-          "nonempty"
-        ],
-        "parent_transforms": [
-          "nonempty"
-        ]
-      }
-    },
-    {
       "child": "fec_communication_costs",
       "child_columns": [
         "candidate_id"
@@ -21731,17 +21705,6 @@
         "parent_table": "fec_candidate_history",
         "parent_columns": [
           "candidate_id"
-        ]
-      }
-    ],
-    "fec_source_records": [
-      {
-        "child_columns": [
-          "committee_id"
-        ],
-        "parent_table": "fec_committees",
-        "parent_columns": [
-          "committee_id"
         ]
       }
     ],
