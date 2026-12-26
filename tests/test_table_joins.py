@@ -173,7 +173,8 @@ def test_the_live_check_holds_each_join_to_its_floor(tmp_path, child, declared, 
     ("scope", (1_000, 1_000), (1_100, 1_100), "OK"),
 ])
 def test_a_partial_join_that_only_grew_does_not_fail(kind, baseline, measured, status):
-    assert live.verdict(_declared(*baseline, kind), *measured)["status"] == status
+    keys, missing = baseline
+    assert live.verdict(_declared(keys, missing, kind), *measured)["status"] == status
     assert (status in live.FAILING) == (status == "BELOW")
 
 
