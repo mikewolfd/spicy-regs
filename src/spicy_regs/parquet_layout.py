@@ -39,6 +39,12 @@ class TableLayoutPolicy:
 _TABLE_LAYOUTS = {
     "cms_medicare_provider": TableLayoutPolicy(8_000, ("observation_id", "raw_row_json"), page_index=False),
     "hospital_cost_report_cells": TableLayoutPolicy(16_000, ("value_raw",), page_index=False),
+    # A company's page reads its rows straight from this file, one small row group at a time.
+    "sec_filings": TableLayoutPolicy(
+        4_000,
+        ("accession", "acceptance_datetime_raw", "filing_url", "primary_document_url", "raw_row_json", "source_pointer"),
+        page_index=False,
+    ),
     "documents": TableLayoutPolicy(8_000, ("source_sha256",), bound_dictionary=True),
     "federal_register": TableLayoutPolicy(
         8_000,

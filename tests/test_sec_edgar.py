@@ -547,3 +547,54 @@ def test_non_xbrl_filer_404_companyfacts_empty_facts_and_bulk_no_companyfacts(tm
             )["outcome"]
             == "selected"
         )
+
+
+def test_bulk_public_companies_keep_reports_only_and_sort_by_company(tmp_path, monkeypatch):
+    from zipfile import ZIP_DEFLATED, ZipFile
+
+    from spicy_regs.pipelines.sec_edgar import build_bulk
+    from spicy_regs.transforms.build_sec_edgar import REPORT_FORMS
+
+    raw = tmp_path / "raw"
+    monkeypatch.setenv("SPICYGOV_RAW_ROOT", str(raw))
+    template = json.loads((FIXTURES / "submissions.json").read_text())
+
+    def filer(issuer, filings):
+        value = deepcopy(template)
+        value["cik"], value["name"] = issuer, f"FILER {int(issuer)}"
+        columns = value["filings"]["recent"]
+        row = {key: values[0] for key, values in columns.items()}
+        rows = [
+            {**row, "accessionNumber": f"{issuer}-24-{n:06d}", "form": form, "filingDate": filed}
+            for n, (form, filed) in enumerate(filings)
+        ]
+        value["filings"] = {"recent": {key: [item[key] for item in rows] for key in columns}, "files": []}
+        return json.dumps(value)
+
+    sub_zip, facts_zip = tmp_path / "submissions.zip", tmp_path / "companyfacts.zip"
+    with ZipFile(sub_zip, "w", compression=ZIP_DEFLATED) as zf:
+        zf.writestr("CIK0000000009.json", filer("0000000009", [("8-K", "2024-01-02"), ("10-Q/A", "2024-05-01"), ("4", "2024-06-01")]))
+        zf.writestr("CIK0000000002.json", filer("0000000002", [("10-K", "2024-02-01"), ("6-K", "2024-03-01")]))
+        # An insider, a company whose only annual report is too old, and one with event reports alone.
+        zf.writestr("CIK0000000003.json", filer("0000000003", [("4", "2024-02-01")]))
+        zf.writestr("CIK0000000004.json", filer("0000000004", [("8-K", "2024-02-01"), ("10-K", "2019-02-01")]))
+        zf.writestr("CIK0000000005.json", filer("0000000005", [("8-K", "2024-02-01")]))
+    with ZipFile(facts_zip, "w", compression=ZIP_DEFLATED) as zf:
+        zf.writestr("CIK0000320193.json", (FIXTURES / "companyfacts.json").read_text())
+
+    options = dict(
+        filing_start="2023-01-01", filing_end="2024-12-31", fact_start="2023-01-01", fact_end="2024-12-31",
+        archive_root=raw, public_companies=True,
+    )
+    out = tmp_path / "public"
+    build_bulk(sub_zip, facts_zip, CONCEPTS, out, forms=REPORT_FORMS, **options)
+    rows = pq.read_table(out / "generation" / "sec_filings.parquet", columns=["cik", "form"]).to_pylist()
+    assert [(row["cik"], row["form"]) for row in rows] == [
+        ("0000000002", "6-K"), ("0000000002", "10-K"), ("0000000009", "10-Q/A"), ("0000000009", "8-K"),
+    ]
+    assert set(pq.read_table(out / "generation" / "sec_issuer_sources.parquet")["cik"].to_pylist()) == {
+        "0000000002", "0000000009",
+    }
+
+    with pytest.raises(ValueError, match="not both"):
+        build_bulk(sub_zip, facts_zip, CONCEPTS, tmp_path / "both", ciks=["2"], **options)

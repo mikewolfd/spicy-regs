@@ -8,13 +8,24 @@ from pathlib import Path
 
 import pyarrow as pa
 
-from spicy_regs.parquet_layout import ParquetWriter
+from spicy_regs.parquet_layout import BufferedParquetWriter, ParquetWriter, table_layout
 from spicy_regs.parquet_rows import write_rows
 
 SOURCES = "sec_issuer_sources"
 FILINGS = "sec_filings"
 FACTS = "sec_reported_facts"
 SCOPES = "sec_fact_scopes"
+#: Annual and quarterly reports. A company that files one of these is a public company here.
+PERIODIC_FORMS = ("10-K", "10-KT", "10-Q", "10-QT", "20-F", "40-F")
+#: Periodic reports, plus the major-event reports of domestic (8-K) and foreign (6-K) companies.
+REPORT_FORMS = (*PERIODIC_FORMS, "8-K", "6-K")
+#: One company's rows stay together, so a reader finds them by the key range of each row group.
+SORT_KEYS = {
+    SOURCES: "cik, kind DESC, continuation NULLS FIRST",
+    FILINGS: "cik, filing_date DESC, accession DESC",
+    FACTS: "cik, taxonomy, concept, unit, period_end DESC, filed_date DESC, observation_id",
+    SCOPES: "cik, taxonomy, concept",
+}
 PROVENANCE = [
     ("source_sha256", pa.string()),
     ("source_url", pa.string()),
@@ -372,6 +383,62 @@ def _validate_concepts(concepts):
     return pairs
 
 
+def _base_form(form: str) -> str:
+    return form.removesuffix("/A")
+
+
+def select_periodic_filers(submissions_zip, *, filing_start: str, filing_end: str) -> list[str]:
+    """CIKs with an annual or quarterly report filed in the window, from SEC bulk ``submissions.zip``.
+
+    Most of the archive is people and funds that never file one. A byte search passes over them, so only
+    likely members are parsed. The build then reads each selected issuer through the validating reader.
+    """
+    from zipfile import ZipFile
+
+    from spicy_docs.sources.sec_edgar import cik, iso_date
+
+    start, end = iso_date(filing_start), iso_date(filing_end)
+    if start > end:
+        raise ValueError("SEC selection window is reversed")
+    markers = tuple(f'"{form}'.encode() for form in PERIODIC_FORMS)
+    selected: set[str] = set()
+    with ZipFile(submissions_zip) as archive:
+        for name in archive.namelist():
+            if not name.startswith("CIK") or (issuer := cik(name[3:13])) in selected:
+                continue
+            body = archive.read(name)
+            if not any(marker in body for marker in markers):
+                continue
+            page = json.loads(body)
+            columns = page["filings"]["recent"] if "filings" in page else page
+            if any(
+                start <= filed <= end and _base_form(form) in PERIODIC_FORMS
+                for form, filed in zip(columns["form"], columns["filingDate"], strict=True)
+            ):
+                selected.add(issuer)
+    if not selected:
+        raise ValueError("SEC bulk submissions archive has no annual or quarterly report in the window")
+    return sorted(selected)
+
+
+def _write_sorted(source: Path, destination: Path, name: str, scratch: Path) -> None:
+    """Rewrite one table in key order, spilling to disk."""
+    import duckdb
+
+    with duckdb.connect() as con:
+        con.execute("SET memory_limit = '2GB'")
+        con.execute("SET preserve_insertion_order = false")
+        con.execute("SET temp_directory = ?", [str(scratch / "duckdb")])
+        reader = con.execute(
+            f"SELECT * FROM read_parquet(?) ORDER BY {SORT_KEYS[name]}", [str(source)]
+        ).to_arrow_reader(50_000)
+        with BufferedParquetWriter(
+            destination, SCHEMAS[name], compression="zstd", layout=table_layout(name)
+        ) as writer:
+            for batch in reader:
+                writer.write_table(pa.Table.from_batches([batch]).cast(SCHEMAS[name]))
+
+
 def build_bulk_tables(
     submissions_zip,
     companyfacts_zip,
@@ -386,12 +453,16 @@ def build_bulk_tables(
     companyfacts_sha256,
     observed_at,
     ciks=None,
+    forms=None,
     batch_size: int = 2_000,
     max_member_bytes: int | None = None,
     max_entries: int | None = None,
     max_nodes: int | None = None,
 ):
-    """Stream SEC bulk ``submissions.zip`` and ``companyfacts.zip`` into the 4 SEC Parquet tables."""
+    """Stream SEC bulk ``submissions.zip`` and ``companyfacts.zip`` into the 4 SEC Parquet tables.
+
+    ``forms`` keeps only filings of those forms and their amendments. The checks still read every filing.
+    """
     from tempfile import TemporaryDirectory
 
 
@@ -415,6 +486,9 @@ def build_bulk_tables(
     if start > end or iso_date(fact_start) > iso_date(fact_end):
         raise ValueError("SEC selection window is reversed")
     concepts = _validate_concepts(concepts)
+    kept_forms = None if forms is None else frozenset(forms)
+    if kept_forms is not None and not kept_forms:
+        raise ValueError("Declare at least one SEC form")
     selected_ciks = None if ciks is None else [cik(item) for item in ciks]
     if selected_ciks is not None and (not selected_ciks or len(selected_ciks) != len(set(selected_ciks))):
         raise ValueError("Declare unique SEC issuer CIKs")
@@ -501,7 +575,9 @@ def build_bulk_tables(
                     if number in acc_set:
                         raise ValueError("SEC submissions repeats an accession across history pages")
                     acc_set.add(number)
-                    if start <= row["filingDate"] <= end:
+                    if start <= row["filingDate"] <= end and (
+                        kept_forms is None or _base_form(row["form"]) in kept_forms
+                    ):
                         emit(
                             FILINGS,
                             {
@@ -679,6 +755,6 @@ def build_bulk_tables(
         destinations = []
         for name in SCHEMAS:
             dest = output_dir / (name + ".parquet")
-            (scratch_dir / (name + ".parquet")).replace(dest)
+            _write_sorted(scratch_dir / (name + ".parquet"), dest, name, scratch_dir)
             destinations.append(dest)
         return tuple(destinations)

@@ -241,6 +241,8 @@ def build_bulk(
     fact_start: str,
     fact_end: str,
     ciks=None,
+    forms=None,
+    public_companies: bool = False,
     observed_at: str | None = None,
     archive_root: Path | None = None,
     read_index: Path | None = None,
@@ -249,21 +251,28 @@ def build_bulk(
     max_nodes: int | None = None,
     evidence_policy: str = "hash_only",
 ):
-    """Stream SEC bulk ``submissions.zip`` and ``companyfacts.zip`` into an evidenced generation."""
+    """Stream SEC bulk ``submissions.zip`` and ``companyfacts.zip`` into an evidenced generation.
+
+    ``public_companies`` selects every company with an annual or quarterly report in the filing window.
+    """
     from datetime import UTC, datetime
 
     from spicy_docs.sources.sec_edgar import COMPANYFACTS_BULK_URL, SUBMISSIONS_BULK_URL
     from spicy_regs.generations import build_generation
     from spicy_regs.native_types import described_schema
     from spicy_regs.pipelines.raw_releases import inherit_read_index
-    from spicy_regs.transforms.build_sec_edgar import SCHEMAS, build_bulk_tables
+    from spicy_regs.transforms.build_sec_edgar import SCHEMAS, build_bulk_tables, select_periodic_filers
 
+    if public_companies and ciks is not None:
+        raise ValueError("Select public companies or explicit CIKs, not both")
     submissions_zip = Path(submissions_zip)
     companyfacts_zip = Path(companyfacts_zip)
     output_dir = Path(output_dir)
     if (output_dir / "candidate").exists() or (output_dir / "generation").exists():
         raise ValueError("Use fresh SEC candidate output paths")
     stamp = observed_at or datetime.now(UTC).isoformat()
+    if public_companies:
+        ciks = select_periodic_filers(submissions_zip, filing_start=filing_start, filing_end=filing_end)
     evidence = CaptureEvidence(output_dir, FAMILY, archive_root=archive_root)
     try:
         snapshot = inherit_read_index(evidence, read_index)
@@ -289,6 +298,8 @@ def build_bulk(
                     "submissions_sha256": sub_receipt["sha256"],
                     "companyfacts_sha256": facts_receipt["sha256"],
                     "ciks": list(ciks) if ciks is not None else None,
+                    "cohort": "annual-or-quarterly-report-in-window" if public_companies else None,
+                    "forms": sorted(forms) if forms is not None else None,
                     "concepts": concepts,
                     "filing_start": filing_start,
                     "filing_end": filing_end,
@@ -312,6 +323,7 @@ def build_bulk(
             companyfacts_sha256=facts_receipt["sha256"],
             observed_at=stamp,
             ciks=ciks,
+            forms=forms,
             max_member_bytes=max_member_bytes,
             max_entries=max_entries,
             max_nodes=max_nodes,
@@ -358,6 +370,12 @@ def main():
     bulk.add_argument("--submissions-zip", type=Path, required=True)
     bulk.add_argument("--companyfacts-zip", type=Path, required=True)
     bulk.add_argument("--cik", action="append", dest="ciks")
+    bulk.add_argument(
+        "--public-companies",
+        action="store_true",
+        help="Every company with an annual or quarterly report in the filing window",
+    )
+    bulk.add_argument("--form", action="append", dest="forms", help="Keep this form and its amendments, repeatable")
     bulk.add_argument("--concept", action="append", required=True, help="taxonomy:concept, repeatable")
     bulk.add_argument("--filing-start", required=True)
     bulk.add_argument("--filing-end", required=True)
@@ -387,6 +405,8 @@ def main():
             fact_start=args.fact_start,
             fact_end=args.fact_end,
             ciks=args.ciks,
+            forms=args.forms,
+            public_companies=args.public_companies,
             archive_root=args.archive_root,
             read_index=args.read_index,
             evidence_policy=args.evidence_policy,

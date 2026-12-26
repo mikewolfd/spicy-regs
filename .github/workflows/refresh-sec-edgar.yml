@@ -1,0 +1,140 @@
+name: Refresh — sec_edgar
+# Weekly refresh of the sec-edgar family: annual, quarterly and major-event reports of every company that
+# files annual or quarterly reports with the SEC, and a few reported figures (docs/sec-edgar.md).
+# Both SEC bulk archives are read whole, so each run replaces the family. A refused archive, an incomplete
+# filing history or a table that shrinks stops the run and keeps the published family.
+# A change to this file on main also publishes. A manual run rehearses unless skip_upload is turned off.
+on:
+  schedule:
+    - cron: '23 7 * * 6'
+  push:
+    branches: [main, claude/project-thread-k86en8]
+    paths: ['.github/workflows/refresh-sec-edgar.yml']
+  workflow_dispatch:
+    inputs:
+      skip_upload:
+        description: 'Build and dry-run without publishing to R2'
+        required: false
+        default: true
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: refresh-sec-edgar
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    env:
+      SKIP_UPLOAD: ${{ github.ref != 'refs/heads/main' || (github.event_name == 'workflow_dispatch' && inputs.skip_upload) }}
+      FILING_START: '2023-01-01'
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          filter: blob:none
+
+      - name: Free preinstalled toolchains
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h /
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v4
+        with:
+          enable-cache: true
+
+      - name: Install pinned dependencies
+        run: uv sync --frozen
+
+      - name: Download the SEC bulk archives and the live index
+        env:
+          R2_PUBLIC_URL: ${{ secrets.R2_PUBLIC_URL || format('https://data.{0}', vars.SPICYREGS_DOMAIN || 'spicygov.ai') }}
+          USER_AGENT: 'SpicyGov/1.0 (https://spicygov.ai; contact@spicygov.ai)'
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/sec" output
+          cd "$RUNNER_TEMP/sec"
+          fetch() {
+            curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
+              --retry 3 --connect-timeout 30 -H "User-Agent: $USER_AGENT" --output "$1" "$2"
+          }
+          fetch submissions.zip https://www.sec.gov/Archives/edgar/daily-index/bulkdata/submissions.zip
+          sleep 1
+          fetch companyfacts.zip https://www.sec.gov/Archives/edgar/daily-index/xbrl/companyfacts.zip
+          fetch live-publication.v2.json "${R2_PUBLIC_URL%/}/publication.v2.json"
+          ls -l
+
+      - name: Build
+        run: |
+          set -euo pipefail
+          export TMPDIR="$RUNNER_TEMP"
+          SEC="$RUNNER_TEMP/sec"
+          TODAY=$(date -u +%F)
+          uv run --frozen python -m spicy_regs.pipelines.sec_edgar build-bulk \
+            --submissions-zip "$SEC/submissions.zip" --companyfacts-zip "$SEC/companyfacts.zip" \
+            --public-companies \
+            --form 10-K --form 10-KT --form 10-Q --form 10-QT --form 20-F --form 40-F --form 8-K --form 6-K \
+            --concept us-gaap:Assets --concept us-gaap:Revenues \
+            --concept us-gaap:RevenueFromContractWithCustomerExcludingAssessedTax \
+            --concept us-gaap:NetIncomeLoss --concept us-gaap:EarningsPerShareDiluted \
+            --filing-start "$FILING_START" --filing-end "$TODAY" \
+            --fact-start "$FILING_START" --fact-end "$TODAY" \
+            --read-index "$SEC/live-publication.v2.json" \
+            --output-dir "$SEC/build" | tee output/build.json
+          uv run --frozen python - "$SEC/build/generation" <<'PY' | tee output/summary.txt
+          import sys
+          from pathlib import Path
+
+          import duckdb
+          import pyarrow.parquet as pq
+
+          for path in sorted(Path(sys.argv[1]).glob("sec_*.parquet")):
+              meta = pq.read_metadata(path)
+              print(path.name, meta.num_rows, "rows", meta.num_row_groups, "row groups", path.stat().st_size, "bytes")
+          root = sys.argv[1]
+          print(duckdb.sql(f"select count(distinct cik), min(filing_date), max(filing_date) from '{root}/sec_filings.parquet'"))
+          print(duckdb.sql(f"select form, count(*) n from '{root}/sec_filings.parquet' group by 1 order by 2 desc"))
+          print(duckdb.sql(f"select concept, unit, count(*) n, count(distinct cik) from '{root}/sec_reported_facts.parquet' group by 1, 2 order by 3 desc limit 12"))
+          PY
+
+      - name: Dry run, then publish
+        env:
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_BUCKET_NAME: ${{ secrets.R2_BUCKET_NAME }}
+          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ZONE_ID: ${{ secrets.CLOUDFLARE_ZONE_ID }}
+        run: |
+          set -euo pipefail
+          export TMPDIR="$RUNNER_TEMP"
+          SEC="$RUNNER_TEMP/sec"
+          EVIDENCE=$(python3 -c 'import json, sys; print(json.loads(open(sys.argv[1]).read().splitlines()[-1])["evidence"])' output/build.json)
+          PRIOR=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["families"].get("sec-edgar", {}).get("artifactDigest", ""))' "$SEC/live-publication.v2.json")
+          ARGS=(--generation "$SEC/build/generation" --family sec-edgar --evidence "$EVIDENCE")
+          if [ -n "$PRIOR" ]; then ARGS+=(--expect-prior "$PRIOR"); fi
+          uv run --frozen publish-local-generation "${ARGS[@]}" --dry-run --output "$SEC/dry-run"
+          cp "$SEC/dry-run/dry-run.json" output/
+          if [ "$SKIP_UPLOAD" = "true" ]; then exit 0; fi
+          uv run --frozen publish-local-generation "${ARGS[@]}" --output "$SEC/publish"
+          cp "$SEC/publish/receipt.json" output/
+
+      - name: Keep the receipts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: refresh-sec-edgar-${{ github.run_id }}-${{ github.run_attempt }}
+          path: output/
+          if-no-files-found: ignore
+          retention-days: 30
