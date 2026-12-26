@@ -156,9 +156,13 @@ def test_distinct_dates_one_sided_ids_and_same_cycle_history(tmp_path):
 
 def _linked_pair(tmp_path, directory):
     manifest = _pair(tmp_path, directory, list(map(_text, directory)))
+    columns = {}
     for join in audit.JOINS:
         (column,) = join.child_columns
-        row = {column: " c00000001\t" if join.has_normalization else ID, **dict(join.child_filter)}
+        columns.setdefault(join.child, {})[column] = (
+            " c00000001\t" if join.has_normalization and join.child_transforms != ("nonempty",) else ID
+        )
+        row = {**columns[join.child], **dict(join.child_filter)}
         if join.child == "fec_committee_history":
             row.update(cycle=2026, organization_type="M", candidate_id=CANDIDATE)
         rows = [row]
@@ -176,7 +180,8 @@ def test_every_link_uses_its_filters_and_missing_targets_are_visible(tmp_path):
     path.write_text(json.dumps(manifest))
     assert audit.main([str(path), "--report", str(out)]) == 0
     report = json.loads(out.read_text())
-    assert set(report["links"]) == set(manifest) - {"fork", "upstream"}
+    assert set(report["links"]) == {audit.link_name(join) for join in audit.JOINS} | {"entity_identifiers"}
+    assert len(report["links"]) == len(audit.JOINS) + 1
     assert all(link["fork"]["rows"] == 1 and link["fork"]["missing"] == 0 for link in report["links"].values())
     assert report["history"]["disputed"] == []
     manifest["entity_identifiers"] = _write(tmp_path, "duplicates", [ENTITY, ENTITY])
@@ -220,6 +225,15 @@ def test_scoped_and_peer_links_allow_partial_but_not_zero_matches(tmp_path):
     assert report["links"]["entity_identifiers"]["fork"]["missing"] == 1
     manifest["fec_filings"] = _write(tmp_path, "filings", filings[:1])
     assert audit.compare(manifest, base=tmp_path)["failed_links"] == ["fec_filings"]
+
+
+def test_each_committee_column_of_one_table_is_reported(tmp_path):
+    manifest = _linked_pair(tmp_path, [_row()])
+    rows = [{"reporting_committee_id": OTHER, "beneficiary_committee_id": ID}]
+    manifest["fec_disbursements"] = _write(tmp_path, "disbursements", rows)
+    report = audit.compare(manifest, base=tmp_path)
+    assert report["failed_links"] == ["fec_disbursements.reporting_committee_id"]
+    assert report["links"]["fec_disbursements.beneficiary_committee_id"]["fork"]["missing"] == 0
 
 
 @pytest.mark.parametrize("literal", ["links[1]", "links?", "links*", "part[1]/links"])
