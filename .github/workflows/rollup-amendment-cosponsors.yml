@@ -1,9 +1,10 @@
 name: Rollup — amendment_cosponsors
-# Manual until a hosted dry run passes; then daily at 05:07 UTC, after the bill (02:00), amendments (02:40) and
-# member jobs and before the 06:25 catalog. GovInfo rewrites the current Congress's ZIPs every day.
+# Daily at 05:07 UTC, after the bill (02:00) and amendments (02:40) jobs and before the 06:25 catalog. GovInfo rewrites the current Congress's ZIPs every day.
 # A run lists all the folders, downloads the ZIPs whose size moved, restores the rest from R2 evidence and rebuilds
 # the table. A run that finds no change publishes nothing and ends green; a failed guard publishes nothing and fails.
 on:
+  schedule:
+    - cron: '7 5 * * *'
   workflow_dispatch:
     inputs:
       skip_upload:
