@@ -616,6 +616,62 @@ _SEARCH_KEY_ENCODINGS = frozenset({"colon", "at", "hex", "raw"})
 _COMPOUND_KEY_ENCODINGS = frozenset({"colon", "at"})
 
 _TABLE_SCOPE_GUIDANCE: dict[str, _TableScopeGuidance] = {
+    "congress_bills": {
+        "usage": (
+            "To find what became law, use stage = 'law', not a bill type. Joint resolutions (hjres and "
+            "sjres) can become law, just like bills. The stages passed_both, cleared and presented mean "
+            "both chambers have passed it but it isn't law yet. For laws since 2013, use Laws passed by "
+            "Congress."
+        ),
+        "limitations": (
+            "The most detailed list of bills here, with stages, sponsors and subjects. The SpicyRegs "
+            "list has only basic details, and the Congressional Tech list has only bills tied to "
+            "committee work, action or laws since 2013, so their counts differ. The stage is worked out "
+            "from the bill's listed actions, and is blank where those weren't read."
+        ),
+    },
+    "roll_call_votes": {
+        "usage": (
+            "Sort and filter by vote_day, which is written year first. The vote_date column is text as "
+            "each chamber printed it, so sorting by it gives the wrong order."
+        ),
+        "limitations": (
+            "Some votes are missing, and votes from earlier Congresses are still being added. A vote with "
+            "no vote_day drops out when you filter by date."
+        ),
+    },
+    "federal_register": {
+        "usage": (
+            "To count new final rules, don't count every document of type Rule. That type also covers "
+            "corrections, delayed effective dates and confirmations of earlier rules. Read the action "
+            "column to tell them apart."
+        ),
+        "limitations": (
+            "The action column is blank on many older documents, so rules and their later corrections "
+            "can't always be separated."
+        ),
+    },
+    "comments": {
+        "usage": (
+            "Count rows as comments posted, not comments received. One posted comment can stand for "
+            "thousands of copies of the same letter. The duplicate_comments column gives that number "
+            "where the agency states it."
+        ),
+        "limitations": (
+            "Covers only comments posted on Regulations.gov. Comments that an agency received another way "
+            "and didn't post there are missing, so an agency's own total can be much higher."
+        ),
+    },
+    "agency_stats": {
+        "usage": (
+            "Read comment_count as comments posted, not comments received. One posted comment can stand "
+            "for thousands of copies of the same letter."
+        ),
+        "limitations": (
+            "Covers only what is posted on Regulations.gov. Agencies that take comments on their own "
+            "websites look smaller than they are, or are missing."
+        ),
+    },
     "nominations": {
         "usage": (
             "One nomination can have several rows, one for each time its status was seen to change. Use "
