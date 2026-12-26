@@ -288,6 +288,7 @@ FAMILY_TABLES: dict[str, tuple[str, ...]] = {
         "geo_cd119_ct_town_bridge",
         "geo_zip_cbsa",
         "geo_zip_cd119",
+        "geo_zip_congressional_districts",
         "geo_zip_county",
     ),
     "gleif-goldencopy": (
@@ -1018,6 +1019,8 @@ _GEOGRAPHY_FIELDS = {
     ("geo_zip_cd119", "district_geoid"): "cd-119",
     ("geo_zip_cd119", "state_abbr"): "state-abbr",
     ("geo_zip_cd119", "state_fips"): "state-fips",
+    ("geo_zip_congressional_districts", "state_abbr"): "state-abbr",
+    ("geo_zip_congressional_districts", "state_fips"): "state-fips",
     ("geo_zip_county", "county_geoid"): "county-fips-2022",
     ("geo_zip_county", "state_abbr"): "state-abbr",
     ("geo_zip_county", "state_fips"): "state-fips",
