@@ -6,10 +6,17 @@ import json
 
 import httpx
 import pytest
-from spicy_docs.sources.legislators import LegislatorsAcquirer, LegislatorsBudget, LegislatorsSourceError
+from spicy_docs.sources.legislators import (
+    LEGISLATORS_CURRENT_URL,
+    LegislatorsAcquirer,
+    LegislatorsBudget,
+    LegislatorsSourceError,
+)
 from spicy_docs.transport.captured import attached_capture
 
+from spicy_regs.source_evidence import CaptureEvidence
 from spicy_regs.sources.member_rosters import ReviewedMemberRosters, SELECTION
+from spicy_regs.transforms.build_members import build_members
 
 
 def capture(*, lis=True):
@@ -49,6 +56,21 @@ def test_selected_rosters_request_and_capture_the_immutable_fork_urls(content_ty
     assert current.capture.content_type == content_type
     assert historical.capture.content_type == content_type
     assert current.file.records[0].name_nickname == "  Literal  "
+
+
+@pytest.mark.parametrize("kept", [True, False])
+def test_the_scheduled_member_build_reads_the_live_files_not_a_pinned_commit(tmp_path, monkeypatch, kept):
+    requests = []
+
+    def answer(self, url, operation, max_bytes):
+        requests.append(url)
+        raise LegislatorsSourceError("stop after the request")
+
+    monkeypatch.setattr(LegislatorsAcquirer, "_acquire", answer)
+    evidence = CaptureEvidence(tmp_path, "members") if kept else None
+    with pytest.raises(LegislatorsSourceError, match="stop after the request"):
+        build_members(tmp_path, evidence=evidence)
+    assert requests == [LEGISLATORS_CURRENT_URL]
 
 
 def test_plain_text_allowance_does_not_change_the_maintained_upstream_reader():

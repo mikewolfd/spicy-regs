@@ -1,8 +1,18 @@
 # Current member preparation
 
-The member build reads both complete community-crosswalk rosters from the
-reviewed fork commit named in `src/spicy_regs/sources/member_rosters.json`.
-Each request uses that immutable URL and checks the response size and digest.
+The scheduled member build reads both complete rosters from the community
+crosswalk's live files each night. From 2026-10-05 it read the reviewed fork
+commit below instead, so no member change after that day arrived, while every
+run succeeded and stamped the rows with its own date. Upstream merged the
+reviewed corrections on 2026-10-24
+([#1067](https://github.com/unitedstates/congress-legislators/pull/1067)), so
+the pin is no longer needed. `scripts/check_rollup_freshness.py` now fails when
+someone casts a vote and `member_terms` has no term for it.
+
+`scripts/prepare_members_native.py`, the one-time conversion described below,
+still reads the fork commit named in
+`src/spicy_regs/sources/member_rosters.json`.
+Each of its requests uses that immutable URL and checks the response size and digest.
 SpicyDocs owns transport, parsing, byte limits and source refusals. The source
 evidence records the requested URL, capture and selected input pin.
 Raw GitHub serves these JSON files as `text/plain`; the adapter admits that
