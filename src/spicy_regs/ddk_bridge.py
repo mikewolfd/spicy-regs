@@ -692,7 +692,9 @@ _TABLE_SCOPE_GUIDANCE: dict[str, _TableScopeGuidance] = {
             "The most detailed list of bills here, with stages, sponsors and subjects. The SpicyRegs "
             "list has only basic details and a slightly different count. The Congressional Tech list is "
             "much shorter: only bills tied to committee work, action or laws since 2013. The stage is "
-            "worked out from the bill's listed actions, so it can lag, and it is blank for bills before 2003."
+            "worked out from the bill's listed actions, so it can lag, and it is blank for bills before 2003. "
+            "Two bills have a wrong law number in Congress's own files: H.R. 766 (119th Congress) didn't "
+            "become law, and S. 2499 (110th) became Public Law 110-173, not 108-173."
         ),
     },
     "roll_call_votes": {
