@@ -655,33 +655,31 @@ _TABLE_SCOPE_GUIDANCE: dict[str, _TableScopeGuidance] = {
     },
     "cms_part_d_drug_spending": {
         "usage": (
-            "The columns hold 2024 only. Figures for 2020 to 2023 are in raw_row_json, under names that "
-            "end in the year, such as Tot_Spndng_2023. Use either the all_manufacturers rows or the "
-            "manufacturer rows, never both."
+            "Pick one benefit_year before you add, because each drug has a row for every year. Use either "
+            "the all_manufacturers rows or the manufacturer rows, never both."
         ),
         "limitations": (
-            "Covers 2020 to 2024. Spending is before rebates, so it is more than Medicare finally paid."
+            "Covers 2020 to 2024. Spending is before rebates, so it is more than Medicare finally paid. "
+            "Drugs that CMS left out of its 2024 file are missing from earlier years too."
         ),
     },
     "cms_part_b_drug_spending": {
         "usage": (
-            "The columns hold 2024 only. Figures for 2020 to 2023 are in raw_row_json, under names that "
-            "end in the year, such as Tot_Spndng_2023."
+            "Pick one benefit_year before you add, because each billing code has a row for every year."
         ),
         "limitations": (
-            "Covers 2020 to 2024. Private Medicare Advantage plans aren't included, and drugs with few "
-            "claims are left out."
+            "Covers 2020 to 2024. Private Medicare Advantage plans aren't included. Drugs with fewer than "
+            "11 claims in 2024 are missing from every year."
         ),
     },
     "cms_medicaid_drug_spending": {
         "usage": (
-            "The columns hold 2024 only. Figures for 2020 to 2023 are in raw_row_json, under names that "
-            "end in the year, such as Tot_Spndng_2023. Use either the all_manufacturers rows or the "
-            "manufacturer rows, never both."
+            "Pick one benefit_year before you add, because each drug has a row for every year. Use either "
+            "the all_manufacturers rows or the manufacturer rows, never both."
         ),
         "limitations": (
             "Covers 2020 to 2024. Spending is before rebates, so it is more than Medicaid finally paid. "
-            "Drugs with few claims are left out."
+            "Drugs with fewer than 11 claims in 2024 are missing from every year."
         ),
     },
     "congress_bills": {

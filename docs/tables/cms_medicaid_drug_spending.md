@@ -4,13 +4,13 @@
 
 **Medicaid spending on drugs**
 
-What Medicaid spent on each drug in one year, in total and on average per unit, such as a tablet. The averages are before state rebates, so they aren't the prices patients pay. Each drug has an overall line and a line for each manufacturer, so use one or the other when you add.
+What Medicaid spent on each drug in each year from 2020 to 2024, in total and on average per unit, such as a tablet. The averages are before state rebates, so they aren't the prices patients pay. Each drug has an overall line and a line for each manufacturer, so use one or the other when you add.
 
 **One row.** One drug and manufacturer, or one drug overall, in one year.
 
-**Technical notes.** Source-reported drug and manufacturer spending for one explicitly selected benefit year, with separate Overall rows and literal source evidence. Grain: One selected source release, benefit year, brand name, generic name and manufacturer. Overall and named manufacturers are alternative aggregation levels and must not be added together.
+**Technical notes.** Source-reported drug and manufacturer spending for each benefit year the release supplies, with separate Overall rows and literal source evidence. Grain: One selected source release, benefit year, brand name, generic name and manufacturer. Overall and named manufacturers are alternative aggregation levels and must not be added together.
 
-**Coverage.** Sampled by design; source coverage is not measured by this schema. The date records this design statement, not a source measurement. The mapper requires one complete admitted Medicaid release and selects its benefit year. Original rows retain other supplied years. This does not establish current prices, net spending, all Medicaid services or beneficiaries or all historical releases. CMS excludes drugs with fewer than 11 claims in the latest year and redacts earlier-year cells below that threshold. A missing drug is not evidence of zero spending. Actual qualification is recorded by the selected generation and retained source evidence. *(measured 2026-10-20)*
+**Coverage.** Sampled by design; source coverage is not measured by this schema. The date records this design statement, not a source measurement. The mapper requires one complete admitted Medicaid release and selects its newest benefit year; earlier years come from the same source rows, and a drug with no figures in a year has no row for it. This does not establish current prices, net spending, all Medicaid services or beneficiaries or all historical releases. CMS excludes drugs with fewer than 11 claims in the latest year and redacts earlier-year cells below that threshold. A missing drug is not evidence of zero spending. Actual qualification is recorded by the selected generation and retained source evidence. *(measured 2026-10-20)*
 
 - **Parquet file:** `cms_medicaid_drug_spending.parquet`
 - **MCP `query_sql` support:** Configured; requires an available artifact.
@@ -19,14 +19,14 @@ What Medicaid spent on each drug in one year, in total and on average per unit, 
 
 | Column | Type | Description |
 | --- | --- | --- |
-| `observation_id` | `VARCHAR` | Digest of the admitted source release, source occurrence and selected benefit year. |
+| `observation_id` | `VARCHAR` | Digest of the admitted source release, source occurrence and benefit year. |
 | `program` | `VARCHAR` | Literal Medicaid program label; this population and its measures are distinct from Part D. |
-| `benefit_year` | `INTEGER` | Explicit selected benefit year; separate from catalog modification and capture dates. |
+| `benefit_year` | `INTEGER` | The year the drugs were used and paid for. Filter to one year before adding, because each drug has a row for every year. Separate from catalog modification and capture dates. |
 | `brand_name` | `VARCHAR` | Literal Brnd_Name. A star marks multiple administration routes and a caret marks an outlier requiring caution with unit spending. Neither marker is interpreted as suppression. |
 | `generic_name` | `VARCHAR` | Literal Gnrc_Name, naming the chemical ingredient. |
 | `manufacturer_name` | `VARCHAR` | Literal Mftr_Name. Overall identifies the source's all-manufacturer row for this drug. |
 | `aggregation_level` | `VARCHAR` | all_manufacturers for the literal Overall row, otherwise manufacturer. Filter one level before comparing or adding spending; do not combine both levels. |
-| `manufacturer_count_raw` | `VARCHAR` | Literal Tot_Mftr; retained separately from the observations' aggregation level. |
+| `manufacturer_count_raw` | `VARCHAR` | Literal Tot_Mftr, stated once for the whole release, so it is NULL on earlier years. |
 | `total_spending_usd` | `DECIMAL(38,12)` | Source reimbursement in USD by Medicaid and non-Medicaid entities, including federal and state reimbursement and dispensing fees, without state rebate deductions. Exact DECIMAL(38,12), never rounded. |
 | `dosage_units` | `DECIMAL(38,12)` | Source dosage units in the lowest dispensable amount; units differ by drug and can be tablets, grams or milliliters. Exact DECIMAL(38,12); do not treat unlike drugs' units as equivalent. |
 | `claims` | `DECIMAL(38,12)` | Source count of prescription fills, including originals and refills, retained as an exact decimal. |
@@ -39,4 +39,4 @@ What Medicaid spent on each drug in one year, in total and on average per unit, 
 | `source_release_digest` | `VARCHAR` | Exact source release digest, distinguishing revisions of the same benefit year. |
 | `source_selection_json` | `VARCHAR` | Exact series, release, versioned distribution, dictionary/catalog digests and population selected by the source reader. |
 | `source_locator_json` | `VARCHAR` | Request URL, original response digest, capture time, page-local JSON pointer and original occurrence ordinal. |
-| `raw_row_json` | `VARCHAR` | Complete literal source row, including all supplied years, unknown fields and missing/blank cells. Retained once per source row rather than repeated for each historical year. |
+| `raw_row_json` | `VARCHAR` | Complete literal source row, including all supplied years, unknown fields and missing/blank cells. On the release's newest year only; NULL on earlier years, whose rows share its source_record_id. |

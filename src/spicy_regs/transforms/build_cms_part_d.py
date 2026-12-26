@@ -37,6 +37,7 @@ def observations(reader, *, year):
         series_title="Medicare Part D Spending by Drug",
         label="Part D",
         map_observation=observation,
+        measures=MEASURES,
     )
 
 
