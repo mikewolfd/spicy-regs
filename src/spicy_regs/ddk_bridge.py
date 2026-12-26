@@ -625,9 +625,9 @@ _TABLE_SCOPE_GUIDANCE: dict[str, _TableScopeGuidance] = {
         ),
         "limitations": (
             "The most detailed list of bills here, with stages, sponsors and subjects. The SpicyRegs "
-            "list has only basic details, and the Congressional Tech list has only bills tied to "
-            "committee work, action or laws since 2013, so their counts differ. The stage is worked out "
-            "from the bill's listed actions, and is blank where those weren't read."
+            "list has only basic details and a slightly different count. The Congressional Tech list is "
+            "much shorter: only bills tied to committee work, action or laws since 2013. The stage is "
+            "worked out from the bill's listed actions, and is blank where those weren't read."
         ),
     },
     "roll_call_votes": {
