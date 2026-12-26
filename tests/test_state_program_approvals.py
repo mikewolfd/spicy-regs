@@ -266,9 +266,9 @@ def test_generation_pins_both_inputs_and_registers_dated_links(tmp_path):
         {mod.TABLE: contract["schema"][0]}, {mod.TABLE: generation / mod.OUTPUT}
     )
     joins = [j for j in table_joins.JOINS if j.child == mod.TABLE]
+    # Not federal_register_document_bodies: the bodies selected are significant rules since 2021, and no approval is one.
     assert {j.parent for j in joins} == {
         "federal_register",
-        "federal_register_document_bodies",
         "federal_register_documents",
         "federal_register_cfr_references",
     }

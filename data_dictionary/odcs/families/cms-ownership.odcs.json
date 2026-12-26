@@ -415,7 +415,7 @@
             {
               "vendor": "spicy-regs",
               "property": "joinKind",
-              "value": "unmeasured"
+              "value": "scope"
             },
             {
               "vendor": "spicy-regs",
@@ -425,12 +425,17 @@
             {
               "vendor": "spicy-regs",
               "property": "baselineKeys",
-              "value": 0
+              "value": 5059
             },
             {
               "vendor": "spicy-regs",
               "property": "baselineMissing",
-              "value": 0
+              "value": 38
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 99.2488
             },
             {
               "vendor": "spicy-regs",
@@ -738,7 +743,7 @@
             {
               "vendor": "spicy-regs",
               "property": "joinKind",
-              "value": "unmeasured"
+              "value": "scope"
             },
             {
               "vendor": "spicy-regs",
@@ -748,12 +753,17 @@
             {
               "vendor": "spicy-regs",
               "property": "baselineKeys",
-              "value": 0
+              "value": 40086
             },
             {
               "vendor": "spicy-regs",
               "property": "baselineMissing",
-              "value": 0
+              "value": 40044
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 0.1047
             },
             {
               "vendor": "spicy-regs",
@@ -775,7 +785,7 @@
             {
               "vendor": "spicy-regs",
               "property": "reason",
-              "value": "Crosswalk from PECOS facility enrollments to Part B cms_medicare_provider (filter downstream to entity_type = 'O'; Part A-only facilities stay unjoined and multi-PAC NPIs require disambiguation)."
+              "value": "Crosswalk from PECOS facility enrollments to Part B cms_medicare_provider (filter downstream to entity_type = 'O'; Part A-only facilities stay unjoined and multi-PAC NPIs require disambiguation). Facilities rarely bill Part B under their own NPI, so almost none match."
             }
           ]
         }
@@ -1209,7 +1219,7 @@
             {
               "vendor": "spicy-regs",
               "property": "joinKind",
-              "value": "unmeasured"
+              "value": "scope"
             },
             {
               "vendor": "spicy-regs",
@@ -1219,12 +1229,17 @@
             {
               "vendor": "spicy-regs",
               "property": "baselineKeys",
-              "value": 0
+              "value": 46893
             },
             {
               "vendor": "spicy-regs",
               "property": "baselineMissing",
-              "value": 0
+              "value": 6160
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 86.8637
             },
             {
               "vendor": "spicy-regs",
@@ -1296,12 +1311,12 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "de38c2155bdd67b7be3e5ca88df5dfebfd60ecd246d62d9edb25bd34069dffb2"
+      "value": "63510331cc6e2f81c312717822f43a04c55ee2e8bdb3a81bc4dccef2e2f499a7"
     },
     {
       "vendor": "spicy-regs",
       "property": "tableJoinsSha256",
-      "value": "b9055c113a2925cf3da680d7bd446c057032f53adb321b6513e8587d25536879"
+      "value": "aafd437c6dce7c1bc04714a474f40b329108859fb5438c61dba64a37473c9242"
     }
   ]
 }

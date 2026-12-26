@@ -2,6 +2,7 @@
 
 import dataclasses
 import json
+from pathlib import Path
 
 import duckdb
 import pyarrow as pa
@@ -10,7 +11,7 @@ import pytest
 
 from scripts import check_table_joins as live
 from spicy_regs import data_dictionary as dd
-from spicy_regs import table_joins
+from spicy_regs import mcp_server, table_joins
 from tests.test_mcp_server import _tool_data
 from tests.test_table_qualification import _index, _serve
 
@@ -157,6 +158,32 @@ def test_the_live_check_holds_each_join_to_its_floor(tmp_path, child, declared, 
     if status == "LAG":
         assert result["examples"] == ["orphan"] and result["missing"] == 1
     assert (status in live.FAILING) == (status in {"BELOW", "UNBASELINED", "EMPTIED"})
+
+
+@pytest.mark.parametrize(("kind", "baseline", "measured", "status"), [
+    # 2026-12-21: 298 lines of laws Table III does not hold yet; 48 new RINs, 21 of them unlisted.
+    ("scope", (2_835, 614), (3_137, 916), "GROWN"),
+    ("scope", (14_531, 1_018), (14_579, 1_039), "GROWN"),
+    # The same day: GPO moved the law number and 32 matched keys left the child. The missing count did not move.
+    ("scope", (2_253, 242), (2_221, 242), "BELOW"),
+    # One matched key lost behind new ones, past the lag allowance.
+    ("scope", (1_000, 100), (1_100, 201), "BELOW"),
+    # A complete join has no unmatched keys to grow by.
+    ("complete", (1_000, 0), (1_100, 50), "BELOW"),
+    # A baseline that matched nothing cannot vouch for a later one.
+    ("scope", (1_000, 1_000), (1_100, 1_100), "OK"),
+])
+def test_a_partial_join_that_only_grew_does_not_fail(kind, baseline, measured, status):
+    keys, missing = baseline
+    assert live.verdict(_declared(keys, missing, kind), *measured)["status"] == status
+    assert (status in live.FAILING) == (status == "BELOW")
+
+
+@pytest.mark.parametrize(("measured", "status"), [((1_685, 272), "OK"), ((1_600, 1_000), "BELOW"), ((1_600, 1_600), "BELOW")])
+def test_a_rolling_join_replaces_its_keys_and_fails_only_on_a_collapse(measured, status):
+    """statute_compilations.current_through_law_number on 2026-12-21: 12 new laws in, three matched ones out."""
+    rolling = dataclasses.replace(_declared(1_676, 260, "scope"), rolling=True)
+    assert live.verdict(rolling, *measured)["status"] == status
 
 
 @pytest.mark.parametrize(("missing", "status"), [(9_216, "LAG"), (9_218, "LAG"), (9_219, "BELOW")])
@@ -332,7 +359,8 @@ def test_incoming_measurement_evidence_is_retrievable_from_the_child(monkeypatch
             detail = incoming["measurement"]
             assert detail["status"] == "see_child_description" and detail["tool"] == "describe_table"
             child = mcp_server._table_joins(detail["arguments"]["table"], measurements=detail["arguments"]["detail"])
-            assert declared in child["outgoing"]
+            # An over-long field comes back as the repository file that holds it.
+            assert {**declared, "measurement": mcp_server._bounded_measurement(declared["measurement"])} in child["outgoing"]
         else:
             assert "measurement" not in incoming
         for key in ("kind", "baseline_keys", "baseline_missing"):
@@ -453,3 +481,14 @@ def test_measured_declared_cardinality_preserves_many_for_amendment_self_join():
     assert bundled_join["expected_cardinality"] == "many"
 
 
+def test_a_detailed_reply_points_to_long_measurement_fields_instead_of_repeating_them():
+    """A split table's file list is in its measurement twice; the reply names where it is held."""
+    declared = {join["parent"]: join for join in mcp_server._joins()["joins"] if join["child"] == "court_opinion_texts"}
+    shown = {join["parent"]: join for join in mcp_server._table_joins("court_opinion_texts", measurements=True)["outgoing"]}
+    assert shown.keys() == declared.keys() and shown
+    for parent, join in shown.items():
+        whole, reply = declared[parent]["measurement"], join["measurement"]
+        assert reply.keys() == whole.keys() and reply["keys"] == whole["keys"]
+        for key in ("sql", "child_urls"):
+            assert reply[key]["status"] == "too_long_for_reply" and reply[key]["held_in"] == whole["receipt"]
+        assert (Path(__file__).resolve().parents[1] / whole["receipt"]).is_file()

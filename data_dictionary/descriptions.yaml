@@ -20995,7 +20995,15 @@ tables:
       have new districts in the 120th: Alabama, California, Florida, Louisiana,
       North Carolina, Ohio, Tennessee, Texas and Utah.
     data_quality: >-
-      __DQ__
+      Measured 2026-12-26 on the 2026Q3 addresses, 39,347 ZIP Codes in each
+      Congress. 2,849 ZIP Codes have another main district in the 120th than in
+      the 119th, all but one in the nine states that changed (42223, Fort
+      Campbell, reaches into Tennessee). The main district isn't the one with the
+      most 2020 housing for 110 ZIP Codes in the 119th and 97 in the 120th, under
+      1% of housing units. No main district is marked for 06059 and 23173 in
+      either Congress, 78656 in the 119th, and 34101 and 76824 in the 120th. Of
+      216 street addresses checked for the 120th, 202 were in the ZIP Code's main
+      district and 215 in a listed one.
     measured_on: '2026-12-26'
     grain: >-
       One Congress, one ZIP Code and one district it reaches into, in one

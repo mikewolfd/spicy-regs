@@ -390,7 +390,7 @@
             {
               "vendor": "spicy-regs",
               "property": "joinKind",
-              "value": "unmeasured"
+              "value": "complete"
             },
             {
               "vendor": "spicy-regs",
@@ -400,12 +400,17 @@
             {
               "vendor": "spicy-regs",
               "property": "baselineKeys",
-              "value": 0
+              "value": 17717
             },
             {
               "vendor": "spicy-regs",
               "property": "baselineMissing",
               "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 100.0
             },
             {
               "vendor": "spicy-regs",
@@ -454,7 +459,7 @@
             {
               "vendor": "spicy-regs",
               "property": "joinKind",
-              "value": "unmeasured"
+              "value": "complete"
             },
             {
               "vendor": "spicy-regs",
@@ -464,12 +469,17 @@
             {
               "vendor": "spicy-regs",
               "property": "baselineKeys",
-              "value": 0
+              "value": 17717
             },
             {
               "vendor": "spicy-regs",
               "property": "baselineMissing",
               "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 100.0
             },
             {
               "vendor": "spicy-regs",
@@ -480,50 +490,6 @@
               "vendor": "spicy-regs",
               "property": "reason",
               "value": "Match the exact selected reference in publisher order on the same dated record."
-            }
-          ]
-        },
-        {
-          "id": "fk-state_program_approvals-document_number_publication_date-to-federal_register_document_bodies-document_number_publication_date",
-          "type": "foreignKey",
-          "from": [
-            "state_program_approvals.document_number",
-            "state_program_approvals.publication_date"
-          ],
-          "to": [
-            "federal_register_document_bodies.document_number",
-            "federal_register_document_bodies.publication_date"
-          ],
-          "customProperties": [
-            {
-              "vendor": "spicy-regs",
-              "property": "joinKind",
-              "value": "unmeasured"
-            },
-            {
-              "vendor": "spicy-regs",
-              "property": "expectedCardinality",
-              "value": "one"
-            },
-            {
-              "vendor": "spicy-regs",
-              "property": "baselineKeys",
-              "value": 0
-            },
-            {
-              "vendor": "spicy-regs",
-              "property": "baselineMissing",
-              "value": 0
-            },
-            {
-              "vendor": "spicy-regs",
-              "property": "targetFamily",
-              "value": "federal-register-bodies"
-            },
-            {
-              "vendor": "spicy-regs",
-              "property": "reason",
-              "value": "The body collection covers a subset of dated rules and proposals. Use a left join and check citation_status."
             }
           ]
         },
@@ -542,7 +508,7 @@
             {
               "vendor": "spicy-regs",
               "property": "joinKind",
-              "value": "unmeasured"
+              "value": "complete"
             },
             {
               "vendor": "spicy-regs",
@@ -552,12 +518,17 @@
             {
               "vendor": "spicy-regs",
               "property": "baselineKeys",
-              "value": 0
+              "value": 17717
             },
             {
               "vendor": "spicy-regs",
               "property": "baselineMissing",
               "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 100.0
             },
             {
               "vendor": "spicy-regs",
@@ -636,12 +607,12 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "de38c2155bdd67b7be3e5ca88df5dfebfd60ecd246d62d9edb25bd34069dffb2"
+      "value": "63510331cc6e2f81c312717822f43a04c55ee2e8bdb3a81bc4dccef2e2f499a7"
     },
     {
       "vendor": "spicy-regs",
       "property": "tableJoinsSha256",
-      "value": "b9055c113a2925cf3da680d7bd446c057032f53adb321b6513e8587d25536879"
+      "value": "aafd437c6dce7c1bc04714a474f40b329108859fb5438c61dba64a37473c9242"
     }
   ]
 }

@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import re
 from datetime import date
 import zipfile
 from pathlib import Path
@@ -916,3 +917,8 @@ def test_census_block_parts_refuse_a_missing_state(tmp_path: Path):
         census_blocks.build(**downloads, output_dir=tmp_path / "out", expected_blocks=4)
     with pytest.raises(ValueError, match="Expected 5 blocks"):
         census_blocks.build(**_census_downloads(tmp_path / "short"), output_dir=tmp_path / "out2", expected_blocks=5)
+
+
+def test_published_descriptions_hold_no_unfilled_placeholder():
+    text = dd.DEFAULT_DESCRIPTIONS.read_text(encoding="utf-8")
+    assert re.findall(r"__[A-Z]{2,}__", text) == []

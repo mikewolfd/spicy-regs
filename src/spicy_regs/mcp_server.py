@@ -3254,10 +3254,23 @@ def _joins() -> dict:
     return json.loads(files("spicy_regs").joinpath("table_joins.json").read_text("utf-8"))
 
 
+#: The longest measurement field a detailed reply repeats. A split table's measurement names every file it read,
+#: twice: in ``child_urls`` and inside ``sql``. For court_opinion_texts that made one reply 69,748 characters.
+MEASUREMENT_FIELD_CHARS = 2_000
+
+
+def _bounded_measurement(measurement: dict) -> dict:
+    """The measurement, with each over-long field replaced by its size and the repository file that holds it whole."""
+    held_in = measurement.get("receipt") or "src/spicy_regs/table_joins.json"
+    return {key: value if (size := len(json.dumps(value, ensure_ascii=False))) <= MEASUREMENT_FIELD_CHARS
+            else {"status": "too_long_for_reply", "characters": size, "held_in": held_in}
+            for key, value in measurement.items()}
+
+
 def _table_joins(table: str, *, measurements: bool) -> dict:
     """The declared joins where ``table`` is the child or the parent, with their baseline.
 
-    Detailed outgoing joins retain complete measurements. Incoming joins retain
+    Detailed outgoing joins retain their measurements (``_bounded_measurement``). Incoming joins retain
     baseline counts and declared cardinality, with an explicit reference to the
     child's detailed description for measurement evidence. Without measurements, every
     join keeps its kind and baseline counts. Incoming groups factor the parent
@@ -3273,6 +3286,8 @@ def _table_joins(table: str, *, measurements: bool) -> dict:
     def shaped(join: dict, *, incoming: bool = False) -> dict:
         shaped = {key: value for key, value in join.items() if measurements or key != "measurement"}
         if not incoming:
+            if shaped.get("measurement"):
+                shaped["measurement"] = _bounded_measurement(shaped["measurement"])
             return shaped
         # The enclosing group names the parent once. Factor its columns only
         # when every incoming declaration uses the same complete key.
@@ -5601,7 +5616,8 @@ def _tools() -> list[Tool]:
         qualification compares live/audited pins, date and disposition.
         not_in_ledger means absent from the publisher ledger, not unevidenced.
         joins gives outgoing/incoming declarations. detail=true adds outgoing
-        measurements and ledger statements; incoming measurements link to the
+        measurements and ledger statements; a field too long for a reply gives
+        the repository file holding it; incoming measurements link to the
         child, retaining baselines. incoming_parent names the parent;
         incoming_parent_columns gives its complete key, otherwise parent_columns
         appears per entry. Missing reason means empty; floor_pct, no measured
