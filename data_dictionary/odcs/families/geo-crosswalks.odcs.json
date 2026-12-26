@@ -8,7 +8,7 @@
   "domain": "RefSpec",
   "dataProduct": "RefSpec",
   "description": {
-    "purpose": "Deterministic ODCS v3.2.0 DataContract for spicy-regs publication family 'geo-crosswalks' (5 table(s)), targeting DDK domain 'RefSpec'.",
+    "purpose": "Deterministic ODCS v3.2.0 DataContract for spicy-regs publication family 'geo-crosswalks' (6 table(s)), targeting DDK domain 'RefSpec'.",
     "usage": "Verify Parquet Arrow schema parity before publishing or consuming generations."
   },
   "tags": [
@@ -1648,7 +1648,7 @@
       "logicalType": "object",
       "physicalType": "parquet",
       "businessName": "ZIP Code to congressional district (119th Congress)",
-      "description": "Which district of the 119th Congress (2025 to January 3, 2027) each ZIP Code is in, with the share of addresses in each when a ZIP Code crosses district lines. Useful for sharing out totals by district.",
+      "description": "Which district of the 119th Congress (2025 to January 3, 2027) each ZIP Code is in, with the share of addresses in each when a ZIP Code crosses district lines. Useful for sharing out totals by district. For other Congresses, use geo_zip_congressional_districts.",
       "properties": [
         {
           "name": "year",
@@ -2216,6 +2216,528 @@
       ]
     },
     {
+      "id": "geo_zip_congressional_districts",
+      "name": "geo_zip_congressional_districts",
+      "physicalName": "geo_zip_congressional_districts.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "ZIP Code to congressional district, by Congress",
+      "description": "Which congressional district each ZIP Code is in, for each Congress. It holds the 119th Congress (to January 3, 2027) and the 120th (from January 3, 2027), so you can see both the old and the new districts. Pick one Congress before you add or join.",
+      "properties": [
+        {
+          "name": "congress",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i32"
+          },
+          "physicalType": "Int32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "INTEGER"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "Number of the Congress whose district lines the row uses. Pick one, or every ZIP Code counts once for each Congress."
+        },
+        {
+          "name": "congress_start",
+          "logicalType": "date",
+          "logicalTypeOptions": {
+            "format": "yyyy-MM-dd"
+          },
+          "physicalType": "Date32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DATE"
+            }
+          ],
+          "description": "First day of this Congress. To find the districts of a date, use the row where congress_start is on or before it and congress_end is after it."
+        },
+        {
+          "name": "congress_end",
+          "logicalType": "date",
+          "logicalTypeOptions": {
+            "format": "yyyy-MM-dd"
+          },
+          "physicalType": "Date32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DATE"
+            }
+          ],
+          "description": "Day the next Congress takes over, at noon. It is also the next Congress's congress_start."
+        },
+        {
+          "name": "year",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i32"
+          },
+          "physicalType": "Int32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "INTEGER"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 2,
+          "description": "Calendar year of the HUD USPS address release. It says how recent the addresses are, not which districts apply."
+        },
+        {
+          "name": "quarter",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i32"
+          },
+          "physicalType": "Int32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "INTEGER"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 3,
+          "description": "Calendar quarter (1 to 4) of the HUD USPS address release."
+        },
+        {
+          "name": "period",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "HUD release as YYYYQn (for example, 2026Q3)."
+        },
+        {
+          "name": "zip5",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 4,
+          "description": "Five-digit ZIP Code, stored as text with leading zeros. A Census ZIP area (ZCTA) can differ from it."
+        },
+        {
+          "name": "zip3",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "First three digits of the ZIP Code."
+        },
+        {
+          "name": "source_cd_geoid",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 5,
+          "description": "The district in HUD's spelling, which writes 1100 where the Census writes 1198 for the District of Columbia. Use district_geoid to join."
+        },
+        {
+          "name": "district_geoid",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "State code plus two-digit district, such as 4837 for Texas District 37. 00 means one district for the whole state and 98 a delegate. The same code can cover a different area in another Congress. NULL where HUD gives no valid district."
+        },
+        {
+          "name": "state_fips",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:entity"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:geography:concept:state-fips"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Two-digit zero-padded Census/ANSI INCITS 38 state, District of Columbia, or territory FIPS code, e.g. 01, 09, 48, 72."
+            }
+          ],
+          "description": "Two-digit Census code of the district's state or territory. NULL when district_geoid is NULL.",
+          "logicalTypeOptions": {
+            "pattern": "^[0-9]{2}$"
+          },
+          "authoritativeDefinitions": [
+            {
+              "type": "canonicalUrl",
+              "url": "https://www.census.gov/programs-surveys/geography/guidance/geo-identifiers.html"
+            },
+            {
+              "type": "canonicalUrl",
+              "url": "https://www.census.gov/library/reference/code-lists/ansi.html"
+            }
+          ]
+        },
+        {
+          "name": "congressional_district",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Two-digit district number within the state: 00 for a state with one district, 98 for a delegate. NULL when district_geoid is NULL."
+        },
+        {
+          "name": "geoid_status",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "How the district code was read: 'canonical', 'normalized_delegate_98', 'hud_unassigned_district' or 'non_represented_territory'."
+        },
+        {
+          "name": "city",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "USPS preferred city name reported by HUD for the ZIP Code."
+        },
+        {
+          "name": "state_abbr",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:entity"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:geography:concept:state-abbr"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Two-letter uppercase USPS/ANSI postal abbreviation for a U.S. state, District of Columbia, territory, or freely associated area, e.g. AL, CT, DC, PR."
+            }
+          ],
+          "description": "Two-letter state or territory of the mailing address. It can differ from the district's state.",
+          "logicalTypeOptions": {
+            "pattern": "^[A-Z]{2}$"
+          },
+          "authoritativeDefinitions": [
+            {
+              "type": "canonicalUrl",
+              "url": "https://pe.usps.com/text/pub28/28apb.htm"
+            },
+            {
+              "type": "canonicalUrl",
+              "url": "https://www.census.gov/library/reference/code-lists/ansi.html"
+            }
+          ]
+        },
+        {
+          "name": "res_ratio",
+          "logicalType": "number",
+          "logicalTypeOptions": {
+            "format": "f64"
+          },
+          "physicalType": "Float64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DOUBLE"
+            }
+          ],
+          "description": "Estimated share of the ZIP Code's home addresses in this district, from 0 to 1. Adds up to 1 for each ZIP Code and Congress, or is 0 where it has no home addresses.",
+          "businessName": "Share of home addresses"
+        },
+        {
+          "name": "bus_ratio",
+          "logicalType": "number",
+          "logicalTypeOptions": {
+            "format": "f64"
+          },
+          "physicalType": "Float64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DOUBLE"
+            }
+          ],
+          "description": "Estimated share of the ZIP Code's business addresses in this district, from 0 to 1. Adds up to 1 for each ZIP Code and Congress, or is 0 where it has none.",
+          "businessName": "Share of business addresses"
+        },
+        {
+          "name": "oth_ratio",
+          "logicalType": "number",
+          "logicalTypeOptions": {
+            "format": "f64"
+          },
+          "physicalType": "Float64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DOUBLE"
+            }
+          ],
+          "description": "Estimated share of the ZIP Code's other addresses in this district, from 0 to 1. Adds up to 1 for each ZIP Code and Congress, or is 0 where it has none.",
+          "businessName": "Share of other addresses"
+        },
+        {
+          "name": "tot_ratio",
+          "logicalType": "number",
+          "logicalTypeOptions": {
+            "format": "f64"
+          },
+          "physicalType": "Float64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DOUBLE"
+            }
+          ],
+          "description": "Estimated share of all the ZIP Code's addresses in this district, from 0 to 1. Adds up to 1 for each ZIP Code and Congress.",
+          "businessName": "Share of all addresses"
+        },
+        {
+          "name": "is_split_zip",
+          "logicalType": "boolean",
+          "physicalType": "Boolean",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BOOLEAN"
+            }
+          ],
+          "description": "TRUE when the ZIP Code reaches into more than one district in this Congress."
+        },
+        {
+          "name": "is_primary_cd",
+          "logicalType": "boolean",
+          "physicalType": "Boolean",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BOOLEAN"
+            }
+          ],
+          "description": "TRUE for the ZIP Code's main district in this Congress, the one with the largest share of addresses. No row is TRUE where that district holds under 5% of the ZIP area's 2020 housing, because the sources disagree."
+        },
+        {
+          "name": "is_non_residential_zip",
+          "logicalType": "boolean",
+          "physicalType": "Boolean",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BOOLEAN"
+            }
+          ],
+          "description": "TRUE when the ZIP Code has no home addresses, such as a PO box ZIP Code."
+        },
+        {
+          "name": "source_sha256",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "SHA-256 digest (sha256:<hex>) of the HUD file the addresses came from."
+        },
+        {
+          "name": "raw_source_sha256",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "SHA-256 digest (sha256:<hex>) of the HUD response the row was read from."
+        },
+        {
+          "name": "geography_authority",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "RefSpec identifier of the rules for composing geographic codes."
+        },
+        {
+          "name": "district_method",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "How the district was assigned. `hud_tract_shares_on_census_blocks`: HUD's address shares by tract, placed on the Census block file. `census_zip_area_housing`: 2020 housing in the ZIP's own Census area, where HUD puts the ZIP in the wrong tract. `hud_district_file`: HUD's own ZIP-to-district file."
+        },
+        {
+          "name": "census_housing_share",
+          "logicalType": "number",
+          "logicalTypeOptions": {
+            "format": "f64"
+          },
+          "physicalType": "Float64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DOUBLE"
+            }
+          ],
+          "description": "Share of the ZIP area's 2020 housing units in this district. NULL for ZIP Codes with no Census ZIP area (ZCTA) or no housing, such as PO box ZIP Codes."
+        },
+        {
+          "name": "census_source_sha256",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "SHA-256 digest (sha256:<hex>) of the table of Census blocks by tract, ZIP area and district that placed the tracts."
+        }
+      ],
+      "dataGranularityDescription": "One Congress, one ZIP Code and one district it reaches into, in one quarterly address release.",
+      "tags": [
+        "subject:reference"
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "863e23a1e040bca4248460a5e35793a8ea9ffca7266e5932d31148a76c3556a0"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Every Congress keeps its own rows when lines change; a new Congress adds rows. Each ZIP's addresses come from HUD's USPS ZIP-to-tract file, the same release for every Congress. Each tract is placed in a district by 2020 Census housing on that Congress's Census block file, measured inside the ZIP's own Census area (ZCTA) where there is one. The rows of the 119th are those of geo_zip_cd119."
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "congress",
+            "year",
+            "quarter",
+            "zip5",
+            "source_cd_geoid"
+          ]
+        }
+      ]
+    },
+    {
       "id": "geo_zip_county",
       "name": "geo_zip_county",
       "physicalName": "geo_zip_county.parquet",
@@ -2745,12 +3267,12 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "30617689957eafc6326118ca3a1ee637a5f70a40ec7295ac770137b72f34bfe2"
+      "value": "75643a025f0ac820023757d6f2963edc6f7e632c4a0fe9ac16b38ae6d43ff969"
     },
     {
       "vendor": "spicy-regs",
       "property": "tableJoinsSha256",
-      "value": "88f12d690f696793c9f0d62589c1189dfa14e4084327a5eef3b3da36dd0a8dee"
+      "value": "b9055c113a2925cf3da680d7bd446c057032f53adb321b6513e8587d25536879"
     }
   ]
 }

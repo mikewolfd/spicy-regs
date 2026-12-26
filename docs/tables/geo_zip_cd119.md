@@ -4,7 +4,7 @@
 
 **ZIP Code to congressional district (119th Congress)**
 
-Which district of the 119th Congress (2025 to January 3, 2027) each ZIP Code is in, with the share of addresses in each when a ZIP Code crosses district lines. Useful for sharing out totals by district.
+Which district of the 119th Congress (2025 to January 3, 2027) each ZIP Code is in, with the share of addresses in each when a ZIP Code crosses district lines. Useful for sharing out totals by district. For other Congresses, use geo_zip_congressional_districts.
 
 **One row.** One ZIP Code and one district it reaches into, in one quarterly release.
 

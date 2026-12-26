@@ -30,6 +30,7 @@ import math
 import re
 from collections import defaultdict
 from dataclasses import dataclass
+from datetime import date
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
@@ -41,6 +42,7 @@ from spicy_regs.transforms.parquet_rows import write_rows
 
 FAMILY = "geo-crosswalks"
 ZIP_CD119_TABLE = "geo_zip_cd119"
+ZIP_DISTRICTS_TABLE = "geo_zip_congressional_districts"
 ZIP_COUNTY_TABLE = "geo_zip_county"
 ZIP_CBSA_TABLE = "geo_zip_cbsa"
 CD119_COUNTY_TABLE = "geo_cd119_county"
@@ -48,19 +50,32 @@ CT_TOWN_BRIDGE_TABLE = "geo_cd119_ct_town_bridge"
 
 TABLES: tuple[str, ...] = (
     ZIP_CD119_TABLE,
+    ZIP_DISTRICTS_TABLE,
     ZIP_COUNTY_TABLE,
     ZIP_CBSA_TABLE,
     CD119_COUNTY_TABLE,
     CT_TOWN_BRIDGE_TABLE,
 )
 
-#: Inputs of ``geo_zip_cd119`` that are not published as tables of their own.
-ZIP_TRACT_INPUT = "hud_zip_tract"
-CENSUS_BLOCKS_INPUT = "census_tract_zcta_cd119"
-INPUTS: tuple[str, ...] = (*TABLES, ZIP_TRACT_INPUT, CENSUS_BLOCKS_INPUT)
+#: Congresses whose district lines ``geo_zip_congressional_districts`` holds. To add one, prepare its block
+#: file with ``pipelines.geo_census_blocks`` and append its number here; earlier Congresses keep their rows.
+CONGRESSES: tuple[int, ...] = (119, 120)
 
-#: Hard published size ceiling for the core tabular geo-crosswalks family (5 MiB).
-MAX_FAMILY_BYTES = 5 * 1024 * 1024
+
+def census_blocks_input(congress: int) -> str:
+    """Name of the input that gives each 2020 Census block's district in one Congress."""
+    return f"census_tract_zcta_cd{congress}"
+
+
+#: Inputs of the ZIP-to-district tables that are not published as tables of their own.
+ZIP_TRACT_INPUT = "hud_zip_tract"
+CENSUS_BLOCKS_INPUTS: dict[int, str] = {congress: census_blocks_input(congress) for congress in CONGRESSES}
+INPUTS: tuple[str, ...] = (
+    *(name for name in TABLES if name != ZIP_DISTRICTS_TABLE), ZIP_TRACT_INPUT, *CENSUS_BLOCKS_INPUTS.values()
+)
+
+#: Hard published size ceiling for the core tabular geo-crosswalks family (8 MiB; each Congress adds about 1 MiB).
+MAX_FAMILY_BYTES = 8 * 1024 * 1024
 #: Required split-ZIP and area-share conservation tolerance (ss-5s7x acceptance criterion).
 RATIO_SUM_TOLERANCE = 0.001
 
@@ -146,9 +161,10 @@ HUD_PACIFIC_COUNTY_PLACEHOLDERS: frozenset[str] = frozenset({"00060", "00064", "
 #: Non-represented territory code emitted by HUD ZIP->CD for Wake Island (ZIP 96898).
 HUD_NON_REPRESENTED_CD_CODES: frozenset[str] = frozenset({"6800"})
 
-#: How ``geo_zip_cd119`` assigned a ZIP's districts.
+#: How a ZIP's districts were assigned.
 METHOD_TRACT = "hud_tract_shares_on_census_blocks"
 METHOD_HUD = "hud_district_file"
+METHOD_ZIP_AREA = "census_zip_area_housing"
 #: A main district holding less than this share of the ZIP area's 2020 housing contradicts the Census lines.
 MIN_PRIMARY_HOUSING_SHARE = 0.05
 #: Refuse a build in which more than this share of ZIPs has no main district for that reason.
@@ -191,6 +207,15 @@ ZIP_CD119_SCHEMA = pa.schema([
     ("census_housing_share", pa.float64()),
     ("hud_primary_district_geoid", pa.string()),
     ("census_source_sha256", pa.string()),
+])
+
+#: The same columns for any Congress, led by the Congress and its dates. HUD's own district is stated only
+#: for the 119th, so it stays in ``geo_zip_cd119``.
+ZIP_DISTRICTS_SCHEMA = pa.schema([
+    ("congress", pa.int32()),
+    ("congress_start", pa.date32()),
+    ("congress_end", pa.date32()),
+    *(field for field in ZIP_CD119_SCHEMA if field.name not in {"congress", "hud_primary_district_geoid"}),
 ])
 
 ZIP_COUNTY_SCHEMA = pa.schema([
@@ -296,6 +321,7 @@ CT_TOWN_BRIDGE_SCHEMA = pa.schema([
 
 SCHEMAS: dict[str, pa.Schema] = {
     ZIP_CD119_TABLE: ZIP_CD119_SCHEMA,
+    ZIP_DISTRICTS_TABLE: ZIP_DISTRICTS_SCHEMA,
     ZIP_COUNTY_TABLE: ZIP_COUNTY_SCHEMA,
     ZIP_CBSA_TABLE: ZIP_CBSA_SCHEMA,
     CD119_COUNTY_TABLE: CD119_COUNTY_SCHEMA,
@@ -679,9 +705,9 @@ def _build_hud_zip_table(
 ) -> dict[str, Any]:
     """Validate, enrich, audit split-ZIP ratios, and write one HUD ZIP crosswalk table."""
     groups, status_counts = _read_hud_zip_groups(verified, kind=kind, expected_period=expected_period)
-    return _write_zip_groups(
-        groups, status_counts, verified, kind=kind, destination=destination, tolerance=tolerance
-    )
+    rows, audit = _rank_zip_groups(groups, status_counts, verified, kind=kind, tolerance=tolerance)
+    write_rows(rows, destination, ZIP_COUNTY_SCHEMA if kind == "zip_county" else ZIP_CBSA_SCHEMA)
+    return {**audit, "output_bytes": destination.stat().st_size}
 
 
 def _check_ratio_sums(
@@ -700,16 +726,15 @@ def _check_ratio_sums(
     return sums
 
 
-def _write_zip_groups(
+def _rank_zip_groups(
     groups: ZipGroups,
     status_counts: dict[str, int],
     verified: VerifiedCorpusFile,
     *,
     kind: str,
-    destination: Path,
     tolerance: float = RATIO_SUM_TOLERANCE,
-) -> dict[str, Any]:
-    """Audit split-ZIP ratios, mark one main target for each ZIP, and write the table."""
+) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """Audit split-ZIP ratios and mark one main target for each ZIP; returns the rows and the audit."""
     raw_col = {
         "zip_cd119": "source_cd_geoid",
         "zip_county": "source_county_geoid",
@@ -719,11 +744,6 @@ def _write_zip_groups(
         "zip_cd119": "is_primary_cd",
         "zip_county": "is_primary_county",
         "zip_cbsa": "is_primary_cbsa",
-    }[kind]
-    schema = {
-        "zip_cd119": ZIP_CD119_SCHEMA,
-        "zip_county": ZIP_COUNTY_SCHEMA,
-        "zip_cbsa": ZIP_CBSA_SCHEMA,
     }[kind]
 
     out_rows: list[dict[str, Any]] = []
@@ -761,8 +781,7 @@ def _write_zip_groups(
             m["is_non_residential_zip"] = is_non_res
             out_rows.append(m)
 
-    write_rows(out_rows, destination, schema)
-    return {
+    return out_rows, {
         "rows": len(out_rows),
         "distinct_zips": len(groups),
         "split_zips": split_zips,
@@ -772,7 +791,6 @@ def _write_zip_groups(
         "zero_oth_zips": zero_zips["oth_ratio"],
         "max_positive_sum_deviation": max_dev,
         "status_counts": dict(sorted(status_counts.items())),
-        "output_bytes": destination.stat().st_size,
         "source_sha256": verified.sha256,
     }
 
@@ -799,13 +817,14 @@ def _tract_key(tract_geoid: str) -> str:
 
 
 class CensusDistrictShares:
-    """2020 Census housing, population and block counts by tract, ZIP area (ZCTA) and 119th district."""
+    """2020 Census housing, population and block counts by tract, ZIP area (ZCTA) and one Congress's district."""
 
     _MEASURES = ("housing_units", "population", "blocks")
 
-    def __init__(self, verified: VerifiedCorpusFile):
+    def __init__(self, verified: VerifiedCorpusFile, congress: int = 119):
         table = pq.read_table(verified.path)
-        required = {"congress", "tract_geoid", "zcta5", "cd_geoid_119", *self._MEASURES}
+        district_column = f"cd_geoid_{congress}"
+        required = {"congress", "tract_geoid", "zcta5", district_column, *self._MEASURES}
         missing = required - set(table.column_names)
         if missing:
             raise ValueError(f"{verified.path.name} missing required columns: {sorted(missing)}")
@@ -816,13 +835,13 @@ class CensusDistrictShares:
         tracts_by_key: dict[str, set[str]] = defaultdict(set)
         seen: set[tuple[str, str | None, str]] = set()
         for row in table.to_pylist():
-            if row["congress"] != 119:
-                raise ValueError(f"Expected 119th Congress blocks only, got congress={row['congress']!r}")
+            if row["congress"] != congress:
+                raise ValueError(f"Expected blocks of Congress {congress} only, got congress={row['congress']!r}")
             tract = str(row["tract_geoid"])
             if _TRACT_RE.fullmatch(tract) is None:
                 raise ValueError(f"Invalid 11-digit Census tract GEOID: {tract!r}")
             zcta = None if row["zcta5"] is None else validate_zip5(row["zcta5"])
-            district = validate_cd119_geoid(str(row["cd_geoid_119"]))
+            district = validate_cd119_geoid(str(row[district_column]))
             if district[:2] != tract[:2]:
                 raise ValueError(f"State mismatch between tract {tract!r} and district {district!r}")
             if (tract, zcta, district) in seen:
@@ -870,6 +889,12 @@ class CensusDistrictShares:
             or self._shares(self._by_tract.get(key, {}), range(2, 3))
         )
 
+    def zip_area_shares(self, zip5: str) -> dict[str, float]:
+        """Share of the ZIP area's 2020 housing in each district; empty without a ZIP area or housing."""
+        counts = self._by_zcta.get(zip5, {})
+        total = sum(counts.values())
+        return {district: count / total for district, count in counts.items() if count} if total else {}
+
     def housing_share(self, zip5: str, district_geoid: str | None) -> float | None:
         """Share of the ZIP area's 2020 housing in the district; None without a ZIP area or housing."""
         counts = self._by_zcta.get(zip5)
@@ -879,106 +904,185 @@ class CensusDistrictShares:
         return counts.get(district_geoid, 0) / total
 
 
-def _build_zip_cd119_table(
+def congress_dates(congress: int) -> tuple[date, date]:
+    """First day of a Congress and the day the next one takes over (both January 3, since the 74th)."""
+    if congress < 74:
+        raise ValueError(f"Congress {congress} did not start on January 3")
+    start = 1787 + 2 * congress
+    return date(start, 1, 3), date(start + 2, 1, 3)
+
+
+_RATIOS = ("res_ratio", "bus_ratio", "oth_ratio", "tot_ratio")
+
+
+def _place_zip(first: dict[str, Any], totals: dict[str, dict[str, float]]) -> list[dict[str, Any]]:
+    """One row for each district the ZIP has addresses in, from its shares by Census district code."""
+    members = []
+    for district, values in totals.items():
+        if not any(values.values()):
+            continue
+        source_code = _CENSUS_TO_HUD_CD119.get(district, district)
+        district_geoid, state_fips, cd_code, status = normalize_hud_cd119(source_code)
+        members.append({
+            **{name: first[name] for name in _SHARED_ZIP_FIELDS},
+            **{name: min(1.0, value) for name, value in values.items()},
+            "source_cd_geoid": source_code,
+            "district_geoid": district_geoid,
+            "state_fips": state_fips,
+            "congressional_district": cd_code,
+            "geoid_status": status,
+        })
+    return members
+
+
+def _place_by_tract(
+    zip5: str, tract_rows: list[dict[str, Any]], census: CensusDistrictShares
+) -> list[dict[str, Any]]:
+    """The ZIP's districts from HUD's tract shares; empty where any tract can't be placed."""
+    totals: dict[str, dict[str, float]] = defaultdict(lambda: dict.fromkeys(_RATIOS, 0.0))
+    for row in tract_rows:
+        shares = census.districts(row["tract_geoid"], zip5)
+        if not shares:
+            return []
+        for district, share in shares.items():
+            for name in _RATIOS:
+                totals[district][name] += row[name] * share
+    return _place_zip(tract_rows[0], totals) if tract_rows else []
+
+
+def _place_by_zip_area(
+    zip5: str, tract_rows: list[dict[str, Any]], census: CensusDistrictShares
+) -> list[dict[str, Any]]:
+    """The ZIP's districts from the 2020 housing in its own Census area; empty where it has none."""
+    shares = census.zip_area_shares(zip5)
+    whole = {name: sum(row[name] for row in tract_rows) for name in _RATIOS}
+    totals = {district: {name: whole[name] * share for name in _RATIOS} for district, share in shares.items()}
+    return _place_zip(tract_rows[0], totals) if tract_rows else []
+
+
+def _zip_district_groups(
+    stated: ZipGroups, tracts: ZipGroups, blocks: dict[int, CensusDistrictShares]
+) -> dict[int, ZipGroups]:
+    """Share out each ZIP's addresses by district in every Congress, from HUD's tract file and the Census lines.
+
+    HUD's own ZIP-to-district file describes the 119th Congress and still puts some ZIPs on lines used before
+    2023. It decides only where HUD gives a ZIP no district at all, and where its district agrees with 2020
+    housing while its tracts don't. Those tracts are wrong in any Congress, so other Congresses then use the
+    housing in the ZIP's own area.
+    """
+    by_congress: dict[int, ZipGroups] = {congress: {} for congress in blocks}
+    for key in sorted(stated.keys() | tracts.keys()):
+        zip5 = key[2]
+        hud_rows, tract_rows = stated.get(key, []), tracts.get(key, [])
+        hud_primary = _main_district(hud_rows)
+        # HUD's tract file files Wake Island under Honolulu; it has no district.
+        represented = not any(m["geoid_status"] == "non_represented_territory" for m in hud_rows)
+        census = blocks[119]
+        placed = _place_by_tract(zip5, tract_rows, census) if represented else []
+        # HUD's tract file places a few ZIPs in the wrong tract; its district can still be right.
+        misplaced = bool(
+            placed
+            and hud_primary
+            and not _housing_supports(census.housing_share(zip5, _main_district(placed)))
+            and _housing_supports(census.housing_share(zip5, hud_primary))
+        )
+        for congress, shares in blocks.items():
+            if congress == 119:
+                use_hud = misplaced or not placed
+                members, method = (hud_rows, METHOD_HUD) if use_hud else (placed, METHOD_TRACT)
+            elif not represented:
+                members, method = hud_rows, METHOD_HUD
+            else:
+                members, method = _place_by_tract(zip5, tract_rows, shares), METHOD_TRACT
+                if misplaced or not members:
+                    members, method = _place_by_zip_area(zip5, tract_rows, shares), METHOD_ZIP_AREA
+            if not members:
+                raise ValueError(f"No source places ZIP {zip5} in a district of Congress {congress}")
+            start, end = congress_dates(congress)
+            by_congress[congress][key] = [
+                {
+                    **member,
+                    "congress": congress,
+                    "congress_start": start,
+                    "congress_end": end,
+                    "district_method": method,
+                    "census_housing_share": shares.housing_share(zip5, member["district_geoid"]),
+                    "hud_primary_district_geoid": hud_primary,
+                    "census_source_sha256": shares.sha256,
+                }
+                for member in members
+            ]
+    return by_congress
+
+
+def _build_zip_district_tables(
     hud_districts: VerifiedCorpusFile,
     hud_tracts: VerifiedCorpusFile,
-    census_blocks: VerifiedCorpusFile,
+    census_blocks: dict[int, VerifiedCorpusFile],
     *,
-    destination: Path,
+    cd119_destination: Path,
+    districts_destination: Path,
     expected_period: str | None = None,
-) -> dict[str, Any]:
-    """Share out each ZIP's addresses by district, from HUD's tract file and the Census 119th lines.
-
-    HUD's own ZIP-to-district file still puts some ZIPs on lines used before 2023, so it is kept only for
-    comparison, and for ZIPs whose tracts the Census blocks don't place.
-    """
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Write the 119th Congress table and the table of every Congress, from one set of assignments."""
     stated, _ = _read_hud_zip_groups(hud_districts, kind="zip_cd119", expected_period=expected_period)
     tracts, _ = _read_hud_zip_groups(hud_tracts, kind="zip_tract", expected_period=expected_period)
     for kind, groups_read in (("zip_cd119", stated), ("zip_tract", tracts)):
         for key, rows in groups_read.items():
             _check_ratio_sums(rows, kind=kind, key=key)
-    census = CensusDistrictShares(census_blocks)
-    ratios = ("res_ratio", "bus_ratio", "oth_ratio", "tot_ratio")
-    groups: ZipGroups = {}
-    status_counts: dict[str, int] = defaultdict(int)
-    methods: dict[str, int] = defaultdict(int)
-    changed = 0
+    blocks = {congress: CensusDistrictShares(verified, congress) for congress, verified in census_blocks.items()}
 
-    for key in sorted(stated.keys() | tracts.keys()):
-        zip5 = key[2]
-        hud_rows = stated.get(key, [])
-        hud_primary = _main_district(hud_rows)
-        # HUD's tract file files Wake Island under Honolulu; it has no district.
-        represented = not any(m["geoid_status"] == "non_represented_territory" for m in hud_rows)
-        placed = [(row, census.districts(row["tract_geoid"], zip5)) for row in tracts.get(key, [])]
-        if represented and placed and all(shares for _, shares in placed):
-            method = METHOD_TRACT
-            totals: dict[str, dict[str, float]] = defaultdict(lambda: dict.fromkeys(ratios, 0.0))
-            for row, shares in placed:
-                for district, share in (shares or {}).items():
-                    for name in ratios:
-                        totals[district][name] += row[name] * share
-            first = placed[0][0]
-            members: list[dict[str, Any]] = []
-            for district, values in totals.items():
-                if not any(values.values()):
-                    continue
-                source_code = _CENSUS_TO_HUD_CD119.get(district, district)
-                district_geoid, state_fips, cd_code, status = normalize_hud_cd119(source_code)
-                members.append({
-                    **{name: first[name] for name in _SHARED_ZIP_FIELDS},
-                    **{name: min(1.0, value) for name, value in values.items()},
-                    "source_cd_geoid": source_code,
-                    "district_geoid": district_geoid,
-                    "state_fips": state_fips,
-                    "congressional_district": cd_code,
-                    "geoid_status": status,
-                })
-            # HUD's tract file places a few ZIPs in the wrong tract; its district can still be right.
-            if (
-                hud_primary
-                and not _housing_supports(census.housing_share(zip5, _main_district(members)))
-                and _housing_supports(census.housing_share(zip5, hud_primary))
-            ):
-                method = METHOD_HUD
-                members = hud_rows
-        elif hud_rows:
-            method = METHOD_HUD
-            members = hud_rows
-        else:
-            raise ValueError(f"No Census block places the tracts of ZIP {zip5}, and HUD states no district for it")
-        methods[method] += 1
-        for member in members:
-            status_counts[member["geoid_status"]] += 1
-            member.update({
-                "congress": 119,
-                "district_method": method,
-                "census_housing_share": census.housing_share(zip5, member["district_geoid"]),
-                "hud_primary_district_geoid": hud_primary,
-                "census_source_sha256": census.sha256,
-            })
-        groups[key] = members
+    audits: dict[int, dict[str, Any]] = {}
+    all_rows: list[dict[str, Any]] = []
+    main: dict[int, dict[str, str | None]] = {}
+    for congress, groups in _zip_district_groups(stated, tracts, blocks).items():
+        status_counts: dict[str, int] = defaultdict(int)
+        methods: dict[str, int] = defaultdict(int)
+        for members in groups.values():
+            methods[members[0]["district_method"]] += 1
+            for member in members:
+                status_counts[member["geoid_status"]] += 1
+        rows, audit = _rank_zip_groups(groups, status_counts, hud_tracts, kind="zip_cd119")
+        main[congress] = {row["zip5"]: row["district_geoid"] for row in rows if row["is_primary_cd"]}
+        unconfirmed = len(groups) - len(main[congress])
+        if unconfirmed > MAX_UNCONFIRMED_ZIP_SHARE * len(groups):
+            raise ValueError(
+                f"{unconfirmed:,} of {len(groups):,} ZIPs have a main district that 2020 Census housing contradicts "
+                f"in Congress {congress}"
+            )
+        audits[congress] = {
+            **audit,
+            "zips_by_method": dict(sorted(methods.items())),
+            "zips_without_main_district": unconfirmed,
+            "census_source_sha256": blocks[congress].sha256,
+        }
+        all_rows.extend(rows)
 
-    audit = _write_zip_groups(groups, status_counts, hud_tracts, kind="zip_cd119", destination=destination)
-    unconfirmed = 0
-    for members in groups.values():
-        primary = next((m["district_geoid"] for m in members if m["is_primary_cd"]), None)
-        if not any(m["is_primary_cd"] for m in members):
-            unconfirmed += 1
-        elif primary != members[0]["hud_primary_district_geoid"]:
-            changed += 1
-    if unconfirmed > MAX_UNCONFIRMED_ZIP_SHARE * len(groups):
-        raise ValueError(
-            f"{unconfirmed:,} of {len(groups):,} ZIPs have a main district that 2020 Census housing contradicts"
-        )
-    return {
-        **audit,
-        "zips_by_method": dict(sorted(methods.items())),
-        "zips_without_main_district": unconfirmed,
+    current = [row for row in all_rows if row["congress"] == 119]
+    for rows, destination, schema in (
+        (current, cd119_destination, ZIP_CD119_SCHEMA),
+        ([{**row, "geoid_status": row["geoid_status"].removesuffix("_119")} for row in all_rows],
+         districts_destination, ZIP_DISTRICTS_SCHEMA),
+    ):
+        write_rows([{name: row[name] for name in schema.names} for row in rows], destination, schema)
+    changed = sum(row["is_primary_cd"] and row["district_geoid"] != row["hud_primary_district_geoid"] for row in current)
+    cd119_audit = {
+        **audits[119],
         "zips_whose_main_district_differs_from_hud": changed,
-        "census_source_sha256": census.sha256,
         "hud_district_source_sha256": hud_districts.sha256,
+        "output_bytes": cd119_destination.stat().st_size,
     }
+    districts_audit = {
+        "rows": len(all_rows),
+        "by_congress": {str(congress): audit for congress, audit in audits.items()},
+        "zips_whose_main_district_differs_from_the_119th": {
+            str(congress): sum(district != main[119].get(zip5) for zip5, district in districts.items())
+            for congress, districts in main.items()
+            if congress != 119
+        },
+        "output_bytes": districts_destination.stat().st_size,
+    }
+    return cd119_audit, districts_audit
 
 
 def _build_cd119_county_table(
@@ -1304,7 +1408,7 @@ def build_geo_crosswalks(
     *,
     zip_cd119_source: Path,
     zip_tract_source: Path,
-    census_blocks_source: Path,
+    census_blocks_sources: dict[int, Path],
     zip_county_source: Path,
     zip_cbsa_source: Path,
     cd119_county_source: Path,
@@ -1313,7 +1417,7 @@ def build_geo_crosswalks(
     expected_hud_period: str | None = None,
     max_family_bytes: int = MAX_FAMILY_BYTES,
 ) -> tuple[dict[str, Path], dict[str, VerifiedCorpusFile], dict[str, Any]]:
-    """Verify local inputs, build all 5 tabular Parquet tables atomically, and enforce < 5 MB ceiling."""
+    """Verify local inputs, build every table atomically, and enforce the family size ceiling."""
     if isinstance(max_family_bytes, bool) or not isinstance(max_family_bytes, int) or max_family_bytes <= 0:
         raise ValueError(f"max_family_bytes must be a positive integer, got {max_family_bytes!r}")
     if expected_hud_period is not None and not re.fullmatch(r"[0-9]{4}Q[1-4]", expected_hud_period):
@@ -1325,12 +1429,15 @@ def build_geo_crosswalks(
     verified = {
         ZIP_CD119_TABLE: verify_corpus_file(zip_cd119_source),
         ZIP_TRACT_INPUT: verify_corpus_file(zip_tract_source),
-        CENSUS_BLOCKS_INPUT: verify_corpus_file(census_blocks_source),
         ZIP_COUNTY_TABLE: verify_corpus_file(zip_county_source),
         ZIP_CBSA_TABLE: verify_corpus_file(zip_cbsa_source),
         CD119_COUNTY_TABLE: verify_corpus_file(cd119_county_source),
         CT_TOWN_BRIDGE_TABLE: verify_corpus_file(ct_town_bridge_source),
     }
+    if set(census_blocks_sources) != set(CONGRESSES):
+        raise ValueError(f"Expected Census blocks for Congresses {CONGRESSES}, got {sorted(census_blocks_sources)}")
+    census_blocks = {congress: verify_corpus_file(census_blocks_sources[congress]) for congress in CONGRESSES}
+    verified.update({CENSUS_BLOCKS_INPUTS[congress]: file for congress, file in census_blocks.items()})
 
     with TemporaryDirectory(dir=output_dir) as scratch:
         scratch_dir = Path(scratch)
@@ -1347,14 +1454,17 @@ def build_geo_crosswalks(
                 "do not match via_ct_town_bridge rows in geo_cd119_county"
             )
 
+        zip_cd119_audit, zip_districts_audit = _build_zip_district_tables(
+            verified[ZIP_CD119_TABLE],
+            verified[ZIP_TRACT_INPUT],
+            census_blocks,
+            cd119_destination=tmp_paths[ZIP_CD119_TABLE],
+            districts_destination=tmp_paths[ZIP_DISTRICTS_TABLE],
+            expected_period=expected_hud_period,
+        )
         audits = {
-            ZIP_CD119_TABLE: _build_zip_cd119_table(
-                verified[ZIP_CD119_TABLE],
-                verified[ZIP_TRACT_INPUT],
-                verified[CENSUS_BLOCKS_INPUT],
-                destination=tmp_paths[ZIP_CD119_TABLE],
-                expected_period=expected_hud_period,
-            ),
+            ZIP_CD119_TABLE: zip_cd119_audit,
+            ZIP_DISTRICTS_TABLE: zip_districts_audit,
             ZIP_COUNTY_TABLE: _build_hud_zip_table(
                 verified[ZIP_COUNTY_TABLE],
                 kind="zip_county",

@@ -19,7 +19,7 @@ from spicy_regs.generations import build_generation
 from spicy_regs.source_evidence import CaptureEvidence
 from spicy_regs.transforms.build_geo_crosswalks import (
     CD119_COUNTY_TABLE,
-    CENSUS_BLOCKS_INPUT,
+    CENSUS_BLOCKS_INPUTS,
     CT_TOWN_BRIDGE_TABLE,
     FAMILY,
     INPUTS,
@@ -38,7 +38,7 @@ DEFAULT_CORPUS_FILENAMES: dict[str, str] = {
     ZIP_COUNTY_TABLE: "hud_zip_county_2026q3.parquet",
     ZIP_CBSA_TABLE: "hud_zip_cbsa_2026q3.parquet",
     ZIP_TRACT_INPUT: "hud_zip_tract_2026q3.parquet",
-    CENSUS_BLOCKS_INPUT: "census_tract_zcta_cd119_2020.parquet",
+    **{name: f"{name}_2020.parquet" for name in CENSUS_BLOCKS_INPUTS.values()},
     CD119_COUNTY_TABLE: "rel2020_cd119_county_2022.parquet",
     CT_TOWN_BRIDGE_TABLE: "rel2020_cd119_ct_town_bridge.parquet",
 }
@@ -52,7 +52,7 @@ def resolve_corpus_inputs(
     *,
     hud_period: str = "2026q3",
 ) -> dict[str, Path]:
-    """Resolve the 7 required local corpus Parquet files for one HUD period slug (e.g. ``2026q3``)."""
+    """Resolve the required local corpus Parquet files for one HUD period slug (e.g. ``2026q3``)."""
     corpus_dir = Path(corpus_dir)
     if not isinstance(hud_period, str):
         raise ValueError(f"hud_period must match ^[0-9]{{4}}q[1-4]$, got {hud_period!r}")
@@ -64,7 +64,7 @@ def resolve_corpus_inputs(
         ZIP_COUNTY_TABLE: corpus_dir / f"hud_zip_county_{slug}.parquet",
         ZIP_CBSA_TABLE: corpus_dir / f"hud_zip_cbsa_{slug}.parquet",
         ZIP_TRACT_INPUT: corpus_dir / f"hud_zip_tract_{slug}.parquet",
-        CENSUS_BLOCKS_INPUT: corpus_dir / "census_tract_zcta_cd119_2020.parquet",
+        **{name: corpus_dir / f"{name}_2020.parquet" for name in CENSUS_BLOCKS_INPUTS.values()},
         CD119_COUNTY_TABLE: corpus_dir / "rel2020_cd119_county_2022.parquet",
         CT_TOWN_BRIDGE_TABLE: corpus_dir / "rel2020_cd119_ct_town_bridge.parquet",
     }
@@ -100,7 +100,7 @@ def build(
         table_paths, verified, audit_summary = build_geo_crosswalks(
             zip_cd119_source=sources[ZIP_CD119_TABLE],
             zip_tract_source=sources[ZIP_TRACT_INPUT],
-            census_blocks_source=sources[CENSUS_BLOCKS_INPUT],
+            census_blocks_sources={congress: sources[name] for congress, name in CENSUS_BLOCKS_INPUTS.items()},
             zip_county_source=sources[ZIP_COUNTY_TABLE],
             zip_cbsa_source=sources[ZIP_CBSA_TABLE],
             cd119_county_source=sources[CD119_COUNTY_TABLE],

@@ -646,10 +646,22 @@ _TABLE_SCOPE_GUIDANCE: dict[str, _TableScopeGuidance] = {
             "A ZIP Code that crosses district lines has a row for each district."
         ),
         "limitations": (
-            "Covers the 119th Congress, which ends on January 3, 2027. Several states, Texas and "
-            "California among them, have new districts after that. Shares are estimates. Where our two "
+            "Covers only the 119th Congress, which ends on January 3, 2027. For the districts after that, "
+            "use ZIP Code to congressional district, by Congress. Shares are estimates. Where our two "
             "sources disagree, no row is marked as the main district. A PO box ZIP Code can be in a "
             "different district from the people who use it."
+        ),
+    },
+    "geo_zip_congressional_districts": {
+        "usage": (
+            "Pick one congress before you add or join, or every ZIP Code counts once for each Congress. Use "
+            "119 for dates before January 3, 2027 and 120 from that day. Compare the two to see which "
+            "ZIP Codes change district. To tell a person who represents them, use their full street address."
+        ),
+        "limitations": (
+            "Holds the 119th and 120th Congresses only. District numbers can repeat while the area changes, "
+            "so never compare a district across Congresses by its number alone. Shares are estimates from "
+            "2026 addresses and 2020 housing. Where our sources disagree, no row is marked as the main district."
         ),
     },
     "cms_part_d_drug_spending": {

@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+from datetime import date
 import zipfile
 from pathlib import Path
 from typing import Any
@@ -146,12 +147,12 @@ _CENSUS_PARTS: list[tuple] = [
 ]
 
 
-def _write_census_blocks(directory: Path, parts: list[tuple]) -> Path:
-    names = ("tract_geoid", "zcta5", "cd_geoid_119", "housing_units", "population", "blocks")
+def _write_census_blocks(directory: Path, parts: list[tuple], congress: int = 119) -> Path:
+    names = ("tract_geoid", "zcta5", f"cd_geoid_{congress}", "housing_units", "population", "blocks")
     return _write_corpus_file(
         directory,
-        "census_tract_zcta_cd119_2020.parquet",
-        [{"congress": 119, **dict(zip(names, part, strict=True))} for part in parts],
+        f"census_tract_zcta_cd{congress}_2020.parquet",
+        [{"congress": congress, **dict(zip(names, part, strict=True))} for part in parts],
         raw_sha256={"cd119": "7" * 64, "zcta": "8" * 64},
         source_urls=["https://www2.census.gov/programs-surveys/decennial/rdo/mapping-files/2025/119-congressional-district-befs/cd119.zip"],
     )
@@ -204,6 +205,9 @@ def _fixture_corpus(tmp_path: Path) -> Path:
         source_urls=["https://www.huduser.gov/hudapi/public/usps?type=1&query=All&year=2026&quarter=3"],
     )
     _write_census_blocks(corpus, _CENSUS_PARTS)
+    # New lines from January 3, 2027: the first tract's part of 78704 leaves District 37.
+    _write_census_blocks(corpus, [(*part[:2], "4810", *part[3:]) if part[:2] == ("48453001301", "78704") else part
+                                  for part in _CENSUS_PARTS], congress=120)
     _write_corpus_file(
         corpus,
         "hud_zip_county_2026q3.parquet",
@@ -748,13 +752,56 @@ def test_main_district_is_withheld_where_census_housing_contradicts_it(tmp_path:
     assert houston[0]["census_housing_share"] == 0.0
 
 
+def test_every_congress_keeps_its_own_rows(tmp_path: Path):
+    corpus = _fixture_corpus(tmp_path)
+    pipeline.build(corpus, tmp_path / "out", hud_period="2026q3")
+    generation = tmp_path / "out/generation"
+    rows = pq.read_table(generation / "geo_zip_congressional_districts.parquet").to_pylist()
+    current = pq.read_table(generation / "geo_zip_cd119.parquet").to_pylist()
+
+    # The 119th's rows are the ones geo_zip_cd119 states.
+    shared = set(rows[0]) - {"congress_start", "congress_end", "geoid_status"}
+    assert [{name: row[name] for name in shared} for row in rows if row["congress"] == 119] == [
+        {name: row[name] for name in shared} for row in current
+    ]
+    assert {(row["congress"], row["congress_start"], row["congress_end"]) for row in rows} == {
+        (119, date(2025, 1, 3), date(2027, 1, 3)),
+        (120, date(2027, 1, 3), date(2029, 1, 3)),
+    }
+    austin = {(r["congress"], r["district_geoid"]): (r["tot_ratio"], r["is_primary_cd"]) for r in rows if r["zip5"] == "78704"}
+    assert austin == {(119, "4837"): (1.0, True), (120, "4810"): (0.6, True), (120, "4837"): (0.4, False)}
+    wake = [(row["congress"], row["district_geoid"]) for row in rows if row["zip5"] == "96898"]
+    assert wake == [(119, None), (120, None)]
+    # HUD's own district describes one Congress only.
+    assert "hud_primary_district_geoid" not in rows[0]
+
+    assert builder.congress_dates(74) == (date(1935, 1, 3), date(1937, 1, 3))
+    with pytest.raises(ValueError, match="did not start on January 3"):
+        builder.congress_dates(73)
+    (corpus / "census_tract_zcta_cd120_2020.parquet").unlink()
+    with pytest.raises((ValueError, FileNotFoundError)):
+        pipeline.build(corpus, tmp_path / "missing", hud_period="2026q3")
+
+
 def test_hud_district_stands_where_only_it_agrees_with_census_housing(tmp_path: Path):
     # HUD's tract for 77020 lies in another district, but its district file names the one the housing is in.
     parts = [part for part in _CENSUS_PARTS if part[1] != "77020"]
     parts += [("48201211100", "77011", "4829", 500, 1200, 12), ("48201999900", "77020", "4818", 800, 1500, 10)]
     corpus = _fixture_corpus(tmp_path)
     _write_census_blocks(corpus, parts)
+    # Next Congress, half the ZIP's own housing gets a new district.
+    _write_census_blocks(corpus, [*parts[:-1], ("48201999900", "77020", "4818", 300, 700, 5),
+                                  ("48201999900", "77020", "4807", 500, 800, 5)], congress=120)
     pipeline.build(corpus, tmp_path / "out", hud_period="2026q3")
+    following = {
+        row["district_geoid"]: (row["tot_ratio"], row["is_primary_cd"], row["district_method"])
+        for row in pq.read_table(tmp_path / "out/generation/geo_zip_congressional_districts.parquet").to_pylist()
+        if row["zip5"] == "77020" and row["congress"] == 120
+    }
+    assert following == {
+        "4807": (0.625, True, builder.METHOD_ZIP_AREA),
+        "4818": (0.375, False, builder.METHOD_ZIP_AREA),
+    }
     rows = pq.read_table(tmp_path / "out/generation/geo_zip_cd119.parquet").to_pylist()
     houston = {row["source_cd_geoid"]: row for row in rows if row["zip5"] == "77020"}
     assert set(houston) == {"4818", "0048"}
@@ -808,6 +855,23 @@ def test_census_block_parts_are_built_from_the_published_downloads(tmp_path: Pat
     assert shares.districts("48453001301", "78704") == {"4837": 1.0}
     with pytest.raises(ValueError, match="Use a fresh"):
         census_blocks.build(**_census_downloads(tmp_path / "again"), output_dir=tmp_path / "out", expected_blocks=4)
+
+
+def test_census_block_parts_name_their_congress(tmp_path: Path):
+    downloads = _census_downloads(tmp_path / "raw")
+    with pytest.raises(ValueError, match="exactly one NationalCD120.txt"):
+        census_blocks.build(**downloads, output_dir=tmp_path / "wrong", congress=120, expected_blocks=4)
+    with zipfile.ZipFile(downloads["districts_zip"]) as archive:
+        lines = archive.read("NationalCD119.txt")
+    with zipfile.ZipFile(downloads["districts_zip"], "w") as archive:
+        archive.writestr("NationalCD120.txt", lines)
+    path, receipt = census_blocks.build(**downloads, output_dir=tmp_path / "out", congress=120, expected_blocks=4)
+    assert path.name == "census_tract_zcta_cd120_2020.parquet"
+    assert "/2027/120-congressional-district-befs/cd120.zip" in receipt["source_urls"][0]
+    shares = builder.CensusDistrictShares(builder.verify_corpus_file(path), 120)
+    assert shares.districts("48453001301", "78704") == {"4837": 1.0}
+    with pytest.raises(ValueError, match="missing required columns"):
+        builder.CensusDistrictShares(builder.verify_corpus_file(path), 119)
 
 
 def test_census_block_parts_refuse_a_missing_state(tmp_path: Path):

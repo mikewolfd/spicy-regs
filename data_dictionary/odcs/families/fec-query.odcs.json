@@ -9530,6 +9530,56 @@
           ]
         },
         {
+          "id": "fk-fec_committee_master_observations-zip-to-geo_zip_congressional_districts-zip5",
+          "type": "foreignKey",
+          "from": "fec_committee_master_observations.zip",
+          "to": "geo_zip_congressional_districts.zip5",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "unmeasured"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "many"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "geo-crosswalks"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "keyNormalization",
+              "value": {
+                "child_transforms": [
+                  "zip5"
+                ],
+                "parent_transforms": [
+                  "identity"
+                ]
+              }
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "The first five digits of the ZIP Code match. Pick one congress first, or every row repeats for each Congress. Share ZIP Codes that cross district lines by tot_ratio."
+            }
+          ]
+        },
+        {
           "id": "fk-fec_committee_master_observations-zip-to-geo_zip_county-zip5",
           "type": "foreignKey",
           "from": "fec_committee_master_observations.zip",
@@ -16547,6 +16597,56 @@
               "vendor": "spicy-regs",
               "property": "reason",
               "value": "FEC disbursement payee postal codes truncated to 5 digits via zip5 join to HUD USPS 119th congressional district crosswalk rows (weight split ZIPs by bus_ratio or tot_ratio)."
+            }
+          ]
+        },
+        {
+          "id": "fk-fec_disbursements-payee_zip-to-geo_zip_congressional_districts-zip5",
+          "type": "foreignKey",
+          "from": "fec_disbursements.payee_zip",
+          "to": "geo_zip_congressional_districts.zip5",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "unmeasured"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "many"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "geo-crosswalks"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "keyNormalization",
+              "value": {
+                "child_transforms": [
+                  "zip5"
+                ],
+                "parent_transforms": [
+                  "identity"
+                ]
+              }
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "The first five digits of the ZIP Code match. Pick one congress first, or every row repeats for each Congress. Share ZIP Codes that cross district lines by tot_ratio."
             }
           ]
         },
@@ -36638,6 +36738,56 @@
           ]
         },
         {
+          "id": "fk-fec_receipts-contributor_zip-to-geo_zip_congressional_districts-zip5",
+          "type": "foreignKey",
+          "from": "fec_receipts.contributor_zip",
+          "to": "geo_zip_congressional_districts.zip5",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "unmeasured"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "many"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "geo-crosswalks"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "keyNormalization",
+              "value": {
+                "child_transforms": [
+                  "zip5"
+                ],
+                "parent_transforms": [
+                  "identity"
+                ]
+              }
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "The first five digits of the ZIP Code match. Pick one congress first, or every row repeats for each Congress. Share ZIP Codes that cross district lines by tot_ratio."
+            }
+          ]
+        },
+        {
           "id": "fk-fec_receipts-contributor_zip-to-geo_zip_county-zip5",
           "type": "foreignKey",
           "from": "fec_receipts.contributor_zip",
@@ -40137,12 +40287,12 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "30617689957eafc6326118ca3a1ee637a5f70a40ec7295ac770137b72f34bfe2"
+      "value": "75643a025f0ac820023757d6f2963edc6f7e632c4a0fe9ac16b38ae6d43ff969"
     },
     {
       "vendor": "spicy-regs",
       "property": "tableJoinsSha256",
-      "value": "88f12d690f696793c9f0d62589c1189dfa14e4084327a5eef3b3da36dd0a8dee"
+      "value": "b9055c113a2925cf3da680d7bd446c057032f53adb321b6513e8587d25536879"
     }
   ]
 }

@@ -12359,6 +12359,266 @@
       }
     },
     {
+      "child": "fec_receipts",
+      "child_columns": [
+        "contributor_zip"
+      ],
+      "parent": "geo_zip_congressional_districts",
+      "parent_columns": [
+        "zip5"
+      ],
+      "kind": "unmeasured",
+      "reason": "The first five digits of the ZIP Code match. Pick one congress first, or every row repeats for each Congress. Share ZIP Codes that cross district lines by tot_ratio.",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "many",
+      "measurement": null,
+      "normalization": {
+        "child_transforms": [
+          "zip5"
+        ],
+        "parent_transforms": [
+          "identity"
+        ]
+      }
+    },
+    {
+      "child": "fec_disbursements",
+      "child_columns": [
+        "payee_zip"
+      ],
+      "parent": "geo_zip_congressional_districts",
+      "parent_columns": [
+        "zip5"
+      ],
+      "kind": "unmeasured",
+      "reason": "The first five digits of the ZIP Code match. Pick one congress first, or every row repeats for each Congress. Share ZIP Codes that cross district lines by tot_ratio.",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "many",
+      "measurement": null,
+      "normalization": {
+        "child_transforms": [
+          "zip5"
+        ],
+        "parent_transforms": [
+          "identity"
+        ]
+      }
+    },
+    {
+      "child": "fec_committee_master_observations",
+      "child_columns": [
+        "zip"
+      ],
+      "parent": "geo_zip_congressional_districts",
+      "parent_columns": [
+        "zip5"
+      ],
+      "kind": "unmeasured",
+      "reason": "The first five digits of the ZIP Code match. Pick one congress first, or every row repeats for each Congress. Share ZIP Codes that cross district lines by tot_ratio.",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "many",
+      "measurement": null,
+      "normalization": {
+        "child_transforms": [
+          "zip5"
+        ],
+        "parent_transforms": [
+          "identity"
+        ]
+      }
+    },
+    {
+      "child": "irs_eo_bmf",
+      "child_columns": [
+        "zip_code"
+      ],
+      "parent": "geo_zip_congressional_districts",
+      "parent_columns": [
+        "zip5"
+      ],
+      "kind": "unmeasured",
+      "reason": "The first five digits of the ZIP Code match. Pick one congress first, or every row repeats for each Congress. Share ZIP Codes that cross district lines by tot_ratio.",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "many",
+      "measurement": null,
+      "normalization": {
+        "child_transforms": [
+          "zip5"
+        ],
+        "parent_transforms": [
+          "identity"
+        ]
+      }
+    },
+    {
+      "child": "irs527_form8871",
+      "child_columns": [
+        "mailing_address_zip_code"
+      ],
+      "parent": "geo_zip_congressional_districts",
+      "parent_columns": [
+        "zip5"
+      ],
+      "kind": "unmeasured",
+      "reason": "The first five digits of the ZIP Code match. Pick one congress first, or every row repeats for each Congress. Share ZIP Codes that cross district lines by tot_ratio.",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "many",
+      "measurement": null,
+      "normalization": {
+        "child_transforms": [
+          "zip5"
+        ],
+        "parent_transforms": [
+          "identity"
+        ]
+      }
+    },
+    {
+      "child": "irs527_contributions",
+      "child_columns": [
+        "contributor_address_zip_code"
+      ],
+      "parent": "geo_zip_congressional_districts",
+      "parent_columns": [
+        "zip5"
+      ],
+      "kind": "unmeasured",
+      "reason": "The first five digits of the ZIP Code match. Pick one congress first, or every row repeats for each Congress. Share ZIP Codes that cross district lines by tot_ratio.",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "many",
+      "measurement": null,
+      "normalization": {
+        "child_transforms": [
+          "zip5"
+        ],
+        "parent_transforms": [
+          "identity"
+        ]
+      }
+    },
+    {
+      "child": "sam_entities",
+      "child_columns": [
+        "zip_code"
+      ],
+      "parent": "geo_zip_congressional_districts",
+      "parent_columns": [
+        "zip5"
+      ],
+      "kind": "unmeasured",
+      "reason": "The first five digits of the ZIP Code match. Pick one congress first, or every row repeats for each Congress. Share ZIP Codes that cross district lines by tot_ratio.",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "many",
+      "measurement": null,
+      "normalization": {
+        "child_transforms": [
+          "zip5"
+        ],
+        "parent_transforms": [
+          "identity"
+        ]
+      }
+    },
+    {
+      "child": "lobbying_filings",
+      "child_columns": [
+        "registrant_zip"
+      ],
+      "parent": "geo_zip_congressional_districts",
+      "parent_columns": [
+        "zip5"
+      ],
+      "kind": "unmeasured",
+      "reason": "The first five digits of the ZIP Code match. Pick one congress first, or every row repeats for each Congress. Share ZIP Codes that cross district lines by tot_ratio.",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "many",
+      "measurement": null,
+      "normalization": {
+        "child_transforms": [
+          "zip5"
+        ],
+        "parent_transforms": [
+          "identity"
+        ]
+      }
+    },
+    {
+      "child": "gsa_iolp_leases",
+      "child_columns": [
+        "zip_code"
+      ],
+      "parent": "geo_zip_congressional_districts",
+      "parent_columns": [
+        "zip5"
+      ],
+      "kind": "unmeasured",
+      "reason": "The first five digits of the ZIP Code match. Pick one congress first, or every row repeats for each Congress. Share ZIP Codes that cross district lines by tot_ratio.",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "many",
+      "measurement": null,
+      "normalization": {
+        "child_transforms": [
+          "zip5"
+        ],
+        "parent_transforms": [
+          "identity"
+        ]
+      }
+    },
+    {
+      "child": "gsa_iolp_properties",
+      "child_columns": [
+        "zip_code"
+      ],
+      "parent": "geo_zip_congressional_districts",
+      "parent_columns": [
+        "zip5"
+      ],
+      "kind": "unmeasured",
+      "reason": "The first five digits of the ZIP Code match. Pick one congress first, or every row repeats for each Congress. Share ZIP Codes that cross district lines by tot_ratio.",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "many",
+      "measurement": null,
+      "normalization": {
+        "child_transforms": [
+          "zip5"
+        ],
+        "parent_transforms": [
+          "identity"
+        ]
+      }
+    },
+    {
       "child": "fec_account_transfers",
       "child_columns": [
         "reporting_committee_id"
@@ -19094,6 +19354,15 @@
         "parent_columns": [
           "zip5"
         ]
+      },
+      {
+        "child_columns": [
+          "registrant_zip"
+        ],
+        "parent_table": "geo_zip_congressional_districts",
+        "parent_columns": [
+          "zip5"
+        ]
       }
     ],
     "lobbying_clients": [
@@ -20019,6 +20288,15 @@
         "parent_columns": [
           "zip5"
         ]
+      },
+      {
+        "child_columns": [
+          "zip_code"
+        ],
+        "parent_table": "geo_zip_congressional_districts",
+        "parent_columns": [
+          "zip5"
+        ]
       }
     ],
     "irs527_form8871": [
@@ -20045,6 +20323,15 @@
           "mailing_address_zip_code"
         ],
         "parent_table": "geo_zip_cd119",
+        "parent_columns": [
+          "zip5"
+        ]
+      },
+      {
+        "child_columns": [
+          "mailing_address_zip_code"
+        ],
+        "parent_table": "geo_zip_congressional_districts",
         "parent_columns": [
           "zip5"
         ]
@@ -20105,6 +20392,15 @@
           "contributor_address_zip_code"
         ],
         "parent_table": "geo_zip_cd119",
+        "parent_columns": [
+          "zip5"
+        ]
+      },
+      {
+        "child_columns": [
+          "contributor_address_zip_code"
+        ],
+        "parent_table": "geo_zip_congressional_districts",
         "parent_columns": [
           "zip5"
         ]
@@ -20333,6 +20629,15 @@
         "parent_columns": [
           "zip5"
         ]
+      },
+      {
+        "child_columns": [
+          "zip_code"
+        ],
+        "parent_table": "geo_zip_congressional_districts",
+        "parent_columns": [
+          "zip5"
+        ]
       }
     ],
     "gsa_iolp_properties": [
@@ -20359,6 +20664,15 @@
           "zip_code"
         ],
         "parent_table": "geo_zip_cd119",
+        "parent_columns": [
+          "zip5"
+        ]
+      },
+      {
+        "child_columns": [
+          "zip_code"
+        ],
+        "parent_table": "geo_zip_congressional_districts",
         "parent_columns": [
           "zip5"
         ]
@@ -20399,6 +20713,15 @@
           "zip_code"
         ],
         "parent_table": "geo_zip_cbsa",
+        "parent_columns": [
+          "zip5"
+        ]
+      },
+      {
+        "child_columns": [
+          "zip_code"
+        ],
+        "parent_table": "geo_zip_congressional_districts",
         "parent_columns": [
           "zip5"
         ]
@@ -21512,6 +21835,15 @@
       },
       {
         "child_columns": [
+          "contributor_zip"
+        ],
+        "parent_table": "geo_zip_congressional_districts",
+        "parent_columns": [
+          "zip5"
+        ]
+      },
+      {
+        "child_columns": [
           "reporting_committee_id"
         ],
         "parent_table": "fec_committees",
@@ -21550,6 +21882,15 @@
       },
       {
         "child_columns": [
+          "payee_zip"
+        ],
+        "parent_table": "geo_zip_congressional_districts",
+        "parent_columns": [
+          "zip5"
+        ]
+      },
+      {
+        "child_columns": [
           "reporting_committee_id"
         ],
         "parent_table": "fec_committees",
@@ -21582,6 +21923,15 @@
           "zip"
         ],
         "parent_table": "geo_zip_county",
+        "parent_columns": [
+          "zip5"
+        ]
+      },
+      {
+        "child_columns": [
+          "zip"
+        ],
+        "parent_table": "geo_zip_congressional_districts",
         "parent_columns": [
           "zip5"
         ]

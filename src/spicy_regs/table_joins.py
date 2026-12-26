@@ -2210,6 +2210,15 @@ JOINS += (
           expected_cardinality="many", child_transforms=("zip5",)),
 )
 
+#: Every ZIP link to the 119th Congress table, repeated for the table that holds each Congress.
+JOINS += tuple(
+    _join(join.child, join.child_columns, "geo_zip_congressional_districts", "zip5", 0, 0, "unmeasured",
+          "The first five digits of the ZIP Code match. Pick one congress first, or every row repeats for each Congress. "
+          "Share ZIP Codes that cross district lines by tot_ratio.",
+          expected_cardinality="many", child_transforms=("zip5",))
+    for join in JOINS if join.parent == "geo_zip_cd119"
+)
+
 #: Links found missing from the catalog on 2026-12-26 (docs/evidence/join-missing-links-2026-12-26.json). Each reason is
 #: the sentence readers see beside the link.
 JOINS += (

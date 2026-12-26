@@ -1,8 +1,9 @@
 # Offline Tabular Geo-Crosswalks (`geo-crosswalks`)
 
-`geo-crosswalks` publishes five compact, pure-tabular Parquet reference tables (`3.20 MiB` total for the `2026Q3` baseline — well below the `5 MiB` family ceiling, requiring zero DuckDB spatial extensions or per-row geocoding API calls):
+`geo-crosswalks` publishes six compact, pure-tabular Parquet reference tables (under the `8 MiB` family ceiling, requiring zero DuckDB spatial extensions or per-row geocoding API calls):
 
 - `geo_zip_cd119`: USPS 5-digit ZIP -> 119th U.S. Congressional District with `res_ratio`, `bus_ratio`, `oth_ratio`, and `tot_ratio` split-ZIP weights. See [How ZIP Codes get a district](#how-zip-codes-get-a-district).
+- `geo_zip_congressional_districts`: the same for each Congress, now the 119th and 120th. See [Keeping each Congress's districts](#keeping-each-congresss-districts).
 - `geo_zip_county`: USPS 5-digit ZIP -> Census 2022+ County / County-Equivalent / Connecticut Planning Region (`09110`–`09190`) with split-ZIP address weights.
 - `geo_zip_cbsa`: USPS 5-digit ZIP -> OMB Core-Based Statistical Area (CBSA) with split-ZIP weights and explicit `is_non_cbsa` flag separating HUD's `'99999'` rural sentinel.
 - `geo_cd119_county`: Census 2020 119th Congressional District -> Census 2022+ County / Connecticut Planning Region relationship table with land/water area (`m^2`) and split-county shares.
@@ -22,6 +23,21 @@ HUD's ZIP-to-district file still puts some ZIP Codes on district lines from befo
 `census_housing_share` holds the share of the ZIP area's 2020 housing in that district, as a check. Where the main district would hold under 5% of it, no row has `is_primary_cd = TRUE`. The build stops if that happens for more than 1% of ZIP Codes. `hud_primary_district_geoid` keeps what HUD's district file said.
 
 The table describes the 119th Congress, which ends on January 3, 2027. Several states have new districts after that. Even a correct table can't say who represents one person in a ZIP Code that crosses lines; that needs the street address.
+
+## Keeping each Congress's districts
+
+`geo_zip_congressional_districts` holds the same assignments for every Congress in `CONGRESSES` (`build_geo_crosswalks.py`), with `congress`, `congress_start` and `congress_end`. Rows of an earlier Congress stay when lines change. `geo_zip_cd119` stays as it is, for the links and queries that use it, and its rows are the 119th's rows here.
+
+To add a Congress:
+
+1. Download its block file from the Census Bureau and run `geo_census_blocks` with `--congress`.
+2. Add its number to `CONGRESSES`, rebuild and publish.
+
+The same steps apply if a court changes a state's lines and the Census Bureau reissues the file; `census_source_sha256` tells the two builds apart. The Census file for the 120th was reissued on October 7, 2026, after the Supreme Court left Missouri's earlier districts in place.
+
+HUD's district file describes only the 119th. Where it showed that HUD's tract is wrong, other Congresses use the 2020 housing in the ZIP's own Census area (`census_zip_area_housing`).
+
+`geo_cd119_county` and `geo_cd119_ct_town_bridge` cover the 119th only. They already have a `congress` column.
 
 ## Identifier Grammar & Edge-Case Conventions
 
@@ -87,10 +103,11 @@ LIMIT 20;
 
 - **Quarterly HUD USPS refresh cadence:** HUD Office of Policy Development and Research publishes updated USPS ZIP crosswalks quarterly (Q1, Q2, Q3, Q4, typically 4–6 weeks after quarter close) via the free HUD User API (`https://www.huduser.gov/hudapi/public/usps?type=<2|3|5>&query=All&year=<YYYY>&quarter=<Q>`, requiring a free registered bearer token).
 - **Congressional boundary refresh cadence:** Census `rel2020_cd119_county_2022` and `rel2020_cd119_ct_town_bridge` stay pinned for the 119th Congress (2025–2027) and will roll to a versioned `cd-120` cohort once Census publishes 120th Congress relationship files.
-- **Census block input (once per Congress):** download `cd119.zip`, `tab20_zcta520_tabblock20_natl.txt` and every state's `<state>2020.pl.zip` from the addresses in `geo_census_blocks.py`, then write `census_tract_zcta_cd119_2020.parquet` and its receipt into the corpus directory:
+- **Census block input (once per Congress):** download the Congress's block file (such as `cd119.zip`), `tab20_zcta520_tabblock20_natl.txt` and every state's `<state>2020.pl.zip` from the addresses in `geo_census_blocks.py`, then write `census_tract_zcta_cd119_2020.parquet` and its receipt into the corpus directory:
 
 ```sh
 uv run python -m spicy_regs.pipelines.geo_census_blocks \
+  --congress 119 \
   --districts-zip "$RAW/cd119.zip" \
   --zip-areas "$RAW/tab20_zcta520_tabblock20_natl.txt" \
   --counts-dir "$RAW/pl" \
@@ -106,4 +123,4 @@ uv run python -m spicy_regs.pipelines.geo_crosswalks \
   --output-dir "$GEO_OUTPUT_DIR"
 ```
 
-The builder verifies every `.sha256.json` companion receipt, enforces RefSpec GEOID grammar and `1.0 +/- 0.001` split-ZIP ratio conservation, enforces the `5 MiB` total family size guard, and emits an ordinary `build_generation` directory ready for `publish-local-generation --family geo-crosswalks`.
+The builder verifies every `.sha256.json` companion receipt, enforces RefSpec GEOID grammar and `1.0 +/- 0.001` split-ZIP ratio conservation, enforces the `8 MiB` total family size guard, and emits an ordinary `build_generation` directory ready for `publish-local-generation --family geo-crosswalks`.

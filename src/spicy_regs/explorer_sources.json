@@ -543,10 +543,10 @@
     },
     "census-blocks-cd119": {
       "id": "census-blocks-cd119",
-      "name": "U.S. Census Bureau 119th Congressional District Block Equivalency File",
+      "name": "U.S. Census Bureau Congressional District Block Equivalency Files (119th and 120th Congress)",
       "url": "https://www.census.gov/geographies/mapping-files/2025/dec/rdo/119-congressional-district-befs.html",
       "kind": "government",
-      "note": "The 119th Congress district of every 2020 Census block, weighted by 2020 housing units from the redistricting files and matched to ZIP areas with the 2020 ZCTA-to-block file."
+      "note": "The district of every 2020 Census block in each Congress, weighted by 2020 housing units from the redistricting files and matched to ZIP areas with the 2020 ZCTA-to-block file."
     }
   },
   "families": {
@@ -2225,6 +2225,12 @@
       ]
     },
     "geo_zip_cd119": {
+      "sources": [
+        "hud-usps-crosswalks",
+        "census-blocks-cd119"
+      ]
+    },
+    "geo_zip_congressional_districts": {
       "sources": [
         "hud-usps-crosswalks",
         "census-blocks-cd119"
