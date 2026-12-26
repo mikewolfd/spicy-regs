@@ -34,6 +34,7 @@ ROLLUPS = {
     "ofac_sanctions_app": rollups.OfacSanctionsRollup,
     "grants_opportunities_app": rollups.GrantsOpportunitiesRollup,
     "house_disbursements_app": rollups.HouseDisbursementsRollup,
+    "amendment_cosponsors_app": rollups.AmendmentCosponsorsRollup,
     "fec_financial_profiles_app": rollups.FecFinancialProfilesRollup,
     "congress_sessions_app": rollups.CongressSessionsRollup,
     "sector_comparisons_app": rollups.SectorComparisonsRollup,

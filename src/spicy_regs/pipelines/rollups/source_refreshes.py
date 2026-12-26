@@ -17,7 +17,7 @@ from loguru import logger
 
 from spicy_regs.env_values import flag_env
 from spicy_regs.pipelines import (
-    administration_policy, congress_sessions, executive_orders, fara, fec_financial_profiles, fec_research_profiles,
+    administration_policy, amendment_cosponsors, congress_sessions, executive_orders, fara, fec_financial_profiles, fec_research_profiles,
     grants_opportunities, house_disbursements, ofac, sector_comparisons, statute_compilations, treasury_fiscal,
 )
 from spicy_regs.pipelines.raw_releases import (
@@ -26,6 +26,7 @@ from spicy_regs.pipelines.raw_releases import (
 from spicy_regs.pipelines.rollups.base import RollupPipeline, Unchanged, make_rollup_app
 from spicy_regs.schemas.house_disbursements import PARTITION_COLUMNS as HOUSE_PARTITIONS, TABLES as HOUSE_TABLES
 from spicy_regs.sources import publication, r2, retained_collections
+from spicy_regs.transforms.congress_scope import congresses_from_env
 from spicy_regs.transforms import (
     build_congress_sessions, build_executive_orders, build_fara, build_fec_financial_profiles,
     build_grants_opportunities, build_ofac, build_statute_compilations, build_treasury_fiscal,
@@ -246,6 +247,59 @@ class HouseDisbursementsRollup(SourceRefreshRollup):
                           transport=self.transport)
         return house_disbursements.refresh(files, added, output_dir, store=evidence.store, evidence=evidence,
                                            transport=self.transport)
+
+
+class AmendmentCosponsorsRollup(SourceRefreshRollup):
+    """Rebuild amendment cosponsors when GovInfo lists a BILLSTATUS ZIP that differs from the published one.
+
+    The unchanged ZIPs are restored from R2 evidence, so the whole table is rebuilt by one path and
+    ``check_refresh`` can hold every row of an unchanged ZIP to the published one. ``SPICY_REGS_CONGRESSES`` (workflow
+    ``spicy_regs_congresses``) names Congresses to download again whatever their listed size.
+    """
+
+    name = amendment_cosponsors.FAMILY
+    output = f"{amendment_cosponsors.TABLE}.parquet"
+    #: The day the run takes as today; ``None`` reads the clock.
+    today: date | None = None
+
+    def reread(self) -> tuple[int, ...]:
+        named = getenv("SPICY_REGS_CONGRESSES", "").strip()
+        return tuple(sorted(set(congresses_from_env("SPICY_REGS_CONGRESSES")))) if named else ()
+
+    def invocation_scope(self) -> dict:
+        return super().invocation_scope() | {"amendment_cosponsors": {"reread": list(self.reread())}}
+
+    def build(self, output_dir: Path) -> Path:
+        from spicy_docs.sources.congress.bulk_status import MAX_BULK_STATUS_BYTES
+
+        evidence, today = self.evidence, self.today or datetime.now(UTC).date()
+        held = amendment_cosponsors.published_archives(evidence, today)
+        if not held:
+            raise RuntimeError(f"{self.name}: the published generation's evidence names no BILLSTATUS ZIP")
+        changed = amendment_cosponsors.changed_archives(evidence, held, today, reread=self.reread(),
+                                                        transport=self.transport)
+        changed = {folder: archive for folder, archive in changed.items()
+                   if folder not in held or archive["sha256"] != held[folder]["sha256"]}
+        if not changed:
+            raise Unchanged(f"GovInfo lists the {len(held)} published BILLSTATUS ZIPs unchanged")
+        logger.info("Rollup {}: {} of {} ZIPs changed: {}", self.name, len(changed), len(held | changed), sorted(changed))
+        restore_originals(evidence.store, [item["sha256"] for folder, item in held.items() if folder not in changed],
+                          getenv("R2_PUBLIC_URL", r2.VERIFIED_PUBLIC_URL), max_bytes=MAX_BULK_STATUS_BYTES,
+                          transport=self.transport)
+        archives = amendment_cosponsors.selected_archives({"archives": list((held | changed).values())})
+        (published,) = self.published_tables(output_dir / "published")
+        table, _ = amendment_cosponsors.retain_and_build(archives, output_dir, evidence, evidence.store)
+        joined = {name: output_dir / "published" / f"{name}.parquet" for name in ("members", "amendments")}
+        for path in joined.values():
+            if not r2.download(path.name, path):
+                raise RuntimeError(f"{self.name}: published {path.name} is required to check the refresh")
+        replaced = {folder: (held[folder]["sha256"], archive["sha256"])
+                    for folder, archive in changed.items() if folder in held}
+        added = [archive["sha256"] for folder, archive in changed.items() if folder not in held]
+        checks = amendment_cosponsors.check_refresh(published, table, replaced, added=added, **joined)
+        evidence.event("amendment-cosponsors-refresh", changed=[list(folder) for folder in sorted(changed)], **checks)
+        logger.info("Rollup {}: {}", self.name, checks)
+        return table
 
 
 class FecFinancialProfilesRollup(SourceRefreshRollup):
@@ -480,6 +534,7 @@ administration_policy_app = make_rollup_app(AdministrationPolicyRollup)
 treasury_fiscal_app = make_rollup_app(TreasuryFiscalRollup)
 executive_orders_app = make_rollup_app(ExecutiveOrdersRollup)
 house_disbursements_app = make_rollup_app(HouseDisbursementsRollup)
+amendment_cosponsors_app = make_rollup_app(AmendmentCosponsorsRollup)
 fec_financial_profiles_app = make_rollup_app(FecFinancialProfilesRollup)
 congress_sessions_app = make_rollup_app(CongressSessionsRollup)
 sector_comparisons_app = make_rollup_app(SectorComparisonsRollup)

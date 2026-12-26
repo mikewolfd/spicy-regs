@@ -1,0 +1,30 @@
+name: Rollup — amendment_cosponsors
+# Manual until a hosted dry run passes; then daily at 05:07 UTC, after the bill (02:00), amendments (02:40) and
+# member jobs and before the 06:25 catalog. GovInfo rewrites the current Congress's ZIPs every day.
+# A run lists all the folders, downloads the ZIPs whose size moved, restores the rest from R2 evidence and rebuilds
+# the table. A run that finds no change publishes nothing and ends green; a failed guard publishes nothing and fails.
+on:
+  workflow_dispatch:
+    inputs:
+      skip_upload:
+        description: 'Skip R2 upload (dry run)'
+        required: false
+        default: true
+        type: boolean
+      congresses:
+        description: 'Optional Congress numbers to download again whatever their listed size (e.g. 118,119)'
+        required: false
+        default: ''
+        type: string
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  run:
+    uses: ./.github/workflows/_rollup.yml
+    secrets: inherit
+    with:
+      command: run-rollup-amendment-cosponsors
+      skip_upload: ${{ github.event_name == 'workflow_dispatch' && inputs.skip_upload || false }}
+      spicy_regs_congresses: ${{ inputs.congresses }}

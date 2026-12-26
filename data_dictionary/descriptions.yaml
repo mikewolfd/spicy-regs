@@ -3906,9 +3906,11 @@ tables:
     identity_columns: [amendment_id, item_ordinal]
     coverage: >-
       True range. Every cosponsor GovInfo BILLSTATUS lists for an amendment of
-      the 108th Congress (2003) through the 119th, read from the 88 retained
-      ZIPs of the 108th-118th and the eight of the 119th retained on December
-      25, 2026. Only Senate amendments list any.
+      the 108th Congress (2003) through the current one, read whole from each
+      Congress's eight folder ZIPs. A ZIP is read again when GovInfo lists it
+      at another size, so a correction that leaves the size alone waits for the
+      next change; a new Congress joins once all eight folders exist. Only
+      Senate amendments list any.
     measured_on: "2026-12-25"
     summary: >-
       Senators who signed on to each other's amendments since 2003,

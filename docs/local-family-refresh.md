@@ -142,7 +142,16 @@ newly partitioned, or growing split tables:
 
 ## amendment-cosponsors
 
-Built from BILLSTATUS ZIPs the raw archive already holds; there is no acquire step. The selection names one ZIP per
+`run-rollup-amendment-cosponsors` refreshes this family. It lists every BILLSTATUS folder from the 108th Congress on,
+downloads the ZIPs listed at another size than the published ones, restores the rest from R2 evidence and rebuilds the
+table (4 minutes and 0.5 GiB of memory on a workstation, 2026-12-26). With no change it leaves the table alone. Closed Congresses are included because GovInfo
+still corrects them. `check_refresh` publishes nothing when a row changed under an unchanged ZIP, a changed ZIP lost
+more than 2% of its entries (and more than 10), a key repeats, or over 1% of rows no longer join `members` or
+`amendments`. A new Congress joins once all eight folders exist, and the run fails if they still do not 45 days after
+it convenes. The workflow's `congresses` input downloads the Congresses it names again whatever their size.
+
+Build by hand after a change to the reader, or to accept a loss the refresh refused. The build reads BILLSTATUS ZIPs the
+raw archive already holds; there is no acquire step. The selection names one ZIP per
 Congress and bill type, and a Congress missing a folder is refused:
 
 ```sh

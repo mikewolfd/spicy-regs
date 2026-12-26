@@ -48,7 +48,6 @@ _HISTORICAL_DISBURSEMENT_FAMILIES = frozenset({"senate-disbursements", *DISBURSE
 #: (docs/court-receipt-archive.md). uscode-editions has none: each edition is added by an explicit decision, after
 #: an independent audit of its original (docs/uscode-editions.md).
 LOCAL_FAMILIES = frozenset({
-    "amendment-cosponsors",
     "gsa-iolp",
     "cbo-data",
     "census-acs",
@@ -100,9 +99,9 @@ LOCAL_FAMILIES = frozenset({
     "white-house-actions",
     *_HISTORICAL_DISBURSEMENT_FAMILIES,
 })
-#: Families a hosted workflow refreshes that a hand build may also publish, for an import too large for the
-#: workflow. Each must be bound to the live generation it read, so it never replaces a later hosted run.
-HOSTED_FAMILIES_BY_HAND = frozenset({"crs-reports"})
+#: Families a hosted workflow refreshes that a hand build may also publish, for an import or a
+#: reviewed change the workflow refuses. Each must be bound to the live generation it read, so it never replaces a later hosted run.
+HOSTED_FAMILIES_BY_HAND = frozenset({"amendment-cosponsors", "crs-reports"})
 RAW_ROOT_ENV = "SPICYGOV_RAW_ROOT"
 #: Either one loosens the publisher's shrink guard (``r2._assert_upload_safe``).
 SHRINK_OVERRIDES = ("R2_ALLOW_SHRINK", "R2_MIN_SIZE_RATIO")
