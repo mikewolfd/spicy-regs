@@ -6,6 +6,7 @@ import argparse
 from collections import Counter
 from collections.abc import Mapping
 from hashlib import sha256
+from importlib import import_module
 import json
 import os
 from pathlib import Path, PurePosixPath
@@ -226,7 +227,7 @@ def _verify_expanded_members(
 ) -> dict[str, int]:
     """Verify every annual total and the reported EINs before an expanded migration."""
     try:
-        from refspec.spicyentities.keys import EinKey
+        EinKey = import_module("refspec.spicyentities.keys").EinKey
     except ImportError as exc:
         raise ValueError("Expanded IRS validation requires the reviewed RefSpec wheel on PYTHONPATH") from exc
 

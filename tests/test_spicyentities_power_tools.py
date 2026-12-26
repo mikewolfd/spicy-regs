@@ -53,6 +53,13 @@ FLAG_CONFLICT = 1 | 4 | 16  # 21: current, source_conflict, conflict (NEVER trav
 FLAG_CYCLE_QUAR = 1 | 8 | 16  # 25: current, cycle_quarantined, conflict (NEVER traverse)
 
 
+def _scalar(con: duckdb.DuckDBPyConnection, sql: str) -> Any:
+    """The one value of a query that must return a row."""
+    row = con.execute(sql).fetchone()
+    assert row is not None, sql
+    return row[0]
+
+
 def _write_rich_v2_publication(
     root: Path,
     *,
@@ -1890,10 +1897,10 @@ def _attach_wavea_artifacts(
                 """
             )
             os.replace(f"{res_p}.new", res_p)
-            max_nidx = con.execute(f"SELECT MAX(node_idx) FROM read_parquet('{nodes_p}')").fetchone()[0]
+            max_nidx = _scalar(con, f"SELECT MAX(node_idx) FROM read_parquet('{nodes_p}')")
             sub2_idx = int(max_nidx) + 1
             mid1_idx = int(
-                con.execute(f"SELECT node_idx FROM read_parquet('{nodes_p}') WHERE entity_id = 'org:mid1'").fetchone()[0]
+                _scalar(con, f"SELECT node_idx FROM read_parquet('{nodes_p}') WHERE entity_id = 'org:mid1'")
             )
             con.execute(
                 f"""
@@ -1907,14 +1914,14 @@ def _attach_wavea_artifacts(
             )
             os.replace(f"{nodes_p}.new", nodes_p)
 
-            kv_row = con.execute(
+            vocab_json = str(_scalar(
+                con,
                 f"SELECT decode(value) FROM parquet_kv_metadata('{topo_p}') "
                 "WHERE decode(key) = 'spicyentities.rel_type_vocab' LIMIT 1"
-            ).fetchone()
-            vocab_json = str(kv_row[0])
+            ))
             vocab = json.loads(vocab_json)
             gleif_rtid = vocab.index("gleif_direct_parent")
-            max_eidx = int(con.execute(f"SELECT MAX(edge_idx) FROM read_parquet('{topo_p}')").fetchone()[0])
+            max_eidx = int(_scalar(con, f"SELECT MAX(edge_idx) FROM read_parquet('{topo_p}')"))
             con.execute(
                 f"""
                 COPY (
@@ -1974,7 +1981,7 @@ def _attach_wavea_artifacts(
             # Refresh manifest digests/sizes/row counts for updated single-part files
             for tbl, fpath in (("organizations", orgs_p), ("entity_resolution", res_p)):
                 raw = fpath.read_bytes()
-                cnt = int(con.execute(f"SELECT COUNT(*) FROM read_parquet('{fpath}')").fetchone()[0])
+                cnt = int(_scalar(con, f"SELECT COUNT(*) FROM read_parquet('{fpath}')"))
                 doc["tables"][tbl]["sha256"] = sha256(raw).hexdigest()
                 doc["tables"][tbl]["bytes"] = len(raw)
                 doc["tables"][tbl]["rows"] = cnt
@@ -1984,7 +1991,7 @@ def _attach_wavea_artifacts(
 
             for gkey, fpath in (("nodes", nodes_p), ("topology", topo_p)):
                 raw = fpath.read_bytes()
-                cnt = int(con.execute(f"SELECT COUNT(*) FROM read_parquet('{fpath}')").fetchone()[0])
+                cnt = int(_scalar(con, f"SELECT COUNT(*) FROM read_parquet('{fpath}')"))
                 doc["graphArtifacts"][gkey]["sha256"] = sha256(raw).hexdigest()
                 doc["graphArtifacts"][gkey]["bytes"] = len(raw)
                 doc["graphArtifacts"][gkey]["rows"] = cnt
@@ -1993,7 +2000,7 @@ def _attach_wavea_artifacts(
             doc["derivedTables"]["ultimate_controllers"]["sha256"] = sha256(raw_duc).hexdigest()
             doc["derivedTables"]["ultimate_controllers"]["bytes"] = len(raw_duc)
             doc["derivedTables"]["ultimate_controllers"]["rows"] = int(
-                con.execute(f"SELECT COUNT(*) FROM read_parquet('{duc_p}')").fetchone()[0]
+                _scalar(con, f"SELECT COUNT(*) FROM read_parquet('{duc_p}')")
             )
 
     pub_path.write_bytes(json.dumps(doc, indent=2).encode("utf-8"))
@@ -2898,13 +2905,13 @@ def test_p1_2_shared_neighbors_skips_degree1_leaves_and_supports_multifamily_fil
 
         # Add a hub org:hub_star with 250 degree-1 leaves + 1 real degree-2 connector org:real_conn -> org:real_peer!
         with duckdb.connect() as con:
-            max_nidx = int(con.execute(f"SELECT MAX(node_idx) FROM read_parquet('{nodes_p}')").fetchone()[0])
-            max_eidx = int(con.execute(f"SELECT MAX(edge_idx) FROM read_parquet('{topo_p}')").fetchone()[0])
-            kv_row = con.execute(
+            max_nidx = int(_scalar(con, f"SELECT MAX(node_idx) FROM read_parquet('{nodes_p}')"))
+            max_eidx = int(_scalar(con, f"SELECT MAX(edge_idx) FROM read_parquet('{topo_p}')"))
+            vocab_json = str(_scalar(
+                con,
                 f"SELECT decode(value) FROM parquet_kv_metadata('{topo_p}') "
                 "WHERE decode(key) = 'spicyentities.rel_type_vocab' LIMIT 1"
-            ).fetchone()
-            vocab_json = str(kv_row[0])
+            ))
             vocab = json.loads(vocab_json)
             gleif_rtid = vocab.index("gleif_direct_parent")
 
@@ -2958,10 +2965,10 @@ def test_p1_2_shared_neighbors_skips_degree1_leaves_and_supports_multifamily_fil
                 doc["graphArtifacts"][gkey]["sha256"] = sha256(raw).hexdigest()
                 doc["graphArtifacts"][gkey]["bytes"] = len(raw)
                 doc["graphArtifacts"][gkey]["rows"] = int(
-                    con.execute(f"SELECT COUNT(*) FROM read_parquet('{fpath}')").fetchone()[0]
+                    _scalar(con, f"SELECT COUNT(*) FROM read_parquet('{fpath}')")
                 )
             raw_res = res_p.read_bytes()
-            cnt_res = int(con.execute(f"SELECT COUNT(*) FROM read_parquet('{res_p}')").fetchone()[0])
+            cnt_res = int(_scalar(con, f"SELECT COUNT(*) FROM read_parquet('{res_p}')"))
             doc["tables"]["entity_resolution"]["sha256"] = sha256(raw_res).hexdigest()
             doc["tables"]["entity_resolution"]["bytes"] = len(raw_res)
             doc["tables"]["entity_resolution"]["rows"] = cnt_res
@@ -3150,7 +3157,7 @@ def test_p2_1_and_p2_2_rekinded_redirect_person_pruning_optional_cols_and_judgem
 
             for part_id, fpath in (("entity_kind=person", id_p_p), ("entity_kind=organization", id_o_p)):
                 raw = fpath.read_bytes()
-                cnt = int(con.execute(f"SELECT COUNT(*) FROM read_parquet('{fpath}')").fetchone()[0])
+                cnt = int(_scalar(con, f"SELECT COUNT(*) FROM read_parquet('{fpath}')"))
                 for part in doc["tables"]["entity_identifiers"]["parts"]:
                     if part["partId"] == part_id:
                         part["sha256"] = sha256(raw).hexdigest()
@@ -3163,7 +3170,7 @@ def test_p2_1_and_p2_2_rekinded_redirect_person_pruning_optional_cols_and_judgem
                 p["rows"] for p in doc["tables"]["entity_identifiers"]["parts"]
             )
             raw_res = res_p.read_bytes()
-            cnt_res = int(con.execute(f"SELECT COUNT(*) FROM read_parquet('{res_p}')").fetchone()[0])
+            cnt_res = int(_scalar(con, f"SELECT COUNT(*) FROM read_parquet('{res_p}')"))
             doc["tables"]["entity_resolution"]["sha256"] = sha256(raw_res).hexdigest()
             doc["tables"]["entity_resolution"]["bytes"] = len(raw_res)
             doc["tables"]["entity_resolution"]["rows"] = cnt_res

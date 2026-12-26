@@ -111,7 +111,7 @@ DRY_RUN_FREE_FLOOR_BYTES = 40 * 1024**3
 BULK_EVIDENCE_BLOB_LIMIT_BYTES = BULK_ARCHIVE_HASH_ONLY_BYTES
 
 
-def _family_schemas(family: str) -> dict | None:
+def _family_schemas(family: str) -> Mapping | None:
     """Declared Arrow ``SCHEMAS`` for local families with explicit Arrow schema modules."""
     if summary_tables := DISBURSEMENT_SUMMARY_FAMILIES.get(family):
         from spicy_regs.schemas.disbursement_summaries import SCHEMAS

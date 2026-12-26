@@ -1725,7 +1725,7 @@ def _parse_and_verify_publication(pointer_url: str, *, expected_sha256: str | No
 def _import_zstandard() -> Any | None:
     """Import optional ``zstandard`` codec for bounded streaming ``.zst`` resolver downloads."""
     try:
-        import zstandard  # ty: ignore[unresolved-import]
+        import zstandard
     except ImportError:
         return None
     return zstandard
@@ -2284,8 +2284,8 @@ def _escape_duckdb_glob(path_str: str) -> str:
 
 
 def _normalize_parquet_paths(paths: Path | Sequence[Path]) -> tuple[Path, ...]:
-    if isinstance(paths, (Path, os.PathLike)):
-        normalized = (Path(paths),)
+    if isinstance(paths, Path):
+        normalized = (paths,)
     elif isinstance(paths, (str, bytes)):
         raise SpicyEntitiesIntegrityError("Expected Path or sequence of Paths for Parquet scan.")
     else:
