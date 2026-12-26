@@ -1742,8 +1742,8 @@ def test_e2e_loopback_pilot_subset_dry_run_publish_full_and_range_readback() -> 
         )
         assert full_readback["release_id"] == pub_receipt["release_id"]
         assert len(full_readback["verified_members"]) == 34
-        assert len(full_readback["verified_iceberg_snapshots"]) == 32
-        assert len(full_readback["verified_schemas"]) == 32
+        assert len(full_readback["verified_iceberg_snapshots"]) == 33
+        assert len(full_readback["verified_schemas"]) == 33
         assert full_readback["verified_schemas"]["bill_sections"]["files_checked"] == 2
         assert full_readback["verified_schemas"]["members"]["files_checked"] == 1
 
