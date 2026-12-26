@@ -30,7 +30,7 @@ comments-reader = ["pyiceberg[pyarrow]==0.12.0"]
 ddk-bridge = ["data-design-kit[rdf]==0.3.4"] # Optional zero-copy DDK + Iceberg v2 catalog bridge (vendored wheel)
 source-readers = [
     "smart-open[s3]==8.0.1", # Conditional seekable S3 streams for remote generation staging
-    "spicy-docs[acquisition,html,pdf,pdf-pypdf,bill-diff,courtlistener-local,word,yaml]==0.85.0+readers.20261225.1",
+    "spicy-docs[acquisition,html,pdf,pdf-pypdf,bill-diff,courtlistener-local,word,yaml]==0.85.0+readers.20261226.1",
     "pypdf==6.14.2", # Qualified PDF text and failure behavior
     "rulespec-artifacts==1.1.4",
     "deltatrack==0.1.0", # spicy-docs' bill-diff extra; git-sourced upstream, so declared here to bind the vendored wheel
@@ -45,7 +45,7 @@ resolver = ["spicy-docs-persons==0.1.0"]
 # Checkout pipelines use the pinned source wheels; base CLI/MCP installs do not.
 source-readers = [
     "smart-open[s3]==8.0.1", # Conditional seekable S3 streams for remote generation staging
-    "spicy-docs[acquisition,html,pdf,pdf-pypdf,bill-diff,courtlistener-local,word,yaml]==0.85.0+readers.20261225.1",
+    "spicy-docs[acquisition,html,pdf,pdf-pypdf,bill-diff,courtlistener-local,word,yaml]==0.85.0+readers.20261226.1",
     "pypdf==6.14.2", # Qualified PDF text and failure behavior
     "rulespec-artifacts==1.1.4",
     "deltatrack==0.1.0", # spicy-docs' bill-diff extra; git-sourced upstream, so declared here to bind the vendored wheel
@@ -178,7 +178,7 @@ data = { purelib = "packaging/purelib" }
 [tool.uv.sources]
 spicy-docs-persons = { url = "https://raw.githubusercontent.com/Formspec-Labs/RefSpec/0053f9c8e5003ded2317695cbc85cb77cd95140d/vendor/spicy_docs_persons-0.1.0-py3-none-any.whl" }
 spicy-docs-citations = { path = "vendor/spicy_docs_citations-1.2.3+ss.kew8.20261207.43-py3-none-any.whl" }
-spicy-docs = { path = "vendor/spicy_docs-0.85.0+readers.20261225.1-py3-none-any.whl" }
+spicy-docs = { path = "vendor/spicy_docs-0.85.0+readers.20261226.1-py3-none-any.whl" }
 rulespec-artifacts = { path = "vendor/rulespec_artifacts-1.1.4-py3-none-any.whl" }
 deltatrack = { path = "vendor/deltatrack-0.1.0-py3-none-any.whl" }
 data-design-kit = { path = "vendor/data_design_kit-0.3.4-py3-none-any.whl" }
