@@ -2,8 +2,11 @@
 
 The published family covers every company that filed an annual or quarterly
 report (10-K, 10-Q, 20-F, 40-F, or a transition report) since 2023-01-01. It
-holds those reports, the companies' 8-K and 6-K event reports, and five reported
-figures: assets, two revenue concepts, net income and diluted earnings per share.
+holds those reports, the companies' 8-K and 6-K event reports, and four reported
+figures: assets, revenue, net income and earnings per share. Companies choose the
+XBRL concept, so revenue is read from five of them, net income from three and
+earnings per share from two. For revenue a bank uses `RevenuesNetOfInterestExpense`
+and a utility `RegulatedAndUnregulatedOperatingRevenue`.
 Insider trades and other forms are left out; `sec_dera_form345_owners` lists
 insiders. `.github/workflows/refresh-sec-edgar.yml` rebuilds it every Saturday
 from the SEC's two bulk archives with `build-bulk --public-companies`.

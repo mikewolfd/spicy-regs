@@ -93,7 +93,11 @@ jobs:
             --form 10-K --form 10-KT --form 10-Q --form 10-QT --form 20-F --form 40-F --form 8-K --form 6-K \
             --concept us-gaap:Assets --concept us-gaap:Revenues \
             --concept us-gaap:RevenueFromContractWithCustomerExcludingAssessedTax \
-            --concept us-gaap:NetIncomeLoss --concept us-gaap:EarningsPerShareDiluted \
+            --concept us-gaap:RevenueFromContractWithCustomerIncludingAssessedTax \
+            --concept us-gaap:RevenuesNetOfInterestExpense --concept us-gaap:RegulatedAndUnregulatedOperatingRevenue \
+            --concept us-gaap:NetIncomeLoss --concept us-gaap:ProfitLoss \
+            --concept us-gaap:NetIncomeLossAvailableToCommonStockholdersBasic \
+            --concept us-gaap:EarningsPerShareDiluted --concept us-gaap:EarningsPerShareBasic \
             --filing-start "$FILING_START" --filing-end "$TODAY" \
             --fact-start "$FILING_START" --fact-end "$TODAY" \
             --read-index "$(ls "$SEC"/live/publication.v2/*.json)" \
