@@ -209,6 +209,7 @@ def test_lobbying_cli_alerts_on_old_or_missing_newest_posting(tmp_path, monkeypa
         pytest.fail("a single-table freshness check must not read comment coverage")
 
     monkeypatch.setattr(freshness, "read_comment_counts", unrelated_comment_read)
+    monkeypatch.setattr(freshness, "read_votes_without_a_term", unrelated_comment_read)
     monkeypatch.setattr("sys.argv", ["check-freshness", "--table", "lobbying_filings", "--today", "2026-11-06",
                                     "--state-file", str(tmp_path / "history.json")])
     assert freshness.main() == expected
@@ -298,6 +299,23 @@ def test_comment_coverage_reads_per_agency_rows_from_the_published_index(tmp_pat
     pq.write_table(pa.table({"agency_code": ["VA", "VA", "EPA", None], "row_count": [10, 5, 7, 3]}),
                    tmp_path / "comments_index.parquet")
     assert freshness.read_comment_counts(str(tmp_path)) == {"VA": 15, "EPA": 7}
+
+
+def test_a_recent_cast_vote_with_no_member_term_means_the_roster_is_behind(tmp_path):
+    """The roster stopped at 2026-10-05 while every run succeeded; a new member's votes were the first sign."""
+    pq.write_table(pa.table({"vote_id": ["old", "new"], "vote_day": ["2026-09-01", "2026-11-30"]}),
+                   tmp_path / "roll_call_votes.parquet")
+    pq.write_table(pa.table({
+        "vote_id": ["old", "new", "new", "new"], "member_key": ["T1", "T1", "S1", "A1"],
+        "member_name": ["Tedford", "Tedford", "Scott", "Adams"], "chamber": ["house"] * 4,
+        "position_normalized": ["yea", "nay", "not_voting", "yea"],
+    }), tmp_path / "member_votes.parquet")
+    pq.write_table(pa.table({"vote_id": ["new"], "member_key": ["A1"]}), tmp_path / "member_vote_terms.parquet")
+    index = publication.empty_index()
+    rows = freshness.read_votes_without_a_term(str(tmp_path), index, date(2026, 12, 1))
+    assert rows == [("Tedford", "house", "2026-11-30", 1)]
+    assert "the member roster is behind" in freshness.evaluate_votes_without_a_term(rows)[0]
+    assert freshness.read_votes_without_a_term(str(tmp_path), index, date(2027, 3, 1)) == []
 
 
 def test_senate_vote_freshness_is_held_apart_from_the_house(tmp_path):
@@ -526,6 +544,7 @@ def test_rulemaking_snapshot_pointer_freshness_and_lag_checks(tmp_path, monkeypa
     monkeypatch.setattr(freshness, "ROW_CHANGE_BUDGETS", {})
     monkeypatch.setattr(freshness, "read_freshness_rows", lambda *a, **k: [])
     monkeypatch.setattr(freshness, "read_comment_counts", lambda *a, **k: {})
+    monkeypatch.setattr(freshness, "read_votes_without_a_term", lambda *a, **k: [])
     index = publication.empty_index()
     index["families"]["native-legal-references"] = _family("2026-11-09T00:00:00Z")
     monkeypatch.setattr(publication, "snapshot", lambda _: nullcontext(index))
@@ -564,6 +583,7 @@ def test_comments_pointer_freshness_catches_stagnant_live_pointer_and_preserves_
     monkeypatch.setattr(freshness, "ROW_CHANGE_BUDGETS", {"usaspending_recipients": 14})
     monkeypatch.setattr(freshness, "read_freshness_rows", lambda *a, **k: [("usaspending_recipients", "row count", None, 101)])
     monkeypatch.setattr(freshness, "read_comment_counts", lambda *a, **k: {"EPA": 1000})
+    monkeypatch.setattr(freshness, "read_votes_without_a_term", lambda *a, **k: [])
     monkeypatch.setattr(
         freshness,
         "read_rulemaking_snapshot",

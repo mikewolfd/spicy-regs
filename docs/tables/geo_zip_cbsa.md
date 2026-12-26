@@ -37,5 +37,5 @@ Offline HUD USPS crosswalk mapping 5-digit USPS ZIP codes to OMB Metropolitan an
 | `is_primary_cbsa` | `BOOLEAN` | TRUE for the single highest-weight CBSA or non-CBSA row per (year, quarter, zip5). |
 | `is_non_residential_zip` | `BOOLEAN` | TRUE when total res_ratio across the ZIP/period is exact 0.0. |
 | `source_sha256` | `VARCHAR` | Exact SHA-256 digest (sha256:<hex>) of the verified local HUD USPS Parquet input file. |
-| `raw_source_sha256` | `VARCHAR` | Exact SHA-256 digest (sha256:<hex>) of the upstream HUD User API JSON response recorded in the companion receipt. |
+| `raw_source_sha256` | `VARCHAR` | Exact SHA-256 digest (sha256:<hex>) of the upstream HUD User API JSON response the row was read from. |
 | `geography_authority` | `VARCHAR` | RefSpec geography authority resource identifier governing the GEOID composition rules. |

@@ -991,9 +991,9 @@ def expanded_refresh_report(summary: Mapping[str, Any], *, now: datetime | None 
     if now.year not in summary.get("requested_years", ()):
         blockers.append("current submission year was not checked")
     try:
-        discovered = datetime.fromisoformat(summary.get("discovered_at"))
+        discovered = datetime.fromisoformat(summary["discovered_at"])
         age = (now - discovered).total_seconds() / 86_400
-    except (ValueError, TypeError):
+    except (KeyError, ValueError, TypeError):
         age = None
     # A monthly check can span 31 days. Allow four days to complete a retry.
     if age is None or not 0 <= age <= 35:

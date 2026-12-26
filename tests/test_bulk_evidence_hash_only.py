@@ -615,7 +615,8 @@ def test_production_bulk_pipelines_work_above_threshold_with_zero_oversized_r2_b
     from tests.test_irs_form990 import INDEX as IRS990_INDEX, _csv_bytes, _make_xml, _zip_bytes
 
     oid = "202400019349300001"
-    # Pad annual index CSV above the small threshold while keeping discovery manifest JSON below threshold.
+    # Pad the annual index CSV well above the run's own small JSON records (manifest, population summary), which are
+    # published whole at any size a real run gives them. Only the CSV stands in for a bulk original here.
     csv_rows = [
         {**IRS990_INDEX, "OBJECT_ID": oid, "TAX_PERIOD": "202312", "SUB_DATE": "2024", "RETURN_TYPE": "990"},
         *[
@@ -626,7 +627,7 @@ def test_production_bulk_pipelines_work_above_threshold_with_zero_oversized_r2_b
                 "SUB_DATE": "2024",
                 "RETURN_TYPE": "990T",
             }
-            for i in range(2, 40)
+            for i in range(2, 120)
         ],
     ]
     csv_990 = _csv_bytes(csv_rows)

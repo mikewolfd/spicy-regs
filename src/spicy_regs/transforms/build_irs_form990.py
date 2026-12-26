@@ -420,10 +420,10 @@ def interpret_schedule_r(
             "direct_controller_name": _name(_child(node, "DirectControllingEntityName")) if related else None,
             "direct_controller_na_raw": _text(node, "DirectControllingNACd") if related else None,
             "controlled_organization_raw": control,
-            "controlled_organization": _INDICATORS.get(control),
+            "controlled_organization": _INDICATORS.get(control or ""),
             "transaction_type_raw": _text(node, "TransactionTypeTxt") if tag == "TransactionsRelatedOrgGrp" else None,
             "transaction_indicator_raw": indicator,
-            "transaction_indicator": _INDICATORS.get(indicator),
+            "transaction_indicator": _INDICATORS.get(indicator or ""),
             "source_locator_json": filing["source_locator_json"],
             "native_entry_json": _json(node),
         }

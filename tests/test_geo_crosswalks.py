@@ -6,6 +6,7 @@ import hashlib
 import json
 import math
 from pathlib import Path
+from typing import Any
 
 import duckdb
 import pyarrow as pa
@@ -372,9 +373,10 @@ def test_hud_negative_controls_columns_duplicates_nan_empty_period_and_bounds(tm
             builder._check_period(bad_year, bad_qtr)
 
     valid_corpus = _fixture_corpus(tmp_path / "bounds")
-    for bad_limit in (0, -1, True, False, None):
+    bad_limits: tuple[Any, ...] = (0, -1, True, False, None)
+    for bad_limit in bad_limits:
         with pytest.raises(ValueError, match="max_family_bytes"):
-            pipeline.build(valid_corpus, tmp_path / f"bad-limit-{bad_limit}", max_family_bytes=bad_limit)  # type: ignore[arg-type]
+            pipeline.build(valid_corpus, tmp_path / f"bad-limit-{bad_limit}", max_family_bytes=bad_limit)
 
     # 2. Declared hud_period vs Parquet row period mismatch
     corpus_pm = _fixture_corpus(tmp_path / "period-mismatch")
@@ -583,7 +585,8 @@ def test_census_cd119_county_and_ct_town_bridge_negative_controls(tmp_path: Path
 def test_geo_crosswalks_registered_in_dictionary_odcs_mcp_local_publication_and_joins():
     expected = set(builder.TABLES)
     assert builder.FAMILY in local_publication.LOCAL_FAMILIES
-    assert set(local_publication._family_schemas(builder.FAMILY)) == expected
+    schemas = local_publication._family_schemas(builder.FAMILY)
+    assert schemas is not None and set(schemas) == expected
     assert set(odcs_contracts.FAMILY_TABLES[builder.FAMILY]) == expected
     assert odcs_contracts.domain_for_family(builder.FAMILY) == ("RefSpec", ("spicygov",))
     assert expected <= set(dd.TABLES)

@@ -28,7 +28,7 @@ from spicy_docs.sources.legislators import LegislatorsAcquirer, LegislatorsBudge
 from spicy_regs.sources import r2
 from spicy_regs.transforms.table_merge import merge_contract_table
 from spicy_regs.source_evidence import CaptureEvidence
-from spicy_regs.sources.member_rosters import ReviewedMemberRosters
+from spicy_regs.sources.retained import RetainedLegislatorsAcquirer
 
 # Two requests, paced. The historical file is the large one (~12 MB); the
 # acquirer's own ``max_historical_bytes`` default covers it.
@@ -49,7 +49,10 @@ def build_members(
     declare_complete_inputs: bool = False,
 ) -> tuple[Path, ...]:
     """Build members, terms and affiliations from both complete rosters."""
-    acquirer = acquirer or ReviewedMemberRosters(budget=BUDGET, evidence=evidence)
+    # The live files, never a commit: a pinned copy held 2026-10-05's members until December (docs/current-members.md).
+    if acquirer is None:
+        acquirer = (RetainedLegislatorsAcquirer(budget=BUDGET, evidence=evidence) if evidence
+                    else LegislatorsAcquirer(budget=BUDGET))
 
     member_rows: list[dict] = []
     term_rows: list[dict] = []

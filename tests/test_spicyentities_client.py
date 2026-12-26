@@ -1737,7 +1737,7 @@ def test_publication_v2_optional_blocks_fail_closed_and_verify_invariants(
                 remote.load_spicyentities_publication(pointer_url=ptr)
 
     # Bitmask invariant failures & missing rel_type_vocab on non-empty topology fail closed before promote!
-    topo_cases = [
+    topo_cases: list[tuple[str, dict[str, Any]]] = [
         ("bit7", {"topo_flags": 128 + 97}),
         ("bad-strict", {"topo_flags": 64}),
         ("missing-vocab", {"omit_topo_vocab": True}),
@@ -1754,7 +1754,7 @@ def test_publication_v2_optional_blocks_fail_closed_and_verify_invariants(
             assert not list(cdir.rglob("graph_topology-*.parquet"))
 
     # derived_ultimate_controllers Parquet invariant failures (including P1-1 [NULL] list elements & bad IDs)!
-    duc_cases = [
+    duc_cases: list[tuple[str, dict[str, Any], type[Exception]]] = [
         ("non-derived", {"duc_basis": "primary"}, remote.SpicyEntitiesIntegrityError),
         ("non-pub", {"duc_audience": "internal_evidence_only"}, remote.SpicyEntitiesAudienceError),
         ("self-ctrl", {"duc_self_controller": True}, remote.SpicyEntitiesIntegrityError),

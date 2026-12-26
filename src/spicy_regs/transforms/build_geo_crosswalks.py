@@ -577,7 +577,7 @@ def _build_hud_zip_table(
         oth_r = _check_ratio(raw["oth_ratio"], f"{kind}.oth_ratio")
         tot_r = _check_ratio(raw["tot_ratio"], f"{kind}.tot_ratio")
 
-        base = {
+        base: dict[str, Any] = {
             "year": year,
             "quarter": quarter,
             "period": period,

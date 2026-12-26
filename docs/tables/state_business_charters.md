@@ -8,7 +8,7 @@ One row per jurisdiction-scoped state corporate charter filing, partitioned by j
 
 **One row.** One row per composite state_charter_id (US-<STATE>|<charter_number>) in the latest verified state bulk snapshot.
 
-**Coverage.** Not a range. Pinned public Secretary of State bulk registry snapshot starting with the Connecticut Socrata canary (US-CT) and expanding to additional free bulk states; blocked endpoints are recorded as explicit unavailable_gap receipts without bypassing WAF or CAPTCHA gates. *(measured 2026-12-24)*
+**Coverage.** Not a range. Pinned public Secretary of State bulk registry snapshot starting with the Connecticut Socrata canary (US-CT) and expanding to additional free bulk states; a state whose site blocks automated downloads is left out, since the build does not bypass WAF or CAPTCHA gates. *(measured 2026-12-24)*
 
 - **Parquet file:** `state_business_charters.parquet`
 - **MCP `query_sql` support:** Configured; requires an available artifact.

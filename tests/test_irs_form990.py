@@ -13,6 +13,7 @@ import shutil
 import subprocess
 import sys
 from types import SimpleNamespace
+from typing import Any
 from unittest.mock import patch
 from zipfile import ZIP_STORED, ZipFile, ZipInfo
 
@@ -3876,7 +3877,7 @@ def test_parser_or_return_selection_change_rebuilds_closed_year_and_refuses_unli
         payloads.update({url: index, **archives})
     transport = _teos_transport(payloads)
     prior = tmp_path / "prior"
-    opts = dict(archive_root=tmp_path / "raw", min_interval=0, transport=transport)
+    opts: dict[str, Any] = dict(archive_root=tmp_path / "raw", min_interval=0, transport=transport)
     manifest = pipeline.discover([2024], min_interval=0, transport=transport)
     _, _, summary = pipeline.sync_build(manifest, prior, **opts)
     year = summary["years"]["2024"]
@@ -4006,7 +4007,7 @@ def test_expanded_refresh_rebuilds_default_and_reuses_identical_closed_selection
     calls = []
     transport = _teos_transport({url: _csv_bytes(index), archive_url: _zip_bytes(members)}, calls)
     manifest = pipeline.discover([2023], min_interval=0, transport=transport)
-    opts = dict(archive_root=tmp_path / "raw", transport=transport, min_interval=0)
+    opts: dict[str, Any] = dict(archive_root=tmp_path / "raw", transport=transport, min_interval=0)
     old = tmp_path / "old"
     _, _, old_summary = pipeline.sync_build(manifest, old, **opts)
     assert old_summary["rows"][transform.FILINGS] == 1
