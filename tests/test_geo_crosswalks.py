@@ -121,6 +121,39 @@ def _ct_town_bridge_fixture_rows() -> list[dict]:
     ]
 
 
+def _tract_row(zip5, tract, city, state, *, res=1.0, bus=1.0, oth=1.0, tot=1.0) -> dict:
+    return {
+        "year": 2026, "quarter": 3, "crosswalk_type": "zip_tract", "zip5": zip5, "zcta3": zip5[:3], "geoid": tract,
+        "city": city, "State_Abbr": state, "res_ratio": res, "bus_ratio": bus, "oth_ratio": oth, "tot_ratio": tot,
+    }
+
+
+#: tract, ZIP area, district, housing units, population, blocks
+_CENSUS_PARTS: list[tuple] = [
+    ("42005951300", "16229", "4215", 900, 2000, 30),
+    ("42129800100", "16229", "4216", 100, 220, 9),
+    ("36103158607", "11742", "3602", 700, 1500, 20),
+    ("48201211100", "77020", "4818", 500, 1200, 12),
+    # The whole tract is split between districts, but its part inside 78704 is all in District 37.
+    ("48453001301", "78704", "4837", 1000, 1800, 14),
+    ("48453001301", "78745", "4821", 3000, 6000, 40),
+    ("48453001400", "78704", "4837", 1500, 2500, 21),
+    # Connecticut: 2020 tract codes carry the old counties.
+    ("09003400100", "06010", "0901", 300, 700, 8),
+]
+
+
+def _write_census_blocks(directory: Path, parts: list[tuple]) -> Path:
+    names = ("tract_geoid", "zcta5", "cd_geoid_119", "housing_units", "population", "blocks")
+    return _write_corpus_file(
+        directory,
+        "census_tract_zcta_cd119_2020.parquet",
+        [{"congress": 119, **dict(zip(names, part, strict=True))} for part in parts],
+        raw_sha256={"cd119": "7" * 64, "zcta": "8" * 64},
+        source_urls=["https://www2.census.gov/programs-surveys/decennial/rdo/mapping-files/2025/119-congressional-district-befs/cd119.zip"],
+    )
+
+
 def _fixture_corpus(tmp_path: Path) -> Path:
     corpus = tmp_path / "corpus"
     corpus.mkdir(parents=True, exist_ok=True)
@@ -140,12 +173,32 @@ def _fixture_corpus(tmp_path: Path) -> Path:
             # HUD unassigned district 0048 preserved with district_geoid=None to keep tot_ratio=1.0
             {"year": 2026, "quarter": 3, "crosswalk_type": "zip_cd119", "zip5": "77020", "zcta3": "770", "geoid": "4818", "city": "HOUSTON", "State_Abbr": "TX", "res_ratio": 1.0, "bus_ratio": 0.985, "oth_ratio": 0.998, "tot_ratio": 0.9985},
             {"year": 2026, "quarter": 3, "crosswalk_type": "zip_cd119", "zip5": "77020", "zcta3": "770", "geoid": "0048", "city": "HOUSTON", "State_Abbr": "TX", "res_ratio": 0.0, "bus_ratio": 0.015, "oth_ratio": 0.002, "tot_ratio": 0.0015},
+            # Austin: HUD's district file still says District 21, on lines used before 2023
+            {"year": 2026, "quarter": 3, "crosswalk_type": "zip_cd119", "zip5": "78704", "zcta3": "787", "geoid": "4821", "city": "AUSTIN", "State_Abbr": "TX", "res_ratio": 0.99, "bus_ratio": 0.97, "oth_ratio": 0.99, "tot_ratio": 0.9878},
+            {"year": 2026, "quarter": 3, "crosswalk_type": "zip_cd119", "zip5": "78704", "zcta3": "787", "geoid": "4837", "city": "AUSTIN", "State_Abbr": "TX", "res_ratio": 0.01, "bus_ratio": 0.03, "oth_ratio": 0.01, "tot_ratio": 0.0122},
             # Wake Island non-represented territory 6800
             {"year": 2026, "quarter": 3, "crosswalk_type": "zip_cd119", "zip5": "96898", "zcta3": "968", "geoid": "6800", "city": "WAKE ISLAND", "State_Abbr": "HI", "res_ratio": 0.0, "bus_ratio": 1.0, "oth_ratio": 0.0, "tot_ratio": 1.0},
         ],
         raw_sha256="1" * 64,
         source_urls=["https://www.huduser.gov/hudapi/public/usps?type=5&query=All&year=2026&quarter=3"],
     )
+    _write_corpus_file(
+        corpus,
+        "hud_zip_tract_2026q3.parquet",
+        [
+            _tract_row("16229", "42005951300", "FREEPORT", "PA", res=0.8, bus=0.9, oth=1.0, tot=0.82),
+            _tract_row("16229", "42129800100", "FREEPORT", "PA", res=0.2, bus=0.1, oth=0.0, tot=0.18),
+            _tract_row("00501", "36103158607", "HOLTSVILLE", "NY", res=0.0, oth=0.0),
+            _tract_row("20515", "11001980000", "WASHINGTON", "DC", res=0.0),
+            _tract_row("00601", "72001956300", "ADJUNTAS", "PR"),
+            _tract_row("77020", "48201211100", "HOUSTON", "TX"),
+            _tract_row("78704", "48453001301", "AUSTIN", "TX", res=0.6, bus=0.6, oth=0.6, tot=0.6),
+            _tract_row("78704", "48453001400", "AUSTIN", "TX", res=0.4, bus=0.4, oth=0.4, tot=0.4),
+        ],
+        raw_sha256="6" * 64,
+        source_urls=["https://www.huduser.gov/hudapi/public/usps?type=1&query=All&year=2026&quarter=3"],
+    )
+    _write_census_blocks(corpus, _CENSUS_PARTS)
     _write_corpus_file(
         corpus,
         "hud_zip_county_2026q3.parquet",
@@ -224,8 +277,20 @@ def test_build_geo_crosswalks_pipeline_end_to_end_and_plain_sql_joins(tmp_path: 
     assert cd_rows[("16229", "4215")]["is_split_zip"] is True
     assert cd_rows[("16229", "4215")]["is_primary_cd"] is True
     assert cd_rows[("16229", "4216")]["is_primary_cd"] is False
-    assert cd_rows[("77020", "0048")]["district_geoid"] is None
-    assert cd_rows[("77020", "0048")]["geoid_status"] == "hud_unassigned_district"
+    # The tract file places every Houston address, so HUD's unassigned fraction is gone.
+    assert ("77020", "0048") not in cd_rows
+    assert cd_rows[("77020", "4818")]["tot_ratio"] == 1.0
+    # Austin follows the Census lines, not HUD's district file, and says what HUD's file said.
+    assert [code for zip5, code in cd_rows if zip5 == "78704"] == ["4837"]
+    austin = cd_rows[("78704", "4837")]
+    assert austin["is_primary_cd"] is True and austin["is_split_zip"] is False
+    assert austin["tot_ratio"] == pytest.approx(1.0) and austin["census_housing_share"] == 1.0
+    assert austin["hud_primary_district_geoid"] == "4821" and austin["congress"] == 119
+    assert austin["district_method"] == builder.METHOD_TRACT
+    assert audit["tables"]["geo_zip_cd119"]["zips_whose_main_district_differs_from_hud"] == 1
+    # No ZIP area to compare with, and a ZIP whose tracts HUD doesn't list.
+    assert cd_rows[("00501", "3602")]["census_housing_share"] is None
+    assert cd_rows[("96898", "6800")]["district_method"] == builder.METHOD_HUD
     assert cd_rows[("96898", "6800")]["district_geoid"] is None
     assert cd_rows[("96898", "6800")]["geoid_status"] == "non_represented_territory"
 
@@ -637,3 +702,42 @@ def test_geo_crosswalks_registered_in_dictionary_odcs_mcp_local_publication_and_
     assert _ddk_concept("geo_cd119_ct_town_bridge", "county_geoid") == "urn:ddk:geography:concept:county-fips-2022"
     assert _ddk_concept("geo_cd119_ct_town_bridge", "ct_town_fips_2020") == "urn:ddk:geography:concept:ct-town-fips"
     assert _ddk_concept("geo_cd119_ct_town_bridge", "ct_town_fips_2022") == "urn:ddk:geography:concept:ct-town-fips"
+
+
+def test_connecticut_tracts_match_across_the_2022_county_change(tmp_path: Path):
+    shares = builder.CensusDistrictShares(
+        builder.verify_corpus_file(_write_census_blocks(tmp_path, _CENSUS_PARTS))
+    )
+    assert shares.districts("09110400100", "06010") == {"0901": 1.0}
+    assert shares.districts("09190999999", "06010") is None
+    # Guam and the at-large states need no blocks at all.
+    assert shares.districts("66010951900", "96910") == {"6698": 1.0}
+    assert shares.districts("56021000200", "82001") == {"5600": 1.0}
+    # Outside its own ZIP areas, a split tract is shared out by all of its housing.
+    assert shares.districts("48453001301", "78768") == {"4837": 0.25, "4821": 0.75}
+
+
+def test_census_block_input_refuses_ambiguous_tracts_and_wrong_congress(tmp_path: Path):
+    clash = [*_CENSUS_PARTS, ("09005400100", "06790", "0905", 10, 20, 1)]
+    with pytest.raises(ValueError, match="share the key"):
+        builder.CensusDistrictShares(builder.verify_corpus_file(_write_census_blocks(tmp_path, clash)))
+    with pytest.raises(ValueError, match="State mismatch"):
+        builder.CensusDistrictShares(
+            builder.verify_corpus_file(_write_census_blocks(tmp_path, [("48453001301", "78704", "0621", 1, 1, 1)]))
+        )
+
+
+def test_main_district_is_withheld_where_census_housing_contradicts_it(tmp_path: Path, monkeypatch):
+    # HUD's tract for 77020 lies outside the ZIP area, whose housing is all in another district.
+    parts = [part for part in _CENSUS_PARTS if part[1] != "77020"]
+    parts += [("48201211100", "77011", "4818", 500, 1200, 12), ("48201999900", "77020", "4829", 800, 1500, 10)]
+    corpus = _fixture_corpus(tmp_path)
+    _write_census_blocks(corpus, parts)
+    with pytest.raises(ValueError, match="Census housing contradicts"):
+        pipeline.build(corpus, tmp_path / "refused", hud_period="2026q3")
+    monkeypatch.setattr(builder, "MAX_UNCONFIRMED_ZIP_SHARE", 0.5)
+    pipeline.build(corpus, tmp_path / "out", hud_period="2026q3")
+    rows = pq.read_table(tmp_path / "out/generation/geo_zip_cd119.parquet").to_pylist()
+    houston = [row for row in rows if row["zip5"] == "77020"]
+    assert [(row["district_geoid"], row["is_primary_cd"]) for row in houston] == [("4818", False)]
+    assert houston[0]["census_housing_share"] == 0.0
