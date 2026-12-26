@@ -460,10 +460,9 @@ These are the 2026-10 generations the first refreshes replace.
 ## Hosted refresh
 
 Each family also has a hosted workflow, `rollup-<family>.yml`, that runs
-`run-rollup-<family>` through the shared `_rollup.yml`. Unrehearsed families
-(`house-disbursements`) remain dispatch-only until one hosted run with
-`skip_upload` (the default when dispatched) has passed; a schedule starts
-running the day it reaches main.
+`run-rollup-<family>` through the shared `_rollup.yml`. An unrehearsed family
+remains dispatch-only until one hosted run with `skip_upload` (the default when
+dispatched) has passed; a schedule starts running the day it reaches main.
 `treasury-fiscal` passed its rehearsal on 2026-11-10 (it built and admitted the
 generation with the newly listed debt day) and has run daily at 22:43 UTC since.
 `fec-financial-profiles` passed its rehearsal on 2026-11-11 (run 42933717394
@@ -476,6 +475,13 @@ built and admitted 19,260 profiles) and the real run after it published at
 `administration-policy` (run 45653315161, verified unchanged at `502eb0541d0c`)
 passed their `skip_upload=true` rehearsals on 2026-11-25 and run daily at
 11:47 UTC, 22:17 UTC, and 23:13 UTC respectively.
+`house-disbursements` passed its rehearsal on 2026-12-26 (run 51910056839 built
+and admitted generation
+`d42649b4fc204bba26ef7415067c69d0915fa52e4a9cc932f924e9374cb04fe2`, adding July
+to September 2026) and runs Mondays at 13:29 UTC. A rebuild applies the current
+SpicyDocs date corrections to every quarter, so older rows can change too: that
+run corrected the service dates of six payments, and each row's `audit_json`
+keeps the original record.
 
 A hosted runner has no shared raw archive. Each run downloads through its
 generation's source evidence, and publication uploads every evidence blob to
@@ -496,14 +502,6 @@ receive them.
 The Treasury run needs the three-table generation, so it can start only after
 the first hand refresh above. It adds debt days only: a new monthly statement
 still needs its reviewed estimate entries and a hand refresh.
-
-Schedule to add once the `house-disbursements` rehearsal passes, beside `workflow_dispatch`:
-
-```yaml
-# rollup-house-disbursements.yml: weekly; a quarter posts about two months after it ends
-  schedule:
-    - cron: '29 13 * * 1'
-```
 
 ## hospital-cost-reports
 
