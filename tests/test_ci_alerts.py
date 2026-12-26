@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
+from fnmatch import fnmatchcase
 import importlib.util
 import json
 from pathlib import Path
@@ -129,7 +130,14 @@ def _workflow_event(
     return event_path
 
 
-def test_ci_alerts_workflow_references_exact_existing_workflow_names() -> None:
+def _triggers(path: Path) -> dict:
+    """Return a workflow's ``on`` block, which YAML 1.1 reads under the key ``True``."""
+    document = yaml.safe_load(path.read_text())
+    triggers = document[True] if True in document else document["on"]
+    return triggers if isinstance(triggers, dict) else dict.fromkeys([triggers] if isinstance(triggers, str) else triggers)
+
+
+def test_ci_alerts_watches_every_scheduled_workflow_by_its_exact_name() -> None:
     ci_alerts_doc = yaml.safe_load((WORKFLOW_DIR / "ci-alerts.yml").read_text())
     on_block = ci_alerts_doc[True] if True in ci_alerts_doc else ci_alerts_doc["on"]
     watched = on_block["workflow_run"]["workflows"]
@@ -142,8 +150,22 @@ def test_ci_alerts_workflow_references_exact_existing_workflow_names() -> None:
         for path in sorted(WORKFLOW_DIR.glob("*.yml"))
         if path.name != "ci-alerts.yml"
     }
-    missing = [name for name in watched if name not in declared_names]
-    assert missing == []
+    # The tests read only ``*``; GitHub's other pattern characters would need escaping in a name.
+    assert not [pattern for pattern in watched if set(pattern) & set("?+[]!\\")]
+
+    def is_watched(name: str) -> bool:
+        return any(fnmatchcase(name, pattern) for pattern in watched)
+
+    unmatched = [p for p in watched if not any(fnmatchcase(name, p) for name in declared_names)]
+    assert unmatched == []
+
+    # A scheduled workflow nobody starts by hand fails unseen unless it is watched here.
+    unwatched = [
+        name
+        for name, file_name in declared_names.items()
+        if "schedule" in _triggers(WORKFLOW_DIR / file_name) and not is_watched(name)
+    ]
+    assert unwatched == []
 
     required_core = {
         "Check comments freshness",
@@ -160,7 +182,7 @@ def test_ci_alerts_workflow_references_exact_existing_workflow_names() -> None:
         "Rollup — committee_reports",
         "Rollup — executive_order_observations",
     }
-    assert required_core <= set(watched)
+    assert [name for name in sorted(required_core) if not is_watched(name)] == []
     core_schedule_names = {name for name, _ in ci_alerts.CORE_WORKFLOW_SCHEDULES}
     assert {
         "Check published table freshness",
@@ -169,14 +191,14 @@ def test_ci_alerts_workflow_references_exact_existing_workflow_names() -> None:
         "Publish comments mirror",
         "Materialize — rulemaking join surface",
     } <= core_schedule_names
-    assert core_schedule_names <= set(watched)
+    assert [name for name in sorted(core_schedule_names) if not is_watched(name)] == []
     for workflow_name, providers in ci_alerts.PUBLISHING_PROVIDERS.items():
         assert workflow_name in core_schedule_names
         for provider_wf, required_jobs in providers:
             assert provider_wf in declared_names
             assert required_jobs
     for workflow_name in ci_alerts.RECOVERY_REQUIRED_JOBS:
-        assert workflow_name in watched
+        assert is_watched(workflow_name)
     assert ci_alerts_doc["permissions"] == {"contents": "read", "issues": "write", "actions": "read"}
     assert "cron" in on_block["schedule"][0]
     for job_name in ("failure", "recovered", "freshness"):

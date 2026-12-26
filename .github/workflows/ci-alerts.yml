@@ -8,54 +8,25 @@ name: CI alerts
 on:
   workflow_run:
     workflows:
+      - Audit comments catalog
+      - Check all public table joins
+      - Check appropriations deadlines
       - Check comments freshness
       - Check published table freshness
       - ETL (new pipeline)
+      - Integration (live data)
       - Materialize — rulemaking join surface
       - Plan generation retention
       - Publish DDK catalog bridge
       - Publish comments mirror
       - Publish explorer metadata
       - Publish key indexes
+      - Reconcile active dockets with Regulations.gov
       - Refresh congressional votes and terms
-      - Rollup — agency_monthly_volume
-      - Rollup — agency_stats
-      - Rollup — amendments
-      - Rollup — bill family
-      - Rollup — bill_subjects
-      - Rollup — cfr_sections
-      - Rollup — committee_reports
-      - Rollup — committee_rosters
-      - Rollup — congressional scorecards
-      - Rollup — court_citations, court_citation_map, court_parentheticals
-      - Rollup — court_dockets
-      - Rollup — court_opinion_clusters
-      - Rollup — crs_reports
-      - Rollup — executive_order_observations
-      - Rollup — fcc_filings
-      - Rollup — fcc_proceedings
-      - Rollup — fec_candidate_history
-      - Rollup — fec_committee_history
-      - Rollup — fec_committees
-      - Rollup — fec_financial_profiles
-      - Rollup — federal_register
-      - Rollup — federal_register_document_bodies
-      - Rollup — gao_recommendations
-      - Rollup — gao_reports
-      - Rollup — house_communications
-      - Rollup — laws
-      - Rollup — lobbying_filings
-      - Rollup — nominations
-      - Rollup — press_releases
-      - Rollup — print_citations
-      - Rollup — record_issues
-      - Rollup — roll_call_votes
-      - Rollup — sam_entities
-      - Rollup — senate_expenditures
-      - Rollup — treasury_fiscal
-      - Rollup — treaties
-      - Rollup — unified_agenda
-      - Rollup — usaspending_recipients
+      - Refresh public DDK federation
+      - Refresh — irs_eo_bmf
+      # A pattern, so a new rollup is watched from its first run.
+      - "Rollup — *"
     types: [completed]
     branches: [main]
   # Runs after the morning UTC rollups and the 23:50 UTC freshness check.
