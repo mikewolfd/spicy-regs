@@ -4,17 +4,32 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
+import shutil
+from collections import Counter
+from datetime import date, timedelta
 from pathlib import Path
 
 import pyarrow as pa
 
-from spicy_regs.parquet_layout import ParquetWriter
+from spicy_regs.parquet_layout import BufferedParquetWriter, ParquetWriter, table_layout
 from spicy_regs.parquet_rows import write_rows
 
 SOURCES = "sec_issuer_sources"
 FILINGS = "sec_filings"
 FACTS = "sec_reported_facts"
 SCOPES = "sec_fact_scopes"
+#: Annual and quarterly reports. A company that files one of these is a public company here.
+PERIODIC_FORMS = ("10-K", "10-KT", "10-Q", "10-QT", "20-F", "40-F")
+#: Periodic reports, plus the major-event reports of domestic (8-K) and foreign (6-K) companies.
+REPORT_FORMS = (*PERIODIC_FORMS, "8-K", "6-K")
+#: One company's rows stay together, so a reader finds them by the key range of each row group.
+SORT_KEYS = {
+    SOURCES: "cik, kind DESC, continuation NULLS FIRST",
+    FILINGS: "cik, filing_date DESC, accession DESC",
+    FACTS: "cik, taxonomy, concept, unit, period_end DESC, filed_date DESC, observation_id",
+    SCOPES: "cik, taxonomy, concept",
+}
 PROVENANCE = [
     ("source_sha256", pa.string()),
     ("source_url", pa.string()),
@@ -372,6 +387,174 @@ def _validate_concepts(concepts):
     return pairs
 
 
+def _base_form(form: str) -> str:
+    return form.removesuffix("/A")
+
+
+#: EDGAR's own test filings are in the public archive, beside real ones and under real company names.
+_TEST_DOCUMENT = re.compile(r"(test|sample)(doc|file)?[-_ ]?\d*\.(txt|html?)", re.IGNORECASE)
+#: Test submissions are numbered from 700,000 or 800,000. The busiest real login stays under 500,000 a year.
+_TEST_SEQUENCE = 700_000
+#: Prefixes of the SEC's own paper and correspondence records, whose numbers can be high.
+_PAPER_PREFIX = "999999999"
+#: A login is a test login when at least this share of its other reports are named as tests.
+_TEST_LOGIN_SHARE = 0.1
+
+
+def _numbered_as_test(accession: str) -> bool:
+    return int(accession[14:]) >= _TEST_SEQUENCE and not accession.startswith(_PAPER_PREFIX)
+
+
+def is_test_filing(accession: str, document: str | None, test_logins: frozenset[str] = frozenset()) -> bool:
+    """Whether a filing was sent to try out EDGAR, by its number, its login or its document's name."""
+    return (
+        _numbered_as_test(accession)
+        or accession[:10] in test_logins
+        or bool(document and _TEST_DOCUMENT.fullmatch(document))
+    )
+
+
+def select_periodic_filers(submissions_zip, *, filing_start: str, filing_end: str) -> tuple[list[str], frozenset[str]]:
+    """CIKs with a real annual or quarterly report filed in the window, and the logins that send test filings.
+
+    Most of the bulk ``submissions.zip`` is people and funds that never file one. A byte search passes over
+    them, so only likely members are parsed. The build then reads each selected issuer through the
+    validating reader.
+    """
+    from zipfile import ZipFile
+
+    from spicy_docs.sources.sec_edgar import cik, iso_date
+
+    start, end = iso_date(filing_start), iso_date(filing_end)
+    if start > end:
+        raise ValueError("SEC selection window is reversed")
+    markers = tuple(f'"{form}'.encode() for form in PERIODIC_FORMS)
+    filers: dict[str, set[str]] = {}
+    reports: Counter[str] = Counter()
+    tests: Counter[str] = Counter()
+    with ZipFile(submissions_zip) as archive:
+        for name in archive.namelist():
+            if not name.startswith("CIK"):
+                continue
+            issuer = cik(name[3:13])
+            body = archive.read(name)
+            if not any(marker in body for marker in markers):
+                continue
+            page = json.loads(body)
+            columns = page["filings"]["recent"] if "filings" in page else page
+            keys = ("form", "filingDate", "accessionNumber", "primaryDocument")
+            for form, filed, number, document in zip(*(columns[key] for key in keys), strict=True):
+                if not start <= filed <= end or _base_form(form) not in REPORT_FORMS or _numbered_as_test(number):
+                    continue
+                reports[number[:10]] += 1
+                if is_test_filing(number, document):
+                    tests[number[:10]] += 1
+                elif _base_form(form) in PERIODIC_FORMS:
+                    filers.setdefault(issuer, set()).add(number[:10])
+    test_logins = frozenset(login for login, count in tests.items() if count >= _TEST_LOGIN_SHARE * reports[login])
+    selected = sorted(issuer for issuer, logins in filers.items() if logins - test_logins)
+    if not selected:
+        raise ValueError("SEC bulk submissions archive has no annual or quarterly report in the window")
+    return selected, test_logins
+
+
+def _day_after(day: str) -> str:
+    return (date.fromisoformat(day) + timedelta(days=1)).isoformat()
+
+
+#: The SEC puts this empty note beside the company files. The spicy-docs reader refuses any other name.
+PLACEHOLDER = "placeholder.txt"
+
+
+def _readable_archive(source, scratch: Path) -> Path:
+    """The archive itself, or a scratch copy whose directory leaves out the SEC's placeholder.
+
+    The original stays as downloaded, and its digest is the one that rows cite. Remove this once the pinned
+    spicy-docs reader skips the placeholder.
+    """
+    from zipfile import ZipFile
+
+    source = Path(source)
+    with ZipFile(source) as archive:
+        if PLACEHOLDER not in archive.NameToInfo:
+            return source
+    copy = scratch / source.name
+    shutil.copyfile(source, copy)
+    with ZipFile(copy, "a") as archive:
+        archive.filelist.remove(archive.NameToInfo.pop(PLACEHOLDER))
+        archive.comment = archive.comment  # Marks the directory as changed, so closing writes it again.
+    return copy
+
+
+def _company_facts(companyfacts_zip, ciks, **limits):
+    """Every selected company's facts, including the few files that leave out the top-level ``cik``.
+
+    The archive names each file by CIK, so the issuer is still known. Those files are read last, with the CIK
+    from the name filled in for the reader and then taken out again, so the metadata stays as published.
+    """
+    from zipfile import ZipFile
+
+    from spicy_docs.sources.sec_edgar import (
+        BulkCompanyFactsMember,
+        cik as normalize_cik,
+        iter_companyfacts_zip,
+        read_companyfacts,
+    )
+
+    wanted = None if ciks is None else {normalize_cik(item) for item in ciks}
+    present: set[str] = set()
+    unnamed: list[tuple[str, str]] = []
+    with ZipFile(companyfacts_zip) as archive:
+        for name in archive.namelist():
+            issuer = name[3:13]
+            if not name.startswith("CIK") or (wanted is not None and issuer not in wanted):
+                continue
+            with archive.open(name) as member:
+                named = member.read(6) == b'{"cik"'
+            if not named and "cik" not in json.loads(archive.read(name)):
+                unnamed.append((name, issuer))
+            else:
+                present.add(issuer)
+    yield from iter_companyfacts_zip(companyfacts_zip, ciks=wanted if not unnamed else present, **limits)
+    for name, issuer in unnamed:
+        with ZipFile(companyfacts_zip) as archive:
+            body = archive.read(name)
+        value = read_companyfacts(
+            json.dumps({"cik": int(issuer)}).encode()[:-1] + b"," + body.lstrip()[1:],
+            issuer,
+            max_bytes=limits["max_member_bytes"],
+            max_nodes=limits["max_nodes"],
+        )
+        del value["cik"]
+        yield BulkCompanyFactsMember(name, issuer, len(body), value)
+
+
+def _fiscal_year(row: dict) -> int | None:
+    """The SEC's fiscal year, or null where it gives 0 or a spreadsheet day number such as 43465."""
+    year = row.get("fy")
+    if year is not None and type(year) is not int:
+        raise ValueError("SEC fiscal year is invalid")
+    return year if year and 1900 <= year <= 2200 else None
+
+
+def _write_sorted(source: Path, destination: Path, name: str, scratch: Path) -> None:
+    """Rewrite one table in key order, spilling to disk."""
+    import duckdb
+
+    with duckdb.connect() as con:
+        con.execute("SET memory_limit = '2GB'")
+        con.execute("SET preserve_insertion_order = false")
+        con.execute("SET temp_directory = ?", [str(scratch / "duckdb")])
+        reader = con.execute(
+            f"SELECT * FROM read_parquet(?) ORDER BY {SORT_KEYS[name]}", [str(source)]
+        ).to_arrow_reader(50_000)
+        with BufferedParquetWriter(
+            destination, SCHEMAS[name], compression="zstd", layout=table_layout(name)
+        ) as writer:
+            for batch in reader:
+                writer.write_table(pa.Table.from_batches([batch]).cast(SCHEMAS[name]))
+
+
 def build_bulk_tables(
     submissions_zip,
     companyfacts_zip,
@@ -386,14 +569,19 @@ def build_bulk_tables(
     companyfacts_sha256,
     observed_at,
     ciks=None,
+    forms=None,
+    test_logins=None,
     batch_size: int = 2_000,
     max_member_bytes: int | None = None,
     max_entries: int | None = None,
     max_nodes: int | None = None,
 ):
-    """Stream SEC bulk ``submissions.zip`` and ``companyfacts.zip`` into the 4 SEC Parquet tables."""
-    from tempfile import TemporaryDirectory
+    """Stream SEC bulk ``submissions.zip`` and ``companyfacts.zip`` into the 4 SEC Parquet tables.
 
+    ``forms`` keeps only filings of those forms and their amendments. ``test_logins``, when given, leaves out
+    EDGAR's test filings and their figures. The checks still read every filing.
+    """
+    from tempfile import TemporaryDirectory
 
     from spicy_docs.sources.sec_edgar import (
         COMPANYFACTS_BULK_URL,
@@ -405,7 +593,6 @@ def build_bulk_tables(
         fact_observations,
         filing_url,
         iso_date,
-        iter_companyfacts_zip,
         iter_submissions_zip,
     )
 
@@ -415,6 +602,9 @@ def build_bulk_tables(
     if start > end or iso_date(fact_start) > iso_date(fact_end):
         raise ValueError("SEC selection window is reversed")
     concepts = _validate_concepts(concepts)
+    kept_forms = None if forms is None else frozenset(forms)
+    if kept_forms is not None and not kept_forms:
+        raise ValueError("Declare at least one SEC form")
     selected_ciks = None if ciks is None else [cik(item) for item in ciks]
     if selected_ciks is not None and (not selected_ciks or len(selected_ciks) != len(set(selected_ciks))):
         raise ValueError("Declare unique SEC issuer CIKs")
@@ -428,6 +618,8 @@ def build_bulk_tables(
 
     with TemporaryDirectory(dir=output_dir) as scratch:
         scratch_dir = Path(scratch)
+        submissions_zip = _readable_archive(submissions_zip, scratch_dir)
+        companyfacts_zip = _readable_archive(companyfacts_zip, scratch_dir)
         writers = {
             name: ParquetWriter(scratch_dir / (name + ".parquet"), schema, compression="zstd")
             for name, schema in SCHEMAS.items()
@@ -447,7 +639,9 @@ def build_bulk_tables(
         try:
             roots: dict[str, dict] = {}
             seen_continuations: dict[str, dict[str, tuple[int, str, str]]] = {}
-            seen_accessions: dict[str, set[str]] = {}
+            # A digest of each filing's row. The SEC lists some filings on two history pages.
+            seen_accessions: dict[str, dict[str, int]] = {}
+            test_filings: set[str] = set()
 
             for member in iter_submissions_zip(
                 submissions_zip,
@@ -495,13 +689,22 @@ def build_bulk_tables(
                         min(row_dates) if row_dates else "",
                         max(row_dates) if row_dates else "",
                     )
-                acc_set = seen_accessions.setdefault(issuer, set())
+                seen = seen_accessions.setdefault(issuer, {})
                 for index, row in enumerate(page.rows):
                     number = row["accessionNumber"]
-                    if number in acc_set:
-                        raise ValueError("SEC submissions repeats an accession across history pages")
-                    acc_set.add(number)
-                    if start <= row["filingDate"] <= end:
+                    digest = hash(frozenset(item for item in row.items() if item[0] != "primaryDocument"))
+                    if number in seen:
+                        # The same filing, perhaps with another document named first. The first page read wins.
+                        if seen[number] != digest:
+                            raise ValueError(f"SEC submissions disagree about accession {number} across history pages")
+                        continue
+                    seen[number] = digest
+                    if test_logins is not None and is_test_filing(number, row["primaryDocument"], test_logins):
+                        test_filings.add(number)
+                        continue
+                    if start <= row["filingDate"] <= end and (
+                        kept_forms is None or _base_form(row["form"]) in kept_forms
+                    ):
                         emit(
                             FILINGS,
                             {
@@ -535,14 +738,15 @@ def build_bulk_tables(
                     row_count, min_date, max_date = cont_map[name]
                     if row_count != descriptor["filingCount"] or (
                         row_count > 0
-                        and (min_date < descriptor["filingFrom"] or max_date > descriptor["filingTo"])
+                        # The inventory's last day is sometimes one day early.
+                        and (min_date < descriptor["filingFrom"] or max_date > _day_after(descriptor["filingTo"]))
                     ):
                         raise ValueError("SEC continuation disagrees with its inventory count/date bounds")
 
             facts_ciks: set[str] = set()
-            for member in iter_companyfacts_zip(
+            for member in _company_facts(
                 companyfacts_zip,
-                ciks=selected_ciks,
+                selected_ciks,
                 max_member_bytes=member_limit,
                 max_entries=entry_limit,
                 max_nodes=node_limit,
@@ -572,12 +776,9 @@ def build_bulk_tables(
                 )
                 counts = dict.fromkeys(concepts, 0)
                 for taxonomy, concept, unit, label, description, row, pointer in fact_observations(value, concepts):
-                    if not fact_start <= row["end"] <= fact_end:
+                    if not fact_start <= row["end"] <= fact_end or row["accn"] in test_filings:
                         continue
                     counts[taxonomy, concept] += 1
-                    fy = row.get("fy")
-                    if fy is not None and (type(fy) is not int or not 0 < fy < 10000):
-                        raise ValueError("SEC fiscal year is invalid")
                     period_kind = "instant" if "start" not in row else "unknown" if row["start"] is None else "duration"
                     emit(
                         FACTS,
@@ -595,7 +796,7 @@ def build_bulk_tables(
                             "form": row["form"],
                             "is_amendment": row["form"].endswith("/A"),
                             "filed_date": row["filed"],
-                            "fiscal_year": fy,
+                            "fiscal_year": _fiscal_year(row),
                             "fiscal_period": row.get("fp"),
                             "frame": row.get("frame"),
                             "label": label,
@@ -679,6 +880,6 @@ def build_bulk_tables(
         destinations = []
         for name in SCHEMAS:
             dest = output_dir / (name + ".parquet")
-            (scratch_dir / (name + ".parquet")).replace(dest)
+            _write_sorted(scratch_dir / (name + ".parquet"), dest, name, scratch_dir)
             destinations.append(dest)
         return tuple(destinations)

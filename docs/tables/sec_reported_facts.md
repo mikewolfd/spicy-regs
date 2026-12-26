@@ -2,15 +2,15 @@
 
 # `sec_reported_facts`
 
-**Financial figures reported by selected public companies**
+**Financial figures reported by public companies**
 
-Figures that selected companies reported to the Securities and Exchange Commission. The same figure can appear in several filings, so check the period and filing before you compare or add.
+A few figures, such as revenue and net income, that companies reported to the Securities and Exchange Commission. The same figure can appear in several filings, so check the period and filing before you compare or add.
 
 **One row.** One figure in one filing.
 
 **Technical notes.** Every selected companyfacts observation, preserving units, periods, fiscal context and accessions. Grain: One original companyfacts JSON observation position.
 
-**Coverage.** Window. Explicit CIK cohort and date/concept selection only. SEC submissions continuation inventories are checked for the filing-date window. Companyfacts covers standard-taxonomy whole-entity facts; custom taxonomies, original XBRL contextRef and dimensional detail are outside this API scope. Comparative reports and amendments remain separate observations. The generation evidence records the selection; no publisher-wide completeness is inferred. *(measured 2026-11-13)*
+**Coverage.** Window. Every company with an annual or quarterly report (10-K, 10-Q, 20-F or 40-F) filed since 2023-01-01, and selected forms, dates and concepts only. SEC submissions continuation inventories are checked for the filing-date window. Companyfacts covers standard-taxonomy whole-entity facts; custom taxonomies, original XBRL contextRef and dimensional detail are outside this API scope. Comparative reports and amendments remain separate observations. The generation evidence records the selection; no publisher-wide completeness is inferred. *(measured 2026-12-26)*
 
 - **Parquet file:** `sec_reported_facts.parquet`
 - **MCP `query_sql` support:** Configured; requires an available artifact.
