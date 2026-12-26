@@ -489,6 +489,13 @@ def test_the_preface_fills_the_statutes_at_large_cite_and_never_overrides_meta()
     assert private["enacted_law_number"] is None
 
 
+def test_the_preface_supplies_a_stat_cite_that_the_meta_citations_lack():
+    # COMPS-264: meta cites only the chapter.
+    row = _moved_citation("[(<citableAs>48 Stat. 1216</citableAs>)]", congress="73",
+                          meta="<citableAs>Chapter 750, as amended</citableAs>")
+    assert (row["statutes_at_large_cite"], row["citable_as"]) == ("48 Stat. 1216", ["Chapter 750, as amended"])
+
+
 def test_parser_version_changes_with_reader_version_and_source_modules(monkeypatch):
     baseline = comps_pipeline._parser_version()
     assert baseline.startswith(f"{READER_VERSION}:sha256:")
