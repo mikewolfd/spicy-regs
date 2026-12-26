@@ -295,7 +295,10 @@ def test_mcp_legal_join_discovery_uses_the_generated_registry(monkeypatch):
         result = _tool_data(server, "describe_table", {"table": child, "detail": True})
         assert result["available"] is False
         assert result["qualification"]["status"] != "recorded"
-        assert result["joins"]["outgoing"] == table_joins.joins_for(child)["outgoing"]
+        assert result["joins"]["outgoing"] == [
+            {**join, "measurement": mcp_server._bounded_measurement(join["measurement"])}
+            for join in table_joins.joins_for(child)["outgoing"]
+        ]
 
 
 # --------------------------------------------------------------------------- #
@@ -488,7 +491,8 @@ def test_a_detailed_reply_points_to_long_measurement_fields_instead_of_repeating
     assert shown.keys() == declared.keys() and shown
     for parent, join in shown.items():
         whole, reply = declared[parent]["measurement"], join["measurement"]
-        assert reply.keys() == whole.keys() and reply["keys"] == whole["keys"]
+        assert reply.keys() == whole.keys() - {"normalization"} and reply["keys"] == whole["keys"]
+        assert whole.get("normalization", join.get("normalization")) == join.get("normalization")
         for key in ("sql", "child_urls"):
             assert reply[key]["status"] == "too_long_for_reply" and reply[key]["held_in"] == whole["receipt"]
         assert (Path(__file__).resolve().parents[1] / whole["receipt"]).is_file()
