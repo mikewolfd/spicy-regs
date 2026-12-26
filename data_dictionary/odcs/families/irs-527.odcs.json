@@ -502,7 +502,7 @@
             {
               "vendor": "spicy-regs",
               "property": "joinKind",
-              "value": "unmeasured"
+              "value": "scope"
             },
             {
               "vendor": "spicy-regs",
@@ -512,12 +512,17 @@
             {
               "vendor": "spicy-regs",
               "property": "baselineKeys",
-              "value": 0
+              "value": 31757
             },
             {
               "vendor": "spicy-regs",
               "property": "baselineMissing",
-              "value": 0
+              "value": 1764
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 94.4453
             },
             {
               "vendor": "spicy-regs",
@@ -2551,7 +2556,7 @@
             {
               "vendor": "spicy-regs",
               "property": "joinKind",
-              "value": "unmeasured"
+              "value": "scope"
             },
             {
               "vendor": "spicy-regs",
@@ -2561,12 +2566,17 @@
             {
               "vendor": "spicy-regs",
               "property": "baselineKeys",
-              "value": 0
+              "value": 14892
             },
             {
               "vendor": "spicy-regs",
               "property": "baselineMissing",
-              "value": 0
+              "value": 220
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 98.5226
             },
             {
               "vendor": "spicy-regs",
@@ -4459,7 +4469,7 @@
     {
       "vendor": "spicy-regs",
       "property": "tableJoinsSha256",
-      "value": "9db175c2dfb733d452df70bfcecc50039c8ee9c33755765032640e42cdd73760"
+      "value": "9088153ff7d853fe8c60c4e187ae6deb528833b5f0ccf7f312efe7f26ae2b96a"
     }
   ]
 }
