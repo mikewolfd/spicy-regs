@@ -496,6 +496,56 @@
           ]
         },
         {
+          "id": "fk-sam_entities-zip_code-to-geo_zip_congressional_districts-zip5",
+          "type": "foreignKey",
+          "from": "sam_entities.zip_code",
+          "to": "geo_zip_congressional_districts.zip5",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "unmeasured"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "many"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "geo-crosswalks"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "keyNormalization",
+              "value": {
+                "child_transforms": [
+                  "zip5"
+                ],
+                "parent_transforms": [
+                  "identity"
+                ]
+              }
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "The first five digits of the ZIP Code match. Pick one congress first, then weight by tot_ratio."
+            }
+          ]
+        },
+        {
           "id": "fk-sam_entities-zip_code-to-geo_zip_county-zip5",
           "type": "foreignKey",
           "from": "sam_entities.zip_code",
@@ -619,7 +669,7 @@
     {
       "vendor": "spicy-regs",
       "property": "tableJoinsSha256",
-      "value": "c58e4aaaf8017b5af530e96004193de4cceded7c51aea544f79e374469785429"
+      "value": "9db175c2dfb733d452df70bfcecc50039c8ee9c33755765032640e42cdd73760"
     }
   ]
 }
