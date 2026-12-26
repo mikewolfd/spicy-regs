@@ -8,8 +8,11 @@ cutoff with overlap, never a maximum timestamp among imported rows. Explicit
 reconciliation enumerates the native inventory without a date window. Dedup on
 ``(report_id, update_date)`` preferring the fresh copy of a repeated revision.
 With no prior table it is a full list backfill. Explicit ``detail_limit`` adds a
-bounded enrichment pass for selected revisions; ordinary refreshes keep
-qualified detail and its witnesses at an unchanged native coordinate.
+bounded enrichment pass for selected revisions, which refuses the build on a
+contradiction. A ``DetailBudget`` adds the scheduled pass instead: it reads the
+page of every report whose latest revision lacks one, and nothing it meets stops
+the list refresh. Ordinary refreshes keep qualified detail and its witnesses at
+an unchanged native coordinate.
 """
 
 from __future__ import annotations
@@ -17,8 +20,10 @@ from __future__ import annotations
 import json
 from collections.abc import Sequence
 from contextlib import nullcontext
+from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
+from time import monotonic
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -39,7 +44,7 @@ from spicy_regs.crs_report_detail import (
     qualified_detail,
 )
 from spicy_regs.sources import r2
-from spicy_regs.sources.crs_reports import CrsReportDetailReader, CrsReportsReader
+from spicy_regs.sources.crs_reports import CrsReportDetailReader, CrsReportsError, CrsReportsReader
 from spicy_regs.transforms.government_source_shapes import (
     CRS_DETAIL_WITNESSES_METADATA,
     CRS_SOURCE_SCHEMA,
@@ -76,11 +81,32 @@ class CrsOperationLimitError(RuntimeError):
     """A declared operation bound was reached before replacing the prior."""
 
 
+#: The published table's decoded Parquet bytes a build may read, which bounds its memory: the merge holds every row as
+#: Python values and peaked at 0.8 GiB for today's 106 MiB, 2.6 GiB at 412 MiB and 3.2 GiB at 516 MiB (2026-12-26,
+#: rows repeated). A hosted runner has 16 GiB. Recent months added about 1,000 revisions, or 7 MiB, each.
+MAX_PRIOR_BYTES = 512 * 1024 * 1024
+
+
+@dataclass(frozen=True)
+class DetailBudget:
+    """What one scheduled refresh may spend on report pages after its list.
+
+    The list named at most 244 revisions in a day and 40 on a usual one (December 2026), so ``reports`` clears any
+    day seen and a longer backlog carries over. ``requests`` counts retries and stays under half of api.data.gov's
+    published 1,000 an hour. ``seconds`` stops new requests: one page's own retries can otherwise sleep nine minutes.
+    """
+
+    reports: int = 300
+    requests: int = 450
+    seconds: float = 480
+
+
 class _CrsRequests:
     """Charge all list/detail attempts, including retries and redirects."""
 
-    def __init__(self, maximum: int, list_bytes: int):
+    def __init__(self, maximum: int, list_bytes: int, *, seconds: float | None = None):
         self.maximum, self.list_bytes = maximum, list_bytes
+        self.deadline = None if seconds is None else monotonic() + seconds
         self.requests = self.received_list_bytes = 0
 
     def transport(self, inner: httpx.BaseTransport | None, *, listing: bool = False) -> httpx.BaseTransport:
@@ -107,6 +133,8 @@ class _CrsRequests:
             def handle_request(self, request):
                 if owner.requests >= owner.maximum:
                     raise CrsOperationLimitError("CRS origin requests exceed the declared bound; prior preserved")
+                if owner.deadline is not None and monotonic() >= owner.deadline:
+                    raise CrsOperationLimitError("CRS detail pass reached its time limit; the rest is read next run")
                 owner.requests += 1
                 if self.inner is None:
                     self.inner = httpx.HTTPTransport()
@@ -150,6 +178,77 @@ def _discovery_state(evidence: CaptureEvidence | None) -> dict:
     return (evidence.inherited_event("crs-discovery") or {}) if evidence is not None else {}
 
 
+def _apply_detail(row: dict, outcome: dict) -> None:
+    """Attach one page to its list row; refuse, leaving the row as it was, when the two contradict each other."""
+    if outcome["state"] == "revision_mismatch":
+        raise GovernmentShapeError(f"CRS detail revision mismatch; prior preserved: {outcome['error']}")
+    if any(field in outcome["report"] and row.get(column) is not None
+           and outcome["report"][field] != row[column] for column, field in
+           (("title", "title"), ("report_type", "contentType"), ("status", "status"),
+            ("published_date", "publishDate"))):
+        raise GovernmentShapeError("CRS incompatible list/detail metadata; prior preserved")
+    check_detail_replacement(row, outcome["report"])
+    row.update(qualified_detail(outcome["report"], outcome["witnesses"]))
+    row[DETAIL_VERSION] = outcome["version"]
+
+
+def _record_failed_attempt(row: dict, error: str, witnesses: list[dict]) -> None:
+    """Note the attempt beside whatever detail the row already holds; it is retried next time."""
+    row.update(detail_attempt_state="failed", detail_error=error, detail_attempt_witness_json=json_text(witnesses))
+
+
+def _refresh_details(merged: dict, budget: DetailBudget, evidence: CaptureEvidence, *,
+                     api_key: str | None, transport) -> dict:
+    """The scheduled pass: read the page of each report whose latest revision lacks one, newest first.
+
+    Nothing here raises except a failure to retain an original. A page that is refused, late or contradicts its list
+    row is recorded on that row; a refused key, the request bound or the time limit ends the pass. The list and the
+    page are two reads, so a page may already state the report's next revision: that row waits for the next list and
+    counts as a failure only when it was already waiting.
+    """
+    from spicy_docs.transport.credentials import CredentialRefusedError
+
+    latest = {row["report_id"]: row for _, row in sorted(merged.items())}
+    pending = [row for row in latest.values()
+               if row.get("detail_state") != "ok" or row.get("detail_attempt_state") != "ok"]
+    # Newest first; rows never tried come before retries, so a page that keeps failing cannot hold up the rest.
+    pending.sort(key=lambda row: row["update_date"], reverse=True)
+    pending.sort(key=lambda row: row.get("detail_attempt_state") == "failed")
+    requests = _CrsRequests(budget.requests, 1, seconds=budget.seconds)
+    reader = CrsReportDetailReader(evidence=evidence, api_key=api_key, transport=requests.transport(transport))
+    attempted = failed = waiting = 0
+    stopped = None
+    for row in pending[:budget.reports]:
+        retried = row.get("detail_attempt_state") == "failed"
+        try:
+            outcome = reader.read(row)
+        except CrsOperationLimitError as error:
+            stopped = str(error)
+            break
+        except (CredentialRefusedError, CrsReportsError) as error:  # A refused key, or none.
+            stopped, failed = str(error), failed + 1
+            break
+        attempted += 1
+        error = outcome["error"]
+        if outcome["state"] != "failed":
+            try:
+                _apply_detail(row, outcome)
+                continue
+            except (GovernmentShapeError, FileNotFoundError) as refusal:
+                error = str(refusal)
+        _record_failed_attempt(row, error, outcome["witnesses"])
+        if outcome["state"] == "revision_mismatch" and not retried:
+            waiting += 1
+        else:
+            failed += 1
+        logger.warning("CRS reports: {} page not attached: {}", row["report_id"], error)
+    if stopped:
+        logger.warning("CRS reports: detail pass stopped after {:,} pages: {}", attempted, stopped)
+    return {"detail_selected": len(pending), "detail_attempted": attempted, "detail_failed": failed,
+            "detail_waiting": waiting, "detail_left": len(pending) - attempted, "detail_stopped": stopped,
+            "detail_requests": requests.requests}
+
+
 def build_crs_reports(
     output_dir: Path, *, since: date | None = None, evidence: CaptureEvidence | None = None,
     detail_limit: int = 0, detail_api_key: str | None = None, detail_transport=None, retry_completed: bool = False,
@@ -157,9 +256,10 @@ def build_crs_reports(
     reconcile: bool = False, coverage: dict | None = None,
     detail_reports: Sequence[str] | None = None, latest: bool = False,
     prior_subject: Path | None = None,
-    max_prior_bytes: int = 128 * 1024 * 1024, max_prior_rows: int = 100000,
+    max_prior_bytes: int = MAX_PRIOR_BYTES, max_prior_rows: int = 100000,
     max_requests: int = 10000, max_list_bytes: int = 128 * 1024 * 1024,
     max_list_rows: int = 100000, list_transport: httpx.BaseTransport | None = None,
+    detail_budget: DetailBudget | None = None,
 ) -> Path:
     """Build ``crs_reports.parquet`` (incremental merge with the prior table)."""
     if any(type(value) is not int or value < 1
@@ -179,6 +279,8 @@ def build_crs_reports(
         raise ValueError("An explicit detail cohort requires detail-only mode and a limit admitting every selected revision")
     if latest and detail_reports is None:
         raise ValueError("CRS latest selection requires an explicit report cohort")
+    if detail_budget is not None and (detail_limit or not refresh_list or evidence is None):
+        raise ValueError("The scheduled detail pass follows a list refresh, retains evidence and takes no detail_limit")
     if (retry_completed or retained_details is not None) and not detail_limit:
         raise ValueError("CRS detail retry or retained originals require a positive detail limit")
 
@@ -266,7 +368,10 @@ def build_crs_reports(
                     old_witnesses.append(witness)
             row["list_witness_json"] = json_text(old_witnesses) if old_witnesses else None
         merged[key] = row
-    failed_details_this_run = 0
+    details = {"detail_selected": 0, "detail_attempted": 0, "detail_failed": 0}
+    if detail_budget is not None:
+        assert evidence is not None
+        details = _refresh_details(merged, detail_budget, evidence, api_key=detail_api_key, transport=detail_transport)
     if detail_limit:
         from spicy_regs.source_evidence import acquisition_evidence
 
@@ -290,23 +395,15 @@ def build_crs_reports(
                 # The shared selector returns a copy. Mutate the retained revision.
                 row = merged[(selected_row["report_id"], selected_row["update_date"])]
                 outcome = detail_reader.read(row)
+                if outcome["state"] == "failed":
+                    details["detail_failed"] += 1
+                    _record_failed_attempt(row, outcome["error"], outcome["witnesses"])
+                    continue
                 if outcome["state"] == "revision_mismatch":
                     detail_evidence.event("crs-detail-revision-mismatch", report_id=row["report_id"],
                                           update_date=row["update_date"], witnesses=outcome["witnesses"])
-                    raise GovernmentShapeError("CRS detail revision mismatch; prior preserved")
-                if outcome["state"] == "ok":
-                    if any(field in outcome["report"] and row.get(column) is not None
-                           and outcome["report"][field] != row[column] for column, field in
-                           (("title", "title"), ("report_type", "contentType"), ("status", "status"),
-                            ("published_date", "publishDate"))):
-                        raise GovernmentShapeError("CRS incompatible list/detail metadata; prior preserved")
-                    check_detail_replacement(row, outcome["report"])
-                    row.update(qualified_detail(outcome["report"], outcome["witnesses"]))
-                    row[DETAIL_VERSION] = outcome["version"]
-                else:
-                    failed_details_this_run += 1
-                    row.update(detail_attempt_state="failed", detail_error=outcome["error"],
-                               detail_attempt_witness_json=json_text(outcome["witnesses"]))
+                _apply_detail(row, outcome)
+        details.update(detail_selected=len(candidates), detail_attempted=len(selected))
     rows = sorted(merged.values(), key=lambda row: (row["update_date"] or "", row["report_id"] or ""), reverse=True)
     mapped: list[dict] = []
     detail_witnesses: dict[str, str] = {}
@@ -336,14 +433,12 @@ def build_crs_reports(
     status = {"discovery": "complete" if refresh_list else "not_requested",
               "scope": "detail-cohort" if not refresh_list else "native-inventory" if reconcile or since is None else "date-window",
               "since": str(since) if since is not None else None,
-              "listed": list_rows, "list_version_corrections": version_corrections, "detail_failed": failed_details_this_run,
+              "listed": list_rows, "list_version_corrections": version_corrections, **details,
               "retained_detail_failed": retained_failed_details,
               "table_generation": "prepared", "atomic_snapshot": False,
-              "whole_history_complete": False, "origin_requests": requests.requests,
+              "whole_history_complete": False, "origin_requests": requests.requests + details.get("detail_requests", 0),
               "prior_inputs": prior_admission,
-              "list_response_bytes": requests.received_list_bytes,
-              "detail_selected": len(candidates) if detail_limit else 0,
-              "detail_attempted": len(selected) if detail_limit else 0}
+              "list_response_bytes": requests.received_list_bytes}
     if coverage is not None:
         coverage.update(status)
     if evidence is not None:

@@ -180,7 +180,9 @@ class CrsReportDetailReader:
             witnesses.append({"source_id": "congress.gov:crs-detail", "source_uri": response.requested_url,
                               "sha256": response.sha256, "locator": "/CRSReport" if response.status_code == 200 else None,
                               "body_version": None})
-        transport = self.evidence.transport(self.transport, stage="crs-detail-response", max_bytes=2 * 1024 * 1024)
+        # Retention admits more than the 2 MiB the reader accepts, so an oversized page is one refused report
+        # and not a retention failure that would stop the whole run.
+        transport = self.evidence.transport(self.transport, stage="crs-detail-response", max_bytes=16 * 1024 * 1024)
         with httpx.Client(timeout=60, transport=transport, headers={"Accept-Encoding": "identity"}) as client:
             try:
                 report = fetch_one(client, selected["report_id"], self.api_key, capture=capture)
