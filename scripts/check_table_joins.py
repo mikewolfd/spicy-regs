@@ -254,11 +254,14 @@ def _grouped(key: Key, urls: list[str], filters: Sequence[ChildFilter], *,
             if col not in cols and col not in filter_cols:
                 filter_cols.append(col)
         needed = ", ".join(_quote(c) for c in dict.fromkeys([*cols, *filter_cols]))
-        if bound_filter:
-            bound_pred = " AND ".join(f"{_quote(col)} = {_literal(val)}" for col, val in bound_filter)
-            source = f"(SELECT {needed} FROM {scan} WHERE {bound_pred} LIMIT {int(limit_rows)})"
-        else:
-            source = f"(SELECT {needed} FROM {scan} LIMIT {int(limit_rows)})"
+        # A sparse key can be null in every row of the first N, so sample only rows that carry it;
+        # otherwise a filled column reads as EMPTIED whenever its values sit later in the table.
+        bound_pred = " AND ".join(
+            [f"{_quote(col)} = {_literal(val)}" for col, val in bound_filter]
+            + [f"{table_joins.key_expression(_quote(col), tf)} IS NOT NULL"
+               for col, tf in zip(cols, eff_transforms, strict=True)]
+        )
+        source = f"(SELECT {needed} FROM {scan} WHERE {bound_pred} LIMIT {int(limit_rows)})"
     elif range_bounds is not None:
         rcol, rmin, rmax = range_bounds
         source = f"(SELECT * FROM {scan} WHERE {_quote(rcol)} BETWEEN {_sql_scalar(rmin)} AND {_sql_scalar(rmax)})"
