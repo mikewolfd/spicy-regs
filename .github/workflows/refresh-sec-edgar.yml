@@ -109,6 +109,14 @@ jobs:
               meta = pq.read_metadata(path)
               print(path.name, meta.num_rows, "rows", meta.num_row_groups, "row groups", path.stat().st_size, "bytes")
           root = sys.argv[1]
+          # Pages read these columns of one block at a time, straight from this file, if they average 150 KB or less.
+          meta = pq.read_metadata(f"{root}/sec_filings.parquet")
+          read = {"cik", "accession", "form", "filing_date", "filing_url"}
+          sizes = [
+              sum(c.total_compressed_size for c in map(group.column, range(group.num_columns)) if c.path_in_schema in read)
+              for group in map(meta.row_group, range(meta.num_row_groups))
+          ]
+          print("sec_filings page blocks: average", sum(sizes) // len(sizes), "largest", max(sizes), "bytes")
           print(duckdb.sql(f"select count(distinct cik), min(filing_date), max(filing_date) from '{root}/sec_filings.parquet'"))
           print(duckdb.sql(f"select form, count(*) n from '{root}/sec_filings.parquet' group by 1 order by 2 desc"))
           print(duckdb.sql(f"select concept, unit, count(*) n, count(distinct cik) from '{root}/sec_reported_facts.parquet' group by 1, 2 order by 3 desc limit 12"))

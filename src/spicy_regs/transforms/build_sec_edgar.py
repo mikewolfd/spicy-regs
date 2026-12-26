@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import shutil
+from collections import Counter
 from datetime import date, timedelta
 from pathlib import Path
 
@@ -389,11 +391,35 @@ def _base_form(form: str) -> str:
     return form.removesuffix("/A")
 
 
-def select_periodic_filers(submissions_zip, *, filing_start: str, filing_end: str) -> list[str]:
-    """CIKs with an annual or quarterly report filed in the window, from SEC bulk ``submissions.zip``.
+#: EDGAR's own test filings are in the public archive, beside real ones and under real company names.
+_TEST_DOCUMENT = re.compile(r"(test|sample)(doc|file)?[-_ ]?\d*\.(txt|html?)", re.IGNORECASE)
+#: Test submissions are numbered from 700,000 or 800,000. The busiest real login stays under 500,000 a year.
+_TEST_SEQUENCE = 700_000
+#: Prefixes of the SEC's own paper and correspondence records, whose numbers can be high.
+_PAPER_PREFIX = "999999999"
+#: A login is a test login when at least this share of its other reports are named as tests.
+_TEST_LOGIN_SHARE = 0.1
 
-    Most of the archive is people and funds that never file one. A byte search passes over them, so only
-    likely members are parsed. The build then reads each selected issuer through the validating reader.
+
+def _numbered_as_test(accession: str) -> bool:
+    return int(accession[14:]) >= _TEST_SEQUENCE and not accession.startswith(_PAPER_PREFIX)
+
+
+def is_test_filing(accession: str, document: str | None, test_logins: frozenset[str] = frozenset()) -> bool:
+    """Whether a filing was sent to try out EDGAR, by its number, its login or its document's name."""
+    return (
+        _numbered_as_test(accession)
+        or accession[:10] in test_logins
+        or bool(document and _TEST_DOCUMENT.fullmatch(document))
+    )
+
+
+def select_periodic_filers(submissions_zip, *, filing_start: str, filing_end: str) -> tuple[list[str], frozenset[str]]:
+    """CIKs with a real annual or quarterly report filed in the window, and the logins that send test filings.
+
+    Most of the bulk ``submissions.zip`` is people and funds that never file one. A byte search passes over
+    them, so only likely members are parsed. The build then reads each selected issuer through the
+    validating reader.
     """
     from zipfile import ZipFile
 
@@ -403,24 +429,33 @@ def select_periodic_filers(submissions_zip, *, filing_start: str, filing_end: st
     if start > end:
         raise ValueError("SEC selection window is reversed")
     markers = tuple(f'"{form}'.encode() for form in PERIODIC_FORMS)
-    selected: set[str] = set()
+    filers: dict[str, set[str]] = {}
+    reports: Counter[str] = Counter()
+    tests: Counter[str] = Counter()
     with ZipFile(submissions_zip) as archive:
         for name in archive.namelist():
-            if not name.startswith("CIK") or (issuer := cik(name[3:13])) in selected:
+            if not name.startswith("CIK"):
                 continue
+            issuer = cik(name[3:13])
             body = archive.read(name)
             if not any(marker in body for marker in markers):
                 continue
             page = json.loads(body)
             columns = page["filings"]["recent"] if "filings" in page else page
-            if any(
-                start <= filed <= end and _base_form(form) in PERIODIC_FORMS
-                for form, filed in zip(columns["form"], columns["filingDate"], strict=True)
-            ):
-                selected.add(issuer)
+            keys = ("form", "filingDate", "accessionNumber", "primaryDocument")
+            for form, filed, number, document in zip(*(columns[key] for key in keys), strict=True):
+                if not start <= filed <= end or _base_form(form) not in REPORT_FORMS or _numbered_as_test(number):
+                    continue
+                reports[number[:10]] += 1
+                if is_test_filing(number, document):
+                    tests[number[:10]] += 1
+                elif _base_form(form) in PERIODIC_FORMS:
+                    filers.setdefault(issuer, set()).add(number[:10])
+    test_logins = frozenset(login for login, count in tests.items() if count >= _TEST_LOGIN_SHARE * reports[login])
+    selected = sorted(issuer for issuer, logins in filers.items() if logins - test_logins)
     if not selected:
         raise ValueError("SEC bulk submissions archive has no annual or quarterly report in the window")
-    return sorted(selected)
+    return selected, test_logins
 
 
 def _day_after(day: str) -> str:
@@ -535,6 +570,7 @@ def build_bulk_tables(
     observed_at,
     ciks=None,
     forms=None,
+    test_logins=None,
     batch_size: int = 2_000,
     max_member_bytes: int | None = None,
     max_entries: int | None = None,
@@ -542,10 +578,10 @@ def build_bulk_tables(
 ):
     """Stream SEC bulk ``submissions.zip`` and ``companyfacts.zip`` into the 4 SEC Parquet tables.
 
-    ``forms`` keeps only filings of those forms and their amendments. The checks still read every filing.
+    ``forms`` keeps only filings of those forms and their amendments. ``test_logins``, when given, leaves out
+    EDGAR's test filings and their figures. The checks still read every filing.
     """
     from tempfile import TemporaryDirectory
-
 
     from spicy_docs.sources.sec_edgar import (
         COMPANYFACTS_BULK_URL,
@@ -605,6 +641,7 @@ def build_bulk_tables(
             seen_continuations: dict[str, dict[str, tuple[int, str, str]]] = {}
             # A digest of each filing's row. The SEC lists some filings on two history pages.
             seen_accessions: dict[str, dict[str, int]] = {}
+            test_filings: set[str] = set()
 
             for member in iter_submissions_zip(
                 submissions_zip,
@@ -662,6 +699,9 @@ def build_bulk_tables(
                             raise ValueError(f"SEC submissions disagree about accession {number} across history pages")
                         continue
                     seen[number] = digest
+                    if test_logins is not None and is_test_filing(number, row["primaryDocument"], test_logins):
+                        test_filings.add(number)
+                        continue
                     if start <= row["filingDate"] <= end and (
                         kept_forms is None or _base_form(row["form"]) in kept_forms
                     ):
@@ -736,7 +776,7 @@ def build_bulk_tables(
                 )
                 counts = dict.fromkeys(concepts, 0)
                 for taxonomy, concept, unit, label, description, row, pointer in fact_observations(value, concepts):
-                    if not fact_start <= row["end"] <= fact_end:
+                    if not fact_start <= row["end"] <= fact_end or row["accn"] in test_filings:
                         continue
                     counts[taxonomy, concept] += 1
                     period_kind = "instant" if "start" not in row else "unknown" if row["start"] is None else "duration"

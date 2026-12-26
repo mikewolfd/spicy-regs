@@ -271,8 +271,9 @@ def build_bulk(
     if (output_dir / "candidate").exists() or (output_dir / "generation").exists():
         raise ValueError("Use fresh SEC candidate output paths")
     stamp = observed_at or datetime.now(UTC).isoformat()
+    test_logins = None
     if public_companies:
-        ciks = select_periodic_filers(submissions_zip, filing_start=filing_start, filing_end=filing_end)
+        ciks, test_logins = select_periodic_filers(submissions_zip, filing_start=filing_start, filing_end=filing_end)
     evidence = CaptureEvidence(output_dir, FAMILY, archive_root=archive_root)
     try:
         snapshot = inherit_read_index(evidence, read_index)
@@ -324,6 +325,7 @@ def build_bulk(
             observed_at=stamp,
             ciks=ciks,
             forms=forms,
+            test_logins=test_logins,
             max_member_bytes=max_member_bytes,
             max_entries=max_entries,
             max_nodes=max_nodes,

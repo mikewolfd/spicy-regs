@@ -7,6 +7,8 @@ figures: assets, two revenue concepts, net income and diluted earnings per share
 Insider trades and other forms are left out; `sec_dera_form345_owners` lists
 insiders. `.github/workflows/refresh-sec-edgar.yml` rebuilds it every Saturday
 from the SEC's two bulk archives with `build-bulk --public-companies`.
+The archives also hold EDGAR's own test filings, some under real companies' names
+(28,782 of 522,232 reports on December 26, 2026). `is_test_filing` leaves them out.
 
 `sec_filings` is sorted by CIK in small row groups, so a reader can fetch one
 company's reports without reading the rest.
