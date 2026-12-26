@@ -685,6 +685,17 @@ _TABLE_SCOPE_GUIDANCE: dict[str, _TableScopeGuidance] = {
             "no vote_day drops out when you filter by date."
         ),
     },
+    "member_votes": {
+        "usage": (
+            "To sort or filter by date, connect to House and Senate roll-call votes by vote_id and use "
+            "vote_day there. The vote_date column here is text as each chamber printed it, so sorting by "
+            "it gives the wrong order."
+        ),
+        "limitations": (
+            "Some votes are missing, and votes from earlier Congresses are still being added. Don't work "
+            "out attendance from it without checking."
+        ),
+    },
     "federal_register": {
         "usage": (
             "To count new final rules, don't count every document of type Rule. That type also covers "
@@ -692,8 +703,8 @@ _TABLE_SCOPE_GUIDANCE: dict[str, _TableScopeGuidance] = {
             "column to tell them apart."
         ),
         "limitations": (
-            "The action column is blank on many older documents, so rules and their later corrections "
-            "can't always be separated."
+            "The action column is blank on about 1 in 80 documents of type Rule and on many other "
+            "documents, so a few corrections can't be told apart from rules."
         ),
     },
     "comments": {
@@ -714,7 +725,7 @@ _TABLE_SCOPE_GUIDANCE: dict[str, _TableScopeGuidance] = {
         ),
         "limitations": (
             "Covers only what is posted on Regulations.gov. Agencies that take comments on their own "
-            "websites look smaller than they are, or are missing."
+            "websites look smaller than they are, or show 0 comments."
         ),
     },
     "nominations": {
