@@ -3925,8 +3925,10 @@ tables:
       for current cosponsors. S.Amdt. 2287 of the 118th Congress lists one
       senator twice, once withdrawn. On seven amendments (109-samdt-2077,
       109-samdt-4261, 110-samdt-242, 110-samdt-3967, 113-samdt-72,
-      114-samdt-1099 and 114-samdt-1101) the publisher's totals are one more
-      than the names it lists; both are kept and nothing says who is missing.
+      114-samdt-1099 and 114-samdt-1101) both of the publisher's totals are one
+      more than the names it lists. The publisher's file omits one current
+      cosponsor there: every list of more than 20 names with a withdrawal is
+      short by one, and no other list is. Nothing says who is missing.
     columns:
       amendment_id: "The amendment: Congress, type and number, as in `amendments.amendment_id`."
       item_ordinal: "The entry's position in the amendment's list, from 1."

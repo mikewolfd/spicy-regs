@@ -5910,7 +5910,7 @@
       "coverage": "True range. Every cosponsor GovInfo BILLSTATUS lists for an amendment of the 108th Congress (2003) through the 119th, read from the 88 retained ZIPs of the 108th-118th and the eight of the 119th retained on December 25, 2026. Only Senate amendments list any.",
       "kind": "true_range",
       "measured_on": "2026-12-25",
-      "data_quality": "Entries are kept as the publisher states them. A senator who withdrew stays, with `withdrawal_date` set, so count only rows where it is NULL for current cosponsors. S.Amdt. 2287 of the 118th Congress lists one senator twice, once withdrawn. On seven amendments (109-samdt-2077, 109-samdt-4261, 110-samdt-242, 110-samdt-3967, 113-samdt-72, 114-samdt-1099 and 114-samdt-1101) the publisher's totals are one more than the names it lists; both are kept and nothing says who is missing.",
+      "data_quality": "Entries are kept as the publisher states them. A senator who withdrew stays, with `withdrawal_date` set, so count only rows where it is NULL for current cosponsors. S.Amdt. 2287 of the 118th Congress lists one senator twice, once withdrawn. On seven amendments (109-samdt-2077, 109-samdt-4261, 110-samdt-242, 110-samdt-3967, 113-samdt-72, 114-samdt-1099 and 114-samdt-1101) both of the publisher's totals are one more than the names it lists. The publisher's file omits one current cosponsor there: every list of more than 20 names with a withdrawal is short by one, and no other list is. Nothing says who is missing.",
       "columns": [
         "amendment_id",
         "item_ordinal",
