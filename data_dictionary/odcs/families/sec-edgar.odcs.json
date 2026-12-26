@@ -291,8 +291,8 @@
       "physicalName": "sec_filings.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "Filings by selected public companies",
-      "description": "Reports that selected companies filed with the Securities and Exchange Commission. Covers chosen companies and dates, not the whole market. Amended filings are separate rows.",
+      "businessName": "Reports by public companies",
+      "description": "Annual, quarterly and major-event reports that companies filed with the Securities and Exchange Commission since 2023. Insider trades and other forms are left out. Amended filings are separate rows.",
       "properties": [
         {
           "name": "cik",
@@ -573,7 +573,7 @@
         {
           "vendor": "spicy-regs",
           "property": "technicalNotes",
-          "value": "Filing history for explicit CIKs and filing dates, with separate amendment accessions. Grain: One CIK and accession in the selected filing-date window."
+          "value": "Forms 10-K, 10-Q, 20-F, 40-F, 8-K and 6-K, with transition reports and separate amendment accessions. Grain: One CIK and accession in the selected filing-date window."
         },
         {
           "vendor": "ddk",
@@ -591,8 +591,8 @@
       "physicalName": "sec_issuer_sources.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "Files saved from the SEC for selected companies",
-      "description": "A maintenance log of the Securities and Exchange Commission files used for the company datasets. Covers only selected companies.",
+      "businessName": "Files saved from the SEC for public companies",
+      "description": "A maintenance log of the Securities and Exchange Commission files used for the company datasets.",
       "properties": [
         {
           "name": "cik",
@@ -768,7 +768,7 @@
         {
           "vendor": "spicy-regs",
           "property": "technicalNotes",
-          "value": "Pinned official SEC JSON captures and literal issuer metadata. Grain: One selected CIK, API route and continuation capture."
+          "value": "Pinned official SEC JSON captures and literal issuer metadata. Grain: One CIK, API route and continuation capture."
         },
         {
           "vendor": "ddk",
@@ -787,8 +787,8 @@
       "physicalName": "sec_reported_facts.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "Financial figures reported by selected public companies",
-      "description": "Figures that selected companies reported to the Securities and Exchange Commission. The same figure can appear in several filings, so check the period and filing before you compare or add.",
+      "businessName": "Financial figures reported by public companies",
+      "description": "A few figures, such as revenue and net income, that companies reported to the Securities and Exchange Commission. The same figure can appear in several filings, so check the period and filing before you compare or add.",
       "properties": [
         {
           "name": "cik",
@@ -1262,7 +1262,7 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "155f09cad308965a201a423d237b9509a90c26a51d9a4b305ebc740c63bee76c"
+      "value": "66acd97b0f0fbcce7870e0ba66cd0783e08c850d69254757ce92fa665a910188"
     },
     {
       "vendor": "spicy-regs",

@@ -2,15 +2,15 @@
 
 # `sec_issuer_sources`
 
-**Files saved from the SEC for selected companies**
+**Files saved from the SEC for public companies**
 
-A maintenance log of the Securities and Exchange Commission files used for the company datasets. Covers only selected companies.
+A maintenance log of the Securities and Exchange Commission files used for the company datasets.
 
 **One row.** One saved file for one company.
 
-**Technical notes.** Pinned official SEC JSON captures and literal issuer metadata. Grain: One selected CIK, API route and continuation capture.
+**Technical notes.** Pinned official SEC JSON captures and literal issuer metadata. Grain: One CIK, API route and continuation capture.
 
-**Coverage.** Window. Explicit CIK cohort and date/concept selection only. SEC submissions continuation inventories are checked for the filing-date window. Companyfacts covers standard-taxonomy whole-entity facts; custom taxonomies, original XBRL contextRef and dimensional detail are outside this API scope. Comparative reports and amendments remain separate observations. The generation evidence records the selection; no publisher-wide completeness is inferred. *(measured 2026-11-13)*
+**Coverage.** Window. Every company with an annual or quarterly report (10-K, 10-Q, 20-F or 40-F) filed since 2023-01-01, and selected forms, dates and concepts only. SEC submissions continuation inventories are checked for the filing-date window. Companyfacts covers standard-taxonomy whole-entity facts; custom taxonomies, original XBRL contextRef and dimensional detail are outside this API scope. Comparative reports and amendments remain separate observations. The generation evidence records the selection; no publisher-wide completeness is inferred. *(measured 2026-12-26)*
 
 - **Parquet file:** `sec_issuer_sources.parquet`
 - **MCP `query_sql` support:** Configured; requires an available artifact.

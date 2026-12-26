@@ -1,11 +1,24 @@
 # Find issuer filings and compare reported facts
 
-The SEC EDGAR pipeline delivers a declared CIK cohort and filing-date window,
+The published family covers every company that filed an annual or quarterly
+report (10-K, 10-Q, 20-F, 40-F, or a transition report) since 2023-01-01. It
+holds those reports, the companies' 8-K and 6-K event reports, and five reported
+figures: assets, two revenue concepts, net income and diluted earnings per share.
+Insider trades and other forms are left out; `sec_dera_form345_owners` lists
+insiders. `.github/workflows/refresh-sec-edgar.yml` rebuilds it every Saturday
+from the SEC's two bulk archives with `build-bulk --public-companies`.
+The archives also hold EDGAR's own test filings, some under real companies' names
+(28,782 of 522,232 reports on December 26, 2026). `is_test_filing` leaves them out.
+
+`sec_filings` is sorted by CIK in small row groups, so a reader can fetch one
+company's reports without reading the rest.
+
+The pipeline can also deliver a declared CIK cohort and filing-date window,
 plus selected companyfacts concepts by actual period-end date. CIK is the SEC's
 Central Index Key; tickers remain descriptive metadata. Tables are described in
 `docs/tables/sec_*.md` and become available through the ordinary local
-Parquet reader and SQL service. Publishing a generation remains a separate
-operator action.
+Parquet reader and SQL service. The weekly workflow publishes; other builds are
+published by hand.
 
 Acquire through the source-owned bounded SEC client with a real contact mailbox:
 
