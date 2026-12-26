@@ -944,6 +944,21 @@ def test_catalog_links_reach_lists_and_columns_that_hold_two_kinds_of_id() -> No
     assert sorted(subjects) == ["candidate", "committee"]
 
 
+def test_links_to_one_row_name_the_whole_declared_key() -> None:
+    """DDK refuses the whole catalog (CATALOG-KEY-INCOMPLETE) for one link that says "one" about part of a key."""
+    keys = {
+        schema["name"]: ddk_bridge._odcs_primary_key_columns(schema)
+        for path in (Path(__file__).parents[1] / "data_dictionary/odcs/families").glob("*.odcs.json")
+        for schema in json.loads(path.read_bytes())["schema"]
+    }
+    tables = {ddk_bridge._normalize_dataset_alias(name): name for name in keys}
+    props = {name: _contract_properties(name) for name in keys}
+    for link in ddk_bridge._copied_id_relationships(props):
+        key = keys[tables[link["target"]["dataset"]]]
+        if link["cardinality"].endswith("_to_one") and key:
+            assert tuple(path[0]["field"] for path in link["target"]["paths"]) == key, link["id"]
+
+
 def test_other_agency_code_lists_are_not_linked_as_regulations_gov_codes() -> None:
     """Unified Agenda and OIRA use White House codes, and Grants.gov has its own, so a match can be another agency."""
     other_lists = {"unified_agenda", "oira_reviews", "oira_meetings", "grants_opportunity_observations"}
