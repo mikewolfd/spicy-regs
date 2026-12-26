@@ -616,6 +616,29 @@ _SEARCH_KEY_ENCODINGS = frozenset({"colon", "at", "hex", "raw"})
 _COMPOUND_KEY_ENCODINGS = frozenset({"colon", "at"})
 
 _TABLE_SCOPE_GUIDANCE: dict[str, _TableScopeGuidance] = {
+    "fec_reported_financial_summaries": {
+        "usage": (
+            "Check a candidate's total against the row for their main campaign committee, and use the "
+            "larger one. Don't add candidate rows, committee rows and joint fundraising committees "
+            "together, because the same money can appear in each."
+        ),
+        "limitations": (
+            "A candidate's own row can leave out the main campaign. Donald Trump's 2024 row shows $29,134, "
+            "while his campaign committee, now named Never Surrender, Inc., reported $495.9 million. About "
+            "20 other 2024 candidates show $0 or a blank although their committees reported money."
+        ),
+    },
+    "fec_receipts": {
+        "usage": (
+            "Don't add rows to get what a candidate raised. For totals, use Money totals reported by "
+            "candidates and committees, or for 2026, Money raised and spent by candidates and committees."
+        ),
+        "limitations": (
+            "Original, amended and corrected entries all appear, and not every FEC file is here, so a sum "
+            "can be too high or too low. The table is very large, so searches that don't name a committee "
+            "can run out of time."
+        ),
+    },
     "geo_zip_cd119": {
         "usage": (
             "Use it to share out totals across districts, not to tell a person who represents them. For "
@@ -672,7 +695,7 @@ _TABLE_SCOPE_GUIDANCE: dict[str, _TableScopeGuidance] = {
             "The most detailed list of bills here, with stages, sponsors and subjects. The SpicyRegs "
             "list has only basic details and a slightly different count. The Congressional Tech list is "
             "much shorter: only bills tied to committee work, action or laws since 2013. The stage is "
-            "worked out from the bill's listed actions, and is blank where those weren't read."
+            "worked out from the bill's listed actions, so it can lag, and it is blank for bills before 2003."
         ),
     },
     "roll_call_votes": {
@@ -681,8 +704,7 @@ _TABLE_SCOPE_GUIDANCE: dict[str, _TableScopeGuidance] = {
             "each chamber printed it, so sorting by it gives the wrong order."
         ),
         "limitations": (
-            "Some votes are missing, and votes from earlier Congresses are still being added. A vote with "
-            "no vote_day drops out when you filter by date."
+            "House votes start in 1990 and Senate votes in 2003. Some votes may be missing."
         ),
     },
     "member_votes": {
@@ -692,7 +714,7 @@ _TABLE_SCOPE_GUIDANCE: dict[str, _TableScopeGuidance] = {
             "it gives the wrong order."
         ),
         "limitations": (
-            "Some votes are missing, and votes from earlier Congresses are still being added. Don't work "
+            "House votes start in 1990 and Senate votes in 2003. Some votes may be missing, so don't work "
             "out attendance from it without checking."
         ),
     },
