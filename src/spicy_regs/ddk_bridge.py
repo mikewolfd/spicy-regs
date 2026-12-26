@@ -616,6 +616,140 @@ _SEARCH_KEY_ENCODINGS = frozenset({"colon", "at", "hex", "raw"})
 _COMPOUND_KEY_ENCODINGS = frozenset({"colon", "at"})
 
 _TABLE_SCOPE_GUIDANCE: dict[str, _TableScopeGuidance] = {
+    "fec_reported_financial_summaries": {
+        "usage": (
+            "Check a candidate's total against the row for their main campaign committee, and use the "
+            "larger one. Don't add candidate rows, committee rows and joint fundraising committees "
+            "together, because the same money can appear in each."
+        ),
+        "limitations": (
+            "A candidate's own row can leave out the main campaign. Donald Trump's 2024 row shows $29,134, "
+            "while his campaign committee, now named Never Surrender, Inc., reported $495.9 million. About "
+            "20 other 2024 candidates show $0 or a blank although their committees reported money."
+        ),
+    },
+    "fec_receipts": {
+        "usage": (
+            "Don't add rows to get what a candidate raised. For totals, use Money totals reported by "
+            "candidates and committees, or for 2026, Money raised and spent by candidates and committees."
+        ),
+        "limitations": (
+            "Original, amended and corrected entries all appear, and not every FEC file is here, so a sum "
+            "can be too high or too low. The table is very large, so searches that don't name a committee "
+            "can run out of time."
+        ),
+    },
+    "geo_zip_cd119": {
+        "usage": (
+            "Use it to share out totals across districts, not to tell a person who represents them. For "
+            "that, look up the full street address at house.gov/representatives/find-your-representative. "
+            "A ZIP Code that crosses district lines has a row for each district."
+        ),
+        "limitations": (
+            "The district is wrong for about 600 ZIP Codes, most often in Michigan, Texas, Tennessee and "
+            "California, because the housing department's (HUD's) file still uses some district lines from "
+            "before 2023. For example, it puts 78704 in Austin in Texas District 21, but it is in District "
+            "37. Covers the 119th Congress, which ends on January 3, 2027. Several states, Texas and "
+            "California among them, have new districts after that."
+        ),
+    },
+    "cms_part_d_drug_spending": {
+        "usage": (
+            "The columns hold 2024 only. Figures for 2020 to 2023 are in raw_row_json, under names that "
+            "end in the year, such as Tot_Spndng_2023. Use either the all_manufacturers rows or the "
+            "manufacturer rows, never both."
+        ),
+        "limitations": (
+            "Covers 2020 to 2024. Spending is before rebates, so it is more than Medicare finally paid."
+        ),
+    },
+    "cms_part_b_drug_spending": {
+        "usage": (
+            "The columns hold 2024 only. Figures for 2020 to 2023 are in raw_row_json, under names that "
+            "end in the year, such as Tot_Spndng_2023."
+        ),
+        "limitations": (
+            "Covers 2020 to 2024. Private Medicare Advantage plans aren't included, and drugs with few "
+            "claims are left out."
+        ),
+    },
+    "cms_medicaid_drug_spending": {
+        "usage": (
+            "The columns hold 2024 only. Figures for 2020 to 2023 are in raw_row_json, under names that "
+            "end in the year, such as Tot_Spndng_2023. Use either the all_manufacturers rows or the "
+            "manufacturer rows, never both."
+        ),
+        "limitations": (
+            "Covers 2020 to 2024. Spending is before rebates, so it is more than Medicaid finally paid. "
+            "Drugs with few claims are left out."
+        ),
+    },
+    "congress_bills": {
+        "usage": (
+            "To find what became law, use stage = 'law', not a bill type. Joint resolutions (hjres and "
+            "sjres) can become law, just like bills. The stages passed_both, cleared and presented mean "
+            "both chambers have passed it but it isn't law yet. For laws since 2013, use Laws passed by "
+            "Congress."
+        ),
+        "limitations": (
+            "The most detailed list of bills here, with stages, sponsors and subjects. The SpicyRegs "
+            "list has only basic details and a slightly different count. The Congressional Tech list is "
+            "much shorter: only bills tied to committee work, action or laws since 2013. The stage is "
+            "worked out from the bill's listed actions, so it can lag, and it is blank for bills before 2003."
+        ),
+    },
+    "roll_call_votes": {
+        "usage": (
+            "Sort and filter by vote_day, which is written year first. The vote_date column is text as "
+            "each chamber printed it, so sorting by it gives the wrong order."
+        ),
+        "limitations": (
+            "House votes start in 1990 and Senate votes in 2003. Some votes may be missing."
+        ),
+    },
+    "member_votes": {
+        "usage": (
+            "To sort or filter by date, connect to House and Senate roll-call votes by vote_id and use "
+            "vote_day there. The vote_date column here is text as each chamber printed it, so sorting by "
+            "it gives the wrong order."
+        ),
+        "limitations": (
+            "House votes start in 1990 and Senate votes in 2003. Some votes may be missing, so don't work "
+            "out attendance from it without checking."
+        ),
+    },
+    "federal_register": {
+        "usage": (
+            "To count new final rules, don't count every document of type Rule. That type also covers "
+            "corrections, delayed effective dates and confirmations of earlier rules. Read the action "
+            "column to tell them apart."
+        ),
+        "limitations": (
+            "The action column is blank on about 1 in 80 documents of type Rule and on many other "
+            "documents, so a few corrections can't be told apart from rules."
+        ),
+    },
+    "comments": {
+        "usage": (
+            "Count rows as comments posted, not comments received. One posted comment can stand for "
+            "thousands of copies of the same letter. The duplicate_comments column gives that number "
+            "where the agency states it."
+        ),
+        "limitations": (
+            "Covers only comments posted on Regulations.gov. Comments that an agency received another way "
+            "and didn't post there are missing, so an agency's own total can be much higher."
+        ),
+    },
+    "agency_stats": {
+        "usage": (
+            "Read comment_count as comments posted, not comments received. One posted comment can stand "
+            "for thousands of copies of the same letter."
+        ),
+        "limitations": (
+            "Covers only what is posted on Regulations.gov. Agencies that take comments on their own "
+            "websites look smaller than they are, or show 0 comments."
+        ),
+    },
     "nominations": {
         "usage": (
             "One nomination can have several rows, one for each time its status was seen to change. Use "
