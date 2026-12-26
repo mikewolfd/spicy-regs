@@ -616,6 +616,7 @@ TABLES: tuple[str, ...] = (
     "scdb_cases",
     "scdb_justice_votes",
     "member_vote_terms",
+    "house_district_members",
     "scorecard_member_links",
     "scorecard_item_links",
     "scorecard_action_comparisons",
@@ -1019,6 +1020,7 @@ MCP_QUERYABLE: frozenset[str] = frozenset(
         "committee_report_read_outcomes",
         "document_citation_reads",
         "member_vote_terms",
+        "house_district_members",
         "scorecard_member_links",
         "scorecard_item_links",
         "scorecard_action_comparisons",
@@ -1303,6 +1305,7 @@ def expected_schemas(*, native: bool = True) -> dict[str, list[tuple[str, str]]]
     from spicy_regs.transforms.build_court_bulk_tables import CITATION_MAP, CITATIONS, OPINIONS, PARENTHETICALS
     from spicy_regs.scorecards.resolution import LINK_COLUMNS as SCORECARD_LINK_COLUMNS
     from spicy_regs.scorecards.action_comparisons import TABLE as COMPARISON_TABLE, COLUMNS as COMPARISON_COLUMNS
+    from spicy_regs.transforms.build_house_district_members import SCHEMA as HOUSE_DISTRICT_MEMBER_SCHEMA
     from spicy_regs.transforms.build_member_vote_terms import COLUMNS as MEMBER_VOTE_TERM_COLUMNS
     from spicy_regs.transforms.build_sam_entities import COLUMNS as SAM_COLUMNS
     from spicy_regs.transforms.build_lobbying_filings import (
@@ -1418,6 +1421,7 @@ def expected_schemas(*, native: bool = True) -> dict[str, list[tuple[str, str]]]
         **OPM_PLUMBOOK_SCHEMAS,
         **STATE_CHARTERS_SCHEMAS,
         **GEO_CROSSWALKS_SCHEMAS,
+        "house_district_members": HOUSE_DISTRICT_MEMBER_SCHEMA,
         **HOSPITAL_SCHEMAS,
         **TREASURY_SCHEMAS,
         **CBO_DATA_SCHEMAS,

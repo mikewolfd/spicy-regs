@@ -25739,6 +25739,101 @@
       "source_sha256"
     ]
   },
+  "house_district_members": {
+    "table": "house_district_members",
+    "label": "House members by district and Congress",
+    "summary": "Who held each House seat in each Congress since 1989, with their party and the days they served. Use it to go from a district, or a ZIP Code, to the right member, votes and election for that time, not to today's member.",
+    "grain": "One member's term in one House seat in one Congress.",
+    "technical_notes": "Built by `build_house_district_members` from the House terms in `member_terms`, in the same run that writes them. A term belongs to the Congress it starts in, and to each later one it reaches by more than 30 days, as Puerto Rico's four-year terms do. Join `geo_zip_congressional_districts` on (`congress`, `district_geoid`); `member_vote_terms` and `member_terms` on (`bioguide_id`, `term_index`); `fec_election_results` on (`state_abbr`, `election_district`, `election_year`) = (`state`, `district`, `source_cycle`).",
+    "coverage": "Derived, and bounded by the community list of members: every House term from the 101st Congress (January 3, 1989) to the sitting one, including delegates and Puerto Rico's Resident Commissioner. A seat has no row for days when it was vacant. Members of a new Congress appear once the list states their terms.",
+    "kind": "derived",
+    "measured_on": "2026-12-26",
+    "data_quality": null,
+    "columns": [
+      {
+        "column_name": "congress",
+        "column_type": "INTEGER",
+        "description": "Number of the Congress. Pick one: the same district number can cover another area, and have another member, in the next."
+      },
+      {
+        "column_name": "district_geoid",
+        "column_type": "VARCHAR",
+        "description": "State code plus two-digit district, such as 4837 for Texas District 37, in the Census spelling that the ZIP Code tables use. Match it together with congress."
+      },
+      {
+        "column_name": "state_abbr",
+        "column_type": "VARCHAR",
+        "description": "Two-letter state or territory the member represents."
+      },
+      {
+        "column_name": "state_fips",
+        "column_type": "VARCHAR",
+        "description": "Two-digit Census code of the state or territory."
+      },
+      {
+        "column_name": "congressional_district",
+        "column_type": "VARCHAR",
+        "description": "Two-digit district number within the state: 00 for a state with one district, 98 for a delegate or the Resident Commissioner."
+      },
+      {
+        "column_name": "bioguide_id",
+        "column_type": "VARCHAR",
+        "description": "The member's Biographical Directory ID."
+      },
+      {
+        "column_name": "term_index",
+        "column_type": "BIGINT",
+        "description": "Which of the member's terms this is, as in `member_terms`. Match it together with bioguide_id."
+      },
+      {
+        "column_name": "member_name",
+        "column_type": "VARCHAR",
+        "description": "The member's name, as the community list gives it."
+      },
+      {
+        "column_name": "party",
+        "column_type": "VARCHAR",
+        "description": "The party the list gives for the whole term. A member who changed party during it has dated entries in `member_party_affiliations`."
+      },
+      {
+        "column_name": "service_start",
+        "column_type": "DATE",
+        "description": "First day the member held the seat in this Congress."
+      },
+      {
+        "column_name": "service_end",
+        "column_type": "DATE",
+        "description": "Day the member left the seat in this Congress, or is due to. A vote on this day belongs to whoever comes next."
+      },
+      {
+        "column_name": "member_order",
+        "column_type": "INTEGER",
+        "description": "1 for the seat's first member in this Congress, 2 for the next one, and so on."
+      },
+      {
+        "column_name": "seat_member_count",
+        "column_type": "INTEGER",
+        "description": "How many members held the seat in this Congress so far. More than 1 means it changed hands."
+      },
+      {
+        "column_name": "election_year",
+        "column_type": "INTEGER",
+        "description": "Year of the general election that filled this Congress, such as 2022 for the 118th. A member who joined later won a special election."
+      },
+      {
+        "column_name": "election_district",
+        "column_type": "VARCHAR",
+        "description": "The district as the FEC writes it: like congressional_district, but 00 for a delegate or the Resident Commissioner."
+      }
+    ],
+    "subject": "congress",
+    "identity_columns": [
+      "congress",
+      "district_geoid",
+      "bioguide_id",
+      "term_index"
+    ]
+  },
   "scorecard_member_links": {
     "table": "scorecard_member_links",
     "label": "Scorecard names matched to members of Congress",

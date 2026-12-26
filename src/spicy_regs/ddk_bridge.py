@@ -137,7 +137,7 @@ _LAYER_TABLES = {
     TableLayerClassification("linked", "derived", "rule"): (
         "administration_policy_bill_links", "cbo_cost_estimates", "comment_periods", "fec_financial_profiles",
         "fec_filing_header_associations", "financial_changes", "hearing_bill_links",
-        "house_disclosure_amendment_links", "law_code_sections", "lifecycle_events",
+        "house_disclosure_amendment_links", "house_district_members", "law_code_sections", "lifecycle_events",
         "lobbying_issue_financial_observations", "proceedings", "regulatory_agenda_items",
         "rulemaking_lifecycles", "scorecard_item_links", "scorecard_member_links",
         "section_diff_items", "section_diffs",
@@ -662,6 +662,21 @@ _TABLE_SCOPE_GUIDANCE: dict[str, _TableScopeGuidance] = {
             "Holds the 119th and 120th Congresses only. District numbers can repeat while the area changes, "
             "so never compare a district across Congresses by its number alone. Shares are estimates from "
             "2026 addresses and 2020 housing. Where our sources disagree, no row is marked as the main district."
+        ),
+    },
+    "house_district_members": {
+        "usage": (
+            "Pick one congress first. From a ZIP Code, match congress and district_geoid in ZIP Code to "
+            "congressional district, by Congress. For that member's votes, match bioguide_id and term_index in "
+            "Votes matched to members' terms, and keep votes from service_start up to service_end. For the "
+            "election that filled that Congress, match state_abbr, election_district and election_year in the "
+            "FEC's election results."
+        ),
+        "limitations": (
+            "A seat that changed hands has a row for each member, so count seats by district_geoid, not by row. "
+            "service_end is the day the term is due to end unless the member left early. Election results here "
+            "cover 2016 to 2022 only, the elections for the 115th to 118th Congresses. A member who won a "
+            "special election isn't the winner in that year's general election results."
         ),
     },
     "cms_part_d_drug_spending": {

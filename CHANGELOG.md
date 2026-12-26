@@ -9,6 +9,10 @@ Entries link to the pull request that introduced the change.
 
 ### Added
 
+- **Who held each House seat in each Congress.** `house_district_members` lists every
+  member since 1989 by Congress and district, with the days they served, so a ZIP Code's
+  district in a given Congress leads to that Congress's member, votes and election
+  results instead of to today's member. The nightly member run writes it.
 - **The DDK site's combined lists stay current.** After each federation refresh, a
   second job builds the index behind every combined list the federation names, such
   as FCC filings by proceeding, and publishes it under `ddk-indexes/`. An index

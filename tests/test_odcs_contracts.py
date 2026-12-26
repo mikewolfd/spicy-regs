@@ -499,7 +499,7 @@ def test_parquet_schema_diff_check_nullability_enforces_nullable_flag():
     assert diffs == ["nullability mismatch on ['id (expected nullable=False, got True)']"]
 
 
-def test_all_40_pilot_tables_round_trip_to_parquet_with_zero_schema_drift(tmp_path: Path):
+def test_all_pilot_tables_round_trip_to_parquet_with_zero_schema_drift(tmp_path: Path):
     pq_root = tmp_path / "pilot-parquets"
     pq_root.mkdir()
     checked = 0
@@ -522,9 +522,9 @@ def test_all_40_pilot_tables_round_trip_to_parquet_with_zero_schema_drift(tmp_pa
             assert info["files_checked"] == 1
             assert info["columns"] == list(declared_pa[tname].names)
 
-    assert checked == 40
+    assert checked == 41
     audit = odcs.audit_parquet_parity(scope="pilot", parquet_dir=pq_root)
-    assert audit["verified_table_count"] == 40
+    assert audit["verified_table_count"] == 41
     assert audit["drift_gap_count"] == 0
     assert audit["missing_parquet_count"] == 0
     assert odcs.main(["--scope", "pilot", "--verify-parquet-dir", str(pq_root)]) == 0
