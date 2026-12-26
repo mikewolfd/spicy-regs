@@ -44,7 +44,7 @@
       "table": "state_business_charters",
       "label": "U.S. state business charters",
       "summary": "One row per jurisdiction-scoped state corporate charter filing (US-<STATE>|<charter_number>), partitioned by jurisdiction. Preserves charter numbers strictly as text (including leading zeros), keeps blank publisher status verbatim as 'unknown', and flags commercial registered-agent names and mail-drop/high-fanout addresses.",
-      "coverage": "Not a range. Pinned public Secretary of State bulk registry snapshot starting with the Connecticut Socrata canary (US-CT) and expanding to additional free bulk states; blocked endpoints are recorded as explicit unavailable_gap receipts without bypassing WAF or CAPTCHA gates.",
+      "coverage": "Not a range. Pinned public Secretary of State bulk registry snapshot starting with the Connecticut Socrata canary (US-CT) and expanding to additional free bulk states; a state whose site blocks automated downloads is left out, since the build does not bypass WAF or CAPTCHA gates.",
       "kind": "not_a_range",
       "measured_on": "2026-12-24",
       "data_quality": null,
