@@ -3353,27 +3353,73 @@ _COPIED_ID_LINKS: tuple[tuple[str, str, str, Mapping[str, str] | None, str], ...
 )
 
 
+#: Links that ``joins`` can't state, or that it keeps out of the SQL server's routes: a column that holds two kinds
+#: of ID, each named by another column; a list, where every item is an ID; and three keys that ``table_joins`` files
+#: under processing. Counted on live data on 2026-12-26 (docs/evidence/join-missing-links-2026-12-26.json).
+#: Each is (table, path, other table, its column, condition, cardinality, meaning).
+_CATALOG_LINKS: tuple[
+    tuple[str, tuple[Mapping[str, Any], ...], str, str, Mapping[str, str] | None, str, str], ...
+] = (
+    *(
+        ("fec_relationships", ({"field": f"{side}_id"},), parent, f"{kind}_id",
+         {"field": f"{side}_type", "equals": kind}, cardinality, meaning)
+        for side, kind, parent, cardinality, meaning in (
+            ("subject", "committee", "fec_committees", "many_to_one", "The committee that the row is about."),
+            ("subject", "candidate", "fec_candidate_history", "many_to_many",
+             "The candidate that the row is about, with one match for each two-year cycle."),
+            ("object", "committee", "fec_committees", "many_to_one", "The committee that it is connected to."),
+            ("object", "candidate", "fec_candidate_history", "many_to_many",
+             "The candidate that it is connected to, with one match for each two-year cycle."),
+        )
+    ),
+    ("comment_periods", ({"field": "proceeding_ids"}, {"each": True}), "proceedings", "proceeding_id",
+     None, "many_to_many", "The rulemakings that the comment period belongs to."),
+    ("comment_periods", ({"field": "docket_ids"}, {"each": True}), "dockets", "docket_id",
+     None, "many_to_many", "The dockets that take the comments."),
+    ("comment_periods", ({"field": "rins"}, {"each": True}), "regulatory_agenda_items", "rin",
+     None, "many_to_many", "The planned rules that the comment period is for."),
+    ("house_communications", ({"field": "record_package_id"},), "record_issues", "package_id",
+     None, "many_to_one", "The issue of the Congressional Record that lists the communication."),
+    ("scorecard_snapshots", ({"field": "scorecard_id"},), "scorecards", "scorecard_id",
+     None, "many_to_one", "The scorecard that the copy is of."),
+    ("native_legal_references", ({"field": "scope_id"},), "native_legal_reference_reads", "scope_id",
+     None, "many_to_one", "The text that the citation was found in."),
+)
+
+
+def _catalog_link(
+    child: str, path: Sequence[Mapping[str, Any]], parent: str, parent_column: str,
+    when: Mapping[str, str] | None, cardinality: str, meaning: str,
+) -> dict[str, Any]:
+    """One link that the catalog states itself, where a key without a match is allowed."""
+    return {
+        "id": f"urn:spicy-regs:rel:{child}:{path[0]['field']}:to:{parent}:{parent_column}",
+        "source": {
+            "dataset": _normalize_dataset_alias(child),
+            "paths": [[dict(step) for step in path]],
+            **({"when": dict(when)} if when else {}),
+        },
+        "target": {"dataset": _normalize_dataset_alias(parent), "paths": [[{"field": parent_column}]]},
+        "match": "equal",
+        "cardinality": cardinality,
+        "scope": "same_release",
+        "resolution": "unresolved_allowed",
+        "unresolvedReason": "scope_boundary",
+        "meaning": meaning,
+        "nulls": "skip",
+    }
+
+
 def _copied_id_relationships(props_by_table: Mapping[str, Mapping[str, Any]]) -> Iterator[dict[str, Any]]:
-    """State ``_COPIED_ID_LINKS`` between the tables and columns that this release holds."""
-    for child, column, parent, when, meaning in _COPIED_ID_LINKS:
-        needed = {column, *([when["field"]] if when else [])}
-        if needed <= props_by_table.get(child, {}).keys() and column in props_by_table.get(parent, {}):
-            yield {
-                "id": f"urn:spicy-regs:rel:{child}:{column}:to:{parent}:{column}",
-                "source": {
-                    "dataset": _normalize_dataset_alias(child),
-                    "paths": [[{"field": column}]],
-                    **({"when": dict(when)} if when else {}),
-                },
-                "target": {"dataset": _normalize_dataset_alias(parent), "paths": [[{"field": column}]]},
-                "match": "equal",
-                "cardinality": "many_to_one",
-                "scope": "same_release",
-                "resolution": "unresolved_allowed",
-                "unresolvedReason": "scope_boundary",
-                "meaning": meaning,
-                "nulls": "skip",
-            }
+    """State ``_COPIED_ID_LINKS`` and ``_CATALOG_LINKS`` between the tables and columns that this release holds."""
+    copied = (
+        (child, ({"field": column},), parent, column, when, "many_to_one", meaning)
+        for child, column, parent, when, meaning in _COPIED_ID_LINKS
+    )
+    for child, path, parent, parent_column, when, cardinality, meaning in (*copied, *_CATALOG_LINKS):
+        needed = {path[0]["field"], *([when["field"]] if when else [])}
+        if needed <= props_by_table.get(child, {}).keys() and parent_column in props_by_table.get(parent, {}):
+            yield _catalog_link(child, path, parent, parent_column, when, cardinality, meaning)
 
 
 def _extract_ddk_relationships(
