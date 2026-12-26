@@ -26,7 +26,7 @@ The table describes the 119th Congress, which ends on January 3, 2027. Several s
 
 ## Keeping each Congress's districts
 
-`geo_zip_congressional_districts` holds the same assignments for every Congress in `CONGRESSES` (`build_geo_crosswalks.py`), with `congress`, `congress_start` and `congress_end`. Rows of an earlier Congress stay when lines change. `geo_zip_cd119` stays as it is, for the links and queries that use it, and its rows are the 119th's rows here.
+`geo_zip_congressional_districts` holds the same assignments for every Congress in `CONGRESSES` (`build_geo_crosswalks.py`), with `congress`, `congress_start` and `congress_end`. A new Congress only adds rows. While a Congress is in office, or before it starts, a new HUD release refreshes its rows. Once it is over they are locked: a build for a later quarter needs `--published-dir`, the published ZIP-to-district tables, and copies those rows unchanged. A Congress dropped from `CONGRESSES` is kept the same way. `geo_zip_cd119` stays as it is, for the links and queries that use it, and its rows are the 119th's rows here.
 
 To add a Congress:
 

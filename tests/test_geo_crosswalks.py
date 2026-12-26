@@ -783,6 +783,41 @@ def test_every_congress_keeps_its_own_rows(tmp_path: Path):
         pipeline.build(corpus, tmp_path / "missing", hud_period="2026q3")
 
 
+def _as_quarter(corpus: Path, year: int, quarter: int) -> Path:
+    """The same corpus, stated by HUD for another quarter."""
+    moved = corpus.parent / f"corpus-{year}q{quarter}"
+    moved.mkdir()
+    for path in corpus.glob("*.parquet"):
+        rows = [{**row, **({"year": year, "quarter": quarter} if "quarter" in row else {})}
+                for row in pq.read_table(path).to_pylist()]
+        receipt = json.loads(Path(f"{path}.sha256.json").read_text())
+        _write_corpus_file(moved, path.name.replace("2026q3", f"{year}q{quarter}"), rows,
+                           raw_sha256=receipt["raw_sha256"], source_urls=receipt["source_urls"])
+    return moved
+
+
+def test_rows_of_a_congress_that_is_over_are_locked(tmp_path: Path):
+    assert builder.closed_congresses(2027, 1, (119, 120)) == frozenset()  # January 1 comes before January 3.
+    assert builder.closed_congresses(2027, 2, (119, 120)) == {119}
+
+    corpus = _fixture_corpus(tmp_path)
+    pipeline.build(corpus, tmp_path / "first", hud_period="2026q3")
+    published = tmp_path / "first/generation"
+    later = _as_quarter(corpus, 2027, 2)
+    # The 119th's block file changes too, which must not reach its published rows.
+    _write_census_blocks(later, [(*part[:2], "4801", *part[3:]) if part[2] == "4837" else part for part in _CENSUS_PARTS])
+    with pytest.raises(ValueError, match="name the published tables"):
+        pipeline.build(later, tmp_path / "refused", hud_period="2027q2")
+    pipeline.build(later, tmp_path / "second", hud_period="2027q2", published_dir=published)
+    updated = tmp_path / "second/generation"
+
+    assert pq.read_table(updated / "geo_zip_cd119.parquet").equals(pq.read_table(published / "geo_zip_cd119.parquet"))
+    name = "geo_zip_congressional_districts.parquet"
+    before, after = (pq.read_table(folder / name).to_pylist() for folder in (published, updated))
+    assert [r for r in after if r["congress"] == 119] == [r for r in before if r["congress"] == 119]
+    assert {r["period"] for r in after if r["congress"] == 120} == {"2027Q2"}
+
+
 def test_hud_district_stands_where_only_it_agrees_with_census_housing(tmp_path: Path):
     # HUD's tract for 77020 lies in another district, but its district file names the one the housing is in.
     parts = [part for part in _CENSUS_PARTS if part[1] != "77020"]
@@ -809,7 +844,7 @@ def test_hud_district_stands_where_only_it_agrees_with_census_housing(tmp_path: 
     assert {row["district_method"] for row in houston.values()} == {builder.METHOD_HUD}
 
 
-def _census_downloads(root: Path) -> dict[str, Path]:
+def _census_downloads(root: Path) -> dict[str, Any]:
     """The three Census downloads, in their published layouts."""
     root.mkdir(parents=True, exist_ok=True)
     districts = root / "cd119.zip"

@@ -86,6 +86,7 @@ def build(
     output_dir: Path,
     *,
     hud_period: str = "2026q3",
+    published_dir: Path | None = None,
     max_family_bytes: int = MAX_FAMILY_BYTES,
 ) -> tuple[Any, Path, dict[str, Any]]:
     """Build a verified ``geo-crosswalks`` generation and source-evidence artifact."""
@@ -106,6 +107,7 @@ def build(
             cd119_county_source=sources[CD119_COUNTY_TABLE],
             ct_town_bridge_source=sources[CT_TOWN_BRIDGE_TABLE],
             output_dir=output_dir,
+            published_dir=published_dir,
             expected_hud_period=canonical_period,
             max_family_bytes=max_family_bytes,
         )
@@ -161,12 +163,18 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--corpus-dir", type=Path, required=True, help="Directory holding verified HUD/Census Parquet + .sha256.json files")
     parser.add_argument("--output-dir", type=Path, required=True, help="Fresh output directory for tables, generation, and source evidence")
     parser.add_argument("--hud-period", default="2026q3", help="HUD USPS release period slug (default: 2026q3)")
+    parser.add_argument(
+        "--published-dir",
+        type=Path,
+        help="Directory holding the published ZIP-to-district tables; required once a Congress is over, to keep its rows",
+    )
     args = parser.parse_args(argv)
 
     artifact, evidence_dir, audit_summary = build(
         args.corpus_dir,
         args.output_dir,
         hud_period=args.hud_period,
+        published_dir=args.published_dir,
     )
     print(
         json.dumps(

@@ -2722,7 +2722,7 @@
         {
           "vendor": "spicy-regs",
           "property": "technicalNotes",
-          "value": "Every Congress keeps its own rows when lines change; a new Congress adds rows. Each ZIP's addresses come from HUD's USPS ZIP-to-tract file, the same release for every Congress. Each tract is placed in a district by 2020 Census housing on that Congress's Census block file, measured inside the ZIP's own Census area (ZCTA) where there is one. The rows of the 119th are those of geo_zip_cd119."
+          "value": "A new Congress only adds rows, and the rows of a Congress that is over are locked. Until then, new address releases refresh them. Each ZIP's addresses come from HUD's USPS ZIP-to-tract file, the same release for every Congress. Each tract is placed in a district by 2020 Census housing on that Congress's Census block file, measured inside the ZIP's own Census area (ZCTA) where there is one. The rows of the 119th are those of geo_zip_cd119."
         },
         {
           "vendor": "ddk",
@@ -3267,7 +3267,7 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "75643a025f0ac820023757d6f2963edc6f7e632c4a0fe9ac16b38ae6d43ff969"
+      "value": "de38c2155bdd67b7be3e5ca88df5dfebfd60ecd246d62d9edb25bd34069dffb2"
     },
     {
       "vendor": "spicy-regs",

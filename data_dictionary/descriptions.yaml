@@ -20983,8 +20983,8 @@ tables:
       3, 2027), so you can see both the old and the new districts. Pick one
       Congress before you add or join.
     technical_notes: >-
-      Every Congress keeps its own rows when lines change; a new Congress adds
-      rows. Each ZIP's addresses come from HUD's USPS ZIP-to-tract file, the same
+      A new Congress only adds rows, and the rows of a Congress that is over are
+      locked. Until then, new address releases refresh them. Each ZIP's addresses come from HUD's USPS ZIP-to-tract file, the same
       release for every Congress. Each tract is placed in a district by 2020
       Census housing on that Congress's Census block file, measured inside the
       ZIP's own Census area (ZCTA) where there is one. The rows of the 119th are

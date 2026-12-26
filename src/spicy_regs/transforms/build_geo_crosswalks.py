@@ -29,6 +29,7 @@ import json
 import math
 import re
 from collections import defaultdict
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
@@ -1015,6 +1016,23 @@ def _zip_district_groups(
     return by_congress
 
 
+def closed_congresses(year: int, quarter: int, congresses: Iterable[int]) -> frozenset[int]:
+    """Congresses already over when a quarter begins; their published rows no longer change."""
+    first_day = date(year, 3 * quarter - 2, 1)
+    return frozenset(congress for congress in congresses if congress_dates(congress)[1] <= first_day)
+
+
+def _kept_rows(path: Path, schema: pa.Schema) -> dict[int, list[dict[str, Any]]]:
+    """Published rows by Congress; refuses a table whose columns changed, since kept rows can't fill new ones."""
+    table = pq.read_table(path)
+    if table.schema.names != schema.names:
+        raise ValueError(f"{path.name} has other columns than this build; add them to the kept rows first")
+    kept: dict[int, list[dict[str, Any]]] = defaultdict(list)
+    for row in table.to_pylist():
+        kept[row["congress"]].append(row)
+    return kept
+
+
 def _build_zip_district_tables(
     hud_districts: VerifiedCorpusFile,
     hud_tracts: VerifiedCorpusFile,
@@ -1022,9 +1040,13 @@ def _build_zip_district_tables(
     *,
     cd119_destination: Path,
     districts_destination: Path,
+    published_dir: Path | None = None,
     expected_period: str | None = None,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
-    """Write the 119th Congress table and the table of every Congress, from one set of assignments."""
+    """Write the 119th Congress table and the table of every Congress, from one set of assignments.
+
+    A Congress that is over keeps the rows in ``published_dir`` exactly, as does one this build no longer covers.
+    """
     stated, _ = _read_hud_zip_groups(hud_districts, kind="zip_cd119", expected_period=expected_period)
     tracts, _ = _read_hud_zip_groups(hud_tracts, kind="zip_tract", expected_period=expected_period)
     for kind, groups_read in (("zip_cd119", stated), ("zip_tract", tracts)):
@@ -1059,21 +1081,41 @@ def _build_zip_district_tables(
         all_rows.extend(rows)
 
     current = [row for row in all_rows if row["congress"] == 119]
+    releases = {key[:2] for key in tracts}
+    if len(releases) != 1:
+        raise ValueError(f"Expected one HUD release, got {sorted(releases)}")
+    closed = closed_congresses(*releases.pop(), blocks)
+    if closed and published_dir is None:
+        raise ValueError(f"Congresses {sorted(closed)} are over: name the published tables, whose rows they keep")
+    kept_congresses: set[int] = set()
     for rows, destination, schema in (
         (current, cd119_destination, ZIP_CD119_SCHEMA),
         ([{**row, "geoid_status": row["geoid_status"].removesuffix("_119")} for row in all_rows],
          districts_destination, ZIP_DISTRICTS_SCHEMA),
     ):
-        write_rows([{name: row[name] for name in schema.names} for row in rows], destination, schema)
+        written: dict[int, list[dict[str, Any]]] = defaultdict(list)
+        for row in rows:
+            written[row["congress"]].append({name: row[name] for name in schema.names})
+        table_name = ZIP_CD119_TABLE if schema is ZIP_CD119_SCHEMA else ZIP_DISTRICTS_TABLE
+        published = _kept_rows(published_dir / f"{table_name}.parquet", schema) if published_dir else {}
+        if missing := (closed & written.keys()) - published.keys():
+            raise ValueError(f"{table_name} has no published rows to keep for Congresses {sorted(missing)}")
+        for congress, kept in published.items():
+            if congress in closed or congress not in written:
+                written[congress] = kept
+                kept_congresses.add(congress)
+        write_rows([row for congress in sorted(written) for row in written[congress]], destination, schema)
     changed = sum(row["is_primary_cd"] and row["district_geoid"] != row["hud_primary_district_geoid"] for row in current)
     cd119_audit = {
         **audits[119],
+        "rows": pq.read_metadata(cd119_destination).num_rows,
         "zips_whose_main_district_differs_from_hud": changed,
         "hud_district_source_sha256": hud_districts.sha256,
         "output_bytes": cd119_destination.stat().st_size,
     }
     districts_audit = {
-        "rows": len(all_rows),
+        "rows": pq.read_metadata(districts_destination).num_rows,
+        "congresses_kept_as_published": sorted(kept_congresses),
         "by_congress": {str(congress): audit for congress, audit in audits.items()},
         "zips_whose_main_district_differs_from_the_119th": {
             str(congress): sum(district != main[119].get(zip5) for zip5, district in districts.items())
@@ -1414,6 +1456,7 @@ def build_geo_crosswalks(
     cd119_county_source: Path,
     ct_town_bridge_source: Path,
     output_dir: Path,
+    published_dir: Path | None = None,
     expected_hud_period: str | None = None,
     max_family_bytes: int = MAX_FAMILY_BYTES,
 ) -> tuple[dict[str, Path], dict[str, VerifiedCorpusFile], dict[str, Any]]:
@@ -1460,6 +1503,7 @@ def build_geo_crosswalks(
             census_blocks,
             cd119_destination=tmp_paths[ZIP_CD119_TABLE],
             districts_destination=tmp_paths[ZIP_DISTRICTS_TABLE],
+            published_dir=published_dir,
             expected_period=expected_hud_period,
         )
         audits = {
