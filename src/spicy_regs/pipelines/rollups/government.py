@@ -2,7 +2,7 @@
 
 from spicy_regs.native_types import described_schema
 from spicy_regs.pipelines.rollups.base import RollupPipeline
-from spicy_regs.transforms.government_source_shapes import SUBJECT_SCHEMAS
+from spicy_regs.transforms.government_source_shapes import PRODUCER_SCHEMAS, SUBJECT_SCHEMAS
 
 
 class GovernmentTableRollup(RollupPipeline):
@@ -17,7 +17,7 @@ class GovernmentTableRollup(RollupPipeline):
         schemas = super().generation_schemas()
         for key in self.outputs or (self.output,):
             dataset = key.removesuffix(".parquet")
-            schemas[dataset] = described_schema(SUBJECT_SCHEMAS[dataset])
+            schemas[dataset] = described_schema(PRODUCER_SCHEMAS.get(dataset, SUBJECT_SCHEMAS[dataset]))
         return schemas
 
     def __init_subclass__(cls, **kwargs):

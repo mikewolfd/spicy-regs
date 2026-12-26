@@ -24,7 +24,7 @@ import pyarrow as pa
 
 from spicy_regs.parquet_layout import ParquetWriter, write_table
 from spicy_regs.gao_citation_keys import citation_product_id
-from spicy_regs.crs_report_detail import DETAIL_ARRAYS, DETAIL_COLUMNS, RECEIPT_COLUMNS, detail_array
+from spicy_regs.crs_report_detail import DETAIL_ARRAYS, DETAIL_COLUMNS, DETAIL_VERSION, RECEIPT_COLUMNS, detail_array
 
 RECEIPT_FIELDS = {
     "crs_reports": ("url", *RECEIPT_COLUMNS),
@@ -519,6 +519,11 @@ LOBBYING_SOURCE_SCHEMAS = {
     dataset: SUBJECT_SCHEMAS[dataset].append(pa.field("source_sha256", pa.string()))
     for dataset in LOBBYING_SOURCE_TABLES
 }
+
+# The CRS builder owns the page's version; the historical receipt policy keeps its exact schema.
+CRS_SOURCE_SCHEMA = SUBJECT_SCHEMAS["crs_reports"].append(pa.field(DETAIL_VERSION, pa.int64()))
+#: Published schemas whose producer owns one trailing column its receipt policy never held.
+PRODUCER_SCHEMAS = {**LOBBYING_SOURCE_SCHEMAS, "crs_reports": CRS_SOURCE_SCHEMA}
 
 #: Text columns published with edge whitespace stripped and a blank (empty or whitespace-only) value as NULL. The
 #: run's retained source pages keep the value as written. fcc_proceedings ``rule_section`` (owner, 2026-10-31): FCC staff

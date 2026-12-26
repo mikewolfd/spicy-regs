@@ -1161,10 +1161,12 @@ def test_accepts_exact_earlier_receipt_free_schema_until_pointer_is_published(na
 @pytest.mark.parametrize(("family", "table"), [
     ("bill-family", "bill_versions"),
     ("lobbying-filings", "lobbying_filings"),
+    ("crs-reports", "crs_reports"),
 ])
 def test_pointer_compatibility_requires_exact_selected_family_root(family, table):
     expected = {table: dd.expected_schemas()[table]}
-    assert expected[table][-1] == ("source_sha256", "VARCHAR")
+    pointer = ("detail_version", "BIGINT") if table == "crs_reports" else ("source_sha256", "VARCHAR")
+    assert expected[table][-1] == pointer
     prior = {table: expected[table][:-1]}
     descriptions = {table: dd.load_descriptions()[table]}
     old_tables = {table + ".parquet": {"columns": [list(pair) for pair in prior[table]]}}
@@ -1177,8 +1179,8 @@ def test_pointer_compatibility_requires_exact_selected_family_root(family, table
 
     accepted = check({"spec": {"tables": old_tables}})
     assert accepted[1] == prior
-    assert "source_sha256" not in accepted[0][table]["columns"]
-    assert len(accepted[2]) == 1
+    assert pointer[0] not in accepted[0][table]["columns"]
+    assert len(accepted[2]) == 1 and pointer[0] in accepted[2][0]
 
     wrong_columns = {table + ".parquet": {"columns": [list(pair) for pair in expected[table]]}}
     assert check({"spec": {"tables": wrong_columns}})[1:] == (expected, [])

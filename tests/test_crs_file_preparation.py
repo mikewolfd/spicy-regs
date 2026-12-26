@@ -229,3 +229,34 @@ def test_generated_selection_respects_existing_collector_byte_ceiling(tmp_path, 
     monkeypatch.setattr(prep, "MAX_SELECTION_BYTES", 100)
     with pytest.raises(ValueError, match="collector's 2 MiB"):
         prep.prepare_crs_report_files(**pair, reports=["RL12345"], latest=True)
+
+
+def native_pin(tmp_path, row) -> dict[str, Any]:
+    """A receipt-free published table, the only form that carries ``detail_version``."""
+    from spicy_regs.transforms import government_source_shapes as shapes
+
+    row = dict(row)
+    paged = row.pop("detail_version")
+    subject = shapes.map_subject("crs_reports", {**dict.fromkeys(COLUMNS), **row})
+    subject["detail_version"] = None if paged is None else int(paged)
+    key = f"{row['report_id']}@{row['update_date']}"
+    path = tmp_path / "crs_reports.parquet"
+    shapes.write_native_table([subject], path, shapes.CRS_SOURCE_SCHEMA, metadata={
+        shapes.CRS_DETAIL_WITNESSES_METADATA: shapes.encode_kv_json({key: row["detail_witness_json"]})})
+    return {"subject": path, "subject_sha256": prep._sha(path)}
+
+
+def test_lagging_list_version_prepares_the_page_versions_pdf(tmp_path):
+    row = {**qualified(), "version": "1", "detail_version": "2"}
+    result = prep.prepare_crs_report_files(**native_pin(tmp_path, row), reports=["RL12345"], latest=True)
+    [selected] = result["selection"]["reports"]
+    assert (selected["version"], selected["detail_version"]) == ("1", "2")
+    pdf = next(item for item in result["coverage"]["revisions"] if item["rendition"] == "pdf")
+    assert pdf["publisher_version"] == "2" and pdf["disposition"] == "format-offered"
+
+
+@pytest.mark.parametrize(("listed", "paged"), [("1", None), ("1", "3"), ("3", "2"), ("3", "3")])
+def test_other_version_differences_refuse_preparation(tmp_path, listed, paged):
+    row = {**qualified(), "version": listed, "detail_version": paged}
+    with pytest.raises(ValueError, match="CRS detail (original )?states"):
+        prep.prepare_crs_report_files(**native_pin(tmp_path, row), reports=["RL12345"], latest=True)
