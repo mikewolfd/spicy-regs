@@ -2,15 +2,15 @@
 
 # `sec_filings`
 
-**Filings by selected public companies**
+**Reports by public companies**
 
-Reports that selected companies filed with the Securities and Exchange Commission. Covers chosen companies and dates, not the whole market. Amended filings are separate rows.
+Annual, quarterly and major-event reports that companies filed with the Securities and Exchange Commission since 2023. Insider trades and other forms are left out. Amended filings are separate rows.
 
 **One row.** One filing by one company.
 
-**Technical notes.** Filing history for explicit CIKs and filing dates, with separate amendment accessions. Grain: One CIK and accession in the selected filing-date window.
+**Technical notes.** Forms 10-K, 10-Q, 20-F, 40-F, 8-K and 6-K, with transition reports and separate amendment accessions. Grain: One CIK and accession in the selected filing-date window.
 
-**Coverage.** Window. Explicit CIK cohort and date/concept selection only. SEC submissions continuation inventories are checked for the filing-date window. Companyfacts covers standard-taxonomy whole-entity facts; custom taxonomies, original XBRL contextRef and dimensional detail are outside this API scope. Comparative reports and amendments remain separate observations. The generation evidence records the selection; no publisher-wide completeness is inferred. *(measured 2026-11-13)*
+**Coverage.** Window. Every company with an annual or quarterly report (10-K, 10-Q, 20-F or 40-F) filed since 2023-01-01, and selected forms, dates and concepts only. SEC submissions continuation inventories are checked for the filing-date window. Companyfacts covers standard-taxonomy whole-entity facts; custom taxonomies, original XBRL contextRef and dimensional detail are outside this API scope. Comparative reports and amendments remain separate observations. The generation evidence records the selection; no publisher-wide completeness is inferred. *(measured 2026-12-26)*
 
 - **Parquet file:** `sec_filings.parquet`
 - **MCP `query_sql` support:** Configured; requires an available artifact.

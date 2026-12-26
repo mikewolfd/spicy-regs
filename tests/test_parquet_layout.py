@@ -513,6 +513,7 @@ def test_table_layouts_match_published_fields():
     from spicy_regs.court_subjects import SUBJECT_SCHEMAS
     from spicy_regs.transforms.build_cms_provider import SCHEMA as CMS_SCHEMA
     from spicy_regs.transforms.build_hospital_cost_reports import CELL_SCHEMA
+    from spicy_regs.transforms.build_sec_edgar import SCHEMAS as SEC_SCHEMAS
     from spicy_regs.transforms.regulations_shape import subject_schema
 
     schemas = {
@@ -521,6 +522,7 @@ def test_table_layouts_match_published_fields():
         "federal_register": subject_schema("federal_register"),
         "cms_medicare_provider": CMS_SCHEMA,
         "hospital_cost_report_cells": CELL_SCHEMA,
+        "sec_filings": SEC_SCHEMAS["sec_filings"],
     }
     assert set(parquet_layout._TABLE_LAYOUTS) == set(schemas)
     for name, schema in schemas.items():
