@@ -46790,7 +46790,7 @@
       {
         "column_name": "statutes_at_large_cite",
         "column_type": "VARCHAR",
-        "description": "Canonical `NNN Stat. NNN` citation extracted case-insensitively from `citable_as` (including `, as amended` and uppercase `STAT.` forms), or null when unstated."
+        "description": "Canonical `NNN Stat. NNN` citation extracted case-insensitively from `citable_as` (including `, as amended` and uppercase `STAT.` forms), else from `<preface><citationNote>`, or null when neither states one."
       },
       {
         "column_name": "citable_as",

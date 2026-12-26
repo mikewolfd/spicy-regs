@@ -774,7 +774,7 @@ def parse_compilation_xml(
         "doc_number": metadata.doc_number,
         "enacted_law_number": enacted_law_number,
         "enacted_law_id": enacted_law_id,
-        "statutes_at_large_cite": _statutes_at_large_cite(citable_as),
+        "statutes_at_large_cite": _statutes_at_large_cite(citable_as + tuple(preface_citations)),
         "citable_as": list(citable_as),
         "approved_date_raw": approved_raw,
         "approved_date": _parse_iso_date(approved_raw),
