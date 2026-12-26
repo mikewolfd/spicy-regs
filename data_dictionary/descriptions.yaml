@@ -20915,7 +20915,7 @@ tables:
       Which district of the 119th Congress (2025 to January 3, 2027) each
       ZIP Code is in, with the share of addresses in each when a ZIP Code
       crosses district lines. Useful for sharing out totals by district. For
-      other Congresses, use geo_zip_congressional_districts.
+      other Congresses, use the table “ZIP Code to congressional district, by Congress”.
     technical_notes: >-
       Each ZIP's addresses come from HUD's USPS ZIP-to-tract file. Each
       tract is placed in a district by 2020 Census housing on the Census
@@ -20990,8 +20990,9 @@ tables:
       ZIP's own Census area (ZCTA) where there is one. The rows of the 119th are
       those of geo_zip_cd119.
     coverage: >-
-      The 119th and 120th Congresses, on one quarterly HUD USPS release, across
-      the 50 states, District of Columbia, and U.S. territories. Nine states
+      Not a range. The 119th and 120th Congresses, on one quarterly HUD USPS
+      release, across the 50 states, District of Columbia, and U.S.
+      territories. Nine states
       have new districts in the 120th: Alabama, California, Florida, Louisiana,
       North Carolina, Ohio, Tennessee, Texas and Utah.
     data_quality: >-
