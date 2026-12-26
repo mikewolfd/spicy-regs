@@ -2,6 +2,7 @@
 
 import dataclasses
 import json
+from pathlib import Path
 
 import duckdb
 import pyarrow as pa
@@ -10,7 +11,7 @@ import pytest
 
 from scripts import check_table_joins as live
 from spicy_regs import data_dictionary as dd
-from spicy_regs import table_joins
+from spicy_regs import mcp_server, table_joins
 from tests.test_mcp_server import _tool_data
 from tests.test_table_qualification import _index, _serve
 
@@ -358,7 +359,8 @@ def test_incoming_measurement_evidence_is_retrievable_from_the_child(monkeypatch
             detail = incoming["measurement"]
             assert detail["status"] == "see_child_description" and detail["tool"] == "describe_table"
             child = mcp_server._table_joins(detail["arguments"]["table"], measurements=detail["arguments"]["detail"])
-            assert declared in child["outgoing"]
+            # An over-long field comes back as the repository file that holds it.
+            assert {**declared, "measurement": mcp_server._bounded_measurement(declared["measurement"])} in child["outgoing"]
         else:
             assert "measurement" not in incoming
         for key in ("kind", "baseline_keys", "baseline_missing"):
@@ -479,3 +481,14 @@ def test_measured_declared_cardinality_preserves_many_for_amendment_self_join():
     assert bundled_join["expected_cardinality"] == "many"
 
 
+def test_a_detailed_reply_points_to_long_measurement_fields_instead_of_repeating_them():
+    """A split table's file list is in its measurement twice; the reply names where it is held."""
+    declared = {join["parent"]: join for join in mcp_server._joins()["joins"] if join["child"] == "court_opinion_texts"}
+    shown = {join["parent"]: join for join in mcp_server._table_joins("court_opinion_texts", measurements=True)["outgoing"]}
+    assert shown.keys() == declared.keys() and shown
+    for parent, join in shown.items():
+        whole, reply = declared[parent]["measurement"], join["measurement"]
+        assert reply.keys() == whole.keys() and reply["keys"] == whole["keys"]
+        for key in ("sql", "child_urls"):
+            assert reply[key]["status"] == "too_long_for_reply" and reply[key]["held_in"] == whole["receipt"]
+        assert (Path(__file__).resolve().parents[1] / whole["receipt"]).is_file()
