@@ -133,7 +133,7 @@ def reconcile_docket(
 
     observed_at = now.isoformat()
     listed, cut = _listing(reader, docket_id, budget)
-    rows = [
+    rows: list[dict] = [
         {"document_id": document_id, "docket_id": docket_id, "observed_at": observed_at, "publisher_status": "listed"}
         for document_id in sorted(held & listed)
     ]
