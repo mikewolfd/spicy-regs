@@ -115,6 +115,8 @@ EXTERNAL_DATE_CHECKS = (
     # between stamped filing dates is 3 days (measured 2026-12-03); 14 days rides out a weekly
     # cadence plus federal holidays, while excluding future-dated DOJ stamps (`date_after_capture`).
     DateCheck("fara_filings", "stamped_date", 14, "stamped date", where="NOT COALESCE(date_after_capture, FALSE)"),
+    # Weekly rebuild from the SEC bulk archives (refresh-sec-edgar.yml, Saturdays 07:23 UTC).
+    DateCheck("sec_filings", "filing_date", 16, "newest filing", managed_only=True),
     # Monthly IRS EO BMF regional extract polled weekly (refresh-irs-eo-bmf.yml, Sundays 08:19 UTC).
     # Observed 2026 IRS posting dates: 09/08, 10/13 (35d), 11/10 (28d), 12/08 (28d). A 50-day budget
     # covers a 35-day monthly interval plus 7-day weekly polling plus 8 days holiday/posting grace.

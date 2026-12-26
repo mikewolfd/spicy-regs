@@ -5,6 +5,7 @@ import hashlib
 import json
 import shutil
 from pathlib import Path
+from typing import Any
 
 import duckdb
 import pyarrow.parquet as pq
@@ -582,7 +583,7 @@ def test_bulk_public_companies_keep_reports_only_and_sort_by_company(tmp_path, m
     with ZipFile(facts_zip, "w", compression=ZIP_DEFLATED) as zf:
         zf.writestr("CIK0000320193.json", (FIXTURES / "companyfacts.json").read_text())
 
-    options = dict(
+    options: dict[str, Any] = dict(
         filing_start="2023-01-01", filing_end="2024-12-31", fact_start="2023-01-01", fact_end="2024-12-31",
         archive_root=raw, public_companies=True,
     )
