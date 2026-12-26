@@ -26,7 +26,7 @@ if TYPE_CHECKING:
 import httpx
 
 from spicy_regs.env_values import first_env
-from spicy_regs.crs_report_detail import merge_list_observation
+from spicy_regs.crs_report_detail import match_detail_version, merge_list_observation
 from spicy_regs.sources.base import Reader
 
 API_BASE = "https://api.congress.gov/v3"
@@ -164,12 +164,12 @@ class CrsReportDetailReader:
             witnesses = [{"source_id": "congress.gov:crs-detail", "source_uri": None,
                           "sha256": digest, "locator": "/CRSReport", "body_version": None}]
             try:
-                report = read_report(body, selected["report_id"], update_date=selected["update_date"],
-                                     version=selected.get("version"))
+                report = read_report(body, selected["report_id"])
+                version = match_detail_version(report, selected["update_date"], selected.get("version"))
             except CrsRevisionMismatchError as error:
                 return {"state": "revision_mismatch", "witnesses": witnesses, "error": str(error)}
             witnesses[-1]["body_version"] = str(report_version(report))
-            return {"state": "ok", "report": report, "witnesses": witnesses, "error": None}
+            return {"state": "ok", "report": report, "version": version, "witnesses": witnesses, "error": None}
         if not self.api_key:
             raise CrsReportsError("CRS details require an api.data.gov key")
         self.evidence.credential = self.api_key
@@ -183,8 +183,8 @@ class CrsReportDetailReader:
         transport = self.evidence.transport(self.transport, stage="crs-detail-response", max_bytes=2 * 1024 * 1024)
         with httpx.Client(timeout=60, transport=transport, headers={"Accept-Encoding": "identity"}) as client:
             try:
-                report = fetch_one(client, selected["report_id"], self.api_key,
-                                   update_date=selected["update_date"], version=selected.get("version"), capture=capture)
+                report = fetch_one(client, selected["report_id"], self.api_key, capture=capture)
+                version = match_detail_version(report, selected["update_date"], selected.get("version"))
             except CredentialRefusedError:
                 raise
             except CrsRevisionMismatchError as error:
@@ -192,4 +192,4 @@ class CrsReportDetailReader:
             except (ValueError, TypeError, httpx.HTTPError) as error:
                 return {"state": "failed", "witnesses": witnesses, "error": failure_reason(error, self.api_key)}
         witnesses[-1]["body_version"] = str(report_version(report))
-        return {"state": "ok", "report": report, "witnesses": witnesses, "error": None}
+        return {"state": "ok", "report": report, "version": version, "witnesses": witnesses, "error": None}

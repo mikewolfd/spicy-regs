@@ -171,9 +171,9 @@ def prepare_crs_report_files(
     never a claim that an original or historical edition does not exist.
     """
     from spicy_docs.sources.congress.crs_files import crs_file_locator, crs_html_locator
-    from spicy_docs.sources.congress.crs_summaries import read_report
     from spicy_docs.storage.raw_archive import CentralRawArchiveStore
 
+    from spicy_regs.crs_report_detail import read_paired_original
     from spicy_regs.transforms import build_crs_report_files as collector
 
     limits = (max_reports, max_file_bytes, max_total_bytes, max_catalog_rows)
@@ -244,7 +244,7 @@ def prepare_crs_report_files(
         body_bytes += len(original)
         if body_bytes > max_total_bytes:
             raise ValueError("CRS preparation decoded bodies exceed the declared total bound")
-        native = read_report(original, row["report_id"], update_date=row["update_date"], version=row["version"])
+        native = read_paired_original(original, row)
         native_formats = native.get("formats")
         literal_formats = json.loads(row.get("formats_json") or "null")
         if native_formats != literal_formats:

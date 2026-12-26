@@ -672,6 +672,8 @@ def test_local_families_are_disjoint_from_hosted_rollup_workflows():
     }
     assert expected_removed <= hosted_families
     assert command.LOCAL_FAMILIES.isdisjoint(hosted_families)
+    # These may also be built by hand, but only from the live generation.
+    assert command.HOSTED_FAMILIES_BY_HAND <= hosted_families
 
 
 @pytest.mark.parametrize(
