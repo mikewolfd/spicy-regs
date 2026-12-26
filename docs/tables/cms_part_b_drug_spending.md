@@ -4,13 +4,13 @@
 
 **Medicare spending on drugs given by doctors (Part B)**
 
-What Medicare spent in one year on drugs usually given in a doctor's office or clinic, in total and on average per billing unit. The averages aren't the prices patients pay. Private Medicare Advantage plans aren't included.
+What Medicare spent in each year from 2020 to 2024 on drugs usually given in a doctor's office or clinic, in total and on average per billing unit. The averages aren't the prices patients pay. Private Medicare Advantage plans aren't included.
 
 **One row.** One billing code (HCPCS) in one year. A code can cover more than one brand.
 
-**Technical notes.** Source-reported fee-for-service drug spending and utilization at HCPCS billing-code grain, for one explicitly selected benefit year. Grain: One selected source release, benefit year and HCPCS code. Manufacturer associations are separate and must not multiply or allocate this spending.
+**Technical notes.** Source-reported fee-for-service drug spending and utilization at HCPCS billing-code grain, for each benefit year the release supplies. Grain: One selected source release, benefit year and HCPCS code. Manufacturer associations are separate and must not multiply or allocate this spending.
 
-**Coverage.** Sampled by design; source coverage is not measured by this schema. The mapper requires one complete admitted Part B release and selects its benefit year; original rows retain other supplied years. Excludes Medicare Advantage and other claims excluded by the CMS methodology. Drugs with fewer than 11 claims in the latest year are excluded; earlier-year information below that threshold is redacted. An absent drug is not zero spending. Actual qualification is recorded by the selected generation and retained source evidence. *(measured 2026-10-20)*
+**Coverage.** Sampled by design; source coverage is not measured by this schema. The mapper requires one complete admitted Part B release and selects its newest benefit year; earlier years come from the same source rows, and a drug with no figures in a year has no row for it. Excludes Medicare Advantage and other claims excluded by the CMS methodology. Drugs with fewer than 11 claims in the latest year are excluded; earlier-year information below that threshold is redacted. An absent drug is not zero spending. Actual qualification is recorded by the selected generation and retained source evidence. *(measured 2026-10-20)*
 
 - **Parquet file:** `cms_part_b_drug_spending.parquet`
 - **MCP `query_sql` support:** Configured; requires an available artifact.
@@ -19,9 +19,9 @@ What Medicare spent in one year on drugs usually given in a doctor's office or c
 
 | Column | Type | Description |
 | --- | --- | --- |
-| `observation_id` | `VARCHAR` | Digest of the admitted source release, source occurrence and selected benefit year. |
+| `observation_id` | `VARCHAR` | Digest of the admitted source release, source occurrence and benefit year. |
 | `program` | `VARCHAR` | Literal Medicare Part B label; not interchangeable with Part D or Medicaid populations. |
-| `benefit_year` | `INTEGER` | Explicit selected benefit year, separate from release modification and capture dates. |
+| `benefit_year` | `INTEGER` | The year the drugs were used and paid for. Filter to one year before adding, because each code has a row for every year. Separate from release modification and capture dates. |
 | `hcpcs_code` | `VARCHAR` | Literal HCPCS_Cd billing code, not a manufacturer or universal drug identity. |
 | `hcpcs_description` | `VARCHAR` | Literal HCPCS_Desc including the billing-unit description where supplied. |
 | `brand_name` | `VARCHAR` | Literal Brnd_Name. A star indicates multiple names and two stars indicate unavailable names replaced by the HCPCS short description; neither marker is removed. |
@@ -34,13 +34,13 @@ What Medicare spent in one year on drugs usually given in a doctor's office or c
 | `spending_per_dosage_unit_usd` | `DECIMAL(38,12)` | Source spending divided by HCPCS dosage units, preserved rather than recomputed. |
 | `spending_per_claim_usd` | `DECIMAL(38,12)` | Source spending divided by claims, preserved rather than recomputed. |
 | `spending_per_beneficiary_usd` | `DECIMAL(38,12)` | Source spending divided by unique beneficiaries using this drug, preserved rather than recomputed. |
-| `average_sales_price_payment_usd` | `DECIMAL(38,12)` | Source average quarterly ASP-file payment amount for the selected latest year, including the statutory six percent or other applicable add-on; not a current market price. |
+| `average_sales_price_payment_usd` | `DECIMAL(38,12)` | Source average quarterly ASP-file payment amount for the selected newest year, NULL on earlier years because the release states it once, including the statutory six percent or other applicable add-on; not a current market price. |
 | `outlier_flag_raw` | `VARCHAR` | Literal annual Outlier_Flag. A source value of 1 warns of outlier influence on unit averages; it does not remove the row. |
-| `value_statuses_json` | `VARCHAR` | Per-measure value, null, blank, non_numeric or unrepresentable. Null never means zero. Unknown markers retain their raw spelling without inferring why a particular value is missing. |
+| `value_statuses_json` | `VARCHAR` | Per-measure value, null, blank, non_numeric, unrepresentable or not_supplied (the release has no such field for that year). Null never means zero. Unknown markers retain their raw spelling without inferring why a particular value is missing. |
 | `source_record_id` | `VARCHAR` | Original occurrence identity within the admitted CMS release. |
 | `source_release_logical_id` | `VARCHAR` | Logical identity of the admitted SpicyDocs release. |
 | `source_release_digest` | `VARCHAR` | Exact source release digest, distinguishing revisions of the same benefit year. |
 | `source_resources_url` | `VARCHAR` | Resources metadata endpoint for the exact selected version, including the separately published manufacturer and drug-use workbook. |
 | `source_selection_json` | `VARCHAR` | Exact series, release, versioned distribution, dictionary/catalog digests and population. |
 | `source_locator_json` | `VARCHAR` | Original request URL, response digest, capture time, page-local JSON pointer and ordinal. |
-| `raw_row_json` | `VARCHAR` | Complete literal source row including all supplied years, trend fields, unknown fields and missing cells. Kept once, without multiplying historical rows or manufacturer associations. |
+| `raw_row_json` | `VARCHAR` | Complete literal source row including all supplied years, trend fields, unknown fields and missing cells. On the release's newest year only; NULL on earlier years, whose rows share its source_record_id. |

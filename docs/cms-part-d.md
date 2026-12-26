@@ -6,10 +6,12 @@ discovery, the exact release and dictionary, bounded page acquisition, source
 membership and replay. This mapper uses the existing atomic Parquet writer and
 generation publisher. It acquires nothing.
 
-The first selected scope is national drug/manufacturer observations for the
-release's benefit year. Every original row remains available, including other
-years and fields not described in the API dictionary. The table normalizes only
-the explicitly selected year; it does not duplicate the full row for every year.
+The scope is national drug/manufacturer observations for the release's benefit
+year and every earlier year its rows supply (2020 to 2024 in the 2024 release).
+Each year is a row of its own, so filter `benefit_year` before adding. A drug
+with no figures in a year has no row for it. The complete original row stays on
+the newest year's row only; earlier rows share its `source_record_id`. Part B
+and Medicaid work the same way.
 Source capture time and publication modification time do not establish current
 drug prices or current utilization.
 
@@ -78,7 +80,7 @@ SELECT brand_name, generic_name, benefit_year, total_spending_usd,
        json_extract_string(source_locator_json, '$.json_pointer') AS row_pointer,
        source_release_digest
 FROM cms_part_d_drug_spending
-WHERE aggregation_level = 'all_manufacturers'
+WHERE aggregation_level = 'all_manufacturers' AND benefit_year = 2024
 ORDER BY total_spending_usd DESC NULLS LAST
 LIMIT 10;
 ```

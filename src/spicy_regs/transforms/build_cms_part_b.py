@@ -1,13 +1,14 @@
 """Part B fee-for-service spending at the publisher's HCPCS billing-code grain."""
 
 from datetime import date
+from functools import partial
 import hashlib
 from pathlib import Path
 
 import pyarrow as pa
 
 from spicy_regs.parquet_rows import write_rows
-from spicy_regs.transforms.cms_drug_spending import json_value, measurement
+from spicy_regs.transforms.cms_drug_spending import earlier_observations, json_value, measurement
 
 TABLE = "cms_part_b_drug_spending"
 OUTPUT = TABLE + ".parquet"
@@ -63,9 +64,14 @@ def required_fields(year):
     }
 
 
-def observation(item, pin, *, year):
+def earlier_fields(year):
+    """A release states the average sales price payment only for its newest year."""
+    return required_fields(year) - {measure_fields(year)["average_sales_price_payment_usd"]}
+
+
+def observation(item, pin, *, year, required=required_fields):
     record, raw = item["record"], item["record"]["raw"]
-    if not required_fields(year) <= raw.keys():
+    if not required(year) <= raw.keys():
         raise ValueError("CMS Part B row lacks an identity or selected-year field")
     if any(value is not None and not isinstance(value, str) for value in raw.values()):
         raise ValueError("CMS Part B raw cells must remain literal strings or null")
@@ -74,7 +80,10 @@ def observation(item, pin, *, year):
     source_id = item["sourceRecordId"]
     if not isinstance(source_id, str) or not source_id:
         raise ValueError("CMS Part B row lacks its admitted source record identity")
-    values = {name: measurement(raw[field]) for name, field in measure_fields(year).items()}
+    values = {
+        name: measurement(raw[field]) if field in raw else (None, "not_supplied")
+        for name, field in measure_fields(year).items()
+    }
     api_url = record["selection"]["api_url"]
     return {
         "observation_id": "sha256:"
@@ -130,6 +139,13 @@ def observations(reader, *, year):
         seen_ids.add(row["source_record_id"])
         codes.add(row["hcpcs_code"])
         yield row
+        yield from earlier_observations(
+            item,
+            reader.pin,
+            year=year,
+            required_fields=earlier_fields,
+            map_observation=partial(observation, required=earlier_fields),
+        )
     if len(seen_ids) != count:
         raise ValueError("CMS Part B source population differs from its declared row count")
 
