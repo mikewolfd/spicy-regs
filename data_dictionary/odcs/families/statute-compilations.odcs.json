@@ -520,7 +520,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Normalized Public Law key (`{congress}-{number}`) when native metadata states a valid Public Law; null for pre-1957 chapters or unstated Acts. Joins `table3_historical_records.act_key`."
+          "description": "Normalized Public Law key (`{congress}-{number}`) when the file states a valid Public Law, reading `<meta>` first and falling back to the first Public Law in `<preface><citationNote>` when it is of the Congress `<meta>` states; null for pre-1957 chapters or unstated Acts. Joins `table3_historical_records.act_key`."
         },
         {
           "name": "enacted_law_id",
@@ -546,7 +546,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Canonical `NNN Stat. NNN` citation extracted case-insensitively from `<meta><citableAs>` (including `, as amended` and uppercase `STAT.` forms), or null when unstated."
+          "description": "Canonical `NNN Stat. NNN` citation extracted case-insensitively from `citable_as` (including `, as amended` and uppercase `STAT.` forms), or null when unstated."
         },
         {
           "name": "citable_as",
@@ -562,7 +562,7 @@
               "value": "VARCHAR[]"
             }
           ],
-          "description": "Every literal `<meta><citableAs>` citation string in document order."
+          "description": "Every literal `<meta><citableAs>` citation string in document order, or those of `<preface><citationNote>` when `<meta>` has none (files GPO processed since 2026-09-25)."
         },
         {
           "name": "approved_date_raw",
@@ -607,7 +607,7 @@
               "value": "VARCHAR[]"
             }
           ],
-          "description": "Every literal `<meta><currentThroughPublicLaw>` currency statement in document order."
+          "description": "Every literal `<meta><currentThroughPublicLaw>` currency statement in document order, or those of `<preface>` when `<meta>` has none."
         },
         {
           "name": "current_through_law_number",
@@ -1207,7 +1207,7 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "2f51ced96207c5ad2e71efa25dc0e1ee396c7d3dcbb01ac48bad3231d7c273ba"
+      "value": "06adbc282b9988a53b930e0997518546747eb7f4d0bb1686f5f2e5fda8d3f5f7"
     },
     {
       "vendor": "spicy-regs",
