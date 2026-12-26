@@ -1,6 +1,7 @@
 """SEC native observation delivery and ordinary consumer failure controls."""
 
 from copy import deepcopy
+from datetime import date, timedelta
 import hashlib
 import json
 import shutil
@@ -600,3 +601,44 @@ def test_bulk_public_companies_keep_reports_only_and_sort_by_company(tmp_path, m
 
     with pytest.raises(ValueError, match="not both"):
         build_bulk(sub_zip, facts_zip, CONCEPTS, tmp_path / "both", ciks=["2"], **options)
+
+
+def test_bulk_reads_repeated_filings_once_and_refuses_disagreement(tmp_path, monkeypatch):
+    """The SEC repeats some filings on two pages, and closes some page inventories a day early."""
+    from zipfile import ZipFile
+
+    from spicy_regs.pipelines.sec_edgar import build_bulk
+
+    raw = tmp_path / "raw"
+    monkeypatch.setenv("SPICYGOV_RAW_ROOT", str(raw))
+    root = json.loads((FIXTURES / "submissions.json").read_text())
+    columns = root["filings"]["recent"]
+    page = "CIK0000320193-submissions-001.json"
+    newest = max(columns["filingDate"])
+    root["filings"]["files"] = [
+        {
+            "name": page,
+            "filingCount": len(columns["form"]),
+            "filingFrom": min(columns["filingDate"]),
+            "filingTo": str(date.fromisoformat(newest) - timedelta(days=1)),
+        }
+    ]
+
+    def build(name, repeated):
+        sub_zip, facts_zip = tmp_path / f"{name}-submissions.zip", tmp_path / f"{name}-companyfacts.zip"
+        with ZipFile(sub_zip, "w") as zf:
+            zf.writestr("CIK0000320193.json", json.dumps(root))
+            zf.writestr(page, json.dumps(repeated))
+        with ZipFile(facts_zip, "w") as zf:
+            zf.writestr("CIK0000320193.json", (FIXTURES / "companyfacts.json").read_text())
+        build_bulk(
+            sub_zip, facts_zip, CONCEPTS, tmp_path / name, filing_start="2023-01-01", filing_end="2024-12-31",
+            fact_start="2023-01-01", fact_end="2024-12-31", archive_root=raw,
+        )
+        return pq.read_table(tmp_path / name / "generation" / "sec_filings.parquet")["accession"].to_pylist()
+
+    renamed = {**columns, "primaryDocument": ["other.htm"] * len(columns["form"])}
+    accessions = build("same", renamed)
+    assert accessions and len(accessions) == len(set(accessions))
+    with pytest.raises(ValueError, match="disagree about accession"):
+        build("other-form", {**columns, "form": ["10-Q"] * len(columns["form"])})

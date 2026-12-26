@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import shutil
+from datetime import date, timedelta
 from pathlib import Path
 
 import pyarrow as pa
@@ -422,6 +423,10 @@ def select_periodic_filers(submissions_zip, *, filing_start: str, filing_end: st
     return sorted(selected)
 
 
+def _day_after(day: str) -> str:
+    return (date.fromisoformat(day) + timedelta(days=1)).isoformat()
+
+
 #: The SEC puts this empty note beside the company files. The spicy-docs reader refuses any other name.
 PLACEHOLDER = "placeholder.txt"
 
@@ -548,7 +553,8 @@ def build_bulk_tables(
         try:
             roots: dict[str, dict] = {}
             seen_continuations: dict[str, dict[str, tuple[int, str, str]]] = {}
-            seen_accessions: dict[str, set[str]] = {}
+            # A digest of each filing's row. The SEC lists some filings on two history pages.
+            seen_accessions: dict[str, dict[str, int]] = {}
 
             for member in iter_submissions_zip(
                 submissions_zip,
@@ -596,12 +602,16 @@ def build_bulk_tables(
                         min(row_dates) if row_dates else "",
                         max(row_dates) if row_dates else "",
                     )
-                acc_set = seen_accessions.setdefault(issuer, set())
+                seen = seen_accessions.setdefault(issuer, {})
                 for index, row in enumerate(page.rows):
                     number = row["accessionNumber"]
-                    if number in acc_set:
-                        raise ValueError("SEC submissions repeats an accession across history pages")
-                    acc_set.add(number)
+                    digest = hash(frozenset(item for item in row.items() if item[0] != "primaryDocument"))
+                    if number in seen:
+                        # The same filing, perhaps with another document named first. The first page read wins.
+                        if seen[number] != digest:
+                            raise ValueError(f"SEC submissions disagree about accession {number} across history pages")
+                        continue
+                    seen[number] = digest
                     if start <= row["filingDate"] <= end and (
                         kept_forms is None or _base_form(row["form"]) in kept_forms
                     ):
@@ -638,7 +648,8 @@ def build_bulk_tables(
                     row_count, min_date, max_date = cont_map[name]
                     if row_count != descriptor["filingCount"] or (
                         row_count > 0
-                        and (min_date < descriptor["filingFrom"] or max_date > descriptor["filingTo"])
+                        # The inventory's last day is sometimes one day early.
+                        and (min_date < descriptor["filingFrom"] or max_date > _day_after(descriptor["filingTo"]))
                     ):
                         raise ValueError("SEC continuation disagrees with its inventory count/date bounds")
 
