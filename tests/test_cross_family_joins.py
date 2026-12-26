@@ -412,6 +412,30 @@ def test_bounded_negative_cases_type_mismatch_empty_child_child_filter_and_catas
     assert by_name[j_drop.name]["missing"] == 9
 
 
+def test_bounded_sample_finds_a_sparse_key_past_the_row_limit(tmp_path):
+    """A key null or blank in the first rows is sampled where it is filled, and a key filled nowhere still fails."""
+    con = duckdb.connect()
+    sparse = _write_parquet(
+        con, tmp_path / "sparse.parquet",
+        """SELECT CASE WHEN i > 20 THEN CAST(i AS VARCHAR) END AS late,
+                  CASE WHEN i > 20 THEN CAST(i AS VARCHAR) ELSE '' END AS blank,
+                  CAST(NULL AS VARCHAR) AS never FROM range(1, 26) t(i)""",
+    )
+    parent = _write_parquet(con, tmp_path / "parent.parquet", "SELECT CAST(i AS VARCHAR) AS k FROM range(1, 101) t(i)")
+    joins = [
+        table_joins.Join(child="sparse", child_columns=(column,), parent="parent", parent_columns=("k",),
+                         kind="complete", baseline_keys=5, baseline_missing=0, reason="sparse key",
+                         child_transforms=("nonempty",) if column == "blank" else ())
+        for column in ("late", "blank", "never")
+    ]
+    urls = _table_urls({"sparse": sparse, "parent": parent}, {"sparse": (25, 200_000_000), "parent": (100, 100)})
+
+    results = checker.check(con, joins, urls, bounded_rows=10, bounded_threshold_rows=20,
+                            bounded_threshold_bytes=100_000_000)
+
+    assert [(r["status"], r["keys"], r["missing"]) for r in results] == [("OK", 5, 0), ("OK", 5, 0), ("EMPTIED", 0, 0)]
+
+
 def test_concurrent_workers_prefetch_and_timeout_handling(tmp_path, monkeypatch):
     """Concurrent prefetch scans projections into spill Parquet, cleans up files, and reports TIMEOUT in FAILING."""
     con = duckdb.connect()
