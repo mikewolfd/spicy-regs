@@ -50,7 +50,7 @@ from spicy_regs.parquet_layout import ParquetWriter, write_table
 
 COMPILATIONS = "statute_compilations"
 SECTIONS = "statute_compilation_sections"
-READER_VERSION = "statute-compilations-uslm-v1"
+READER_VERSION = "statute-compilations-uslm-v2"
 
 COMPS_DTD_NAMESPACE = "http://schemas.gpo.gov/xml/comps-dtd"
 XHTML_NAMESPACE = "http://www.w3.org/1999/xhtml"
@@ -67,7 +67,7 @@ _ISO_DATE_RE = re.compile(r"([0-9]{4})-([0-9]{2})-([0-9]{2})\Z")
 _STAT_CITE_RE = re.compile(r"(?P<volume>[0-9]+[A-Z]?)\s+Stat\.\s+(?P<page>[0-9]+)", re.IGNORECASE)
 _PRIVATE_LAW_RE = re.compile(r"\b(?:Private\s+Law|Pvt\.?\s*L\.?)\b", re.IGNORECASE)
 _PUBLIC_LAW_RE = re.compile(
-    r"(?:Public\s+Law|P\.?\s*L\.?)\s*([1-9][0-9]*)\s*[-\u2013\u2014]\s*([1-9][0-9]*)"
+    r"(?:Public\s+Law|P(?:ub)?\.?\s*L\.?)\s*([1-9][0-9]*)\s*[-\u2013\u2014]\s*([1-9][0-9]*)"
     r"|^([1-9][0-9]*)\s*[-\u2013\u2014]\s*([1-9][0-9]*)$",
     re.IGNORECASE,
 )
@@ -408,6 +408,21 @@ def _enacted_public_law(congress: str | None, doc_number: str | None, citable_as
     return None, None
 
 
+def _preface_public_law(congress: str | None, citations: tuple[str, ...]) -> tuple[str | None, str | None]:
+    """Derive the enacting law from the preface's citation note, where the publisher moved it.
+
+    Files GPO processed since 2026-09-25 leave ``<meta><docNumber>`` empty and drop ``<meta><citableAs>``. The note
+    names the enacting law first, then sometimes laws that amended it, so only its first Public Law is read, and only
+    when that law is of the Congress ``<meta>`` states.
+    """
+    if any(_PRIVATE_LAW_RE.search(citation) for citation in citations):
+        return None, None
+    pair = next((pair for citation in citations if (pair := _parse_public_law_pair(citation)) is not None), None)
+    if pair is None or str(pair[0]) != congress:
+        return None, None
+    return f"{pair[0]}-{pair[1]}", f"{pair[0]}-public-{pair[1]}"
+
+
 def _current_through_public_law(values: tuple[str, ...]) -> tuple[str | None, str | None]:
     """Derive ``(current_through_law_number, current_through_law_id)`` from the highest valid stated PL."""
     parsed = [pair for value in values if (pair := _parse_public_law_pair(value)) is not None]
@@ -604,7 +619,12 @@ def parse_compilation_xml(
     current_through_date_raw: str | None = None
     preface_text: str | None = None
     preface_current_through: list[str] = []
+    preface_citations: list[str] = []
     if preface_el is not None:
+        for cite_el in preface_el.findall(f"{_USLM_PREFIX}citationNote/{_USLM_PREFIX}citableAs"):
+            cite_txt = " ".join(_literal_text(cite_el).split())
+            if cite_txt:
+                preface_citations.append(cite_txt)
         ed_el = preface_el.find(f"{_USLM_PREFIX}editionNote")
         if ed_el is not None:
             ed_txt = " ".join(_literal_text(ed_el).split())
@@ -734,6 +754,9 @@ def parse_compilation_xml(
 
     congress_val = metadata.congress if metadata.congress else None
     enacted_law_number, enacted_law_id = _enacted_public_law(congress_val, metadata.doc_number, metadata.citable_as)
+    if enacted_law_number is None and not any(_PRIVATE_LAW_RE.search(citation) for citation in metadata.citable_as):
+        enacted_law_number, enacted_law_id = _preface_public_law(congress_val, tuple(preface_citations))
+    citable_as = metadata.citable_as or tuple(preface_citations)
     cur_law_number, cur_law_id = _current_through_public_law(metadata.current_through_public_law)
     if cur_law_number is None and preface_current_through:
         cur_law_number, cur_law_id = _current_through_public_law(tuple(preface_current_through))
@@ -751,11 +774,11 @@ def parse_compilation_xml(
         "doc_number": metadata.doc_number,
         "enacted_law_number": enacted_law_number,
         "enacted_law_id": enacted_law_id,
-        "statutes_at_large_cite": _statutes_at_large_cite(metadata.citable_as),
-        "citable_as": list(metadata.citable_as),
+        "statutes_at_large_cite": _statutes_at_large_cite(citable_as + tuple(preface_citations)),
+        "citable_as": list(citable_as),
         "approved_date_raw": approved_raw,
         "approved_date": _parse_iso_date(approved_raw),
-        "current_through_public_laws": list(metadata.current_through_public_law),
+        "current_through_public_laws": list(metadata.current_through_public_law) or preface_current_through,
         "current_through_law_number": cur_law_number,
         "current_through_law_id": cur_law_id,
         "current_through_date_raw": current_through_date_raw,

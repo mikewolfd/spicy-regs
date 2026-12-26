@@ -14283,13 +14283,13 @@ tables:
       document_type: Document type from `<meta><dc:type>` (`Statute Compilation`).
       congress: Enacting Congress number from `<meta><congress>`, or null when left blank by the publisher.
       doc_number: Literal `<meta><docNumber>` (public law number or pre-1957 chapter token such as `ch38`), or null.
-      enacted_law_number: Normalized Public Law key (`{congress}-{number}`) when native metadata states a valid Public Law; null for pre-1957 chapters or unstated Acts. Joins `table3_historical_records.act_key`.
+      enacted_law_number: Normalized Public Law key (`{congress}-{number}`) when the file states a valid Public Law, reading `<meta>` first and falling back to the first Public Law in `<preface><citationNote>` when it is of the Congress `<meta>` states; null for pre-1957 chapters or unstated Acts. Joins `table3_historical_records.act_key`.
       enacted_law_id: Normalized enacted law key (`{congress}-public-{number}`) matching `laws.law_id`; null when `enacted_law_number` is null.
-      statutes_at_large_cite: Canonical `NNN Stat. NNN` citation extracted case-insensitively from `<meta><citableAs>` (including `, as amended` and uppercase `STAT.` forms), or null when unstated.
-      citable_as: Every literal `<meta><citableAs>` citation string in document order.
+      statutes_at_large_cite: Canonical `NNN Stat. NNN` citation extracted case-insensitively from `citable_as` (including `, as amended` and uppercase `STAT.` forms), else from `<preface><citationNote>`, or null when neither states one. Cites the pages of the law or title the file covers, so it is not always the law's first page.
+      citable_as: Every literal `<meta><citableAs>` citation string in document order, or those of `<preface><citationNote>` when `<meta>` has none (files GPO processed since 2026-09-25).
       approved_date_raw: Literal `<meta><approvedDate>` string before date parsing (may hold placeholders such as `--`).
       approved_date: Parsed ISO enactment date from `<meta><approvedDate>`, or null when unparseable.
-      current_through_public_laws: Every literal `<meta><currentThroughPublicLaw>` currency statement in document order.
+      current_through_public_laws: Every literal `<meta><currentThroughPublicLaw>` currency statement in document order, or those of `<preface>` when `<meta>` has none.
       current_through_law_number: Normalized Public Law key (`{congress}-{number}`) of the latest valid stated `currentThroughPublicLaw` (within valid Congress bounds), reading `<meta>` first and falling back to `<preface><editionNote><currentThroughPublicLaw>` when `<meta>` omits it (as on `COMPS-77777777` and `COMPS-88888888`); null when absent or non-PL. Joins `table3_historical_records.act_key`.
       current_through_law_id: Normalized Public Law key (`{congress}-public-{number}`) matching `laws.law_id` for the latest valid stated `currentThroughPublicLaw` (`<meta>` first, `<preface>` fallback).
       current_through_date_raw: Literal ISO date attribute from `<preface><editionNote><date date="...">`, or null when unstated.

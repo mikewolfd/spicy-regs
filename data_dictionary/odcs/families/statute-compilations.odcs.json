@@ -520,7 +520,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Normalized Public Law key (`{congress}-{number}`) when native metadata states a valid Public Law; null for pre-1957 chapters or unstated Acts. Joins `table3_historical_records.act_key`."
+          "description": "Normalized Public Law key (`{congress}-{number}`) when the file states a valid Public Law, reading `<meta>` first and falling back to the first Public Law in `<preface><citationNote>` when it is of the Congress `<meta>` states; null for pre-1957 chapters or unstated Acts. Joins `table3_historical_records.act_key`."
         },
         {
           "name": "enacted_law_id",
@@ -546,7 +546,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Canonical `NNN Stat. NNN` citation extracted case-insensitively from `<meta><citableAs>` (including `, as amended` and uppercase `STAT.` forms), or null when unstated."
+          "description": "Canonical `NNN Stat. NNN` citation extracted case-insensitively from `citable_as` (including `, as amended` and uppercase `STAT.` forms), else from `<preface><citationNote>`, or null when neither states one. Cites the pages of the law or title the file covers, so it is not always the law's first page."
         },
         {
           "name": "citable_as",
@@ -562,7 +562,7 @@
               "value": "VARCHAR[]"
             }
           ],
-          "description": "Every literal `<meta><citableAs>` citation string in document order."
+          "description": "Every literal `<meta><citableAs>` citation string in document order, or those of `<preface><citationNote>` when `<meta>` has none (files GPO processed since 2026-09-25)."
         },
         {
           "name": "approved_date_raw",
@@ -607,7 +607,7 @@
               "value": "VARCHAR[]"
             }
           ],
-          "description": "Every literal `<meta><currentThroughPublicLaw>` currency statement in document order."
+          "description": "Every literal `<meta><currentThroughPublicLaw>` currency statement in document order, or those of `<preface>` when `<meta>` has none."
         },
         {
           "name": "current_through_law_number",
@@ -1207,7 +1207,7 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "66acd97b0f0fbcce7870e0ba66cd0783e08c850d69254757ce92fa665a910188"
+      "value": "30617689957eafc6326118ca3a1ee637a5f70a40ec7295ac770137b72f34bfe2"
     },
     {
       "vendor": "spicy-regs",

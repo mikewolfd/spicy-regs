@@ -12,6 +12,7 @@ import hashlib
 import json
 import tomllib
 from datetime import date
+from fnmatch import fnmatchcase
 from pathlib import Path
 from typing import Any
 
@@ -519,7 +520,7 @@ def test_console_script_and_workflow_wiring(tmp_path, monkeypatch):
 
     ci_alerts = yaml.safe_load((REPO_ROOT / ".github" / "workflows" / "ci-alerts.yml").read_text())
     watched = ci_alerts[True]["workflow_run"]["workflows"]
-    assert "Rollup — federal_register_document_bodies" in watched
+    assert any(fnmatchcase("Rollup — federal_register_document_bodies", pattern) for pattern in watched)
 
 
 def test_retry_failed_with_max_new_and_narrower_since_preserves_all_prior_rows(tmp_path):
