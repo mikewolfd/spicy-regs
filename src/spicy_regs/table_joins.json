@@ -526,6 +526,42 @@
       }
     },
     {
+      "child": "amendment_cosponsors",
+      "child_columns": [
+        "bioguide_id"
+      ],
+      "parent": "members",
+      "parent_columns": [
+        "bioguide_id"
+      ],
+      "kind": "unmeasured",
+      "reason": "Source-listed member identifier for the cosponsorship entry.",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
+      "child": "amendment_cosponsors",
+      "child_columns": [
+        "amendment_id"
+      ],
+      "parent": "amendments",
+      "parent_columns": [
+        "amendment_id"
+      ],
+      "kind": "unmeasured",
+      "reason": "The amendment the entry is listed under. amendments keeps every version of an amendment, so select one before joining, and its Congresses may be fewer than this table's.",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "unspecified",
+      "measurement": null
+    },
+    {
       "child": "bill_committee_actions",
       "child_columns": [
         "bill_id"
@@ -17709,6 +17745,26 @@
         "parent_table": "members",
         "parent_columns": [
           "bioguide_id"
+        ]
+      }
+    ],
+    "amendment_cosponsors": [
+      {
+        "child_columns": [
+          "bioguide_id"
+        ],
+        "parent_table": "members",
+        "parent_columns": [
+          "bioguide_id"
+        ]
+      },
+      {
+        "child_columns": [
+          "amendment_id"
+        ],
+        "parent_table": "amendments",
+        "parent_columns": [
+          "amendment_id"
         ]
       }
     ],

@@ -579,6 +579,13 @@
         "congress"
       ]
     },
+    "amendment-cosponsors": {
+      "sources": [
+        "govinfo-billstatus"
+      ],
+      "transformation": "Reads the cosponsors GovInfo BILLSTATUS states for each amendment from one ZIP per Congress and bill type, one row per listed entry, with dates, the original-cosponsor flag and stated totals typed and nothing removed or reconciled.",
+      "evidence": "src/spicy_regs/transforms/build_amendment_cosponsors.py"
+    },
     "amendments": {
       "sources": [
         "congress"

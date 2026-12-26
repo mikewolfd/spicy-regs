@@ -351,6 +351,11 @@ JOINS: tuple[Join, ...] = (
           "Source-listed bill identity for the cosponsorship occurrence.", expected_cardinality="one"),
     _join("bill_cosponsors", "bioguide_id", "members", "bioguide_id", 0, 0, "unmeasured",
           "Source-listed member identifier for the cosponsorship occurrence.", expected_cardinality="one"),
+    _join("amendment_cosponsors", "bioguide_id", "members", "bioguide_id", 0, 0, "unmeasured",
+          "Source-listed member identifier for the cosponsorship entry.", expected_cardinality="one"),
+    _join("amendment_cosponsors", "amendment_id", "amendments", "amendment_id", 0, 0, "unmeasured",
+          "The amendment the entry is listed under. amendments keeps every version of an amendment, so select one "
+          "before joining, and its Congresses may be fewer than this table's."),
     _join("bill_committee_actions", "bill_id", _BILL, "bill_id", 2_956, 1,
           reason="1 (118-hr-14106) is the publisher's misprint. The 16 of 2026-09-26 are resolved: the "
                  "status-only bill-family backfill of the 108th-117th filled the list walk's 1,299-bill gap, the "

@@ -95,6 +95,7 @@ FAMILY_TABLES: dict[str, tuple[str, ...]] = {
     "administration-policy": ("administration_policy_bill_links", "administration_policy_statements"),
     "agency-monthly-volume": ("agency_monthly_volume",),
     "agency-stats": ("agency_stats",),
+    "amendment-cosponsors": ("amendment_cosponsors",),
     "amendments": ("amendments",),
     "bill-family": (
         "bill_actions",
@@ -448,6 +449,7 @@ FAMILY_TABLES: dict[str, tuple[str, ...]] = {
 #: Target DDK primary domain and secondary domain tags for each family.
 FAMILY_DOMAIN_ASSIGNMENTS: dict[str, tuple[str, tuple[str, ...]]] = {
     # Legislative / Congress families -> spicycongress
+    "amendment-cosponsors": ("spicycongress", ("SpicyEntities",)),
     "amendments": ("spicycongress", ()),
     "bill-family": ("spicycongress", ("RefSpec",)),
     "bill-subjects": ("spicycongress", ("RefSpec",)),
@@ -985,6 +987,7 @@ _UNCONDITIONAL_REFSPEC: dict[str, RefSpecMapping] = {
 # Reviewed field pairs only. Other "state" columns include foreign provinces,
 # historical codes and sentinels. GSA's four-character districts lack a Congress.
 _GEOGRAPHY_FIELDS = {
+    ("amendment_cosponsors", "state"): "state-abbr",
     ("bill_cosponsors", "state"): "state-abbr",
     ("census_acs_congressional_district_observations", "state_code"): "state-fips",
     ("census_acs_congressional_district_observations", "district_geoid"): "cd-119",

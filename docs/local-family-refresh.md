@@ -140,6 +140,20 @@ newly partitioned, or growing split tables:
   `allow_over_partition_tables={"NAME.parquet"}` in Python) only when
   multi-tens-of-GiB data volume legitimately requires >50 coarse shards.
 
+## amendment-cosponsors
+
+Built from BILLSTATUS ZIPs the raw archive already holds; there is no acquire step. The selection names one ZIP per
+Congress and bill type, and a Congress missing a folder is refused:
+
+```sh
+# {"archives": [{"congress": 119, "bill_type": "s", "sha256": "sha256:<hex>", "byte_size": 11520000}, ...]}
+$UV python -m spicy_regs.pipelines.amendment_cosponsors \
+  --selection "$WORK/billstatus-selection.json" \
+  --output-dir "$WORK/amendment-cosponsors" --read-index "$LIVE_INDEX"
+```
+
+Each build replaces the whole table, so the selection must name every Congress the table should hold.
+
 ## treasury-fiscal
 
 About 15 seconds end to end; 17 MB uploaded, most of it the five report PDFs.

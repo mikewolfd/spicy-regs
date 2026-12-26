@@ -5903,6 +5903,35 @@
       ]
     },
     {
+      "table": "amendment_cosponsors",
+      "label": "Cosponsors of amendments",
+      "summary": "Senators who signed on to each other's amendments since 2003, including the few who later withdrew.",
+      "grain": "One listed cosponsor of one amendment.",
+      "technical_notes": "One `<item>` of `bill/amendments/amendment/cosponsors` in one BILLSTATUS XML file, never the cosponsors of the bill being amended. An amendment without a row either has no list in its file or, for some House amendments of the 115th Congress, a list stating zero. Its sponsor, and any senator it was offered on behalf of, are not cosponsors and are not here. `source_sha256`, `zip_member`, `amendment_start_line` and `item_ordinal` locate the entry in the retained original. Grain: One listed entry, keyed by (amendment_id, item_ordinal).",
+      "coverage": "True range. Every cosponsor GovInfo BILLSTATUS lists for an amendment of the 108th Congress (2003) through the 119th, read from the 88 retained ZIPs of the 108th-118th and the eight of the 119th retained on December 25, 2026. Only Senate amendments list any.",
+      "kind": "true_range",
+      "measured_on": "2026-12-25",
+      "data_quality": "Entries are kept as the publisher states them. A senator who withdrew stays, with `withdrawal_date` set, so count only rows where it is NULL for current cosponsors. S.Amdt. 2287 of the 118th Congress lists one senator twice, once withdrawn. On seven amendments (109-samdt-2077, 109-samdt-4261, 110-samdt-242, 110-samdt-3967, 113-samdt-72, 114-samdt-1099 and 114-samdt-1101) both of the publisher's totals are one more than the names it lists. The publisher's file omits one current cosponsor there: every list of more than 20 names with a withdrawal is short by one, and no other list is. Nothing says who is missing.",
+      "columns": [
+        "amendment_id",
+        "item_ordinal",
+        "bioguide_id",
+        "full_name",
+        "state",
+        "party",
+        "sponsorship_date",
+        "withdrawal_date",
+        "is_original",
+        "stated_count",
+        "stated_count_including_withdrawn",
+        "xml_update",
+        "source_sha256",
+        "zip_member",
+        "xml_sha256",
+        "amendment_start_line"
+      ]
+    },
+    {
       "table": "scdb_cases",
       "label": "Supreme Court cases since 1791",
       "summary": "Every case in the Supreme Court Database, from the October 1791 term to the October 2025 term, with the vote split, issue and outcome. Labels such as liberal or conservative were assigned by the database's researchers.",
