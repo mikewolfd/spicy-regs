@@ -968,6 +968,57 @@
         "subject:congress",
         "coverage:not_a_range"
       ],
+      "relationships": [
+        {
+          "id": "fk-committee_meetings_detail_reads-chamber_event_id-to-committee_meetings-chamber_event_id",
+          "type": "foreignKey",
+          "from": [
+            "committee_meetings_detail_reads.chamber",
+            "committee_meetings_detail_reads.event_id"
+          ],
+          "to": [
+            "committee_meetings.chamber",
+            "committee_meetings.event_id"
+          ],
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "complete"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 283
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 100.0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "committee-meetings"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "The meeting whose details were asked for."
+            }
+          ]
+        }
+      ],
       "customProperties": [
         {
           "vendor": "ddk",
@@ -1034,7 +1085,7 @@
     {
       "vendor": "spicy-regs",
       "property": "tableJoinsSha256",
-      "value": "1ccc3047c925cc11257ea2ebf3638d2e2cc68508e60b6167c71c85bde084acda"
+      "value": "cb67f8a8b8fa5140723dfa435a7bbc59fe738780ec27045298516b8697a24586"
     }
   ]
 }

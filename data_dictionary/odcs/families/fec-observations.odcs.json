@@ -913,6 +913,63 @@
         "subject:campaign_finance",
         "coverage:sampled"
       ],
+      "relationships": [
+        {
+          "id": "fk-fec_source_records-committee_id-to-fec_committees-committee_id",
+          "type": "foreignKey",
+          "from": "fec_source_records.committee_id",
+          "to": "fec_committees.committee_id",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "scope"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 91852
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 2162
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 97.6462
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "fec-committees"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "keyNormalization",
+              "value": {
+                "child_transforms": [
+                  "nonempty"
+                ],
+                "parent_transforms": [
+                  "nonempty"
+                ]
+              }
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "The committee named in the record. Some older IDs aren't in the committee register."
+            }
+          ]
+        }
+      ],
       "customProperties": [
         {
           "vendor": "ddk",
@@ -981,7 +1038,7 @@
     {
       "vendor": "spicy-regs",
       "property": "tableJoinsSha256",
-      "value": "1ccc3047c925cc11257ea2ebf3638d2e2cc68508e60b6167c71c85bde084acda"
+      "value": "cb67f8a8b8fa5140723dfa435a7bbc59fe738780ec27045298516b8697a24586"
     }
   ]
 }

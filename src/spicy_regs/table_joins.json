@@ -9,6 +9,7 @@
       "docs/evidence/join-courtlistener-scdb-2026-12-03.json",
       "docs/evidence/statute-compilations-joins.json",
       "docs/evidence/join-fara-full-2026-12-03.json",
+      "docs/evidence/join-missing-links-2026-12-26.json",
       "docs/evidence/join-cross-family-2026-12-03.json",
       "docs/evidence/join-scope-audit-2026-12-01.json",
       "docs/evidence/join-scope-audit-2026-11-28.json",
@@ -12320,6 +12321,1734 @@
           "identity"
         ]
       }
+    },
+    {
+      "child": "fec_account_transfers",
+      "child_columns": [
+        "reporting_committee_id"
+      ],
+      "parent": "fec_committees",
+      "parent_columns": [
+        "committee_id"
+      ],
+      "kind": "complete",
+      "reason": "The committee that filed the report.",
+      "measured_via": null,
+      "baseline_keys": 11,
+      "baseline_missing": 0,
+      "floor_pct": 100.0,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
+      "child": "fec_allocated_disbursements",
+      "child_columns": [
+        "reporting_committee_id"
+      ],
+      "parent": "fec_committees",
+      "parent_columns": [
+        "committee_id"
+      ],
+      "kind": "complete",
+      "reason": "The committee that filed the report.",
+      "measured_via": null,
+      "baseline_keys": 20,
+      "baseline_missing": 0,
+      "floor_pct": 100.0,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
+      "child": "fec_allocation_bases",
+      "child_columns": [
+        "reporting_committee_id"
+      ],
+      "parent": "fec_committees",
+      "parent_columns": [
+        "committee_id"
+      ],
+      "kind": "complete",
+      "reason": "The committee that filed the report.",
+      "measured_via": null,
+      "baseline_keys": 11,
+      "baseline_missing": 0,
+      "floor_pct": 100.0,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
+      "child": "fec_debts",
+      "child_columns": [
+        "reporting_committee_id"
+      ],
+      "parent": "fec_committees",
+      "parent_columns": [
+        "committee_id"
+      ],
+      "kind": "complete",
+      "reason": "The committee that filed the report.",
+      "measured_via": null,
+      "baseline_keys": 55,
+      "baseline_missing": 0,
+      "floor_pct": 100.0,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
+      "child": "fec_disbursements",
+      "child_columns": [
+        "reporting_committee_id"
+      ],
+      "parent": "fec_committees",
+      "parent_columns": [
+        "committee_id"
+      ],
+      "kind": "scope",
+      "reason": "The committee that reported the payment.",
+      "measured_via": null,
+      "baseline_keys": 9060,
+      "baseline_missing": 3,
+      "floor_pct": 99.9668,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
+      "child": "fec_disbursements",
+      "child_columns": [
+        "beneficiary_committee_id"
+      ],
+      "parent": "fec_committees",
+      "parent_columns": [
+        "committee_id"
+      ],
+      "kind": "scope",
+      "reason": "The committee that the payment was for, where the filing names one.",
+      "measured_via": null,
+      "baseline_keys": 629,
+      "baseline_missing": 1,
+      "floor_pct": 99.841,
+      "expected_cardinality": "one",
+      "measurement": null,
+      "normalization": {
+        "child_transforms": [
+          "nonempty"
+        ],
+        "parent_transforms": [
+          "nonempty"
+        ]
+      }
+    },
+    {
+      "child": "fec_filing_report_observations",
+      "child_columns": [
+        "reporting_committee_id"
+      ],
+      "parent": "fec_committees",
+      "parent_columns": [
+        "committee_id"
+      ],
+      "kind": "scope",
+      "reason": "The committee that filed the report. Some IDs aren't in the committee register.",
+      "measured_via": null,
+      "baseline_keys": 655,
+      "baseline_missing": 3,
+      "floor_pct": 99.5419,
+      "expected_cardinality": "one",
+      "measurement": null,
+      "normalization": {
+        "child_transforms": [
+          "nonempty"
+        ],
+        "parent_transforms": [
+          "nonempty"
+        ]
+      }
+    },
+    {
+      "child": "fec_filing_text_observations",
+      "child_columns": [
+        "reporting_committee_id"
+      ],
+      "parent": "fec_committees",
+      "parent_columns": [
+        "committee_id"
+      ],
+      "kind": "scope",
+      "reason": "The committee that filed the text. Some IDs aren't in the committee register.",
+      "measured_via": null,
+      "baseline_keys": 67,
+      "baseline_missing": 3,
+      "floor_pct": 95.5223,
+      "expected_cardinality": "one",
+      "measurement": null,
+      "normalization": {
+        "child_transforms": [
+          "nonempty"
+        ],
+        "parent_transforms": [
+          "nonempty"
+        ]
+      }
+    },
+    {
+      "child": "fec_inaugural_donations",
+      "child_columns": [
+        "reporting_committee_id"
+      ],
+      "parent": "fec_committees",
+      "parent_columns": [
+        "committee_id"
+      ],
+      "kind": "complete",
+      "reason": "The inaugural committee that reported the donation.",
+      "measured_via": null,
+      "baseline_keys": 5,
+      "baseline_missing": 0,
+      "floor_pct": 100.0,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
+      "child": "fec_intercommittee_transactions",
+      "child_columns": [
+        "reporting_committee_id"
+      ],
+      "parent": "fec_committees",
+      "parent_columns": [
+        "committee_id"
+      ],
+      "kind": "complete",
+      "reason": "The committee that reported the transaction.",
+      "measured_via": null,
+      "baseline_keys": 9573,
+      "baseline_missing": 0,
+      "floor_pct": 100.0,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
+      "child": "fec_intercommittee_transactions",
+      "child_columns": [
+        "other_native_id"
+      ],
+      "parent": "fec_committees",
+      "parent_columns": [
+        "committee_id"
+      ],
+      "kind": "scope",
+      "reason": "The other committee named in the transaction. Its role depends on the type of transaction, and some IDs aren't in the committee register.",
+      "measured_via": null,
+      "baseline_keys": 11212,
+      "baseline_missing": 2507,
+      "floor_pct": 77.64,
+      "expected_cardinality": "one",
+      "measurement": null,
+      "normalization": {
+        "child_transforms": [
+          "nonempty"
+        ],
+        "parent_transforms": [
+          "nonempty"
+        ]
+      }
+    },
+    {
+      "child": "fec_intercommittee_transactions",
+      "child_columns": [
+        "candidate_id"
+      ],
+      "parent": "fec_candidate_history",
+      "parent_columns": [
+        "candidate_id"
+      ],
+      "kind": "scope",
+      "reason": "The candidate named in the transaction, where there is one. A candidate has one row per two-year cycle, so one ID can match several rows.",
+      "measured_via": null,
+      "baseline_keys": 2028,
+      "baseline_missing": 84,
+      "floor_pct": 95.8579,
+      "expected_cardinality": "many",
+      "measurement": null,
+      "normalization": {
+        "child_transforms": [
+          "nonempty"
+        ],
+        "parent_transforms": [
+          "nonempty"
+        ]
+      }
+    },
+    {
+      "child": "fec_receipts",
+      "child_columns": [
+        "reporting_committee_id"
+      ],
+      "parent": "fec_committees",
+      "parent_columns": [
+        "committee_id"
+      ],
+      "kind": "scope",
+      "reason": "The committee that reported the money.",
+      "measured_via": null,
+      "baseline_keys": 9410,
+      "baseline_missing": 1,
+      "floor_pct": 99.9893,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
+      "child": "fec_receipts",
+      "child_columns": [
+        "other_native_id"
+      ],
+      "parent": "fec_committees",
+      "parent_columns": [
+        "committee_id"
+      ],
+      "kind": "scope",
+      "reason": "The other committee named in the transaction. Its role depends on the type of transaction, and some IDs aren't in the committee register.",
+      "measured_via": null,
+      "baseline_keys": 5660,
+      "baseline_missing": 1206,
+      "floor_pct": 78.6925,
+      "expected_cardinality": "one",
+      "measurement": null,
+      "normalization": {
+        "child_transforms": [
+          "nonempty"
+        ],
+        "parent_transforms": [
+          "nonempty"
+        ]
+      }
+    },
+    {
+      "child": "fec_committee_master_observations",
+      "child_columns": [
+        "committee_id"
+      ],
+      "parent": "fec_committees",
+      "parent_columns": [
+        "committee_id"
+      ],
+      "kind": "scope",
+      "reason": "The committee. A few older IDs aren't in the committee register.",
+      "measured_via": null,
+      "baseline_keys": 89710,
+      "baseline_missing": 21,
+      "floor_pct": 99.9765,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
+      "child": "fec_postgres_committee_history_observations",
+      "child_columns": [
+        "committee_id"
+      ],
+      "parent": "fec_committees",
+      "parent_columns": [
+        "committee_id"
+      ],
+      "kind": "scope",
+      "reason": "The committee. A few older IDs aren't in the committee register.",
+      "measured_via": null,
+      "baseline_keys": 76277,
+      "baseline_missing": 22,
+      "floor_pct": 99.9711,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
+      "child": "fec_lobbyist_registrations",
+      "child_columns": [
+        "committee_id"
+      ],
+      "parent": "fec_committees",
+      "parent_columns": [
+        "committee_id"
+      ],
+      "kind": "scope",
+      "reason": "The committee connected to the lobbyist or registrant.",
+      "measured_via": null,
+      "baseline_keys": 2762,
+      "baseline_missing": 13,
+      "floor_pct": 99.5293,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
+      "child": "fec_registration_statements",
+      "child_columns": [
+        "committee_id"
+      ],
+      "parent": "fec_committees",
+      "parent_columns": [
+        "committee_id"
+      ],
+      "kind": "complete",
+      "reason": "The committee that registered. It is blank for candidates' statements.",
+      "measured_via": null,
+      "baseline_keys": 12311,
+      "baseline_missing": 0,
+      "floor_pct": 100.0,
+      "expected_cardinality": "one",
+      "measurement": null,
+      "normalization": {
+        "child_transforms": [
+          "nonempty"
+        ],
+        "parent_transforms": [
+          "nonempty"
+        ]
+      }
+    },
+    {
+      "child": "fec_registration_statements",
+      "child_columns": [
+        "candidate_id"
+      ],
+      "parent": "fec_candidate_history",
+      "parent_columns": [
+        "candidate_id"
+      ],
+      "kind": "scope",
+      "reason": "The candidate who registered. It is blank for committees' statements. A candidate has one row per two-year cycle, so one ID can match several rows.",
+      "measured_via": null,
+      "baseline_keys": 8261,
+      "baseline_missing": 32,
+      "floor_pct": 99.6126,
+      "expected_cardinality": "many",
+      "measurement": null,
+      "normalization": {
+        "child_transforms": [
+          "nonempty"
+        ],
+        "parent_transforms": [
+          "nonempty"
+        ]
+      }
+    },
+    {
+      "child": "fec_reference_filing_feed_items",
+      "child_columns": [
+        "committee_id"
+      ],
+      "parent": "fec_committees",
+      "parent_columns": [
+        "committee_id"
+      ],
+      "kind": "complete",
+      "reason": "The committee that made the filing. It is blank for candidates' filings.",
+      "measured_via": null,
+      "baseline_keys": 573,
+      "baseline_missing": 0,
+      "floor_pct": 100.0,
+      "expected_cardinality": "one",
+      "measurement": null,
+      "normalization": {
+        "child_transforms": [
+          "nonempty"
+        ],
+        "parent_transforms": [
+          "nonempty"
+        ]
+      }
+    },
+    {
+      "child": "fec_reference_filing_feed_items",
+      "child_columns": [
+        "candidate_id"
+      ],
+      "parent": "fec_candidate_history",
+      "parent_columns": [
+        "candidate_id"
+      ],
+      "kind": "complete",
+      "reason": "The candidate who made the filing. It is blank for committees' filings. A candidate has one row per two-year cycle, so one ID can match several rows.",
+      "measured_via": null,
+      "baseline_keys": 33,
+      "baseline_missing": 0,
+      "floor_pct": 100.0,
+      "expected_cardinality": "many",
+      "measurement": null,
+      "normalization": {
+        "child_transforms": [
+          "nonempty"
+        ],
+        "parent_transforms": [
+          "nonempty"
+        ]
+      }
+    },
+    {
+      "child": "fec_source_records",
+      "child_columns": [
+        "committee_id"
+      ],
+      "parent": "fec_committees",
+      "parent_columns": [
+        "committee_id"
+      ],
+      "kind": "scope",
+      "reason": "The committee named in the record. Some older IDs aren't in the committee register.",
+      "measured_via": null,
+      "baseline_keys": 91852,
+      "baseline_missing": 2162,
+      "floor_pct": 97.6462,
+      "expected_cardinality": "one",
+      "measurement": null,
+      "normalization": {
+        "child_transforms": [
+          "nonempty"
+        ],
+        "parent_transforms": [
+          "nonempty"
+        ]
+      }
+    },
+    {
+      "child": "fec_communication_costs",
+      "child_columns": [
+        "candidate_id"
+      ],
+      "parent": "fec_candidate_history",
+      "parent_columns": [
+        "candidate_id"
+      ],
+      "kind": "complete",
+      "reason": "The candidate named in the report. A candidate has one row per two-year cycle, so one ID can match several rows.",
+      "measured_via": null,
+      "baseline_keys": 1864,
+      "baseline_missing": 0,
+      "floor_pct": 100.0,
+      "expected_cardinality": "many",
+      "measurement": null
+    },
+    {
+      "child": "fec_electioneering_communications",
+      "child_columns": [
+        "candidate_id"
+      ],
+      "parent": "fec_candidate_history",
+      "parent_columns": [
+        "candidate_id"
+      ],
+      "kind": "scope",
+      "reason": "The candidate named in the report. A candidate has one row per two-year cycle, so one ID can match several rows.",
+      "measured_via": null,
+      "baseline_keys": 309,
+      "baseline_missing": 3,
+      "floor_pct": 99.0291,
+      "expected_cardinality": "many",
+      "measurement": null,
+      "normalization": {
+        "child_transforms": [
+          "nonempty"
+        ],
+        "parent_transforms": [
+          "nonempty"
+        ]
+      }
+    },
+    {
+      "child": "fec_historical_ie_statistics",
+      "child_columns": [
+        "reporting_native_id"
+      ],
+      "parent": "fec_committees",
+      "parent_columns": [
+        "committee_id"
+      ],
+      "kind": "scope",
+      "reason": "The committee that reported the spending. Many of these older IDs aren't in the committee register.",
+      "measured_via": null,
+      "baseline_keys": 429,
+      "baseline_missing": 333,
+      "floor_pct": 22.3776,
+      "expected_cardinality": "one",
+      "measurement": null,
+      "normalization": {
+        "child_transforms": [
+          "nonempty"
+        ],
+        "parent_transforms": [
+          "nonempty"
+        ]
+      }
+    },
+    {
+      "child": "fec_historical_ie_statistics",
+      "child_columns": [
+        "candidate_native_id"
+      ],
+      "parent": "fec_candidate_history",
+      "parent_columns": [
+        "candidate_id"
+      ],
+      "kind": "scope",
+      "reason": "The candidate named in the total. Some rows hold a code for a group of candidates. A candidate has one row per two-year cycle, so one ID can match several rows.",
+      "measured_via": null,
+      "baseline_keys": 313,
+      "baseline_missing": 48,
+      "floor_pct": 84.6645,
+      "expected_cardinality": "many",
+      "measurement": null,
+      "normalization": {
+        "child_transforms": [
+          "nonempty"
+        ],
+        "parent_transforms": [
+          "nonempty"
+        ]
+      }
+    },
+    {
+      "child": "fec_filing_links",
+      "child_columns": [
+        "source_filing_record_id"
+      ],
+      "parent": "fec_filings",
+      "parent_columns": [
+        "record_id"
+      ],
+      "kind": "complete",
+      "reason": "The filing that points to another filing.",
+      "measured_via": null,
+      "baseline_keys": 159,
+      "baseline_missing": 0,
+      "floor_pct": 100.0,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
+      "child": "fec_filing_links",
+      "child_columns": [
+        "target_filing_key"
+      ],
+      "parent": "fec_filings",
+      "parent_columns": [
+        "filing_key"
+      ],
+      "kind": "scope",
+      "reason": "The filing that is pointed to. The same filing can be listed more than once.",
+      "measured_via": null,
+      "baseline_keys": 78,
+      "baseline_missing": 5,
+      "floor_pct": 93.5897,
+      "expected_cardinality": "many",
+      "measurement": null,
+      "normalization": {
+        "child_transforms": [
+          "nonempty"
+        ],
+        "parent_transforms": [
+          "nonempty"
+        ]
+      }
+    },
+    {
+      "child": "fec_audit_findings",
+      "child_columns": [
+        "matter_record_id"
+      ],
+      "parent": "fec_legal_matters",
+      "parent_columns": [
+        "record_id"
+      ],
+      "kind": "complete",
+      "reason": "The case that the audit finding belongs to.",
+      "measured_via": null,
+      "baseline_keys": 2,
+      "baseline_missing": 0,
+      "floor_pct": 100.0,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
+      "child": "fec_oversight_recommendations",
+      "child_columns": [
+        "report_id"
+      ],
+      "parent": "fec_agency_reports",
+      "parent_columns": [
+        "report_id"
+      ],
+      "kind": "complete",
+      "reason": "The report that made the recommendation.",
+      "measured_via": null,
+      "baseline_keys": 6,
+      "baseline_missing": 0,
+      "floor_pct": 100.0,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
+      "child": "fec_election_results",
+      "child_columns": [
+        "source_sha256",
+        "source_sheet",
+        "source_row"
+      ],
+      "parent": "fec_election_workbook_rows",
+      "parent_columns": [
+        "source_sha256",
+        "source_sheet",
+        "source_row"
+      ],
+      "kind": "complete",
+      "reason": "The line of the published spreadsheet that the result was read from.",
+      "measured_via": null,
+      "baseline_keys": 21515,
+      "baseline_missing": 0,
+      "floor_pct": 100.0,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
+      "child": "cbo_eval_baselines",
+      "child_columns": [
+        "component",
+        "category",
+        "subcategory",
+        "projected_fiscal_year"
+      ],
+      "parent": "cbo_eval_actuals",
+      "parent_columns": [
+        "component",
+        "category",
+        "subcategory",
+        "fiscal_year"
+      ],
+      "kind": "scope",
+      "reason": "What was actually collected or spent in the year that was forecast. Years that haven't ended have no actual amount.",
+      "measured_via": null,
+      "baseline_keys": 1021,
+      "baseline_missing": 231,
+      "floor_pct": 77.3751,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
+      "child": "cbo_projection_errors",
+      "child_columns": [
+        "component",
+        "category",
+        "subcategory",
+        "projected_fiscal_year"
+      ],
+      "parent": "cbo_eval_actuals",
+      "parent_columns": [
+        "component",
+        "category",
+        "subcategory",
+        "fiscal_year"
+      ],
+      "kind": "complete",
+      "reason": "What was actually collected or spent in the year that was forecast.",
+      "measured_via": null,
+      "baseline_keys": 772,
+      "baseline_missing": 0,
+      "floor_pct": 100.0,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
+      "child": "cbo_projection_errors",
+      "child_columns": [
+        "component",
+        "category",
+        "subcategory",
+        "baseline_date",
+        "projected_fiscal_year"
+      ],
+      "parent": "cbo_eval_baselines",
+      "parent_columns": [
+        "component",
+        "category",
+        "subcategory",
+        "baseline_date",
+        "projected_fiscal_year"
+      ],
+      "kind": "complete",
+      "reason": "The forecast that the error was worked out from.",
+      "measured_via": null,
+      "baseline_keys": 8722,
+      "baseline_missing": 0,
+      "floor_pct": 100.0,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
+      "child": "cbo_eval_baseline_changes",
+      "child_columns": [
+        "component",
+        "category",
+        "subcategory",
+        "changes_baseline_date",
+        "projected_fiscal_year"
+      ],
+      "parent": "cbo_eval_baselines",
+      "parent_columns": [
+        "component",
+        "category",
+        "subcategory",
+        "baseline_date",
+        "projected_fiscal_year"
+      ],
+      "kind": "scope",
+      "reason": "The forecast in the budget report that included the change. Some changes have no matching forecast.",
+      "measured_via": null,
+      "baseline_keys": 18537,
+      "baseline_missing": 584,
+      "floor_pct": 96.8495,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
+      "child": "cbo_projection_error_summary_stats",
+      "child_columns": [
+        "component",
+        "category",
+        "subcategory",
+        "projected_year_number"
+      ],
+      "parent": "cbo_projection_errors",
+      "parent_columns": [
+        "component",
+        "category",
+        "subcategory",
+        "projected_year_number"
+      ],
+      "kind": "complete",
+      "reason": "The errors that the summary is worked out from.",
+      "measured_via": null,
+      "baseline_keys": 220,
+      "baseline_missing": 0,
+      "floor_pct": 100.0,
+      "expected_cardinality": "many",
+      "measurement": null
+    },
+    {
+      "child": "house_allowance_formula_rows",
+      "child_columns": [
+        "source_sha256",
+        "source_page"
+      ],
+      "parent": "house_allowance_formula_pages",
+      "parent_columns": [
+        "source_sha256",
+        "source_page"
+      ],
+      "kind": "complete",
+      "reason": "The page of the report that this line was read from.",
+      "measured_via": null,
+      "baseline_keys": 70,
+      "baseline_missing": 0,
+      "floor_pct": 100.0,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
+      "child": "house_allowance_formula_values",
+      "child_columns": [
+        "source_sha256",
+        "source_page"
+      ],
+      "parent": "house_allowance_formula_pages",
+      "parent_columns": [
+        "source_sha256",
+        "source_page"
+      ],
+      "kind": "complete",
+      "reason": "The page of the report that this line was read from.",
+      "measured_via": null,
+      "baseline_keys": 70,
+      "baseline_missing": 0,
+      "floor_pct": 100.0,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
+      "child": "house_allowance_summary_rows",
+      "child_columns": [
+        "source_sha256",
+        "source_page"
+      ],
+      "parent": "house_allowance_summary_pages",
+      "parent_columns": [
+        "source_sha256",
+        "source_page"
+      ],
+      "kind": "complete",
+      "reason": "The page of the report that this line was read from.",
+      "measured_via": null,
+      "baseline_keys": 1000,
+      "baseline_missing": 0,
+      "floor_pct": 100.0,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
+      "child": "house_allowance_summary_values",
+      "child_columns": [
+        "source_sha256",
+        "source_page"
+      ],
+      "parent": "house_allowance_summary_pages",
+      "parent_columns": [
+        "source_sha256",
+        "source_page"
+      ],
+      "kind": "complete",
+      "reason": "The page of the report that this line was read from.",
+      "measured_via": null,
+      "baseline_keys": 1000,
+      "baseline_missing": 0,
+      "floor_pct": 100.0,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
+      "child": "house_financial_summary_rows",
+      "child_columns": [
+        "source_sha256",
+        "source_page"
+      ],
+      "parent": "house_financial_summary_pages",
+      "parent_columns": [
+        "source_sha256",
+        "source_page"
+      ],
+      "kind": "complete",
+      "reason": "The page of the report that this line was read from.",
+      "measured_via": null,
+      "baseline_keys": 206,
+      "baseline_missing": 0,
+      "floor_pct": 100.0,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
+      "child": "house_financial_summary_values",
+      "child_columns": [
+        "source_sha256",
+        "source_page"
+      ],
+      "parent": "house_financial_summary_pages",
+      "parent_columns": [
+        "source_sha256",
+        "source_page"
+      ],
+      "kind": "complete",
+      "reason": "The page of the report that this line was read from.",
+      "measured_via": null,
+      "baseline_keys": 206,
+      "baseline_missing": 0,
+      "floor_pct": 100.0,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
+      "child": "house_mailing_summary_rows",
+      "child_columns": [
+        "source_sha256",
+        "source_page"
+      ],
+      "parent": "house_mailing_summary_pages",
+      "parent_columns": [
+        "source_sha256",
+        "source_page"
+      ],
+      "kind": "complete",
+      "reason": "The page of the report that this line was read from.",
+      "measured_via": null,
+      "baseline_keys": 1844,
+      "baseline_missing": 0,
+      "floor_pct": 100.0,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
+      "child": "house_mailing_summary_values",
+      "child_columns": [
+        "source_sha256",
+        "source_page"
+      ],
+      "parent": "house_mailing_summary_pages",
+      "parent_columns": [
+        "source_sha256",
+        "source_page"
+      ],
+      "kind": "complete",
+      "reason": "The page of the report that this line was read from.",
+      "measured_via": null,
+      "baseline_keys": 1844,
+      "baseline_missing": 0,
+      "floor_pct": 100.0,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
+      "child": "house_disbursement_pdf_rows",
+      "child_columns": [
+        "source_sha256",
+        "source_page"
+      ],
+      "parent": "house_disbursement_pdf_pages",
+      "parent_columns": [
+        "source_sha256",
+        "source_page"
+      ],
+      "kind": "complete",
+      "reason": "The page of the report that this line was read from.",
+      "measured_via": null,
+      "baseline_keys": 72525,
+      "baseline_missing": 0,
+      "floor_pct": 100.0,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
+      "child": "senate_financial_summary_rows",
+      "child_columns": [
+        "source_sha256",
+        "source_page"
+      ],
+      "parent": "senate_financial_summary_pages",
+      "parent_columns": [
+        "source_sha256",
+        "source_page"
+      ],
+      "kind": "complete",
+      "reason": "The page of the report that this line was read from.",
+      "measured_via": null,
+      "baseline_keys": 344,
+      "baseline_missing": 0,
+      "floor_pct": 100.0,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
+      "child": "house_allowance_formula_values",
+      "child_columns": [
+        "source_sha256",
+        "source_page",
+        "summary_row_index"
+      ],
+      "parent": "house_allowance_formula_rows",
+      "parent_columns": [
+        "source_sha256",
+        "source_page",
+        "summary_row_index"
+      ],
+      "kind": "complete",
+      "reason": "The printed line that the amount belongs to.",
+      "measured_via": null,
+      "baseline_keys": 1232,
+      "baseline_missing": 0,
+      "floor_pct": 100.0,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
+      "child": "house_allowance_summary_values",
+      "child_columns": [
+        "source_sha256",
+        "source_page",
+        "summary_row_index"
+      ],
+      "parent": "house_allowance_summary_rows",
+      "parent_columns": [
+        "source_sha256",
+        "source_page",
+        "summary_row_index"
+      ],
+      "kind": "complete",
+      "reason": "The printed line that the amount belongs to.",
+      "measured_via": null,
+      "baseline_keys": 30495,
+      "baseline_missing": 0,
+      "floor_pct": 100.0,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
+      "child": "house_financial_summary_values",
+      "child_columns": [
+        "source_sha256",
+        "source_page",
+        "summary_row_index"
+      ],
+      "parent": "house_financial_summary_rows",
+      "parent_columns": [
+        "source_sha256",
+        "source_page",
+        "summary_row_index"
+      ],
+      "kind": "complete",
+      "reason": "The printed line that the amount belongs to.",
+      "measured_via": null,
+      "baseline_keys": 4567,
+      "baseline_missing": 0,
+      "floor_pct": 100.0,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
+      "child": "house_mailing_summary_values",
+      "child_columns": [
+        "source_sha256",
+        "source_page",
+        "summary_row_index"
+      ],
+      "parent": "house_mailing_summary_rows",
+      "parent_columns": [
+        "source_sha256",
+        "source_page",
+        "summary_row_index"
+      ],
+      "kind": "complete",
+      "reason": "The printed line that the amount belongs to.",
+      "measured_via": null,
+      "baseline_keys": 57786,
+      "baseline_missing": 0,
+      "floor_pct": 100.0,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
+      "child": "senate_financial_summary_values",
+      "child_columns": [
+        "source_sha256",
+        "source_page",
+        "summary_row_index"
+      ],
+      "parent": "senate_financial_summary_rows",
+      "parent_columns": [
+        "source_sha256",
+        "source_page",
+        "summary_row_index"
+      ],
+      "kind": "complete",
+      "reason": "The printed line that the amount belongs to.",
+      "measured_via": null,
+      "baseline_keys": 4106,
+      "baseline_missing": 0,
+      "floor_pct": 100.0,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
+      "child": "house_disbursements",
+      "child_columns": [
+        "organization",
+        "report_year",
+        "report_quarter"
+      ],
+      "parent": "house_disbursements_summary",
+      "parent_columns": [
+        "organization",
+        "report_year",
+        "report_quarter"
+      ],
+      "kind": "scope",
+      "reason": "The office's totals for the same quarter. The office's name is matched as printed, and the two files don't always print it the same way.",
+      "measured_via": null,
+      "baseline_keys": 44388,
+      "baseline_missing": 22035,
+      "floor_pct": 50.3582,
+      "expected_cardinality": "many",
+      "measurement": null
+    },
+    {
+      "child": "nominations",
+      "child_columns": [
+        "congress"
+      ],
+      "parent": "congress_sessions",
+      "parent_columns": [
+        "congress"
+      ],
+      "kind": "complete",
+      "reason": "The sessions of the Congress that received the nomination. A Congress has more than one session, so it matches several rows.",
+      "measured_via": null,
+      "baseline_keys": 12,
+      "baseline_missing": 0,
+      "floor_pct": 100.0,
+      "expected_cardinality": "many",
+      "measurement": null
+    },
+    {
+      "child": "record_issues",
+      "child_columns": [
+        "congress"
+      ],
+      "parent": "congress_sessions",
+      "parent_columns": [
+        "congress"
+      ],
+      "kind": "complete",
+      "reason": "The sessions of the Congress that the issue belongs to. A Congress has more than one session, so it matches several rows.",
+      "measured_via": null,
+      "baseline_keys": 1,
+      "baseline_missing": 0,
+      "floor_pct": 100.0,
+      "expected_cardinality": "many",
+      "measurement": null
+    },
+    {
+      "child": "committee_directory_entries",
+      "child_columns": [
+        "congress"
+      ],
+      "parent": "congress_sessions",
+      "parent_columns": [
+        "congress"
+      ],
+      "kind": "complete",
+      "reason": "The sessions of the Congress that the directory covers. A Congress has more than one session, so it matches several rows.",
+      "measured_via": null,
+      "baseline_keys": 6,
+      "baseline_missing": 0,
+      "floor_pct": 100.0,
+      "expected_cardinality": "many",
+      "measurement": null
+    },
+    {
+      "child": "treaties",
+      "child_columns": [
+        "congress_received"
+      ],
+      "parent": "congress_sessions",
+      "parent_columns": [
+        "congress"
+      ],
+      "kind": "complete",
+      "reason": "The sessions of the Congress that received the treaty. A Congress has more than one session, so it matches several rows.",
+      "measured_via": null,
+      "baseline_keys": 1,
+      "baseline_missing": 0,
+      "floor_pct": 100.0,
+      "expected_cardinality": "many",
+      "measurement": null
+    },
+    {
+      "child": "nominations_detail_reads",
+      "child_columns": [
+        "congress",
+        "citation"
+      ],
+      "parent": "nominations",
+      "parent_columns": [
+        "congress",
+        "citation"
+      ],
+      "kind": "complete",
+      "reason": "The nomination whose details were asked for. A nomination can have several versions.",
+      "measured_via": null,
+      "baseline_keys": 5792,
+      "baseline_missing": 0,
+      "floor_pct": 100.0,
+      "expected_cardinality": "many",
+      "measurement": null
+    },
+    {
+      "child": "committee_meetings_detail_reads",
+      "child_columns": [
+        "chamber",
+        "event_id"
+      ],
+      "parent": "committee_meetings",
+      "parent_columns": [
+        "chamber",
+        "event_id"
+      ],
+      "kind": "complete",
+      "reason": "The meeting whose details were asked for.",
+      "measured_via": null,
+      "baseline_keys": 283,
+      "baseline_missing": 0,
+      "floor_pct": 100.0,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
+      "child": "house_communications_detail_reads",
+      "child_columns": [
+        "communication_id"
+      ],
+      "parent": "house_communications",
+      "parent_columns": [
+        "communication_id"
+      ],
+      "kind": "complete",
+      "reason": "The communication whose details were asked for.",
+      "measured_via": null,
+      "baseline_keys": 5698,
+      "baseline_missing": 0,
+      "floor_pct": 100.0,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
+      "child": "house_record_enrichment_results",
+      "child_columns": [
+        "communication_id"
+      ],
+      "parent": "house_communications",
+      "parent_columns": [
+        "communication_id"
+      ],
+      "kind": "complete",
+      "reason": "The communication that was looked for in the Congressional Record.",
+      "measured_via": null,
+      "baseline_keys": 5457,
+      "baseline_missing": 0,
+      "floor_pct": 100.0,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
+      "child": "scorecard_action_comparisons",
+      "child_columns": [
+        "scorecard_id",
+        "item_id"
+      ],
+      "parent": "scorecard_items",
+      "parent_columns": [
+        "scorecard_id",
+        "item_id"
+      ],
+      "kind": "complete",
+      "reason": "The vote or action that was scored.",
+      "measured_via": null,
+      "baseline_keys": 1414,
+      "baseline_missing": 0,
+      "floor_pct": 100.0,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
+      "child": "scorecard_action_comparisons",
+      "child_columns": [
+        "scorecard_id",
+        "publisher_member_key"
+      ],
+      "parent": "scorecard_members",
+      "parent_columns": [
+        "scorecard_id",
+        "publisher_member_key"
+      ],
+      "kind": "complete",
+      "reason": "The member as the scorecard lists them.",
+      "measured_via": null,
+      "baseline_keys": 22550,
+      "baseline_missing": 0,
+      "floor_pct": 100.0,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
+      "child": "scorecard_action_comparisons",
+      "child_columns": [
+        "scorecard_id",
+        "item_id",
+        "publisher_member_key",
+        "result_id"
+      ],
+      "parent": "scorecard_member_item_results",
+      "parent_columns": [
+        "scorecard_id",
+        "item_id",
+        "publisher_member_key",
+        "result_id"
+      ],
+      "kind": "complete",
+      "reason": "The scorecard's own result for the member on this vote or action.",
+      "measured_via": null,
+      "baseline_keys": 418119,
+      "baseline_missing": 0,
+      "floor_pct": 100.0,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
+      "child": "scorecard_action_comparisons",
+      "child_columns": [
+        "vote_id"
+      ],
+      "parent": "roll_call_votes",
+      "parent_columns": [
+        "vote_id"
+      ],
+      "kind": "complete",
+      "reason": "The roll call vote that the result was compared with.",
+      "measured_via": null,
+      "baseline_keys": 573,
+      "baseline_missing": 0,
+      "floor_pct": 100.0,
+      "expected_cardinality": "one",
+      "measurement": null,
+      "normalization": {
+        "child_transforms": [
+          "nonempty"
+        ],
+        "parent_transforms": [
+          "nonempty"
+        ]
+      }
+    },
+    {
+      "child": "scorecard_action_comparisons",
+      "child_columns": [
+        "bioguide_id"
+      ],
+      "parent": "members",
+      "parent_columns": [
+        "bioguide_id"
+      ],
+      "kind": "complete",
+      "reason": "The member of Congress.",
+      "measured_via": null,
+      "baseline_keys": 1051,
+      "baseline_missing": 0,
+      "floor_pct": 100.0,
+      "expected_cardinality": "one",
+      "measurement": null,
+      "normalization": {
+        "child_transforms": [
+          "nonempty"
+        ],
+        "parent_transforms": [
+          "nonempty"
+        ]
+      }
+    },
+    {
+      "child": "failed_keys",
+      "child_columns": [
+        "agency"
+      ],
+      "parent": "agency_stats",
+      "parent_columns": [
+        "agency_code"
+      ],
+      "kind": "complete",
+      "reason": "The agency whose file couldn't be downloaded or read.",
+      "measured_via": null,
+      "baseline_keys": 1,
+      "baseline_missing": 0,
+      "floor_pct": 100.0,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
+      "child": "document_citation_read_outcomes",
+      "child_columns": [
+        "document_key",
+        "body_version_id"
+      ],
+      "parent": "document_citations",
+      "parent_columns": [
+        "document_key",
+        "body_version_id"
+      ],
+      "kind": "scope",
+      "reason": "The citations found in the document. A document with none has no match.",
+      "measured_via": null,
+      "baseline_keys": 13,
+      "baseline_missing": 1,
+      "floor_pct": 92.3076,
+      "expected_cardinality": "many",
+      "measurement": null
+    },
+    {
+      "child": "native_legal_references",
+      "child_columns": [
+        "cfr_title",
+        "cfr_part"
+      ],
+      "parent": "cfr_sections",
+      "parent_columns": [
+        "title",
+        "part"
+      ],
+      "kind": "complete",
+      "reason": "The sections of the part of the Code of Federal Regulations that is cited.",
+      "measured_via": null,
+      "baseline_keys": 28,
+      "baseline_missing": 0,
+      "floor_pct": 100.0,
+      "expected_cardinality": "many",
+      "measurement": null
+    },
+    {
+      "child": "native_legal_reference_reads",
+      "child_columns": [
+        "source_record_key"
+      ],
+      "parent": "laws",
+      "parent_columns": [
+        "law_id"
+      ],
+      "kind": "scope",
+      "reason": "The law whose text was searched. Texts that aren't laws have no match.",
+      "measured_via": null,
+      "baseline_keys": 53,
+      "baseline_missing": 28,
+      "floor_pct": 47.1698,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
+      "child": "uscode_edition_sections",
+      "child_columns": [
+        "edition_id"
+      ],
+      "parent": "uscode_editions",
+      "parent_columns": [
+        "edition_id"
+      ],
+      "kind": "complete",
+      "reason": "The edition of the United States Code that the section is from.",
+      "measured_via": null,
+      "baseline_keys": 164,
+      "baseline_missing": 0,
+      "floor_pct": 100.0,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
+      "child": "uscode_edition_structure",
+      "child_columns": [
+        "edition_id"
+      ],
+      "parent": "uscode_editions",
+      "parent_columns": [
+        "edition_id"
+      ],
+      "kind": "complete",
+      "reason": "The edition of the United States Code that the heading is from.",
+      "measured_via": null,
+      "baseline_keys": 170,
+      "baseline_missing": 0,
+      "floor_pct": 100.0,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
+      "child": "gleif_crosswalk_bic",
+      "child_columns": [
+        "lei"
+      ],
+      "parent": "gleif_lei_entities",
+      "parent_columns": [
+        "lei"
+      ],
+      "kind": "complete",
+      "reason": "The company or other organization that holds the LEI.",
+      "measured_via": null,
+      "baseline_keys": 19519,
+      "baseline_missing": 0,
+      "floor_pct": 100.0,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
+      "child": "gleif_crosswalk_gem",
+      "child_columns": [
+        "lei"
+      ],
+      "parent": "gleif_lei_entities",
+      "parent_columns": [
+        "lei"
+      ],
+      "kind": "complete",
+      "reason": "The company or other organization that holds the LEI.",
+      "measured_via": null,
+      "baseline_keys": 6947,
+      "baseline_missing": 0,
+      "floor_pct": 100.0,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
+      "child": "gleif_crosswalk_isin",
+      "child_columns": [
+        "lei"
+      ],
+      "parent": "gleif_lei_entities",
+      "parent_columns": [
+        "lei"
+      ],
+      "kind": "complete",
+      "reason": "The company or other organization that holds the LEI.",
+      "measured_via": null,
+      "baseline_keys": 99211,
+      "baseline_missing": 0,
+      "floor_pct": 100.0,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
+      "child": "gleif_crosswalk_mic",
+      "child_columns": [
+        "lei"
+      ],
+      "parent": "gleif_lei_entities",
+      "parent_columns": [
+        "lei"
+      ],
+      "kind": "complete",
+      "reason": "The company or other organization that holds the LEI.",
+      "measured_via": null,
+      "baseline_keys": 932,
+      "baseline_missing": 0,
+      "floor_pct": 100.0,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
+      "child": "gleif_crosswalk_oc",
+      "child_columns": [
+        "lei"
+      ],
+      "parent": "gleif_lei_entities",
+      "parent_columns": [
+        "lei"
+      ],
+      "kind": "complete",
+      "reason": "The company or other organization that holds the LEI.",
+      "measured_via": null,
+      "baseline_keys": 1738015,
+      "baseline_missing": 0,
+      "floor_pct": 100.0,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
+      "child": "gleif_reporting_exceptions",
+      "child_columns": [
+        "lei"
+      ],
+      "parent": "gleif_lei_entities",
+      "parent_columns": [
+        "lei"
+      ],
+      "kind": "complete",
+      "reason": "The company or other organization that holds the LEI.",
+      "measured_via": null,
+      "baseline_keys": 3299209,
+      "baseline_missing": 0,
+      "floor_pct": 100.0,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
+      "child": "gleif_relationships",
+      "child_columns": [
+        "child_lei"
+      ],
+      "parent": "gleif_lei_entities",
+      "parent_columns": [
+        "lei"
+      ],
+      "kind": "complete",
+      "reason": "The company or fund that has the parent.",
+      "measured_via": null,
+      "baseline_keys": 308250,
+      "baseline_missing": 0,
+      "floor_pct": 100.0,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
+      "child": "gleif_relationships",
+      "child_columns": [
+        "parent_lei"
+      ],
+      "parent": "gleif_lei_entities",
+      "parent_columns": [
+        "lei"
+      ],
+      "kind": "scope",
+      "reason": "The parent company, directly above or at the top of the group.",
+      "measured_via": null,
+      "baseline_keys": 79124,
+      "baseline_missing": 4,
+      "floor_pct": 99.9949,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
+      "child": "sec_dera_ncen_funds",
+      "child_columns": [
+        "registrant_lei"
+      ],
+      "parent": "gleif_lei_entities",
+      "parent_columns": [
+        "lei"
+      ],
+      "kind": "scope",
+      "reason": "The registered company that the fund belongs to.",
+      "measured_via": null,
+      "baseline_keys": 760,
+      "baseline_missing": 1,
+      "floor_pct": 99.8684,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
+      "child": "sec_dera_ncen_funds",
+      "child_columns": [
+        "series_lei"
+      ],
+      "parent": "gleif_lei_entities",
+      "parent_columns": [
+        "lei"
+      ],
+      "kind": "scope",
+      "reason": "The fund.",
+      "measured_via": null,
+      "baseline_keys": 4422,
+      "baseline_missing": 3,
+      "floor_pct": 99.9321,
+      "expected_cardinality": "one",
+      "measurement": null,
+      "normalization": {
+        "child_transforms": [
+          "nonempty"
+        ],
+        "parent_transforms": [
+          "nonempty"
+        ]
+      }
+    },
+    {
+      "child": "sec_dera_ncen_funds",
+      "child_columns": [
+        "provider_lei"
+      ],
+      "parent": "gleif_lei_entities",
+      "parent_columns": [
+        "lei"
+      ],
+      "kind": "scope",
+      "reason": "The company that provides a service to the fund.",
+      "measured_via": null,
+      "baseline_keys": 899,
+      "baseline_missing": 14,
+      "floor_pct": 98.4427,
+      "expected_cardinality": "one",
+      "measurement": null,
+      "normalization": {
+        "child_transforms": [
+          "nonempty"
+        ],
+        "parent_transforms": [
+          "nonempty"
+        ]
+      }
     }
   ],
   "processing_joins": [
@@ -18787,6 +20516,19 @@
           "current_term_state",
           "current_term_district"
         ]
+      },
+      {
+        "child_columns": [
+          "source_sha256",
+          "source_sheet",
+          "source_row"
+        ],
+        "parent_table": "fec_election_workbook_rows",
+        "parent_columns": [
+          "source_sha256",
+          "source_sheet",
+          "source_row"
+        ]
       }
     ],
     "fec_committee_relationship_profiles": [
@@ -19737,6 +21479,24 @@
         "parent_columns": [
           "zip5"
         ]
+      },
+      {
+        "child_columns": [
+          "reporting_committee_id"
+        ],
+        "parent_table": "fec_committees",
+        "parent_columns": [
+          "committee_id"
+        ]
+      },
+      {
+        "child_columns": [
+          "other_native_id"
+        ],
+        "parent_table": "fec_committees",
+        "parent_columns": [
+          "committee_id"
+        ]
       }
     ],
     "fec_disbursements": [
@@ -19757,6 +21517,24 @@
         "parent_columns": [
           "zip5"
         ]
+      },
+      {
+        "child_columns": [
+          "reporting_committee_id"
+        ],
+        "parent_table": "fec_committees",
+        "parent_columns": [
+          "committee_id"
+        ]
+      },
+      {
+        "child_columns": [
+          "beneficiary_committee_id"
+        ],
+        "parent_table": "fec_committees",
+        "parent_columns": [
+          "committee_id"
+        ]
       }
     ],
     "fec_committee_master_observations": [
@@ -19776,6 +21554,911 @@
         "parent_table": "geo_zip_county",
         "parent_columns": [
           "zip5"
+        ]
+      },
+      {
+        "child_columns": [
+          "committee_id"
+        ],
+        "parent_table": "fec_committees",
+        "parent_columns": [
+          "committee_id"
+        ]
+      }
+    ],
+    "fec_account_transfers": [
+      {
+        "child_columns": [
+          "reporting_committee_id"
+        ],
+        "parent_table": "fec_committees",
+        "parent_columns": [
+          "committee_id"
+        ]
+      }
+    ],
+    "fec_allocated_disbursements": [
+      {
+        "child_columns": [
+          "reporting_committee_id"
+        ],
+        "parent_table": "fec_committees",
+        "parent_columns": [
+          "committee_id"
+        ]
+      }
+    ],
+    "fec_allocation_bases": [
+      {
+        "child_columns": [
+          "reporting_committee_id"
+        ],
+        "parent_table": "fec_committees",
+        "parent_columns": [
+          "committee_id"
+        ]
+      }
+    ],
+    "fec_debts": [
+      {
+        "child_columns": [
+          "reporting_committee_id"
+        ],
+        "parent_table": "fec_committees",
+        "parent_columns": [
+          "committee_id"
+        ]
+      }
+    ],
+    "fec_filing_report_observations": [
+      {
+        "child_columns": [
+          "reporting_committee_id"
+        ],
+        "parent_table": "fec_committees",
+        "parent_columns": [
+          "committee_id"
+        ]
+      }
+    ],
+    "fec_filing_text_observations": [
+      {
+        "child_columns": [
+          "reporting_committee_id"
+        ],
+        "parent_table": "fec_committees",
+        "parent_columns": [
+          "committee_id"
+        ]
+      }
+    ],
+    "fec_inaugural_donations": [
+      {
+        "child_columns": [
+          "reporting_committee_id"
+        ],
+        "parent_table": "fec_committees",
+        "parent_columns": [
+          "committee_id"
+        ]
+      }
+    ],
+    "fec_intercommittee_transactions": [
+      {
+        "child_columns": [
+          "reporting_committee_id"
+        ],
+        "parent_table": "fec_committees",
+        "parent_columns": [
+          "committee_id"
+        ]
+      },
+      {
+        "child_columns": [
+          "other_native_id"
+        ],
+        "parent_table": "fec_committees",
+        "parent_columns": [
+          "committee_id"
+        ]
+      },
+      {
+        "child_columns": [
+          "candidate_id"
+        ],
+        "parent_table": "fec_candidate_history",
+        "parent_columns": [
+          "candidate_id"
+        ]
+      }
+    ],
+    "fec_postgres_committee_history_observations": [
+      {
+        "child_columns": [
+          "committee_id"
+        ],
+        "parent_table": "fec_committees",
+        "parent_columns": [
+          "committee_id"
+        ]
+      }
+    ],
+    "fec_lobbyist_registrations": [
+      {
+        "child_columns": [
+          "committee_id"
+        ],
+        "parent_table": "fec_committees",
+        "parent_columns": [
+          "committee_id"
+        ]
+      }
+    ],
+    "fec_registration_statements": [
+      {
+        "child_columns": [
+          "committee_id"
+        ],
+        "parent_table": "fec_committees",
+        "parent_columns": [
+          "committee_id"
+        ]
+      },
+      {
+        "child_columns": [
+          "candidate_id"
+        ],
+        "parent_table": "fec_candidate_history",
+        "parent_columns": [
+          "candidate_id"
+        ]
+      }
+    ],
+    "fec_reference_filing_feed_items": [
+      {
+        "child_columns": [
+          "committee_id"
+        ],
+        "parent_table": "fec_committees",
+        "parent_columns": [
+          "committee_id"
+        ]
+      },
+      {
+        "child_columns": [
+          "candidate_id"
+        ],
+        "parent_table": "fec_candidate_history",
+        "parent_columns": [
+          "candidate_id"
+        ]
+      }
+    ],
+    "fec_source_records": [
+      {
+        "child_columns": [
+          "committee_id"
+        ],
+        "parent_table": "fec_committees",
+        "parent_columns": [
+          "committee_id"
+        ]
+      }
+    ],
+    "fec_communication_costs": [
+      {
+        "child_columns": [
+          "candidate_id"
+        ],
+        "parent_table": "fec_candidate_history",
+        "parent_columns": [
+          "candidate_id"
+        ]
+      }
+    ],
+    "fec_electioneering_communications": [
+      {
+        "child_columns": [
+          "candidate_id"
+        ],
+        "parent_table": "fec_candidate_history",
+        "parent_columns": [
+          "candidate_id"
+        ]
+      }
+    ],
+    "fec_historical_ie_statistics": [
+      {
+        "child_columns": [
+          "reporting_native_id"
+        ],
+        "parent_table": "fec_committees",
+        "parent_columns": [
+          "committee_id"
+        ]
+      },
+      {
+        "child_columns": [
+          "candidate_native_id"
+        ],
+        "parent_table": "fec_candidate_history",
+        "parent_columns": [
+          "candidate_id"
+        ]
+      }
+    ],
+    "fec_filing_links": [
+      {
+        "child_columns": [
+          "source_filing_record_id"
+        ],
+        "parent_table": "fec_filings",
+        "parent_columns": [
+          "record_id"
+        ]
+      },
+      {
+        "child_columns": [
+          "target_filing_key"
+        ],
+        "parent_table": "fec_filings",
+        "parent_columns": [
+          "filing_key"
+        ]
+      }
+    ],
+    "fec_audit_findings": [
+      {
+        "child_columns": [
+          "matter_record_id"
+        ],
+        "parent_table": "fec_legal_matters",
+        "parent_columns": [
+          "record_id"
+        ]
+      }
+    ],
+    "fec_oversight_recommendations": [
+      {
+        "child_columns": [
+          "report_id"
+        ],
+        "parent_table": "fec_agency_reports",
+        "parent_columns": [
+          "report_id"
+        ]
+      }
+    ],
+    "cbo_eval_baselines": [
+      {
+        "child_columns": [
+          "component",
+          "category",
+          "subcategory",
+          "projected_fiscal_year"
+        ],
+        "parent_table": "cbo_eval_actuals",
+        "parent_columns": [
+          "component",
+          "category",
+          "subcategory",
+          "fiscal_year"
+        ]
+      }
+    ],
+    "cbo_projection_errors": [
+      {
+        "child_columns": [
+          "component",
+          "category",
+          "subcategory",
+          "projected_fiscal_year"
+        ],
+        "parent_table": "cbo_eval_actuals",
+        "parent_columns": [
+          "component",
+          "category",
+          "subcategory",
+          "fiscal_year"
+        ]
+      },
+      {
+        "child_columns": [
+          "component",
+          "category",
+          "subcategory",
+          "baseline_date",
+          "projected_fiscal_year"
+        ],
+        "parent_table": "cbo_eval_baselines",
+        "parent_columns": [
+          "component",
+          "category",
+          "subcategory",
+          "baseline_date",
+          "projected_fiscal_year"
+        ]
+      }
+    ],
+    "cbo_eval_baseline_changes": [
+      {
+        "child_columns": [
+          "component",
+          "category",
+          "subcategory",
+          "changes_baseline_date",
+          "projected_fiscal_year"
+        ],
+        "parent_table": "cbo_eval_baselines",
+        "parent_columns": [
+          "component",
+          "category",
+          "subcategory",
+          "baseline_date",
+          "projected_fiscal_year"
+        ]
+      }
+    ],
+    "cbo_projection_error_summary_stats": [
+      {
+        "child_columns": [
+          "component",
+          "category",
+          "subcategory",
+          "projected_year_number"
+        ],
+        "parent_table": "cbo_projection_errors",
+        "parent_columns": [
+          "component",
+          "category",
+          "subcategory",
+          "projected_year_number"
+        ]
+      }
+    ],
+    "house_allowance_formula_rows": [
+      {
+        "child_columns": [
+          "source_sha256",
+          "source_page"
+        ],
+        "parent_table": "house_allowance_formula_pages",
+        "parent_columns": [
+          "source_sha256",
+          "source_page"
+        ]
+      }
+    ],
+    "house_allowance_formula_values": [
+      {
+        "child_columns": [
+          "source_sha256",
+          "source_page"
+        ],
+        "parent_table": "house_allowance_formula_pages",
+        "parent_columns": [
+          "source_sha256",
+          "source_page"
+        ]
+      },
+      {
+        "child_columns": [
+          "source_sha256",
+          "source_page",
+          "summary_row_index"
+        ],
+        "parent_table": "house_allowance_formula_rows",
+        "parent_columns": [
+          "source_sha256",
+          "source_page",
+          "summary_row_index"
+        ]
+      }
+    ],
+    "house_allowance_summary_rows": [
+      {
+        "child_columns": [
+          "source_sha256",
+          "source_page"
+        ],
+        "parent_table": "house_allowance_summary_pages",
+        "parent_columns": [
+          "source_sha256",
+          "source_page"
+        ]
+      }
+    ],
+    "house_allowance_summary_values": [
+      {
+        "child_columns": [
+          "source_sha256",
+          "source_page"
+        ],
+        "parent_table": "house_allowance_summary_pages",
+        "parent_columns": [
+          "source_sha256",
+          "source_page"
+        ]
+      },
+      {
+        "child_columns": [
+          "source_sha256",
+          "source_page",
+          "summary_row_index"
+        ],
+        "parent_table": "house_allowance_summary_rows",
+        "parent_columns": [
+          "source_sha256",
+          "source_page",
+          "summary_row_index"
+        ]
+      }
+    ],
+    "house_financial_summary_rows": [
+      {
+        "child_columns": [
+          "source_sha256",
+          "source_page"
+        ],
+        "parent_table": "house_financial_summary_pages",
+        "parent_columns": [
+          "source_sha256",
+          "source_page"
+        ]
+      }
+    ],
+    "house_financial_summary_values": [
+      {
+        "child_columns": [
+          "source_sha256",
+          "source_page"
+        ],
+        "parent_table": "house_financial_summary_pages",
+        "parent_columns": [
+          "source_sha256",
+          "source_page"
+        ]
+      },
+      {
+        "child_columns": [
+          "source_sha256",
+          "source_page",
+          "summary_row_index"
+        ],
+        "parent_table": "house_financial_summary_rows",
+        "parent_columns": [
+          "source_sha256",
+          "source_page",
+          "summary_row_index"
+        ]
+      }
+    ],
+    "house_mailing_summary_rows": [
+      {
+        "child_columns": [
+          "source_sha256",
+          "source_page"
+        ],
+        "parent_table": "house_mailing_summary_pages",
+        "parent_columns": [
+          "source_sha256",
+          "source_page"
+        ]
+      }
+    ],
+    "house_mailing_summary_values": [
+      {
+        "child_columns": [
+          "source_sha256",
+          "source_page"
+        ],
+        "parent_table": "house_mailing_summary_pages",
+        "parent_columns": [
+          "source_sha256",
+          "source_page"
+        ]
+      },
+      {
+        "child_columns": [
+          "source_sha256",
+          "source_page",
+          "summary_row_index"
+        ],
+        "parent_table": "house_mailing_summary_rows",
+        "parent_columns": [
+          "source_sha256",
+          "source_page",
+          "summary_row_index"
+        ]
+      }
+    ],
+    "house_disbursement_pdf_rows": [
+      {
+        "child_columns": [
+          "source_sha256",
+          "source_page"
+        ],
+        "parent_table": "house_disbursement_pdf_pages",
+        "parent_columns": [
+          "source_sha256",
+          "source_page"
+        ]
+      }
+    ],
+    "senate_financial_summary_rows": [
+      {
+        "child_columns": [
+          "source_sha256",
+          "source_page"
+        ],
+        "parent_table": "senate_financial_summary_pages",
+        "parent_columns": [
+          "source_sha256",
+          "source_page"
+        ]
+      }
+    ],
+    "senate_financial_summary_values": [
+      {
+        "child_columns": [
+          "source_sha256",
+          "source_page",
+          "summary_row_index"
+        ],
+        "parent_table": "senate_financial_summary_rows",
+        "parent_columns": [
+          "source_sha256",
+          "source_page",
+          "summary_row_index"
+        ]
+      }
+    ],
+    "house_disbursements": [
+      {
+        "child_columns": [
+          "organization",
+          "report_year",
+          "report_quarter"
+        ],
+        "parent_table": "house_disbursements_summary",
+        "parent_columns": [
+          "organization",
+          "report_year",
+          "report_quarter"
+        ]
+      }
+    ],
+    "nominations": [
+      {
+        "child_columns": [
+          "congress"
+        ],
+        "parent_table": "congress_sessions",
+        "parent_columns": [
+          "congress"
+        ]
+      }
+    ],
+    "record_issues": [
+      {
+        "child_columns": [
+          "congress"
+        ],
+        "parent_table": "congress_sessions",
+        "parent_columns": [
+          "congress"
+        ]
+      }
+    ],
+    "committee_directory_entries": [
+      {
+        "child_columns": [
+          "congress"
+        ],
+        "parent_table": "congress_sessions",
+        "parent_columns": [
+          "congress"
+        ]
+      }
+    ],
+    "treaties": [
+      {
+        "child_columns": [
+          "congress_received"
+        ],
+        "parent_table": "congress_sessions",
+        "parent_columns": [
+          "congress"
+        ]
+      }
+    ],
+    "nominations_detail_reads": [
+      {
+        "child_columns": [
+          "congress",
+          "citation"
+        ],
+        "parent_table": "nominations",
+        "parent_columns": [
+          "congress",
+          "citation"
+        ]
+      }
+    ],
+    "committee_meetings_detail_reads": [
+      {
+        "child_columns": [
+          "chamber",
+          "event_id"
+        ],
+        "parent_table": "committee_meetings",
+        "parent_columns": [
+          "chamber",
+          "event_id"
+        ]
+      }
+    ],
+    "house_communications_detail_reads": [
+      {
+        "child_columns": [
+          "communication_id"
+        ],
+        "parent_table": "house_communications",
+        "parent_columns": [
+          "communication_id"
+        ]
+      }
+    ],
+    "house_record_enrichment_results": [
+      {
+        "child_columns": [
+          "communication_id"
+        ],
+        "parent_table": "house_communications",
+        "parent_columns": [
+          "communication_id"
+        ]
+      }
+    ],
+    "scorecard_action_comparisons": [
+      {
+        "child_columns": [
+          "scorecard_id",
+          "item_id"
+        ],
+        "parent_table": "scorecard_items",
+        "parent_columns": [
+          "scorecard_id",
+          "item_id"
+        ]
+      },
+      {
+        "child_columns": [
+          "scorecard_id",
+          "publisher_member_key"
+        ],
+        "parent_table": "scorecard_members",
+        "parent_columns": [
+          "scorecard_id",
+          "publisher_member_key"
+        ]
+      },
+      {
+        "child_columns": [
+          "scorecard_id",
+          "item_id",
+          "publisher_member_key",
+          "result_id"
+        ],
+        "parent_table": "scorecard_member_item_results",
+        "parent_columns": [
+          "scorecard_id",
+          "item_id",
+          "publisher_member_key",
+          "result_id"
+        ]
+      },
+      {
+        "child_columns": [
+          "vote_id"
+        ],
+        "parent_table": "roll_call_votes",
+        "parent_columns": [
+          "vote_id"
+        ]
+      },
+      {
+        "child_columns": [
+          "bioguide_id"
+        ],
+        "parent_table": "members",
+        "parent_columns": [
+          "bioguide_id"
+        ]
+      }
+    ],
+    "failed_keys": [
+      {
+        "child_columns": [
+          "agency"
+        ],
+        "parent_table": "agency_stats",
+        "parent_columns": [
+          "agency_code"
+        ]
+      }
+    ],
+    "document_citation_read_outcomes": [
+      {
+        "child_columns": [
+          "document_key",
+          "body_version_id"
+        ],
+        "parent_table": "document_citations",
+        "parent_columns": [
+          "document_key",
+          "body_version_id"
+        ]
+      }
+    ],
+    "native_legal_references": [
+      {
+        "child_columns": [
+          "cfr_title",
+          "cfr_part"
+        ],
+        "parent_table": "cfr_sections",
+        "parent_columns": [
+          "title",
+          "part"
+        ]
+      }
+    ],
+    "native_legal_reference_reads": [
+      {
+        "child_columns": [
+          "source_record_key"
+        ],
+        "parent_table": "laws",
+        "parent_columns": [
+          "law_id"
+        ]
+      }
+    ],
+    "uscode_edition_sections": [
+      {
+        "child_columns": [
+          "edition_id"
+        ],
+        "parent_table": "uscode_editions",
+        "parent_columns": [
+          "edition_id"
+        ]
+      }
+    ],
+    "uscode_edition_structure": [
+      {
+        "child_columns": [
+          "edition_id"
+        ],
+        "parent_table": "uscode_editions",
+        "parent_columns": [
+          "edition_id"
+        ]
+      }
+    ],
+    "gleif_crosswalk_bic": [
+      {
+        "child_columns": [
+          "lei"
+        ],
+        "parent_table": "gleif_lei_entities",
+        "parent_columns": [
+          "lei"
+        ]
+      }
+    ],
+    "gleif_crosswalk_gem": [
+      {
+        "child_columns": [
+          "lei"
+        ],
+        "parent_table": "gleif_lei_entities",
+        "parent_columns": [
+          "lei"
+        ]
+      }
+    ],
+    "gleif_crosswalk_isin": [
+      {
+        "child_columns": [
+          "lei"
+        ],
+        "parent_table": "gleif_lei_entities",
+        "parent_columns": [
+          "lei"
+        ]
+      }
+    ],
+    "gleif_crosswalk_mic": [
+      {
+        "child_columns": [
+          "lei"
+        ],
+        "parent_table": "gleif_lei_entities",
+        "parent_columns": [
+          "lei"
+        ]
+      }
+    ],
+    "gleif_crosswalk_oc": [
+      {
+        "child_columns": [
+          "lei"
+        ],
+        "parent_table": "gleif_lei_entities",
+        "parent_columns": [
+          "lei"
+        ]
+      }
+    ],
+    "gleif_reporting_exceptions": [
+      {
+        "child_columns": [
+          "lei"
+        ],
+        "parent_table": "gleif_lei_entities",
+        "parent_columns": [
+          "lei"
+        ]
+      }
+    ],
+    "gleif_relationships": [
+      {
+        "child_columns": [
+          "child_lei"
+        ],
+        "parent_table": "gleif_lei_entities",
+        "parent_columns": [
+          "lei"
+        ]
+      },
+      {
+        "child_columns": [
+          "parent_lei"
+        ],
+        "parent_table": "gleif_lei_entities",
+        "parent_columns": [
+          "lei"
+        ]
+      }
+    ],
+    "sec_dera_ncen_funds": [
+      {
+        "child_columns": [
+          "registrant_lei"
+        ],
+        "parent_table": "gleif_lei_entities",
+        "parent_columns": [
+          "lei"
+        ]
+      },
+      {
+        "child_columns": [
+          "series_lei"
+        ],
+        "parent_table": "gleif_lei_entities",
+        "parent_columns": [
+          "lei"
+        ]
+      },
+      {
+        "child_columns": [
+          "provider_lei"
+        ],
+        "parent_table": "gleif_lei_entities",
+        "parent_columns": [
+          "lei"
         ]
       }
     ]

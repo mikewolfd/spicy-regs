@@ -1020,6 +1020,57 @@
         "subject:spending",
         "coverage:window"
       ],
+      "relationships": [
+        {
+          "id": "fk-house_allowance_summary_rows-source_sha256_source_page-to-house_allowance_summary_pages-source_sha256_source_page",
+          "type": "foreignKey",
+          "from": [
+            "house_allowance_summary_rows.source_sha256",
+            "house_allowance_summary_rows.source_page"
+          ],
+          "to": [
+            "house_allowance_summary_pages.source_sha256",
+            "house_allowance_summary_pages.source_page"
+          ],
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "complete"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 1000
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 100.0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "house-allowance-summary"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "The page of the report that this line was read from."
+            }
+          ]
+        }
+      ],
       "customProperties": [
         {
           "vendor": "ddk",
@@ -1699,6 +1750,108 @@
         "subject:spending",
         "coverage:window"
       ],
+      "relationships": [
+        {
+          "id": "fk-house_allowance_summary_values-source_sha256_source_page-to-house_allowance_summary_pages-source_sha256_source_page",
+          "type": "foreignKey",
+          "from": [
+            "house_allowance_summary_values.source_sha256",
+            "house_allowance_summary_values.source_page"
+          ],
+          "to": [
+            "house_allowance_summary_pages.source_sha256",
+            "house_allowance_summary_pages.source_page"
+          ],
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "complete"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 1000
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 100.0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "house-allowance-summary"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "The page of the report that this line was read from."
+            }
+          ]
+        },
+        {
+          "id": "fk-house_allowance_summary_values-source_sha256_source_page_summary_row_index-to-house_allowance_summary_rows-source_sha256_source_page_summary_row_index",
+          "type": "foreignKey",
+          "from": [
+            "house_allowance_summary_values.source_sha256",
+            "house_allowance_summary_values.source_page",
+            "house_allowance_summary_values.summary_row_index"
+          ],
+          "to": [
+            "house_allowance_summary_rows.source_sha256",
+            "house_allowance_summary_rows.source_page",
+            "house_allowance_summary_rows.summary_row_index"
+          ],
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "complete"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 30495
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 100.0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "house-allowance-summary"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "The printed line that the amount belongs to."
+            }
+          ]
+        }
+      ],
       "customProperties": [
         {
           "vendor": "ddk",
@@ -1769,7 +1922,7 @@
     {
       "vendor": "spicy-regs",
       "property": "tableJoinsSha256",
-      "value": "1ccc3047c925cc11257ea2ebf3638d2e2cc68508e60b6167c71c85bde084acda"
+      "value": "cb67f8a8b8fa5140723dfa435a7bbc59fe738780ec27045298516b8697a24586"
     }
   ]
 }

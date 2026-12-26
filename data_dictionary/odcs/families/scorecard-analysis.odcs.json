@@ -372,6 +372,269 @@
         "subject:congress",
         "coverage:derived"
       ],
+      "relationships": [
+        {
+          "id": "fk-scorecard_action_comparisons-bioguide_id-to-members-bioguide_id",
+          "type": "foreignKey",
+          "from": "scorecard_action_comparisons.bioguide_id",
+          "to": "members.bioguide_id",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "complete"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 1051
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 100.0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "members"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "keyNormalization",
+              "value": {
+                "child_transforms": [
+                  "nonempty"
+                ],
+                "parent_transforms": [
+                  "nonempty"
+                ]
+              }
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "The member of Congress."
+            }
+          ]
+        },
+        {
+          "id": "fk-scorecard_action_comparisons-vote_id-to-roll_call_votes-vote_id",
+          "type": "foreignKey",
+          "from": "scorecard_action_comparisons.vote_id",
+          "to": "roll_call_votes.vote_id",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "complete"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 573
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 100.0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "roll-call-votes"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "keyNormalization",
+              "value": {
+                "child_transforms": [
+                  "nonempty"
+                ],
+                "parent_transforms": [
+                  "nonempty"
+                ]
+              }
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "The roll call vote that the result was compared with."
+            }
+          ]
+        },
+        {
+          "id": "fk-scorecard_action_comparisons-scorecard_id_item_id-to-scorecard_items-scorecard_id_item_id",
+          "type": "foreignKey",
+          "from": [
+            "scorecard_action_comparisons.scorecard_id",
+            "scorecard_action_comparisons.item_id"
+          ],
+          "to": [
+            "scorecard_items.scorecard_id",
+            "scorecard_items.item_id"
+          ],
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "complete"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 1414
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 100.0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "scorecards"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "The vote or action that was scored."
+            }
+          ]
+        },
+        {
+          "id": "fk-scorecard_action_comparisons-scorecard_id_item_id_publisher_member_key_result_id-to-scorecard_member_item_results-scorecard_id_item_id_publisher_member_key_result_id",
+          "type": "foreignKey",
+          "from": [
+            "scorecard_action_comparisons.scorecard_id",
+            "scorecard_action_comparisons.item_id",
+            "scorecard_action_comparisons.publisher_member_key",
+            "scorecard_action_comparisons.result_id"
+          ],
+          "to": [
+            "scorecard_member_item_results.scorecard_id",
+            "scorecard_member_item_results.item_id",
+            "scorecard_member_item_results.publisher_member_key",
+            "scorecard_member_item_results.result_id"
+          ],
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "complete"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 418119
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 100.0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "scorecards"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "The scorecard's own result for the member on this vote or action."
+            }
+          ]
+        },
+        {
+          "id": "fk-scorecard_action_comparisons-scorecard_id_publisher_member_key-to-scorecard_members-scorecard_id_publisher_member_key",
+          "type": "foreignKey",
+          "from": [
+            "scorecard_action_comparisons.scorecard_id",
+            "scorecard_action_comparisons.publisher_member_key"
+          ],
+          "to": [
+            "scorecard_members.scorecard_id",
+            "scorecard_members.publisher_member_key"
+          ],
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "complete"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 22550
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 100.0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "scorecards"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "The member as the scorecard lists them."
+            }
+          ]
+        }
+      ],
       "customProperties": [
         {
           "vendor": "ddk",
@@ -1328,7 +1591,7 @@
     {
       "vendor": "spicy-regs",
       "property": "tableJoinsSha256",
-      "value": "1ccc3047c925cc11257ea2ebf3638d2e2cc68508e60b6167c71c85bde084acda"
+      "value": "cb67f8a8b8fa5140723dfa435a7bbc59fe738780ec27045298516b8697a24586"
     }
   ]
 }

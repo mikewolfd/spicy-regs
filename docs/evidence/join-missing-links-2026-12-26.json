@@ -1,0 +1,1504 @@
+{
+ "measured_on": "2026-12-26",
+ "base": "https://data.spicygov.ai",
+ "method": "Every row of the published Parquet files, read with DuckDB. Keys are compared as trimmed text, and blank keys are left out. A column ending in [] is a list, counted item by item. Counts are of different keys.",
+ "links": [
+  {
+   "child": "fec_account_transfers",
+   "child_columns": [
+    "reporting_committee_id"
+   ],
+   "parent": "fec_committees",
+   "parent_columns": [
+    "committee_id"
+   ],
+   "rows": 69,
+   "rows_with_key": 69,
+   "rows_found": 69,
+   "keys": 11,
+   "keys_found": 11
+  },
+  {
+   "child": "fec_allocated_disbursements",
+   "child_columns": [
+    "reporting_committee_id"
+   ],
+   "parent": "fec_committees",
+   "parent_columns": [
+    "committee_id"
+   ],
+   "rows": 3847,
+   "rows_with_key": 3847,
+   "rows_found": 3847,
+   "keys": 20,
+   "keys_found": 20
+  },
+  {
+   "child": "fec_allocation_bases",
+   "child_columns": [
+    "reporting_committee_id"
+   ],
+   "parent": "fec_committees",
+   "parent_columns": [
+    "committee_id"
+   ],
+   "rows": 28,
+   "rows_with_key": 28,
+   "rows_found": 28,
+   "keys": 11,
+   "keys_found": 11
+  },
+  {
+   "child": "fec_debts",
+   "child_columns": [
+    "reporting_committee_id"
+   ],
+   "parent": "fec_committees",
+   "parent_columns": [
+    "committee_id"
+   ],
+   "rows": 4220,
+   "rows_with_key": 4220,
+   "rows_found": 4220,
+   "keys": 55,
+   "keys_found": 55
+  },
+  {
+   "child": "fec_disbursements",
+   "child_columns": [
+    "reporting_committee_id"
+   ],
+   "parent": "fec_committees",
+   "parent_columns": [
+    "committee_id"
+   ],
+   "rows": 1719237,
+   "rows_with_key": 1719237,
+   "rows_found": 1719201,
+   "keys": 9060,
+   "keys_found": 9057
+  },
+  {
+   "child": "fec_filing_report_observations",
+   "child_columns": [
+    "reporting_committee_id"
+   ],
+   "parent": "fec_committees",
+   "parent_columns": [
+    "committee_id"
+   ],
+   "rows": 1916,
+   "rows_with_key": 1785,
+   "rows_found": 1700,
+   "keys": 655,
+   "keys_found": 652
+  },
+  {
+   "child": "fec_filing_text_observations",
+   "child_columns": [
+    "reporting_committee_id"
+   ],
+   "parent": "fec_committees",
+   "parent_columns": [
+    "committee_id"
+   ],
+   "rows": 1303,
+   "rows_with_key": 757,
+   "rows_found": 748,
+   "keys": 67,
+   "keys_found": 64
+  },
+  {
+   "child": "fec_inaugural_donations",
+   "child_columns": [
+    "reporting_committee_id"
+   ],
+   "parent": "fec_committees",
+   "parent_columns": [
+    "committee_id"
+   ],
+   "rows": 153936,
+   "rows_with_key": 153936,
+   "rows_found": 153936,
+   "keys": 5,
+   "keys_found": 5
+  },
+  {
+   "child": "fec_intercommittee_transactions",
+   "child_columns": [
+    "reporting_committee_id"
+   ],
+   "parent": "fec_committees",
+   "parent_columns": [
+    "committee_id"
+   ],
+   "rows": 10610011,
+   "rows_with_key": 10610011,
+   "rows_found": 10610011,
+   "keys": 9573,
+   "keys_found": 9573
+  },
+  {
+   "child": "fec_receipts",
+   "child_columns": [
+    "reporting_committee_id"
+   ],
+   "parent": "fec_committees",
+   "parent_columns": [
+    "committee_id"
+   ],
+   "rows": 34795968,
+   "rows_with_key": 34795968,
+   "rows_found": 34795967,
+   "keys": 9410,
+   "keys_found": 9409
+  },
+  {
+   "child": "fec_filing_links",
+   "child_columns": [
+    "target_filing_key"
+   ],
+   "parent": "fec_filings",
+   "parent_columns": [
+    "filing_key"
+   ],
+   "rows": 607,
+   "rows_with_key": 593,
+   "rows_found": 579,
+   "keys": 78,
+   "keys_found": 73
+  },
+  {
+   "child": "fec_filing_links",
+   "child_columns": [
+    "source_filing_record_id"
+   ],
+   "parent": "fec_filings",
+   "parent_columns": [
+    "record_id"
+   ],
+   "rows": 607,
+   "rows_with_key": 607,
+   "rows_found": 607,
+   "keys": 159,
+   "keys_found": 159
+  },
+  {
+   "child": "fec_communication_costs",
+   "child_columns": [
+    "candidate_id"
+   ],
+   "parent": "fec_candidate_history",
+   "parent_columns": [
+    "candidate_id"
+   ],
+   "rows": 25716,
+   "rows_with_key": 25716,
+   "rows_found": 25716,
+   "keys": 1864,
+   "keys_found": 1864
+  },
+  {
+   "child": "fec_electioneering_communications",
+   "child_columns": [
+    "candidate_id"
+   ],
+   "parent": "fec_candidate_history",
+   "parent_columns": [
+    "candidate_id"
+   ],
+   "rows": 1697,
+   "rows_with_key": 1420,
+   "rows_found": 1417,
+   "keys": 309,
+   "keys_found": 306
+  },
+  {
+   "child": "fec_intercommittee_transactions",
+   "child_columns": [
+    "candidate_id"
+   ],
+   "parent": "fec_candidate_history",
+   "parent_columns": [
+    "candidate_id"
+   ],
+   "rows": 10610011,
+   "rows_with_key": 701535,
+   "rows_found": 693422,
+   "keys": 2028,
+   "keys_found": 1944
+  },
+  {
+   "child": "fec_registration_statements",
+   "child_columns": [
+    "candidate_id"
+   ],
+   "parent": "fec_candidate_history",
+   "parent_columns": [
+    "candidate_id"
+   ],
+   "rows": 21447,
+   "rows_with_key": 9136,
+   "rows_found": 9104,
+   "keys": 8261,
+   "keys_found": 8229
+  },
+  {
+   "child": "fec_reference_filing_feed_items",
+   "child_columns": [
+    "candidate_id"
+   ],
+   "parent": "fec_candidate_history",
+   "parent_columns": [
+    "candidate_id"
+   ],
+   "rows": 794,
+   "rows_with_key": 33,
+   "rows_found": 33,
+   "keys": 33,
+   "keys_found": 33
+  },
+  {
+   "child": "fec_committee_master_observations",
+   "child_columns": [
+    "committee_id"
+   ],
+   "parent": "fec_committees",
+   "parent_columns": [
+    "committee_id"
+   ],
+   "rows": 340002,
+   "rows_with_key": 340002,
+   "rows_found": 339950,
+   "keys": 89710,
+   "keys_found": 89689
+  },
+  {
+   "child": "fec_lobbyist_registrations",
+   "child_columns": [
+    "committee_id"
+   ],
+   "parent": "fec_committees",
+   "parent_columns": [
+    "committee_id"
+   ],
+   "rows": 14013,
+   "rows_with_key": 14013,
+   "rows_found": 13990,
+   "keys": 2762,
+   "keys_found": 2749
+  },
+  {
+   "child": "fec_postgres_committee_history_observations",
+   "child_columns": [
+    "committee_id"
+   ],
+   "parent": "fec_committees",
+   "parent_columns": [
+    "committee_id"
+   ],
+   "rows": 262276,
+   "rows_with_key": 262276,
+   "rows_found": 262242,
+   "keys": 76277,
+   "keys_found": 76255
+  },
+  {
+   "child": "fec_registration_statements",
+   "child_columns": [
+    "committee_id"
+   ],
+   "parent": "fec_committees",
+   "parent_columns": [
+    "committee_id"
+   ],
+   "rows": 21447,
+   "rows_with_key": 12311,
+   "rows_found": 12311,
+   "keys": 12311,
+   "keys_found": 12311
+  },
+  {
+   "child": "fec_reference_filing_feed_items",
+   "child_columns": [
+    "committee_id"
+   ],
+   "parent": "fec_committees",
+   "parent_columns": [
+    "committee_id"
+   ],
+   "rows": 794,
+   "rows_with_key": 761,
+   "rows_found": 761,
+   "keys": 573,
+   "keys_found": 573
+  },
+  {
+   "child": "fec_source_records",
+   "child_columns": [
+    "committee_id"
+   ],
+   "parent": "fec_committees",
+   "parent_columns": [
+    "committee_id"
+   ],
+   "rows": 80413538,
+   "rows_with_key": 76115840,
+   "rows_found": 76112733,
+   "keys": 91852,
+   "keys_found": 89690
+  },
+  {
+   "child": "fec_historical_ie_statistics",
+   "child_columns": [
+    "reporting_native_id"
+   ],
+   "parent": "fec_committees",
+   "parent_columns": [
+    "committee_id"
+   ],
+   "rows": 1086,
+   "rows_with_key": 1084,
+   "rows_found": 614,
+   "keys": 429,
+   "keys_found": 96
+  },
+  {
+   "child": "fec_historical_ie_statistics",
+   "child_columns": [
+    "candidate_native_id"
+   ],
+   "parent": "fec_candidate_history",
+   "parent_columns": [
+    "candidate_id"
+   ],
+   "rows": 1086,
+   "rows_with_key": 1083,
+   "rows_found": 1011,
+   "keys": 313,
+   "keys_found": 265
+  },
+  {
+   "child": "fec_receipts",
+   "child_columns": [
+    "other_native_id"
+   ],
+   "parent": "fec_committees",
+   "parent_columns": [
+    "committee_id"
+   ],
+   "rows": 34795968,
+   "rows_with_key": 20936202,
+   "rows_found": 20923407,
+   "keys": 5660,
+   "keys_found": 4454
+  },
+  {
+   "child": "fec_intercommittee_transactions",
+   "child_columns": [
+    "other_native_id"
+   ],
+   "parent": "fec_committees",
+   "parent_columns": [
+    "committee_id"
+   ],
+   "rows": 10610011,
+   "rows_with_key": 1073674,
+   "rows_found": 971075,
+   "keys": 11212,
+   "keys_found": 8705
+  },
+  {
+   "child": "fec_disbursements",
+   "child_columns": [
+    "beneficiary_committee_id"
+   ],
+   "parent": "fec_committees",
+   "parent_columns": [
+    "committee_id"
+   ],
+   "rows": 1719237,
+   "rows_with_key": 5112,
+   "rows_found": 5111,
+   "keys": 629,
+   "keys_found": 628
+  },
+  {
+   "child": "fec_relationships",
+   "child_columns": [
+    "subject_id"
+   ],
+   "parent": "fec_committees",
+   "parent_columns": [
+    "committee_id"
+   ],
+   "rows": 951374,
+   "rows_with_key": 951374,
+   "rows_found": 803978,
+   "keys": 144526,
+   "keys_found": 89689
+  },
+  {
+   "child": "fec_relationships",
+   "child_columns": [
+    "subject_id"
+   ],
+   "parent": "fec_candidate_history",
+   "parent_columns": [
+    "candidate_id"
+   ],
+   "rows": 951374,
+   "rows_with_key": 951374,
+   "rows_found": 146958,
+   "keys": 144526,
+   "keys_found": 54526
+  },
+  {
+   "child": "fec_relationships",
+   "child_columns": [
+    "object_id"
+   ],
+   "parent": "fec_committees",
+   "parent_columns": [
+    "committee_id"
+   ],
+   "rows": 951374,
+   "rows_with_key": 272762,
+   "rows_found": 124297,
+   "keys": 80199,
+   "keys_found": 41460
+  },
+  {
+   "child": "fec_relationships",
+   "child_columns": [
+    "object_id"
+   ],
+   "parent": "fec_candidate_history",
+   "parent_columns": [
+    "candidate_id"
+   ],
+   "rows": 951374,
+   "rows_with_key": 272762,
+   "rows_found": 147526,
+   "keys": 80199,
+   "keys_found": 38354
+  },
+  {
+   "child": "fec_audit_findings",
+   "child_columns": [
+    "matter_record_id"
+   ],
+   "parent": "fec_legal_matters",
+   "parent_columns": [
+    "record_id"
+   ],
+   "rows": 2,
+   "rows_with_key": 2,
+   "rows_found": 2,
+   "keys": 2,
+   "keys_found": 2
+  },
+  {
+   "child": "fec_oversight_recommendations",
+   "child_columns": [
+    "report_id"
+   ],
+   "parent": "fec_agency_reports",
+   "parent_columns": [
+    "report_id"
+   ],
+   "rows": 31,
+   "rows_with_key": 31,
+   "rows_found": 31,
+   "keys": 6,
+   "keys_found": 6
+  },
+  {
+   "child": "cbo_eval_baselines",
+   "child_columns": [
+    "component",
+    "category",
+    "subcategory",
+    "projected_fiscal_year"
+   ],
+   "parent": "cbo_eval_actuals",
+   "parent_columns": [
+    "component",
+    "category",
+    "subcategory",
+    "fiscal_year"
+   ],
+   "rows": 20342,
+   "rows_with_key": 20342,
+   "rows_found": 17979,
+   "keys": 1021,
+   "keys_found": 790
+  },
+  {
+   "child": "cbo_projection_errors",
+   "child_columns": [
+    "component",
+    "category",
+    "subcategory",
+    "projected_fiscal_year"
+   ],
+   "parent": "cbo_eval_actuals",
+   "parent_columns": [
+    "component",
+    "category",
+    "subcategory",
+    "fiscal_year"
+   ],
+   "rows": 8722,
+   "rows_with_key": 8722,
+   "rows_found": 8722,
+   "keys": 772,
+   "keys_found": 772
+  },
+  {
+   "child": "cbo_projection_errors",
+   "child_columns": [
+    "component",
+    "category",
+    "subcategory",
+    "baseline_date",
+    "projected_fiscal_year"
+   ],
+   "parent": "cbo_eval_baselines",
+   "parent_columns": [
+    "component",
+    "category",
+    "subcategory",
+    "baseline_date",
+    "projected_fiscal_year"
+   ],
+   "rows": 8722,
+   "rows_with_key": 8722,
+   "rows_found": 8722,
+   "keys": 8722,
+   "keys_found": 8722
+  },
+  {
+   "child": "cbo_eval_baseline_changes",
+   "child_columns": [
+    "component",
+    "category",
+    "subcategory",
+    "changes_baseline_date",
+    "projected_fiscal_year"
+   ],
+   "parent": "cbo_eval_baselines",
+   "parent_columns": [
+    "component",
+    "category",
+    "subcategory",
+    "baseline_date",
+    "projected_fiscal_year"
+   ],
+   "rows": 36187,
+   "rows_with_key": 36187,
+   "rows_found": 34922,
+   "keys": 18537,
+   "keys_found": 17953
+  },
+  {
+   "child": "cbo_projection_error_summary_stats",
+   "child_columns": [
+    "component",
+    "category",
+    "subcategory",
+    "projected_year_number"
+   ],
+   "parent": "cbo_projection_errors",
+   "parent_columns": [
+    "component",
+    "category",
+    "subcategory",
+    "projected_year_number"
+   ],
+   "rows": 220,
+   "rows_with_key": 220,
+   "rows_found": 220,
+   "keys": 220,
+   "keys_found": 220
+  },
+  {
+   "child": "house_allowance_formula_rows",
+   "child_columns": [
+    "source_sha256",
+    "source_page"
+   ],
+   "parent": "house_allowance_formula_pages",
+   "parent_columns": [
+    "source_sha256",
+    "source_page"
+   ],
+   "rows": 1826,
+   "rows_with_key": 1826,
+   "rows_found": 1826,
+   "keys": 70,
+   "keys_found": 70
+  },
+  {
+   "child": "house_allowance_formula_values",
+   "child_columns": [
+    "source_sha256",
+    "source_page"
+   ],
+   "parent": "house_allowance_formula_pages",
+   "parent_columns": [
+    "source_sha256",
+    "source_page"
+   ],
+   "rows": 2016,
+   "rows_with_key": 2016,
+   "rows_found": 2016,
+   "keys": 70,
+   "keys_found": 70
+  },
+  {
+   "child": "house_allowance_formula_values",
+   "child_columns": [
+    "source_sha256",
+    "source_page",
+    "summary_row_index"
+   ],
+   "parent": "house_allowance_formula_rows",
+   "parent_columns": [
+    "source_sha256",
+    "source_page",
+    "summary_row_index"
+   ],
+   "rows": 2016,
+   "rows_with_key": 2016,
+   "rows_found": 2016,
+   "keys": 1232,
+   "keys_found": 1232
+  },
+  {
+   "child": "house_allowance_summary_rows",
+   "child_columns": [
+    "source_sha256",
+    "source_page"
+   ],
+   "parent": "house_allowance_summary_pages",
+   "parent_columns": [
+    "source_sha256",
+    "source_page"
+   ],
+   "rows": 30495,
+   "rows_with_key": 30495,
+   "rows_found": 30495,
+   "keys": 1000,
+   "keys_found": 1000
+  },
+  {
+   "child": "house_allowance_summary_values",
+   "child_columns": [
+    "source_sha256",
+    "source_page"
+   ],
+   "parent": "house_allowance_summary_pages",
+   "parent_columns": [
+    "source_sha256",
+    "source_page"
+   ],
+   "rows": 30495,
+   "rows_with_key": 30495,
+   "rows_found": 30495,
+   "keys": 1000,
+   "keys_found": 1000
+  },
+  {
+   "child": "house_allowance_summary_values",
+   "child_columns": [
+    "source_sha256",
+    "source_page",
+    "summary_row_index"
+   ],
+   "parent": "house_allowance_summary_rows",
+   "parent_columns": [
+    "source_sha256",
+    "source_page",
+    "summary_row_index"
+   ],
+   "rows": 30495,
+   "rows_with_key": 30495,
+   "rows_found": 30495,
+   "keys": 30495,
+   "keys_found": 30495
+  },
+  {
+   "child": "house_financial_summary_rows",
+   "child_columns": [
+    "source_sha256",
+    "source_page"
+   ],
+   "parent": "house_financial_summary_pages",
+   "parent_columns": [
+    "source_sha256",
+    "source_page"
+   ],
+   "rows": 4567,
+   "rows_with_key": 4567,
+   "rows_found": 4567,
+   "keys": 206,
+   "keys_found": 206
+  },
+  {
+   "child": "house_financial_summary_values",
+   "child_columns": [
+    "source_sha256",
+    "source_page"
+   ],
+   "parent": "house_financial_summary_pages",
+   "parent_columns": [
+    "source_sha256",
+    "source_page"
+   ],
+   "rows": 15010,
+   "rows_with_key": 15010,
+   "rows_found": 15010,
+   "keys": 206,
+   "keys_found": 206
+  },
+  {
+   "child": "house_financial_summary_values",
+   "child_columns": [
+    "source_sha256",
+    "source_page",
+    "summary_row_index"
+   ],
+   "parent": "house_financial_summary_rows",
+   "parent_columns": [
+    "source_sha256",
+    "source_page",
+    "summary_row_index"
+   ],
+   "rows": 15010,
+   "rows_with_key": 15010,
+   "rows_found": 15010,
+   "keys": 4567,
+   "keys_found": 4567
+  },
+  {
+   "child": "house_mailing_summary_rows",
+   "child_columns": [
+    "source_sha256",
+    "source_page"
+   ],
+   "parent": "house_mailing_summary_pages",
+   "parent_columns": [
+    "source_sha256",
+    "source_page"
+   ],
+   "rows": 57786,
+   "rows_with_key": 57786,
+   "rows_found": 57786,
+   "keys": 1844,
+   "keys_found": 1844
+  },
+  {
+   "child": "house_mailing_summary_values",
+   "child_columns": [
+    "source_sha256",
+    "source_page"
+   ],
+   "parent": "house_mailing_summary_pages",
+   "parent_columns": [
+    "source_sha256",
+    "source_page"
+   ],
+   "rows": 231144,
+   "rows_with_key": 231144,
+   "rows_found": 231144,
+   "keys": 1844,
+   "keys_found": 1844
+  },
+  {
+   "child": "house_mailing_summary_values",
+   "child_columns": [
+    "source_sha256",
+    "source_page",
+    "summary_row_index"
+   ],
+   "parent": "house_mailing_summary_rows",
+   "parent_columns": [
+    "source_sha256",
+    "source_page",
+    "summary_row_index"
+   ],
+   "rows": 231144,
+   "rows_with_key": 231144,
+   "rows_found": 231144,
+   "keys": 57786,
+   "keys_found": 57786
+  },
+  {
+   "child": "senate_financial_summary_rows",
+   "child_columns": [
+    "source_sha256",
+    "source_page"
+   ],
+   "parent": "senate_financial_summary_pages",
+   "parent_columns": [
+    "source_sha256",
+    "source_page"
+   ],
+   "rows": 4106,
+   "rows_with_key": 4106,
+   "rows_found": 4106,
+   "keys": 344,
+   "keys_found": 344
+  },
+  {
+   "child": "senate_financial_summary_values",
+   "child_columns": [
+    "source_sha256",
+    "source_page",
+    "summary_row_index"
+   ],
+   "parent": "senate_financial_summary_rows",
+   "parent_columns": [
+    "source_sha256",
+    "source_page",
+    "summary_row_index"
+   ],
+   "rows": 24610,
+   "rows_with_key": 24610,
+   "rows_found": 24610,
+   "keys": 4106,
+   "keys_found": 4106
+  },
+  {
+   "child": "house_disbursement_pdf_rows",
+   "child_columns": [
+    "source_sha256",
+    "source_page"
+   ],
+   "parent": "house_disbursement_pdf_pages",
+   "parent_columns": [
+    "source_sha256",
+    "source_page"
+   ],
+   "rows": 3084645,
+   "rows_with_key": 3084645,
+   "rows_found": 3084645,
+   "keys": 72525,
+   "keys_found": 72525
+  },
+  {
+   "child": "house_disbursements",
+   "child_columns": [
+    "organization",
+    "report_year",
+    "report_quarter"
+   ],
+   "parent": "house_disbursements_summary",
+   "parent_columns": [
+    "organization",
+    "report_year",
+    "report_quarter"
+   ],
+   "rows": 4914476,
+   "rows_with_key": 4914476,
+   "rows_found": 4185739,
+   "keys": 44388,
+   "keys_found": 22353
+  },
+  {
+   "child": "nominations",
+   "child_columns": [
+    "congress"
+   ],
+   "parent": "congress_sessions",
+   "parent_columns": [
+    "congress"
+   ],
+   "rows": 28815,
+   "rows_with_key": 28815,
+   "rows_found": 28815,
+   "keys": 12,
+   "keys_found": 12
+  },
+  {
+   "child": "record_issues",
+   "child_columns": [
+    "congress"
+   ],
+   "parent": "congress_sessions",
+   "parent_columns": [
+    "congress"
+   ],
+   "rows": 412,
+   "rows_with_key": 412,
+   "rows_found": 412,
+   "keys": 1,
+   "keys_found": 1
+  },
+  {
+   "child": "committee_directory_entries",
+   "child_columns": [
+    "congress"
+   ],
+   "parent": "congress_sessions",
+   "parent_columns": [
+    "congress"
+   ],
+   "rows": 557,
+   "rows_with_key": 557,
+   "rows_found": 557,
+   "keys": 6,
+   "keys_found": 6
+  },
+  {
+   "child": "treaties",
+   "child_columns": [
+    "congress_received"
+   ],
+   "parent": "congress_sessions",
+   "parent_columns": [
+    "congress"
+   ],
+   "rows": 3,
+   "rows_with_key": 3,
+   "rows_found": 3,
+   "keys": 1,
+   "keys_found": 1
+  },
+  {
+   "child": "nominations_detail_reads",
+   "child_columns": [
+    "congress",
+    "citation"
+   ],
+   "parent": "nominations",
+   "parent_columns": [
+    "congress",
+    "citation"
+   ],
+   "rows": 21493,
+   "rows_with_key": 21493,
+   "rows_found": 21493,
+   "keys": 5792,
+   "keys_found": 5792
+  },
+  {
+   "child": "committee_meetings_detail_reads",
+   "child_columns": [
+    "congress",
+    "chamber",
+    "event_id"
+   ],
+   "parent": "committee_meetings",
+   "parent_columns": [
+    "congress",
+    "chamber",
+    "event_id"
+   ],
+   "rows": 442,
+   "rows_with_key": 442,
+   "rows_found": 442,
+   "keys": 283,
+   "keys_found": 283
+  },
+  {
+   "child": "house_communications_detail_reads",
+   "child_columns": [
+    "communication_id"
+   ],
+   "parent": "house_communications",
+   "parent_columns": [
+    "communication_id"
+   ],
+   "rows": 5720,
+   "rows_with_key": 5720,
+   "rows_found": 5720,
+   "keys": 5698,
+   "keys_found": 5698
+  },
+  {
+   "child": "house_record_enrichment_results",
+   "child_columns": [
+    "communication_id"
+   ],
+   "parent": "house_communications",
+   "parent_columns": [
+    "communication_id"
+   ],
+   "rows": 259019,
+   "rows_with_key": 259019,
+   "rows_found": 259019,
+   "keys": 5457,
+   "keys_found": 5457
+  },
+  {
+   "child": "house_communications",
+   "child_columns": [
+    "record_package_id"
+   ],
+   "parent": "record_issues",
+   "parent_columns": [
+    "package_id"
+   ],
+   "rows": 5698,
+   "rows_with_key": 5091,
+   "rows_found": 5091,
+   "keys": 267,
+   "keys_found": 267
+  },
+  {
+   "child": "scorecard_snapshots",
+   "child_columns": [
+    "scorecard_id"
+   ],
+   "parent": "scorecards",
+   "parent_columns": [
+    "scorecard_id"
+   ],
+   "rows": 436,
+   "rows_with_key": 436,
+   "rows_found": 436,
+   "keys": 436,
+   "keys_found": 436
+  },
+  {
+   "child": "scorecard_action_comparisons",
+   "child_columns": [
+    "scorecard_id",
+    "item_id"
+   ],
+   "parent": "scorecard_items",
+   "parent_columns": [
+    "scorecard_id",
+    "item_id"
+   ],
+   "rows": 418119,
+   "rows_with_key": 418119,
+   "rows_found": 418119,
+   "keys": 1414,
+   "keys_found": 1414
+  },
+  {
+   "child": "scorecard_action_comparisons",
+   "child_columns": [
+    "scorecard_id",
+    "publisher_member_key"
+   ],
+   "parent": "scorecard_members",
+   "parent_columns": [
+    "scorecard_id",
+    "publisher_member_key"
+   ],
+   "rows": 418119,
+   "rows_with_key": 418119,
+   "rows_found": 418119,
+   "keys": 22550,
+   "keys_found": 22550
+  },
+  {
+   "child": "scorecard_action_comparisons",
+   "child_columns": [
+    "scorecard_id",
+    "item_id",
+    "publisher_member_key",
+    "result_id"
+   ],
+   "parent": "scorecard_member_item_results",
+   "parent_columns": [
+    "scorecard_id",
+    "item_id",
+    "publisher_member_key",
+    "result_id"
+   ],
+   "rows": 418119,
+   "rows_with_key": 418119,
+   "rows_found": 418119,
+   "keys": 418119,
+   "keys_found": 418119
+  },
+  {
+   "child": "scorecard_action_comparisons",
+   "child_columns": [
+    "vote_id"
+   ],
+   "parent": "roll_call_votes",
+   "parent_columns": [
+    "vote_id"
+   ],
+   "rows": 418119,
+   "rows_with_key": 139359,
+   "rows_found": 139359,
+   "keys": 573,
+   "keys_found": 573
+  },
+  {
+   "child": "scorecard_action_comparisons",
+   "child_columns": [
+    "bioguide_id"
+   ],
+   "parent": "members",
+   "parent_columns": [
+    "bioguide_id"
+   ],
+   "rows": 418119,
+   "rows_with_key": 139629,
+   "rows_found": 139629,
+   "keys": 1051,
+   "keys_found": 1051
+  },
+  {
+   "child": "failed_keys",
+   "child_columns": [
+    "agency"
+   ],
+   "parent": "agency_stats",
+   "parent_columns": [
+    "agency_code"
+   ],
+   "rows": 1,
+   "rows_with_key": 1,
+   "rows_found": 1,
+   "keys": 1,
+   "keys_found": 1
+  },
+  {
+   "child": "comment_periods",
+   "child_columns": [
+    "proceeding_ids[]"
+   ],
+   "parent": "proceedings",
+   "parent_columns": [
+    "proceeding_id"
+   ],
+   "rows": 261239,
+   "rows_with_key": 261239,
+   "rows_found": 261239,
+   "keys": 86336,
+   "keys_found": 86336
+  },
+  {
+   "child": "comment_periods",
+   "child_columns": [
+    "docket_ids[]"
+   ],
+   "parent": "dockets",
+   "parent_columns": [
+    "docket_id"
+   ],
+   "rows": 486509,
+   "rows_with_key": 486509,
+   "rows_found": 486370,
+   "keys": 125493,
+   "keys_found": 125402
+  },
+  {
+   "child": "comment_periods",
+   "child_columns": [
+    "rins[]"
+   ],
+   "parent": "regulatory_agenda_items",
+   "parent_columns": [
+    "rin"
+   ],
+   "rows": 188726,
+   "rows_with_key": 188726,
+   "rows_found": 188726,
+   "keys": 26284,
+   "keys_found": 26284
+  },
+  {
+   "child": "document_citation_read_outcomes",
+   "child_columns": [
+    "document_key",
+    "body_version_id"
+   ],
+   "parent": "document_citations",
+   "parent_columns": [
+    "document_key",
+    "body_version_id"
+   ],
+   "rows": 13,
+   "rows_with_key": 13,
+   "rows_found": 12,
+   "keys": 13,
+   "keys_found": 12
+  },
+  {
+   "child": "native_legal_references",
+   "child_columns": [
+    "scope_id"
+   ],
+   "parent": "native_legal_reference_reads",
+   "parent_columns": [
+    "scope_id"
+   ],
+   "rows": 10929,
+   "rows_with_key": 10929,
+   "rows_found": 10929,
+   "keys": 53,
+   "keys_found": 53
+  },
+  {
+   "child": "native_legal_references",
+   "child_columns": [
+    "cfr_title",
+    "cfr_part"
+   ],
+   "parent": "cfr_sections",
+   "parent_columns": [
+    "title",
+    "part"
+   ],
+   "rows": 10929,
+   "rows_with_key": 60,
+   "rows_found": 60,
+   "keys": 28,
+   "keys_found": 28
+  },
+  {
+   "child": "native_legal_reference_reads",
+   "child_columns": [
+    "source_record_key"
+   ],
+   "parent": "laws",
+   "parent_columns": [
+    "law_id"
+   ],
+   "rows": 53,
+   "rows_with_key": 53,
+   "rows_found": 25,
+   "keys": 53,
+   "keys_found": 25
+  },
+  {
+   "child": "uscode_edition_sections",
+   "child_columns": [
+    "edition_id"
+   ],
+   "parent": "uscode_editions",
+   "parent_columns": [
+    "edition_id"
+   ],
+   "rows": 179833,
+   "rows_with_key": 179833,
+   "rows_found": 179833,
+   "keys": 164,
+   "keys_found": 164
+  },
+  {
+   "child": "uscode_edition_structure",
+   "child_columns": [
+    "edition_id"
+   ],
+   "parent": "uscode_editions",
+   "parent_columns": [
+    "edition_id"
+   ],
+   "rows": 194662,
+   "rows_with_key": 194662,
+   "rows_found": 194662,
+   "keys": 170,
+   "keys_found": 170
+  },
+  {
+   "child": "gleif_crosswalk_bic",
+   "child_columns": [
+    "lei"
+   ],
+   "parent": "gleif_lei_entities",
+   "parent_columns": [
+    "lei"
+   ],
+   "rows": 38836,
+   "rows_with_key": 38836,
+   "rows_found": 38836,
+   "keys": 19519,
+   "keys_found": 19519
+  },
+  {
+   "child": "gleif_crosswalk_gem",
+   "child_columns": [
+    "lei"
+   ],
+   "parent": "gleif_lei_entities",
+   "parent_columns": [
+    "lei"
+   ],
+   "rows": 6947,
+   "rows_with_key": 6947,
+   "rows_found": 6947,
+   "keys": 6947,
+   "keys_found": 6947
+  },
+  {
+   "child": "gleif_crosswalk_isin",
+   "child_columns": [
+    "lei"
+   ],
+   "parent": "gleif_lei_entities",
+   "parent_columns": [
+    "lei"
+   ],
+   "rows": 9584352,
+   "rows_with_key": 9584352,
+   "rows_found": 9584352,
+   "keys": 99211,
+   "keys_found": 99211
+  },
+  {
+   "child": "gleif_crosswalk_mic",
+   "child_columns": [
+    "lei"
+   ],
+   "parent": "gleif_lei_entities",
+   "parent_columns": [
+    "lei"
+   ],
+   "rows": 1028,
+   "rows_with_key": 1028,
+   "rows_found": 1028,
+   "keys": 932,
+   "keys_found": 932
+  },
+  {
+   "child": "gleif_crosswalk_oc",
+   "child_columns": [
+    "lei"
+   ],
+   "parent": "gleif_lei_entities",
+   "parent_columns": [
+    "lei"
+   ],
+   "rows": 1738015,
+   "rows_with_key": 1738015,
+   "rows_found": 1738015,
+   "keys": 1738015,
+   "keys_found": 1738015
+  },
+  {
+   "child": "gleif_reporting_exceptions",
+   "child_columns": [
+    "lei"
+   ],
+   "parent": "gleif_lei_entities",
+   "parent_columns": [
+    "lei"
+   ],
+   "rows": 6571885,
+   "rows_with_key": 6571885,
+   "rows_found": 6571885,
+   "keys": 3299209,
+   "keys_found": 3299209
+  },
+  {
+   "child": "gleif_relationships",
+   "child_columns": [
+    "child_lei"
+   ],
+   "parent": "gleif_lei_entities",
+   "parent_columns": [
+    "lei"
+   ],
+   "rows": 496275,
+   "rows_with_key": 496275,
+   "rows_found": 496275,
+   "keys": 308250,
+   "keys_found": 308250
+  },
+  {
+   "child": "gleif_relationships",
+   "child_columns": [
+    "parent_lei"
+   ],
+   "parent": "gleif_lei_entities",
+   "parent_columns": [
+    "lei"
+   ],
+   "rows": 496275,
+   "rows_with_key": 496275,
+   "rows_found": 496271,
+   "keys": 79124,
+   "keys_found": 79120
+  },
+  {
+   "child": "sec_dera_ncen_funds",
+   "child_columns": [
+    "registrant_lei"
+   ],
+   "parent": "gleif_lei_entities",
+   "parent_columns": [
+    "lei"
+   ],
+   "rows": 58395,
+   "rows_with_key": 58395,
+   "rows_found": 58314,
+   "keys": 760,
+   "keys_found": 759
+  },
+  {
+   "child": "sec_dera_ncen_funds",
+   "child_columns": [
+    "series_lei"
+   ],
+   "parent": "gleif_lei_entities",
+   "parent_columns": [
+    "lei"
+   ],
+   "rows": 58395,
+   "rows_with_key": 57467,
+   "rows_found": 57438,
+   "keys": 4422,
+   "keys_found": 4419
+  },
+  {
+   "child": "sec_dera_ncen_funds",
+   "child_columns": [
+    "provider_lei"
+   ],
+   "parent": "gleif_lei_entities",
+   "parent_columns": [
+    "lei"
+   ],
+   "rows": 58395,
+   "rows_with_key": 52418,
+   "rows_found": 52383,
+   "keys": 899,
+   "keys_found": 885
+  },
+  {
+   "child": "uscode_edition_structure",
+   "child_columns": [
+    "edition_id"
+   ],
+   "parent": "uscode_edition_sections",
+   "parent_columns": [
+    "edition_id"
+   ],
+   "rows": 194662,
+   "rows_with_key": 194662,
+   "rows_found": 193438,
+   "keys": 170,
+   "keys_found": 164
+  },
+  {
+   "child": "fec_election_results",
+   "child_columns": [
+    "source_sha256",
+    "source_sheet",
+    "source_row"
+   ],
+   "parent": "fec_election_workbook_rows",
+   "parent_columns": [
+    "source_sha256",
+    "source_sheet",
+    "source_row"
+   ],
+   "rows": null,
+   "rows_with_key": null,
+   "rows_found": null,
+   "keys": 21515,
+   "keys_found": 21515
+  }
+ ]
+}

@@ -434,6 +434,63 @@
         "subject:spending",
         "coverage:true_range"
       ],
+      "relationships": [
+        {
+          "id": "fk-cbo_eval_baseline_changes-component_category_subcategory_changes_baseline_date_projected_fiscal_year-to-cbo_eval_baselines-component_category_subcategory_baseline_date_projected_fiscal_year",
+          "type": "foreignKey",
+          "from": [
+            "cbo_eval_baseline_changes.component",
+            "cbo_eval_baseline_changes.category",
+            "cbo_eval_baseline_changes.subcategory",
+            "cbo_eval_baseline_changes.changes_baseline_date",
+            "cbo_eval_baseline_changes.projected_fiscal_year"
+          ],
+          "to": [
+            "cbo_eval_baselines.component",
+            "cbo_eval_baselines.category",
+            "cbo_eval_baselines.subcategory",
+            "cbo_eval_baselines.baseline_date",
+            "cbo_eval_baselines.projected_fiscal_year"
+          ],
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "scope"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 18537
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 584
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 96.8495
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "cbo-eval-projections"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "The forecast in the budget report that included the change. Some changes have no matching forecast."
+            }
+          ]
+        }
+      ],
       "customProperties": [
         {
           "vendor": "ddk",
@@ -674,6 +731,61 @@
       "tags": [
         "subject:spending",
         "coverage:true_range"
+      ],
+      "relationships": [
+        {
+          "id": "fk-cbo_eval_baselines-component_category_subcategory_projected_fiscal_year-to-cbo_eval_actuals-component_category_subcategory_fiscal_year",
+          "type": "foreignKey",
+          "from": [
+            "cbo_eval_baselines.component",
+            "cbo_eval_baselines.category",
+            "cbo_eval_baselines.subcategory",
+            "cbo_eval_baselines.projected_fiscal_year"
+          ],
+          "to": [
+            "cbo_eval_actuals.component",
+            "cbo_eval_actuals.category",
+            "cbo_eval_actuals.subcategory",
+            "cbo_eval_actuals.fiscal_year"
+          ],
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "scope"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 1021
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 231
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 77.3751
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "cbo-eval-projections"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "What was actually collected or spent in the year that was forecast. Years that haven't ended have no actual amount."
+            }
+          ]
+        }
       ],
       "customProperties": [
         {
@@ -945,6 +1057,61 @@
       "tags": [
         "subject:spending",
         "coverage:derived"
+      ],
+      "relationships": [
+        {
+          "id": "fk-cbo_projection_error_summary_stats-component_category_subcategory_projected_year_number-to-cbo_projection_errors-component_category_subcategory_projected_year_number",
+          "type": "foreignKey",
+          "from": [
+            "cbo_projection_error_summary_stats.component",
+            "cbo_projection_error_summary_stats.category",
+            "cbo_projection_error_summary_stats.subcategory",
+            "cbo_projection_error_summary_stats.projected_year_number"
+          ],
+          "to": [
+            "cbo_projection_errors.component",
+            "cbo_projection_errors.category",
+            "cbo_projection_errors.subcategory",
+            "cbo_projection_errors.projected_year_number"
+          ],
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "complete"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "many"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 220
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 100.0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "cbo-eval-projections"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "The errors that the summary is worked out from."
+            }
+          ]
+        }
       ],
       "customProperties": [
         {
@@ -1329,6 +1496,116 @@
         "subject:spending",
         "coverage:derived"
       ],
+      "relationships": [
+        {
+          "id": "fk-cbo_projection_errors-component_category_subcategory_projected_fiscal_year-to-cbo_eval_actuals-component_category_subcategory_fiscal_year",
+          "type": "foreignKey",
+          "from": [
+            "cbo_projection_errors.component",
+            "cbo_projection_errors.category",
+            "cbo_projection_errors.subcategory",
+            "cbo_projection_errors.projected_fiscal_year"
+          ],
+          "to": [
+            "cbo_eval_actuals.component",
+            "cbo_eval_actuals.category",
+            "cbo_eval_actuals.subcategory",
+            "cbo_eval_actuals.fiscal_year"
+          ],
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "complete"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 772
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 100.0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "cbo-eval-projections"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "What was actually collected or spent in the year that was forecast."
+            }
+          ]
+        },
+        {
+          "id": "fk-cbo_projection_errors-component_category_subcategory_baseline_date_projected_fiscal_year-to-cbo_eval_baselines-component_category_subcategory_baseline_date_projected_fiscal_year",
+          "type": "foreignKey",
+          "from": [
+            "cbo_projection_errors.component",
+            "cbo_projection_errors.category",
+            "cbo_projection_errors.subcategory",
+            "cbo_projection_errors.baseline_date",
+            "cbo_projection_errors.projected_fiscal_year"
+          ],
+          "to": [
+            "cbo_eval_baselines.component",
+            "cbo_eval_baselines.category",
+            "cbo_eval_baselines.subcategory",
+            "cbo_eval_baselines.baseline_date",
+            "cbo_eval_baselines.projected_fiscal_year"
+          ],
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "complete"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 8722
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 100.0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "cbo-eval-projections"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "The forecast that the error was worked out from."
+            }
+          ]
+        }
+      ],
       "customProperties": [
         {
           "vendor": "ddk",
@@ -1400,7 +1677,7 @@
     {
       "vendor": "spicy-regs",
       "property": "tableJoinsSha256",
-      "value": "1ccc3047c925cc11257ea2ebf3638d2e2cc68508e60b6167c71c85bde084acda"
+      "value": "cb67f8a8b8fa5140723dfa435a7bbc59fe738780ec27045298516b8697a24586"
     }
   ]
 }
