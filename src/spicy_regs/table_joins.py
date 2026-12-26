@@ -181,6 +181,9 @@ class Join:
     child_filter: tuple[tuple[str, str], ...] = ()
     child_transforms: tuple[str, ...] = ()
     parent_transforms: tuple[str, ...] = ()
+    #: The child column states the newest of something (the latest law a compilation is current through), so its old
+    #: keys leave as it moves on and neither its rate nor its matched count holds still. Read by the live check only.
+    rolling: bool = False
 
     @property
     def name(self) -> str:
@@ -207,6 +210,15 @@ class Join:
         floor = self.floor_pct
         return 0 if floor is None else keys - math.ceil(keys * floor / 100)
 
+    def has_only_grown(self, keys: int, missing: int) -> bool:
+        """Whether a partial join still matches as many keys as its baseline did, however many new ones it cannot.
+
+        New keys miss far more often than old ones: a new law is not in Table III yet, nor a new RIN in the last
+        Unified Agenda. The rate of a scope or design join therefore sinks as its child grows with nothing wrong,
+        while a key that stops resolving, or leaves the child, takes the matched count down with it.
+        """
+        return self.kind in ("scope", "design") and keys - missing >= self.baseline_keys - self.baseline_missing > 0
+
     def lag_allowance(self, keys: int) -> int:
         """Orphans a join tolerates as lag, beyond those its floor admits, before it fails.
 
@@ -226,11 +238,11 @@ def _join(child: str, child_columns: str | tuple[str, ...], parent: str, parent_
           expected_cardinality: str = "unspecified", measurement: dict | None = None,
           child_filter: tuple[tuple[str, str], ...] = (),
           child_transforms: str | tuple[str, ...] = (),
-          parent_transforms: str | tuple[str, ...] = ()) -> Join:
+          parent_transforms: str | tuple[str, ...] = (), rolling: bool = False) -> Join:
     as_tuple = lambda columns: (columns,) if isinstance(columns, str) else columns  # noqa: E731
     return Join(child, as_tuple(child_columns), parent, as_tuple(parent_columns), keys, missing, kind, reason,
                 measured_via, expected_cardinality, measurement, child_filter,
-                as_tuple(child_transforms), as_tuple(parent_transforms))
+                as_tuple(child_transforms), as_tuple(parent_transforms), rolling)
 
 
 #: Why the model-written bill tables publish no rows: an owner decision, not a missing key. The financial pairing has
@@ -317,17 +329,19 @@ JOINS: tuple[Join, ...] = (
           "Links PECOS ownership disclosures to enrolled healthcare facility metadata by composite (provider_type, enrollment_id); CHOW-owner historical enrollments may be absent from the current enrollment snapshot.",
           expected_cardinality="one"),
     _join("cms_provider_enrollments", "npi", "cms_medicare_provider", "npi", 0, 0, "unmeasured",
-          "Crosswalk from PECOS facility enrollments to Part B cms_medicare_provider (filter downstream to entity_type = 'O'; Part A-only facilities stay unjoined and multi-PAC NPIs require disambiguation).",
+          "Crosswalk from PECOS facility enrollments to Part B cms_medicare_provider (filter downstream to entity_type = 'O'; Part A-only facilities stay unjoined and multi-PAC NPIs require disambiguation). Facilities rarely bill Part B under their own NPI, so almost none match.",
           expected_cardinality="one", child_transforms="nonempty", parent_transforms="nonempty"),
     _join("cms_provider_chows", "buyer_pac_id", "cms_provider_enrollments", "pac_id", 0, 0, "unmeasured",
           "Links CHOW buyers to PECOS enrolled operators by 10-digit PAC ID (never join operators on facility CCN alone).",
           expected_cardinality="many"),
     _join("sec_adv_schedule_a", "crd_number", "sec_adv_firms", "crd_number", 0, 0, "unmeasured",
-          "Direct owner disclosures belong to the filing adviser CRD number.",
-          expected_cardinality="one"),
+          "Direct owner disclosures belong to the filing adviser CRD number. A firm filing as both RIA and ERA has a "
+          "sec_adv_firms row for each, so a join on crd_number alone repeats its owners.",
+          expected_cardinality="many"),
     _join("sec_adv_schedule_b", "crd_number", "sec_adv_firms", "crd_number", 0, 0, "unmeasured",
-          "Indirect owner disclosures belong to the filing adviser CRD number.",
-          expected_cardinality="one"),
+          "Indirect owner disclosures belong to the filing adviser CRD number. A firm filing as both RIA and ERA has a "
+          "sec_adv_firms row for each, so a join on crd_number alone repeats its owners.",
+          expected_cardinality="many"),
     _join("openstates_roles", "ocd_person_id", "openstates_people", "ocd_person_id", 0, 0, "unmeasured",
           "OpenStates legislative and committee roles reference canonical ocd-person records from the same pinned snapshot.",
           expected_cardinality="one"),
@@ -355,7 +369,8 @@ JOINS: tuple[Join, ...] = (
           "Source-listed member identifier for the cosponsorship entry.", expected_cardinality="one"),
     _join("amendment_cosponsors", "amendment_id", "amendments", "amendment_id", 0, 0, "unmeasured",
           "The amendment the entry is listed under. amendments keeps every version of an amendment, so select one "
-          "before joining, and its Congresses may be fewer than this table's."),
+          "before joining, and its Congresses may be fewer than this table's.",
+          expected_cardinality="many"),
     _join("bill_committee_actions", "bill_id", _BILL, "bill_id", 2_956, 1,
           reason="1 (118-hr-14106) is the publisher's misprint. The 16 of 2026-09-26 are resolved: the "
                  "status-only bill-family backfill of the 108th-117th filled the list walk's 1,299-bill gap, the "
@@ -485,10 +500,6 @@ JOINS: tuple[Join, ...] = (
     _join("state_program_approvals", ("document_number", "publication_date"),
           "federal_register_documents", ("document_number", "publication_date"), 0, 0, "unmeasured",
           "Use the typed Register record for readers that require DATE on both sides of a relationship.",
-          expected_cardinality="one"),
-    _join("state_program_approvals", ("document_number", "publication_date"),
-          "federal_register_document_bodies", ("document_number", "publication_date"), 0, 0, "unmeasured",
-          "The body collection covers a subset of dated rules and proposals. Use a left join and check citation_status.",
           expected_cardinality="one"),
     _join("state_program_approvals", ("document_number", "publication_date", "cfr_position", "cfr_title", "cfr_part"),
           "federal_register_cfr_references", ("document_number", "publication_date", "position", "title", "part"),
@@ -1822,7 +1833,7 @@ JOINS += (
           1_676, 260, "scope",
           "Match the latest amending public law recorded for each compilation to its U.S. Code classification "
           "records in Table III. Some amending laws have no classification in the published table.",
-          expected_cardinality="many"),
+          expected_cardinality="many", rolling=True),
     _join("statute_compilations", "enacted_law_id", "laws", "law_id",
           2_253, 983, "scope",
           "Match the public law that enacted each compilation to the published laws table, which covers the 113th "
@@ -1832,7 +1843,7 @@ JOINS += (
           1_676, 453, "scope",
           "Match the latest amending public law recorded for each compilation to the published laws table, which "
           "covers the 113th through 119th Congresses.",
-          expected_cardinality="one"),
+          expected_cardinality="one", rolling=True),
     _join("table3_historical_records", "congress", "congress_sessions", "congress",
           119, 0, "complete",
           "All 119 Congresses in historical OLRC Table III resolve 100% to congress_sessions. cast_varchar aligns "
