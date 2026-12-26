@@ -451,6 +451,57 @@ def _readable_archive(source, scratch: Path) -> Path:
     return copy
 
 
+def _company_facts(companyfacts_zip, ciks, **limits):
+    """Every selected company's facts, including the few files that leave out the top-level ``cik``.
+
+    The archive names each file by CIK, so the issuer is still known. Those files are read last, with the CIK
+    from the name filled in for the reader and then taken out again, so the metadata stays as published.
+    """
+    from zipfile import ZipFile
+
+    from spicy_docs.sources.sec_edgar import (
+        BulkCompanyFactsMember,
+        cik as normalize_cik,
+        iter_companyfacts_zip,
+        read_companyfacts,
+    )
+
+    wanted = None if ciks is None else {normalize_cik(item) for item in ciks}
+    present: set[str] = set()
+    unnamed: list[tuple[str, str]] = []
+    with ZipFile(companyfacts_zip) as archive:
+        for name in archive.namelist():
+            issuer = name[3:13]
+            if not name.startswith("CIK") or (wanted is not None and issuer not in wanted):
+                continue
+            with archive.open(name) as member:
+                named = member.read(6) == b'{"cik"'
+            if not named and "cik" not in json.loads(archive.read(name)):
+                unnamed.append((name, issuer))
+            else:
+                present.add(issuer)
+    yield from iter_companyfacts_zip(companyfacts_zip, ciks=wanted if not unnamed else present, **limits)
+    for name, issuer in unnamed:
+        with ZipFile(companyfacts_zip) as archive:
+            body = archive.read(name)
+        value = read_companyfacts(
+            json.dumps({"cik": int(issuer)}).encode()[:-1] + b"," + body.lstrip()[1:],
+            issuer,
+            max_bytes=limits["max_member_bytes"],
+            max_nodes=limits["max_nodes"],
+        )
+        del value["cik"]
+        yield BulkCompanyFactsMember(name, issuer, len(body), value)
+
+
+def _fiscal_year(row: dict) -> int | None:
+    """The SEC's fiscal year, or null where it gives 0 or a spreadsheet day number such as 43465."""
+    year = row.get("fy")
+    if year is not None and type(year) is not int:
+        raise ValueError("SEC fiscal year is invalid")
+    return year if year and 1900 <= year <= 2200 else None
+
+
 def _write_sorted(source: Path, destination: Path, name: str, scratch: Path) -> None:
     """Rewrite one table in key order, spilling to disk."""
     import duckdb
@@ -506,7 +557,6 @@ def build_bulk_tables(
         fact_observations,
         filing_url,
         iso_date,
-        iter_companyfacts_zip,
         iter_submissions_zip,
     )
 
@@ -654,9 +704,9 @@ def build_bulk_tables(
                         raise ValueError("SEC continuation disagrees with its inventory count/date bounds")
 
             facts_ciks: set[str] = set()
-            for member in iter_companyfacts_zip(
+            for member in _company_facts(
                 companyfacts_zip,
-                ciks=selected_ciks,
+                selected_ciks,
                 max_member_bytes=member_limit,
                 max_entries=entry_limit,
                 max_nodes=node_limit,
@@ -689,9 +739,6 @@ def build_bulk_tables(
                     if not fact_start <= row["end"] <= fact_end:
                         continue
                     counts[taxonomy, concept] += 1
-                    fy = row.get("fy")
-                    if fy is not None and (type(fy) is not int or not 0 < fy < 10000):
-                        raise ValueError("SEC fiscal year is invalid")
                     period_kind = "instant" if "start" not in row else "unknown" if row["start"] is None else "duration"
                     emit(
                         FACTS,
@@ -709,7 +756,7 @@ def build_bulk_tables(
                             "form": row["form"],
                             "is_amendment": row["form"].endswith("/A"),
                             "filed_date": row["filed"],
-                            "fiscal_year": fy,
+                            "fiscal_year": _fiscal_year(row),
                             "fiscal_period": row.get("fp"),
                             "frame": row.get("frame"),
                             "label": label,
