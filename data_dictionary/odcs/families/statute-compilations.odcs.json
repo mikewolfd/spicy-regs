@@ -546,7 +546,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Canonical `NNN Stat. NNN` citation extracted case-insensitively from `citable_as` (including `, as amended` and uppercase `STAT.` forms), else from `<preface><citationNote>`, or null when neither states one."
+          "description": "Canonical `NNN Stat. NNN` citation extracted case-insensitively from `citable_as` (including `, as amended` and uppercase `STAT.` forms), else from `<preface><citationNote>`, or null when neither states one. Cites the pages of the law or title the file covers, so it is not always the law's first page."
         },
         {
           "name": "citable_as",
@@ -1207,7 +1207,7 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "dfd22d0eebdaa9f4d722b80b7b9c1cd665746ec2efc8785b9b402a6a1ee52b35"
+      "value": "80d44897ea76370c9397d24b76b987970ee3e0bf2146dc279e363d4b9f345e86"
     },
     {
       "vendor": "spicy-regs",

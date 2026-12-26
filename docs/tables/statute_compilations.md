@@ -31,7 +31,7 @@ Selected federal laws kept up to date by the House office that drafts legislatio
 | `doc_number` | `VARCHAR` | Literal `<meta><docNumber>` (public law number or pre-1957 chapter token such as `ch38`), or null. |
 | `enacted_law_number` | `VARCHAR` | Normalized Public Law key (`{congress}-{number}`) when the file states a valid Public Law, reading `<meta>` first and falling back to the first Public Law in `<preface><citationNote>` when it is of the Congress `<meta>` states; null for pre-1957 chapters or unstated Acts. Joins `table3_historical_records.act_key`. |
 | `enacted_law_id` | `VARCHAR` | Normalized enacted law key (`{congress}-public-{number}`) matching `laws.law_id`; null when `enacted_law_number` is null. |
-| `statutes_at_large_cite` | `VARCHAR` | Canonical `NNN Stat. NNN` citation extracted case-insensitively from `citable_as` (including `, as amended` and uppercase `STAT.` forms), else from `<preface><citationNote>`, or null when neither states one. |
+| `statutes_at_large_cite` | `VARCHAR` | Canonical `NNN Stat. NNN` citation extracted case-insensitively from `citable_as` (including `, as amended` and uppercase `STAT.` forms), else from `<preface><citationNote>`, or null when neither states one. Cites the pages of the law or title the file covers, so it is not always the law's first page. |
 | `citable_as` | `VARCHAR[]` | Every literal `<meta><citableAs>` citation string in document order, or those of `<preface><citationNote>` when `<meta>` has none (files GPO processed since 2026-09-25). |
 | `approved_date_raw` | `VARCHAR` | Literal `<meta><approvedDate>` string before date parsing (may hold placeholders such as `--`). |
 | `approved_date` | `DATE` | Parsed ISO enactment date from `<meta><approvedDate>`, or null when unparseable. |
