@@ -25,6 +25,7 @@ on:
       - Refresh congressional votes and terms
       - Refresh public DDK federation
       - Refresh — irs_eo_bmf
+      - Refresh — sec_edgar
       # A pattern, so a new rollup is watched from its first run.
       - "Rollup — *"
     types: [completed]
