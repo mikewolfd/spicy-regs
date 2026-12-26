@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import zipfile
 from pathlib import Path
 from typing import Any
 
@@ -15,6 +16,7 @@ import pytest
 
 from spicy_regs import data_dictionary as dd
 from spicy_regs import local_publication, mcp_server, odcs_contracts, table_joins
+from spicy_regs.pipelines import geo_census_blocks as census_blocks
 from spicy_regs.pipelines import geo_crosswalks as pipeline
 from spicy_regs.transforms import build_geo_crosswalks as builder
 
@@ -134,6 +136,7 @@ _CENSUS_PARTS: list[tuple] = [
     ("42129800100", "16229", "4216", 100, 220, 9),
     ("36103158607", "11742", "3602", 700, 1500, 20),
     ("48201211100", "77020", "4818", 500, 1200, 12),
+    ("15003005900", "96817", "1501", 400, 900, 11),
     # The whole tract is split between districts, but its part inside 78704 is all in District 37.
     ("48453001301", "78704", "4837", 1000, 1800, 14),
     ("48453001301", "78745", "4821", 3000, 6000, 40),
@@ -192,6 +195,8 @@ def _fixture_corpus(tmp_path: Path) -> Path:
             _tract_row("20515", "11001980000", "WASHINGTON", "DC", res=0.0),
             _tract_row("00601", "72001956300", "ADJUNTAS", "PR"),
             _tract_row("77020", "48201211100", "HOUSTON", "TX"),
+            # HUD files Wake Island under a Honolulu tract.
+            _tract_row("96898", "15003005900", "WAKE ISLAND", "HI", res=0.0, oth=0.0),
             _tract_row("78704", "48453001301", "AUSTIN", "TX", res=0.6, bus=0.6, oth=0.6, tot=0.6),
             _tract_row("78704", "48453001400", "AUSTIN", "TX", res=0.4, bus=0.4, oth=0.4, tot=0.4),
         ],
@@ -288,7 +293,7 @@ def test_build_geo_crosswalks_pipeline_end_to_end_and_plain_sql_joins(tmp_path: 
     assert austin["hud_primary_district_geoid"] == "4821" and austin["congress"] == 119
     assert austin["district_method"] == builder.METHOD_TRACT
     assert audit["tables"]["geo_zip_cd119"]["zips_whose_main_district_differs_from_hud"] == 1
-    # No ZIP area to compare with, and a ZIP whose tracts HUD doesn't list.
+    # No ZIP area to compare with, and an island with no district whatever tract HUD gives it.
     assert cd_rows[("00501", "3602")]["census_housing_share"] is None
     assert cd_rows[("96898", "6800")]["district_method"] == builder.METHOD_HUD
     assert cd_rows[("96898", "6800")]["district_geoid"] is None
@@ -717,10 +722,10 @@ def test_connecticut_tracts_match_across_the_2022_county_change(tmp_path: Path):
     assert shares.districts("48453001301", "78768") == {"4837": 0.25, "4821": 0.75}
 
 
-def test_census_block_input_refuses_ambiguous_tracts_and_wrong_congress(tmp_path: Path):
+def test_census_blocks_never_guess_between_tracts_and_refuse_another_state(tmp_path: Path):
     clash = [*_CENSUS_PARTS, ("09005400100", "06790", "0905", 10, 20, 1)]
-    with pytest.raises(ValueError, match="share the key"):
-        builder.CensusDistrictShares(builder.verify_corpus_file(_write_census_blocks(tmp_path, clash)))
+    shares = builder.CensusDistrictShares(builder.verify_corpus_file(_write_census_blocks(tmp_path, clash)))
+    assert shares.ambiguous_tract_keys == {"09400100"} and shares.districts("09110400100", "06010") is None
     with pytest.raises(ValueError, match="State mismatch"):
         builder.CensusDistrictShares(
             builder.verify_corpus_file(_write_census_blocks(tmp_path, [("48453001301", "78704", "0621", 1, 1, 1)]))
@@ -741,3 +746,60 @@ def test_main_district_is_withheld_where_census_housing_contradicts_it(tmp_path:
     houston = [row for row in rows if row["zip5"] == "77020"]
     assert [(row["district_geoid"], row["is_primary_cd"]) for row in houston] == [("4818", False)]
     assert houston[0]["census_housing_share"] == 0.0
+
+
+def _census_downloads(root: Path) -> dict[str, Path]:
+    """The three Census downloads, in their published layouts."""
+    root.mkdir(parents=True, exist_ok=True)
+    districts = root / "cd119.zip"
+    with zipfile.ZipFile(districts, "w") as archive:
+        archive.writestr("NationalCD119.txt", "GEOID,CDFP\r\n484530013011000,37\r\n484530013011001,21\r\n484530013011002,37\r\n720019563001000,98\r\n")
+        archive.writestr("48_TX_CD119.txt", "GEOID,CDFP\r\n484530013011000,37\r\n")
+    zip_areas = root / "tab20_zcta520_tabblock20_natl.txt"
+    zip_areas.write_text(
+        "\ufeffOID_ZCTA5_20|GEOID_ZCTA5_20|GEOID_TABBLOCK_20|AREALAND_PART\n"
+        "1|78704|484530013011000|5\n2|78745|484530013011001|5\n||484530013011002|5\n3|00601|720019563001000|5\n"
+    )
+    counts = root / "pl"
+    counts.mkdir()
+    for state, blocks in (
+        ("tx", {"484530013011000": (18, 10), "484530013011001": (60, 30), "484530013011002": (0, 0)}),
+        ("pr", {"720019563001000": (7, 4)}),
+    ):
+        lines = []
+        for level, block, (people, homes) in [("140", "48453001301", (78, 40)), *(("750", b, c) for b, c in blocks.items())]:
+            fields = [""] * 97
+            fields[2], fields[9], fields[90], fields[91] = level, block, str(people), str(homes)
+            fields[86] = "Do\xf1a Ana"
+            lines.append("|".join(fields))
+        with zipfile.ZipFile(counts / f"{state}2020.pl.zip", "w") as archive:
+            archive.writestr(f"{state}geo2020.pl", "\n".join(lines).encode("latin-1"))
+    return {"districts_zip": districts, "zip_areas": zip_areas, "counts_dir": counts}
+
+
+def test_census_block_parts_are_built_from_the_published_downloads(tmp_path: Path):
+    path, receipt = census_blocks.build(**_census_downloads(tmp_path / "raw"), output_dir=tmp_path / "out", expected_blocks=4)
+    rows = {(r["tract_geoid"], r["zcta5"], r["cd_geoid_119"]): r for r in pq.read_table(path).to_pylist()}
+    assert set(rows) == {
+        ("48453001301", "78704", "4837"),
+        ("48453001301", "78745", "4821"),
+        ("48453001301", None, "4837"),
+        ("72001956300", "00601", "7298"),
+    }
+    assert rows[("48453001301", "78704", "4837")]["housing_units"] == 10
+    assert rows[("48453001301", "78745", "4821")]["population"] == 60
+    assert receipt["totals"] == {"blocks": 4, "housing_units": 44, "population": 85}
+    # The receipt is one the crosswalk builder accepts, and the parts place a tract by the ZIP it is in.
+    shares = builder.CensusDistrictShares(builder.verify_corpus_file(path))
+    assert shares.districts("48453001301", "78704") == {"4837": 1.0}
+    with pytest.raises(ValueError, match="Use a fresh"):
+        census_blocks.build(**_census_downloads(tmp_path / "again"), output_dir=tmp_path / "out", expected_blocks=4)
+
+
+def test_census_block_parts_refuse_a_missing_state(tmp_path: Path):
+    downloads = _census_downloads(tmp_path / "raw")
+    (downloads["counts_dir"] / "pr2020.pl.zip").unlink()
+    with pytest.raises(ValueError, match="have no 2020 counts"):
+        census_blocks.build(**downloads, output_dir=tmp_path / "out", expected_blocks=4)
+    with pytest.raises(ValueError, match="Expected 5 blocks"):
+        census_blocks.build(**_census_downloads(tmp_path / "short"), output_dir=tmp_path / "out2", expected_blocks=5)

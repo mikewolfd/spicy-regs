@@ -806,7 +806,7 @@ class CensusDistrictShares:
         self._by_part: dict[tuple[str, str | None], dict[str, list[int]]] = defaultdict(dict)
         self._by_tract: dict[str, dict[str, list[int]]] = defaultdict(dict)
         self._by_zcta: dict[str, dict[str, int]] = defaultdict(lambda: defaultdict(int))
-        tract_by_key: dict[str, str] = {}
+        tracts_by_key: dict[str, set[str]] = defaultdict(set)
         seen: set[tuple[str, str | None, str]] = set()
         for row in table.to_pylist():
             if row["congress"] != 119:
@@ -823,8 +823,7 @@ class CensusDistrictShares:
             seen.add((tract, zcta, district))
             counts = [_check_nonnegative_int(row[name], name) for name in self._MEASURES]
             key = _tract_key(tract)
-            if tract_by_key.setdefault(key, tract) != tract:
-                raise ValueError(f"Two 2020 tracts share the key {key!r}: {tract_by_key[key]!r} and {tract!r}")
+            tracts_by_key[key].add(tract)
             if district.endswith("ZZ"):
                 continue  # Water only: nobody lives there.
             self._by_part[(key, zcta)][district] = counts
@@ -835,6 +834,8 @@ class CensusDistrictShares:
                 self._by_zcta[zcta][district] += counts[0]
         if not seen:
             raise ValueError(f"{verified.path.name} produced zero rows")
+        #: Connecticut's water tracts reuse numbers across counties; such a key names no single tract.
+        self.ambiguous_tract_keys = frozenset(key for key, names in tracts_by_key.items() if len(names) > 1)
 
     @staticmethod
     def _shares(counts: dict[str, list[int]], measures: range) -> dict[str, float] | None:
@@ -853,6 +854,8 @@ class CensusDistrictShares:
         if single := SINGLE_DISTRICT_CD119.get(tract_geoid[:2]):
             return {single: 1.0}
         key = _tract_key(tract_geoid)
+        if key in self.ambiguous_tract_keys:
+            return None
         return (
             self._shares(self._by_part.get((key, zip5), {}), range(2))
             or self._shares(self._by_tract.get(key, {}), range(2))
@@ -904,8 +907,10 @@ def _build_zip_cd119_table(
             if hud_rows
             else None
         )
+        # HUD's tract file files Wake Island under Honolulu; it has no district.
+        represented = not any(m["geoid_status"] == "non_represented_territory" for m in hud_rows)
         placed = [(row, census.districts(row["tract_geoid"], zip5)) for row in tracts.get(key, [])]
-        if placed and all(shares for _, shares in placed):
+        if represented and placed and all(shares for _, shares in placed):
             method = METHOD_TRACT
             totals: dict[str, dict[str, float]] = defaultdict(lambda: dict.fromkeys(ratios, 0.0))
             for row, shares in placed:
