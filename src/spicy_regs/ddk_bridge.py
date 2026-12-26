@@ -648,8 +648,8 @@ _TABLE_SCOPE_GUIDANCE: dict[str, _TableScopeGuidance] = {
         "limitations": (
             "Covers the 119th Congress, which ends on January 3, 2027. Several states, Texas and "
             "California among them, have new districts after that. Shares are estimates. Where our two "
-            "sources disagree, no row is marked as the main district. Rows with district_method "
-            "hud_district_file can follow older lines."
+            "sources disagree, no row is marked as the main district. A PO box ZIP Code can be in a "
+            "different district from the people who use it."
         ),
     },
     "cms_part_d_drug_spending": {

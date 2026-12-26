@@ -7396,14 +7396,14 @@
     },
     {
       "table": "geo_zip_cd119",
-      "label": "USPS ZIP to 119th Congressional District crosswalk",
-      "summary": "Offline HUD USPS crosswalk mapping 5-digit USPS ZIP codes to 119th U.S. Congressional Districts with residential, business, other, and total address allocation ratios. Enables plain SQL geographic aggregation of donors, nonprofits, lobbyists, and federal award recipients without per-row geocoding API calls or spatial extensions.",
-      "grain": "One (year, quarter, zip5, source_cd_geoid) address-allocation row from one quarterly HUD USPS crosswalk release.",
-      "technical_notes": null,
-      "coverage": "Not a range. Quarterly HUD USPS ZIP-to-Congressional-District crosswalk release scoped to the 119th Congress across the 50 states, District of Columbia, and U.S. territories; refreshed on a quarterly HUD cadence.",
+      "label": "ZIP Code to congressional district (119th Congress)",
+      "summary": "Which district of the 119th Congress (2025 to January 3, 2027) each ZIP Code is in, with the share of addresses in each when a ZIP Code crosses district lines. Useful for sharing out totals by district.",
+      "grain": "One ZIP Code and one district it reaches into, in one quarterly release.",
+      "technical_notes": "Each ZIP's addresses come from HUD's USPS ZIP-to-tract file. Each tract is placed in a district by 2020 Census housing on the Census Bureau's block file for the 119th Congress, measured inside the ZIP's own Census area (ZCTA) where there is one. HUD's own ZIP-to-district file isn't used for this, because it still puts some ZIP Codes on lines from before 2023. hud_primary_district_geoid keeps what it said.",
+      "coverage": "Not a range. One quarterly HUD USPS release, on the district lines of the 119th Congress, across the 50 states, District of Columbia, and U.S. territories.",
       "kind": "not_a_range",
-      "measured_on": "2026-12-24",
-      "data_quality": "Measured 2026-12-24 on the 2026Q3 local build: tot_ratio sums to 1.0 within 0.001 for all 39,336 ZIP codes (max deviation 1.11e-16); 3,444 PO-box-only or business-only ZIP codes have res_ratio = 0.0 and is_non_residential_zip = TRUE. HUD delegate aliases (1100, 6600, 7200, 7800; 418 rows) are normalized to Census 98 delegate codes (1198, 6698, 7298, 7898) in district_geoid while retaining source_cd_geoid verbatim; 5 tiny-share HUD unassigned-district rows (0012, 0045, 0048) and 1 non-represented Wake Island row (6800) are preserved with district_geoid = NULL so per-ZIP tot_ratio conservation holds exactly.",
+      "measured_on": "2026-12-26",
+      "data_quality": "Measured 2026-12-26 on the 2026Q3 build, 39,347 ZIP Codes. The main district is the one with the most 2020 housing for all but 110 of the ZIP Codes that can be checked (0.65% of housing units); most of those are close splits. In HUD's own file it was 611 (2.7%). Three ZIP Codes (06059, 23173, 78656) have no main district, because neither HUD file agrees with the housing. 15 ZIP Codes use HUD's district file. ZIP Codes without a Census ZIP area, such as PO box ZIP Codes, can't be checked. Some Washington, DC mail goes to offices in Maryland or Virginia, so the district's state can differ from state_abbr.",
       "columns": [
         "year",
         "quarter",
@@ -7426,7 +7426,12 @@
         "is_non_residential_zip",
         "source_sha256",
         "raw_source_sha256",
-        "geography_authority"
+        "geography_authority",
+        "congress",
+        "district_method",
+        "census_housing_share",
+        "hud_primary_district_geoid",
+        "census_source_sha256"
       ]
     },
     {

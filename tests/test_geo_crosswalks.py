@@ -748,6 +748,20 @@ def test_main_district_is_withheld_where_census_housing_contradicts_it(tmp_path:
     assert houston[0]["census_housing_share"] == 0.0
 
 
+def test_hud_district_stands_where_only_it_agrees_with_census_housing(tmp_path: Path):
+    # HUD's tract for 77020 lies in another district, but its district file names the one the housing is in.
+    parts = [part for part in _CENSUS_PARTS if part[1] != "77020"]
+    parts += [("48201211100", "77011", "4829", 500, 1200, 12), ("48201999900", "77020", "4818", 800, 1500, 10)]
+    corpus = _fixture_corpus(tmp_path)
+    _write_census_blocks(corpus, parts)
+    pipeline.build(corpus, tmp_path / "out", hud_period="2026q3")
+    rows = pq.read_table(tmp_path / "out/generation/geo_zip_cd119.parquet").to_pylist()
+    houston = {row["source_cd_geoid"]: row for row in rows if row["zip5"] == "77020"}
+    assert set(houston) == {"4818", "0048"}
+    assert houston["4818"]["is_primary_cd"] is True and houston["4818"]["census_housing_share"] == 1.0
+    assert {row["district_method"] for row in houston.values()} == {builder.METHOD_HUD}
+
+
 def _census_downloads(root: Path) -> dict[str, Path]:
     """The three Census downloads, in their published layouts."""
     root.mkdir(parents=True, exist_ok=True)

@@ -749,12 +749,9 @@ def _write_zip_groups(
                 max_dev[col] = max(max_dev[col], abs(sums[col] - 1.0))
 
         # Deterministic primary-target selection: highest tot_ratio, then res_ratio, bus_ratio, lexical code.
-        ranked = sorted(
-            members,
-            key=lambda m: (-m["tot_ratio"], -m["res_ratio"], -m["bus_ratio"], m[raw_col]),
-        )
+        ranked = sorted(members, key=lambda m: _zip_rank(m, raw_col))
         primary_code = ranked[0][raw_col]
-        if kind == "zip_cd119" and not _census_supports(ranked[0]):
+        if kind == "zip_cd119" and not _housing_supports(ranked[0]["census_housing_share"]):
             primary_code = None
         is_non_res = sums["res_ratio"] == 0.0
 
@@ -780,10 +777,20 @@ def _write_zip_groups(
     }
 
 
-def _census_supports(row: dict[str, Any]) -> bool:
-    """Whether 2020 Census housing allows this row to be the ZIP's main district; unknown counts as yes."""
-    share = row["census_housing_share"]
+def _housing_supports(share: float | None) -> bool:
+    """Whether the ZIP area's 2020 housing leaves room for this main district; no housing, no objection."""
     return share is None or share >= MIN_PRIMARY_HOUSING_SHARE
+
+
+def _zip_rank(row: dict[str, Any], source: str) -> tuple[Any, ...]:
+    """Sort key that puts a ZIP's main place first."""
+    return (-row["tot_ratio"], -row["res_ratio"], -row["bus_ratio"], row[source])
+
+
+def _main_district(rows: list[dict[str, Any]]) -> str | None:
+    if not rows:
+        return None
+    return min(rows, key=lambda row: _zip_rank(row, "source_cd_geoid"))["district_geoid"]
 
 
 def _tract_key(tract_geoid: str) -> str:
@@ -900,13 +907,7 @@ def _build_zip_cd119_table(
     for key in sorted(stated.keys() | tracts.keys()):
         zip5 = key[2]
         hud_rows = stated.get(key, [])
-        hud_primary = (
-            min(
-                hud_rows, key=lambda m: (-m["tot_ratio"], -m["res_ratio"], -m["bus_ratio"], m["source_cd_geoid"])
-            )["district_geoid"]
-            if hud_rows
-            else None
-        )
+        hud_primary = _main_district(hud_rows)
         # HUD's tract file files Wake Island under Honolulu; it has no district.
         represented = not any(m["geoid_status"] == "non_represented_territory" for m in hud_rows)
         placed = [(row, census.districts(row["tract_geoid"], zip5)) for row in tracts.get(key, [])]
@@ -933,6 +934,14 @@ def _build_zip_cd119_table(
                     "congressional_district": cd_code,
                     "geoid_status": status,
                 })
+            # HUD's tract file places a few ZIPs in the wrong tract; its district can still be right.
+            if (
+                hud_primary
+                and not _housing_supports(census.housing_share(zip5, _main_district(members)))
+                and _housing_supports(census.housing_share(zip5, hud_primary))
+            ):
+                method = METHOD_HUD
+                members = hud_rows
         elif hud_rows:
             method = METHOD_HUD
             members = hud_rows

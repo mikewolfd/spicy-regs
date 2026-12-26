@@ -17,7 +17,7 @@ HUD's ZIP-to-district file still puts some ZIP Codes on district lines from befo
 1. HUD's ZIP-to-tract file gives each ZIP's share of addresses in each 2020 Census tract.
 2. The Census block file gives each block's 119th district. A tract that crosses district lines is divided by 2020 housing units, counting only the blocks inside the ZIP's own Census area (ZCTA) where the two overlap.
 
-`district_method` says which method a row used. A ZIP keeps HUD's own district rows (`hud_district_file`) when any of its tracts can't be placed, or when HUD says it has no district, such as Wake Island. HUD's tract numbers for Connecticut use the new planning regions, so tracts are matched by state and tract number; a number that two tracts share is never guessed.
+`district_method` says which method a row used. A ZIP keeps HUD's own district rows (`hud_district_file`) when any of its tracts can't be placed, when HUD says it has no district, such as Wake Island, or when only HUD's main district passes the housing check below. HUD's tract numbers for Connecticut use the new planning regions, so tracts are matched by state and tract number; a number that two tracts share is never guessed.
 
 `census_housing_share` holds the share of the ZIP area's 2020 housing in that district, as a check. Where the main district would hold under 5% of it, no row has `is_primary_cd = TRUE`. The build stops if that happens for more than 1% of ZIP Codes. `hud_primary_district_geoid` keeps what HUD's district file said.
 
