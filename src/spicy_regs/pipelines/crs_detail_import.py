@@ -1,6 +1,6 @@
 """Build one ``crs-reports`` generation that adds retained report details to the published table.
 
-The scheduled rollup reads only the publisher's list. This reads detail originals the raw archive already holds, makes
+The scheduled rollup requests the pages it lacks. This reads detail originals the raw archive already holds, makes
 no origin request, and packages the result with every original it used. The build starts from the published
 table, carries its discovery cursor forward, and records the index it read, so the publisher refuses it once the
 scheduled rollup has published again.
@@ -23,8 +23,6 @@ from spicy_regs.transforms.build_crs_reports import OUTPUT, build_crs_reports
 from spicy_regs.transforms.government_source_shapes import CRS_SOURCE_SCHEMA
 
 FAMILY = "crs-reports"
-#: Decoded bytes the published table may reach; the scheduled rollup holds the result to its own lower default.
-MAX_PRIOR_BYTES = 512 * 1024 * 1024
 
 
 def selected_details(selection: list[dict], store) -> dict[str, tuple[Path, str]]:
@@ -68,7 +66,7 @@ def build(selection: list[dict], output_dir: Path, *, read_index: Path, prior_ta
             table = build_crs_reports(
                 output_dir, evidence=evidence, prior_subject=prior, refresh_list=False, detail_reports=list(details),
                 latest=True, detail_limit=len(details), retained_details=details, max_requests=0,
-                max_prior_bytes=MAX_PRIOR_BYTES, coverage=coverage,
+                coverage=coverage,
             )
         artifact = build_generation(
             output_dir / "generation",

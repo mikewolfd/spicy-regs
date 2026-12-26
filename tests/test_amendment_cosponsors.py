@@ -169,6 +169,6 @@ def test_both_lookups_reach_the_same_entries(tmp_path):
                        "AND withdrawal_date IS NULL ORDER BY item_ordinal").fetchall() == [("M000934",), ("B001310",)]
 
 
-def test_the_family_is_published_by_hand_with_its_declared_schema():
-    assert "amendment-cosponsors" in local_publication.LOCAL_FAMILIES
+def test_the_family_may_also_be_published_by_hand_with_its_declared_schema():
+    assert "amendment-cosponsors" in local_publication.HOSTED_FAMILIES_BY_HAND
     assert local_publication._family_schemas("amendment-cosponsors") == {"amendment_cosponsors": SCHEMA}

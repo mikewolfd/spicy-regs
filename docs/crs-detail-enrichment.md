@@ -3,7 +3,42 @@
 `build_crs_reports` keeps `(report_id, update_date)` as the report revision key.
 Its ordinary list refresh preserves qualified detail and source witnesses when
 that coordinate and the shared metadata agree. An explicit `detail_limit` adds a
-bounded detail pass; the scheduled rollup continues to request list metadata.
+bounded detail pass that refuses the build on a contradiction. The scheduled
+rollup uses `detail_budget` instead, described next.
+
+## What the nightly run does
+
+After the list merge, `run-rollup-crs-reports` reads the page of every report
+whose latest revision has none: new reports, reports with a new update time and
+earlier failures. Newest come first and failures last. `DetailBudget` holds one
+run to 300 pages, 450 requests (retries included) and 8 minutes; what is left is
+read the next night. Pages already in the table are never requested again.
+
+A page cannot stop the list refresh or remove a detail. A missing, late,
+oversized or contradictory page is recorded on its own row
+(`detail_attempt_state`, `detail_error`), the table publishes, and the run then
+ends as failed, which opens the CI alert. A page that already states the
+report's next revision waits one night for the list to catch up before it counts
+as a failure. A refused key ends the pass, not the run. Only a failure to retain
+an original stops the build, because its facts could not be proved.
+`acquisition-coverage` records `detail_selected`, `detail_attempted`,
+`detail_failed`, `detail_waiting`, `detail_left` and `detail_stopped`.
+
+`MAX_PRIOR_BYTES` (512 MiB of decoded Parquet) bounds the memory of the merge,
+which holds every row as Python values: about 6 MiB of process memory per
+decoded MiB, 3.2 GiB at the limit against 16 GiB on the runner. The table held
+106 MiB on 2026-12-26 and was gaining about 7 MiB a month. Past the limit the
+run fails and the published table stands; the fix then is a merge that streams
+the untouched rows, not a higher number.
+
+**Known gap: a page edited without a new update time is not read again.** Of
+12,687 pages read in both September and December 2026 with the same update time,
+140 differed: 139 in `authors`, mostly a name removed, and one in `formats`. No
+summary, title or topic differed. Finding them takes a request for every report,
+and the merge refuses such a change at an unchanged update time, so `authors`
+states the page as first read.
+
+## Build a cohort by hand
 
 ```python
 from spicy_regs.transforms.build_crs_reports import build_crs_reports
@@ -41,8 +76,7 @@ memory.
 
 ## Publish retained details by hand
 
-The scheduled rollup reads only the list, so details already in the raw archive
-are added by one hand build. It starts from the published table, makes no origin
+Details already in the raw archive are added by one hand build. It starts from the published table, makes no origin
 request, carries the discovery cursor forward and pins every original it used:
 
 ```sh

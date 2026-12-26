@@ -131,6 +131,7 @@ run-rollup-ofac-sanctions = "spicy_regs.pipelines.rollups.source_refreshes:ofac_
 run-rollup-fara = "spicy_regs.pipelines.rollups.source_refreshes:fara_app"
 run-rollup-grants-opportunities = "spicy_regs.pipelines.rollups.source_refreshes:grants_opportunities_app"
 run-rollup-executive-orders = "spicy_regs.pipelines.rollups.source_refreshes:executive_orders_app"
+run-rollup-amendment-cosponsors = "spicy_regs.pipelines.rollups.source_refreshes:amendment_cosponsors_app"
 run-rollup-house-disbursements = "spicy_regs.pipelines.rollups.source_refreshes:house_disbursements_app"
 run-rollup-fec-financial-profiles = "spicy_regs.pipelines.rollups.source_refreshes:fec_financial_profiles_app"
 run-rollup-congress-sessions = "spicy_regs.pipelines.rollups.source_refreshes:congress_sessions_app"
