@@ -3357,6 +3357,7 @@ _COPIED_ID_LINKS: tuple[tuple[str, str, str, Mapping[str, str] | None, str], ...
 #: of ID, each named by another column; a list, where every item is an ID; and three keys that ``table_joins`` files
 #: under processing. Counted on live data on 2026-12-26 (docs/evidence/join-missing-links-2026-12-26.json).
 #: Each is (table, path, other table, its column, condition, cardinality, meaning).
+#: A cardinality ending in ``one`` needs the other table's declared key; ``record_issues`` declares volume and issue.
 _CATALOG_LINKS: tuple[
     tuple[str, tuple[Mapping[str, Any], ...], str, str, Mapping[str, str] | None, str, str], ...
 ] = (
@@ -3379,7 +3380,7 @@ _CATALOG_LINKS: tuple[
     ("comment_periods", ({"field": "rins"}, {"each": True}), "regulatory_agenda_items", "rin",
      None, "many_to_many", "The planned rules that the comment period is for."),
     ("house_communications", ({"field": "record_package_id"},), "record_issues", "package_id",
-     None, "many_to_one", "The issue of the Congressional Record that lists the communication."),
+     None, "unknown", "The issue of the Congressional Record that lists the communication."),
     ("scorecard_snapshots", ({"field": "scorecard_id"},), "scorecards", "scorecard_id",
      None, "many_to_one", "The scorecard that the copy is of."),
     ("native_legal_references", ({"field": "scope_id"},), "native_legal_reference_reads", "scope_id",
