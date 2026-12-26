@@ -47,6 +47,7 @@ SCHEDULED = {
     "fec-financial-profiles": "51 11 * * *",
     "grants-opportunities": "47 11 * * *",
     "house-disbursements": "29 13 * * 1",
+    "amendment-cosponsors": "7 5 * * *",
     "ofac-sanctions": "17 22 * * *",
     "administration-policy": "13 23 * * *",
     "fara": "23 11 * * 0",
