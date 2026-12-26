@@ -278,7 +278,7 @@
               "value": "DATE"
             }
           ],
-          "description": "Day the member left the seat in this Congress, or is due to. A vote on this day belongs to whoever comes next."
+          "description": "Day the member left the seat in this Congress, or is due to. A member who left early may still have voted on this day."
         },
         {
           "name": "member_order",
@@ -366,7 +366,7 @@
         {
           "vendor": "spicy-regs",
           "property": "technicalNotes",
-          "value": "Built by `build_house_district_members` from the House terms in `member_terms`, in the same run that writes them. A term belongs to the Congress it starts in, and to each later one it reaches by more than 30 days, as Puerto Rico's four-year terms do. Join `geo_zip_congressional_districts` on (`congress`, `district_geoid`); `member_vote_terms` and `member_terms` on (`bioguide_id`, `term_index`); `fec_election_results` on (`state_abbr`, `election_district`, `election_year`) = (`state`, `district`, `source_cycle`)."
+          "value": "Built by `build_house_district_members` from the House terms in `member_terms`, in the same run that writes them. A term belongs to the Congress it starts in, and to each later one it reaches by more than 30 days, as some of Puerto Rico's four-year terms do. Join `geo_zip_congressional_districts` on (`congress`, `district_geoid`); `member_vote_terms` and `member_terms` on (`bioguide_id`, `term_index`); `fec_election_results` on (`state_abbr`, `election_district`, `election_year`) = (`state`, `district`, `source_cycle`)."
         },
         {
           "vendor": "ddk",
@@ -1474,7 +1474,7 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "ced95071234ab771990ca3ea29cc8758cc26b54df81e21071ca75946d30b406d"
+      "value": "e7953d002ef0ab4b8c0e4e470f14a9da75ee714ff4dce5863bdabeafc9f398ec"
     },
     {
       "vendor": "spicy-regs",

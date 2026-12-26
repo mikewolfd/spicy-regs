@@ -8,9 +8,11 @@ Who held each House seat in each Congress since 1989, with their party and the d
 
 **One row.** One member's term in one House seat in one Congress.
 
-**Technical notes.** Built by `build_house_district_members` from the House terms in `member_terms`, in the same run that writes them. A term belongs to the Congress it starts in, and to each later one it reaches by more than 30 days, as Puerto Rico's four-year terms do. Join `geo_zip_congressional_districts` on (`congress`, `district_geoid`); `member_vote_terms` and `member_terms` on (`bioguide_id`, `term_index`); `fec_election_results` on (`state_abbr`, `election_district`, `election_year`) = (`state`, `district`, `source_cycle`).
+**Technical notes.** Built by `build_house_district_members` from the House terms in `member_terms`, in the same run that writes them. A term belongs to the Congress it starts in, and to each later one it reaches by more than 30 days, as some of Puerto Rico's four-year terms do. Join `geo_zip_congressional_districts` on (`congress`, `district_geoid`); `member_vote_terms` and `member_terms` on (`bioguide_id`, `term_index`); `fec_election_results` on (`state_abbr`, `election_district`, `election_year`) = (`state`, `district`, `source_cycle`).
 
 **Coverage.** Derived, and bounded by the community list of members: every House term from the 101st Congress (January 3, 1989) to the sitting one, including delegates and Puerto Rico's Resident Commissioner. A seat has no row for days when it was vacant. Members of a new Congress appear once the list states their terms. *(measured 2026-12-26)*
+
+**Data quality.** Measured 2026-12-26: 8,534 rows, all 435 voting seats in every Congress from the 101st to the 119th, with no overlaps. Of 8,459 members who voted in a Congress, 8,455 are here. The other four have 5 vote rows between them: three are Not Voting on a new Congress's first roll call by members who never took the seat, and two are 2005 votes that appear under the late Robert Matsui's ID. FEC results from 2016 to 2022 match 1,762 of 1,764 seats; Puerto Rico didn't vote for its seat in 2018 and 2022. In North Carolina's 9th District the 2018 result was thrown out, and the member won a new election in 2019.
 
 - **Parquet file:** `house_district_members.parquet`
 - **MCP `query_sql` support:** Configured; requires an available artifact.
@@ -29,7 +31,7 @@ Who held each House seat in each Congress since 1989, with their party and the d
 | `member_name` | `VARCHAR` | The member's name, as the community list gives it. |
 | `party` | `VARCHAR` | The party the list gives for the whole term. A member who changed party during it has dated entries in `member_party_affiliations`. |
 | `service_start` | `DATE` | First day the member held the seat in this Congress. |
-| `service_end` | `DATE` | Day the member left the seat in this Congress, or is due to. A vote on this day belongs to whoever comes next. |
+| `service_end` | `DATE` | Day the member left the seat in this Congress, or is due to. A member who left early may still have voted on this day. |
 | `member_order` | `INTEGER` | 1 for the seat's first member in this Congress, 2 for the next one, and so on. |
 | `seat_member_count` | `INTEGER` | How many members held the seat in this Congress so far. More than 1 means it changed hands. |
 | `election_year` | `INTEGER` | Year of the general election that filled this Congress, such as 2022 for the 118th. A member who joined later won a special election. |

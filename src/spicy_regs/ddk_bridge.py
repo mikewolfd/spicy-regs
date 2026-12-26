@@ -668,9 +668,9 @@ _TABLE_SCOPE_GUIDANCE: dict[str, _TableScopeGuidance] = {
         "usage": (
             "Pick one congress first. From a ZIP Code, match congress and district_geoid in ZIP Code to "
             "congressional district, by Congress. For that member's votes, match bioguide_id and term_index in "
-            "Votes matched to members' terms, and keep votes from service_start up to service_end. For the "
-            "election that filled that Congress, match state_abbr, election_district and election_year in the "
-            "FEC's election results."
+            "Votes matched to members' terms. For Puerto Rico, whose terms can span two Congresses, also keep "
+            "only votes between service_start and service_end. For the election that "
+            "filled that Congress, match state_abbr, election_district and election_year in the FEC's results."
         ),
         "limitations": (
             "A seat that changed hands has a row for each member, so count seats by district_geoid, not by row. "
