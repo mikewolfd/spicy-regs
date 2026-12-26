@@ -1,10 +1,12 @@
 """SEC native observation delivery and ordinary consumer failure controls."""
 
 from copy import deepcopy
+from datetime import date, timedelta
 import hashlib
 import json
 import shutil
 from pathlib import Path
+from typing import Any
 
 import duckdb
 import pyarrow.parquet as pq
@@ -547,3 +549,180 @@ def test_non_xbrl_filer_404_companyfacts_empty_facts_and_bulk_no_companyfacts(tm
             )["outcome"]
             == "selected"
         )
+
+
+def test_bulk_public_companies_keep_reports_only_and_sort_by_company(tmp_path, monkeypatch):
+    from zipfile import ZIP_DEFLATED, ZipFile
+
+    from spicy_regs.pipelines.sec_edgar import build_bulk
+    from spicy_regs.transforms.build_sec_edgar import REPORT_FORMS
+
+    raw = tmp_path / "raw"
+    monkeypatch.setenv("SPICYGOV_RAW_ROOT", str(raw))
+    template = json.loads((FIXTURES / "submissions.json").read_text())
+
+    def filer(issuer, filings):
+        value = deepcopy(template)
+        value["cik"], value["name"] = issuer, f"FILER {int(issuer)}"
+        columns = value["filings"]["recent"]
+        row = {key: values[0] for key, values in columns.items()}
+        rows = [
+            {**row, "accessionNumber": f"{issuer}-24-{n:06d}", "form": form, "filingDate": filed}
+            for n, (form, filed) in enumerate(filings)
+        ]
+        value["filings"] = {"recent": {key: [item[key] for item in rows] for key in columns}, "files": []}
+        return json.dumps(value)
+
+    sub_zip, facts_zip = tmp_path / "submissions.zip", tmp_path / "companyfacts.zip"
+    with ZipFile(sub_zip, "w", compression=ZIP_DEFLATED) as zf:
+        zf.writestr("CIK0000000009.json", filer("0000000009", [("8-K", "2024-01-02"), ("10-Q/A", "2024-05-01"), ("4", "2024-06-01")]))
+        zf.writestr("CIK0000000002.json", filer("0000000002", [("10-K", "2024-02-01"), ("6-K", "2024-03-01")]))
+        # An insider, a company whose only annual report is too old, and one with event reports alone.
+        zf.writestr("CIK0000000003.json", filer("0000000003", [("4", "2024-02-01")]))
+        zf.writestr("CIK0000000004.json", filer("0000000004", [("8-K", "2024-02-01"), ("10-K", "2019-02-01")]))
+        zf.writestr("CIK0000000005.json", filer("0000000005", [("8-K", "2024-02-01")]))
+        zf.writestr("placeholder.txt", "")
+    with ZipFile(facts_zip, "w", compression=ZIP_DEFLATED) as zf:
+        zf.writestr("CIK0000320193.json", (FIXTURES / "companyfacts.json").read_text())
+
+    options: dict[str, Any] = dict(
+        filing_start="2023-01-01", filing_end="2024-12-31", fact_start="2023-01-01", fact_end="2024-12-31",
+        archive_root=raw, public_companies=True,
+    )
+    out = tmp_path / "public"
+    build_bulk(sub_zip, facts_zip, CONCEPTS, out, forms=REPORT_FORMS, **options)
+    rows = pq.read_table(out / "generation" / "sec_filings.parquet", columns=["cik", "form"]).to_pylist()
+    assert [(row["cik"], row["form"]) for row in rows] == [
+        ("0000000002", "6-K"), ("0000000002", "10-K"), ("0000000009", "10-Q/A"), ("0000000009", "8-K"),
+    ]
+    assert set(pq.read_table(out / "generation" / "sec_issuer_sources.parquet")["cik"].to_pylist()) == {
+        "0000000002", "0000000009",
+    }
+
+    with pytest.raises(ValueError, match="not both"):
+        build_bulk(sub_zip, facts_zip, CONCEPTS, tmp_path / "both", ciks=["2"], **options)
+
+
+def test_bulk_reads_repeated_filings_once_and_refuses_disagreement(tmp_path, monkeypatch):
+    """The SEC repeats some filings on two pages, and closes some page inventories a day early."""
+    from zipfile import ZipFile
+
+    from spicy_regs.pipelines.sec_edgar import build_bulk
+
+    raw = tmp_path / "raw"
+    monkeypatch.setenv("SPICYGOV_RAW_ROOT", str(raw))
+    root = json.loads((FIXTURES / "submissions.json").read_text())
+    columns = root["filings"]["recent"]
+    page = "CIK0000320193-submissions-001.json"
+    newest = max(columns["filingDate"])
+    root["filings"]["files"] = [
+        {
+            "name": page,
+            "filingCount": len(columns["form"]),
+            "filingFrom": min(columns["filingDate"]),
+            "filingTo": str(date.fromisoformat(newest) - timedelta(days=1)),
+        }
+    ]
+
+    def build(name, repeated):
+        sub_zip, facts_zip = tmp_path / f"{name}-submissions.zip", tmp_path / f"{name}-companyfacts.zip"
+        with ZipFile(sub_zip, "w") as zf:
+            zf.writestr("CIK0000320193.json", json.dumps(root))
+            zf.writestr(page, json.dumps(repeated))
+        with ZipFile(facts_zip, "w") as zf:
+            zf.writestr("CIK0000320193.json", (FIXTURES / "companyfacts.json").read_text())
+        build_bulk(
+            sub_zip, facts_zip, CONCEPTS, tmp_path / name, filing_start="2023-01-01", filing_end="2024-12-31",
+            fact_start="2023-01-01", fact_end="2024-12-31", archive_root=raw,
+        )
+        return pq.read_table(tmp_path / name / "generation" / "sec_filings.parquet")["accession"].to_pylist()
+
+    renamed = {**columns, "primaryDocument": ["other.htm"] * len(columns["form"])}
+    accessions = build("same", renamed)
+    assert accessions and len(accessions) == len(set(accessions))
+    with pytest.raises(ValueError, match="disagree about accession"):
+        build("other-form", {**columns, "form": ["10-Q"] * len(columns["form"])})
+
+
+def test_bulk_reads_facts_without_a_cik_and_nulls_impossible_fiscal_years(tmp_path, monkeypatch):
+    from zipfile import ZipFile
+
+    from spicy_regs.pipelines.sec_edgar import build_bulk
+
+    raw = tmp_path / "raw"
+    monkeypatch.setenv("SPICYGOV_RAW_ROOT", str(raw))
+    sub_zip, facts_zip = tmp_path / "submissions.zip", tmp_path / "companyfacts.zip"
+    facts = json.loads((FIXTURES / "companyfacts.json").read_text())
+    del facts["cik"]
+    years = iter([0, 43465])
+    for rows in facts["facts"]["us-gaap"]["Assets"]["units"].values():
+        for row in rows:
+            row["fy"] = next(years, row.get("fy"))
+    with ZipFile(sub_zip, "w") as zf:
+        root = json.loads((FIXTURES / "submissions.json").read_text())
+        root["filings"]["files"] = []
+        zf.writestr("CIK0000320193.json", json.dumps(root))
+    with ZipFile(facts_zip, "w") as zf:
+        zf.writestr("CIK0000320193.json", json.dumps(facts))
+    build_bulk(
+        sub_zip, facts_zip, CONCEPTS, tmp_path / "out", filing_start="2000-01-01", filing_end="2030-12-31",
+        fact_start="2000-01-01", fact_end="2030-12-31", archive_root=raw,
+    )
+    rows = pq.read_table(tmp_path / "out" / "generation" / "sec_reported_facts.parquet").to_pylist()
+    assert rows and {row["cik"] for row in rows} == {"0000320193"}
+    nulled = [json.loads(row["context_json"])["fy"] for row in rows if row["fiscal_year"] is None]
+    assert {0, 43465} <= set(nulled)
+    assert all(row["fiscal_year"] is None or 1900 <= row["fiscal_year"] <= 2200 for row in rows)
+
+
+def test_bulk_public_companies_leave_out_edgar_test_filings(tmp_path, monkeypatch):
+    """Test filings sit beside real ones, some under a real company's name."""
+    from zipfile import ZipFile
+
+    from spicy_regs.pipelines.sec_edgar import build_bulk
+
+    raw = tmp_path / "raw"
+    monkeypatch.setenv("SPICYGOV_RAW_ROOT", str(raw))
+    template = json.loads((FIXTURES / "submissions.json").read_text())
+    columns = template["filings"]["recent"]
+    first = {key: values[0] for key, values in columns.items()}
+
+    def filer(issuer, filings):
+        rows = [
+            {**first, "form": form, "filingDate": "2024-05-01", "accessionNumber": number, "primaryDocument": document}
+            for form, number, document in filings
+        ]
+        recent = {key: [row[key] for row in rows] for key in columns}
+        return json.dumps({**template, "cik": issuer, "filings": {"recent": recent, "files": []}})
+
+    real, tester = "0000000002", "0000000007"
+    sub_zip, facts_zip = tmp_path / "submissions.zip", tmp_path / "companyfacts.zip"
+    with ZipFile(sub_zip, "w") as zf:
+        own = [("10-Q", f"{real}-24-{n:06d}", "q.htm") for n in range(1, 13)]
+        zf.writestr(f"CIK{real}.json", filer(real, [
+            *own,
+            ("10-Q/A", f"{real}-24-000099", "test5.txt"),  # One slip doesn't make its login a test login.
+            ("10-K/A", f"{real}-24-808384", "am.htm"),
+            ("8-K", "9999999997-24-800580", "a.paper"),
+            ("10-K/A", f"{tester}-24-000004", "fund.htm"),
+        ]))
+        zf.writestr(f"CIK{tester}.json", filer(tester, [
+            ("20-F/A", f"{tester}-24-000001", "test1.txt"), ("10-K", f"{tester}-24-000002", "doc1.txt"),
+        ]))
+    facts = json.loads((FIXTURES / "companyfacts.json").read_text())
+    observations = facts["facts"]["us-gaap"]["Assets"]["units"]["USD"]
+    observations[:] = [
+        {**observations[0], "end": "2024-03-31", "accn": f"{real}-24-{number}"} for number in ("000001", "808384")
+    ]
+    facts["cik"] = int(real)
+    with ZipFile(facts_zip, "w") as zf:
+        zf.writestr(f"CIK{real}.json", json.dumps(facts))
+    build_bulk(
+        sub_zip, facts_zip, [("us-gaap", "Assets")], tmp_path / "out", filing_start="2023-01-01",
+        filing_end="2024-12-31", fact_start="2023-01-01", fact_end="2024-12-31", archive_root=raw,
+        public_companies=True,
+    )
+    generation = tmp_path / "out" / "generation"
+    kept = pq.read_table(generation / "sec_filings.parquet").to_pylist()
+    assert {row["accession"] for row in kept} == {number for _, number, _ in own} | {"9999999997-24-800580"}
+    assert pq.read_table(generation / "sec_reported_facts.parquet")["accession"].to_pylist() == [f"{real}-24-000001"]
