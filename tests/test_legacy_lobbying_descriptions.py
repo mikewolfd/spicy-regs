@@ -61,10 +61,11 @@ def test_native_lobbying_subject_does_not_reintroduce_historical_fields(monkeypa
     assert 'legacy_column_descriptions' not in result['metadata']
     reply = json.dumps(result, separators=(',', ':'))
     assert 'legacy_column_descriptions' not in mcp_server._table_metadata()['lobbying_filings']
-    # A compact reply, not the full detail: 16,826 characters after adding the two cross-family incoming joins to
+    # A compact reply, not the full detail: 18,690 with the ZIP link to the table of districts by Congress (2026-12-26);
+    # 16,826 characters after adding the two cross-family incoming joins to
     # lobbying_filings (ss-1z3l, 2026-12-03); 14,094 with the 28 government-sources/2 columns (ss-hqoi, 2026-10-30);
     # 12,000 bounded the 13 columns of /1.
-    assert len(reply) < 18500
+    assert len(reply) < 19000
 
 
 @pytest.mark.parametrize('layout', ['published-native', 'local-native'])

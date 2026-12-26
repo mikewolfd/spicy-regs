@@ -3255,16 +3255,21 @@ def _joins() -> dict:
 
 
 #: The longest measurement field a detailed reply repeats. A split table's measurement names every file it read,
-#: twice: in ``child_urls`` and inside ``sql``. For court_opinion_texts that made one reply 69,748 characters.
-MEASUREMENT_FIELD_CHARS = 2_000
+#: twice: in ``child_urls`` and inside ``sql``. For court_opinion_texts that made one reply 69,748 characters. At
+#: 1,000 the measurement SQL is always held out: every link repeats the same query, and a table with ten links filled
+#: most of its reply with it (irs_eo_bmf, 2026-12-26).
+MEASUREMENT_FIELD_CHARS = 1_000
 
 
 def _bounded_measurement(measurement: dict) -> dict:
-    """The measurement, with each over-long field replaced by its size and the repository file that holds it whole."""
+    """The measurement, with each over-long field replaced by its size and the repository file that holds it whole.
+
+    ``normalization`` is left out, because the join beside it states the same one.
+    """
     held_in = measurement.get("receipt") or "src/spicy_regs/table_joins.json"
     return {key: value if (size := len(json.dumps(value, ensure_ascii=False))) <= MEASUREMENT_FIELD_CHARS
             else {"status": "too_long_for_reply", "characters": size, "held_in": held_in}
-            for key, value in measurement.items()}
+            for key, value in measurement.items() if key != "normalization"}
 
 
 def _table_joins(table: str, *, measurements: bool) -> dict:

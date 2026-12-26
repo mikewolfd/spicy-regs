@@ -725,6 +725,61 @@
           ]
         },
         {
+          "id": "fk-gsa_iolp_leases-zip_code-to-geo_zip_congressional_districts-zip5",
+          "type": "foreignKey",
+          "from": "gsa_iolp_leases.zip_code",
+          "to": "geo_zip_congressional_districts.zip5",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "scope"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "many"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 3197
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 6
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 99.8123
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "geo-crosswalks"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "keyNormalization",
+              "value": {
+                "child_transforms": [
+                  "zip5"
+                ],
+                "parent_transforms": [
+                  "identity"
+                ]
+              }
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "The first five digits of the ZIP Code match. Pick one congress first, then weight by tot_ratio."
+            }
+          ]
+        },
+        {
           "id": "fk-gsa_iolp_leases-snapshot_id_location_code-to-gsa_iolp_properties-snapshot_id_location_code",
           "type": "foreignKey",
           "from": [
@@ -1655,6 +1710,61 @@
           ]
         },
         {
+          "id": "fk-gsa_iolp_properties-zip_code-to-geo_zip_congressional_districts-zip5",
+          "type": "foreignKey",
+          "from": "gsa_iolp_properties.zip_code",
+          "to": "geo_zip_congressional_districts.zip5",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "scope"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "many"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 3431
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 8
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 99.7668
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "geo-crosswalks"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "keyNormalization",
+              "value": {
+                "child_transforms": [
+                  "zip5"
+                ],
+                "parent_transforms": [
+                  "identity"
+                ]
+              }
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "The first five digits of the ZIP Code match. Pick one congress first, then weight by tot_ratio."
+            }
+          ]
+        },
+        {
           "id": "fk-gsa_iolp_properties-snapshot_id-to-gsa_iolp_snapshots-snapshot_id",
           "type": "foreignKey",
           "from": "gsa_iolp_properties.snapshot_id",
@@ -1998,7 +2108,7 @@
     {
       "vendor": "spicy-regs",
       "property": "tableJoinsSha256",
-      "value": "c58e4aaaf8017b5af530e96004193de4cceded7c51aea544f79e374469785429"
+      "value": "9088153ff7d853fe8c60c4e187ae6deb528833b5f0ccf7f312efe7f26ae2b96a"
     }
   ]
 }
