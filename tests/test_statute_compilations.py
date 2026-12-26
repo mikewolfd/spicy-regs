@@ -30,6 +30,7 @@ from spicy_regs.transforms.build_statute_compilations import (
     SECTIONS,
     SECTIONS_SCHEMA,
     _enacted_public_law,
+    _parse_public_law_pair,
     _statutes_at_large_cite,
     build_statute_compilations,
 )
@@ -239,7 +240,7 @@ def test_build_statute_compilations_extracts_uslm_dtd_stub_and_quirks(tmp_path: 
     assert stub["body_present"] is False
     assert stub["text_outcome"] == "stub"
     assert stub["section_count"] == 0
-    assert stub["current_through_public_laws"] == []
+    assert _parse_public_law_pair(*stub["current_through_public_laws"]) == (119, 103)
     assert stub["current_through_law_number"] == "119-103"
     assert stub["current_through_law_id"] == "119-public-103"
     assert stub["current_through_date"] == date(2026, 9, 2)
@@ -442,14 +443,67 @@ def test_enacted_public_law_defends_against_private_law_and_stat_volume_upper():
     assert _statutes_at_large_cite(("76a stat. 999, as amended",)) == "76A Stat. 999"
 
 
+def _moved_citation(note: str, *, congress: str = "111", meta: str = "<docNumber/>") -> dict:
+    """A compilation in GPO's layout since 2026-09-25: an empty ``docNumber``, the law cited only in the preface."""
+    body = f"""<statuteCompilation xmlns="http://schemas.gpo.gov/xml/uslm" xmlns:dc="http://purl.org/dc/elements/1.1/">
+  <meta><dc:title>Moved Act</dc:title>{meta}<dc:type>Statute Compilation</dc:type>
+    <property role="fileId">9307</property><congress>{congress}</congress></meta>
+  <preface><citationNote>{note}</citationNote>
+    <editionNote>[As Amended Through <currentThroughPublicLaw>P.L. 119\u2013163</currentThroughPublicLaw>]</editionNote>
+  </preface>
+  <main><section><num value="1">SECTION 1.</num><content>Text.</content></section></main>
+</statuteCompilation>""".encode()
+    row, _ = comps_transform.parse_compilation_xml(
+        body, selection=comps_transform.StatuteCompilationSelection(9307), member_name="COMPS-9307.xml",
+        member_sha256="sha256:0", archive_sha256="sha256:0", source_url="https://example.test", observed_at=OBSERVED_AT)
+    return row
+
+
+@pytest.mark.parametrize(("note", "congress", "law"), [
+    # COMPS-9307, 10236 and 10237 as published on 2026-12-18; the last spells the law "Pub. L.".
+    ("[<citableAs>Public Law 111\u2013148</citableAs>, Enacted <date date='2010-03-23'>March 23, 2010</date>]", "111", "111-148"),
+    ("[(<citableAs>P.L. 107\u2013171</citableAs>, <citableAs>116 Stat. 134</citableAs>)]", "107", "107-171"),
+    ("[<citableAs>Pub. L. 110\u2013234</citableAs>; <citableAs>122 Stat. 936</citableAs>]", "110", "110-234"),
+    # The enacting law leads; the laws that amended it follow.
+    ("[<citableAs>P.L. 99\u2013603</citableAs>, <citableAs>P.L. 100\u2013525</citableAs>]", "99", "99-603"),
+    # Another Congress's law, a private law and a chapter are not this Act's Public Law.
+    ("[<citableAs>P.L. 110\u2013234</citableAs>]", "111", None),
+    ("[<citableAs>Private Law 111\u20131</citableAs>]", "111", None),
+    ("[<citableAs>Chapter 531 of the 74th Congress</citableAs>]", "74", None),
+])
+def test_the_enacting_law_is_read_from_the_preface_when_meta_omits_it(note, congress, law):
+    row = _moved_citation(note, congress=congress)
+    assert row["enacted_law_number"] == law
+    assert row["enacted_law_id"] == (law and law.replace("-", "-public-"))
+    assert row["doc_number"] is None and row["citable_as"]
+    assert row["current_through_public_laws"] == ["P.L. 119\u2013163"]
+    assert row["current_through_law_number"] == "119-163"
+
+
+def test_the_preface_fills_the_statutes_at_large_cite_and_never_overrides_meta():
+    note = "[(<citableAs>P.L. 111\u2013171</citableAs>, <citableAs>116 Stat. 134</citableAs>)]"
+    assert _moved_citation(note)["statutes_at_large_cite"] == "116 Stat. 134"
+    stated = _moved_citation(note, meta="<citableAs>Public Law 111\u2013148</citableAs><docNumber>148</docNumber>")
+    assert (stated["enacted_law_number"], stated["citable_as"]) == ("111-148", ["Public Law 111\u2013148"])
+    private = _moved_citation(note, meta="<citableAs>Private Law 111\u20131</citableAs>")
+    assert private["enacted_law_number"] is None
+
+
+def test_the_preface_supplies_a_stat_cite_that_the_meta_citations_lack():
+    # COMPS-264: meta cites only the chapter.
+    row = _moved_citation("[(<citableAs>48 Stat. 1216</citableAs>)]", congress="73",
+                          meta="<citableAs>Chapter 750, as amended</citableAs>")
+    assert (row["statutes_at_large_cite"], row["citable_as"]) == ("48 Stat. 1216", ["Chapter 750, as amended"])
+
+
 def test_parser_version_changes_with_reader_version_and_source_modules(monkeypatch):
     baseline = comps_pipeline._parser_version()
     assert baseline.startswith(f"{READER_VERSION}:sha256:")
 
-    monkeypatch.setattr(comps_transform, "READER_VERSION", "statute-compilations-uslm-v2")
+    monkeypatch.setattr(comps_transform, "READER_VERSION", "statute-compilations-uslm-v3")
     bumped_reader = comps_pipeline._parser_version()
     assert bumped_reader != baseline
-    assert bumped_reader.startswith("statute-compilations-uslm-v2:sha256:")
+    assert bumped_reader.startswith("statute-compilations-uslm-v3:sha256:")
 
 
 def _wire_remote_store(monkeypatch: pytest.MonkeyPatch, store: Store, base_url: str = "https://example.test") -> None:
