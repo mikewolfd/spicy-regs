@@ -164,7 +164,16 @@ def test_maintained_crs_entrypoint_uses_only_selected_evidence_after_conversion_
     monkeypatch.setenv("R2_ACCESS_KEY_ID", "test")
     monkeypatch.delenv("CRS_REPORTS_RECONCILE", raising=False)
     monkeypatch.delenv("CRS_REPORTS_SINCE", raising=False)
+    class Pages:
+        def __init__(self, **_):
+            pass
+
+        def read(self, row):
+            report = {"id": row["report_id"], "summary": "Text"}
+            return {"state": "ok", "report": report, "version": 1, "witnesses": [], "error": None}
+
     monkeypatch.setattr(module, "CrsReportsReader", Reader)
+    monkeypatch.setattr(module, "CrsReportDetailReader", Pages)
     monkeypatch.setattr(generations, "build_generation", generation)
     monkeypatch.setattr(pub.httpx, "stream", stream)
     monkeypatch.setattr(r2, "get_r2_client", lambda: store)

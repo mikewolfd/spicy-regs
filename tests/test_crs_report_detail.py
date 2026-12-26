@@ -250,3 +250,148 @@ def test_list_version_change_without_qualified_detail_refuses(tmp_path, monkeypa
     incoming[0]["version"] = 3
     with pytest.raises(GovernmentShapeError, match="prior preserved"):
         refresh(tmp_path, path)
+
+
+@pytest.fixture
+def scheduled(tmp_path, monkeypatch):
+    """The scheduled pass over a retained table: ``pages`` maps a report to its page, a status, or an exception."""
+    from spicy_regs.source_evidence import CaptureEvidence
+
+    module = importlib.import_module("spicy_regs.transforms.build_crs_reports")
+    monkeypatch.setenv("SPICYGOV_RAW_ROOT", str(tmp_path / "raw"))
+    monkeypatch.setattr("spicy_docs.transport.retry.time.sleep", lambda _: None)
+    monkeypatch.setattr(module.r2, "download", lambda *_: False)
+    listed: list[dict[str, Any]] = []
+    pages: dict[str, Any] = {}
+    asked: list[str] = []
+    monkeypatch.setattr(module.CrsReportsReader, "iter_records", lambda self: iter(listed))
+
+    def handler(request):
+        report_id = request.url.path.rsplit("/", 1)[-1]
+        asked.append(report_id)
+        page = pages[report_id]
+        if isinstance(page, Exception):
+            raise page
+        return httpx.Response(page) if isinstance(page, int) else httpx.Response(200, json={"CRSReport": page})
+
+    def refresh(key: str | None = "test-key", **budget):
+        asked.clear()
+        output = tmp_path / module.OUTPUT
+        if output.exists():
+            shutil.copyfile(output, tmp_path / "_crs_prior.parquet")
+        evidence, coverage = CaptureEvidence(tmp_path, "crs-reports"), {}
+        path = module.build_crs_reports(tmp_path, evidence=evidence, coverage=coverage, detail_api_key=key,
+                                        detail_budget=module.DetailBudget(**budget),
+                                        detail_transport=httpx.MockTransport(handler))
+        evidence.finish()  # A page failure must not leave evidence that cannot seal.
+        return {(row["report_id"], row["update_date"][:10]): row for row in literal(path)}, coverage
+
+    def add(report_id, day="2026-10-01", **page):
+        stamp = {"id": report_id, "updateDate": f"{day}T00:00:00Z"}
+        listed.append({**LIST, **stamp})
+        pages[report_id] = {**DETAIL, **stamp, **page}
+
+    return refresh, add, pages, asked, listed
+
+
+def test_the_scheduled_pass_reads_new_and_changed_reports_only(scheduled):
+    refresh, add, pages, asked, listed = scheduled
+    add("R1")
+    add("R2", "2026-10-02")
+    rows, coverage = refresh()
+    assert asked == ["R2", "R1"]  # Newest first.
+    assert {row["detail_state"] for row in rows.values()} == {"ok"}
+    assert refresh()[1]["detail_requests"] == 0
+    listed.clear()
+    add("R1", "2026-10-09", summary="Second edition")
+    rows, coverage = refresh()
+    assert asked == ["R1"] and coverage["detail_failed"] == 0
+    assert (rows["R1", "2026-10-01"]["summary"], rows["R1", "2026-10-09"]["summary"]) == (
+        "Source summary", "Second edition")
+
+
+@pytest.mark.parametrize("fault", [
+    404, 503, httpx.ConnectError("down"), {**DETAIL, "id": "R9"}, {**DETAIL, "id": "R2", "title": "Another"},
+    {**DETAIL, "id": "R2", "currentVersion": 1}, {**DETAIL, "id": "R2", "summary": "x" * (3 * 1024 * 1024)},
+], ids=["missing", "server-error", "no-connection", "other-report", "contradicts-list", "lower-version", "oversized"])
+def test_a_bad_page_stops_neither_the_list_nor_the_other_pages_and_is_retried(scheduled, fault):
+    refresh, add, pages, asked, listed = scheduled
+    for report_id in ("R1", "R2", "R3"):
+        add(report_id)
+    good, pages["R2"] = pages["R2"], fault
+    rows, coverage = refresh()
+    states = {key[0]: row["detail_state"] for key, row in rows.items()}
+    assert states == {"R1": "ok", "R2": "not_requested", "R3": "ok"}
+    assert rows["R2", "2026-10-01"]["detail_attempt_state"] == "failed" and rows["R2", "2026-10-01"]["detail_error"]
+    assert coverage["detail_failed"] + coverage["detail_waiting"] == 1
+    # A second refusal of the same row is a failure whatever its kind, so the run is no longer green.
+    assert refresh()[1]["detail_failed"] == 1 and set(asked) == {"R2"}
+    pages["R2"] = good
+    rows, coverage = refresh()
+    assert rows["R2", "2026-10-01"]["detail_state"] == "ok" and coverage["detail_failed"] == 0
+
+
+def test_a_page_ahead_of_the_list_waits_once_for_the_next_list(scheduled):
+    refresh, add, pages, asked, listed = scheduled
+    add("R1")
+    pages["R1"] = {**pages["R1"], "updateDate": "2026-10-02T00:00:00Z"}
+    _, coverage = refresh()
+    assert (coverage["detail_waiting"], coverage["detail_failed"]) == (1, 0)
+    listed.append({**LIST, "updateDate": "2026-10-02T00:00:00Z"})
+    rows, coverage = refresh()
+    assert coverage["detail_failed"] == 0 and rows["R1", "2026-10-02"]["detail_state"] == "ok"
+
+
+def test_a_refused_key_ends_the_pass_and_keeps_what_was_read(scheduled):
+    refresh, add, pages, asked, listed = scheduled
+    for report_id, day in (("R1", "2026-10-03"), ("R2", "2026-10-02"), ("R3", "2026-10-01")):
+        add(report_id, day)
+    pages["R2"] = 403
+    rows, coverage = refresh()
+    assert asked == ["R1", "R2"] and coverage["detail_stopped"] and coverage["detail_failed"] == 1
+    assert [row["detail_state"] for _, row in sorted(rows.items())] == ["ok", "not_requested", "not_requested"]
+
+
+def test_no_key_leaves_the_list_refresh_standing(scheduled, monkeypatch):
+    refresh, add, pages, asked, listed = scheduled
+    add("R1")
+    monkeypatch.setattr("spicy_regs.sources.crs_reports.first_env", lambda _: None)
+    rows, coverage = refresh(key=None)
+    assert asked == [] and coverage["detail_failed"] == 1 and "key" in coverage["detail_stopped"]
+    assert rows["R1", "2026-10-01"]["detail_state"] == "not_requested"
+
+
+@pytest.mark.parametrize("budget", [{"reports": 2}, {"requests": 2}])
+def test_the_budget_holds_and_the_rest_is_read_next_time_before_retries(scheduled, budget):
+    refresh, add, pages, asked, listed = scheduled
+    for number in range(1, 5):
+        add(f"R{number}", f"2026-10-0{number}")
+    pages["R4"] = 404
+    _, coverage = refresh(**budget)
+    assert asked == ["R4", "R3"] and coverage["detail_left"] == 2 and coverage["detail_failed"] == 1
+    refresh(**budget)
+    assert asked == ["R2", "R1"]
+
+
+def test_the_time_limit_ends_the_pass_without_failing_the_list(scheduled):
+    refresh, add, pages, asked, listed = scheduled
+    add("R1")
+    rows, coverage = refresh(seconds=0)
+    assert asked == [] and "time limit" in coverage["detail_stopped"] and coverage["detail_failed"] == 0
+    assert rows["R1", "2026-10-01"]["detail_state"] == "not_requested"
+
+
+def test_the_scheduled_rollup_reads_details_and_reports_a_failed_page(tmp_path, monkeypatch):
+    from spicy_regs.pipelines.rollups import crs_reports as rollup
+
+    seen = {}
+
+    def build(output_dir, **options):
+        seen.update(options)
+        options["coverage"]["detail_failed"] = 1
+        return output_dir / "crs_reports.parquet"
+
+    monkeypatch.setattr(rollup, "build_crs_reports", build)
+    job = rollup.CrsReportsRollup(output_dir=tmp_path)
+    job.build(tmp_path)
+    assert seen["detail_budget"] == rollup.DetailBudget() and job.deferred_failure is not None

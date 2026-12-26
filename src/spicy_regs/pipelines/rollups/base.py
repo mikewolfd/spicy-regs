@@ -42,7 +42,9 @@ import hashlib
 import json
 import os
 import re
+import resource
 import stat
+import sys
 from abc import abstractmethod
 from collections.abc import Mapping
 from contextlib import nullcontext
@@ -1516,6 +1518,10 @@ def make_rollup_app(pipeline_cls: type[RollupPipeline]) -> App:
         ] = False,
     ) -> None:
         load_dotenv()
-        pipeline_cls(output_dir=output_dir, skip_upload=skip_upload, resume=resume).run()
+        try:
+            pipeline_cls(output_dir=output_dir, skip_upload=skip_upload, resume=resume).run()
+        finally:
+            peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss  # Bytes on macOS, KiB on Linux.
+            logger.info(f"Peak memory: {peak / (2**20 if sys.platform == 'darwin' else 2**10):,.0f} MiB")
 
     return app
