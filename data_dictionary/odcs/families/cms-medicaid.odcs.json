@@ -24,7 +24,7 @@
       "logicalType": "object",
       "physicalType": "parquet",
       "businessName": "Medicaid spending on drugs",
-      "description": "What Medicaid spent on each drug in one year, in total and on average per unit, such as a tablet. The averages are before state rebates, so they aren't the prices patients pay. Each drug has an overall line and a line for each manufacturer, so use one or the other when you add.",
+      "description": "What Medicaid spent on each drug in each year from 2020 to 2024, in total and on average per unit, such as a tablet. The averages are before state rebates, so they aren't the prices patients pay. Each drug has an overall line and a line for each manufacturer, so use one or the other when you add.",
       "properties": [
         {
           "name": "observation_id",
@@ -39,7 +39,7 @@
           ],
           "primaryKey": true,
           "primaryKeyPosition": 1,
-          "description": "Digest of the admitted source release, source occurrence and selected benefit year."
+          "description": "Digest of the admitted source release, source occurrence and benefit year."
         },
         {
           "name": "program",
@@ -68,7 +68,7 @@
               "value": "INTEGER"
             }
           ],
-          "description": "Explicit selected benefit year; separate from catalog modification and capture dates."
+          "description": "The year the drugs were used and paid for. Filter to one year before adding, because each drug has a row for every year. Separate from catalog modification and capture dates."
         },
         {
           "name": "brand_name",
@@ -133,7 +133,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Literal Tot_Mftr; retained separately from the observations' aggregation level."
+          "description": "Literal Tot_Mftr, stated once for the whole release, so it is NULL on earlier years."
         },
         {
           "name": "total_spending_usd",
@@ -302,7 +302,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Complete literal source row, including all supplied years, unknown fields and missing/blank cells. Retained once per source row rather than repeated for each historical year."
+          "description": "Complete literal source row, including all supplied years, unknown fields and missing/blank cells. On the release's newest year only; NULL on earlier years, whose rows share its source_record_id."
         }
       ],
       "dataGranularityDescription": "One drug and manufacturer, or one drug overall, in one year.",
@@ -329,7 +329,7 @@
         {
           "vendor": "spicy-regs",
           "property": "technicalNotes",
-          "value": "Source-reported drug and manufacturer spending for one explicitly selected benefit year, with separate Overall rows and literal source evidence. Grain: One selected source release, benefit year, brand name, generic name and manufacturer. Overall and named manufacturers are alternative aggregation levels and must not be added together."
+          "value": "Source-reported drug and manufacturer spending for each benefit year the release supplies, with separate Overall rows and literal source evidence. Grain: One selected source release, benefit year, brand name, generic name and manufacturer. Overall and named manufacturers are alternative aggregation levels and must not be added together."
         },
         {
           "vendor": "ddk",
@@ -370,7 +370,7 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "995bbee12d3349031218ca8dc9c49eb49fe647a6f20b4cbaa65533f415a44aef"
+      "value": "66acd97b0f0fbcce7870e0ba66cd0783e08c850d69254757ce92fa665a910188"
     },
     {
       "vendor": "spicy-regs",

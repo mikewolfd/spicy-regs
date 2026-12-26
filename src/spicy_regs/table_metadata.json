@@ -26512,10 +26512,10 @@
   "cms_part_d_drug_spending": {
     "table": "cms_part_d_drug_spending",
     "label": "Medicare spending on prescription drugs (Part D)",
-    "summary": "What Medicare's prescription drug plans spent on each drug in one year, in total and on average per unit, such as a tablet. The averages are before rebates, so they aren't the prices patients pay. Each drug has an overall line and a line for each manufacturer, so use one or the other when you add.",
+    "summary": "What Medicare's prescription drug plans spent on each drug in each year from 2020 to 2024, in total and on average per unit, such as a tablet. The averages are before rebates, so they aren't the prices patients pay. Each drug has an overall line and a line for each manufacturer, so use one or the other when you add.",
     "grain": "One drug and manufacturer, or one drug overall, in one year.",
-    "technical_notes": "Source-reported drug and manufacturer spending for one explicitly selected benefit year, with separate Overall rows and literal source evidence. Grain: One selected source release, benefit year, brand name, generic name and manufacturer. Overall and named manufacturers are alternative aggregation levels and must not be added together.",
-    "coverage": "Sampled by design; source coverage is not measured by this schema. The date records this design statement, not a source measurement. The mapper requires one complete admitted Part D release and selects its benefit year. Original rows retain other supplied years. This does not establish current prices, net spending, all Medicare coverage or all historical releases. Local and public qualification are separate.",
+    "technical_notes": "Source-reported drug and manufacturer spending for each benefit year the release supplies, with separate Overall rows and literal source evidence. Grain: One selected source release, benefit year, brand name, generic name and manufacturer. Overall and named manufacturers are alternative aggregation levels and must not be added together.",
+    "coverage": "Sampled by design; source coverage is not measured by this schema. The date records this design statement, not a source measurement. The mapper requires one complete admitted Part D release and selects its newest benefit year; earlier years come from the same source rows, and a drug with no figures in a year has no row for it. This does not establish current prices, net spending, all Medicare coverage or all historical releases. Local and public qualification are separate.",
     "kind": "sampled",
     "measured_on": "2026-10-20",
     "data_quality": null,
@@ -26523,12 +26523,12 @@
       {
         "column_name": "observation_id",
         "column_type": "VARCHAR",
-        "description": "Digest of the admitted source release, source occurrence and selected benefit year."
+        "description": "Digest of the admitted source release, source occurrence and benefit year."
       },
       {
         "column_name": "benefit_year",
         "column_type": "INTEGER",
-        "description": "Explicit selected benefit year; separate from catalog modification and capture dates."
+        "description": "The year the drugs were used and paid for. Filter to one year before adding, because each drug has a row for every year. Separate from catalog modification and capture dates."
       },
       {
         "column_name": "brand_name",
@@ -26553,7 +26553,7 @@
       {
         "column_name": "manufacturer_count_raw",
         "column_type": "VARCHAR",
-        "description": "Literal Tot_Mftr; retained separately from the observations' aggregation level."
+        "description": "Literal Tot_Mftr, stated once for the whole release, so it is NULL on earlier years."
       },
       {
         "column_name": "total_spending_usd",
@@ -26628,7 +26628,7 @@
       {
         "column_name": "raw_row_json",
         "column_type": "VARCHAR",
-        "description": "Complete literal source row, including all supplied years, unknown fields and missing/blank cells. Retained once per source row rather than repeated for each historical year."
+        "description": "Complete literal source row, including all supplied years, unknown fields and missing/blank cells. On the release's newest year only; NULL on earlier years, whose rows share its source_record_id."
       }
     ],
     "subject": "spending",
@@ -26639,10 +26639,10 @@
   "cms_medicaid_drug_spending": {
     "table": "cms_medicaid_drug_spending",
     "label": "Medicaid spending on drugs",
-    "summary": "What Medicaid spent on each drug in one year, in total and on average per unit, such as a tablet. The averages are before state rebates, so they aren't the prices patients pay. Each drug has an overall line and a line for each manufacturer, so use one or the other when you add.",
+    "summary": "What Medicaid spent on each drug in each year from 2020 to 2024, in total and on average per unit, such as a tablet. The averages are before state rebates, so they aren't the prices patients pay. Each drug has an overall line and a line for each manufacturer, so use one or the other when you add.",
     "grain": "One drug and manufacturer, or one drug overall, in one year.",
-    "technical_notes": "Source-reported drug and manufacturer spending for one explicitly selected benefit year, with separate Overall rows and literal source evidence. Grain: One selected source release, benefit year, brand name, generic name and manufacturer. Overall and named manufacturers are alternative aggregation levels and must not be added together.",
-    "coverage": "Sampled by design; source coverage is not measured by this schema. The date records this design statement, not a source measurement. The mapper requires one complete admitted Medicaid release and selects its benefit year. Original rows retain other supplied years. This does not establish current prices, net spending, all Medicaid services or beneficiaries or all historical releases. CMS excludes drugs with fewer than 11 claims in the latest year and redacts earlier-year cells below that threshold. A missing drug is not evidence of zero spending. Actual qualification is recorded by the selected generation and retained source evidence.",
+    "technical_notes": "Source-reported drug and manufacturer spending for each benefit year the release supplies, with separate Overall rows and literal source evidence. Grain: One selected source release, benefit year, brand name, generic name and manufacturer. Overall and named manufacturers are alternative aggregation levels and must not be added together.",
+    "coverage": "Sampled by design; source coverage is not measured by this schema. The date records this design statement, not a source measurement. The mapper requires one complete admitted Medicaid release and selects its newest benefit year; earlier years come from the same source rows, and a drug with no figures in a year has no row for it. This does not establish current prices, net spending, all Medicaid services or beneficiaries or all historical releases. CMS excludes drugs with fewer than 11 claims in the latest year and redacts earlier-year cells below that threshold. A missing drug is not evidence of zero spending. Actual qualification is recorded by the selected generation and retained source evidence.",
     "kind": "sampled",
     "measured_on": "2026-10-20",
     "data_quality": null,
@@ -26650,7 +26650,7 @@
       {
         "column_name": "observation_id",
         "column_type": "VARCHAR",
-        "description": "Digest of the admitted source release, source occurrence and selected benefit year."
+        "description": "Digest of the admitted source release, source occurrence and benefit year."
       },
       {
         "column_name": "program",
@@ -26660,7 +26660,7 @@
       {
         "column_name": "benefit_year",
         "column_type": "INTEGER",
-        "description": "Explicit selected benefit year; separate from catalog modification and capture dates."
+        "description": "The year the drugs were used and paid for. Filter to one year before adding, because each drug has a row for every year. Separate from catalog modification and capture dates."
       },
       {
         "column_name": "brand_name",
@@ -26685,7 +26685,7 @@
       {
         "column_name": "manufacturer_count_raw",
         "column_type": "VARCHAR",
-        "description": "Literal Tot_Mftr; retained separately from the observations' aggregation level."
+        "description": "Literal Tot_Mftr, stated once for the whole release, so it is NULL on earlier years."
       },
       {
         "column_name": "total_spending_usd",
@@ -26750,7 +26750,7 @@
       {
         "column_name": "raw_row_json",
         "column_type": "VARCHAR",
-        "description": "Complete literal source row, including all supplied years, unknown fields and missing/blank cells. Retained once per source row rather than repeated for each historical year."
+        "description": "Complete literal source row, including all supplied years, unknown fields and missing/blank cells. On the release's newest year only; NULL on earlier years, whose rows share its source_record_id."
       }
     ],
     "subject": "spending",
@@ -26761,10 +26761,10 @@
   "cms_part_b_drug_spending": {
     "table": "cms_part_b_drug_spending",
     "label": "Medicare spending on drugs given by doctors (Part B)",
-    "summary": "What Medicare spent in one year on drugs usually given in a doctor's office or clinic, in total and on average per billing unit. The averages aren't the prices patients pay. Private Medicare Advantage plans aren't included.",
+    "summary": "What Medicare spent in each year from 2020 to 2024 on drugs usually given in a doctor's office or clinic, in total and on average per billing unit. The averages aren't the prices patients pay. Private Medicare Advantage plans aren't included.",
     "grain": "One billing code (HCPCS) in one year. A code can cover more than one brand.",
-    "technical_notes": "Source-reported fee-for-service drug spending and utilization at HCPCS billing-code grain, for one explicitly selected benefit year. Grain: One selected source release, benefit year and HCPCS code. Manufacturer associations are separate and must not multiply or allocate this spending.",
-    "coverage": "Sampled by design; source coverage is not measured by this schema. The mapper requires one complete admitted Part B release and selects its benefit year; original rows retain other supplied years. Excludes Medicare Advantage and other claims excluded by the CMS methodology. Drugs with fewer than 11 claims in the latest year are excluded; earlier-year information below that threshold is redacted. An absent drug is not zero spending. Actual qualification is recorded by the selected generation and retained source evidence.",
+    "technical_notes": "Source-reported fee-for-service drug spending and utilization at HCPCS billing-code grain, for each benefit year the release supplies. Grain: One selected source release, benefit year and HCPCS code. Manufacturer associations are separate and must not multiply or allocate this spending.",
+    "coverage": "Sampled by design; source coverage is not measured by this schema. The mapper requires one complete admitted Part B release and selects its newest benefit year; earlier years come from the same source rows, and a drug with no figures in a year has no row for it. Excludes Medicare Advantage and other claims excluded by the CMS methodology. Drugs with fewer than 11 claims in the latest year are excluded; earlier-year information below that threshold is redacted. An absent drug is not zero spending. Actual qualification is recorded by the selected generation and retained source evidence.",
     "kind": "sampled",
     "measured_on": "2026-10-20",
     "data_quality": null,
@@ -26772,7 +26772,7 @@
       {
         "column_name": "observation_id",
         "column_type": "VARCHAR",
-        "description": "Digest of the admitted source release, source occurrence and selected benefit year."
+        "description": "Digest of the admitted source release, source occurrence and benefit year."
       },
       {
         "column_name": "program",
@@ -26782,7 +26782,7 @@
       {
         "column_name": "benefit_year",
         "column_type": "INTEGER",
-        "description": "Explicit selected benefit year, separate from release modification and capture dates."
+        "description": "The year the drugs were used and paid for. Filter to one year before adding, because each code has a row for every year. Separate from release modification and capture dates."
       },
       {
         "column_name": "hcpcs_code",
@@ -26847,7 +26847,7 @@
       {
         "column_name": "average_sales_price_payment_usd",
         "column_type": "DECIMAL(38,12)",
-        "description": "Source average quarterly ASP-file payment amount for the selected latest year, including the statutory six percent or other applicable add-on; not a current market price."
+        "description": "Source average quarterly ASP-file payment amount for the selected newest year, NULL on earlier years because the release states it once, including the statutory six percent or other applicable add-on; not a current market price."
       },
       {
         "column_name": "outlier_flag_raw",
@@ -26857,7 +26857,7 @@
       {
         "column_name": "value_statuses_json",
         "column_type": "VARCHAR",
-        "description": "Per-measure value, null, blank, non_numeric or unrepresentable. Null never means zero. Unknown markers retain their raw spelling without inferring why a particular value is missing."
+        "description": "Per-measure value, null, blank, non_numeric, unrepresentable or not_supplied (the release has no such field for that year). Null never means zero. Unknown markers retain their raw spelling without inferring why a particular value is missing."
       },
       {
         "column_name": "source_record_id",
@@ -26892,7 +26892,7 @@
       {
         "column_name": "raw_row_json",
         "column_type": "VARCHAR",
-        "description": "Complete literal source row including all supplied years, trend fields, unknown fields and missing cells. Kept once, without multiplying historical rows or manufacturer associations."
+        "description": "Complete literal source row including all supplied years, trend fields, unknown fields and missing cells. On the release's newest year only; NULL on earlier years, whose rows share its source_record_id."
       }
     ],
     "subject": "spending",
@@ -30229,14 +30229,14 @@
   },
   "geo_zip_cd119": {
     "table": "geo_zip_cd119",
-    "label": "USPS ZIP to 119th Congressional District crosswalk",
-    "summary": "Offline HUD USPS crosswalk mapping 5-digit USPS ZIP codes to 119th U.S. Congressional Districts with residential, business, other, and total address allocation ratios. Enables plain SQL geographic aggregation of donors, nonprofits, lobbyists, and federal award recipients without per-row geocoding API calls or spatial extensions.",
-    "grain": "One (year, quarter, zip5, source_cd_geoid) address-allocation row from one quarterly HUD USPS crosswalk release.",
-    "technical_notes": null,
-    "coverage": "Not a range. Quarterly HUD USPS ZIP-to-Congressional-District crosswalk release scoped to the 119th Congress across the 50 states, District of Columbia, and U.S. territories; refreshed on a quarterly HUD cadence.",
+    "label": "ZIP Code to congressional district (119th Congress)",
+    "summary": "Which district of the 119th Congress (2025 to January 3, 2027) each ZIP Code is in, with the share of addresses in each when a ZIP Code crosses district lines. Useful for sharing out totals by district.",
+    "grain": "One ZIP Code and one district it reaches into, in one quarterly release.",
+    "technical_notes": "Each ZIP's addresses come from HUD's USPS ZIP-to-tract file. Each tract is placed in a district by 2020 Census housing on the Census Bureau's block file for the 119th Congress, measured inside the ZIP's own Census area (ZCTA) where there is one. HUD's own ZIP-to-district file isn't used for this, because it still puts some ZIP Codes on lines from before 2023. hud_primary_district_geoid keeps what it said.",
+    "coverage": "Not a range. One quarterly HUD USPS release, on the district lines of the 119th Congress, across the 50 states, District of Columbia, and U.S. territories.",
     "kind": "not_a_range",
-    "measured_on": "2026-12-24",
-    "data_quality": "Measured 2026-12-24 on the 2026Q3 local build: tot_ratio sums to 1.0 within 0.001 for all 39,336 ZIP codes (max deviation 1.11e-16); 3,444 PO-box-only or business-only ZIP codes have res_ratio = 0.0 and is_non_residential_zip = TRUE. HUD delegate aliases (1100, 6600, 7200, 7800; 418 rows) are normalized to Census 98 delegate codes (1198, 6698, 7298, 7898) in district_geoid while retaining source_cd_geoid verbatim; 5 tiny-share HUD unassigned-district rows (0012, 0045, 0048) and 1 non-represented Wake Island row (6800) are preserved with district_geoid = NULL so per-ZIP tot_ratio conservation holds exactly.",
+    "measured_on": "2026-12-26",
+    "data_quality": "Measured 2026-12-26 on the 2026Q3 build, 39,347 ZIP Codes. The main district is the one with the most 2020 housing for all but 110 of the ZIP Codes that can be checked (0.65% of housing units); most of those are close splits. In HUD's own file it was 611 (2.7%). Three ZIP Codes (06059, 23173, 78656) have no main district, because neither HUD file agrees with the housing. 15 ZIP Codes use HUD's district file. ZIP Codes without a Census ZIP area, such as PO box ZIP Codes, can't be checked. Some Washington, DC mail goes to offices in Maryland or Virginia, so the district's state can differ from state_abbr.",
     "columns": [
       {
         "column_name": "year",
@@ -30266,7 +30266,7 @@
       {
         "column_name": "source_cd_geoid",
         "column_type": "VARCHAR",
-        "description": "Verbatim four-character HUD congressional district code prior to delegate normalization or anomaly nulling."
+        "description": "The district in HUD's spelling, which writes 1100 where the Census writes 1198 for the District of Columbia. Use district_geoid to join."
       },
       {
         "column_name": "district_geoid",
@@ -30301,22 +30301,22 @@
       {
         "column_name": "res_ratio",
         "column_type": "DOUBLE",
-        "description": "Share of residential USPS addresses in this ZIP located in this 119th Congressional District (in [0, 1]; sums to 1.0 per ZIP/period or exact 0.0 for non-residential ZIPs)."
+        "description": "Estimated share of residential USPS addresses in this ZIP located in this 119th Congressional District (in [0, 1]; sums to 1.0 per ZIP/period or exact 0.0 for non-residential ZIPs)."
       },
       {
         "column_name": "bus_ratio",
         "column_type": "DOUBLE",
-        "description": "Share of business USPS addresses in this ZIP located in this 119th Congressional District (in [0, 1]; sums to 1.0 per ZIP/period or exact 0.0 for ZIPs without business addresses)."
+        "description": "Estimated share of business USPS addresses in this ZIP located in this 119th Congressional District (in [0, 1]; sums to 1.0 per ZIP/period or exact 0.0 for ZIPs without business addresses)."
       },
       {
         "column_name": "oth_ratio",
         "column_type": "DOUBLE",
-        "description": "Share of other USPS addresses (such as PO boxes) in this ZIP located in this 119th Congressional District (in [0, 1]; sums to 1.0 per ZIP/period or exact 0.0)."
+        "description": "Estimated share of other USPS addresses (such as PO boxes) in this ZIP located in this 119th Congressional District (in [0, 1]; sums to 1.0 per ZIP/period or exact 0.0)."
       },
       {
         "column_name": "tot_ratio",
         "column_type": "DOUBLE",
-        "description": "Share of all USPS addresses in this ZIP located in this 119th Congressional District (in [0, 1]; strictly sums to 1.0 +/- 0.001 for every ZIP/period)."
+        "description": "Estimated share of all USPS addresses in this ZIP located in this 119th Congressional District (in [0, 1]; strictly sums to 1.0 +/- 0.001 for every ZIP/period)."
       },
       {
         "column_name": "is_split_zip",
@@ -30326,7 +30326,7 @@
       {
         "column_name": "is_primary_cd",
         "column_type": "BOOLEAN",
-        "description": "TRUE for the single highest-weight district row per (year, quarter, zip5) using deterministic tie-breaking on tot_ratio, res_ratio, bus_ratio, and source_cd_geoid."
+        "description": "TRUE for the single highest-weight district row per (year, quarter, zip5) using deterministic tie-breaking on tot_ratio, res_ratio, bus_ratio, and source_cd_geoid. No row is TRUE where that district holds under 5% of the ZIP area's 2020 housing, because the two sources disagree."
       },
       {
         "column_name": "is_non_residential_zip",
@@ -30336,7 +30336,7 @@
       {
         "column_name": "source_sha256",
         "column_type": "VARCHAR",
-        "description": "Exact SHA-256 digest (sha256:<hex>) of the verified local HUD USPS Parquet input file."
+        "description": "Exact SHA-256 digest (sha256:<hex>) of the verified local HUD USPS Parquet input file the addresses came from: the tract file, or the district file where district_method says so."
       },
       {
         "column_name": "raw_source_sha256",
@@ -30347,6 +30347,31 @@
         "column_name": "geography_authority",
         "column_type": "VARCHAR",
         "description": "RefSpec geography authority resource identifier governing the GEOID composition rules."
+      },
+      {
+        "column_name": "congress",
+        "column_type": "INTEGER",
+        "description": "The Congress whose district lines these are. The 119th ends on January 3, 2027, and several states have new districts after it."
+      },
+      {
+        "column_name": "district_method",
+        "column_type": "VARCHAR",
+        "description": "How the district was assigned. `hud_tract_shares_on_census_blocks`: HUD's address shares by tract, placed on the Census block file. `hud_district_file`: HUD's own ZIP-to-district file, where the tracts couldn't be placed or only that file agrees with 2020 housing."
+      },
+      {
+        "column_name": "census_housing_share",
+        "column_type": "DOUBLE",
+        "description": "Share of the ZIP area's 2020 housing units that the Census block file puts in this district. NULL for ZIP Codes with no Census ZIP area (ZCTA) or no housing, such as PO box ZIP Codes."
+      },
+      {
+        "column_name": "hud_primary_district_geoid",
+        "column_type": "VARCHAR",
+        "description": "The main district HUD's own ZIP-to-district file states for this ZIP Code. It can follow lines used before 2023, so use it only to compare. NULL where that file has no district for the ZIP Code."
+      },
+      {
+        "column_name": "census_source_sha256",
+        "column_type": "VARCHAR",
+        "description": "SHA-256 digest (sha256:<hex>) of the table of Census blocks by tract, ZIP area and district that placed the tracts."
       }
     ],
     "subject": "reference",

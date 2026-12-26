@@ -2,15 +2,17 @@
 
 # `geo_zip_cd119`
 
-**USPS ZIP to 119th Congressional District crosswalk**
+**ZIP Code to congressional district (119th Congress)**
 
-Offline HUD USPS crosswalk mapping 5-digit USPS ZIP codes to 119th U.S. Congressional Districts with residential, business, other, and total address allocation ratios. Enables plain SQL geographic aggregation of donors, nonprofits, lobbyists, and federal award recipients without per-row geocoding API calls or spatial extensions.
+Which district of the 119th Congress (2025 to January 3, 2027) each ZIP Code is in, with the share of addresses in each when a ZIP Code crosses district lines. Useful for sharing out totals by district.
 
-**One row.** One (year, quarter, zip5, source_cd_geoid) address-allocation row from one quarterly HUD USPS crosswalk release.
+**One row.** One ZIP Code and one district it reaches into, in one quarterly release.
 
-**Coverage.** Not a range. Quarterly HUD USPS ZIP-to-Congressional-District crosswalk release scoped to the 119th Congress across the 50 states, District of Columbia, and U.S. territories; refreshed on a quarterly HUD cadence. *(measured 2026-12-24)*
+**Technical notes.** Each ZIP's addresses come from HUD's USPS ZIP-to-tract file. Each tract is placed in a district by 2020 Census housing on the Census Bureau's block file for the 119th Congress, measured inside the ZIP's own Census area (ZCTA) where there is one. HUD's own ZIP-to-district file isn't used for this, because it still puts some ZIP Codes on lines from before 2023. hud_primary_district_geoid keeps what it said.
 
-**Data quality.** Measured 2026-12-24 on the 2026Q3 local build: tot_ratio sums to 1.0 within 0.001 for all 39,336 ZIP codes (max deviation 1.11e-16); 3,444 PO-box-only or business-only ZIP codes have res_ratio = 0.0 and is_non_residential_zip = TRUE. HUD delegate aliases (1100, 6600, 7200, 7800; 418 rows) are normalized to Census 98 delegate codes (1198, 6698, 7298, 7898) in district_geoid while retaining source_cd_geoid verbatim; 5 tiny-share HUD unassigned-district rows (0012, 0045, 0048) and 1 non-represented Wake Island row (6800) are preserved with district_geoid = NULL so per-ZIP tot_ratio conservation holds exactly.
+**Coverage.** Not a range. One quarterly HUD USPS release, on the district lines of the 119th Congress, across the 50 states, District of Columbia, and U.S. territories. *(measured 2026-12-26)*
+
+**Data quality.** Measured 2026-12-26 on the 2026Q3 build, 39,347 ZIP Codes. The main district is the one with the most 2020 housing for all but 110 of the ZIP Codes that can be checked (0.65% of housing units); most of those are close splits. In HUD's own file it was 611 (2.7%). Three ZIP Codes (06059, 23173, 78656) have no main district, because neither HUD file agrees with the housing. 15 ZIP Codes use HUD's district file. ZIP Codes without a Census ZIP area, such as PO box ZIP Codes, can't be checked. Some Washington, DC mail goes to offices in Maryland or Virginia, so the district's state can differ from state_abbr.
 
 - **Parquet file:** `geo_zip_cd119.parquet`
 - **MCP `query_sql` support:** Configured; requires an available artifact.
@@ -24,20 +26,25 @@ Offline HUD USPS crosswalk mapping 5-digit USPS ZIP codes to 119th U.S. Congress
 | `period` | `VARCHAR` | Compact HUD release period label formatted as YYYYQn (for example, 2026Q3). |
 | `zip5` | `VARCHAR` | Five-digit zero-padded USPS ZIP code stored strictly as text (distinct from Census ZCTA5). |
 | `zip3` | `VARCHAR` | Three-digit zero-padded USPS ZIP prefix derived from the first three digits of zip5. |
-| `source_cd_geoid` | `VARCHAR` | Verbatim four-character HUD congressional district code prior to delegate normalization or anomaly nulling. |
+| `source_cd_geoid` | `VARCHAR` | The district in HUD's spelling, which writes 1100 where the Census writes 1198 for the District of Columbia. Use district_geoid to join. |
 | `district_geoid` | `VARCHAR` | Canonical four-character RefSpec cd-119 GEOID (STATE + CD, using 00 for at-large states and 98 for non-voting delegates; NULL for HUD unassigned 00xx or non-represented 6800 rows). |
 | `state_fips` | `VARCHAR` | Two-digit zero-padded Census/ANSI state or territory FIPS code derived from district_geoid (NULL when district_geoid is NULL). |
 | `congressional_district` | `VARCHAR` | Two-character 119th Congressional District code derived from district_geoid, preserving 00 at-large and 98 delegate codes (NULL when district_geoid is NULL). |
 | `geoid_status` | `VARCHAR` | Normalization and validation status ('canonical_119', 'normalized_delegate_98', 'hud_unassigned_district', or 'non_represented_territory'). |
 | `city` | `VARCHAR` | USPS preferred city name reported by HUD for the ZIP code. |
 | `state_abbr` | `VARCHAR` | Two-letter uppercase USPS/ANSI state or territory postal abbreviation. |
-| `res_ratio` | `DOUBLE` | Share of residential USPS addresses in this ZIP located in this 119th Congressional District (in [0, 1]; sums to 1.0 per ZIP/period or exact 0.0 for non-residential ZIPs). |
-| `bus_ratio` | `DOUBLE` | Share of business USPS addresses in this ZIP located in this 119th Congressional District (in [0, 1]; sums to 1.0 per ZIP/period or exact 0.0 for ZIPs without business addresses). |
-| `oth_ratio` | `DOUBLE` | Share of other USPS addresses (such as PO boxes) in this ZIP located in this 119th Congressional District (in [0, 1]; sums to 1.0 per ZIP/period or exact 0.0). |
-| `tot_ratio` | `DOUBLE` | Share of all USPS addresses in this ZIP located in this 119th Congressional District (in [0, 1]; strictly sums to 1.0 +/- 0.001 for every ZIP/period). |
+| `res_ratio` | `DOUBLE` | Estimated share of residential USPS addresses in this ZIP located in this 119th Congressional District (in [0, 1]; sums to 1.0 per ZIP/period or exact 0.0 for non-residential ZIPs). |
+| `bus_ratio` | `DOUBLE` | Estimated share of business USPS addresses in this ZIP located in this 119th Congressional District (in [0, 1]; sums to 1.0 per ZIP/period or exact 0.0 for ZIPs without business addresses). |
+| `oth_ratio` | `DOUBLE` | Estimated share of other USPS addresses (such as PO boxes) in this ZIP located in this 119th Congressional District (in [0, 1]; sums to 1.0 per ZIP/period or exact 0.0). |
+| `tot_ratio` | `DOUBLE` | Estimated share of all USPS addresses in this ZIP located in this 119th Congressional District (in [0, 1]; strictly sums to 1.0 +/- 0.001 for every ZIP/period). |
 | `is_split_zip` | `BOOLEAN` | TRUE when this ZIP spans more than one 119th Congressional District row in the period. |
-| `is_primary_cd` | `BOOLEAN` | TRUE for the single highest-weight district row per (year, quarter, zip5) using deterministic tie-breaking on tot_ratio, res_ratio, bus_ratio, and source_cd_geoid. |
+| `is_primary_cd` | `BOOLEAN` | TRUE for the single highest-weight district row per (year, quarter, zip5) using deterministic tie-breaking on tot_ratio, res_ratio, bus_ratio, and source_cd_geoid. No row is TRUE where that district holds under 5% of the ZIP area's 2020 housing, because the two sources disagree. |
 | `is_non_residential_zip` | `BOOLEAN` | TRUE when total res_ratio across the ZIP/period is exact 0.0 (PO-box-only, military, or unique-organization business ZIPs). |
-| `source_sha256` | `VARCHAR` | Exact SHA-256 digest (sha256:<hex>) of the verified local HUD USPS Parquet input file. |
+| `source_sha256` | `VARCHAR` | Exact SHA-256 digest (sha256:<hex>) of the verified local HUD USPS Parquet input file the addresses came from: the tract file, or the district file where district_method says so. |
 | `raw_source_sha256` | `VARCHAR` | Exact SHA-256 digest (sha256:<hex>) of the upstream HUD User API JSON response the row was read from. |
 | `geography_authority` | `VARCHAR` | RefSpec geography authority resource identifier governing the GEOID composition rules. |
+| `congress` | `INTEGER` | The Congress whose district lines these are. The 119th ends on January 3, 2027, and several states have new districts after it. |
+| `district_method` | `VARCHAR` | How the district was assigned. `hud_tract_shares_on_census_blocks`: HUD's address shares by tract, placed on the Census block file. `hud_district_file`: HUD's own ZIP-to-district file, where the tracts couldn't be placed or only that file agrees with 2020 housing. |
+| `census_housing_share` | `DOUBLE` | Share of the ZIP area's 2020 housing units that the Census block file puts in this district. NULL for ZIP Codes with no Census ZIP area (ZCTA) or no housing, such as PO box ZIP Codes. |
+| `hud_primary_district_geoid` | `VARCHAR` | The main district HUD's own ZIP-to-district file states for this ZIP Code. It can follow lines used before 2023, so use it only to compare. NULL where that file has no district for the ZIP Code. |
+| `census_source_sha256` | `VARCHAR` | SHA-256 digest (sha256:<hex>) of the table of Census blocks by tract, ZIP area and district that placed the tracts. |

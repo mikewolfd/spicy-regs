@@ -10,6 +10,8 @@ import re
 
 import pyarrow as pa
 
+#: Part D began in 2006, so no release can supply an earlier benefit year for it.
+FIRST_BENEFIT_YEAR = 2006
 IDENTITY_FIELDS = ("Brnd_Name", "Gnrc_Name", "Mftr_Name")
 
 
@@ -71,6 +73,27 @@ def measurement(raw):
     return normalized, "value"
 
 
+def selected_year_fields(measures, year):
+    """Source fields one benefit year needs before it can be mapped."""
+    return {*(f"{prefix}_{year}" for prefix in measures.values()), f"Outlier_Flag_{year}"}
+
+
+def earlier_observations(item, pin, *, year, required_fields, map_observation):
+    """Map the earlier benefit years the same source row supplies, newest first.
+
+    A year is mapped only where the release supplies all of its fields, and skipped for a drug whose
+    measures are all missing that year. The complete source row stays on the selected year's row alone.
+    """
+    raw = item["record"]["raw"]
+    for past in range(year - 1, FIRST_BENEFIT_YEAR - 1, -1):
+        if not required_fields(past) <= raw.keys():
+            continue
+        row = map_observation(item, pin, year=past)
+        if set(json.loads(row["value_statuses_json"]).values()) <= {"null", "blank", "not_supplied"}:
+            continue
+        yield {**row, "raw_row_json": None}
+
+
 def observation(item, pin, *, year, measures, label):
     """Map annual measures without recomputing weighted averages or adding populations."""
     record, raw = item["record"], item["record"]["raw"]
@@ -80,7 +103,7 @@ def observation(item, pin, *, year, measures, label):
     if any(value is not None and not isinstance(value, str) for value in raw.values()):
         raise ValueError(f"CMS {label} raw cells must remain literal strings or null")
     fields = {name: f"{prefix}_{year}" for name, prefix in measures.items()}
-    required = {*fields.values(), f"Outlier_Flag_{year}", "Tot_Mftr"}
+    required = {*selected_year_fields(measures, year), "Tot_Mftr"}
     if not required <= raw.keys():
         raise ValueError(f"CMS {label} row lacks a selected-year field")
     values = {name: measurement(raw[field]) for name, field in fields.items()}
@@ -110,7 +133,7 @@ def observation(item, pin, *, year, measures, label):
     }
 
 
-def observations(reader, *, year, series_title, label, map_observation):
+def observations(reader, *, year, series_title, label, map_observation, measures):
     """Stream a complete selected population; duplicate identities refuse atomically."""
     outcome = reader.collection_outcome
     selection = outcome["requestedScope"]["selection"]
@@ -142,6 +165,15 @@ def observations(reader, *, year, series_title, label, map_observation):
         identities.add(identity)
         (overall_drugs if row["aggregation_level"] == "all_manufacturers" else manufacturer_drugs).add(identity[:2])
         yield row
+        for past in earlier_observations(
+            item,
+            reader.pin,
+            year=year,
+            required_fields=lambda past: selected_year_fields(measures, past),
+            map_observation=map_observation,
+        ):
+            # The release counts manufacturers once, not for each year.
+            yield {**past, "manufacturer_count_raw": None}
     if len(seen_ids) != count:
         raise ValueError(f"CMS {label} source population differs from its declared row count")
     if not overall_drugs or not manufacturer_drugs <= overall_drugs:

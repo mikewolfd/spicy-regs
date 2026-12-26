@@ -19,14 +19,17 @@ from spicy_regs.generations import build_generation
 from spicy_regs.source_evidence import CaptureEvidence
 from spicy_regs.transforms.build_geo_crosswalks import (
     CD119_COUNTY_TABLE,
+    CENSUS_BLOCKS_INPUT,
     CT_TOWN_BRIDGE_TABLE,
     FAMILY,
+    INPUTS,
     MAX_FAMILY_BYTES,
     SCHEMAS,
     TABLES,
     ZIP_CBSA_TABLE,
     ZIP_CD119_TABLE,
     ZIP_COUNTY_TABLE,
+    ZIP_TRACT_INPUT,
     build_geo_crosswalks,
 )
 
@@ -34,6 +37,8 @@ DEFAULT_CORPUS_FILENAMES: dict[str, str] = {
     ZIP_CD119_TABLE: "hud_zip_cd119_2026q3.parquet",
     ZIP_COUNTY_TABLE: "hud_zip_county_2026q3.parquet",
     ZIP_CBSA_TABLE: "hud_zip_cbsa_2026q3.parquet",
+    ZIP_TRACT_INPUT: "hud_zip_tract_2026q3.parquet",
+    CENSUS_BLOCKS_INPUT: "census_tract_zcta_cd119_2020.parquet",
     CD119_COUNTY_TABLE: "rel2020_cd119_county_2022.parquet",
     CT_TOWN_BRIDGE_TABLE: "rel2020_cd119_ct_town_bridge.parquet",
 }
@@ -47,7 +52,7 @@ def resolve_corpus_inputs(
     *,
     hud_period: str = "2026q3",
 ) -> dict[str, Path]:
-    """Resolve the 5 required local corpus Parquet files for one HUD period slug (e.g. ``2026q3``)."""
+    """Resolve the 7 required local corpus Parquet files for one HUD period slug (e.g. ``2026q3``)."""
     corpus_dir = Path(corpus_dir)
     if not isinstance(hud_period, str):
         raise ValueError(f"hud_period must match ^[0-9]{{4}}q[1-4]$, got {hud_period!r}")
@@ -58,6 +63,8 @@ def resolve_corpus_inputs(
         ZIP_CD119_TABLE: corpus_dir / f"hud_zip_cd119_{slug}.parquet",
         ZIP_COUNTY_TABLE: corpus_dir / f"hud_zip_county_{slug}.parquet",
         ZIP_CBSA_TABLE: corpus_dir / f"hud_zip_cbsa_{slug}.parquet",
+        ZIP_TRACT_INPUT: corpus_dir / f"hud_zip_tract_{slug}.parquet",
+        CENSUS_BLOCKS_INPUT: corpus_dir / "census_tract_zcta_cd119_2020.parquet",
         CD119_COUNTY_TABLE: corpus_dir / "rel2020_cd119_county_2022.parquet",
         CT_TOWN_BRIDGE_TABLE: corpus_dir / "rel2020_cd119_ct_town_bridge.parquet",
     }
@@ -92,6 +99,8 @@ def build(
     try:
         table_paths, verified, audit_summary = build_geo_crosswalks(
             zip_cd119_source=sources[ZIP_CD119_TABLE],
+            zip_tract_source=sources[ZIP_TRACT_INPUT],
+            census_blocks_source=sources[CENSUS_BLOCKS_INPUT],
             zip_county_source=sources[ZIP_COUNTY_TABLE],
             zip_cbsa_source=sources[ZIP_CBSA_TABLE],
             cd119_county_source=sources[CD119_COUNTY_TABLE],
@@ -103,7 +112,7 @@ def build(
 
         # Retain every verified corpus Parquet input with official HTTPS provenance only
         # (never recording local machine paths in published source-evidence journals).
-        for table_name in TABLES:
+        for table_name in INPUTS:
             vf = verified[table_name]
             primary_url = vf.source_urls[0]
             retained = evidence.retain_file(

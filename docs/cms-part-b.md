@@ -1,7 +1,7 @@
 # Medicare Part B drug spending
 
-`cms_part_b_drug_spending` retains one HCPCS billing-code observation for the
-explicit benefit year of an admitted CMS Part B release. The main file has no
+`cms_part_b_drug_spending` retains one HCPCS billing-code observation for each
+benefit year in an admitted CMS Part B release, 2020 to the selected year. The main file has no
 manufacturer field. `manufacturer_information_status` states that limit, and
 `source_resources_url` points to the exact release's supporting resources.
 The separately retained manufacturer workbook lists multiple associations
@@ -37,7 +37,10 @@ nonnumeric and unrepresentable statuses. Original outlier flags and name
 markers remain visible. A single star indicates multiple names; two stars
 indicate unavailable names replaced by the HCPCS short description. The
 complete wide row retains earlier years, trend fields and unknown fields.
-Normalized columns describe only the explicitly selected latest benefit year.
+Each earlier year has its own row, without `raw_row_json`; a code with no figures
+in a year has no row for it. CMS states the ASP payment amount only for the
+latest year, so earlier rows leave it blank with the status `not_supplied`.
+Pick one `benefit_year` before adding.
 Never combine Part B, Part D and Medicaid populations without independently
 establishing compatibility.
 
