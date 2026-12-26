@@ -646,11 +646,10 @@ _TABLE_SCOPE_GUIDANCE: dict[str, _TableScopeGuidance] = {
             "A ZIP Code that crosses district lines has a row for each district."
         ),
         "limitations": (
-            "The district is wrong for about 600 ZIP Codes, most often in Michigan, Texas, Tennessee and "
-            "California, because the housing department's (HUD's) file still uses some district lines from "
-            "before 2023. For example, it puts 78704 in Austin in Texas District 21, but it is in District "
-            "37. Covers the 119th Congress, which ends on January 3, 2027. Several states, Texas and "
-            "California among them, have new districts after that."
+            "Covers the 119th Congress, which ends on January 3, 2027. Several states, Texas and "
+            "California among them, have new districts after that. Shares are estimates. Where our two "
+            "sources disagree, no row is marked as the main district. Rows with district_method "
+            "hud_district_file can follow older lines."
         ),
     },
     "cms_part_d_drug_spending": {

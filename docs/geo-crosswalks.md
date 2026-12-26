@@ -2,13 +2,26 @@
 
 `geo-crosswalks` publishes five compact, pure-tabular Parquet reference tables (`3.20 MiB` total for the `2026Q3` baseline — well below the `5 MiB` family ceiling, requiring zero DuckDB spatial extensions or per-row geocoding API calls):
 
-- `geo_zip_cd119`: USPS 5-digit ZIP -> 119th U.S. Congressional District with `res_ratio`, `bus_ratio`, `oth_ratio`, and `tot_ratio` split-ZIP weights.
+- `geo_zip_cd119`: USPS 5-digit ZIP -> 119th U.S. Congressional District with `res_ratio`, `bus_ratio`, `oth_ratio`, and `tot_ratio` split-ZIP weights. See [How ZIP Codes get a district](#how-zip-codes-get-a-district).
 - `geo_zip_county`: USPS 5-digit ZIP -> Census 2022+ County / County-Equivalent / Connecticut Planning Region (`09110`–`09190`) with split-ZIP address weights.
 - `geo_zip_cbsa`: USPS 5-digit ZIP -> OMB Core-Based Statistical Area (CBSA) with split-ZIP weights and explicit `is_non_cbsa` flag separating HUD's `'99999'` rural sentinel.
 - `geo_cd119_county`: Census 2020 119th Congressional District -> Census 2022+ County / Connecticut Planning Region relationship table with land/water area (`m^2`) and split-county shares.
 - `geo_cd119_ct_town_bridge`: Exact Connecticut town bridge mapping all 169 Connecticut towns across legacy 2020 counties (`09001`–`09015`), 2022+ Planning Regions (`09110`–`09190`), and 119th Congressional Districts (`0901`–`0905`).
 
 See [the raw visual review](visual-reviews/geo-crosswalks.md) for source checksums, visual inspection findings, and anomaly dispositions.
+
+## How ZIP Codes get a district
+
+HUD's ZIP-to-district file still puts some ZIP Codes on district lines from before 2023. On December 26, 2026 its main district disagreed with 2020 housing on the Census Bureau's 119th Congress block file for 611 ZIP Codes. It put 78704 (Austin) in TX-21; the ZIP is in TX-37. The table is therefore built from two other files:
+
+1. HUD's ZIP-to-tract file gives each ZIP's share of addresses in each 2020 Census tract.
+2. The Census block file gives each block's 119th district. A tract that crosses district lines is divided by 2020 housing units, counting only the blocks inside the ZIP's own Census area (ZCTA) where the two overlap.
+
+`district_method` says which method a row used. A ZIP keeps HUD's own district rows (`hud_district_file`) when any of its tracts can't be placed, or when HUD says it has no district, such as Wake Island. HUD's tract numbers for Connecticut use the new planning regions, so tracts are matched by state and tract number; a number that two tracts share is never guessed.
+
+`census_housing_share` holds the share of the ZIP area's 2020 housing in that district, as a check. Where the main district would hold under 5% of it, no row has `is_primary_cd = TRUE`. The build stops if that happens for more than 1% of ZIP Codes. `hud_primary_district_geoid` keeps what HUD's district file said.
+
+The table describes the 119th Congress, which ends on January 3, 2027. Several states have new districts after that. Even a correct table can't say who represents one person in a ZIP Code that crosses lines; that needs the street address.
 
 ## Identifier Grammar & Edge-Case Conventions
 
@@ -74,6 +87,16 @@ LIMIT 20;
 
 - **Quarterly HUD USPS refresh cadence:** HUD Office of Policy Development and Research publishes updated USPS ZIP crosswalks quarterly (Q1, Q2, Q3, Q4, typically 4–6 weeks after quarter close) via the free HUD User API (`https://www.huduser.gov/hudapi/public/usps?type=<2|3|5>&query=All&year=<YYYY>&quarter=<Q>`, requiring a free registered bearer token).
 - **Congressional boundary refresh cadence:** Census `rel2020_cd119_county_2022` and `rel2020_cd119_ct_town_bridge` stay pinned for the 119th Congress (2025–2027) and will roll to a versioned `cd-120` cohort once Census publishes 120th Congress relationship files.
+- **Census block input (once per Congress):** download `cd119.zip`, `tab20_zcta520_tabblock20_natl.txt` and every state's `<state>2020.pl.zip` from the addresses in `geo_census_blocks.py`, then write `census_tract_zcta_cd119_2020.parquet` and its receipt into the corpus directory:
+
+```sh
+uv run python -m spicy_regs.pipelines.geo_census_blocks \
+  --districts-zip "$RAW/cd119.zip" \
+  --zip-areas "$RAW/tab20_zcta520_tabblock20_natl.txt" \
+  --counts-dir "$RAW/pl" \
+  --output-dir "$HUD_CORPUS_DIR"
+```
+
 - **Offline rebuild from verified local corpus:**
 
 ```sh

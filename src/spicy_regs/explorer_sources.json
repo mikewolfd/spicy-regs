@@ -540,6 +540,13 @@
       "url": "https://www2.census.gov/geo/docs/maps-data/data/rel2020/cd-sld/",
       "kind": "government",
       "note": "National land- and water-area relationship files linking 119th Congressional Districts to 2022+ counties, including Connecticut's 9 Planning Regions bridged from 169 town subdivisions."
+    },
+    "census-blocks-cd119": {
+      "id": "census-blocks-cd119",
+      "name": "U.S. Census Bureau 119th Congressional District Block Equivalency File",
+      "url": "https://www.census.gov/geographies/mapping-files/2025/dec/rdo/119-congressional-district-befs.html",
+      "kind": "government",
+      "note": "The 119th Congress district of every 2020 Census block, weighted by 2020 housing units from the redistricting files and matched to ZIP areas with the 2020 ZCTA-to-block file."
     }
   },
   "families": {
@@ -2219,7 +2226,8 @@
     },
     "geo_zip_cd119": {
       "sources": [
-        "hud-usps-crosswalks"
+        "hud-usps-crosswalks",
+        "census-blocks-cd119"
       ]
     },
     "geo_zip_county": {

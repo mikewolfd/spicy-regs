@@ -20904,7 +20904,7 @@ tables:
       jurisdictions: JSON array of ISO 3166-2 jurisdictions (e.g. ['US-CT','US-DE']) where this key was observed.
       source_basis: 'Basis for stoplisting: ''seed_known_ra'', ''dynamic_fanout_gt_20'', ''both'', or ''mail_drop_pobox''.'
   geo_zip_cd119:
-    label: USPS ZIP to 119th Congressional District crosswalk
+    label: ZIP Code to congressional district (119th Congress)
     subject: reference
     identity_columns:
     - year
@@ -20951,7 +20951,7 @@ tables:
       is_split_zip: TRUE when this ZIP spans more than one 119th Congressional District row in the period.
       is_primary_cd: TRUE for the single highest-weight district row per (year, quarter, zip5) using deterministic tie-breaking on tot_ratio, res_ratio, bus_ratio, and source_cd_geoid. No row is TRUE where that district holds under 5% of the ZIP area's 2020 housing, because the two sources disagree.
       is_non_residential_zip: TRUE when total res_ratio across the ZIP/period is exact 0.0 (PO-box-only, military, or unique-organization business ZIPs).
-      source_sha256: Exact SHA-256 digest (sha256:<hex>) of the verified local HUD USPS Parquet input file the addresses came from: the tract file, or the district file where district_method says so.
+      source_sha256: 'Exact SHA-256 digest (sha256:<hex>) of the verified local HUD USPS Parquet input file the addresses came from: the tract file, or the district file where district_method says so.'
       raw_source_sha256: Exact SHA-256 digest (sha256:<hex>) of the upstream HUD User API JSON response the row was read from.
       geography_authority: RefSpec geography authority resource identifier governing the GEOID composition rules.
       congress: The Congress whose district lines these are. The 119th ends on January 3, 2027, and several states have new districts after it.
