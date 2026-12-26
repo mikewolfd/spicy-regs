@@ -616,6 +616,51 @@ _SEARCH_KEY_ENCODINGS = frozenset({"colon", "at", "hex", "raw"})
 _COMPOUND_KEY_ENCODINGS = frozenset({"colon", "at"})
 
 _TABLE_SCOPE_GUIDANCE: dict[str, _TableScopeGuidance] = {
+    "geo_zip_cd119": {
+        "usage": (
+            "Use it to share out totals across districts, not to tell a person who represents them. For "
+            "that, look up the full street address at house.gov/representatives/find-your-representative. "
+            "A ZIP Code that crosses district lines has a row for each district."
+        ),
+        "limitations": (
+            "The district is wrong for about 600 ZIP Codes, most often in Michigan, Texas, Tennessee and "
+            "California, because the housing department's (HUD's) file still uses some district lines from "
+            "before 2023. For example, it puts 78704 in Austin in Texas District 21, but it is in District "
+            "37. Covers the 119th Congress, which ends on January 3, 2027. Several states, Texas and "
+            "California among them, have new districts after that."
+        ),
+    },
+    "cms_part_d_drug_spending": {
+        "usage": (
+            "The columns hold 2024 only. Figures for 2020 to 2023 are in raw_row_json, under names that "
+            "end in the year, such as Tot_Spndng_2023. Use either the all_manufacturers rows or the "
+            "manufacturer rows, never both."
+        ),
+        "limitations": (
+            "Covers 2020 to 2024. Spending is before rebates, so it is more than Medicare finally paid."
+        ),
+    },
+    "cms_part_b_drug_spending": {
+        "usage": (
+            "The columns hold 2024 only. Figures for 2020 to 2023 are in raw_row_json, under names that "
+            "end in the year, such as Tot_Spndng_2023."
+        ),
+        "limitations": (
+            "Covers 2020 to 2024. Private Medicare Advantage plans aren't included, and drugs with few "
+            "claims are left out."
+        ),
+    },
+    "cms_medicaid_drug_spending": {
+        "usage": (
+            "The columns hold 2024 only. Figures for 2020 to 2023 are in raw_row_json, under names that "
+            "end in the year, such as Tot_Spndng_2023. Use either the all_manufacturers rows or the "
+            "manufacturer rows, never both."
+        ),
+        "limitations": (
+            "Covers 2020 to 2024. Spending is before rebates, so it is more than Medicaid finally paid. "
+            "Drugs with few claims are left out."
+        ),
+    },
     "congress_bills": {
         "usage": (
             "To find what became law, use stage = 'law', not a bill type. Joint resolutions (hjres and "
