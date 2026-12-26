@@ -57,7 +57,7 @@ jobs:
       - name: Install pinned dependencies
         run: uv sync --frozen
 
-      - name: Download the SEC bulk archives and the live index
+      - name: Download the SEC bulk archives and the published family
         env:
           R2_PUBLIC_URL: ${{ secrets.R2_PUBLIC_URL || format('https://data.{0}', vars.SPICYREGS_DOMAIN || 'spicygov.ai') }}
           USER_AGENT: 'SpicyGov/1.0 (https://spicygov.ai; contact@spicygov.ai)'
@@ -72,8 +72,11 @@ jobs:
           fetch submissions.zip https://www.sec.gov/Archives/edgar/daily-index/bulkdata/submissions.zip
           sleep 1
           fetch companyfacts.zip https://www.sec.gov/Archives/edgar/daily-index/xbrl/companyfacts.zip
-          fetch live-publication.v2.json "${R2_PUBLIC_URL%/}/publication.v2.json"
           ls -l
+          cd "$GITHUB_WORKSPACE"
+          # The build records the generation it replaces, so it needs that generation as well as the index.
+          SPICY_REGS_R2_URL="${R2_PUBLIC_URL%/}" uv run --frozen spicy-regs mirror "$RUNNER_TEMP/sec/live" --family sec-edgar
+          cp "$RUNNER_TEMP"/sec/live/publication.v2/*.json "$RUNNER_TEMP/sec/live-publication.v2.json"
 
       - name: Build
         run: |
@@ -90,7 +93,7 @@ jobs:
             --concept us-gaap:NetIncomeLoss --concept us-gaap:EarningsPerShareDiluted \
             --filing-start "$FILING_START" --filing-end "$TODAY" \
             --fact-start "$FILING_START" --fact-end "$TODAY" \
-            --read-index "$SEC/live-publication.v2.json" \
+            --read-index "$(ls "$SEC"/live/publication.v2/*.json)" \
             --output-dir "$SEC/build" | tee output/build.json
           uv run --frozen python - "$SEC/build/generation" <<'PY' | tee output/summary.txt
           import sys
