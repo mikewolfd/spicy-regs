@@ -139,7 +139,9 @@ def build(
         "source_urls": [DISTRICTS_URL, ZIP_AREAS_URL, COUNTS_URL],
         "totals": {"blocks": totals[0], "housing_units": totals[1], "population": totals[2]},
     }
-    Path(f"{destination}.sha256.json").write_text(json.dumps(receipt, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    Path(f"{destination}.sha256.json").write_text(
+        json.dumps(receipt, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+    )
     return destination, receipt
 
 
@@ -148,7 +150,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--districts-zip", type=Path, required=True, help="cd119.zip")
     parser.add_argument("--zip-areas", type=Path, required=True, help="tab20_zcta520_tabblock20_natl.txt")
     parser.add_argument("--counts-dir", type=Path, required=True, help="Directory of <state>2020.pl.zip files")
-    parser.add_argument("--output-dir", type=Path, required=True, help="Where to write the Parquet file and its receipt")
+    parser.add_argument(
+        "--output-dir", type=Path, required=True, help="Where to write the Parquet file and its receipt"
+    )
     args = parser.parse_args(argv)
     _, receipt = build(
         districts_zip=args.districts_zip,
