@@ -580,6 +580,7 @@ def test_bulk_public_companies_keep_reports_only_and_sort_by_company(tmp_path, m
         zf.writestr("CIK0000000003.json", filer("0000000003", [("4", "2024-02-01")]))
         zf.writestr("CIK0000000004.json", filer("0000000004", [("8-K", "2024-02-01"), ("10-K", "2019-02-01")]))
         zf.writestr("CIK0000000005.json", filer("0000000005", [("8-K", "2024-02-01")]))
+        zf.writestr("placeholder.txt", "")
     with ZipFile(facts_zip, "w", compression=ZIP_DEFLATED) as zf:
         zf.writestr("CIK0000320193.json", (FIXTURES / "companyfacts.json").read_text())
 

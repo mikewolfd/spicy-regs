@@ -3,7 +3,7 @@ name: Refresh — sec_edgar
 # files annual or quarterly reports with the SEC, and a few reported figures (docs/sec-edgar.md).
 # Both SEC bulk archives are read whole, so each run replaces the family. A refused archive, an incomplete
 # filing history or a table that shrinks stops the run and keeps the published family.
-# A change to this file on main also publishes. A manual run rehearses unless skip_upload is turned off.
+# A change to this file on main also publishes, and one on a work branch rehearses. A manual run rehearses unless skip_upload is turned off.
 on:
   schedule:
     - cron: '23 7 * * 6'

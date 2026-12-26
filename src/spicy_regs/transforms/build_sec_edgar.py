@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import shutil
 from pathlib import Path
 
 import pyarrow as pa
@@ -421,6 +422,30 @@ def select_periodic_filers(submissions_zip, *, filing_start: str, filing_end: st
     return sorted(selected)
 
 
+#: The SEC puts this empty note beside the company files. The spicy-docs reader refuses any other name.
+PLACEHOLDER = "placeholder.txt"
+
+
+def _readable_archive(source, scratch: Path) -> Path:
+    """The archive itself, or a scratch copy whose directory leaves out the SEC's placeholder.
+
+    The original stays as downloaded, and its digest is the one that rows cite. Remove this once the pinned
+    spicy-docs reader skips the placeholder.
+    """
+    from zipfile import ZipFile
+
+    source = Path(source)
+    with ZipFile(source) as archive:
+        if PLACEHOLDER not in archive.NameToInfo:
+            return source
+    copy = scratch / source.name
+    shutil.copyfile(source, copy)
+    with ZipFile(copy, "a") as archive:
+        archive.filelist.remove(archive.NameToInfo.pop(PLACEHOLDER))
+        archive.comment = archive.comment  # Marks the directory as changed, so closing writes it again.
+    return copy
+
+
 def _write_sorted(source: Path, destination: Path, name: str, scratch: Path) -> None:
     """Rewrite one table in key order, spilling to disk."""
     import duckdb
@@ -502,6 +527,8 @@ def build_bulk_tables(
 
     with TemporaryDirectory(dir=output_dir) as scratch:
         scratch_dir = Path(scratch)
+        submissions_zip = _readable_archive(submissions_zip, scratch_dir)
+        companyfacts_zip = _readable_archive(companyfacts_zip, scratch_dir)
         writers = {
             name: ParquetWriter(scratch_dir / (name + ".parquet"), schema, compression="zstd")
             for name, schema in SCHEMAS.items()
