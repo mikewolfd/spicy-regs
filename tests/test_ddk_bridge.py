@@ -821,9 +821,10 @@ def test_sources_are_named_by_table_then_family_and_left_out_when_unknown() -> N
     assert _named_sources(
         ("bill-family", "cbo_estimate_cards"),
         ("fara", "fara_filings"),
-        ("scorecards", "scorecard_items"),
+        ("dockets", "dockets"),
         ("not-listed", "not_listed"),
     ) == {
+        "dockets": ["Regulations.gov", "Mirrulations"],
         "cbo-estimate-cards": ["Congressional Budget Office"],
         "fara-filings": ["Department of Justice Foreign Agents Registration Act (FARA) filings"],
     }
@@ -838,6 +839,7 @@ def test_every_enrolled_table_with_sources_fits_the_discovery_limits() -> None:
     stated = ddk_bridge._publisher_discovery(tables)
     # The site reads at most 1,024 records, 20 publishers in each and 512 KiB in all.
     assert 300 < len(stated["records"]) <= 1024
+    assert len(stated["records"]) == len({(table.family, table.table_name) for table in tables})
     assert all(len(record["publishers"]) <= 20 for record in stated["records"])
     assert all(item["url"].startswith("https://") for record in stated["records"] for item in record["publishers"])
     # DDK adds each table's contract to its record, about 350 bytes.
