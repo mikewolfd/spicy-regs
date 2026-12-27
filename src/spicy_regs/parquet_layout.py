@@ -45,6 +45,7 @@ _TABLE_LAYOUTS = {
         ("accession", "acceptance_datetime_raw", "filing_url", "primary_document_url", "raw_row_json", "source_pointer"),
         page_index=False,
     ),
+    "sec_insider_trades": TableLayoutPolicy(4_000, ("trade_number", "filing_url"), page_index=False),
     "documents": TableLayoutPolicy(8_000, ("source_sha256",), bound_dictionary=True),
     "federal_register": TableLayoutPolicy(
         8_000,

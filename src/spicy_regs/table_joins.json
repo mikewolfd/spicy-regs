@@ -10423,6 +10423,24 @@
       "measurement": null
     },
     {
+      "child": "sec_insider_trades",
+      "child_columns": [
+        "issuer_cik"
+      ],
+      "parent": "sec_issuer_sources",
+      "parent_columns": [
+        "cik"
+      ],
+      "kind": "unmeasured",
+      "reason": "The company whose shares were traded. Funds and companies without a yearly or quarterly report since 2023 have trades but no row in sec_issuer_sources.",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "many",
+      "measurement": null
+    },
+    {
       "child": "sec_fact_scopes",
       "child_columns": [
         "cik"
@@ -23606,6 +23624,17 @@
       {
         "child_columns": [
           "cik"
+        ],
+        "parent_table": "sec_issuer_sources",
+        "parent_columns": [
+          "cik"
+        ]
+      }
+    ],
+    "sec_insider_trades": [
+      {
+        "child_columns": [
+          "issuer_cik"
         ],
         "parent_table": "sec_issuer_sources",
         "parent_columns": [
