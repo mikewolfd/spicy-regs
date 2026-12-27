@@ -48,7 +48,7 @@ OVERHANG_DAYS = 30
 #: Jurisdictions that send a delegate or a Resident Commissioner instead of a voting member.
 DELEGATE_STATES = frozenset({"AS", "DC", "GU", "MP", "PR", "VI"})
 #: The latest a full-term winner was seated is 39 days in (Claudia Tenney, February 11, 2021, after a recount), and
-#: the earliest special-election winner of a seat empty from the start came 51 days in (Johnny Isakson, 1999).
+#: the earliest special-election winner of a seat empty from the start came 53 days in (Johnny Isakson, February 25, 1999).
 SEATED_LATE_DAYS = 45
 #: States with one voting seat, and the Congresses they had it in. The 2030 census can change this from the 123rd.
 ONE_SEAT = {state: range(FIRST_CONGRESS, 123) for state in ("AK", "DE", "ND", "SD", "VT", "WY")}
