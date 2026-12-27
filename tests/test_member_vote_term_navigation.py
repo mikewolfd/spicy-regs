@@ -117,11 +117,14 @@ def test_native_policy_exposes_match_status_and_source_hash_and_restores_process
     source = tmp_path / 'processing.parquet'
     pq.write_table(pa.Table.from_pylist([raw]), source)
     current = congress_receipts.policy('member_vote_terms')
-    assert current.policy_version == 'congress-subjects/3'
-    previous, first = receipt_policies(current)[1:]
+    assert current.policy_version == 'congress-subjects/4'
+    without_congress, previous, first = receipt_policies(current)[1:]
+    assert without_congress.policy_version == 'congress-subjects/3'
     assert (previous.policy_version, first.policy_version) == ('congress-subjects/2', 'congress-subjects/1')
     assert current.identity_fields == previous.identity_fields == first.identity_fields == ('vote_id', 'member_key')
-    assert current.subject_schema.remove(current.subject_schema.get_field_index('source_sha256')).equals(previous.subject_schema)
+    assert current.subject_schema.remove(current.subject_schema.get_field_index('congress')).equals(without_congress.subject_schema)
+    assert without_congress.subject_schema.remove(
+        without_congress.subject_schema.get_field_index('source_sha256')).equals(previous.subject_schema)
     assert previous.subject_schema.remove(previous.subject_schema.get_field_index('term_match')).equals(first.subject_schema)
     assert subject_schema('member_vote_terms').field('term_index').type == pa.int64()
     subject, receipts = congress_receipts.write_congress_dataset(source, tmp_path / 'new', dataset='member_vote_terms', generation_id='g')

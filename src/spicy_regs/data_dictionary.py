@@ -1764,7 +1764,7 @@ def accept_pending_policy_columns(index: dict, base_url: str, descriptions: dict
     not yet published: reported as a notice, not a failure. It is recognised from the generation itself, never from a
     list: the family root states the policy the table was written under (or, for a ``receipts_retired`` generation with
     nested struct additions or a source pointer addition, its root table columns must match a declared
-    earlier policy in ``receipt_policies``). Bill and lobbying source pointers and the CRS page version also admit
+    earlier policy in ``receipt_policies``; so may ``member_vote_terms`` lack ``congress``). Bill and lobbying source pointers and the CRS page version also admit
     their exact earlier native columns if the selected family's immutable root confirms them.
     A column both policies hold that the file lacks, an unrelated type drift, and an unrecognized root remain errors.
     """
@@ -1817,10 +1817,12 @@ def accept_pending_policy_columns(index: dict, base_url: str, descriptions: dict
         if (not missing and not extra and not type_mismatches) or table not in installed or owner is None:
             continue
         has_receipts = "etlReceipts" in owner[1]
-        adds_source_pointer = (table in versioned_source_pointers and missing == {"source_sha256"}
-                               and not type_mismatches)
+        addable = {"source_sha256"} if table in versioned_source_pointers else set()
+        if table == "member_vote_terms":
+            addable.add("congress")
+        adds_known_column = bool(missing) and missing <= addable and not type_mismatches
         if not has_receipts and (table not in retired or extra
-                                 or (not adds_source_pointer and (missing or not type_mismatches))):
+                                 or (not adds_known_column and (missing or not type_mismatches))):
             continue
         family, entry = owner
         if family not in roots:
