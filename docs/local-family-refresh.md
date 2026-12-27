@@ -413,7 +413,8 @@ partitioned House summary generation to single-file tables, pass one
 that every prior partition kept its row counts and columns. Immutable bulk
 archives larger than 50 MiB default to `policy='hash_only'` (and
 `publish-local-generation` refuses `>50 MiB` evidence blobs unless
-`--allow-large-evidence-blobs` is explicitly authorized).
+`--allow-large-evidence-blobs` is explicitly authorized). To keep such an archive,
+store it [privately](raw-copies.md).
 
 ```sh
 $UV export-odcs-contracts --family "$FAMILY" --out-dir "$WORK/$FAMILY-odcs"

@@ -17,7 +17,7 @@ disclosures, and complete Supreme Court Database (OT1791–OT2025) voting record
 
 Both families enforce **`policy="hash_only"`** source evidence (raw archives
 remain in the local `CentralRawArchiveStore` and are referenced by SHA-256
-digest without uploading raw bulk blobs to R2 `source-evidence/blobs/`) and
+digest, not published in `source-evidence/blobs/`; see [private copies](raw-copies.md)) and
 **receipts-free** generation publication (`etlReceipts: null`), matching
 `ss-crgo` and `courtlistener-bankruptcy-dockets`.
 

@@ -282,6 +282,11 @@ on:
         required: false
         default: 'auto'
         type: string
+      keep_large_files:
+        description: 'Keep source files that published evidence leaves out in the private spicy-regs-raw bucket'
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -323,6 +328,10 @@ jobs:
 
       - name: Install dependencies
         run: uv sync --frozen
+
+      - name: Set large source files aside
+        if: ${{ inputs.keep_large_files && !inputs.skip_upload }}
+        run: echo "RAW_COPY_DIR=$RUNNER_TEMP/raw-copies" >> "$GITHUB_ENV"
 
       - name: Retain invocation scope
         env:
@@ -582,6 +591,7 @@ jobs:
               'resume_mode',
               'fr_request_interval_seconds',
               'approvals_if_changed',
+              'keep_large_files',
           }
           prior_scope = {k: v for k, v in prior_inv.get('inputs', {}).items() if k not in operational}
           current_scope = {k: v for k, v in current_inv.get('inputs', {}).items() if k not in operational}
@@ -897,3 +907,14 @@ jobs:
           if-no-files-found: ignore
           compression-level: 0
           retention-days: 30
+
+      - name: Keep the large source files privately
+        # Published evidence leaves these files out. A failure here never undoes or stops the refresh.
+        if: ${{ !cancelled() && env.RAW_COPY_DIR != '' }}
+        continue-on-error: true
+        timeout-minutes: 30
+        env:
+          RAW_R2_ACCESS_KEY_ID: ${{ secrets.RAW_R2_ACCESS_KEY_ID }}
+          RAW_R2_SECRET_ACCESS_KEY: ${{ secrets.RAW_R2_SECRET_ACCESS_KEY }}
+          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+        run: TMPDIR="$RUNNER_TEMP" uv run --frozen raw-copies upload "$RAW_COPY_DIR"

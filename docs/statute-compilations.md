@@ -36,7 +36,8 @@ public laws or positive-law U.S. Code titles.
   R2 source-evidence blob cap. `spicy_regs.pipelines.statute_compilations`
   records the captured archive's exact `sha256`, `byte_size`, `source_url`, and
   `policy_decision_id='ss-b5li-govinfo-comps-hash-only'` in the evidence
-  journal without duplicating the archive bytes into R2 `source-evidence/blobs/`.
+  journal without publishing the archive in `source-evidence/blobs/`. The rollup
+  keeps a [private copy](raw-copies.md).
   Each compilation row also records its uncompressed member's `member_sha256`,
   `member_bytes`, and `archive_sha256`.
 - **Receipts-free:** The `statute-compilations` family emits zero

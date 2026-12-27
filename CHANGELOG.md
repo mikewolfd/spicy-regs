@@ -9,6 +9,9 @@ Entries link to the pull request that introduced the change.
 
 ### Added
 
+- **Private copies of large source files.** Files too large for published evidence left only a
+  digest. The runs that read them now keep every version in a private bucket
+  (`docs/raw-copies.md`).
 - **Nine more ZIP Codes with a congressional district.** American Samoa and the Northern
   Mariana Islands were missing from the ZIP Code tables, with five ZIP Codes in Alaska,
   Wyoming and Washington, DC.

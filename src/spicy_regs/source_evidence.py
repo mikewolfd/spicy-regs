@@ -10,6 +10,7 @@ Rulespec owns integrity and artifact admission.
 from __future__ import annotations
 
 import hashlib
+import io
 import json
 import os
 import re
@@ -41,6 +42,8 @@ from rulespec_artifacts import (
     write_member_manifest,
 )
 
+from spicy_regs import raw_copies
+
 if TYPE_CHECKING:
     from spicy_docs.storage.raw_archive import CentralRawArchiveStore
     from spicy_docs.transport.captured import CapturedBodyResponse
@@ -52,8 +55,8 @@ JOURNAL = "journal.jsonl"
 _CHUNK = 1024 * 1024
 POLICIES = frozenset({"full", "hash_only", "metadata_only"})
 EVIDENCE_VERSION = 2
-#: Immutable bulk archives strictly larger than 50 MiB default to ``policy="hash_only"`` so multi-GB
-#: inputs never duplicate into R2 ``source-evidence/blobs/sha256/`` (ss-crgo).
+#: Immutable bulk archives strictly larger than 50 MiB default to ``policy="hash_only"``, so multi-GB inputs never
+#: go into the published ``source-evidence/blobs/sha256/`` (ss-crgo). ``raw_copies`` keeps them in a private bucket.
 BULK_ARCHIVE_HASH_ONLY_BYTES = 50 * 1024 * 1024
 #: Journaled policy decision of evidence not bound to a publisher; a root ``CompletedCapture`` carries the same one.
 _DEFAULT_POLICY_DECISION = "existing-full-default"
@@ -848,6 +851,13 @@ class CaptureEvidence:
             and byte_size > BULK_ARCHIVE_HASH_ONLY_BYTES
         )
 
+    def _set_aside(self, body: IO[bytes], *, sha256: str, byte_size: int, name: str | None = None,
+                   url: str | None = None, status_code: int | None = 200) -> None:
+        """Offer a file that published evidence leaves out to ``raw_copies``, which keeps it privately if asked."""
+        if status_code == 200 and (self.policy == "hash_only" or self._is_oversized_root_bulk(byte_size)):
+            raw_copies.set_aside(body, sha256=sha256, byte_size=byte_size, family=self.family,
+                                 name=None if url else name, url=self._safe(url))
+
     def _body_for_policy(
         self,
         body: bytes,
@@ -1163,6 +1173,8 @@ class CaptureEvidence:
         source_validation = _non_pdf_capture_validation(
             capture.requested_url, capture.content_type, capture.status_code, check, source_validation
         )
+        self._set_aside(io.BytesIO(capture.body), sha256=check.sha256, byte_size=len(capture.body),
+                        url=capture.resolved_url, status_code=capture.status_code)
         oversized_bulk = self._is_oversized_root_bulk(len(capture.body))
         if oversized_bulk:
             self._restricted_diagnostics = True
@@ -1254,6 +1266,7 @@ class CaptureEvidence:
             from spicy_docs.transport.credentials import CredentialRefusedError
 
             raise CredentialRefusedError("Source response refused; credential-bearing bytes were not retained")
+        self._set_aside(stream, sha256=sha256, byte_size=byte_size, url=resolved_url, status_code=status_code)
         oversized_bulk = self._is_oversized_root_bulk(byte_size)
         if oversized_bulk:
             self._restricted_diagnostics = True
@@ -1397,6 +1410,9 @@ class CaptureEvidence:
             raise CredentialRefusedError("Source input refused; credential-bearing bytes were not retained")
         if not raw_source and _JSON_TEXT.match(body) and _LOCAL_PATH_BYTES.search(body):
             raise self._local_control(stage)
+        if raw_source:
+            self._set_aside(io.BytesIO(body), sha256=hashlib.sha256(body).hexdigest(), byte_size=len(body),
+                            url=_public_http_url(fields))
         oversized_bulk = raw_source and self._is_oversized_root_bulk(len(body))
         if oversized_bulk:
             self._restricted_diagnostics = True
@@ -1512,6 +1528,9 @@ class CaptureEvidence:
             if existing_cas is not None:
                 sha256, byte_size = existing_cas
                 oversized_cas = self._is_oversized_root_bulk(byte_size)
+                with path.open("rb") as stream:
+                    self._set_aside(stream, sha256=sha256, byte_size=byte_size,
+                                    name=merged_fields["original_location"], url=_public_http_url(merged_fields))
                 effective_policy = "hash_only" if oversized_cas else self.policy
                 if effective_policy == "full":
                     self._mark_pending_blob(sha256)
@@ -1570,6 +1589,9 @@ class CaptureEvidence:
                     raise self._failure("Source file changed during retention")
                 if check.local_path:
                     raise self._local_control(stage, path.name)
+                if raw_source:
+                    self._set_aside(stream, sha256=check.sha256, byte_size=check.size, name=path.name,
+                                    url=_public_http_url(merged_fields))
                 if oversized_bulk:
                     self._restricted_diagnostics = True
                     stream.seek(0)
@@ -1727,6 +1749,11 @@ class CaptureEvidence:
                         if oversized_bulk:
                             evidence._restricted_diagnostics = True
                             evidence._mark_pending_blob(result.blob_ref)
+                            with evidence.store.open(result.blob_ref) as body:
+                                evidence._set_aside(
+                                    body, sha256=result.blob_ref, byte_size=result.byte_size,
+                                    url=metadata["resolved_url"], status_code=metadata["status_code"],
+                                )
                             local_archive = _local_archive_fields(
                                 {},
                                 response_headers=metadata.get("response_headers"),
@@ -2398,6 +2425,7 @@ class SourceEvidenceContext:
     _body = CaptureEvidence._body
     _record_capture = CaptureEvidence._record_capture
     _file_blob = CaptureEvidence._file_blob
+    _set_aside = CaptureEvidence._set_aside
     _retained = CaptureEvidence._retained
     _local_control = CaptureEvidence._local_control
     _retain_file = CaptureEvidence._retain_file
