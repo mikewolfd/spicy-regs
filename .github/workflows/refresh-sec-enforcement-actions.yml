@@ -7,7 +7,7 @@ on:
   schedule:
     - cron: '11 6 * * 2-6'
   push:
-    branches: [main, claude/project-thread-vely5k]
+    branches: [main]
     paths:
       - .github/workflows/refresh-sec-enforcement-actions.yml
       - src/spicy_regs/pipelines/sec_enforcement_actions.py
