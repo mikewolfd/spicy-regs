@@ -7179,8 +7179,8 @@
       "summary": "Administrative proceedings, court cases and trading suspensions that the Securities and Exchange Commission has announced since 1995, with the people and companies it names and links to its documents.",
       "grain": "One release on one list.",
       "technical_notes": "Read from the SEC's three public list pages. The lists name respondents but do not say how a case ended, and give no company numbers (CIK). One case can have several releases, so rows are releases, not cases. Being named is not proof of wrongdoing, and different people can share a name.",
-      "coverage": "Range. Every release on the SEC's three lists, from September 1995 to the day they were read. Releases that the SEC takes off its lists also leave this table.",
-      "kind": null,
+      "coverage": "True range. Every release on the SEC's three lists, from September 1995 to the day they were read. Releases that the SEC takes off its lists also leave this table.",
+      "kind": "true_range",
       "measured_on": "2026-12-27",
       "data_quality": null,
       "columns": [

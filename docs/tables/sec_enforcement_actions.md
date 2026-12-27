@@ -10,7 +10,7 @@ Administrative proceedings, court cases and trading suspensions that the Securit
 
 **Technical notes.** Read from the SEC's three public list pages. The lists name respondents but do not say how a case ended, and give no company numbers (CIK). One case can have several releases, so rows are releases, not cases. Being named is not proof of wrongdoing, and different people can share a name.
 
-**Coverage.** Range. Every release on the SEC's three lists, from September 1995 to the day they were read. Releases that the SEC takes off its lists also leave this table. *(measured 2026-12-27)*
+**Coverage.** True range. Every release on the SEC's three lists, from September 1995 to the day they were read. Releases that the SEC takes off its lists also leave this table. *(measured 2026-12-27)*
 
 - **Parquet file:** `sec_enforcement_actions.parquet`
 - **MCP `query_sql` support:** Configured; requires an available artifact.
