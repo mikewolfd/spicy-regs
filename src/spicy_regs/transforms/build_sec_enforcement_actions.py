@@ -91,10 +91,13 @@ def read_page(body: bytes, page_url: str) -> tuple[int, list[dict]]:
         numbers = [number for number in re.split(r"[;,\s]+", parts.get("release", "")) if number]
         if not parts["respondents"] or not links:
             raise ValueError(f"{page_url} has a row without respondents or a link: {_clean(cells[1].text_content())!r}")
+        # Every release has a number, so a missing one means that the SEC changed its label.
+        if not numbers:
+            raise ValueError(f"{page_url} has a row without a release number: {_clean(cells[1].text_content())!r}")
         rows.append(
             {
-                "release_number": numbers[0] if numbers else None,
-                "all_release_numbers": "; ".join(numbers) or None,
+                "release_number": numbers[0],
+                "all_release_numbers": "; ".join(numbers),
                 "file_number": parts.get("file") or None,
                 "release_date": _iso_date(cells[0].text_content()),
                 "respondents": parts["respondents"],
@@ -131,6 +134,8 @@ def read_lists(pages_zip: Path, *, observed_at: str) -> list[dict]:
     counts = Counter(row["kind"] for row in rows)
     distinct = Counter(kind for kind, _ in {(row["kind"], row["release_url"]) for row in rows})
     for name, kind in LISTS.items():
+        if not counts[kind]:
+            raise ValueError(f"SEC list {name} is empty")
         if totals[name] != {counts[kind]} or distinct[kind] != counts[kind]:
             raise ValueError(
                 f"SEC list {name}: read {counts[kind]} rows, {distinct[kind]} different; the SEC says {sorted(totals[name])}"
