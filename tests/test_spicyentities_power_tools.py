@@ -3980,6 +3980,7 @@ def _serve_root_with_range(
         thread.join(timeout=2.0)
 
 
+@pytest.mark.usefixtures("installed_httpfs")
 def test_ss_z44m_partition_pruned_dossier_parity_and_byte_savings(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
