@@ -890,6 +890,8 @@ def test_derivations_and_read_presets_reference_known_tables_and_columns() -> No
         ("lobbying_filings", ("client_id",)),
         ("lobbying_filings", ("registrant_id",)),
         ("lobbying_filings", ("registrant_zip",)),
+        ("irs_eo_bmf", ("zip_code",)),
+        ("sam_entities", ("zip_code",)),
         ("sam_opportunity_observations", ("naics_code_raw",)),
     } <= set(key_index.SECOND_KEYS)
     for table, key_columns in key_index.SECOND_KEYS:
@@ -4222,3 +4224,25 @@ def test_a_family_with_unpublished_tables_does_not_hold_back_the_catalog(monkeyp
         srv.seed(index_key, json.dumps(extra).encode())
         with pytest.raises(ddk_bridge.BridgeError, match="extra=.*irs990_surprise"):
             ddk_bridge.collect_pilot_external_tables(families=("all",), **options)
+
+
+def test_zip_links_compare_the_first_five_digits(tmp_path):
+    """Payments write 20001-1234 where the district table writes 20001, so whole values hardly ever match."""
+    def table(name, column):
+        return ddk_bridge.CollectedTable(
+            family="f", table_name=name, domain="spicygov", contract={}, contract_path=tmp_path, contract_sha256="",
+            schema_obj={"name": name, "properties": [
+                {"name": column, "logicalType": "string", "physicalType": "VARCHAR"}]},
+            arrow_schema=None, partition_keys=(), members=(), generation_digest="")
+
+    [rel] = ddk_bridge._extract_ddk_relationships(
+        [table("irs_eo_bmf", "zip_code"), table("geo_zip_congressional_districts", "zip5")])
+    assert rel["id"] == ("urn:spicy-regs:rel:irs_eo_bmf:zip_code:to:geo_zip_congressional_districts:zip5"
+                         ":by:zip-first-five")
+    assert (rel["match"], rel["rule"]) == (
+        "project_rule", {"id": "urn:ddk:rule:zip-first-five", "version": "1.0.0"})
+    # The link that compared whole values may be dropped, and every ZIP join replaced one.
+    zips = {join.name for join in table_joins.JOINS
+            if "zip5" in (*join.child_transforms, *join.parent_transforms)}
+    assert "irs_eo_bmf.zip_code -> geo_zip_congressional_districts.zip5" in zips
+    assert zips <= table_joins.REISSUED_JOINS.keys()

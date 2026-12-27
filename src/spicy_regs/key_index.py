@@ -81,10 +81,12 @@ SECOND_KEYS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("irs990_filings", ("ein",)),
     ("irs990_grants", ("ein",)),
     ("irs990_grants", ("recipient_ein",)),
+    ("irs_eo_bmf", ("zip_code",)),
     ("lobbying_activity_lobbyists", ("lobbyist_id",)),
     ("lobbying_filings", ("client_id",)),
     ("lobbying_filings", ("registrant_id",)),
     ("lobbying_filings", ("registrant_zip",)),
+    ("sam_entities", ("zip_code",)),
     ("sam_opportunity_observations", ("naics_code_raw",)),
 )
 _SHA256_RE = re.compile(r"^sha256:[a-f0-9]{64}$")

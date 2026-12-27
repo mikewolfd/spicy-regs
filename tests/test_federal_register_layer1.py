@@ -1295,6 +1295,7 @@ def test_a_join_for_some_rows_publishes_its_condition_under_its_own_id(tmp_path)
         [table("profiles", ["entity_id", "entity_kind"]), table("committees", ["committee_id"])], joins_path=joins)
     assert rel["id"] == "urn:spicy-regs:rel:profiles:entity_id:to:committees:committee_id:when:entity_kind"
     assert rel["source"]["when"] == {"field": "entity_kind", "equals": "committee"} and "when" not in rel["target"]
+    assert rel["match"] == "equal" and "rule" not in rel
     # A table without the condition's column gets no link, because it would run on every row.
     assert ddk_bridge._extract_ddk_relationships(
         [table("profiles", ["entity_id"]), table("committees", ["committee_id"])], joins_path=joins) == ()
