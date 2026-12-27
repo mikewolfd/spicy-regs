@@ -14785,6 +14785,106 @@
       }
     },
     {
+      "child": "geo_zip_congressional_districts",
+      "child_columns": [
+        "congress",
+        "district_geoid"
+      ],
+      "parent": "house_district_members",
+      "parent_columns": [
+        "congress",
+        "district_geoid"
+      ],
+      "kind": "unmeasured",
+      "reason": "The members who held this district in that Congress. Districts of a Congress that hasn't started have none.",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "many",
+      "measurement": null
+    },
+    {
+      "child": "house_district_members",
+      "child_columns": [
+        "bioguide_id",
+        "term_index"
+      ],
+      "parent": "member_terms",
+      "parent_columns": [
+        "bioguide_id",
+        "term_index"
+      ],
+      "kind": "unmeasured",
+      "reason": "The member's term in this seat.",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
+      "child": "house_district_members",
+      "child_columns": [
+        "bioguide_id",
+        "term_index"
+      ],
+      "parent": "member_vote_terms",
+      "parent_columns": [
+        "bioguide_id",
+        "term_index"
+      ],
+      "kind": "unmeasured",
+      "reason": "The member's votes during this term. A few members never voted.",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "many",
+      "measurement": null
+    },
+    {
+      "child": "house_district_members",
+      "child_columns": [
+        "bioguide_id"
+      ],
+      "parent": "members",
+      "parent_columns": [
+        "bioguide_id"
+      ],
+      "kind": "unmeasured",
+      "reason": "The member who held the seat.",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
+      "child": "fec_election_results",
+      "child_columns": [
+        "state",
+        "district",
+        "source_cycle"
+      ],
+      "parent": "house_district_members",
+      "parent_columns": [
+        "state_abbr",
+        "election_district",
+        "election_year"
+      ],
+      "kind": "unmeasured",
+      "reason": "The members of the Congress that this House election filled. Results for president and Senate have none.",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "many",
+      "measurement": null
+    },
+    {
       "child": "fec_account_transfers",
       "child_columns": [
         "reporting_committee_id"
@@ -23027,6 +23127,19 @@
       },
       {
         "child_columns": [
+          "state",
+          "district",
+          "source_cycle"
+        ],
+        "parent_table": "house_district_members",
+        "parent_columns": [
+          "state_abbr",
+          "election_district",
+          "election_year"
+        ]
+      },
+      {
+        "child_columns": [
           "source_sha256",
           "source_sheet",
           "source_row"
@@ -24098,6 +24211,52 @@
         "parent_table": "fec_committees",
         "parent_columns": [
           "committee_id"
+        ]
+      }
+    ],
+    "geo_zip_congressional_districts": [
+      {
+        "child_columns": [
+          "congress",
+          "district_geoid"
+        ],
+        "parent_table": "house_district_members",
+        "parent_columns": [
+          "congress",
+          "district_geoid"
+        ]
+      }
+    ],
+    "house_district_members": [
+      {
+        "child_columns": [
+          "bioguide_id",
+          "term_index"
+        ],
+        "parent_table": "member_terms",
+        "parent_columns": [
+          "bioguide_id",
+          "term_index"
+        ]
+      },
+      {
+        "child_columns": [
+          "bioguide_id",
+          "term_index"
+        ],
+        "parent_table": "member_vote_terms",
+        "parent_columns": [
+          "bioguide_id",
+          "term_index"
+        ]
+      },
+      {
+        "child_columns": [
+          "bioguide_id"
+        ],
+        "parent_table": "members",
+        "parent_columns": [
+          "bioguide_id"
         ]
       }
     ],

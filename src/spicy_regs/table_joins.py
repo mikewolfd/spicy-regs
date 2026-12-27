@@ -2229,6 +2229,25 @@ JOINS += tuple(
     for join in JOINS if join.parent == "geo_zip_cd119"
 )
 
+#: From a district in one Congress to that Congress's member, votes and election, never to whoever holds it today.
+JOINS += (
+    _join("geo_zip_congressional_districts", ("congress", "district_geoid"),
+          "house_district_members", ("congress", "district_geoid"), 0, 0, "unmeasured",
+          "The members who held this district in that Congress. Districts of a Congress that hasn't started have none.",
+          expected_cardinality="many"),
+    _join("house_district_members", ("bioguide_id", "term_index"), "member_terms", ("bioguide_id", "term_index"),
+          0, 0, "unmeasured", "The member's term in this seat.", expected_cardinality="one"),
+    _join("house_district_members", ("bioguide_id", "term_index"), "member_vote_terms", ("bioguide_id", "term_index"),
+          0, 0, "unmeasured", "The member's votes during this term. A few members never voted.",
+          expected_cardinality="many"),
+    _join("house_district_members", "bioguide_id", "members", "bioguide_id", 0, 0, "unmeasured",
+          "The member who held the seat.", expected_cardinality="one"),
+    _join("fec_election_results", ("state", "district", "source_cycle"),
+          "house_district_members", ("state_abbr", "election_district", "election_year"), 0, 0, "unmeasured",
+          "The members of the Congress that this House election filled. Results for president and Senate have none.",
+          expected_cardinality="many"),
+)
+
 #: Links found missing from the catalog on 2026-12-26 (docs/evidence/join-missing-links-2026-12-26.json). Each reason is
 #: the sentence readers see beside the link.
 JOINS += (

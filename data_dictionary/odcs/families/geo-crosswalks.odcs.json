@@ -2724,6 +2724,52 @@
         "subject:reference",
         "coverage:not_a_range"
       ],
+      "relationships": [
+        {
+          "id": "fk-geo_zip_congressional_districts-congress_district_geoid-to-house_district_members-congress_district_geoid",
+          "type": "foreignKey",
+          "from": [
+            "geo_zip_congressional_districts.congress",
+            "geo_zip_congressional_districts.district_geoid"
+          ],
+          "to": [
+            "house_district_members.congress",
+            "house_district_members.district_geoid"
+          ],
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "unmeasured"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "many"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "members"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "The members who held this district in that Congress. Districts of a Congress that hasn't started have none."
+            }
+          ]
+        }
+      ],
       "customProperties": [
         {
           "vendor": "ddk",
@@ -3298,7 +3344,7 @@
     {
       "vendor": "spicy-regs",
       "property": "tableJoinsSha256",
-      "value": "9088153ff7d853fe8c60c4e187ae6deb528833b5f0ccf7f312efe7f26ae2b96a"
+      "value": "5cdaa27c79a7038249bea82e172129bc24e1fdd0b1b1c78f494b769a5d67ef37"
     }
   ]
 }
