@@ -19,6 +19,7 @@ from __future__ import annotations
 import argparse
 import os
 import sys
+import time
 from collections.abc import Callable
 from typing import TYPE_CHECKING
 
@@ -28,6 +29,10 @@ from spicy_regs.sources import iceberg
 
 if TYPE_CHECKING:
     import duckdb
+
+# The catalog writers retry the same transient responses; the probe judges the SQL, not one bad gateway.
+_MAX_ATTEMPTS = 3
+_RETRY_WAIT_S = 20
 
 
 def run_probe(connect: "Callable[[], duckdb.DuckDBPyConnection]", namespace: str) -> list[str]:
@@ -139,11 +144,19 @@ def main(argv: list[str] | None = None) -> int:
         print(("FAIL" if args.require else "SKIP") + ": R2 Data Catalog is not configured (missing env vars)")
         return 1 if args.require else 0
     run = os.environ.get("GITHUB_RUN_ID", str(os.getpid())) + "_" + os.environ.get("GITHUB_RUN_ATTEMPT", "0")
-    try:
-        passed = run_probe(iceberg._connect, f"probe_catalog_replace_{run}")
-    except Exception as error:  # noqa: BLE001 — report and fail; the scratch subject and receipt tables are dropped in run_probe
-        print(f"FAIL: {error!r}")
-        return 1
+    for attempt in range(1, _MAX_ATTEMPTS + 1):
+        # Each attempt gets its own namespace, so one that a failed cleanup left behind can't block the next.
+        namespace = f"probe_catalog_replace_{run}_{attempt}"
+        try:
+            passed = run_probe(iceberg._connect, namespace)
+            break
+        except Exception as error:  # noqa: BLE001 — report and fail; the scratch subject and receipt tables are dropped in run_probe
+            if attempt < _MAX_ATTEMPTS and iceberg._is_transient_catalog_error(error):
+                print(f"RETRY: {namespace}: {error!r}")
+                time.sleep(_RETRY_WAIT_S * attempt)
+                continue
+            print(f"FAIL: {error!r}")
+            return 1
     print("PASS: " + "; ".join(passed))
     return 0
 

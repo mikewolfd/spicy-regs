@@ -3893,6 +3893,41 @@ def test_refresh_uses_published_profile_and_forwards_allow_origin(monkeypatch, t
     assert calls[-1][3] == ["https://data.spicygov.ai", "https://dad.spicygov.ai"]
 
 
+def test_refresh_drops_only_the_reviewed_links_that_ddk_names(monkeypatch, tmp_path: Path) -> None:
+    from importlib import import_module
+
+    from spicy_regs import ddk_federation, table_joins
+
+    pytest.importorskip("ddk")
+    coded = import_module("ddk.documents").CodedError
+    [reviewed] = [table_joins.catalog_link_id(name) for name in table_joins.REMOVED_JOINS
+                  if name.startswith("state_program_approvals.")]
+    assert reviewed == ("urn:spicy-regs:rel:state_program_approvals:document_number.publication_date"
+                        ":to:federal_register_document_bodies:document_number.publication_date")
+    published, attempts = {reviewed}, []
+
+    def refresh(federation_url, output, *, storage, allowed_origins, allow_removed_joins=frozenset()):
+        attempts.append(set(allow_removed_joins))
+        if unreviewed := sorted(published - set(allow_removed_joins)):
+            raise coded("CATALOG-FEDERATION", f"Removed or changed joins need review: {unreviewed}")
+        return {"status": "checked"}
+
+    monkeypatch.setattr(import_module("ddk.federation_refresh"), "refresh_published_federation", refresh)
+    ddk_federation.main(["--output", str(tmp_path)])
+    assert attempts == [set(), {reviewed}]
+
+    # A link nobody reviewed still stops the refresh, alone or beside a reviewed one.
+    for links in ({"urn:spicy-regs:rel:a:b:to:c:d"}, {reviewed, "urn:spicy-regs:rel:a:b:to:c:d"}):
+        published = links
+        with pytest.raises(coded, match="need review"):
+            ddk_federation.main(["--output", str(tmp_path)])
+
+    # Once the link is gone, the refresh needs no permission.
+    published, attempts[:] = set(), []
+    ddk_federation.main(["--output", str(tmp_path)])
+    assert attempts == [set()]
+
+
 def test_ddk_federation_main_discovers_published_profile_without_wheel_rebuild(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
