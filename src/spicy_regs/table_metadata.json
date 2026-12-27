@@ -29603,6 +29603,79 @@
       "trade_number"
     ]
   },
+  "sec_enforcement_actions": {
+    "table": "sec_enforcement_actions",
+    "label": "SEC enforcement actions",
+    "summary": "Administrative proceedings, court cases and trading suspensions that the Securities and Exchange Commission has announced since 1995, with the people and companies it names and links to its documents.",
+    "grain": "One release on one list.",
+    "technical_notes": "Read from the SEC's three public list pages. The lists name respondents but do not say how a case ended, and give no company numbers (CIK). One case can have several releases, so rows are releases, not cases. Being named is not proof of wrongdoing, and different people can share a name.",
+    "coverage": "True range. Every release on the SEC's three lists, from September 1995 to the day they were read. Releases that the SEC takes off its lists also leave this table.",
+    "kind": "true_range",
+    "measured_on": "2026-12-27",
+    "data_quality": null,
+    "columns": [
+      {
+        "column_name": "kind",
+        "column_type": "VARCHAR",
+        "description": "The SEC list the release is on. administrative_proceeding is a case before the SEC itself, litigation_release is a case in a federal court, trading_suspension is a halt in trading of a company's stock."
+      },
+      {
+        "column_name": "release_number",
+        "column_type": "VARCHAR",
+        "description": "First release number, such as 34-107320 or LR-26729."
+      },
+      {
+        "column_name": "all_release_numbers",
+        "column_type": "VARCHAR",
+        "description": "Every release number the list gives, separated by semicolons."
+      },
+      {
+        "column_name": "file_number",
+        "column_type": "VARCHAR",
+        "description": "The SEC's file number for an administrative proceeding. Releases in the same proceeding share it."
+      },
+      {
+        "column_name": "release_date",
+        "column_type": "VARCHAR",
+        "description": "Day of the release."
+      },
+      {
+        "column_name": "respondents",
+        "column_type": "VARCHAR",
+        "description": "The people and companies the release names, as typed in the SEC's list. \"et al.\" means there are more."
+      },
+      {
+        "column_name": "release_url",
+        "column_type": "VARCHAR",
+        "description": "The release on SEC.gov."
+      },
+      {
+        "column_name": "related_documents_json",
+        "column_type": "VARCHAR",
+        "description": "Other documents the list links to, such as the complaint, as a JSON array of label and url."
+      },
+      {
+        "column_name": "source_sha256",
+        "column_type": "VARCHAR",
+        "description": "SHA-256 of the list page the row was read from."
+      },
+      {
+        "column_name": "source_url",
+        "column_type": "VARCHAR",
+        "description": "Address of that list page. Rows move to later pages as the SEC adds releases."
+      },
+      {
+        "column_name": "observed_at",
+        "column_type": "VARCHAR",
+        "description": "When the list pages were read."
+      }
+    ],
+    "subject": "reference",
+    "identity_columns": [
+      "kind",
+      "release_url"
+    ]
+  },
   "cisa_dotgov_domains": {
     "table": "cisa_dotgov_domains",
     "label": "CISA GetGov (.gov) domains",
