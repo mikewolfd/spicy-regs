@@ -668,8 +668,9 @@ _TABLE_SCOPE_GUIDANCE: dict[str, _TableScopeGuidance] = {
     "fec_election_results": {
         "usage": (
             "For who won a House seat and how they voted, match state, district, source_cycle and seat_term to "
-            "state_abbr, election_district, contest_year and contest_term in House members by district and Congress. For a normal House winner, use seat_term full and stage general, or the "
-            "runoff where there was one."
+            "state_abbr, election_district, contest_year and contest_term in House members by district and "
+            "Congress. For a normal House winner, use seat_term full and stage general, or the runoff where there "
+            "was one."
         ),
         "limitations": (
             "House and Senate results cover 2016 to 2022. The link to Members of Congress by state and district "
