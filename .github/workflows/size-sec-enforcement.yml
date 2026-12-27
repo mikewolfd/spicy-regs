@@ -1,0 +1,35 @@
+name: Read the SEC enforcement lists (temporary)
+# Downloads the SEC's three public enforcement lists so their layout can be read. Publishes nothing.
+on:
+  push:
+    branches: [claude/project-thread-vely5k]
+    paths: [.github/workflows/size-sec-enforcement.yml]
+permissions:
+  contents: read
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Download the lists
+        env:
+          USER_AGENT: 'SpicyGov/1.0 (https://spicygov.ai; contact@spicygov.ai)'
+        run: |
+          set -euo pipefail
+          mkdir pages
+          get() {
+            for p in $(seq 0 "$2"); do
+              curl --fail --silent --show-error --location --compressed --retry 3 --connect-timeout 30 -H "User-Agent: $USER_AGENT" \
+                --output "pages/$1-$p.html" "https://www.sec.gov/enforcement-litigation/$1?page=$p"
+              sleep 0.4
+            done
+          }
+          get administrative-proceedings 187
+          get litigation-releases 120
+          get trading-suspensions 13
+          du -sh pages; ls pages | wc -l
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sec-lists
+          path: pages/
+          retention-days: 1
