@@ -115,8 +115,8 @@ jobs:
           print(meta.num_rows, "rows", meta.num_row_groups, "row groups")
           t = f"'{path}'"
           for query in (
-              f"select kind, count(*) n, min(release_date), max(release_date), count(*) filter (release_number is null) no_number, count(*) filter (file_number is null) no_file, count(related_documents_json) related, count(distinct respondents) name_lists, max(length(respondents)) longest, bit_xor(hash(respondents)) from {t} group by 1 order by 1",
-              f"select left(release_date, 4) y, count(*) filter (kind = 'administrative_proceeding') admin, count(*) filter (kind = 'litigation_release') court, count(*) filter (kind = 'trading_suspension') suspended from {t} group by 1 order by 1",
+              f"select kind, count(*) as n, min(release_date), max(release_date), count(*) filter (release_number is null) as no_number, count(*) filter (file_number is null) as no_file, count(related_documents_json) as related, count(distinct respondents) as name_lists, max(length(respondents)) as longest, bit_xor(hash(respondents)) from {t} group by 1 order by 1",
+              f"select left(release_date, 4) as y, count(*) filter (kind = 'administrative_proceeding') as admin, count(*) filter (kind = 'litigation_release') as court, count(*) filter (kind = 'trading_suspension') as suspended from {t} group by 1 order by 1",
           ):
               duckdb.sql(query).show(max_width=220, max_rows=60)
           PY
