@@ -326,7 +326,7 @@
               "value": "INTEGER"
             }
           ],
-          "description": "Year of the general election that filled this Congress, such as 2022 for the 118th. A member who joined later won a special election."
+          "description": "Year of the general election that filled this Congress, such as 2022 for the 118th. Puerto Rico elects its Resident Commissioner every four years, so both Congresses of a term show one year, such as 2024 for the 119th and 120th. A member who joined later won a special election."
         },
         {
           "name": "election_district",
@@ -538,7 +538,7 @@
         {
           "vendor": "spicy-regs",
           "property": "technicalNotes",
-          "value": "Built by `build_house_district_members` from the House terms in `member_terms`, in the same run that writes them. A term belongs to the Congress it starts in, and to each later one it reaches by more than 30 days, as some of Puerto Rico's four-year terms do. Join `geo_zip_congressional_districts` on (`congress`, `district_geoid`); `member_vote_terms` and `member_terms` on (`bioguide_id`, `term_index`); `fec_election_results` on (`state_abbr`, `election_district`, `contest_year`, `contest_term`) = (`state`, `district`, `source_cycle`, `seat_term`). `member_terms` numbers the single seat of Montana (103rd and 104th) and South Dakota (101st and 102nd) 1; it is 00 here."
+          "value": "Built by `build_house_district_members` from the House terms in `member_terms`, in the same run that writes them. A term belongs to the Congress it starts in, and to each later one it reaches by more than 30 days, as some of Puerto Rico's four-year terms do. Join `geo_zip_congressional_districts` on (`congress`, `district_geoid`); `member_vote_terms` on (`congress`, `bioguide_id`, `term_index`), because a Puerto Rico term spans two Congresses; `member_terms` on (`bioguide_id`, `term_index`); `fec_election_results` on (`state_abbr`, `election_district`, `contest_year`, `contest_term`) = (`state`, `district`, `source_cycle`, `seat_term`). `member_terms` numbers the single seat of Montana (103rd and 104th) and South Dakota (101st and 102nd) 1; it is 00 here."
         },
         {
           "vendor": "ddk",
@@ -1646,7 +1646,7 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "50569bc8d7279e41650586833dc7cc6f1a482de5a279600f272ccad2b165b653"
+      "value": "088748017a365a0e53e0170b5f39b1d3f47a5fe7191c34e420aa8f3d7853bd59"
     },
     {
       "vendor": "spicy-regs",

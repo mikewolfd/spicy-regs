@@ -1532,7 +1532,7 @@
     "coverage": "True range on the archive index, mixed on enrichment. The index reaches the earliest Congresses, with latest actions from 1799-12-16. Scoped bill-family runs enrich the 108th Congress onward from GovInfo BILLSTATUS and the 82nd–107th from Congress.gov details. Older list-only rows can remain where enrichment has not run. Missing child records or CBO estimates do not prove source absence.",
     "kind": "true_range",
     "measured_on": "2026-09-29",
-    "data_quality": "**Historical cosponsor-count defect:** the 2026-09-21 native-XML audit found 13,154 wrong zero counts in the then-retained 118th Congress HR/S output using SpicyDocs 0.24.2. The current reader counts the publisher's separate cosponsors list, including withdrawn entries, as the column description states. Corrected code does not establish that every historical row has been re-read; consult the selected generation's audit before claiming population-wide repair. Historical receipt: `legislative-release-candidate-2026-09-21/`. `statutes_at_large_cite` is filled at this table's merge by joining the published `laws` table on `bill_id`, as its column sentence says: `bill-family` reads `laws` best-effort after its merge and takes the law's citation where one is published, keeping a citation already here where `laws` has none for the bill; with no `laws` table published the column stays as it was, NULL on a cold start. It is never guessed: `laws` publishes a citation only from a captured PLAW USLM file, and reads a NULL through its own `uslm_outcome`. `public_law_number` and `law_type` are not that case: they come from the bill's own publisher record — its `laws` entry, when the publisher states one — and are filled wherever the bill family has reached. `url_source` `congress_api_list` marks a row the retired list writer last wrote. Its run of 2026-09-23 replaced 3,044 BILLSTATUS `update_date` instants with the list route's same-day dates and 3,095 congress.gov page URLs with API resource URLs (receipt `drift-audit-2026-09-23/`). The bill family re-reads every such bill in its scope instead of skipping it as unchanged, so the current Congress's rows heal on its next run; the 47 rows it relabelled in the 114th–118th (five of the replaced URLs among them) are re-read only by a run scoped to their Congress. `update_date` merges by the larger value, so a re-read never moves it backwards; the 46 rows of the 119th (and 42 older) whose list date is later than BILLSTATUS's therefore keep that date-only value after the re-read, and until BILLSTATUS catches up they read `url_source` `billstatus` beside an `update_date` no BILLSTATUS document stated. Each run reads stage and signing date again from the stored actions, so a rule change needs no re-read. The 26 BILLSTATUS bills of the 108th-111th and 117th that stayed in doubt after every read on 2026-09-29 list a printing twice or without a type, so their `version_count` exceeds their `bill_versions` rows.",
+    "data_quality": "**Historical cosponsor-count defect:** the 2026-09-21 native-XML audit found 13,154 wrong zero counts in the then-retained 118th Congress HR/S output using SpicyDocs 0.24.2. The current reader counts the publisher's separate cosponsors list, including withdrawn entries, as the column description states. Corrected code does not establish that every historical row has been re-read; consult the selected generation's audit before claiming population-wide repair. Historical receipt: `legislative-release-candidate-2026-09-21/`. `statutes_at_large_cite` is filled at this table's merge by joining the published `laws` table on `bill_id`, as its column sentence says: `bill-family` reads `laws` best-effort after its merge and takes the law's citation where one is published, keeping a citation already here where `laws` has none for the bill; with no `laws` table published the column stays as it was, NULL on a cold start. It is never guessed: `laws` publishes a citation only from a captured PLAW USLM file, and reads a NULL through its own `uslm_outcome`. `public_law_number` and `law_type` are not that case: they come from the bill's own publisher record — its `laws` entry, when the publisher states one — and are filled wherever the bill family has reached. The publisher states three numbers under another Congress (110-s-2499, 109-hr-5441 and 110-hr-6124); each is put under the bill's own Congress here. `url_source` `congress_api_list` marks a row the retired list writer last wrote. Its run of 2026-09-23 replaced 3,044 BILLSTATUS `update_date` instants with the list route's same-day dates and 3,095 congress.gov page URLs with API resource URLs (receipt `drift-audit-2026-09-23/`). The bill family re-reads every such bill in its scope instead of skipping it as unchanged, so the current Congress's rows heal on its next run; the 47 rows it relabelled in the 114th–118th (five of the replaced URLs among them) are re-read only by a run scoped to their Congress. `update_date` merges by the larger value, so a re-read never moves it backwards; the 46 rows of the 119th (and 42 older) whose list date is later than BILLSTATUS's therefore keep that date-only value after the re-read, and until BILLSTATUS catches up they read `url_source` `billstatus` beside an `update_date` no BILLSTATUS document stated. Each run reads stage and signing date again from the stored actions, so a rule change needs no re-read. The 26 BILLSTATUS bills of the 108th-111th and 117th that stayed in doubt after every read on 2026-09-29 list a printing twice or without a type, so their `version_count` exceeds their `bill_versions` rows.",
     "columns": [
       {
         "column_name": "bill_id",
@@ -25724,6 +25724,11 @@
         "description": "The matched term's end date; NULL unless matched."
       },
       {
+        "column_name": "congress",
+        "column_type": "BIGINT",
+        "description": "Number of the Congress the vote was cast in. Match it too when a term spans two Congresses, as Puerto Rico's four-year terms do."
+      },
+      {
         "column_name": "source_sha256",
         "column_type": "VARCHAR",
         "description": "SHA-256 of the retained chamber roll-call file supplying the linked member position. Null when the exact original is unresolved."
@@ -25736,6 +25741,7 @@
     ],
     "later_policy_columns": [
       "term_match",
+      "congress",
       "source_sha256"
     ]
   },
@@ -25744,11 +25750,11 @@
     "label": "House members by district and Congress",
     "summary": "Who held each House seat in each Congress since 1989, with their party and the days they served. Use it to go from a district, or a ZIP Code, to the right member, votes and election for that time, not to today's member.",
     "grain": "One member's term in one House seat in one Congress.",
-    "technical_notes": "Built by `build_house_district_members` from the House terms in `member_terms`, in the same run that writes them. A term belongs to the Congress it starts in, and to each later one it reaches by more than 30 days, as some of Puerto Rico's four-year terms do. Join `geo_zip_congressional_districts` on (`congress`, `district_geoid`); `member_vote_terms` and `member_terms` on (`bioguide_id`, `term_index`); `fec_election_results` on (`state_abbr`, `election_district`, `contest_year`, `contest_term`) = (`state`, `district`, `source_cycle`, `seat_term`). `member_terms` numbers the single seat of Montana (103rd and 104th) and South Dakota (101st and 102nd) 1; it is 00 here.",
+    "technical_notes": "Built by `build_house_district_members` from the House terms in `member_terms`, in the same run that writes them. A term belongs to the Congress it starts in, and to each later one it reaches by more than 30 days, as some of Puerto Rico's four-year terms do. Join `geo_zip_congressional_districts` on (`congress`, `district_geoid`); `member_vote_terms` on (`congress`, `bioguide_id`, `term_index`), because a Puerto Rico term spans two Congresses; `member_terms` on (`bioguide_id`, `term_index`); `fec_election_results` on (`state_abbr`, `election_district`, `contest_year`, `contest_term`) = (`state`, `district`, `source_cycle`, `seat_term`). `member_terms` numbers the single seat of Montana (103rd and 104th) and South Dakota (101st and 102nd) 1; it is 00 here.",
     "coverage": "Derived, and bounded by the community list of members: every House term from the 101st Congress (January 3, 1989) to the sitting one, including delegates and Puerto Rico's Resident Commissioner. A seat has no row for days when it was vacant. Members of a new Congress appear once the list states their terms.",
     "kind": "derived",
     "measured_on": "2026-12-26",
-    "data_quality": "Measured 2026-12-26: 8,534 rows, all 435 voting seats in every Congress from the 101st to the 119th, with no overlaps. Of 8,459 members who voted in a Congress, 8,455 are here. The other four have 5 vote rows between them: three are Not Voting on a new Congress's first roll call by members who never took the seat, and two are 2005 votes that appear under the late Robert Matsui's ID. FEC results from 2016 to 2022 match 1,762 of 1,764 seats; Puerto Rico didn't vote for its seat in 2018 and 2022. In North Carolina's 9th District the 2018 result was thrown out, and the member won a new election in 2019.",
+    "data_quality": "Measured 2026-12-26: 8,534 rows, all 435 voting seats in every Congress from the 101st to the 119th, with no overlaps. Of 8,459 members who voted in a Congress, 8,455 are here. The other four have 5 vote rows between them: three are Not Voting on a new Congress's first roll call by members who never took the seat, and two are 2005 votes that appear under the late Robert Matsui's ID. FEC results from 2016 to 2022 match 1,762 of 1,764 seats; Puerto Rico votes for its seat every four years, so its 116th and 118th Congress rows lead to 2016 and 2020. In North Carolina's 9th District the 2018 result was thrown out, and the member won a new election in 2019.",
     "columns": [
       {
         "column_name": "congress",
@@ -25818,7 +25824,7 @@
       {
         "column_name": "election_year",
         "column_type": "INTEGER",
-        "description": "Year of the general election that filled this Congress, such as 2022 for the 118th. A member who joined later won a special election."
+        "description": "Year of the general election that filled this Congress, such as 2022 for the 118th. Puerto Rico elects its Resident Commissioner every four years, so both Congresses of a term show one year, such as 2024 for the 119th and 120th. A member who joined later won a special election."
       },
       {
         "column_name": "election_district",
@@ -32534,13 +32540,13 @@
   "sec_reported_facts": {
     "table": "sec_reported_facts",
     "label": "Financial figures reported by public companies",
-    "summary": "A few figures, such as revenue and net income, that companies reported to the Securities and Exchange Commission. The same figure can appear in several filings, so check the period and filing before you compare or add.",
+    "summary": "A few figures, such as revenue and net income, that companies reported to the Securities and Exchange Commission. The same figure can appear in several filings, so check the period and filing before you compare or add. Most foreign companies have no figures here, because only US accounting terms are read.",
     "grain": "One figure in one filing.",
     "technical_notes": "Every selected companyfacts observation, preserving units, periods, fiscal context and accessions. Grain: One original companyfacts JSON observation position.",
     "coverage": "Window. Every company with an annual or quarterly report (10-K, 10-Q, 20-F or 40-F) filed since 2023-01-01, and selected forms, dates and concepts only. SEC submissions continuation inventories are checked for the filing-date window. Companyfacts covers standard-taxonomy whole-entity facts; custom taxonomies, original XBRL contextRef and dimensional detail are outside this API scope. Comparative reports and amendments remain separate observations. The generation evidence records the selection; no publisher-wide completeness is inferred.",
     "kind": "window",
-    "measured_on": "2026-12-26",
-    "data_quality": null,
+    "measured_on": "2026-12-27",
+    "data_quality": "Figures under international accounting rules are missing. Only US accounting (`us-gaap`) concepts are read, so about 750 companies that file 20-F or 40-F, such as Toyota, Shell, SAP and TSMC, have no figures here. A missing company does not mean it reported nothing.",
     "columns": [
       {
         "column_name": "cik",
@@ -32681,8 +32687,8 @@
     "technical_notes": "Explicit acquired-source outcomes for selected CIKs, concepts and fact-end dates. Grain: One CIK and taxonomy/concept in the selected fact-end window.",
     "coverage": "Window. Every company with an annual or quarterly report (10-K, 10-Q, 20-F or 40-F) filed since 2023-01-01, and selected forms, dates and concepts only. SEC submissions continuation inventories are checked for the filing-date window. Companyfacts covers standard-taxonomy whole-entity facts; custom taxonomies, original XBRL contextRef and dimensional detail are outside this API scope. Comparative reports and amendments remain separate observations. The generation evidence records the selection; no publisher-wide completeness is inferred.",
     "kind": "window",
-    "measured_on": "2026-12-26",
-    "data_quality": null,
+    "measured_on": "2026-12-27",
+    "data_quality": "Figures under international accounting rules are missing. Only US accounting (`us-gaap`) concepts are read, so about 750 companies that file 20-F or 40-F, such as Toyota, Shell, SAP and TSMC, have no figures here. A missing company does not mean it reported nothing.",
     "columns": [
       {
         "column_name": "cik",

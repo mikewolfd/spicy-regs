@@ -487,6 +487,28 @@ def test_restaging_moves_each_held_row_once_and_leaves_a_bill_no_rule_read(tmp_p
     assert pq.read_table(bills).column_names == list(held["congress_bills"][0]), "columns keep their order"
 
 
+@pytest.mark.parametrize("bill, stated, own", [
+    ("110-s-2499", "108-173", "110-173"),
+    ("109-hr-5441", "107-295", "109-295"),
+    ("110-hr-6124", "106-246", "110-246"),
+    ("119-hr-1", "119-21", "119-21"),
+    ("119-hr-3377", None, None),
+])
+def test_a_law_number_takes_the_bills_own_congress(bill, stated, own):
+    assert build.own_congress_law(bill, stated) == own
+
+
+def test_a_held_row_with_another_congresss_law_number_is_corrected_once(tmp_path):
+    held = json.loads(HELD.read_text())
+    bills, actions = (tmp_path / f"{table}.parquet" for table in ("congress_bills", "bill_actions"))
+    row = next(row for row in held["congress_bills"] if row["bill_id"] == "119-s-240")
+    pq.write_table(pa.Table.from_pylist([{**row, "law_type": "Public Law", "public_law_number": "117-9"}]), bills)
+    pq.write_table(pa.Table.from_pylist(held["bill_actions"]), actions)
+    assert build.restage_held_rows(bills, actions)[0] == 1
+    assert pq.read_table(bills)["public_law_number"].to_pylist() == ["119-9"]
+    assert build.restage_held_rows(bills, actions) == (0, 0)
+
+
 def test_rederived_stages_fold_published_actions_in_publisher_order(tmp_path):
     rows = [
         {"bill_id": "119-hr-1", "action_index": "1", "action_text": "Referred to the House Committee on Rules.",

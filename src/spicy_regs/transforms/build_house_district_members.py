@@ -122,6 +122,8 @@ def _term_rows(term: dict, member_name: str | None) -> list[dict]:
             continue
         opens, closes = congress_dates(congress)
         code, election_district = _district(state, term["term_district"], congress)
+        # Puerto Rico elects every four years, so both Congresses of a term lead to the election before the first.
+        elected = congress_dates(congress_on(start) if state == "PR" else congress)[0].year - 1
         seated_late = (start - opens).days > SEATED_LATE_DAYS
         rows.append(
             {
@@ -136,9 +138,9 @@ def _term_rows(term: dict, member_name: str | None) -> list[dict]:
                 "party": term["term_party"],
                 "service_start": max(start, opens),
                 "service_end": min(end, closes),
-                "election_year": opens.year - 1,
+                "election_year": elected,
                 "election_district": election_district,
-                "contest_year": opens.year + 1 if seated_late else opens.year - 1,
+                "contest_year": opens.year + 1 if seated_late else elected,
                 "contest_term": "unexpired" if seated_late else "full",
             }
         )

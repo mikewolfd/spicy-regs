@@ -1461,6 +1461,7 @@
       "term_index": "The matched term's `term_index` in `member_terms`; NULL unless matched.",
       "term_start": "The matched term's start date; NULL unless matched.",
       "term_end": "The matched term's end date; NULL unless matched.",
+      "congress": "Number of the Congress the vote was cast in. Match it too when a term spans two Congresses, as Puerto Rico's four-year terms do.",
       "source_sha256": "SHA-256 of the retained chamber roll-call file supplying the linked member position. Null when the exact original is unresolved."
     }
   },

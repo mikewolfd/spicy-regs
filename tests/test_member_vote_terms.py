@@ -198,3 +198,16 @@ def test_the_rollup_is_registered_scheduled_and_described():
     from spicy_regs.native_types import described_schema
     assert dd.expected_schemas()["member_vote_terms"] == described_schema(dd.subject_policies()["member_vote_terms"].subject_schema)
     assert "member_vote_terms" in dd.MCP_QUERYABLE and (REPO_ROOT / "docs/tables/member_vote_terms.md").exists()
+
+
+def test_a_four_year_term_keeps_each_votes_own_congress(tmp_path):
+    """Puerto Rico's term spans two Congresses, so the member and term alone don't say which one a vote was cast in."""
+    rows = _build(
+        tmp_path,
+        [
+            _vote("115-house-1-9", "G000582", "house", "4-Jan-2017", bioguide="G000582"),
+            _vote("116-house-1-9", "G000582", "house", "9-Jan-2019", bioguide="G000582"),
+        ],
+        [_term("G000582", "0", "rep", "2017-01-03", "2021-01-03")],
+    )
+    assert [(r["congress"], r["term_index"]) for r in rows.values()] == [("115", "0"), ("116", "0")]

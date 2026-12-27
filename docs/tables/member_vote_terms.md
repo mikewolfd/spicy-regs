@@ -30,4 +30,5 @@ Which term each recorded vote belongs to, so you know the member's state and par
 | `term_index` | `BIGINT` | The matched term's `term_index` in `member_terms`; NULL unless matched. |
 | `term_start` | `VARCHAR` | The matched term's start date; NULL unless matched. |
 | `term_end` | `VARCHAR` | The matched term's end date; NULL unless matched. |
+| `congress` | `BIGINT` | Number of the Congress the vote was cast in. Match it too when a term spans two Congresses, as Puerto Rico's four-year terms do. |
 | `source_sha256` | `VARCHAR` | SHA-256 of the retained chamber roll-call file supplying the linked member position. Null when the exact original is unresolved. |

@@ -681,8 +681,8 @@ _TABLE_SCOPE_GUIDANCE: dict[str, _TableScopeGuidance] = {
         "usage": (
             "Pick one congress first. From a ZIP Code, match congress and district_geoid in ZIP Code to "
             "congressional district, by Congress. For that member's votes, match bioguide_id and term_index in "
-            "Votes matched to members' terms. For Puerto Rico, whose terms can span two Congresses, also keep "
-            "only votes between service_start and service_end. For the election that "
+            "Votes matched to members' terms, with the same congress there, because Puerto Rico's terms span two. "
+            "For the election that "
             "sent them, match state_abbr, election_district, contest_year and contest_term to state, district, "
             "source_cycle and seat_term in the FEC's results."
         ),
@@ -734,8 +734,9 @@ _TABLE_SCOPE_GUIDANCE: dict[str, _TableScopeGuidance] = {
             "list has only basic details and a slightly different count. The Congressional Tech list is "
             "much shorter: only bills tied to committee work, action or laws since 2013. The stage is "
             "worked out from the bill's listed actions, so it can lag, and it is blank for bills before 2003. "
-            "Two bills have a wrong law number in Congress's own files: H.R. 766 (119th Congress) didn't "
-            "become law, and S. 2499 (110th) became Public Law 110-173, not 108-173."
+            "One bill has a law number by mistake in Congress's own files: H.R. 766 (119th Congress) didn't "
+            "become law. Three others had another Congress's number there, corrected here: S. 2499 (110th) is "
+            "Public Law 110-173, H.R. 6124 (110th) is 110-246 and H.R. 5441 (109th) is 109-295."
         ),
     },
     "roll_call_votes": {

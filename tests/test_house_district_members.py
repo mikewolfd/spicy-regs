@@ -146,3 +146,9 @@ def test_the_members_family_writes_the_table_without_a_receipt_policy():
     assert OUTPUT in MembersRollup.added_tables
     assert OUTPUT not in MembersRollup.source_outputs
     assert set(MembersRollup.source_outputs) | {OUTPUT} == set(MembersRollup.outputs)
+
+
+def test_both_congresses_of_a_puerto_rico_term_lead_to_the_one_election():
+    rows = seat_rows([], [_term("P", "2017-01-03", "2021-01-03", "PR", "0"), _term("Q", "2025-01-03", "2029-01-03", "PR", "0")])
+    assert [(r["congress"], r["election_year"], r["contest_year"], r["contest_term"]) for r in rows] == [
+        (115, 2016, 2016, "full"), (116, 2016, 2016, "full"), (119, 2024, 2024, "full"), (120, 2024, 2024, "full")]

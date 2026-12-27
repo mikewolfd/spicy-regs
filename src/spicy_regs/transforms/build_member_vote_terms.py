@@ -22,6 +22,9 @@ Clerk's printed label, party and state against the members seated that Congress 
 day (``member_name_crosswalk.fill_house_name_bioguide_ids``). A NULL is a LIS id ``members`` does
 not hold, or a label no one member answers to on that day: both are ``unresolved_member``, and no
 name is matched here, since a ``name:`` key identifies the row within its roll call, never a person.
+``congress`` is the roll call's own, from its id. A term can span two Congresses (Puerto Rico's runs four years), so
+``bioguide_id`` and ``term_index`` alone do not say which one a vote was cast in.
+
 Every vote row appears exactly once, matched or not, in ``member_votes``' order.
 
 One DuckDB pass, streamed to Parquet in the same row groups: the day and the member are decided
@@ -59,6 +62,7 @@ COLUMNS = (
     "term_index",
     "term_start",
     "term_end",
+    "congress",
     "source_sha256",
 )
 _SCHEMA = pa.schema([(column, pa.string()) for column in COLUMNS])
@@ -114,7 +118,7 @@ decided AS (
     FROM votes LEFT JOIN candidates c USING (row_number)
 )
 SELECT d.vote_id, d.member_key, d.chamber, d.bioguide AS bioguide_id, d.vote_day, d.term_match,
-       t.term_index, t.term_start, t.term_end, d.source_sha256
+       t.term_index, t.term_start, t.term_end, split_part(d.vote_id, '-', 1) AS congress, d.source_sha256
 FROM decided d
 LEFT JOIN terms t ON t.term_row = CASE d.term_match
     WHEN '{HALF_OPEN}' THEN d.half_open_term WHEN '{INCLUSIVE_END}' THEN d.inclusive_term END
