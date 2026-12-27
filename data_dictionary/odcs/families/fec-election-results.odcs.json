@@ -632,23 +632,25 @@
           ]
         },
         {
-          "id": "fk-fec_election_results-state_district_source_cycle-to-house_district_members-state_abbr_election_district_election_year",
+          "id": "fk-fec_election_results-state_district_source_cycle_seat_term-to-house_district_members-state_abbr_election_district_contest_year_contest_term",
           "type": "foreignKey",
           "from": [
             "fec_election_results.state",
             "fec_election_results.district",
-            "fec_election_results.source_cycle"
+            "fec_election_results.source_cycle",
+            "fec_election_results.seat_term"
           ],
           "to": [
             "house_district_members.state_abbr",
             "house_district_members.election_district",
-            "house_district_members.election_year"
+            "house_district_members.contest_year",
+            "house_district_members.contest_term"
           ],
           "customProperties": [
             {
               "vendor": "spicy-regs",
               "property": "joinKind",
-              "value": "scope"
+              "value": "unmeasured"
             },
             {
               "vendor": "spicy-regs",
@@ -658,17 +660,12 @@
             {
               "vendor": "spicy-regs",
               "property": "baselineKeys",
-              "value": 2277
+              "value": 0
             },
             {
               "vendor": "spicy-regs",
               "property": "baselineMissing",
-              "value": 515
-            },
-            {
-              "vendor": "spicy-regs",
-              "property": "floorPct",
-              "value": 77.3825
+              "value": 0
             },
             {
               "vendor": "spicy-regs",
@@ -678,7 +675,7 @@
             {
               "vendor": "spicy-regs",
               "property": "reason",
-              "value": "The members of the Congress that this House election filled. Presidential, Senate and statewide totals have none."
+              "value": "The member this House election sent. Presidential, Senate and statewide totals have none."
             }
           ]
         },
@@ -990,7 +987,7 @@
     {
       "vendor": "spicy-regs",
       "property": "tableJoinsSha256",
-      "value": "be58062ef58c7243fcf74fca9ec02b92b63f49cf8989924bf5d0ddd3253252f7"
+      "value": "76d527fd421e658776c7ba064ebb83d7a8b96398dabd650b9f6a581db3e5d263"
     }
   ]
 }

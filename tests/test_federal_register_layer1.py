@@ -1275,3 +1275,26 @@ def test_malformed_regulation_id_numbers_refused_with_contextual_error(bad_rins)
     raw, sha = _page_blob([rec])
     with pytest.raises(ValueError, match="regulation_id_numbers"):
         list(layer1.iter_typed_page_records(raw, sha))
+
+
+def test_a_join_for_some_rows_publishes_its_condition_under_its_own_id(tmp_path):
+    from spicy_regs import ddk_bridge
+
+    def table(name, columns):
+        return ddk_bridge.CollectedTable(
+            family="f", table_name=name, domain="spicygov", contract={}, contract_path=tmp_path, contract_sha256="",
+            schema_obj={"name": name, "properties": [
+                {"name": c, "logicalType": "string", "physicalType": "VARCHAR"} for c in columns]},
+            arrow_schema=None, partition_keys=(), members=(), generation_digest="")
+
+    joins = tmp_path / "joins.json"
+    joins.write_text(json.dumps({"joins": [{
+        "child": "profiles", "child_columns": ["entity_id"], "parent": "committees", "parent_columns": ["committee_id"],
+        "kind": "scope", "reason": "The committee.", "child_filter": {"entity_kind": "committee"}}]}))
+    [rel] = ddk_bridge._extract_ddk_relationships(
+        [table("profiles", ["entity_id", "entity_kind"]), table("committees", ["committee_id"])], joins_path=joins)
+    assert rel["id"] == "urn:spicy-regs:rel:profiles:entity_id:to:committees:committee_id:when:entity_kind"
+    assert rel["source"]["when"] == {"field": "entity_kind", "equals": "committee"} and "when" not in rel["target"]
+    # A table without the condition's column gets no link, because it would run on every row.
+    assert ddk_bridge._extract_ddk_relationships(
+        [table("profiles", ["entity_id"]), table("committees", ["committee_id"])], joins_path=joins) == ()

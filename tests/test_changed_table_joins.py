@@ -298,3 +298,18 @@ def test_a_removed_join_needs_a_recorded_reason(monkeypatch, capsys):
 def test_no_declared_join_is_also_listed_as_removed():
     assert {join.name for join in table_joins.JOINS}.isdisjoint(table_joins.REMOVED_JOINS)
     assert all(table_joins.REMOVED_JOINS.values())
+
+
+def test_a_reissued_join_is_still_declared():
+    """Its old link id is dropped, so an entry left after the join is gone belongs in REMOVED_JOINS."""
+    assert table_joins.REISSUED_JOINS.keys() <= {join.name for join in table_joins.JOINS}
+    assert {join.name for join in table_joins.JOINS if join.child_filter} <= table_joins.REISSUED_JOINS.keys()
+
+
+def test_a_join_that_rewrites_its_key_is_left_out_of_the_catalog():
+    """The catalog compares values as published, so a rewritten key would make a link that finds nothing."""
+    rewrites = {"geoid_district2", "geoid_district_unpadded", "district_unpadded", "postal_district_to_geoid",
+                "lda_lobbyist_id", "tin_agency3"}
+    joins = {join.name: {*join.child_transforms, *join.parent_transforms} for join in table_joins.JOINS}
+    assert table_joins.NOT_IN_CATALOG.keys() <= joins.keys()
+    assert {name for name, used in joins.items() if used & rewrites} <= table_joins.NOT_IN_CATALOG.keys()

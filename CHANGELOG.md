@@ -26,6 +26,10 @@ Entries link to the pull request that introduced the change.
 
 ### Removed
 
+- **Nine links in the catalog that found nothing or lost most rows.** The catalog compares
+  values exactly as published, and these need a value rewritten first, such as `CA47` to
+  `0647`. The joins stay declared and checked here. Links that are for only some rows of a
+  table now say which rows.
 - **Two agency links that could lead to the wrong agency.** `unified_agenda` uses
   the White House's agency codes, so its link to SpicyEntities as a
   Regulations.gov agency code is gone: `OST` there is "Office of the Secretary".

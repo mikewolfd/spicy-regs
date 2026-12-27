@@ -40,7 +40,7 @@ import urllib.request
 import pyarrow as pa
 import pyarrow.parquet as pq
 
-from spicy_regs import key_index, odcs_contracts
+from spicy_regs import key_index, odcs_contracts, table_joins
 from spicy_regs.sources import cloudflare, publication as pub, r2
 
 BRIDGE_PREFIX = "ddk-catalogs/spicy-regs"
@@ -3662,7 +3662,14 @@ def _extract_ddk_relationships(
         if not compatible:
             continue
 
+        if f"{child}.{'+'.join(child_cols)} -> {parent}.{'+'.join(parent_cols)}" in table_joins.NOT_IN_CATALOG:
+            continue
         rel_id = f"urn:spicy-regs:rel:{child}:{'.'.join(child_cols)}:to:{parent}:{'.'.join(parent_cols)}"
+        child_filter = sorted((join.get("child_filter") or {}).items())
+        if any(field not in props_by_table[child] for field, _ in child_filter):
+            continue  # Without its condition the link would also run on rows it isn't meant for.
+        if child_filter:
+            rel_id += ":when:" + ".".join(field for field, _ in child_filter)
         if rel_id in seen_ids:
             continue
         seen_ids.add(rel_id)
@@ -3711,6 +3718,9 @@ def _extract_ddk_relationships(
             "meaning": meaning,
             "nulls": "skip",
         }
+        if child_filter:
+            clauses = [{"field": field, "equals": value} for field, value in child_filter]
+            rel_doc["source"]["when"] = clauses[0] if len(clauses) == 1 else {"all": clauses}
         if unresolved_reason is not None:
             rel_doc["unresolvedReason"] = unresolved_reason
         relationships.append(rel_doc)
