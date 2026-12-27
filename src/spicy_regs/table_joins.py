@@ -2238,13 +2238,13 @@ JOINS += (
     _join("house_district_members", ("bioguide_id", "term_index"), "member_terms", ("bioguide_id", "term_index"),
           0, 0, "unmeasured", "The member's term in this seat.", expected_cardinality="one"),
     _join("house_district_members", ("bioguide_id", "term_index"), "member_vote_terms", ("bioguide_id", "term_index"),
-          0, 0, "unmeasured", "The member's votes during this term. A few members never voted.",
+          0, 0, "unmeasured", "The member's votes during this term. A few short terms, mostly delegates', have none.",
           expected_cardinality="many"),
     _join("house_district_members", "bioguide_id", "members", "bioguide_id", 0, 0, "unmeasured",
           "The member who held the seat.", expected_cardinality="one"),
     _join("fec_election_results", ("state", "district", "source_cycle"),
           "house_district_members", ("state_abbr", "election_district", "election_year"), 0, 0, "unmeasured",
-          "The members of the Congress that this House election filled. Results for president and Senate have none.",
+          "The members of the Congress that this House election filled. Presidential, Senate and statewide totals have none.",
           expected_cardinality="many"),
 )
 
