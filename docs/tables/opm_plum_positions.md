@@ -4,7 +4,7 @@
 
 **OPM Plum Book political appointees**
 
-Named political appointees (PAS, PA, NA, SC; excluding career CA and vacant seats) from OPM Plum SPA CSV/JSON and GovInfo GPO-PLUMBOOK-2024.pdf. 3,024 of the 6,813 had already left the position. Those rows have a vacate_date. The newest date in OPM's file is June 15, 2026, so it can't show later changes.
+Named political appointees (PAS, PA, NA, SC; excluding career CA and vacant seats) from OPM Plum SPA CSV/JSON and GovInfo GPO-PLUMBOOK-2024.pdf. 3,024 of the 6,813 had already left the position. Those rows have the date they left. The newest date in OPM's file is June 15, 2026, so it can't show later changes.
 
 **One row.** One political appointee in one executive position, current or past, keyed by position_record_id.
 

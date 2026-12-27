@@ -25,7 +25,7 @@
       "logicalType": "object",
       "physicalType": "parquet",
       "businessName": "OPM Plum Book political appointees",
-      "description": "Named political appointees (PAS, PA, NA, SC; excluding career CA and vacant seats) from OPM Plum SPA CSV/JSON and GovInfo GPO-PLUMBOOK-2024.pdf. 3,024 of the 6,813 had already left the position. Those rows have a vacate_date. The newest date in OPM's file is June 15, 2026, so it can't show later changes.",
+      "description": "Named political appointees (PAS, PA, NA, SC; excluding career CA and vacant seats) from OPM Plum SPA CSV/JSON and GovInfo GPO-PLUMBOOK-2024.pdf. 3,024 of the 6,813 had already left the position. Those rows have the date they left. The newest date in OPM's file is June 15, 2026, so it can't show later changes.",
       "properties": [
         {
           "name": "position_record_id",
@@ -326,12 +326,12 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "4c52c9e71c39885489f48cb5cf9c26089b69ab5863d559079a781aad448d42f9"
+      "value": "ddae9ab3cfa864fdc779958648dd27ee14e621cebf6b6af494e4d16e0fe6c728"
     },
     {
       "vendor": "spicy-regs",
       "property": "tableJoinsSha256",
-      "value": "76d527fd421e658776c7ba064ebb83d7a8b96398dabd650b9f6a581db3e5d263"
+      "value": "f153ca82a2eef333c883a64783f1eda0f84530672e5ba2e1a974f9ee03b64214"
     }
   ]
 }
