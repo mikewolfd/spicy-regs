@@ -232,7 +232,10 @@ def as_builder_input(
 
     schema = _source_schema(dataset)
     expected_schema = installed_policies()[dataset].subject_schema.remove_metadata()
-    previous_vote_schema = expected_schema.remove(len(expected_schema) - 1) if dataset in VOTE_SOURCE_TABLES else None
+    earlier_schemas = [expected_schema.remove(len(expected_schema) - 1)] if dataset in VOTE_SOURCE_TABLES else []
+    if dataset == "member_vote_terms":
+        # Generations published before `congress` was added; it reads back empty.
+        earlier_schemas += [each.remove(each.get_field_index("congress")) for each in (expected_schema, *earlier_schemas)]
     kept: dict[bytes, bytes] | None = None
     if tables and dataset in BILL_TABLES:
         metadata = custom_metadata(tables[0])
@@ -250,7 +253,7 @@ def as_builder_input(
             raise ValueError(f"{dataset}: the published table predates its promoted columns {missing}; read it "
                              "through the receipts its generation lists")
         physical = table_schema.remove_metadata()
-        if not published_schema_matches(dataset, physical, expected_schema) and physical != previous_vote_schema:
+        if not published_schema_matches(dataset, physical, expected_schema) and physical not in earlier_schemas:
             raise ValueError(f"{dataset}: published table schema differs for {table.name}")
         if dataset not in BILL_TABLES and (meta := _own_metadata(table_schema)):
             if kept is not None and kept != meta:

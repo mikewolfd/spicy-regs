@@ -678,7 +678,9 @@ tables:
       captured PLAW USLM file, and reads a NULL through its own `uslm_outcome`.
       `public_law_number` and `law_type` are not that case: they come from the
       bill's own publisher record — its `laws` entry, when the publisher states
-      one — and are filled wherever the bill family has reached.
+      one — and are filled wherever the bill family has reached. The publisher
+      states three numbers under another Congress (110-s-2499, 109-hr-5441 and
+      110-hr-6124); each is put under the bill's own Congress here.
       `url_source` `congress_api_list` marks a row the retired list writer last
       wrote. Its run of 2026-09-23 replaced 3,044 BILLSTATUS `update_date`
       instants with the list route's same-day dates and 3,095 congress.gov page
@@ -5093,6 +5095,7 @@ tables:
       term_index: "The matched term's `term_index` in `member_terms`; NULL unless matched."
       term_start: "The matched term's start date; NULL unless matched."
       term_end: "The matched term's end date; NULL unless matched."
+      congress: "Number of the Congress the vote was cast in. Match it too when a term spans two Congresses, as Puerto Rico's four-year terms do."
 
   house_district_members:
     identity_columns: [congress, district_geoid, bioguide_id, term_index]
@@ -5110,9 +5113,13 @@ tables:
       Congress it starts in, and to each later one it reaches by more than 30
       days, as some of Puerto Rico's four-year terms do. Join
       `geo_zip_congressional_districts` on (`congress`, `district_geoid`);
-      `member_vote_terms` and `member_terms` on (`bioguide_id`, `term_index`);
+      `member_vote_terms` on (`congress`, `bioguide_id`, `term_index`), because a
+      Puerto Rico term spans two Congresses; `member_terms` on (`bioguide_id`,
+      `term_index`);
       `fec_election_results` on (`state_abbr`, `election_district`,
-      `election_year`) = (`state`, `district`, `source_cycle`).
+      `contest_year`, `contest_term`) = (`state`, `district`, `source_cycle`,
+      `seat_term`). `member_terms` numbers the single seat of Montana (103rd
+      and 104th) and South Dakota (101st and 102nd) 1; it is 00 here.
     coverage: >-
       Derived, and bounded by the community list of members: every House term
       from the 101st Congress (January 3, 1989) to the sitting one, including
@@ -5126,7 +5133,8 @@ tables:
       them: three are Not Voting on a new Congress's first roll call by members
       who never took the seat, and two are 2005 votes that appear under the
       late Robert Matsui's ID. FEC results from 2016 to 2022 match 1,762
-      of 1,764 seats; Puerto Rico didn't vote for its seat in 2018 and 2022. In
+      of 1,764 seats; Puerto Rico votes for its seat every four years, so its 116th and
+      118th Congress rows lead to 2016 and 2020. In
       North Carolina's 9th District the 2018 result was thrown out, and the
       member won a new election in 2019.
     measured_on: "2026-12-26"
@@ -5144,8 +5152,10 @@ tables:
       service_end: "Day the member left the seat in this Congress, or is due to. A member who left early may still have voted on this day."
       member_order: "1 for the seat's first member in this Congress, 2 for the next one, and so on."
       seat_member_count: "How many members held the seat in this Congress so far. More than 1 means it changed hands."
-      election_year: "Year of the general election that filled this Congress, such as 2022 for the 118th. A member who joined later won a special election."
+      election_year: "Year of the general election that filled this Congress, such as 2022 for the 118th. Puerto Rico elects its Resident Commissioner every four years, so both Congresses of a term show one year, such as 2024 for the 119th and 120th. A member who joined later won a special election."
       election_district: "The district as the FEC writes it: like congressional_district, but 00 for a delegate or the Resident Commissioner."
+      contest_year: "Election cycle in which the member won this seat, as the FEC files it. For someone who won a special election, it is the cycle that ends with this Congress, such as 2018 for the 115th."
+      contest_term: "`full` if the member won the seat for the whole Congress, or `unexpired` if they won a special election for the rest of it. Worked out from the day they took the seat: more than 45 days after the Congress opened means a special election."
 
   committee_reports:
     label: "Committee reports"
@@ -17013,7 +17023,8 @@ tables:
     summary: >-
       A few figures, such as revenue and net income, that companies reported to the Securities and
       Exchange Commission. The same figure can appear in several filings,
-      so check the period and filing before you compare or add.
+      so check the period and filing before you compare or add. Most foreign
+      companies have no figures here, because only US accounting terms are read.
     technical_notes: >-
       Every selected companyfacts observation, preserving units, periods,
       fiscal context and accessions. Grain: One original companyfacts JSON
@@ -17022,7 +17033,12 @@ tables:
       selected forms, dates and concepts only. SEC submissions continuation inventories are checked for the filing-date window. Companyfacts covers standard-taxonomy whole-entity facts; custom taxonomies, original
       XBRL contextRef and dimensional detail are outside this API scope. Comparative reports and amendments remain
       separate observations. The generation evidence records the selection; no publisher-wide completeness is inferred.
-    measured_on: '2026-12-26'
+    data_quality: >-
+      Figures under international accounting rules are missing. Only US
+      accounting (`us-gaap`) concepts are read, so about 750 companies that file
+      20-F or 40-F, such as Toyota, Shell, SAP and TSMC, have no figures here. A
+      missing company does not mean it reported nothing.
+    measured_on: '2026-12-27'
     grain: >-
       One figure in one filing.
     columns:
@@ -17073,7 +17089,12 @@ tables:
       selected forms, dates and concepts only. SEC submissions continuation inventories are checked for the filing-date window. Companyfacts covers standard-taxonomy whole-entity facts; custom taxonomies, original
       XBRL contextRef and dimensional detail are outside this API scope. Comparative reports and amendments remain
       separate observations. The generation evidence records the selection; no publisher-wide completeness is inferred.
-    measured_on: '2026-12-26'
+    data_quality: >-
+      Figures under international accounting rules are missing. Only US
+      accounting (`us-gaap`) concepts are read, so about 750 companies that file
+      20-F or 40-F, such as Toyota, Shell, SAP and TSMC, have no figures here. A
+      missing company does not mean it reported nothing.
+    measured_on: '2026-12-27'
     grain: >-
       One figure looked for at one company.
     columns:

@@ -169,7 +169,7 @@ INPUT_COLUMNS = {
         'observed_at party_affiliations_state'
     .split()),
     'member_vote_terms': tuple(
-        'vote_id member_key chamber bioguide_id vote_day term_match term_index term_start term_end source_sha256'.split()),
+        'vote_id member_key chamber bioguide_id vote_day term_match term_index term_start term_end congress source_sha256'.split()),
     'member_votes': tuple(
         'vote_id congress chamber session roll_number member_key bioguide_id lis_id member_name party '
         'state position position_normalized vote_date source_sha256'
@@ -307,7 +307,7 @@ INTEGERS = {
     'house_communications': frozenset('referral_count matching_requirement_count'.split()),
     'member_party_affiliations': frozenset('term_index affiliation_index'.split()),
     'member_terms': frozenset('term_index'.split()),
-    'member_vote_terms': frozenset('term_index'.split()),
+    'member_vote_terms': frozenset('term_index congress'.split()),
     'members': frozenset('term_count'.split()),
     'press_releases': frozenset('description_chars enclosure_length'.split()),
     'record_issues': frozenset('section_count article_count'.split()),

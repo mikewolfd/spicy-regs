@@ -198,6 +198,22 @@
           "description": "The matched term's end date; NULL unless matched."
         },
         {
+          "name": "congress",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "Number of the Congress the vote was cast in. Match it too when a term spans two Congresses, as Puerto Rico's four-year terms do."
+        },
+        {
           "name": "source_sha256",
           "logicalType": "string",
           "physicalType": "Utf8",
@@ -276,7 +292,7 @@
         {
           "vendor": "spicy-regs",
           "property": "arrowSchemaSha256",
-          "value": "930ff72b76976c2e4e85aaae23120278e09b78ae853d8bbb6a9ede919e6e4d45"
+          "value": "87f3388da4d4341e1389dfbfc6e2fc0ab1f7bba1e096dc7596f4e8a99f091663"
         },
         {
           "vendor": "spicy-regs",
@@ -330,7 +346,7 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "14c7a79159896584206b528d1848d77167cef982967be4cd775bb0269a27f86c"
+      "value": "088748017a365a0e53e0170b5f39b1d3f47a5fe7191c34e420aa8f3d7853bd59"
     },
     {
       "vendor": "spicy-regs",

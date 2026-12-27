@@ -1394,6 +1394,19 @@ _SIGNING_COLUMNS = {
 _ACTION_STAGE_COLUMNS = ("stage", "stage_rule", "stage_matcher")
 
 
+def own_congress_law(bill: str, number: str | None) -> str | None:
+    """``number`` under the bill's own Congress, which numbers every law it passes.
+
+    BILLSTATUS states another Congress for three bills (110 S. 2499 as 108-173, 109 H.R. 5441 as 107-295 and
+    110 H.R. 6124 as 106-246, seen 2026-12-27); the second half is right in each.
+    """
+    if not number:
+        return number
+    congress, dash, serial = number.partition("-")
+    own = bill.partition("-")[0]
+    return f"{own}-{serial}" if dash and congress.isdecimal() and own.isdecimal() else number
+
+
 def restage_held_rows(bills: Path, actions: Path, versions: Path | None = None) -> tuple[int, int]:
     """Read every merged bill's stage and signing date, and every merged action's stage, again by the running rule.
 
@@ -1404,7 +1417,8 @@ def restage_held_rows(bills: Path, actions: Path, versions: Path | None = None) 
     spicy-docs' own functions, for no publisher request: a bill this run read comes back as it was shaped, and a held
     one moves with the rule. The stage reads the bill's published ``bill_versions`` rows as its listed text versions
     (an enrolled text listed raises `passed_both` to `cleared`, spicy-docs 0.57.0). The signing date reads the row's
-    own ``law_type`` and ``public_law_number`` as its law entry (a private law states no number). A bill with no
+    own ``law_type`` and ``public_law_number`` as its law entry (a private law states no number), after
+    :func:`own_congress_law` has put the number under the bill's own Congress. A bill with no
     stored action keeps its row: no rule read one (the 82nd-107th detail-route rows). O(actions + versions), streamed
     in publisher order; a table is read whole and rewritten only when a row moved. Returns how many bill rows and
     action rows moved.
@@ -1415,9 +1429,11 @@ def restage_held_rows(bills: Path, actions: Path, versions: Path | None = None) 
     per_bill = pq.read_table(bills, columns=["bill_id", "law_type", "public_law_number", *_STAGE_COLUMNS,
                                              *_SIGNING_COLUMNS]).to_pydict()
     place = {bill: index for index, bill in enumerate(per_bill.pop("bill_id"))}
-    law_types, numbers = per_bill.pop("law_type"), per_bill.pop("public_law_number")
+    law_types, numbers = per_bill.pop("law_type"), per_bill["public_law_number"]
     listed = _listed_versions(versions)
-    moved_bills = moved_actions = 0
+    moved_actions = 0
+    moved = {index for bill, index in place.items()
+             if _put(per_bill, index, {"public_law_number": own_congress_law(bill, numbers[index])})}
     # One reading per distinct thing the action rule reads (no date: only a bill's stage orders by date): 214,670
     # of the 931,774 published actions on 2026-10-04, which took the whole pass from 37.8 s to 28.6 s.
     readings: dict[tuple[Any, ...], dict[str, Any]] = {}
@@ -1440,14 +1456,15 @@ def restage_held_rows(bills: Path, actions: Path, versions: Path | None = None) 
         # A finding's action_index is a place in ``rows``; each row states its own.
         for column in ("stage_action_index", "signed_date_action_index"):
             values[column] = None if values[column] is None else rows[values[column]]["action_index"]
-        moved_bills += _put(per_bill, index, {column: text(value) for column, value in values.items()})
-    for path, moved, columns in ((bills, moved_bills, per_bill), (actions, moved_actions, per_action)):
-        if moved:
+        if _put(per_bill, index, {column: text(value) for column, value in values.items()}):
+            moved.add(index)
+    for path, changed, columns in ((bills, moved, per_bill), (actions, moved_actions, per_action)):
+        if changed:
             table = pq.read_table(path)
             for column, values in columns.items():
                 table = set_column(table, column, values)
             write_in_place(table, path)
-    return moved_bills, moved_actions
+    return len(moved), moved_actions
 
 
 def _put(columns: dict[str, list[Any]], index: int, values: Mapping[str, Any]) -> bool:

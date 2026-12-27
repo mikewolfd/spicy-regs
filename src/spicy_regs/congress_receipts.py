@@ -45,7 +45,7 @@ PROMOTED_VERSIONS = {
     "member_party_affiliations": "congress-subjects/3",
     "roll_call_votes": "congress-subjects/4",
     "member_votes": "congress-subjects/2",
-    "member_vote_terms": "congress-subjects/3",
+    "member_vote_terms": "congress-subjects/4",
     "committee_assignments": "congress-subjects/3",
     "committee_directory_entries": "congress-subjects/2",
     "committee_meetings": "congress-subjects/3",

@@ -1123,14 +1123,17 @@ def test_accept_pending_policy_columns_allows_predated_nested_comments_attachmen
     assert any("comments.attachments" in err for err in dd.check_schema_drift(bad_exp, bad_struct))
 
 
-@pytest.mark.parametrize(("name", "family", "version", "ordinary_column"), [
-    ("unified_agenda", "unified-agenda", "regulations-native-v3", "title"),
-    ("court_dockets", "courtlistener", "courts/1", "court"),
-    ("roll_call_votes", "roll-call-votes", "congress-subjects/3", "vote_day"),
-    ("member_votes", "roll-call-votes", "congress-subjects/1", "member_key"),
-    ("member_vote_terms", "member-vote-terms", "congress-subjects/2", "term_start"),
+@pytest.mark.parametrize(("name", "family", "version", "ordinary_column", "pending"), [
+    ("unified_agenda", "unified-agenda", "regulations-native-v3", "title", ["source_sha256"]),
+    ("court_dockets", "courtlistener", "courts/1", "court", ["source_sha256"]),
+    ("roll_call_votes", "roll-call-votes", "congress-subjects/3", "vote_day", ["source_sha256"]),
+    ("member_votes", "roll-call-votes", "congress-subjects/1", "member_key", ["source_sha256"]),
+    ("member_vote_terms", "member-vote-terms", "congress-subjects/2", "term_start", ["congress", "source_sha256"]),
+    ("member_vote_terms", "member-vote-terms", "congress-subjects/3", "term_start", ["congress"]),
 ])
-def test_accepts_exact_earlier_receipt_free_schema_until_pointer_is_published(name, family, version, ordinary_column):
+def test_accepts_exact_earlier_receipt_free_schema_until_pointer_is_published(
+    name, family, version, ordinary_column, pending,
+):
     from spicy_regs.native_types import described_schema
     from spicy_regs.policy_migrations import earlier_policy
 
@@ -1148,7 +1151,7 @@ def test_accepts_exact_earlier_receipt_free_schema_until_pointer_is_published(na
     )
     assert dd.check_descriptions({name: previous}, prose) == []
     assert dd.check_schema_drift(adjusted, {name: previous}) == []
-    assert len(notices) == 1 and "source_sha256" in notices[0]
+    assert len(notices) == 1 and all(column in notices[0] for column in pending)
 
     missing_column = {name: [(column, kind) for column, kind in previous if column != ordinary_column]}
     _, adjusted, notices = dd.accept_pending_policy_columns(

@@ -3980,6 +3980,7 @@ def _serve_root_with_range(
         thread.join(timeout=2.0)
 
 
+@pytest.mark.usefixtures("installed_httpfs")
 def test_ss_z44m_partition_pruned_dossier_parity_and_byte_savings(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
@@ -4723,8 +4724,9 @@ def test_ss_z44m_partition_pruned_dossier_parity_and_byte_savings(
                     f"0::SMALLINT AS rel_type_id, 97::UTINYINT AS flags, 1::INT AS episode_count) "
                     f"TO '{bad_topo}' (FORMAT PARQUET, KV_METADATA {{'spicyentities.rel_type_vocab': '{bad_kv}'}})"
                 )
+            assert pub_full.graph_artifacts is not None
             bad_ga = remote.SpicyEntitiesGraphArtifactsPin(
-                nodes=pub_full.graph_artifacts.nodes,  # type: ignore[union-attr]
+                nodes=pub_full.graph_artifacts.nodes,
                 topology=remote.SpicyEntitiesTablePin(
                     "graph_topology",
                     f"{prefix}/{label}.parquet",

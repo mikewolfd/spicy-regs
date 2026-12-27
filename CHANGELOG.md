@@ -34,6 +34,17 @@ Entries link to the pull request that introduced the change.
 
 ### Fixed
 
+- **Puerto Rico's votes and elections lead to the right Congress.** Its Resident
+  Commissioner serves four years, so `member_vote_terms` now has the `congress` of
+  each vote, and `house_district_members` gives both Congresses of a term the one
+  election that filled it.
+- **Three law numbers from another Congress.** `congress_bills` now gives S. 2499
+  (110th) as 110-173, H.R. 6124 (110th) as 110-246 and H.R. 5441 (109th) as 109-295.
+  Congress's own files name another Congress for each.
+- **The federation refresh keeps search and graph settings.** It used an older DDK
+  that dropped them without an error.
+- **The notes say that foreign companies' figures are missing.** `sec_reported_facts`
+  reads only US accounting concepts.
 - **Tables that are described but not published yet no longer stop the DDK
   catalog.** Five new IRS Form 990 tables were described on December 23 and have
   no published files yet, so every catalog publish failed. A full publish now
