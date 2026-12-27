@@ -9,6 +9,9 @@ Entries link to the pull request that introduced the change.
 
 ### Added
 
+- **Stock trades by company insiders.** `sec_insider_trades` lists the shares that directors,
+  officers and owners of more than 10% of a company bought, sold, received or gave away since
+  2023, from the SEC's quarterly files of Forms 3, 4 and 5.
 - **Who held each House seat in each Congress.** `house_district_members` lists every
   member since 1989 by Congress and district, with the days they served, so a ZIP Code's
   district in a given Congress leads to that Congress's member, votes and election

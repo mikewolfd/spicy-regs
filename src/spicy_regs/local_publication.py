@@ -89,6 +89,7 @@ LOCAL_FAMILIES = frozenset({
     "sec-dera-bulk",
     "sec-edgar",
     "sec-foia-adv",
+    "sec-insider-trades",
     "senate-disclosures",
     "state-charters",
     "table3-history",
@@ -244,6 +245,9 @@ def _family_schemas(family: str) -> Mapping | None:
         return SCHEMAS
     if family == "sec-foia-adv":
         from spicy_regs.transforms.build_sec_foia_adv import SCHEMAS
+        return SCHEMAS
+    if family == "sec-insider-trades":
+        from spicy_regs.transforms.build_sec_insider_trades import SCHEMAS
         return SCHEMAS
     if family == "senate-disclosures":
         from spicy_regs.schemas.senate_disclosures import SCHEMAS

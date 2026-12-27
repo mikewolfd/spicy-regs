@@ -1,0 +1,569 @@
+{
+  "apiVersion": "v3.2.0",
+  "kind": "DataContract",
+  "id": "urn:spicy-regs:odcs:family:sec-insider-trades",
+  "version": "1.0.0",
+  "name": "spicy-regs sec-insider-trades",
+  "status": "active",
+  "domain": "spicygov",
+  "dataProduct": "spicygov",
+  "description": {
+    "purpose": "Deterministic ODCS v3.2.0 DataContract for spicy-regs publication family 'sec-insider-trades' (1 table(s)), targeting DDK domain 'spicygov'.",
+    "usage": "Verify Parquet Arrow schema parity before publishing or consuming generations."
+  },
+  "tags": [
+    "ddk-domain:spicygov",
+    "ddk-secondary-domain:SpicyEntities",
+    "family:sec-insider-trades",
+    "subject:reference"
+  ],
+  "schema": [
+    {
+      "id": "sec_insider_trades",
+      "name": "sec_insider_trades",
+      "physicalName": "sec_insider_trades.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "Stock trades by company insiders",
+      "description": "Shares that directors, officers and owners of more than 10% of a company bought, sold, received or gave away, as they reported them to the Securities and Exchange Commission since 2023.",
+      "properties": [
+        {
+          "name": "issuer_cik",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "SEC Central Index Key of the company whose shares were traded, zero-padded to ten digits."
+        },
+        {
+          "name": "issuer_name",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Company name in the report."
+        },
+        {
+          "name": "issuer_trading_symbol",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Ticker as typed in the report. Not a stable identifier."
+        },
+        {
+          "name": "accession",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "SEC accession number of the report."
+        },
+        {
+          "name": "trade_number",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 2,
+          "description": "The SEC's number for this trade line, unique within the report."
+        },
+        {
+          "name": "form",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Report type, 4 for most trades, 5 for a yearly summary, with /A for a correction."
+        },
+        {
+          "name": "is_amendment",
+          "logicalType": "boolean",
+          "physicalType": "Boolean",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BOOLEAN"
+            }
+          ],
+          "description": "Whether the report corrects an earlier one."
+        },
+        {
+          "name": "original_filing_date",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "For a correction, the filing date of the report it corrects."
+        },
+        {
+          "name": "is_restated",
+          "logicalType": "boolean",
+          "physicalType": "Boolean",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BOOLEAN"
+            }
+          ],
+          "description": "Whether a later correction by the same insider repeats this trade, with the same date, code and either share count or price. Leave these rows out to avoid counting a trade twice. Derived here, not by the SEC."
+        },
+        {
+          "name": "filing_date",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Day the report was filed."
+        },
+        {
+          "name": "trade_date",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Day of the trade. Empty when the reported date is after the filing date or before 1993."
+        },
+        {
+          "name": "trade_code",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "The SEC's transaction code, such as P for a purchase and S for a sale on the market or privately, A for a grant from the company, F for shares withheld to pay tax, M for an option exercise and G for a gift."
+        },
+        {
+          "name": "acquired_or_disposed",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "A when the insider gained the shares, D when the insider gave them up."
+        },
+        {
+          "name": "security_title",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Kind of share, as typed in the report."
+        },
+        {
+          "name": "shares",
+          "logicalType": "number",
+          "logicalTypeOptions": {
+            "format": "f64"
+          },
+          "physicalType": "Float64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DOUBLE"
+            }
+          ],
+          "description": "Number of shares in the trade."
+        },
+        {
+          "name": "price_per_share",
+          "logicalType": "number",
+          "logicalTypeOptions": {
+            "format": "f64"
+          },
+          "physicalType": "Float64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DOUBLE"
+            }
+          ],
+          "description": "Price for one share, as typed in the report. Some reports give the total price here by mistake, so a product of shares and price can be far too high. Often 0 for grants and gifts."
+        },
+        {
+          "name": "shares_owned_after",
+          "logicalType": "number",
+          "logicalTypeOptions": {
+            "format": "f64"
+          },
+          "physicalType": "Float64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DOUBLE"
+            }
+          ],
+          "description": "Shares of this kind the insider held after the trade, in the same form of ownership."
+        },
+        {
+          "name": "ownership",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "D for shares held directly, I for shares held through someone or something else, such as a trust."
+        },
+        {
+          "name": "nature_of_ownership",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "How the shares are held when not directly, as typed in the report."
+        },
+        {
+          "name": "is_planned_10b5_1",
+          "logicalType": "boolean",
+          "physicalType": "Boolean",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BOOLEAN"
+            }
+          ],
+          "description": "Whether the report says a trade in it followed a plan set up in advance (Rule 10b5-1). The box covers the whole report. Empty for reports without the box, mostly before April 2023."
+        },
+        {
+          "name": "owner_cik",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "SEC Central Index Key of the insider named first, zero-padded to ten digits."
+        },
+        {
+          "name": "owner_name",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Name of the insider named first, usually last name first."
+        },
+        {
+          "name": "owner_relationship",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "The insider's ties to the company (Director, Officer, TenPercentOwner, Other), comma-separated."
+        },
+        {
+          "name": "owner_title",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Officer title, or the other relationship described in the report."
+        },
+        {
+          "name": "owner_count",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i32"
+          },
+          "physicalType": "Int32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "INTEGER"
+            }
+          ],
+          "description": "Number of insiders who filed the report together."
+        },
+        {
+          "name": "other_owner_names",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Names of the other insiders on the report, separated by semicolons."
+        },
+        {
+          "name": "filing_url",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "The report's page on SEC.gov."
+        },
+        {
+          "name": "quarter",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "The SEC quarterly file the row comes from (YYYYqN)."
+        },
+        {
+          "name": "source_sha256",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "SHA-256 of that file."
+        },
+        {
+          "name": "source_url",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Address of that file."
+        },
+        {
+          "name": "observed_at",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "When the file was downloaded."
+        }
+      ],
+      "dataGranularityDescription": "One trade in one report.",
+      "tags": [
+        "subject:reference",
+        "coverage:window"
+      ],
+      "relationships": [
+        {
+          "id": "fk-sec_insider_trades-issuer_cik-to-sec_issuer_sources-cik",
+          "type": "foreignKey",
+          "from": "sec_insider_trades.issuer_cik",
+          "to": "sec_issuer_sources.cik",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "unmeasured"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "many"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "sec-edgar"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "The company whose shares were traded. Funds and companies without a yearly or quarterly report since 2023 have trades but no row in sec_issuer_sources."
+            }
+          ]
+        }
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "55f03f1424843562ebd20cd7d9465136c677df59eb6f88c870510ce0dd13926d"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "From the SEC's quarterly Insider Transactions Data Sets (Forms 3, 4 and 5 and their amendments), non-derivative transactions only. Options and other derivatives, holdings without a trade, footnotes and home addresses are left out. Trades reported jointly in separate filings appear once per filing."
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "accession",
+            "trade_number"
+          ]
+        }
+      ]
+    }
+  ],
+  "customProperties": [
+    {
+      "vendor": "ddk",
+      "property": "targetDomain",
+      "value": "spicygov"
+    },
+    {
+      "vendor": "ddk",
+      "property": "secondaryDomains",
+      "value": [
+        "SpicyEntities"
+      ]
+    },
+    {
+      "vendor": "ddk",
+      "property": "arrowSchemaProfile",
+      "value": "urn:ddk:odcs:arrow-declaration:3"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "family",
+      "value": "sec-insider-trades"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "pilotWave",
+      "value": false
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "tableMetadataSha256",
+      "value": "f9d9ab53ced83fd695eaa33ef5c01925cd2ec2171f6f1de93f8d0b5cbcc23b92"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "tableJoinsSha256",
+      "value": "be58062ef58c7243fcf74fca9ec02b92b63f49cf8989924bf5d0ddd3253252f7"
+    }
+  ]
+}

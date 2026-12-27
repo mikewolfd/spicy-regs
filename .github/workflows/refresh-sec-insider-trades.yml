@@ -1,0 +1,205 @@
+name: Refresh — sec_insider_trades
+# Stock trades that company insiders reported (Forms 3, 4 and 5) since 2023, from the SEC's quarterly files
+# (docs/sec-insider-trades.md). The SEC adds a quarter some weeks after it ends, so this looks weekly in the first
+# month of each quarter. Every quarter is read again, because the SEC also reissues old ones. A missing quarter, a file
+# that doesn't add up or a table that shrinks stops the run and keeps the published table.
+# A change to the build on main also publishes, and one on a work branch rehearses. A manual run rehearses unless skip_upload is turned off.
+on:
+  schedule:
+    - cron: '41 8 4,11,18,25 1,4,7,10 *'
+  push:
+    branches: [main, claude/project-thread-qwkja9]
+    paths:
+      - .github/workflows/refresh-sec-insider-trades.yml
+      - src/spicy_regs/pipelines/sec_insider_trades.py
+      - src/spicy_regs/transforms/build_sec_insider_trades.py
+  workflow_dispatch:
+    inputs:
+      skip_upload:
+        description: 'Build and dry-run without publishing to R2'
+        required: false
+        default: true
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: refresh-sec-insider-trades
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      SKIP_UPLOAD: ${{ github.ref != 'refs/heads/main' || (github.event_name == 'workflow_dispatch' && inputs.skip_upload) }}
+      FIRST_YEAR: '2023'
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          filter: blob:none
+
+      - name: Free preinstalled toolchains
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h /
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v4
+        with:
+          enable-cache: true
+
+      - name: Install pinned dependencies
+        run: uv sync --frozen
+
+      - name: Download the SEC's quarterly files and the published table
+        env:
+          R2_PUBLIC_URL: ${{ secrets.R2_PUBLIC_URL || format('https://data.{0}', vars.SPICYREGS_DOMAIN || 'spicygov.ai') }}
+          USER_AGENT: 'SpicyGov/1.0 (https://spicygov.ai; contact@spicygov.ai)'
+        run: |
+          set -euo pipefail
+          SEC="$RUNNER_TEMP/sec"
+          mkdir -p "$SEC/files" "$SEC/index/publication.v2" output
+          uv run --frozen python - > "$SEC/quarters.txt" <<'PY'
+          import os
+          from datetime import UTC, datetime
+
+          from spicy_docs.sources.sec_dera_bulk import dera_quarter_url
+
+          today = datetime.now(UTC)
+          last = 4 * today.year + (today.month - 1) // 3
+          for number in range(4 * int(os.environ["FIRST_YEAR"]), last):
+              quarter = f"{number // 4}q{number % 4 + 1}"
+              print(quarter, dera_quarter_url("forms345", quarter))
+          PY
+          NEWEST=$(tail -n 1 "$SEC/quarters.txt" | cut -d' ' -f1)
+          while read -r quarter url; do
+            code=$(curl --silent --show-error --location --proto '=https' --proto-redir '=https' --retry 3 --connect-timeout 30 \
+              -H "User-Agent: $USER_AGENT" --output "$SEC/files/${quarter}_form345.zip" --write-out '%{http_code}' "$url")
+            if [ "$code" = 404 ] && [ "$quarter" = "$NEWEST" ]; then
+              rm "$SEC/files/${quarter}_form345.zip"
+              echo "The SEC has not published $quarter yet."
+            elif [ "$code" != 200 ]; then
+              echo "::error::$quarter answered $code"; exit 1
+            fi
+            sleep 0.3
+          done < "$SEC/quarters.txt"
+          ls -l "$SEC/files"
+          # The build records the generation it replaces, so it needs that generation as well as the index.
+          curl --fail --silent --show-error --location "${R2_PUBLIC_URL%/}/publication.v2.json" --output "$SEC/index/publication.v2/live.json"
+          if jq -e '.families["sec-insider-trades"]' "$SEC/index/publication.v2/live.json" > /dev/null; then
+            SPICY_REGS_R2_URL="${R2_PUBLIC_URL%/}" uv run --frozen spicy-regs mirror "$SEC/live" --family sec-insider-trades
+            rm -r "$SEC/index"
+            mv "$SEC/live" "$SEC/index"
+          fi
+
+      - name: Build
+        run: |
+          set -euo pipefail
+          export TMPDIR="$RUNNER_TEMP"
+          SEC="$RUNNER_TEMP/sec"
+          uv run --frozen python -m spicy_regs.pipelines.sec_insider_trades --files "$SEC/files" \
+            --read-index "$(ls "$SEC"/index/publication.v2/*.json)" --output-dir "$SEC/build" | tee output/build.json
+          uv run --frozen python - "$SEC/build/generation/sec_insider_trades.parquet" <<'PY' | tee output/summary.txt
+          import sys
+
+          import duckdb
+          import pyarrow.parquet as pq
+
+          path = sys.argv[1]
+          meta = pq.read_metadata(path)
+          print(meta.num_rows, "rows", meta.num_row_groups, "row groups", meta.serialized_size, "footer bytes")
+          t = f"'{path}'"
+          for query in (
+              f"select count(distinct issuer_cik) companies, count(distinct owner_cik) insiders, min(filing_date), max(filing_date), min(trade_date), max(trade_date) from {t}",
+              f"select left(filing_date, 4) y, count(*) n, count(*) filter (trade_code = 'P') bought, count(*) filter (trade_code = 'S') sold, count(*) filter (is_restated) restated, count(*) filter (trade_date is null) undated from {t} group by 1 order by 1",
+              f"select quarter, count(*) n from {t} group by 1 order by 1",
+          ):
+              duckdb.sql(query).show(max_width=200)
+          # Pages read these columns of one block at a time, straight from this file, if they average 150 KB or less.
+          read = {
+              "issuer_cik", "accession", "filing_date", "trade_date", "trade_code", "acquired_or_disposed", "security_title",
+              "shares", "price_per_share", "is_planned_10b5_1", "is_restated", "owner_name", "owner_relationship", "owner_title", "owner_count",
+          }
+          sizes = [
+              sum(c.total_compressed_size for c in map(group.column, range(group.num_columns)) if c.path_in_schema in read)
+              for group in map(meta.row_group, range(meta.num_row_groups))
+          ]
+          print("page blocks: average", sum(sizes) // len(sizes), "largest", max(sizes), "bytes")
+          PY
+
+      - name: Compare a sample with the SEC's own filings (temporary)
+        if: github.ref != 'refs/heads/main'
+        run: |
+          uv run --frozen python - "$RUNNER_TEMP/sec/build/generation/sec_insider_trades.parquet" <<'PY'
+          import re, sys, time, urllib.request
+          import xml.etree.ElementTree as ET
+          import duckdb
+          t = f"'{sys.argv[1]}'"
+          picks = duckdb.sql(f"select issuer_cik, accession from (select distinct issuer_cik, accession from {t}) order by hash(accession || 'x') limit 60").fetchall()
+          same = trades = 0
+          for cik, acc in picks:
+              url = f"https://www.sec.gov/Archives/edgar/data/{int(cik)}/{acc}.txt"
+              req = urllib.request.Request(url, headers={"User-Agent": "SpicyGov/1.0 (https://spicygov.ai; contact@spicygov.ai)"})
+              body = urllib.request.urlopen(req, timeout=30).read().decode("utf-8", "replace")
+              root = ET.fromstring(re.search(r"<ownershipDocument>.*?</ownershipDocument>", body, re.S)[0])
+              def val(node, path):
+                  found = node.find(path)
+                  return None if found is None or not (found.text or "").strip() else found.text.strip()
+              num = lambda x: None if x is None else round(float(x), 2)
+              real = sorted(((val(n, "transactionDate/value") or "")[:10], val(n, "transactionCoding/transactionCode") or "", num(val(n, "transactionAmounts/transactionShares/value")) or 0, num(val(n, "transactionAmounts/transactionPricePerShare/value")) or 0, val(n, "transactionAmounts/transactionAcquiredDisposedCode/value") or "") for n in root.iter("nonDerivativeTransaction"))
+              ours = sorted((d or "", c or "", round(s or 0, 2), round(p or 0, 2), a or "") for d, c, s, p, a in duckdb.sql(f"select trade_date, trade_code, shares, price_per_share, acquired_or_disposed from {t} where accession = '{acc}'").fetchall())
+              names = [val(o, "reportingOwnerId/rptOwnerName") for o in root.iter("reportingOwner")]
+              ourname = duckdb.sql(f"select any_value(owner_name), any_value(owner_count), any_value(is_planned_10b5_1) from {t} where accession = '{acc}'").fetchone()
+              ok = real == ours and ourname[0] in names and ourname[1] == len(names)
+              same += ok; trades += len(ours)
+              if not ok: print("DIFF", acc, real[:4], ours[:4], names, ourname)
+              time.sleep(0.2)
+          print(same, "of", len(picks), "reports match,", trades, "trades")
+          show = lambda q: duckdb.sql(q).show(max_rows=60, max_width=250, max_col_width=40)
+          show(f"select issuer_name, owner_name, owner_title, trade_date, trade_code, shares, price_per_share, form, is_restated, filing_date, accession from {t} where issuer_cik = (select issuer_cik from {t} where is_restated and trade_code='S' order by hash(accession) limit 1) and trade_code = 'S' limit 25")
+          show(f"select count(*) amended, count(*) filter (exists (from {t} r where r.is_restated and r.issuer_cik=a.issuer_cik and r.owner_cik=a.owner_cik and r.trade_date=a.trade_date)) matched from {t} a where is_amendment")
+          show(f"select issuer_name, trade_date, shares, price_per_share, shares*price_per_share v, owner_name, owner_relationship, accession from {t} where trade_code='S' and price_per_share<10000 and price_per_share<>shares and not is_restated order by v desc limit 30")
+          show(f"select issuer_name, trade_date, shares, price_per_share, shares*price_per_share v, owner_name, owner_relationship, accession from {t} where trade_code='P' and price_per_share<10000 and price_per_share<>shares and not is_restated order by v desc limit 40")
+          show(f"select issuer_name, count(*), max(price_per_share), median(shares) from {t} where trade_code in ('P','S') and price_per_share>=10000 group by 1 order by 2 desc limit 25")
+          show(f"select security_title, count(*) from {t} where trade_code in ('P','S') group by 1 order by 2 desc limit 25")
+          PY
+
+      - name: Dry run, then publish
+        env:
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_BUCKET_NAME: ${{ secrets.R2_BUCKET_NAME }}
+          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ZONE_ID: ${{ secrets.CLOUDFLARE_ZONE_ID }}
+        run: |
+          set -euo pipefail
+          export TMPDIR="$RUNNER_TEMP"
+          SEC="$RUNNER_TEMP/sec"
+          EVIDENCE=$(jq -rs 'last.evidence' output/build.json)
+          PRIOR=$(jq -r '.families["sec-insider-trades"].artifactDigest // ""' "$SEC"/index/publication.v2/*.json)
+          ARGS=(--generation "$SEC/build/generation" --family sec-insider-trades --evidence "$EVIDENCE" --require-odcs-contract)
+          if [ -n "$PRIOR" ]; then ARGS+=(--expect-prior "$PRIOR"); fi
+          uv run --frozen publish-local-generation "${ARGS[@]}" --dry-run --output "$SEC/dry-run"
+          cp "$SEC/dry-run/dry-run.json" output/
+          if [ "$SKIP_UPLOAD" = "true" ]; then exit 0; fi
+          uv run --frozen publish-local-generation "${ARGS[@]}" --output "$SEC/publish"
+          cp "$SEC/publish/receipt.json" output/
+
+      - name: Keep the receipts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: refresh-sec-insider-trades-${{ github.run_id }}-${{ github.run_attempt }}
+          path: output/
+          if-no-files-found: ignore
+          retention-days: 30

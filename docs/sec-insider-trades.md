@@ -1,0 +1,18 @@
+# Look up stock trades by company insiders
+
+`sec_insider_trades` has one row for each trade in a company's shares that a director, an officer or an owner of more
+than 10% reported to the SEC since 2023 (Forms 3, 4 and 5). It comes from the SEC's quarterly
+[Insider Transactions Data Sets](https://www.sec.gov/data-research/sec-markets-data/insider-transactions-data-sets).
+`.github/workflows/refresh-sec-insider-trades.yml` rebuilds it when the SEC adds a quarter, so the newest trades can be
+about three months old. The files go back to 2006. To load more, change `FIRST_YEAR` there.
+
+- **Corrections.** A corrected report (4/A) repeats trades of the first one. Leave out rows with `is_restated` to
+  count each trade once. The match is ours: the same insider, company, date and code, and the same shares or price.
+- **Joint reports.** Owners who act together sometimes file the same trade separately. Those rows are not merged.
+- **Prices.** Some reports give the total in the price field. Check large products of `shares` and `price_per_share`
+  against the report before you use them.
+- **Codes.** `P` and `S` are purchases and sales. `A`, `F`, `M` and `G` are grants, tax withholding, option exercises
+  and gifts, which say little about what the insider thinks of the stock.
+- **Left out.** Options and other derivatives, holdings without a trade, footnotes and home addresses.
+
+The table is sorted by company, newest trade first, in small row groups, so a page can read one company's trades alone.

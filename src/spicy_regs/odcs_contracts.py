@@ -416,6 +416,7 @@ FAMILY_TABLES: dict[str, tuple[str, ...]] = {
     ),
     "sec-edgar": ("sec_fact_scopes", "sec_filings", "sec_issuer_sources", "sec_reported_facts"),
     "sec-foia-adv": ("sec_adv_firms", "sec_adv_schedule_a", "sec_adv_schedule_b"),
+    "sec-insider-trades": ("sec_insider_trades",),
     "sector-comparisons": (
         "lobbying_issue_financial_observations",
         "sector_classification_evidence",
@@ -571,6 +572,7 @@ FAMILY_DOMAIN_ASSIGNMENTS: dict[str, tuple[str, tuple[str, ...]]] = {
     "sec-dera-bulk": ("spicygov", ("SpicyEntities",)),
     "sec-edgar": ("spicygov", ("SpicyEntities",)),
     "sec-foia-adv": ("spicygov", ("SpicyEntities",)),
+    "sec-insider-trades": ("spicygov", ("SpicyEntities",)),
     "sector-comparisons": ("spicygov", ("SpicyEntities",)),
     "state-program-approvals": ("spicygov", ("RefSpec",)),
     "treasury-fiscal": ("spicygov", ()),
