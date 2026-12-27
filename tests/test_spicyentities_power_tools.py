@@ -636,7 +636,8 @@ def _write_rich_v2_publication(
                         (5::INT, 3::INT, 2::INT, 0::SMALLINT, {FLAG_STRICT}::UTINYINT, DATE '2024-02-01', NULL::DATE, 1::INT),
                         (6::INT, 2::INT, 4::INT, 2::SMALLINT, {FLAG_STRICT}::UTINYINT, DATE '2023-01-01', NULL::DATE, 1::INT),
                         (7::INT, 0::INT, 5::INT, 1::SMALLINT, {FLAG_STRICT}::UTINYINT, DATE '2020-01-01', NULL::DATE, 1::INT),
-                        (8::INT, 6::INT, 5::INT, 1::SMALLINT, {FLAG_STRICT}::UTINYINT, DATE '2020-01-01', NULL::DATE, 1::INT)
+                        (8::INT, 6::INT, 5::INT, 1::SMALLINT, {FLAG_STRICT}::UTINYINT, DATE '2020-01-01', NULL::DATE, 1::INT),
+                        (9::INT, 3::INT, 1::INT, 0::SMALLINT, 0::UTINYINT, DATE '2019-01-01', DATE '2021-12-31', 1::INT)
                     ) AS t(edge_idx, src_idx, dst_idx, rel_type_id, flags, valid_from, valid_through, episode_count)
                 ) TO '{topo_p}' (FORMAT PARQUET, KV_METADATA {{'spicyentities.rel_type_vocab': '{vocab_json}'}})
                 """
@@ -663,7 +664,7 @@ def _write_rich_v2_publication(
 
         pub_doc["graphArtifacts"] = {
             "audience": "publishable",
-            "topology": _gpin(topo_p, f"{prefix}/graph_topology.parquet", 9),
+            "topology": _gpin(topo_p, f"{prefix}/graph_topology.parquet", 10),
             "nodes": _gpin(nodes_p, f"{prefix}/graph_nodes.parquet", 7),
             "familyShards": {
                 "lobbying_fara": _gpin(lob_shard_p, f"{prefix}/graph_topology_lobbying_fara.parquet", 1),
@@ -3881,3 +3882,951 @@ def test_schema_contract_v1_offline_drift_gate() -> None:
         assert ef["hardNeverTraverseMask"] == power.HARD_NEVER_TRAVERSE_MASK
         assert frozenset(contract["forbiddenInternalTables"]) == remote._FORBIDDEN_INTERNAL_TABLES
         assert tuple(contract["forbiddenTablePrefixes"]) == remote._FORBIDDEN_TABLE_PREFIXES
+
+
+def test_ss_z44m_partition_pruned_dossier_parity_and_byte_savings(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """Wave A1 (ss-z44m Parts A+B): partition-pruned + graph-pruned + HTTP Range dossier matches baseline exactly."""
+    monkeypatch.setenv("SPICYENTITIES_ALLOW_LOOPBACK_HTTP", "1")
+    remote.clear_spicyentities_remote_cache()
+
+    srv_root = tmp_path / "srv"
+    se_root = srv_root / "spicyentities"
+    prefix = "releases/ss-z44m-test"
+    rel_dir = se_root / prefix
+    rel_dir.mkdir(parents=True, exist_ok=True)
+
+    def _mk_part(
+        pub_base: str,
+        part_id: str,
+        subpath: str,
+        pv: dict[str, str],
+        rows: int,
+    ) -> dict[str, Any]:
+        fpath = rel_dir / subpath
+        raw = fpath.read_bytes()
+        rel_path = f"{prefix}/{subpath}"
+        return {
+            "partId": part_id,
+            "partitionValues": pv,
+            "path": rel_path,
+            "url": f"{pub_base}/{rel_path}",
+            "sha256": sha256(raw).hexdigest(),
+            "bytes": len(raw),
+            "rows": rows,
+            "rowGroups": 1,
+        }
+
+    with _serve_root(srv_root) as (origin, seen):
+        pub_base = f"{origin.rstrip('/')}/spicyentities"
+        for sub in (
+            "entity_resolution/entity_kind=organization",
+            "entity_resolution/entity_kind=person",
+            "entity_resolution/entity_kind=gov_unit",
+            "organizations/org_kind=sec_registrant",
+            "organizations/org_kind=state_registered_entity",
+            "organizations/org_kind=sam_registrant",
+            "organization_crosswalk/org_kind=sec_registrant",
+            "organization_crosswalk/org_kind=state_registered_entity",
+            "entity_identifiers/entity_kind=organization",
+            "entity_identifiers/entity_kind=person",
+            "entity_labels/entity_kind=organization",
+            "entity_labels/entity_kind=person",
+            "projected_relationships/relationship_type=lobbies_for",
+            "projected_relationships/relationship_type=granted_to",
+            "projected_relationships/relationship_type=excluded_by_agency",
+            "projected_relationships/relationship_type=gleif_direct_parent",
+            "relationship_episodes/relationship_type=lobbies_for",
+            "relationship_episodes/relationship_type=granted_to",
+            "relationship_episodes/relationship_type=excluded_by_agency",
+            "relationship_episodes/relationship_type=gleif_direct_parent",
+        ):
+            (rel_dir / sub).mkdir(parents=True, exist_ok=True)
+
+        rel_cols = (
+            "relationship_key, as_of, relationship_type, "
+            "subject_kind, subject_system, subject_identifier, subject_entity_id, "
+            "object_kind, object_system, object_identifier, object_entity_id, "
+            "role_detail, valid_from, valid_through, is_current, assumed_open, "
+            "asserted_by, episode_count, conflict, audience"
+        )
+        ep_cols = "relationship_key, relationship_type, evidence_locator, audience"
+
+        with duckdb.connect() as con:
+            # Partitioned entity_resolution (org, person, gov_unit)
+            con.execute(
+                f"""
+                COPY (
+                    SELECT * FROM (VALUES
+                        ('org:aep1'::VARCHAR, 'organization'::VARCHAR, 'active'::VARCHAR, 'current'::VARCHAR, 'org:aep1'::VARCHAR, NULL::VARCHAR, NULL::VARCHAR, 'publishable'::VARCHAR, DATE '2026-12-23'),
+                        ('org:peer1'::VARCHAR, 'organization'::VARCHAR, 'active'::VARCHAR, 'current'::VARCHAR, 'org:peer1'::VARCHAR, NULL::VARCHAR, NULL::VARCHAR, 'publishable'::VARCHAR, DATE '2026-12-23')
+                    ) AS t(entity_id, entity_kind, status, resolution_status, current_entity_id, successor_entity_ids, current_successor_entity_ids, audience, as_of)
+                ) TO '{rel_dir / "entity_resolution/entity_kind=organization/part-00.parquet"}' (FORMAT PARQUET)
+                """
+            )
+            con.execute(
+                f"""
+                COPY (
+                    SELECT 'person:p1'::VARCHAR AS entity_id, 'person'::VARCHAR AS entity_kind,
+                           'active'::VARCHAR AS status, 'current'::VARCHAR AS resolution_status,
+                           'person:p1'::VARCHAR AS current_entity_id, NULL::VARCHAR AS successor_entity_ids,
+                           NULL::VARCHAR AS current_successor_entity_ids, 'publishable'::VARCHAR AS audience,
+                           DATE '2026-12-23' AS as_of
+                ) TO '{rel_dir / "entity_resolution/entity_kind=person/part-00.parquet"}' (FORMAT PARQUET)
+                """
+            )
+            con.execute(
+                f"""
+                COPY (
+                    SELECT 'gov_unit:epa'::VARCHAR AS entity_id, 'gov_unit'::VARCHAR AS entity_kind,
+                           'active'::VARCHAR AS status, 'current'::VARCHAR AS resolution_status,
+                           'gov_unit:epa'::VARCHAR AS current_entity_id, NULL::VARCHAR AS successor_entity_ids,
+                           NULL::VARCHAR AS current_successor_entity_ids, 'publishable'::VARCHAR AS audience,
+                           DATE '2026-12-23' AS as_of
+                ) TO '{rel_dir / "entity_resolution/entity_kind=gov_unit/part-00.parquet"}' (FORMAT PARQUET)
+                """
+            )
+
+            # Partitioned organizations (sec_registrant, state_registered_entity, sam_registrant)
+            con.execute(
+                f"""
+                COPY (
+                    SELECT * FROM (VALUES
+                        ('org:aep1'::VARCHAR, 'Alpha Electric Corp'::VARCHAR, 'sec_registrant'::VARCHAR, NULL::VARCHAR, 'OH'::VARCHAR, 'US'::VARCHAR, 'active'::VARCHAR, 'publishable'::VARCHAR),
+                        ('org:peer1'::VARCHAR, 'Peer Holdings Inc'::VARCHAR, 'sec_registrant'::VARCHAR, NULL::VARCHAR, 'DE'::VARCHAR, 'US'::VARCHAR, 'active'::VARCHAR, 'publishable'::VARCHAR)
+                    ) AS t(org_id, canonical_name, org_kind, parent_org_id, state, country, status, audience)
+                ) TO '{rel_dir / "organizations/org_kind=sec_registrant/part-00.parquet"}' (FORMAT PARQUET)
+                """
+            )
+            con.execute(
+                f"""
+                COPY (
+                    SELECT 'org:other1'::VARCHAR AS org_id, 'Unrelated State LLC'::VARCHAR AS canonical_name,
+                           'state_registered_entity'::VARCHAR AS org_kind, NULL::VARCHAR AS parent_org_id,
+                           'TX'::VARCHAR AS state, 'US'::VARCHAR AS country, 'active'::VARCHAR AS status,
+                           'publishable'::VARCHAR AS audience
+                ) TO '{rel_dir / "organizations/org_kind=state_registered_entity/part-00.parquet"}' (FORMAT PARQUET)
+                """
+            )
+            con.execute(
+                f"""
+                COPY (
+                    SELECT 'org:other2'::VARCHAR AS org_id, 'Unrelated SAM Co'::VARCHAR AS canonical_name,
+                           'sam_registrant'::VARCHAR AS org_kind, NULL::VARCHAR AS parent_org_id,
+                           'VA'::VARCHAR AS state, 'US'::VARCHAR AS country, 'active'::VARCHAR AS status,
+                           'publishable'::VARCHAR AS audience
+                ) TO '{rel_dir / "organizations/org_kind=sam_registrant/part-00.parquet"}' (FORMAT PARQUET)
+                """
+            )
+
+            # Partitioned organization_crosswalk
+            con.execute(
+                f"""
+                COPY (
+                    SELECT 'org:aep1'::VARCHAR AS org_id, '0000004904'::VARCHAR AS sec_cik,
+                           NULL::VARCHAR AS uei, 'publishable'::VARCHAR AS audience
+                ) TO '{rel_dir / "organization_crosswalk/org_kind=sec_registrant/part-00.parquet"}' (FORMAT PARQUET)
+                """
+            )
+            con.execute(
+                f"""
+                COPY (
+                    SELECT 'org:other1'::VARCHAR AS org_id, NULL::VARCHAR AS sec_cik,
+                           'UEIOTHER'::VARCHAR AS uei, 'publishable'::VARCHAR AS audience
+                ) TO '{rel_dir / "organization_crosswalk/org_kind=state_registered_entity/part-00.parquet"}' (FORMAT PARQUET)
+                """
+            )
+
+            # Cross-kind tables (must NOT be downloaded/read for org:aep1!)
+            con.execute(
+                f"""
+                COPY (
+                    SELECT 'person:p1'::VARCHAR AS person_id, 'Alice Person'::VARCHAR AS canonical_name,
+                           'alice person'::VARCHAR AS normalized_name, 1975::INT AS birth_year,
+                           'lobbyist'::VARCHAR AS primary_role, 'active'::VARCHAR AS status,
+                           'publishable'::VARCHAR AS audience
+                ) TO '{rel_dir / "people.parquet"}' (FORMAT PARQUET)
+                """
+            )
+            con.execute(
+                f"""
+                COPY (
+                    SELECT 'person:p1'::VARCHAR AS person_id, 'B000001'::VARCHAR AS bioguide_id,
+                           'publishable'::VARCHAR AS audience
+                ) TO '{rel_dir / "person_crosswalk.parquet"}' (FORMAT PARQUET)
+                """
+            )
+            con.execute(
+                f"""
+                COPY (
+                    SELECT 'gov_unit:epa'::VARCHAR AS gov_unit_id, 'EPA'::VARCHAR AS canonical_name,
+                           'federal_agency'::VARCHAR AS unit_kind, NULL::VARCHAR AS parent_gov_unit_id,
+                           NULL::DATE AS valid_from, NULL::DATE AS valid_through,
+                           'publishable'::VARCHAR AS audience
+                ) TO '{rel_dir / "government_units.parquet"}' (FORMAT PARQUET)
+                """
+            )
+            con.execute(
+                f"""
+                COPY (
+                    SELECT 'organization'::VARCHAR AS entity_kind, 'org:old_aep'::VARCHAR AS superseded_id,
+                           'org:aep1'::VARCHAR AS current_id, 'publishable'::VARCHAR AS audience
+                ) TO '{rel_dir / "entity_redirects.parquet"}' (FORMAT PARQUET)
+                """
+            )
+            con.execute(
+                f"""
+                COPY (
+                    SELECT 'organization'::VARCHAR AS entity_kind, 'sec'::VARCHAR AS source_system,
+                           '0000004904'::VARCHAR AS source_identifier, NULL::VARCHAR AS person_id,
+                           'org:aep1'::VARCHAR AS org_id, TRUE::BOOLEAN AS is_primary,
+                           DATE '2020-01-01' AS valid_from, NULL::DATE AS valid_through,
+                           'publishable'::VARCHAR AS audience
+                ) TO '{rel_dir / "entity_identifiers/entity_kind=organization/part-00.parquet"}' (FORMAT PARQUET)
+                """
+            )
+            con.execute(
+                f"""
+                COPY (
+                    SELECT 'person'::VARCHAR AS entity_kind, 'bioguide'::VARCHAR AS source_system,
+                           'B000001'::VARCHAR AS source_identifier, 'person:p1'::VARCHAR AS person_id,
+                           NULL::VARCHAR AS org_id, TRUE::BOOLEAN AS is_primary,
+                           DATE '2020-01-01' AS valid_from, NULL::DATE AS valid_through,
+                           'publishable'::VARCHAR AS audience
+                ) TO '{rel_dir / "entity_identifiers/entity_kind=person/part-00.parquet"}' (FORMAT PARQUET)
+                """
+            )
+            con.execute(
+                f"""
+                COPY (
+                    SELECT 'org:aep1'::VARCHAR AS entity_id, 'canonical'::VARCHAR AS label_kind,
+                           'Alpha Electric Corp'::VARCHAR AS label, 1::INT AS tenure,
+                           DATE '2020-01-01' AS valid_from, NULL::DATE AS valid_through,
+                           'publishable'::VARCHAR AS audience
+                ) TO '{rel_dir / "entity_labels/entity_kind=organization/part-00.parquet"}' (FORMAT PARQUET)
+                """
+            )
+            con.execute(
+                f"""
+                COPY (
+                    SELECT 'person:p1'::VARCHAR AS entity_id, 'alias'::VARCHAR AS label_kind,
+                           'A. Person'::VARCHAR AS label, 1::INT AS tenure,
+                           DATE '2020-01-01' AS valid_from, NULL::DATE AS valid_through,
+                           'publishable'::VARCHAR AS audience
+                ) TO '{rel_dir / "entity_labels/entity_kind=person/part-00.parquet"}' (FORMAT PARQUET)
+                """
+            )
+
+            # Relationships:
+            # - lobbies_for has 1 self-loop on org:aep1 (intentionally OMITTED from graph_topology, mirroring seed-v73!)
+            #   AND 1 non-self-loop edge to org:peer1.
+            # - granted_to, excluded_by_agency, gleif_direct_parent belong ONLY to other entities (must be pruned!).
+            con.execute(
+                f"""
+                COPY (
+                    SELECT * FROM (VALUES
+                        ('k_lob_self'::VARCHAR, DATE '2026-12-23', 'lobbies_for'::VARCHAR,
+                         'organization'::VARCHAR, 'sec'::VARCHAR, '0000004904'::VARCHAR, 'org:aep1'::VARCHAR,
+                         'organization'::VARCHAR, 'sec'::VARCHAR, '0000004904'::VARCHAR, 'org:aep1'::VARCHAR,
+                         'Self-lobbying'::VARCHAR, DATE '2024-01-01', NULL::DATE, TRUE::BOOLEAN, FALSE::BOOLEAN, 'lda:f'::VARCHAR, 1::BIGINT, FALSE::BOOLEAN, 'publishable'::VARCHAR),
+                        ('k_lob_peer'::VARCHAR, DATE '2026-12-23', 'lobbies_for'::VARCHAR,
+                         'organization'::VARCHAR, 'sec'::VARCHAR, '0000004904'::VARCHAR, 'org:aep1'::VARCHAR,
+                         'organization'::VARCHAR, 'sec'::VARCHAR, '0000009999'::VARCHAR, 'org:peer1'::VARCHAR,
+                         'Lobbies for peer'::VARCHAR, DATE '2024-01-01', NULL::DATE, TRUE::BOOLEAN, FALSE::BOOLEAN, 'lda:f'::VARCHAR, 1::BIGINT, FALSE::BOOLEAN, 'publishable'::VARCHAR)
+                    ) AS t({rel_cols})
+                ) TO '{rel_dir / "projected_relationships/relationship_type=lobbies_for/part-00.parquet"}' (FORMAT PARQUET)
+                """
+            )
+            for rt, rk, s_id, o_id, loc in (
+                ("granted_to", "k_grant_other", "org:other1", "org:other2", "usa:g:1"),
+                ("excluded_by_agency", "k_sanc_other", "org:other1", "gov_unit:epa", "sam:e:1"),
+                ("gleif_direct_parent", "k_own_other", "org:other1", "org:other2", "gleif:r:1"),
+            ):
+                con.execute(
+                    f"""
+                    COPY (
+                        SELECT '{rk}'::VARCHAR AS relationship_key, DATE '2026-12-23' AS as_of,
+                               '{rt}'::VARCHAR AS relationship_type,
+                               'organization'::VARCHAR AS subject_kind, 'sec'::VARCHAR AS subject_system,
+                               'X'::VARCHAR AS subject_identifier, '{s_id}'::VARCHAR AS subject_entity_id,
+                               'organization'::VARCHAR AS object_kind, 'sec'::VARCHAR AS object_system,
+                               'Y'::VARCHAR AS object_identifier, '{o_id}'::VARCHAR AS object_entity_id,
+                               'Detail'::VARCHAR AS role_detail, DATE '2024-01-01' AS valid_from,
+                               NULL::DATE AS valid_through, TRUE::BOOLEAN AS is_current,
+                               FALSE::BOOLEAN AS assumed_open, 'src'::VARCHAR AS asserted_by,
+                               1::BIGINT AS episode_count, FALSE::BOOLEAN AS conflict,
+                               'publishable'::VARCHAR AS audience
+                    ) TO '{rel_dir / f"projected_relationships/relationship_type={rt}/part-00.parquet"}' (FORMAT PARQUET)
+                    """
+                )
+                con.execute(
+                    f"COPY (SELECT '{rk}'::VARCHAR AS relationship_key, '{rt}'::VARCHAR AS relationship_type, "
+                    f"'{loc}'::VARCHAR AS evidence_locator, 'publishable'::VARCHAR AS audience) "
+                    f"TO '{rel_dir / f'relationship_episodes/relationship_type={rt}/part-00.parquet'}' (FORMAT PARQUET)"
+                )
+            con.execute(
+                f"""
+                COPY (
+                    SELECT * FROM (VALUES
+                        ('k_lob_self', 'lobbies_for', 'lda:self:2024', 'publishable'),
+                        ('k_lob_peer', 'lobbies_for', 'lda:peer:2024', 'publishable')
+                    ) AS t({ep_cols})
+                ) TO '{rel_dir / "relationship_episodes/relationship_type=lobbies_for/part-00.parquet"}' (FORMAT PARQUET)
+                """
+            )
+
+            # Graph artifacts: ONLY 4 edges (omitting lobbies_for self-loop, exactly matching seed-v73!)
+            # Vocab: 0=excluded_by_agency, 1=gleif_direct_parent, 2=granted_to, 3=lobbies_for
+            vocab_json = json.dumps(["excluded_by_agency", "gleif_direct_parent", "granted_to", "lobbies_for"])
+            con.execute(
+                f"""
+                COPY (
+                    SELECT * FROM (VALUES
+                        (0::INT, 'org:aep1'::VARCHAR, 1::TINYINT, 1::INT, 1::INT, 'Alpha Electric Corp'::VARCHAR),
+                        (1::INT, 'org:peer1'::VARCHAR, 1::TINYINT, 1::INT, 1::INT, 'Peer Holdings Inc'::VARCHAR),
+                        (2::INT, 'org:other1'::VARCHAR, 1::TINYINT, 3::INT, 3::INT, 'Unrelated State LLC'::VARCHAR),
+                        (3::INT, 'org:other2'::VARCHAR, 1::TINYINT, 2::INT, 2::INT, 'Unrelated SAM Co'::VARCHAR),
+                        (4::INT, 'gov_unit:epa'::VARCHAR, 2::TINYINT, 1::INT, 1::INT, 'EPA'::VARCHAR)
+                    ) AS t(node_idx, entity_id, entity_kind, link_degree, strict_degree, canonical_name)
+                ) TO '{rel_dir / "graph_nodes.parquet"}' (FORMAT PARQUET)
+                """
+            )
+            con.execute(
+                f"""
+                COPY (
+                    SELECT * FROM (VALUES
+                        (0::INT, 0::INT, 1::INT, 3::SMALLINT, {FLAG_STRICT}::UTINYINT, 1::INT),
+                        (1::INT, 2::INT, 3::INT, 2::SMALLINT, {FLAG_STRICT}::UTINYINT, 1::INT),
+                        (2::INT, 2::INT, 4::INT, 0::SMALLINT, {FLAG_STRICT}::UTINYINT, 1::INT),
+                        (3::INT, 2::INT, 3::INT, 1::SMALLINT, {FLAG_STRICT}::UTINYINT, 1::INT)
+                    ) AS t(edge_idx, src_idx, dst_idx, rel_type_id, flags, episode_count)
+                ) TO '{rel_dir / "graph_topology.parquet"}' (
+                    FORMAT PARQUET,
+                    KV_METADATA {{'spicyentities.rel_type_vocab': '{vocab_json}'}}
+                )
+                """
+            )
+
+        def _table_multi(tname: str, pkey: str, entries: list[tuple[str, str, int]]) -> dict[str, Any]:
+            parts = [
+                _mk_part(pub_base, f"{pkey}={pv}", f"{tname}/{pkey}={pv}/part-00.parquet", {pkey: pv}, rows)
+                for pv, _, rows in entries
+            ]
+            return {
+                "audience": "publishable",
+                "rows": sum(p["rows"] for p in parts),
+                "bytes": sum(p["bytes"] for p in parts),
+                "partitionKeys": [pkey],
+                "parts": parts,
+            }
+
+        def _table_single(subpath: str, rows: int) -> dict[str, Any]:
+            part = _mk_part(pub_base, "single", subpath, {}, rows)
+            return {
+                "audience": "publishable",
+                "rows": rows,
+                "bytes": part["bytes"],
+                "partitionKeys": [],
+                "path": part["path"],
+                "url": part["url"],
+                "sha256": part["sha256"],
+                "parts": [part],
+            }
+
+        def _gpin(subpath: str, rows: int) -> dict[str, Any]:
+            raw = (rel_dir / subpath).read_bytes()
+            rel_path = f"{prefix}/{subpath}"
+            return {
+                "path": rel_path,
+                "url": f"{pub_base}/{rel_path}",
+                "sha256": sha256(raw).hexdigest(),
+                "bytes": len(raw),
+                "rows": rows,
+            }
+
+        release_id = "urn:spicyentities:release:ss-z44m-test"
+        pub_doc = {
+            "schemaVersion": "spicyentities.publication.v2",
+            "releaseId": release_id,
+            "lockSha256": "7" * 64,
+            "publishedAt": "2026-12-23T00:00:00Z",
+            "baseUrl": pub_base,
+            "prefix": prefix,
+            "privacyAudit": {"passed": True, "internalRowsDropped": 1},
+            "tables": {
+                "entity_resolution": _table_multi(
+                    "entity_resolution",
+                    "entity_kind",
+                    [("organization", "", 2), ("person", "", 1), ("gov_unit", "", 1)],
+                ),
+                "organizations": _table_multi(
+                    "organizations",
+                    "org_kind",
+                    [
+                        ("sec_registrant", "", 2),
+                        ("state_registered_entity", "", 1),
+                        ("sam_registrant", "", 1),
+                    ],
+                ),
+                "organization_crosswalk": _table_multi(
+                    "organization_crosswalk",
+                    "org_kind",
+                    [("sec_registrant", "", 1), ("state_registered_entity", "", 1)],
+                ),
+                "people": _table_single("people.parquet", 1),
+                "person_crosswalk": _table_single("person_crosswalk.parquet", 1),
+                "government_units": _table_single("government_units.parquet", 1),
+                "entity_redirects": _table_single("entity_redirects.parquet", 1),
+                "entity_identifiers": _table_multi(
+                    "entity_identifiers",
+                    "entity_kind",
+                    [("organization", "", 1), ("person", "", 1)],
+                ),
+                "entity_labels": _table_multi(
+                    "entity_labels",
+                    "entity_kind",
+                    [("organization", "", 1), ("person", "", 1)],
+                ),
+                "projected_relationships": _table_multi(
+                    "projected_relationships",
+                    "relationship_type",
+                    [
+                        ("lobbies_for", "", 2),
+                        ("granted_to", "", 1),
+                        ("excluded_by_agency", "", 1),
+                        ("gleif_direct_parent", "", 1),
+                    ],
+                ),
+                "relationship_episodes": _table_multi(
+                    "relationship_episodes",
+                    "relationship_type",
+                    [
+                        ("lobbies_for", "", 2),
+                        ("granted_to", "", 1),
+                        ("excluded_by_agency", "", 1),
+                        ("gleif_direct_parent", "", 1),
+                    ],
+                ),
+            },
+            "graphArtifacts": {
+                "audience": "publishable",
+                "nodes": _gpin("graph_nodes.parquet", 5),
+                "topology": _gpin("graph_topology.parquet", 4),
+            },
+        }
+        pub_path = se_root / "publication.v2.json"
+        pub_path.write_bytes(json.dumps(pub_doc, indent=2).encode("utf-8"))
+        ptr = f"{pub_base}/publication.v2.json"
+
+        # 1. Baseline unpruned dossier (no resolver, no HTTP Range, no graph artifacts)
+        seen.clear()
+        pub_full = remote.load_spicyentities_publication(pointer_url=ptr)
+        # Build a baseline copy without graphArtifacts to guarantee full unpruned table download
+        pub_no_graph = remote.SpicyEntitiesPublication(
+            pointer_url=pub_full.pointer_url,
+            base_url=pub_full.base_url,
+            prefix=pub_full.prefix,
+            release_id=pub_full.release_id,
+            lock_sha256=pub_full.lock_sha256,
+            published_at=pub_full.published_at,
+            statutory_notice=pub_full.statutory_notice,
+            privacy_audit=dict(pub_full.privacy_audit),
+            tables=dict(pub_full.tables),
+            fetched_at=pub_full.fetched_at,
+            schema_version=pub_full.schema_version,
+            graph_artifacts=None,
+        )
+        baseline = power.query_entity_dossier(
+            entity_id="org:aep1",
+            cache_dir=tmp_path / "cache_baseline",
+            resolver=None,
+            enable_http_range=False,
+            _publication=pub_no_graph,
+        )
+        baseline_paths = {p for p, _ in seen}
+        assert any("org_kind=state_registered_entity" in p for p in baseline_paths)
+        assert any("relationship_type=granted_to" in p for p in baseline_paths)
+
+        class _FakeHostedResolver:
+            def __init__(self, *, rel_id: str = release_id, audience: str | None = None, ready: bool = True):
+                self._rel_id = rel_id
+                self._audience = audience
+                self._ready = ready
+
+            def resolve(self, **kw: Any) -> dict[str, Any]:
+                if not self._ready:
+                    return {"status": "unavailable", "reason": "warming"}
+                eid = kw.get("source_identifier")
+                out: dict[str, Any] = {
+                    "verdict": "MATCH",
+                    "entity_id": eid,
+                    "current_entity_id": eid,
+                    "entity_kind": "organization",
+                    "org_kind": "sec_registrant",
+                    "release_id": self._rel_id,
+                }
+                if self._audience is not None:
+                    out["audience"] = self._audience
+                return out
+
+        # 2. Pruned Part A+B (cache mode, HostedResolver + graph pruning)
+        seen.clear()
+        pruned_cache = power.query_entity_dossier(
+            entity_id="org:aep1",
+            cache_dir=tmp_path / "cache_pruned",
+            resolver=_FakeHostedResolver(),
+            enable_http_range=False,
+            _publication=pub_full,
+        )
+        pruned_paths = {p for p, _ in seen}
+
+        # Exact field-for-field dossier parity (including self-loop k_lob_self + peer k_lob_peer!)
+        assert {k: v for k, v in pruned_cache.items() if k != "provenance"} == {
+            k: v for k, v in baseline.items() if k != "provenance"
+        }
+        assert set(pruned_cache["provenance"]["tables"]) == set(baseline["provenance"]["tables"])
+        lob_keys = {r["relationship_key"] for r in pruned_cache["lobbying_and_fara"]}
+        assert lob_keys == {"k_lob_self", "k_lob_peer"}
+        assert sorted(pruned_cache["locators"]) == ["lda:peer:2024", "lda:self:2024"]
+
+        # Exact partition pruning checks:
+        assert any("entity_resolution/entity_kind=organization/" in p for p in pruned_paths)
+        assert not any("entity_resolution/entity_kind=person/" in p for p in pruned_paths)
+        assert not any("entity_resolution/entity_kind=gov_unit/" in p for p in pruned_paths)
+        assert any("organizations/org_kind=sec_registrant/" in p for p in pruned_paths)
+        assert not any("organizations/org_kind=state_registered_entity/" in p for p in pruned_paths)
+        assert not any("organizations/org_kind=sam_registrant/" in p for p in pruned_paths)
+        assert any("organization_crosswalk/org_kind=sec_registrant/" in p for p in pruned_paths)
+        assert not any("organization_crosswalk/org_kind=state_registered_entity/" in p for p in pruned_paths)
+        assert not any("/people.parquet" in p for p in pruned_paths)
+        assert not any("/person_crosswalk.parquet" in p for p in pruned_paths)
+        assert not any("/government_units.parquet" in p for p in pruned_paths)
+        assert any("projected_relationships/relationship_type=lobbies_for/" in p for p in pruned_paths)
+        assert not any("projected_relationships/relationship_type=granted_to/" in p for p in pruned_paths)
+        assert not any("projected_relationships/relationship_type=excluded_by_agency/" in p for p in pruned_paths)
+        assert not any("projected_relationships/relationship_type=gleif_direct_parent/" in p for p in pruned_paths)
+        assert not any("relationship_episodes/relationship_type=granted_to/" in p for p in pruned_paths)
+        assert len(pruned_paths) < len(baseline_paths)
+
+        # 3. Pruned Part A+B + HTTP Range mode (0 bytes cached to disk, byte/field-identical!)
+        seen.clear()
+        range_cache_dir = tmp_path / "cache_range"
+        pruned_range = power.query_entity_dossier(
+            entity_id="org:aep1",
+            cache_dir=range_cache_dir,
+            resolver=_FakeHostedResolver(),
+            enable_http_range=True,
+            allow_loopback_http=True,
+            _publication=pub_full,
+        )
+        assert {k: v for k, v in pruned_range.items() if k != "provenance"} == {
+            k: v for k, v in baseline.items() if k != "provenance"
+        }
+        assert not range_cache_dir.exists() or list(range_cache_dir.rglob("*.parquet")) == []
+        range_paths = {p for p, _ in seen}
+        assert not any("organizations/org_kind=state_registered_entity/" in p for p in range_paths)
+        assert not any("projected_relationships/relationship_type=granted_to/" in p for p in range_paths)
+        assert not any("/people.parquet" in p for p in range_paths)
+
+        # 4. Warming / mismatched-release resolver safely falls back to full scan with identical output
+        for fallback_resolver in (
+            _FakeHostedResolver(ready=False),
+            _FakeHostedResolver(rel_id="urn:spicyentities:release:stale"),
+        ):
+            fb_doc = power.query_entity_dossier(
+                entity_id="org:aep1",
+                cache_dir=tmp_path / "cache_fallback",
+                resolver=fallback_resolver,
+                enable_http_range=False,
+                _publication=pub_full,
+            )
+            assert {k: v for k, v in fb_doc.items() if k != "provenance"} == {
+                k: v for k, v in baseline.items() if k != "provenance"
+            }
+
+        # 5. SPICYENTITIES_DISABLE_HTTP_RANGE=1 disables Range cleanly
+        monkeypatch.setenv("SPICYENTITIES_DISABLE_HTTP_RANGE", "1")
+        assert remote.http_range_enabled(pub_full, enable_http_range=True, allow_loopback_http=True) is False
+        monkeypatch.delenv("SPICYENTITIES_DISABLE_HTTP_RANGE")
+
+        # 6. audience != 'publishable' from resolver fails closed!
+        with pytest.raises(remote.SpicyEntitiesAudienceError, match="audience"):
+            power.query_entity_dossier(
+                entity_id="org:aep1",
+                cache_dir=tmp_path / "cache_aud",
+                resolver=_FakeHostedResolver(audience="internal"),
+                enable_http_range=False,
+                _publication=pub_full,
+            )
+
+        # 7. Non-publishable row inside entity_resolution Parquet fails closed!
+        poison_er = tmp_path / "poison_er.parquet"
+        with duckdb.connect() as con:
+            con.execute(
+                f"""
+                COPY (
+                    SELECT 'org:priv1'::VARCHAR AS entity_id, 'organization'::VARCHAR AS entity_kind,
+                           'active'::VARCHAR AS status, 'current'::VARCHAR AS resolution_status,
+                           'org:priv1'::VARCHAR AS current_entity_id, 'internal'::VARCHAR AS audience
+                ) TO '{poison_er}' (FORMAT PARQUET)
+                """
+            )
+        with pytest.raises(remote.SpicyEntitiesAudienceError, match="audience != 'publishable'"):
+            remote._verify_single_parquet_publishable_audience(poison_er, "entity_resolution")
+
+
+def test_ss_dnh4_part_c_hosted_resolver_entity_search_and_fallback(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """Wave A1 (ss-dnh4 Part C): hosted MCP entity_search uses hydrated Resolver v2 FTS5 with safe fallback."""
+    import time
+
+    monkeypatch.setenv("SPICYENTITIES_ALLOW_LOOPBACK_HTTP", "1")
+    remote.clear_spicyentities_remote_cache()
+
+    srv_root = tmp_path / "srv"
+    with _serve_root(srv_root) as (origin, seen):
+        _write_rich_v2_publication(srv_root, base_url=origin)
+        ptr = _attach_wavea_artifacts(srv_root, base_url=origin, include_search_entities=True)
+        se_root = srv_root / "spicyentities"
+        pub_path = se_root / "publication.v2.json"
+        pub_doc = json.loads(pub_path.read_text(encoding="utf-8"))
+        # Mirror live seed-v73: 11 x 64 MB organization searchEntities parts (704 MB total > 128 MiB budget cap!)
+        non_org_parts = [
+            {
+                **p,
+                "partId": f"{p['partId']}/shard_bucket=00",
+                "partitionValues": {**p["partitionValues"], "shard_bucket": "00"},
+            }
+            for p in pub_doc["searchEntities"]["parts"]
+            if p["partitionValues"].get("source_id") != "organizations"
+        ]
+        org_template = next(
+            p for p in pub_doc["searchEntities"]["parts"] if p["partitionValues"].get("source_id") == "organizations"
+        )
+        inflated_org_parts = [
+            {
+                **org_template,
+                "partId": f"source_id=organizations/shard_bucket={idx:02d}",
+                "partitionValues": {"source_id": "organizations", "shard_bucket": f"{idx:02d}"},
+                "path": org_template["path"].replace("part-00.parquet", f"part-{idx:02d}.parquet"),
+                "url": org_template["url"].replace("part-00.parquet", f"part-{idx:02d}.parquet"),
+                "bytes": 64_000_000,
+            }
+            for idx in range(11)
+        ]
+        pub_doc["searchEntities"]["partitionKeys"] = ["source_id", "shard_bucket"]
+        pub_doc["searchEntities"]["parts"] = [*inflated_org_parts, *non_org_parts]
+        pub_doc["searchEntities"]["bytes"] = sum(p["bytes"] for p in pub_doc["searchEntities"]["parts"])
+        pub_doc["searchEntities"]["rows"] = sum(p["rows"] for p in pub_doc["searchEntities"]["parts"])
+        pub_bytes = json.dumps(pub_doc).encode("utf-8")
+        pub_path.write_bytes(pub_bytes)
+        pub_sha = sha256(pub_bytes).hexdigest()
+        release_id = pub_doc["releaseId"]
+
+        search_calls: list[dict[str, Any]] = []
+        resolve_calls: list[dict[str, Any]] = []
+        mode = {"state": "ready"}
+
+        class _FakeReader:
+            def __init__(self, folder: Path, *, seal_sha256: str) -> None:
+                self._seal_sha256 = seal_sha256
+
+            def search(self, **kw: Any) -> dict[str, Any]:
+                search_calls.append(dict(kw))
+                q = kw["query_text"].strip().lower()
+                kind = kw.get("entity_kind")
+                st = kw.get("state")
+                if mode["state"] == "poison_audience":
+                    return {
+                        "release_id": release_id,
+                        "as_of_date": "2026-12-23",
+                        "verdict": "MATCH",
+                        "ambiguous": False,
+                        "result_count": 1,
+                        "results": [
+                            {
+                                "entity_id": "org:secret",
+                                "current_entity_id": "org:secret",
+                                "canonical_name": "Secret Internal",
+                                "entity_kind": "organization",
+                                "audience": "internal",
+                            }
+                        ],
+                    }
+                if mode["state"] == "stale_release":
+                    return {
+                        "release_id": "urn:spicyentities:release:old",
+                        "verdict": "MATCH",
+                        "ambiguous": False,
+                        "result_count": 1,
+                        "results": [],
+                    }
+                if "nonexistent" in q:
+                    return {
+                        "release_id": release_id,
+                        "as_of_date": "2026-12-23",
+                        "verdict": "ABSTAIN",
+                        "reason": "no_supported_match",
+                        "ambiguous": False,
+                        "result_count": 0,
+                        "results": [],
+                    }
+                if "shared name" in q:
+                    rows = [
+                        {
+                            "entity_id": "org:dup1",
+                            "current_entity_id": "org:dup1",
+                            "canonical_name": "Shared Name Corp",
+                            "entity_kind": "organization",
+                            "org_kind": "state_registered_entity",
+                            "state": "DE",
+                            "entity_status": "active",
+                            "match_stage": "exact",
+                            "raw_bm25": None,
+                            "authority_rank": 1.2,
+                            "combined_score": 0.3,
+                        },
+                        {
+                            "entity_id": "org:dup2",
+                            "current_entity_id": "org:dup2",
+                            "canonical_name": "Shared Name Corp",
+                            "entity_kind": "organization",
+                            "org_kind": "state_registered_entity",
+                            "state": "NY",
+                            "entity_status": "active",
+                            "match_stage": "exact",
+                            "raw_bm25": None,
+                            "authority_rank": 1.0,
+                            "combined_score": 0.25,
+                        },
+                    ]
+                    if st is not None:
+                        rows = [r for r in rows if r["state"] == st.upper()]
+                    return {
+                        "release_id": release_id,
+                        "as_of_date": "2026-12-23",
+                        "verdict": "AMBIGUOUS" if len(rows) >= 2 else ("MATCH" if rows else "ABSTAIN"),
+                        "ambiguous": len(rows) >= 2,
+                        "result_count": len(rows),
+                        "results": rows[: kw["limit"]],
+                    }
+                if kind == "person":
+                    return {
+                        "release_id": release_id,
+                        "as_of_date": "2026-12-23",
+                        "verdict": "MATCH",
+                        "ambiguous": False,
+                        "result_count": 1,
+                        "results": [
+                            {
+                                "entity_id": "person:p1",
+                                "current_entity_id": "person:p1",
+                                "canonical_name": "Alice Lobbyist",
+                                "entity_kind": "person",
+                                "role": "lobbyist",
+                                "state": None,
+                                "entity_status": "active",
+                                "match_stage": "exact",
+                            }
+                        ],
+                    }
+                if kind == "gov_unit":
+                    return {
+                        "release_id": release_id,
+                        "as_of_date": "2026-12-23",
+                        "verdict": "MATCH",
+                        "ambiguous": False,
+                        "result_count": 1,
+                        "results": [
+                            {
+                                "entity_id": "gov_unit:us_epa",
+                                "current_entity_id": "gov_unit:us_epa",
+                                "canonical_name": "Environmental Protection Agency",
+                                "entity_kind": "gov_unit",
+                                "unit_kind": "federal_agency",
+                                "state": None,
+                                "entity_status": "active",
+                                "match_stage": "exact",
+                            }
+                        ],
+                    }
+                rows = [
+                    {
+                        "entity_id": "org:sub1",
+                        "current_entity_id": "org:sub1",
+                        "canonical_name": "Acme Operating Sub LLC",
+                        "entity_kind": "organization",
+                        "org_kind": "sam_registrant",
+                        "state": "DE",
+                        "entity_status": "active",
+                        "match_stage": "bm25_and",
+                        "raw_bm25": -4.2,
+                        "authority_rank": 1.8,
+                        "combined_score": 4.65,
+                    }
+                ]
+                if st is not None:
+                    rows = [r for r in rows if r["state"] == st.upper()]
+                return {
+                    "release_id": release_id,
+                    "as_of_date": "2026-12-23",
+                    "verdict": "MATCH" if rows else "ABSTAIN",
+                    "ambiguous": False,
+                    "result_count": len(rows),
+                    "results": rows,
+                }
+
+            def resolve(self, **kw: Any) -> dict[str, Any]:
+                resolve_calls.append(dict(kw))
+                if kw.get("source_system") == "entity_id" and kw.get("source_identifier") == "org:sub1":
+                    return {
+                        "release_id": release_id,
+                        "as_of_date": "2026-12-23",
+                        "verdict": "MATCH",
+                        "entity_id": "org:sub1",
+                        "current_entity_id": "org:sub1",
+                        "canonical_name": "Acme Operating Sub LLC",
+                        "entity_kind": "organization",
+                        "org_kind": "sam_registrant",
+                        "state": "DE",
+                        "entity_status": "active",
+                    }
+                return {"release_id": release_id, "as_of_date": "2026-12-23", "verdict": "ABSTAIN", "entity_id": None}
+
+        database = b"fake-resolver-v2-db"
+        seal_bytes = json.dumps(
+            {
+                "format": "test",
+                "runtime": ["approved"],
+                "privacy": "publishable",
+                "releaseId": release_id,
+                "publicationSha256": pub_sha,
+                "sha256": sha256(database).hexdigest(),
+                "bytes": len(database),
+            }
+        ).encode("utf-8")
+        seal_sha = sha256(seal_bytes).hexdigest()
+
+        # Wire HostedResolver through the real MCP server tool registration
+        holder: dict[str, Any] = {}
+        orig_hr = remote.HostedResolver
+
+        class _DirectHostedResolver(orig_hr):
+            def __init__(self, p_sha: str, s_sha: str) -> None:
+                self.publication_sha256 = p_sha
+                self.seal_sha256 = s_sha
+                self._storage = None
+                self._state = (_FakeReader(tmp_path, seal_sha256=s_sha), None)
+                holder["hr"] = self
+
+        monkeypatch.setenv("SPICYENTITIES_PUBLICATION_URL", ptr)
+        monkeypatch.setenv("SPICYENTITIES_RESOLVER_PUBLICATION_SHA256", pub_sha)
+        monkeypatch.setenv("SPICYENTITIES_RESOLVER_SEAL_SHA256", seal_sha)
+        monkeypatch.setattr(remote, "HostedResolver", _DirectHostedResolver)
+        srv = server.build_server()
+
+        # 1. Organization search bypasses 700 MB Parquet cap, returns sub-ms with 0 shard fetches!
+        seen.clear()
+        t0 = time.monotonic()
+        org_res = _call_mcp_dict(
+            srv,
+            "entity_search",
+            {"query": "Acme Operating", "entity_kind": "organization", "state": "DE", "limit": 5},
+        )
+        elapsed_ms = (time.monotonic() - t0) * 1000
+        assert org_res["status"] == "ok"
+        assert org_res["search_backend"] == "resolver_v2_sqlite"
+        assert org_res["verdict"] == "MATCH"
+        assert org_res["ambiguous"] is False
+        assert org_res["count"] == 1
+        assert org_res["results"][0]["entity_id"] == "org:sub1"
+        assert org_res["results"][0]["state"] == "DE"
+        assert org_res["results"][0]["match_basis"] == "fts5:bm25_and"
+        assert org_res["provenance"]["resolver_v2"]["seal_sha256"] == seal_sha
+        assert not any(".parquet" in p for p, _ in seen)
+        assert elapsed_ms < 50.0
+
+        # 2. State filter withholding exact org yields ABSTAIN (0 results)
+        ny_res = _call_mcp_dict(
+            srv,
+            "entity_search",
+            {"query": "Acme Operating", "entity_kind": "organization", "state": "NY"},
+        )
+        assert ny_res["search_backend"] == "resolver_v2_sqlite"
+        assert ny_res["verdict"] == "ABSTAIN" and ny_res["count"] == 0
+
+        # 3. Unfiltered, person, and gov_unit all route through Resolver v2
+        for kind, expected_id in (
+            (None, "org:sub1"),
+            ("person", "person:p1"),
+            ("gov_unit", "gov_unit:us_epa"),
+        ):
+            args: dict[str, Any] = {"query": "Target", "limit": 5}
+            if kind is not None:
+                args["entity_kind"] = kind
+            res_k = _call_mcp_dict(srv, "entity_search", args)
+            assert res_k["search_backend"] == "resolver_v2_sqlite"
+            assert res_k["results"][0]["entity_id"] == expected_id
+
+        # 4. OOD abstention (0 false positives)
+        ood = _call_mcp_dict(srv, "entity_search", {"query": "nonexistent zxqv corp"})
+        assert ood["search_backend"] == "resolver_v2_sqlite"
+        assert ood["verdict"] == "ABSTAIN" and ood["count"] == 0 and ood["results"] == []
+
+        # 5. MHER homonym ambiguity preserved + truncation flagged
+        amb = _call_mcp_dict(srv, "entity_search", {"query": "Shared Name Corp", "limit": 1})
+        assert amb["search_backend"] == "resolver_v2_sqlite"
+        assert amb["verdict"] == "AMBIGUOUS" and amb["ambiguous"] is True
+        assert amb["count"] == 1 and amb["truncated"] is True
+
+        # 6. Exact entity_id routes to resolver.resolve
+        exact_eid = _call_mcp_dict(srv, "entity_search", {"query": "org:sub1"})
+        assert exact_eid["search_backend"] == "resolver_v2_sqlite"
+        assert exact_eid["results"][0]["entity_id"] == "org:sub1"
+        assert exact_eid["results"][0]["match_basis"] == "exact_entity_id"
+
+        # 7. Poisoned audience != 'publishable' fails closed via MCP unavailable envelope
+        mode["state"] = "poison_audience"
+        poison = _call_mcp_dict(srv, "entity_search", {"query": "Secret"})
+        assert poison["status"] == "unavailable"
+        assert poison["error_kind"] == "SpicyEntitiesAudienceError"
+
+        # 8. source_system ABSTAIN falls back to budget-bounded Parquet substring search
+        mode["state"] = "ready"
+        sub_id_res = _call_mcp_dict(
+            srv,
+            "entity_search",
+            {"query": "UEISUB000001", "source_system": "sam"},
+        )
+        assert sub_id_res["search_backend"] == "core_tables_fallback"
+        assert sub_id_res["count"] >= 1 and sub_id_res["results"][0]["entity_id"] == "org:sub1"
+
+        # 9. Stale release_id or warming resolver falls back cleanly to budget-bounded Parquet
+        mode["state"] = "stale_release"
+        stale_res = _call_mcp_dict(
+            srv,
+            "entity_search",
+            {"query": "Acme Sub", "entity_kind": "organization"},
+        )
+        assert stale_res["search_backend"] == "core_tables_fallback"
+        assert stale_res["count"] >= 1 and stale_res["results"][0]["entity_id"] == "org:sub1"
+
+        # 10. Direct HostedResolver.search() checks (warming & missing .search method)
+        hr = holder["hr"]
+        hr._state = (None, "Preparing the approved public resolver pack")
+        assert hr.search(query_text="Acme")["status"] == "unavailable"
+        warm_res = _call_mcp_dict(
+            srv,
+            "entity_search",
+            {"query": "Acme Sub", "entity_kind": "organization"},
+        )
+        assert warm_res["search_backend"] == "core_tables_fallback"
+        hr._state = (object(), None)
+        assert hr.search(query_text="Acme")["status"] == "unavailable"
+
+        assert len(search_calls) >= 7
+        assert any(c.get("source_system") == "entity_id" for c in resolve_calls)
+        assert any(c.get("source_system") == "sam" for c in resolve_calls)
+

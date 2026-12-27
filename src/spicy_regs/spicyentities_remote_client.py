@@ -2139,6 +2139,11 @@ class HostedResolver:
         self._worker = threading.Thread(target=self._prepare, name="spicyentities-resolver", daemon=True)
         self._worker.start()
 
+    @property
+    def is_ready(self) -> bool:
+        reader, _ = self._state
+        return reader is not None
+
     def _prepare(self):
         # This process also serves qualified FEC views. A failed pack must disable
         # candidate lookups without blocking port readiness or those unrelated tools.
@@ -2160,6 +2165,19 @@ class HostedResolver:
             return {"status": "unavailable", "reason": reason}
         return {
             **reader.resolve(**kwargs),
+            "publication_sha256": self.publication_sha256,
+            "seal_sha256": self.seal_sha256,
+        }
+
+    def search(self, **kwargs):
+        reader, reason = self._state
+        if reader is None:
+            return {"status": "unavailable", "reason": reason}
+        search_fn = getattr(reader, "search", None)
+        if not callable(search_fn):
+            return {"status": "unavailable", "reason": "Public resolver pack does not support search"}
+        return {
+            **search_fn(**kwargs),
             "publication_sha256": self.publication_sha256,
             "seal_sha256": self.seal_sha256,
         }
@@ -2298,6 +2316,191 @@ def _normalize_parquet_paths(paths: Path | Sequence[Path]) -> tuple[Path, ...]:
 def _sql_parquet_literal(path: Path) -> str:
     """Return a single-quoted SQL string literal for ``path`` with glob metacharacters escaped."""
     return "'" + _escape_duckdb_glob(str(path)).replace("'", "''") + "'"
+
+
+def _validate_range_parquet_url(url: str, *, allow_loopback_http: bool | None = None) -> str:
+    cleaned = url.strip() if isinstance(url, str) else ""
+    if not cleaned or any(ch in cleaned for ch in ("'", "\\", "\x00", "\n", "\r", " ", "\t")):
+        raise SpicyEntitiesIntegrityError("Invalid Parquet Range URL.")
+    parsed = urlsplit(cleaned)
+    host = (parsed.hostname or "").lower()
+    if (
+        not host
+        or parsed.username is not None
+        or parsed.password is not None
+        or "@" in parsed.netloc
+        or parsed.query
+        or parsed.fragment
+        or "%" in parsed.path
+        or not parsed.path.endswith(".parquet")
+        or any(seg in (".", "..") for seg in parsed.path.split("/"))
+    ):
+        raise SpicyEntitiesIntegrityError("Invalid Parquet Range URL.")
+    if parsed.scheme == "https":
+        if _origin_of(parsed) not in ALLOWED_HTTPS_ORIGINS:
+            raise SpicyEntitiesIntegrityError(f"Range URL origin {_origin_of(parsed)!r} is not allowlisted.")
+    elif parsed.scheme == "http" and host in _LOOPBACK_HOSTS and _loopback_http_allowed(allow_loopback_http):
+        pass
+    else:
+        raise SpicyEntitiesIntegrityError("Range URL must use an allowlisted https:// origin.")
+    return cleaned
+
+
+def http_range_enabled(
+    publication: SpicyEntitiesPublication,
+    *,
+    enable_http_range: bool | None = None,
+    allow_loopback_http: bool | None = None,
+) -> bool:
+    """Return True when DuckDB HTTP Range point lookups should be attempted for ``publication``."""
+    if enable_http_range is False:
+        return False
+    if os.environ.get("SPICYENTITIES_DISABLE_HTTP_RANGE", "").strip() == "1":
+        return False
+    parsed = urlsplit(publication.base_url)
+    host = (parsed.hostname or "").lower()
+    is_allowed_https = parsed.scheme == "https" and _origin_of(parsed) in ALLOWED_HTTPS_ORIGINS
+    if enable_http_range is True:
+        return is_allowed_https or (
+            parsed.scheme == "http" and host in _LOOPBACK_HOSTS and _loopback_http_allowed(allow_loopback_http)
+        )
+    return is_allowed_https
+
+
+def _sql_parquet_urls(urls: Sequence[str]) -> str:
+    if not urls:
+        raise SpicyEntitiesIntegrityError("Expected at least one Parquet URL.")
+    escaped_items = ["'" + _escape_duckdb_glob(u).replace("'", "''") + "'" for u in urls]
+    return f"read_parquet([{', '.join(escaped_items)}], hive_partitioning=false)"
+
+
+@contextmanager
+def _open_range_duckdb(
+    allowed_urls: Sequence[str],
+    *,
+    allow_loopback_http: bool | None = None,
+) -> Iterator[duckdb.DuckDBPyConnection]:
+    """Open a locked-down DuckDB connection restricted strictly to allowlisted Parquet URLs."""
+    validated_urls = list(
+        dict.fromkeys(_validate_range_parquet_url(u, allow_loopback_http=allow_loopback_http) for u in allowed_urls)
+    )
+    if not validated_urls:
+        raise SpicyEntitiesIntegrityError("Expected at least one allowlisted Parquet URL.")
+    allowed_list = list(
+        dict.fromkeys(entry for url in validated_urls for entry in (url, _escape_duckdb_glob(url)))
+    )
+    con = duckdb.connect(":memory:", config={"custom_user_agent": USER_AGENT})
+    try:
+        with bounded_connection(con):
+            con.execute("SET preserve_insertion_order=false")
+            con.execute("SET enable_progress_bar=false")
+            con.execute("SET autoinstall_known_extensions=false")
+            con.execute("SET autoload_known_extensions=false")
+            con.execute("SET allow_unsigned_extensions=false")
+            con.execute("LOAD httpfs")
+            con.execute("SET http_retries=4")
+            con.execute("SET http_retry_wait_ms=1000")
+            con.execute("SET http_retry_backoff=2")
+            if con.execute("SELECT current_setting('allow_persistent_secrets')").fetchone() != (False,):
+                con.execute("SET allow_persistent_secrets=false")
+            con.execute(f"SET memory_limit='{DEFAULT_DUCKDB_MEMORY_LIMIT}'")
+            con.execute("SET allowed_paths=?", [allowed_list])
+            con.execute("SET enable_external_access=false")
+            con.execute("SET lock_configuration=true")
+            yield con
+    except duckdb.Error as exc:
+        raise SpicyEntitiesUnavailableError(f"DuckDB HTTP Range read failed: {exc}") from exc
+    finally:
+        con.close()
+
+
+def _cached_table_parts_if_present(
+    publication: SpicyEntitiesPublication,
+    table_name: str,
+    *,
+    partition_filter: Mapping[str, str | Iterable[str]] | None = None,
+    cache_dir: Path | str | None = None,
+) -> tuple[Path, ...] | None:
+    """Return verified local paths only if every matching part is already cached on disk (no downloads)."""
+    if publication.privacy_audit.get("passed") is not True:
+        raise SpicyEntitiesAudienceError("Refusing SpicyEntities publication whose privacyAudit did not pass.")
+    pin = publication.tables.get(table_name)
+    if pin is None:
+        return ()
+    if pin.audience != REQUIRED_AUDIENCE:
+        raise SpicyEntitiesAudienceError(
+            f"Refusing non-publishable SpicyEntities table {table_name!r} (audience={pin.audience!r})."
+        )
+    selected_parts = select_table_parts(publication, table_name, partition_filter=partition_filter)
+    if not selected_parts:
+        return ()
+    root = resolve_cache_dir(cache_dir)
+    lock_dir = root / publication.lock_sha256
+    if not lock_dir.is_dir():
+        return None
+    single_legacy = len(pin.parts) == 1 and not pin.partition_keys and pin.parts[0].part_id == "single"
+    out: list[Path] = []
+    for part in selected_parts:
+        if single_legacy:
+            dest = lock_dir / f"{table_name}-{part.sha256[:16]}.parquet"
+        else:
+            part_key = hashlib.sha256(part.part_id.encode("utf-8")).hexdigest()[:12]
+            dest = lock_dir / f"{table_name}-{part_key}-{part.sha256[:16]}.parquet"
+        if not dest.is_file():
+            return None
+        if not _verify_cached_file(dest, expected_sha256=part.sha256, expected_size=part.size):
+            return None
+        cache_key = (str(dest), part.sha256)
+        with _cache_lock:
+            already_verified = cache_key in _verified_parquet_audience
+        if not already_verified:
+            _verify_single_parquet_publishable_audience(dest, table_name)
+            with _cache_lock:
+                if len(_verified_parquet_audience) >= 256:
+                    _verified_parquet_audience.clear()
+                _verified_parquet_audience.add(cache_key)
+        out.append(dest)
+    return tuple(out)
+
+
+def _cached_graph_artifacts_if_present(
+    publication: SpicyEntitiesPublication,
+    *,
+    cache_dir: Path | str | None = None,
+) -> tuple[Path, Path] | None:
+    """Return verified local ``(graph_nodes, graph_topology)`` paths if both are already cached."""
+    if publication.privacy_audit.get("passed") is not True:
+        raise SpicyEntitiesAudienceError("Refusing SpicyEntities publication whose privacyAudit did not pass.")
+    ga = publication.graph_artifacts
+    if ga is None:
+        return None
+    root = resolve_cache_dir(cache_dir)
+    lock_dir = root / publication.lock_sha256
+    if not lock_dir.is_dir():
+        return None
+    nodes_dest = lock_dir / f"graph_nodes-{ga.nodes.sha256[:16]}.parquet"
+    topo_dest = lock_dir / f"graph_topology-{ga.topology.sha256[:16]}.parquet"
+    if not (nodes_dest.is_file() and topo_dest.is_file()):
+        return None
+    if not (
+        _verify_cached_file(nodes_dest, expected_sha256=ga.nodes.sha256, expected_size=ga.nodes.size)
+        and _verify_cached_file(topo_dest, expected_sha256=ga.topology.sha256, expected_size=ga.topology.size)
+    ):
+        return None
+    for dest, pin, table_name in (
+        (nodes_dest, ga.nodes, "graph_nodes"),
+        (topo_dest, ga.topology, "graph_topology"),
+    ):
+        cache_key = (str(dest), pin.sha256)
+        with _cache_lock:
+            already_verified = cache_key in _verified_parquet_audience
+        if not already_verified:
+            _verify_single_parquet_publishable_audience(dest, table_name)
+            with _cache_lock:
+                if len(_verified_parquet_audience) >= 256:
+                    _verified_parquet_audience.clear()
+                _verified_parquet_audience.add(cache_key)
+    return nodes_dest, topo_dest
 
 
 def _sql_parquet(paths: Path | Sequence[Path]) -> str:

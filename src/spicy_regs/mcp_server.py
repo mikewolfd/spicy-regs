@@ -4671,6 +4671,7 @@ def _tools() -> list[Tool]:
                 include_historical=include_historical,
                 max_relationships_per_type=max_relationships_per_type,
                 max_ownership_depth=max_ownership_depth,
+                resolver=resolver,
             )
         except SpicyEntitiesRemoteError as exc:
             return {
@@ -4851,6 +4852,7 @@ def _tools() -> list[Tool]:
                 source_system=source_system,
                 state=state,
                 limit=limit,
+                resolver=resolver,
             )
         except SpicyEntitiesRemoteError as exc:
             return {
