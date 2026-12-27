@@ -66,7 +66,7 @@ election of its own time rather than to today's member. In
 | --- | --- | --- |
 | `geo_zip_congressional_districts` | `house_district_members` | `congress`, `district_geoid` |
 | `house_district_members` | `member_vote_terms` | `bioguide_id`, `term_index` |
-| `house_district_members` | `fec_election_results` | `state_abbr`, `election_district`, `election_year` to `state`, `district`, `source_cycle` |
+| `house_district_members` | `fec_election_results` | `state_abbr`, `election_district`, `contest_year`, `contest_term` to `state`, `district`, `source_cycle`, `seat_term` |
 
 A term this step cannot place is logged and left out; it never stops the member
 run, which the nightly votes depend on.

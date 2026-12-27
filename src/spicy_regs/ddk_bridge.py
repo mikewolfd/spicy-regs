@@ -667,8 +667,8 @@ _TABLE_SCOPE_GUIDANCE: dict[str, _TableScopeGuidance] = {
     },
     "fec_election_results": {
         "usage": (
-            "For who won a House seat and how they voted, match state, district and source_cycle to House members "
-            "by district and Congress. For a normal House winner, use seat_term full and stage general, or the "
+            "For who won a House seat and how they voted, match state, district, source_cycle and seat_term to "
+            "state_abbr, election_district, contest_year and contest_term in House members by district and Congress. For a normal House winner, use seat_term full and stage general, or the "
             "runoff where there was one."
         ),
         "limitations": (
@@ -682,13 +682,14 @@ _TABLE_SCOPE_GUIDANCE: dict[str, _TableScopeGuidance] = {
             "congressional district, by Congress. For that member's votes, match bioguide_id and term_index in "
             "Votes matched to members' terms. For Puerto Rico, whose terms can span two Congresses, also keep "
             "only votes between service_start and service_end. For the election that "
-            "filled that Congress, match state_abbr, election_district and election_year in the FEC's results."
+            "sent them, match state_abbr, election_district, contest_year and contest_term to state, district, "
+            "source_cycle and seat_term in the FEC's results."
         ),
         "limitations": (
             "A seat that changed hands has a row for each member, so count seats by district_geoid, not by row. "
             "service_end is the day the term is due to end unless the member left early. Election results here "
-            "cover 2016 to 2022 only, the elections for the 115th to 118th Congresses. A member who won a "
-            "special election isn't the winner in that year's general election results."
+            "cover 2016 to 2022 only. election_year alone leads to the contest for the whole Congress, "
+            "even for a member who won a special election; contest_year and contest_term lead to their own."
         ),
     },
     "cms_part_d_drug_spending": {

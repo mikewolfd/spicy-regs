@@ -12,6 +12,12 @@ changed hands has a row for each member, with the days each one served.
 
 Districts carry the Census codes the ZIP Code table uses: 00 for a state with one seat, 98 for a delegate or
 the Resident Commissioner. The FEC writes 00 for both, so ``election_district`` keeps its spelling.
+``member_terms`` writes 1 for Montana in the 103rd and 104th Congresses and for South Dakota in the 101st and
+102nd, when each had one seat; :data:`ONE_SEAT` puts those back to 00.
+
+``contest_year`` and ``contest_term`` name the contest that sent the member, as the FEC files it. A member seated
+within :data:`SEATED_LATE_DAYS` days of the Congress opening won the full term, in the year before it. Anyone seated
+later won what was left of the term, which the FEC files as unexpired under the cycle that ends with that Congress.
 
 The table is written with the ``members`` family, whose votes and terms the nightly run needs. So a term this
 cannot place, or two members on the same days in one seat, is logged and never stops that run.
@@ -41,6 +47,12 @@ FIRST_CONGRESS = 101
 OVERHANG_DAYS = 30
 #: Jurisdictions that send a delegate or a Resident Commissioner instead of a voting member.
 DELEGATE_STATES = frozenset({"AS", "DC", "GU", "MP", "PR", "VI"})
+#: The latest a full-term winner was seated is 39 days in (Claudia Tenney, February 11, 2021, after a recount), and
+#: the earliest special-election winner of a seat empty from the start came 51 days in (Johnny Isakson, 1999).
+SEATED_LATE_DAYS = 45
+#: States with one voting seat, and the Congresses they had it in. The 2030 census can change this from the 123rd.
+ONE_SEAT = {state: range(FIRST_CONGRESS, 123) for state in ("AK", "DE", "ND", "SD", "VT", "WY")}
+ONE_SEAT["MT"] = range(103, 118)
 _FIPS = dict(POSTAL_TO_FIPS)
 
 SCHEMA = pa.schema(
@@ -60,6 +72,8 @@ SCHEMA = pa.schema(
         ("seat_member_count", pa.int32()),
         ("election_year", pa.int32()),
         ("election_district", pa.string()),
+        ("contest_year", pa.int32()),
+        ("contest_term", pa.string()),
     ]
 )
 
@@ -79,7 +93,7 @@ def term_congresses(start: date, end: date) -> list[int]:
                      if (end - congress_dates(c)[0]).days > OVERHANG_DAYS)]
 
 
-def _district(state: str, district: Any) -> tuple[str, str]:
+def _district(state: str, district: Any, congress: int) -> tuple[str, str]:
     """The Census district code and the FEC's, both two digits, from the crosswalk's unpadded number."""
     text = "" if district is None else str(district)
     if not text.isdecimal() or int(text) > 97:
@@ -88,6 +102,8 @@ def _district(state: str, district: Any) -> tuple[str, str]:
         if int(text):
             raise ValueError(f"{state} has no numbered House district, but a term names {district!r}")
         return "98", "00"
+    if int(text) == 1 and congress in ONE_SEAT.get(state, ()):
+        return "00", "00"
     return text.zfill(2), text.zfill(2)
 
 
@@ -100,12 +116,13 @@ def _term_rows(term: dict, member_name: str | None) -> list[dict]:
     fips = _FIPS.get(state)
     if fips is None:
         raise ValueError(f"No Census code for state {state!r}")
-    code, election_district = _district(state, term["term_district"])
     rows = []
     for congress in term_congresses(start, end):
         if congress < FIRST_CONGRESS:
             continue
         opens, closes = congress_dates(congress)
+        code, election_district = _district(state, term["term_district"], congress)
+        seated_late = (start - opens).days > SEATED_LATE_DAYS
         rows.append(
             {
                 "congress": congress,
@@ -121,6 +138,8 @@ def _term_rows(term: dict, member_name: str | None) -> list[dict]:
                 "service_end": min(end, closes),
                 "election_year": opens.year - 1,
                 "election_district": election_district,
+                "contest_year": opens.year + 1 if seated_late else opens.year - 1,
+                "contest_term": "unexpired" if seated_late else "full",
             }
         )
     return rows

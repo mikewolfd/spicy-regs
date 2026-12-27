@@ -340,6 +340,35 @@
             }
           ],
           "description": "The district as the FEC writes it: like congressional_district, but 00 for a delegate or the Resident Commissioner."
+        },
+        {
+          "name": "contest_year",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i32"
+          },
+          "physicalType": "Int32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "INTEGER"
+            }
+          ],
+          "description": "Election cycle in which the member won this seat, as the FEC files it. For someone who won a special election, it is the cycle that ends with this Congress, such as 2018 for the 115th."
+        },
+        {
+          "name": "contest_term",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "`full` if the member won the seat for the whole Congress, or `unexpired` if they won a special election for the rest of it. Worked out from the day they took the seat: more than 45 days after the Congress opened means a special election."
         }
       ],
       "dataGranularityDescription": "One member's term in one House seat in one Congress.",
@@ -499,7 +528,7 @@
         {
           "vendor": "spicy-regs",
           "property": "arrowSchemaSha256",
-          "value": "c0e58b0e225a5d52ee927a357853b1c52ad7089ac3fb217872dcfcea7f8814b0"
+          "value": "da7d3ef945688ed7d3afaa69b268dd0ee21e7ae4016da667dc752d115307d4a1"
         },
         {
           "vendor": "spicy-regs",
@@ -509,7 +538,7 @@
         {
           "vendor": "spicy-regs",
           "property": "technicalNotes",
-          "value": "Built by `build_house_district_members` from the House terms in `member_terms`, in the same run that writes them. A term belongs to the Congress it starts in, and to each later one it reaches by more than 30 days, as some of Puerto Rico's four-year terms do. Join `geo_zip_congressional_districts` on (`congress`, `district_geoid`); `member_vote_terms` and `member_terms` on (`bioguide_id`, `term_index`); `fec_election_results` on (`state_abbr`, `election_district`, `election_year`) = (`state`, `district`, `source_cycle`)."
+          "value": "Built by `build_house_district_members` from the House terms in `member_terms`, in the same run that writes them. A term belongs to the Congress it starts in, and to each later one it reaches by more than 30 days, as some of Puerto Rico's four-year terms do. Join `geo_zip_congressional_districts` on (`congress`, `district_geoid`); `member_vote_terms` and `member_terms` on (`bioguide_id`, `term_index`); `fec_election_results` on (`state_abbr`, `election_district`, `contest_year`, `contest_term`) = (`state`, `district`, `source_cycle`, `seat_term`). `member_terms` numbers the single seat of Montana (103rd and 104th) and South Dakota (101st and 102nd) 1; it is 00 here."
         },
         {
           "vendor": "ddk",
@@ -1617,7 +1646,7 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "14c7a79159896584206b528d1848d77167cef982967be4cd775bb0269a27f86c"
+      "value": "50569bc8d7279e41650586833dc7cc6f1a482de5a279600f272ccad2b165b653"
     },
     {
       "vendor": "spicy-regs",

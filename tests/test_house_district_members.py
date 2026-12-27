@@ -82,6 +82,27 @@ def test_one_seat_states_and_delegates_use_the_codes_of_each_table_they_join():
     ]
 
 
+def test_states_with_one_seat_are_00_where_the_member_list_says_1():
+    rows = seat_rows([], [_term("A", "1993-01-05", "1995-01-03", "MT", "1"), _term("B", "1989-01-03", "1991-01-03", "SD", "1"),
+                          _term("C", "1991-01-03", "1993-01-03", "MT", "1"), _term("D", "2023-01-03", "2025-01-03", "MT", "1")])
+    assert [(r["congress"], r["district_geoid"], r["election_district"]) for r in rows] == [
+        (101, "4600", "00"), (102, "3001", "01"), (103, "3000", "00"), (118, "3001", "01")]
+
+
+def test_a_special_election_winner_leads_to_the_contest_they_won():
+    """MI-13 in 2018: Brenda Jones won what was left of the 115th, Rashida Tlaib the full 116th, on one day."""
+    rows = seat_rows([], [_term("Conyers", "2017-01-03", "2017-12-05", "MI", "13"),
+                          _term("Jones", "2018-11-29", "2019-01-03", "MI", "13"),
+                          _term("Tlaib", "2019-01-03", "2021-01-03", "MI", "13"),
+                          # Seated late after a recount, on a full-term win.
+                          _term("Tenney", "2021-02-11", "2023-01-03", "NY", "22"),
+                          # The 2018 result was thrown out, so nobody won the full term.
+                          _term("Bishop", "2019-09-10", "2021-01-03", "NC", "9")])
+    assert {r["bioguide_id"]: (r["congress"], r["contest_year"], r["contest_term"]) for r in rows} == {
+        "Conyers": (115, 2016, "full"), "Jones": (115, 2018, "unexpired"), "Tlaib": (116, 2018, "full"),
+        "Tenney": (117, 2020, "full"), "Bishop": (116, 2020, "unexpired")}
+
+
 def test_senators_and_terms_before_recorded_votes_are_left_out():
     assert seat_rows([], [_term("S", "2023-01-03", "2029-01-03", chamber="sen", district=None),
                           _term("O", "1987-01-06", "1989-01-03"),

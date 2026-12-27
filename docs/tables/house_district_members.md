@@ -8,7 +8,7 @@ Who held each House seat in each Congress since 1989, with their party and the d
 
 **One row.** One member's term in one House seat in one Congress.
 
-**Technical notes.** Built by `build_house_district_members` from the House terms in `member_terms`, in the same run that writes them. A term belongs to the Congress it starts in, and to each later one it reaches by more than 30 days, as some of Puerto Rico's four-year terms do. Join `geo_zip_congressional_districts` on (`congress`, `district_geoid`); `member_vote_terms` and `member_terms` on (`bioguide_id`, `term_index`); `fec_election_results` on (`state_abbr`, `election_district`, `election_year`) = (`state`, `district`, `source_cycle`).
+**Technical notes.** Built by `build_house_district_members` from the House terms in `member_terms`, in the same run that writes them. A term belongs to the Congress it starts in, and to each later one it reaches by more than 30 days, as some of Puerto Rico's four-year terms do. Join `geo_zip_congressional_districts` on (`congress`, `district_geoid`); `member_vote_terms` and `member_terms` on (`bioguide_id`, `term_index`); `fec_election_results` on (`state_abbr`, `election_district`, `contest_year`, `contest_term`) = (`state`, `district`, `source_cycle`, `seat_term`). `member_terms` numbers the single seat of Montana (103rd and 104th) and South Dakota (101st and 102nd) 1; it is 00 here.
 
 **Coverage.** Derived, and bounded by the community list of members: every House term from the 101st Congress (January 3, 1989) to the sitting one, including delegates and Puerto Rico's Resident Commissioner. A seat has no row for days when it was vacant. Members of a new Congress appear once the list states their terms. *(measured 2026-12-26)*
 
@@ -36,3 +36,5 @@ Who held each House seat in each Congress since 1989, with their party and the d
 | `seat_member_count` | `INTEGER` | How many members held the seat in this Congress so far. More than 1 means it changed hands. |
 | `election_year` | `INTEGER` | Year of the general election that filled this Congress, such as 2022 for the 118th. A member who joined later won a special election. |
 | `election_district` | `VARCHAR` | The district as the FEC writes it: like congressional_district, but 00 for a delegate or the Resident Commissioner. |
+| `contest_year` | `INTEGER` | Election cycle in which the member won this seat, as the FEC files it. For someone who won a special election, it is the cycle that ends with this Congress, such as 2018 for the 115th. |
+| `contest_term` | `VARCHAR` | `full` if the member won the seat for the whole Congress, or `unexpired` if they won a special election for the rest of it. Worked out from the day they took the seat: more than 45 days after the Congress opened means a special election. |

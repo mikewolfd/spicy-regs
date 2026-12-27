@@ -6074,7 +6074,7 @@
       "label": "House members by district and Congress",
       "summary": "Who held each House seat in each Congress since 1989, with their party and the days they served. Use it to go from a district, or a ZIP Code, to the right member, votes and election for that time, not to today's member.",
       "grain": "One member's term in one House seat in one Congress.",
-      "technical_notes": "Built by `build_house_district_members` from the House terms in `member_terms`, in the same run that writes them. A term belongs to the Congress it starts in, and to each later one it reaches by more than 30 days, as some of Puerto Rico's four-year terms do. Join `geo_zip_congressional_districts` on (`congress`, `district_geoid`); `member_vote_terms` and `member_terms` on (`bioguide_id`, `term_index`); `fec_election_results` on (`state_abbr`, `election_district`, `election_year`) = (`state`, `district`, `source_cycle`).",
+      "technical_notes": "Built by `build_house_district_members` from the House terms in `member_terms`, in the same run that writes them. A term belongs to the Congress it starts in, and to each later one it reaches by more than 30 days, as some of Puerto Rico's four-year terms do. Join `geo_zip_congressional_districts` on (`congress`, `district_geoid`); `member_vote_terms` and `member_terms` on (`bioguide_id`, `term_index`); `fec_election_results` on (`state_abbr`, `election_district`, `contest_year`, `contest_term`) = (`state`, `district`, `source_cycle`, `seat_term`). `member_terms` numbers the single seat of Montana (103rd and 104th) and South Dakota (101st and 102nd) 1; it is 00 here.",
       "coverage": "Derived, and bounded by the community list of members: every House term from the 101st Congress (January 3, 1989) to the sitting one, including delegates and Puerto Rico's Resident Commissioner. A seat has no row for days when it was vacant. Members of a new Congress appear once the list states their terms.",
       "kind": "derived",
       "measured_on": "2026-12-26",
@@ -6094,7 +6094,9 @@
         "member_order",
         "seat_member_count",
         "election_year",
-        "election_district"
+        "election_district",
+        "contest_year",
+        "contest_term"
       ]
     },
     {
