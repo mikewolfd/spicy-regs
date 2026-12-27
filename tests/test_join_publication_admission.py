@@ -64,6 +64,8 @@ def test_cli_opt_in_applies_only_to_new_identity(tmp_path, monkeypatch, previous
                 "joins": [] if previously_declared == "new" else [dict(
                     table_joins.record(join), reason="earlier", parent="older" if previously_declared == "changed-parent" else "parent")]}
     monkeypatch.setattr(table_joins, "JOINS", (join,))
+    # Pointing a join at another parent removes the old link, which needs its own review.
+    monkeypatch.setattr(table_joins, "REMOVED_JOINS", {"child.id -> older.id": "points at parent now"})
     monkeypatch.setattr(live, "previous_record", lambda ref: previous)
     monkeypatch.setattr(live, "connect", duckdb.connect)
     monkeypatch.setattr(live, "table_urls", lambda base: live.TableURLs(base, {}))
