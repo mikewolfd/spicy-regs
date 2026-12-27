@@ -154,12 +154,12 @@ jobs:
           show = lambda q: con.sql(q).show(max_rows=80, max_width=600, max_col_width=420)
           show("describe FOOTNOTES")
           show("select TRANS_PRICEPERSHARE_FN fn, count(*) n from NONDERIV_TRANS group by 1 order by 2 desc limit 12")
-          con.execute("""create table t as select s.ISSUERNAME name, n.*, (select string_agg(FOOTNOTE_TXT, ' | ') from FOOTNOTES f where f.ACCESSION_NUMBER = n.ACCESSION_NUMBER and list_contains(regexp_extract_all(n.TRANS_PRICEPERSHARE_FN, 'F[0-9]+'), f.FOOTNOTE_ID)) note,
-            regexp_matches(SECURITY_TITLE, '(?i)depositary|\\bADSs?\\b|\\bADRs?\\b') ads_title
-            from NONDERIV_TRANS n join SUBMISSION s using (ACCESSION_NUMBER) where TRANS_CODE in ('P','S')""")
+          con.execute("""create table t as select s.ISSUERNAME as name, n.*, p.note,
+            regexp_matches(SECURITY_TITLE, '(?i)depositary|\\bADSs?\\b|\\bADRs?\\b') as ads_title
+            from (select row_number() over () as rn, * from NONDERIV_TRANS) n join SUBMISSION s using (ACCESSION_NUMBER) left join (select rn, string_agg(FOOTNOTE_TXT, ' | ') as note from (select row_number() over () as rn, ACCESSION_NUMBER, TRANS_PRICEPERSHARE_FN from NONDERIV_TRANS) x join FOOTNOTES f on f.ACCESSION_NUMBER = x.ACCESSION_NUMBER and list_contains(regexp_extract_all(x.TRANS_PRICEPERSHARE_FN, 'F[0-9]+'), f.FOOTNOTE_ID) group by rn) p on p.rn = n.rn where TRANS_CODE in ('P','S')""")
           con.execute("create view m as from t where regexp_matches(note, '(?i)depositary|\\bADSs?\\b|\\bADRs?\\b')")
           show("select ads_title, count(*) n, count(distinct name) companies from m group by 1")
-          show("select name, count(*) n, any_value(SECURITY_TITLE) title, any_value(note) note from m where not ads_title group by 1 order by 2 desc limit 45")
+          show("select name, count(*) as n, any_value(SECURITY_TITLE) as title, any_value(note) as note from m where not ads_title group by 1 order by 2 desc limit 45")
           show("select SECURITY_TITLE, TRANS_SHARES, TRANS_PRICEPERSHARE, TRANS_SHARES_FN, TRANS_PRICEPERSHARE_FN, note from t where name ilike 'saverone%' limit 12")
           show("select name, TRANS_SHARES, TRANS_PRICEPERSHARE, TRANS_SHARES_FN, TRANS_PRICEPERSHARE_FN, note from t where name ilike 'john hancock ga senior%' limit 5")
           show("select f.* from FOOTNOTES f join SUBMISSION s using (ACCESSION_NUMBER) where ISSUERNAME ilike 'saverone%' limit 12")
