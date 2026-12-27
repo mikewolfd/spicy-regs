@@ -87,6 +87,11 @@ class QuarterFile:
     url: str
 
 
+def _count(con, query: str, parameters: Sequence[object] = ()) -> int:
+    ((count,),) = con.execute(query, list(parameters)).fetchall()
+    return count
+
+
 def _load(con, item: QuarterFile, scratch: Path) -> None:
     with ZipFile(item.path) as archive:
         names = set(archive.namelist())
@@ -105,13 +110,13 @@ def _load(con, item: QuarterFile, scratch: Path) -> None:
                 f'nullif(trim("{name}"), \'\') AS "{name}"' if name in header else f'NULL::VARCHAR AS "{name}"'
                 for name in columns
             )
-            before = con.execute(f"SELECT count(*) FROM {table}").fetchone()[0]
+            before = _count(con, f"SELECT count(*) FROM {table}")
             con.execute(
                 f"""INSERT INTO {table} SELECT ?, {picked} FROM read_csv(?, delim='\t', header=true, all_varchar=true,
                     quote='', escape='', null_padding=true, max_line_size=10000000)""",
                 [item.quarter, str(path)],
             )
-            loaded = con.execute(f"SELECT count(*) FROM {table}").fetchone()[0] - before
+            loaded = _count(con, f"SELECT count(*) FROM {table}") - before
             path.unlink()
             if loaded != lines:
                 raise ValueError(f"SEC insider file {item.quarter} {member}: read {loaded} of {lines} rows")
@@ -197,8 +202,12 @@ def build_table(files: Sequence[QuarterFile], output_dir: Path, *, observed_at: 
             con.execute("INSERT INTO files VALUES (?, ?, ?, ?)", [item.quarter, item.sha256, item.url, observed_at])
             _load(con, item, Path(scratch))
         con.execute(f"CREATE TABLE trades AS {_ROWS}")
-        total = con.execute("SELECT count(*) FROM NONDERIV_TRANS WHERE CAST(ACCESSION_NUMBER[15:] AS INTEGER) < ?", [_TEST_SEQUENCE]).fetchone()[0]  # fmt: skip
-        count = con.execute("SELECT count(*) FROM trades").fetchone()[0]
+        total = _count(
+            con,
+            "SELECT count(*) FROM NONDERIV_TRANS WHERE CAST(ACCESSION_NUMBER[15:] AS INTEGER) < ?",
+            [_TEST_SEQUENCE],
+        )
+        count = _count(con, "SELECT count(*) FROM trades")
         if count != total:
             raise ValueError(f"SEC insider files: {total - count} of {total} trades have no report or no owner")
         names = ", ".join(SCHEMA.names)
