@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+from pathlib import Path
 from datetime import date
 
 import duckdb
@@ -1277,16 +1278,20 @@ def test_malformed_regulation_id_numbers_refused_with_contextual_error(bad_rins)
         list(layer1.iter_typed_page_records(raw, sha))
 
 
+def _catalog_table(name, columns):
+    from spicy_regs import ddk_bridge
+
+    return ddk_bridge.CollectedTable(
+        family="f", table_name=name, domain="spicygov", contract={}, contract_path=Path(), contract_sha256="",
+        schema_obj={"name": name, "properties": [
+            {"name": c, "logicalType": "string", "physicalType": "VARCHAR"} for c in columns]},
+        arrow_schema=None, partition_keys=(), members=(), generation_digest="")
+
+
 def test_a_join_for_some_rows_publishes_its_condition_under_its_own_id(tmp_path):
     from spicy_regs import ddk_bridge
 
-    def table(name, columns):
-        return ddk_bridge.CollectedTable(
-            family="f", table_name=name, domain="spicygov", contract={}, contract_path=tmp_path, contract_sha256="",
-            schema_obj={"name": name, "properties": [
-                {"name": c, "logicalType": "string", "physicalType": "VARCHAR"} for c in columns]},
-            arrow_schema=None, partition_keys=(), members=(), generation_digest="")
-
+    table = _catalog_table
     joins = tmp_path / "joins.json"
     joins.write_text(json.dumps({"joins": [{
         "child": "profiles", "child_columns": ["entity_id"], "parent": "committees", "parent_columns": ["committee_id"],
@@ -1298,3 +1303,16 @@ def test_a_join_for_some_rows_publishes_its_condition_under_its_own_id(tmp_path)
     # A table without the condition's column gets no link, because it would run on every row.
     assert ddk_bridge._extract_ddk_relationships(
         [table("profiles", ["entity_id"]), table("committees", ["committee_id"])], joins_path=joins) == ()
+
+
+def test_a_zip_code_join_publishes_the_first_five_digits_rule_under_its_own_id():
+    from spicy_regs import ddk_bridge, table_joins
+
+    tables = [_catalog_table("irs_eo_bmf", ["zip_code"]), _catalog_table("geo_zip_county", ["zip5"]),
+              _catalog_table("geo_zip_cbsa", ["zip5"])]
+    rels = {rel["target"]["dataset"]: rel for rel in ddk_bridge._extract_ddk_relationships(tables)}
+    assert rels["geo-zip-county"]["match"] == "project_rule"
+    assert rels["geo-zip-county"]["rule"] == {"id": "urn:ddk:rule:zip-first-five", "version": "1.0.0"}
+    [old] = [table_joins.catalog_link_id(name) for name in table_joins.ZIP_RULE_JOINS]
+    assert rels["geo-zip-county"]["id"] == old + ":by:zip-first-five"
+    assert rels["geo-zip-cbsa"]["match"] == "equal" and "rule" not in rels["geo-zip-cbsa"]

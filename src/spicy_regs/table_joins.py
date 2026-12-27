@@ -106,6 +106,14 @@ REISSUED_JOINS = {
     )
 }
 
+#: Joins, by ``Join.name``, that the catalog compares by the first five digits of a ZIP Code, with the rule the DDK
+#: viewer runs. Without it the catalog compares ``01069-1507`` with ``01069`` and finds nothing. Columns that also
+#: hold postcodes of other countries (``sam_entities``, ``lobbying_filings``) keep the plain comparison.
+#: Each one is reissued, so its old id is allowed to go.
+ZIP_RULE = {"id": "urn:ddk:rule:zip-first-five", "version": "1.0.0"}
+ZIP_RULE_JOINS = ("irs_eo_bmf.zip_code -> geo_zip_county.zip5",)
+REISSUED_JOINS |= {name: "The catalog now compares the first five digits." for name in ZIP_RULE_JOINS}
+
 
 def catalog_link_id(name: str) -> str:
     """The id the DDK catalog gives the join with this ``Join.name``."""

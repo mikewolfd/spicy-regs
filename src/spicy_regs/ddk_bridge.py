@@ -3675,7 +3675,8 @@ def _extract_ddk_relationships(
         if not compatible:
             continue
 
-        if f"{child}.{'+'.join(child_cols)} -> {parent}.{'+'.join(parent_cols)}" in table_joins.NOT_IN_CATALOG:
+        name = f"{child}.{'+'.join(child_cols)} -> {parent}.{'+'.join(parent_cols)}"
+        if name in table_joins.NOT_IN_CATALOG:
             continue
         rel_id = f"urn:spicy-regs:rel:{child}:{'.'.join(child_cols)}:to:{parent}:{'.'.join(parent_cols)}"
         child_filter = sorted((join.get("child_filter") or {}).items())
@@ -3683,6 +3684,9 @@ def _extract_ddk_relationships(
             continue  # Without its condition the link would also run on rows it isn't meant for.
         if child_filter:
             rel_id += ":when:" + ".".join(field for field, _ in child_filter)
+        by_zip = name in table_joins.ZIP_RULE_JOINS
+        if by_zip:
+            rel_id += ":by:zip-first-five"
         if rel_id in seen_ids:
             continue
         seen_ids.add(rel_id)
@@ -3725,7 +3729,7 @@ def _extract_ddk_relationships(
                 "dataset": _normalize_dataset_alias(parent),
                 "paths": [[{"field": col}] for col in parent_cols],
             },
-            "match": "equal",
+            **({"match": "project_rule", "rule": dict(table_joins.ZIP_RULE)} if by_zip else {"match": "equal"}),
             "cardinality": cardinality,
             "scope": "same_release",
             "resolution": resolution,
