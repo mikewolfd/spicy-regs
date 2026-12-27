@@ -655,13 +655,25 @@ _TABLE_SCOPE_GUIDANCE: dict[str, _TableScopeGuidance] = {
     "geo_zip_congressional_districts": {
         "usage": (
             "Pick one congress before you add or join, or every ZIP Code counts once for each Congress. Use "
-            "119 for dates before January 3, 2027 and 120 from that day. Compare the two to see which "
+            "119 for dates before January 3, 2027 and 120 from that day. Match congress and district_geoid to "
+            "House members by district and Congress for who held the seat then. Compare the two to see which "
             "ZIP Codes change district. To tell a person who represents them, use their full street address."
         ),
         "limitations": (
             "Holds the 119th and 120th Congresses only. District numbers can repeat while the area changes, "
             "so never compare a district across Congresses by its number alone. Shares are estimates from "
             "2026 addresses and 2020 housing. Where our sources disagree, no row is marked as the main district."
+        ),
+    },
+    "fec_election_results": {
+        "usage": (
+            "For who won a House seat and how they voted, match state, district and source_cycle to House members "
+            "by district and Congress. For a normal House winner, use seat_term full and stage general, or the "
+            "runoff where there was one."
+        ),
+        "limitations": (
+            "House and Senate results cover 2016 to 2022. The link to Members of Congress by state and district "
+            "leads to whoever holds the district today, not to the winner. Vote bases overlap, so never add them up."
         ),
     },
     "house_district_members": {

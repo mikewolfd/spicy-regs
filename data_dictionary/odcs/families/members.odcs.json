@@ -347,6 +347,149 @@
         "subject:congress",
         "coverage:derived"
       ],
+      "relationships": [
+        {
+          "id": "fk-house_district_members-bioguide_id_term_index-to-member_terms-bioguide_id_term_index",
+          "type": "foreignKey",
+          "from": [
+            "house_district_members.bioguide_id",
+            "house_district_members.term_index"
+          ],
+          "to": [
+            "member_terms.bioguide_id",
+            "member_terms.term_index"
+          ],
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "complete"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 8529
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 100.0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "members"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "The member's term in this seat."
+            }
+          ]
+        },
+        {
+          "id": "fk-house_district_members-bioguide_id_term_index-to-member_vote_terms-bioguide_id_term_index",
+          "type": "foreignKey",
+          "from": [
+            "house_district_members.bioguide_id",
+            "house_district_members.term_index"
+          ],
+          "to": [
+            "member_vote_terms.bioguide_id",
+            "member_vote_terms.term_index"
+          ],
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "scope"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "many"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 8529
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 74
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 99.1323
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "member-vote-terms"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "The member's votes during this term. A few short terms, mostly delegates', have none."
+            }
+          ]
+        },
+        {
+          "id": "fk-house_district_members-bioguide_id-to-members-bioguide_id",
+          "type": "foreignKey",
+          "from": "house_district_members.bioguide_id",
+          "to": "members.bioguide_id",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "complete"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 1749
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 100.0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "members"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "The member who held the seat."
+            }
+          ]
+        }
+      ],
       "customProperties": [
         {
           "vendor": "ddk",
@@ -1479,7 +1622,7 @@
     {
       "vendor": "spicy-regs",
       "property": "tableJoinsSha256",
-      "value": "9088153ff7d853fe8c60c4e187ae6deb528833b5f0ccf7f312efe7f26ae2b96a"
+      "value": "161cdcc12cb538c3758ac75dfa53a2b599e4ad31f11aff61b318f0540a257533"
     }
   ]
 }
