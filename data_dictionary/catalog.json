@@ -7396,8 +7396,8 @@
     {
       "table": "opm_plum_positions",
       "label": "OPM Plum Book political appointees",
-      "summary": "Occupied statutory political-appointee executive positions (PAS, PA, NA, SC; excluding career CA and vacant seats) from OPM Plum SPA CSV/JSON and GovInfo GPO-PLUMBOOK-2024.pdf.",
-      "grain": "One occupied political-appointee executive position row keyed by position_record_id.",
+      "summary": "Named political appointees (PAS, PA, NA, SC; excluding career CA and vacant seats) from OPM Plum SPA CSV/JSON and GovInfo GPO-PLUMBOOK-2024.pdf. 3,024 of the 6,813 had already left the position. Those rows have the date they left. The newest date in OPM's file is June 15, 2026, so it can't show later changes.",
+      "grain": "One political appointee in one executive position, current or past, keyed by position_record_id.",
       "technical_notes": null,
       "coverage": "Not a range. Pinned snapshot of occupied statutory political-appointee executive positions (PAS, PA, NA, SC; career CA and vacant seats excluded) from OPM Plum Reporting and GovInfo GPO-PLUMBOOK-2024.",
       "kind": "not_a_range",
@@ -7417,6 +7417,8 @@
         "location",
         "incumbent_start_date",
         "expiration_date",
+        "position_status",
+        "vacate_date",
         "publication_date",
         "source_format",
         "source_locator_json"
@@ -7503,7 +7505,7 @@
       "coverage": "Not a range. One quarterly HUD USPS release, on the district lines of the 119th Congress, across the 50 states, District of Columbia, and U.S. territories.",
       "kind": "not_a_range",
       "measured_on": "2026-12-26",
-      "data_quality": "Measured 2026-12-26 on the 2026Q3 build, 39,347 ZIP Codes. The main district is the one with the most 2020 housing for all but 110 of the ZIP Codes that can be checked (0.65% of housing units); most of those are close splits. In HUD's own file it was 611 (2.7%). Three ZIP Codes (06059, 23173, 78656) have no main district, because neither HUD file agrees with the housing. 15 ZIP Codes use HUD's district file. ZIP Codes without a Census ZIP area, such as PO box ZIP Codes, can't be checked. Some Washington, DC mail goes to offices in Maryland or Virginia, so the district's state can differ from state_abbr.",
+      "data_quality": "Measured 2026-12-27 on the 2026Q3 build, 39,356 ZIP Codes. The main district is the one with the most 2020 housing for all but 110 of the ZIP Codes that can be checked (0.65% of housing units); most of those are close splits. In HUD's own file it was 611 (2.7%). Three ZIP Codes (06059, 23173, 78656) have no main district, because neither HUD file agrees with the housing. 15 ZIP Codes use HUD's district file and nine its county file. ZIP Codes without a Census ZIP area, such as PO box ZIP Codes, can't be checked. Some Washington, DC mail goes to offices in Maryland or Virginia, so the district's state can differ from state_abbr.",
       "columns": [
         "year",
         "quarter",
@@ -7543,7 +7545,7 @@
       "coverage": "Not a range. The 119th and 120th Congresses, on one quarterly HUD USPS release, across the 50 states, District of Columbia, and U.S. territories. Nine states have new districts in the 120th: Alabama, California, Florida, Louisiana, North Carolina, Ohio, Tennessee, Texas and Utah.",
       "kind": "not_a_range",
       "measured_on": "2026-12-26",
-      "data_quality": "Measured 2026-12-26 on the 2026Q3 addresses, 39,347 ZIP Codes in each Congress. 2,849 ZIP Codes have another main district in the 120th than in the 119th, all but one in the nine states that changed (42223, Fort Campbell, reaches into Tennessee). The main district isn't the one with the most 2020 housing for 110 ZIP Codes in the 119th and 97 in the 120th, under 1% of housing units. No main district is marked for 06059 and 23173 in either Congress, 78656 in the 119th, and 34101 and 76824 in the 120th. Of 216 street addresses checked for the 120th, 202 were in the ZIP Code's main district and 215 in a listed one.",
+      "data_quality": "Measured 2026-12-27 on the 2026Q3 addresses, 39,356 ZIP Codes in each Congress. 2,849 ZIP Codes have another main district in the 120th than in the 119th, all but one in the nine states that changed (42223, Fort Campbell, reaches into Tennessee). The main district isn't the one with the most 2020 housing for 110 ZIP Codes in the 119th and 97 in the 120th, under 1% of housing units. No main district is marked for 06059 and 23173 in either Congress, 78656 in the 119th, and 34101 and 76824 in the 120th. Of 216 street addresses checked for the 120th, 202 were in the ZIP Code's main district and 215 in a listed one.",
       "columns": [
         "congress",
         "congress_start",

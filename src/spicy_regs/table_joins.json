@@ -9860,11 +9860,43 @@
       "kind": "scope",
       "reason": "Published Public Laws matched to OLRC historical Table III classifications by law_number = act_key (40 of 149 = 26.85%; OLRC Table III lags recent 119th Congress enactments, matching all 40 held acts). Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json.",
       "measured_via": null,
-      "baseline_keys": 149,
-      "baseline_missing": 109,
-      "floor_pct": 26.8456,
+      "baseline_keys": 2199,
+      "baseline_missing": 882,
+      "floor_pct": 59.8908,
       "expected_cardinality": "many",
-      "measurement": null
+      "measurement": {
+        "join": "laws.law_number -> table3_historical_records.act_key",
+        "kind": "scope",
+        "keys": 2199,
+        "missing": 882,
+        "resolved_pct": 59.8909,
+        "examples": [
+          "113-102",
+          "113-103",
+          "113-107"
+        ],
+        "child_input_rows": 2205,
+        "child_nonnull_rows": 2205,
+        "parent_input_rows": 317590,
+        "parent_distinct_keys": 23209,
+        "parent_duplicate_keys": 12910,
+        "max_parent_multiplicity": 2896,
+        "max_matched_parent_multiplicity": 2896,
+        "inner_join_rows": 49238,
+        "left_join_nonnull_rows": 50121,
+        "child_urls": [
+          "https://data.spicygov.ai/generations/laws/4fc16106a596344f5e5e0948e80e3acfd2e0f8aa9d17d360e0f922a077079516/laws.parquet"
+        ],
+        "parent_urls": [
+          "https://data.spicygov.ai/generations/table3-history/0f8ea397a59e8b49f8afb4473d275087b3daf8a02741dc251c3c51218ed6ce97/table3_historical_records.parquet"
+        ],
+        "expected_cardinality": "many",
+        "scope": "full_selected_inputs",
+        "sql": "\n        WITH c0 AS (SELECT \"law_number\" AS k0, count(*) AS n0 FROM read_parquet(['https://data.spicygov.ai/generations/laws/4fc16106a596344f5e5e0948e80e3acfd2e0f8aa9d17d360e0f922a077079516/laws.parquet'], hive_partitioning = false) GROUP BY 1), p0 AS (SELECT \"act_key\" AS k0, count(*) AS n0 FROM read_parquet(['https://data.spicygov.ai/generations/table3-history/0f8ea397a59e8b49f8afb4473d275087b3daf8a02741dc251c3c51218ed6ce97/table3_historical_records.parquet'], hive_partitioning = false) GROUP BY 1),\n             c AS (SELECT k0, n0 AS n FROM c0 WHERE n0>0 AND k0 IS NOT NULL),\n             p AS (SELECT k0, n0 AS n FROM p0 WHERE n0>0 AND k0 IS NOT NULL),\n             j AS (SELECT k0, c.n AS child_rows, coalesce(p.n, 0) AS parent_rows\n                   FROM c LEFT JOIN p USING (k0))\n        SELECT count(*) AS keys, count(*) FILTER (WHERE parent_rows=0) AS missing,\n               arg_min(concat_ws('|', k0), row(k0), 3) FILTER (WHERE parent_rows=0) AS examples,\n               (SELECT coalesce(sum(n0),0) FROM c0) AS child_input_rows,\n               coalesce(sum(child_rows),0) AS child_nonnull_rows,\n               (SELECT coalesce(sum(n0),0) FROM p0) AS parent_input_rows,\n               (SELECT count(*) FROM p) AS parent_distinct_keys,\n               (SELECT count(*) FROM p WHERE n>1) AS parent_duplicate_keys,\n               coalesce((SELECT max(n) FROM p),0) AS max_parent_multiplicity,\n               coalesce(max(parent_rows),0) AS max_matched_parent_multiplicity,\n               coalesce(sum(child_rows*parent_rows),0) AS inner_join_rows,\n               coalesce(sum(child_rows*greatest(parent_rows,1)),0) AS left_join_nonnull_rows\n        FROM j",
+        "measured_on": "2026-12-27",
+        "receipt": "docs/evidence/join-house-links-2026-12-27.json",
+        "measured_expected_cardinality": "many"
+      }
     },
     {
       "child": "statute_compilation_sections",
@@ -10472,11 +10504,43 @@
       "kind": "scope",
       "reason": "SEC reported XBRL facts matched to captured sec_filings by (cik, accession) (15 of 27 = 55.56%, 1:1; 12 newer filings in companyfacts fall outside the bounded sec_filings capture window). Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json.",
       "measured_via": null,
-      "baseline_keys": 27,
-      "baseline_missing": 12,
-      "floor_pct": 55.5555,
+      "baseline_keys": 93617,
+      "baseline_missing": 3098,
+      "floor_pct": 96.6907,
       "expected_cardinality": "one",
-      "measurement": null
+      "measurement": {
+        "join": "sec_reported_facts.cik+accession -> sec_filings.cik+accession",
+        "kind": "scope",
+        "keys": 93617,
+        "missing": 3098,
+        "resolved_pct": 96.6908,
+        "examples": [
+          "0000001750|0001140361-26-031078",
+          "0000002186|0001140361-26-016248",
+          "0000002969|0001308179-26-000456"
+        ],
+        "child_input_rows": 1279684,
+        "child_nonnull_rows": 1279684,
+        "parent_input_rows": 493450,
+        "parent_distinct_keys": 493450,
+        "parent_duplicate_keys": 0,
+        "max_parent_multiplicity": 1,
+        "max_matched_parent_multiplicity": 1,
+        "inner_join_rows": 1259992,
+        "left_join_nonnull_rows": 1279684,
+        "child_urls": [
+          "https://data.spicygov.ai/generations/sec-edgar/34f4a460b271c9c39bb1bc968b55fef2bade030f4d1237602a8250f1e2c96d06/sec_reported_facts.parquet"
+        ],
+        "parent_urls": [
+          "https://data.spicygov.ai/generations/sec-edgar/34f4a460b271c9c39bb1bc968b55fef2bade030f4d1237602a8250f1e2c96d06/sec_filings.parquet"
+        ],
+        "expected_cardinality": "one",
+        "scope": "full_selected_inputs",
+        "sql": "\n        WITH c0 AS (SELECT \"cik\" AS k0, \"accession\" AS k1, count(*) AS n0 FROM read_parquet(['https://data.spicygov.ai/generations/sec-edgar/34f4a460b271c9c39bb1bc968b55fef2bade030f4d1237602a8250f1e2c96d06/sec_reported_facts.parquet'], hive_partitioning = false) GROUP BY 1, 2), p0 AS (SELECT \"cik\" AS k0, \"accession\" AS k1, count(*) AS n0 FROM read_parquet(['https://data.spicygov.ai/generations/sec-edgar/34f4a460b271c9c39bb1bc968b55fef2bade030f4d1237602a8250f1e2c96d06/sec_filings.parquet'], hive_partitioning = false) GROUP BY 1, 2),\n             c AS (SELECT k0, k1, n0 AS n FROM c0 WHERE n0>0 AND k0 IS NOT NULL AND k1 IS NOT NULL),\n             p AS (SELECT k0, k1, n0 AS n FROM p0 WHERE n0>0 AND k0 IS NOT NULL AND k1 IS NOT NULL),\n             j AS (SELECT k0, k1, c.n AS child_rows, coalesce(p.n, 0) AS parent_rows\n                   FROM c LEFT JOIN p USING (k0, k1))\n        SELECT count(*) AS keys, count(*) FILTER (WHERE parent_rows=0) AS missing,\n               arg_min(concat_ws('|', k0, k1), row(k0, k1), 3) FILTER (WHERE parent_rows=0) AS examples,\n               (SELECT coalesce(sum(n0),0) FROM c0) AS child_input_rows,\n               coalesce(sum(child_rows),0) AS child_nonnull_rows,\n               (SELECT coalesce(sum(n0),0) FROM p0) AS parent_input_rows,\n               (SELECT count(*) FROM p) AS parent_distinct_keys,\n               (SELECT count(*) FROM p WHERE n>1) AS parent_duplicate_keys,\n               coalesce((SELECT max(n) FROM p),0) AS max_parent_multiplicity,\n               coalesce(max(parent_rows),0) AS max_matched_parent_multiplicity,\n               coalesce(sum(child_rows*parent_rows),0) AS inner_join_rows,\n               coalesce(sum(child_rows*greatest(parent_rows,1)),0) AS left_join_nonnull_rows\n        FROM j",
+        "measured_on": "2026-12-27",
+        "receipt": "docs/evidence/join-house-links-2026-12-27.json",
+        "measured_expected_cardinality": "one"
+      }
     },
     {
       "child": "person_identity_decisions",
@@ -14905,52 +14969,54 @@
     {
       "child": "house_district_members",
       "child_columns": [
+        "congress",
         "bioguide_id",
         "term_index"
       ],
       "parent": "member_vote_terms",
       "parent_columns": [
+        "congress",
         "bioguide_id",
         "term_index"
       ],
       "kind": "scope",
-      "reason": "The member's votes during this term. A few short terms, mostly delegates', have none.",
+      "reason": "The member's votes in this Congress during this term. A few short terms, and most delegates' terms, have none.",
       "measured_via": null,
-      "baseline_keys": 8529,
-      "baseline_missing": 74,
-      "floor_pct": 99.1323,
+      "baseline_keys": 8534,
+      "baseline_missing": 79,
+      "floor_pct": 99.0742,
       "expected_cardinality": "many",
       "measurement": {
-        "join": "house_district_members.bioguide_id+term_index -> member_vote_terms.bioguide_id+term_index",
+        "join": "house_district_members.congress+bioguide_id+term_index -> member_vote_terms.congress+bioguide_id+term_index",
         "kind": "scope",
-        "keys": 8529,
-        "missing": 74,
-        "resolved_pct": 99.1324,
+        "keys": 8534,
+        "missing": 79,
+        "resolved_pct": 99.0743,
         "examples": [
-          "A000210|0",
-          "A000224|11",
-          "A000359|0"
+          "101|A000210|0",
+          "101|B000551|2",
+          "101|C000344|5"
         ],
         "child_input_rows": 8534,
         "child_nonnull_rows": 8534,
         "parent_input_rows": 10599629,
-        "parent_distinct_keys": 8974,
-        "parent_duplicate_keys": 8972,
-        "max_parent_multiplicity": 2639,
+        "parent_distinct_keys": 9701,
+        "parent_duplicate_keys": 9698,
+        "max_parent_multiplicity": 1876,
         "max_matched_parent_multiplicity": 1876,
-        "inner_join_rows": 9773548,
-        "left_join_nonnull_rows": 9773624,
+        "inner_join_rows": 9772483,
+        "left_join_nonnull_rows": 9772562,
         "child_urls": [
-          "https://data.spicygov.ai/generations/members/adf7d968aa50f3c616049e785caef1ba79a5fee03279ff54e0cb7e381fa7b6b1/house_district_members.parquet"
+          "https://data.spicygov.ai/generations/members/c09cb9a2a6c75c2d8b59b5e57c7fd46d69961998a014dde9c4ba562ea34f25f5/house_district_members.parquet"
         ],
         "parent_urls": [
-          "https://data.spicygov.ai/generations/member-vote-terms/4909a8d988a9efd0bf16a8076c15f3297afa2be24a89c9073e15663ebcad4a2a/member_vote_terms.parquet"
+          "https://data.spicygov.ai/generations/member-vote-terms/6142fd11798c5c2e889b66b48ee076d60668c6ebfa7bd30657089ae17909765c/member_vote_terms.parquet"
         ],
         "expected_cardinality": "many",
         "scope": "full_selected_inputs",
-        "sql": "\n        WITH c0 AS (SELECT \"bioguide_id\" AS k0, \"term_index\" AS k1, count(*) AS n0 FROM read_parquet(['https://data.spicygov.ai/generations/members/adf7d968aa50f3c616049e785caef1ba79a5fee03279ff54e0cb7e381fa7b6b1/house_district_members.parquet'], hive_partitioning = false) GROUP BY 1, 2), p0 AS (SELECT \"bioguide_id\" AS k0, \"term_index\" AS k1, count(*) AS n0 FROM read_parquet(['https://data.spicygov.ai/generations/member-vote-terms/4909a8d988a9efd0bf16a8076c15f3297afa2be24a89c9073e15663ebcad4a2a/member_vote_terms.parquet'], hive_partitioning = false) GROUP BY 1, 2),\n             c AS (SELECT k0, k1, n0 AS n FROM c0 WHERE n0>0 AND k0 IS NOT NULL AND k1 IS NOT NULL),\n             p AS (SELECT k0, k1, n0 AS n FROM p0 WHERE n0>0 AND k0 IS NOT NULL AND k1 IS NOT NULL),\n             j AS (SELECT k0, k1, c.n AS child_rows, coalesce(p.n, 0) AS parent_rows\n                   FROM c LEFT JOIN p USING (k0, k1))\n        SELECT count(*) AS keys, count(*) FILTER (WHERE parent_rows=0) AS missing,\n               arg_min(concat_ws('|', k0, k1), row(k0, k1), 3) FILTER (WHERE parent_rows=0) AS examples,\n               (SELECT coalesce(sum(n0),0) FROM c0) AS child_input_rows,\n               coalesce(sum(child_rows),0) AS child_nonnull_rows,\n               (SELECT coalesce(sum(n0),0) FROM p0) AS parent_input_rows,\n               (SELECT count(*) FROM p) AS parent_distinct_keys,\n               (SELECT count(*) FROM p WHERE n>1) AS parent_duplicate_keys,\n               coalesce((SELECT max(n) FROM p),0) AS max_parent_multiplicity,\n               coalesce(max(parent_rows),0) AS max_matched_parent_multiplicity,\n               coalesce(sum(child_rows*parent_rows),0) AS inner_join_rows,\n               coalesce(sum(child_rows*greatest(parent_rows,1)),0) AS left_join_nonnull_rows\n        FROM j",
-        "measured_on": "2026-12-26",
-        "receipt": "docs/evidence/join-house-district-members-2026-12-27.json",
+        "sql": "\n        WITH c0 AS (SELECT \"congress\" AS k0, \"bioguide_id\" AS k1, \"term_index\" AS k2, count(*) AS n0 FROM read_parquet(['https://data.spicygov.ai/generations/members/c09cb9a2a6c75c2d8b59b5e57c7fd46d69961998a014dde9c4ba562ea34f25f5/house_district_members.parquet'], hive_partitioning = false) GROUP BY 1, 2, 3), p0 AS (SELECT \"congress\" AS k0, \"bioguide_id\" AS k1, \"term_index\" AS k2, count(*) AS n0 FROM read_parquet(['https://data.spicygov.ai/generations/member-vote-terms/6142fd11798c5c2e889b66b48ee076d60668c6ebfa7bd30657089ae17909765c/member_vote_terms.parquet'], hive_partitioning = false) GROUP BY 1, 2, 3),\n             c AS (SELECT k0, k1, k2, n0 AS n FROM c0 WHERE n0>0 AND k0 IS NOT NULL AND k1 IS NOT NULL AND k2 IS NOT NULL),\n             p AS (SELECT k0, k1, k2, n0 AS n FROM p0 WHERE n0>0 AND k0 IS NOT NULL AND k1 IS NOT NULL AND k2 IS NOT NULL),\n             j AS (SELECT k0, k1, k2, c.n AS child_rows, coalesce(p.n, 0) AS parent_rows\n                   FROM c LEFT JOIN p USING (k0, k1, k2))\n        SELECT count(*) AS keys, count(*) FILTER (WHERE parent_rows=0) AS missing,\n               arg_min(concat_ws('|', k0, k1, k2), row(k0, k1, k2), 3) FILTER (WHERE parent_rows=0) AS examples,\n               (SELECT coalesce(sum(n0),0) FROM c0) AS child_input_rows,\n               coalesce(sum(child_rows),0) AS child_nonnull_rows,\n               (SELECT coalesce(sum(n0),0) FROM p0) AS parent_input_rows,\n               (SELECT count(*) FROM p) AS parent_distinct_keys,\n               (SELECT count(*) FROM p WHERE n>1) AS parent_duplicate_keys,\n               coalesce((SELECT max(n) FROM p),0) AS max_parent_multiplicity,\n               coalesce(max(parent_rows),0) AS max_matched_parent_multiplicity,\n               coalesce(sum(child_rows*parent_rows),0) AS inner_join_rows,\n               coalesce(sum(child_rows*greatest(parent_rows,1)),0) AS left_join_nonnull_rows\n        FROM j",
+        "measured_on": "2026-12-27",
+        "receipt": "docs/evidence/join-house-links-2026-12-27.json",
         "measured_expected_cardinality": "many"
       }
     },
@@ -15005,52 +15071,54 @@
       "child_columns": [
         "state",
         "district",
-        "source_cycle"
+        "source_cycle",
+        "seat_term"
       ],
       "parent": "house_district_members",
       "parent_columns": [
         "state_abbr",
         "election_district",
-        "election_year"
+        "contest_year",
+        "contest_term"
       ],
       "kind": "scope",
-      "reason": "The members of the Congress that this House election filled. Presidential, Senate and statewide totals have none.",
+      "reason": "The member this House election sent. Presidential, Senate and statewide totals have none.",
       "measured_via": null,
-      "baseline_keys": 2277,
-      "baseline_missing": 515,
-      "floor_pct": 77.3825,
+      "baseline_keys": 2290,
+      "baseline_missing": 523,
+      "floor_pct": 77.1615,
       "expected_cardinality": "many",
       "measurement": {
-        "join": "fec_election_results.state+district+source_cycle -> house_district_members.state_abbr+election_district+election_year",
+        "join": "fec_election_results.state+district+source_cycle+seat_term -> house_district_members.state_abbr+election_district+contest_year+contest_term",
         "kind": "scope",
-        "keys": 2277,
-        "missing": 515,
-        "resolved_pct": 77.3825,
+        "keys": 2290,
+        "missing": 523,
+        "resolved_pct": 77.1616,
         "examples": [
-          "AK|H|2016",
-          "AK|H|2018",
-          "AK|H|2020"
+          "AK|H|2016|not_applicable",
+          "AK|H|2018|not_applicable",
+          "AK|H|2020|not_applicable"
         ],
         "child_input_rows": 108137,
         "child_nonnull_rows": 108137,
         "parent_input_rows": 8534,
-        "parent_distinct_keys": 8369,
-        "parent_duplicate_keys": 165,
+        "parent_distinct_keys": 8529,
+        "parent_duplicate_keys": 5,
         "max_parent_multiplicity": 2,
         "max_matched_parent_multiplicity": 2,
-        "inner_join_rows": 91783,
-        "left_join_nonnull_rows": 110375,
+        "inner_join_rows": 89478,
+        "left_join_nonnull_rows": 108197,
         "child_urls": [
           "https://data.spicygov.ai/generations/fec-election-results/f12738acda050a435400ae72b5b3b31a541d39fc0bc54c924e42da51fa63b298/fec_election_results.parquet"
         ],
         "parent_urls": [
-          "https://data.spicygov.ai/generations/members/adf7d968aa50f3c616049e785caef1ba79a5fee03279ff54e0cb7e381fa7b6b1/house_district_members.parquet"
+          "https://data.spicygov.ai/generations/members/c09cb9a2a6c75c2d8b59b5e57c7fd46d69961998a014dde9c4ba562ea34f25f5/house_district_members.parquet"
         ],
         "expected_cardinality": "many",
         "scope": "full_selected_inputs",
-        "sql": "\n        WITH c0 AS (SELECT \"state\" AS k0, \"district\" AS k1, \"source_cycle\" AS k2, count(*) AS n0 FROM read_parquet(['https://data.spicygov.ai/generations/fec-election-results/f12738acda050a435400ae72b5b3b31a541d39fc0bc54c924e42da51fa63b298/fec_election_results.parquet'], hive_partitioning = false) GROUP BY 1, 2, 3), p0 AS (SELECT \"state_abbr\" AS k0, \"election_district\" AS k1, \"election_year\" AS k2, count(*) AS n0 FROM read_parquet(['https://data.spicygov.ai/generations/members/adf7d968aa50f3c616049e785caef1ba79a5fee03279ff54e0cb7e381fa7b6b1/house_district_members.parquet'], hive_partitioning = false) GROUP BY 1, 2, 3),\n             c AS (SELECT k0, k1, k2, n0 AS n FROM c0 WHERE n0>0 AND k0 IS NOT NULL AND k1 IS NOT NULL AND k2 IS NOT NULL),\n             p AS (SELECT k0, k1, k2, n0 AS n FROM p0 WHERE n0>0 AND k0 IS NOT NULL AND k1 IS NOT NULL AND k2 IS NOT NULL),\n             j AS (SELECT k0, k1, k2, c.n AS child_rows, coalesce(p.n, 0) AS parent_rows\n                   FROM c LEFT JOIN p USING (k0, k1, k2))\n        SELECT count(*) AS keys, count(*) FILTER (WHERE parent_rows=0) AS missing,\n               arg_min(concat_ws('|', k0, k1, k2), row(k0, k1, k2), 3) FILTER (WHERE parent_rows=0) AS examples,\n               (SELECT coalesce(sum(n0),0) FROM c0) AS child_input_rows,\n               coalesce(sum(child_rows),0) AS child_nonnull_rows,\n               (SELECT coalesce(sum(n0),0) FROM p0) AS parent_input_rows,\n               (SELECT count(*) FROM p) AS parent_distinct_keys,\n               (SELECT count(*) FROM p WHERE n>1) AS parent_duplicate_keys,\n               coalesce((SELECT max(n) FROM p),0) AS max_parent_multiplicity,\n               coalesce(max(parent_rows),0) AS max_matched_parent_multiplicity,\n               coalesce(sum(child_rows*parent_rows),0) AS inner_join_rows,\n               coalesce(sum(child_rows*greatest(parent_rows,1)),0) AS left_join_nonnull_rows\n        FROM j",
-        "measured_on": "2026-12-26",
-        "receipt": "docs/evidence/join-house-district-members-2026-12-27.json",
+        "sql": "\n        WITH c0 AS (SELECT \"state\" AS k0, \"district\" AS k1, \"source_cycle\" AS k2, \"seat_term\" AS k3, count(*) AS n0 FROM read_parquet(['https://data.spicygov.ai/generations/fec-election-results/f12738acda050a435400ae72b5b3b31a541d39fc0bc54c924e42da51fa63b298/fec_election_results.parquet'], hive_partitioning = false) GROUP BY 1, 2, 3, 4), p0 AS (SELECT \"state_abbr\" AS k0, \"election_district\" AS k1, \"contest_year\" AS k2, \"contest_term\" AS k3, count(*) AS n0 FROM read_parquet(['https://data.spicygov.ai/generations/members/c09cb9a2a6c75c2d8b59b5e57c7fd46d69961998a014dde9c4ba562ea34f25f5/house_district_members.parquet'], hive_partitioning = false) GROUP BY 1, 2, 3, 4),\n             c AS (SELECT k0, k1, k2, k3, n0 AS n FROM c0 WHERE n0>0 AND k0 IS NOT NULL AND k1 IS NOT NULL AND k2 IS NOT NULL AND k3 IS NOT NULL),\n             p AS (SELECT k0, k1, k2, k3, n0 AS n FROM p0 WHERE n0>0 AND k0 IS NOT NULL AND k1 IS NOT NULL AND k2 IS NOT NULL AND k3 IS NOT NULL),\n             j AS (SELECT k0, k1, k2, k3, c.n AS child_rows, coalesce(p.n, 0) AS parent_rows\n                   FROM c LEFT JOIN p USING (k0, k1, k2, k3))\n        SELECT count(*) AS keys, count(*) FILTER (WHERE parent_rows=0) AS missing,\n               arg_min(concat_ws('|', k0, k1, k2, k3), row(k0, k1, k2, k3), 3) FILTER (WHERE parent_rows=0) AS examples,\n               (SELECT coalesce(sum(n0),0) FROM c0) AS child_input_rows,\n               coalesce(sum(child_rows),0) AS child_nonnull_rows,\n               (SELECT coalesce(sum(n0),0) FROM p0) AS parent_input_rows,\n               (SELECT count(*) FROM p) AS parent_distinct_keys,\n               (SELECT count(*) FROM p WHERE n>1) AS parent_duplicate_keys,\n               coalesce((SELECT max(n) FROM p),0) AS max_parent_multiplicity,\n               coalesce(max(parent_rows),0) AS max_matched_parent_multiplicity,\n               coalesce(sum(child_rows*parent_rows),0) AS inner_join_rows,\n               coalesce(sum(child_rows*greatest(parent_rows,1)),0) AS left_join_nonnull_rows\n        FROM j",
+        "measured_on": "2026-12-27",
+        "receipt": "docs/evidence/join-house-links-2026-12-27.json",
         "measured_expected_cardinality": "many"
       }
     },
@@ -23299,13 +23367,15 @@
         "child_columns": [
           "state",
           "district",
-          "source_cycle"
+          "source_cycle",
+          "seat_term"
         ],
         "parent_table": "house_district_members",
         "parent_columns": [
           "state_abbr",
           "election_district",
-          "election_year"
+          "contest_year",
+          "contest_term"
         ]
       },
       {
@@ -24422,11 +24492,13 @@
       },
       {
         "child_columns": [
+          "congress",
           "bioguide_id",
           "term_index"
         ],
         "parent_table": "member_vote_terms",
         "parent_columns": [
+          "congress",
           "bioguide_id",
           "term_index"
         ]

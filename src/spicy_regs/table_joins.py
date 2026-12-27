@@ -63,6 +63,47 @@ REMOVED_JOINS = {
     "state_program_approvals.document_number+publication_date -> "
     "federal_register_document_bodies.document_number+publication_date":
         "Matched 0 of 17,714 approvals: the bodies table holds significant rules since 2021, and no approval is one.",
+    "fec_election_results.state+district+source_cycle -> house_district_members.state_abbr+election_district+election_year":
+        "Led a special election's result to the next Congress's member. The link on contest_year and contest_term replaces it.",
+    "house_district_members.bioguide_id+term_index -> member_vote_terms.bioguide_id+term_index":
+        "Gave votes of Puerto Rico's four-year terms to two Congresses. The link that also matches congress replaces it.",
+}
+
+#: Joins the catalog leaves out, by ``Join.name``. A catalog link compares values as published, and these find their
+#: rows only after a value is rewritten, so the link would look like missing data. Counts are of distinct values on
+#: the live tables, 2026-12-27; the joins themselves stay declared and checked.
+NOT_IN_CATALOG = {
+    "gsa_iolp_leases.state+congressional_district -> sam_entities.state+congressional_district":
+        "Matched 0 of 439 districts: leases write DC 1198 where the other table writes DC 98.",
+    "gsa_iolp_leases.state+congressional_district -> fec_election_results.state+district":
+        "Matched 0 of 433 districts: leases write AK 0200 where the other table writes AK 00.",
+    "gsa_iolp_leases.state+congressional_district -> members.current_term_state+current_term_district":
+        "Matched 0 of 433 districts: leases write VA 5108 where the other table writes VA 8.",
+    "fec_election_results.state+district -> members.current_term_state+current_term_district":
+        "Matched 156 of 449 districts: one table writes NH 01 and the other NH 1.",
+    "fara_foreign_principals.country -> lobbying_foreign_entities.country_display":
+        "Matched 0 of 137 countries: the two tables use capital letters differently.",
+    "house_disclosure_filings.state_district -> census_acs_congressional_district_observations.district_geoid":
+        "Matched 0 of 435 districts: filings write CA47 where the other table writes 0647.",
+    "house_disclosure_filings.state_district -> gsa_iolp_leases.congressional_district":
+        "Matched 0 of 433 districts: filings write CA47 where the other table writes 0647.",
+    "person_identity_decisions.external_native_id -> lobbying_activity_lobbyists.lobbyist_id":
+        "Matched 0 of 1,408 people: decisions write lda_lobbyist:778 where the other table writes 778.",
+    "usaspending_awards.awarding_agency_code -> cbo_spending_detail.tin":
+        "Matched 0 values: the agency code is only part of the other column.",
+}
+
+#: Links still declared, by ``Join.name``, that the catalog now publishes under a new id because what they match
+#: changed. A published link can't be edited, so the refresh must be allowed to drop the old id.
+REISSUED_JOINS = {
+    name: "The catalog now states which rows the link is for." for name in (
+        "fec_financial_profiles.entity_id -> fec_committees.committee_id",
+        "fec_financial_profiles.entity_id+source_cycle -> fec_candidate_history.candidate_id+cycle",
+        "fec_financial_profiles.entity_id+source_cycle -> fec_committee_history.committee_id+cycle",
+        "cms_open_payments_summaries.native_id -> hospital_cost_reports.ccn",
+        "sector_classification_evidence.native_entity_id -> fec_committees.committee_id",
+        "person_identity_decisions.external_native_id -> lobbying_activity_lobbyists.lobbyist_id",
+    )
 }
 
 
@@ -2259,14 +2300,15 @@ JOINS += (
           expected_cardinality="many"),
     _join("house_district_members", ("bioguide_id", "term_index"), "member_terms", ("bioguide_id", "term_index"),
           0, 0, "unmeasured", "The member's term in this seat.", expected_cardinality="one"),
-    _join("house_district_members", ("bioguide_id", "term_index"), "member_vote_terms", ("bioguide_id", "term_index"),
-          0, 0, "unmeasured", "The member's votes during this term. A few short terms, mostly delegates', have none.",
+    _join("house_district_members", ("congress", "bioguide_id", "term_index"),
+          "member_vote_terms", ("congress", "bioguide_id", "term_index"), 0, 0, "unmeasured",
+          "The member's votes in this Congress during this term. A few short terms, and most delegates' terms, have none.",
           expected_cardinality="many"),
     _join("house_district_members", "bioguide_id", "members", "bioguide_id", 0, 0, "unmeasured",
           "The member who held the seat.", expected_cardinality="one"),
-    _join("fec_election_results", ("state", "district", "source_cycle"),
-          "house_district_members", ("state_abbr", "election_district", "election_year"), 0, 0, "unmeasured",
-          "The members of the Congress that this House election filled. Presidential, Senate and statewide totals have none.",
+    _join("fec_election_results", ("state", "district", "source_cycle", "seat_term"),
+          "house_district_members", ("state_abbr", "election_district", "contest_year", "contest_term"), 0, 0, "unmeasured",
+          "The member this House election sent. Presidential, Senate and statewide totals have none.",
           expected_cardinality="many"),
 )
 
