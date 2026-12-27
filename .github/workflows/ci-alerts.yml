@@ -26,6 +26,7 @@ on:
       - Refresh public DDK federation
       - Refresh — irs_eo_bmf
       - Refresh — sec_edgar
+      - Refresh — sec_enforcement_actions
       - Refresh — sec_insider_trades
       # A pattern, so a new rollup is watched from its first run.
       - "Rollup — *"

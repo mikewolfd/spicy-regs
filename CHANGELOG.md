@@ -9,6 +9,9 @@ Entries link to the pull request that introduced the change.
 
 ### Added
 
+- **SEC enforcement actions.** `sec_enforcement_actions` lists the administrative proceedings,
+  court cases and trading suspensions on the SEC's site since 1995, with the names, dates,
+  release numbers and links that the SEC gives.
 - **Stock trades by company insiders.** `sec_insider_trades` lists the shares that directors,
   officers and owners of more than 10% of a company bought, sold, received or gave away since
   2023, from the SEC's quarterly files of Forms 3, 4 and 5.

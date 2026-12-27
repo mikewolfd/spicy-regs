@@ -1,0 +1,153 @@
+name: Refresh — sec_enforcement_actions
+# The SEC's administrative proceedings, court cases and trading suspensions since 1995, from the three lists on its
+# site (docs/sec-enforcement-actions.md). Each run reads every page, because the SEC also corrects old rows. A list
+# that is shorter than the SEC says, or a table that shrinks, stops the run and keeps the published table.
+# A change to the build on main also publishes. A manual run rehearses unless skip_upload is turned off.
+on:
+  schedule:
+    - cron: '11 6 * * 2-6'
+  push:
+    branches: [main, claude/project-thread-vely5k]
+    paths:
+      - .github/workflows/refresh-sec-enforcement-actions.yml
+      - src/spicy_regs/pipelines/sec_enforcement_actions.py
+      - src/spicy_regs/transforms/build_sec_enforcement_actions.py
+  workflow_dispatch:
+    inputs:
+      skip_upload:
+        description: 'Build and dry-run without publishing to R2'
+        required: false
+        default: true
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: refresh-sec-enforcement-actions
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      SKIP_UPLOAD: ${{ github.ref != 'refs/heads/main' || (github.event_name == 'workflow_dispatch' && inputs.skip_upload) }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          filter: blob:none
+
+      - name: Free preinstalled toolchains
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h /
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v4
+        with:
+          enable-cache: true
+
+      - name: Install pinned dependencies
+        run: uv sync --frozen
+
+      - name: Download the SEC's lists and the published table
+        env:
+          R2_PUBLIC_URL: ${{ secrets.R2_PUBLIC_URL || format('https://data.{0}', vars.SPICYREGS_DOMAIN || 'spicygov.ai') }}
+          USER_AGENT: 'SpicyGov/1.0 (https://spicygov.ai; contact@spicygov.ai)'
+        run: |
+          set -euo pipefail
+          SEC="$RUNNER_TEMP/sec"
+          mkdir -p "$SEC/pages" "$SEC/index/publication.v2" output
+          page() {
+            curl --fail --silent --show-error --location --compressed --proto '=https' --proto-redir '=https' --retry 3 \
+              --connect-timeout 30 -H "User-Agent: $USER_AGENT" \
+              --output "$SEC/pages/$1-$2.html" "https://www.sec.gov/enforcement-litigation/$1?page=$2"
+            sleep 0.3
+          }
+          items() { grep -oE 'of [0-9,]+ items' "$1" | head -n 1 | tr -cd '0-9'; }
+          for list in administrative-proceedings litigation-releases trading-suspensions; do
+            for attempt in 1 2 3; do
+              rm -f "$SEC/pages/$list"-*.html
+              page "$list" 0
+              total=$(items "$SEC/pages/$list-0.html")
+              last=$(( (total - 1) / 100 ))
+              for number in $(seq 1 "$last"); do page "$list" "$number"; done
+              # A release added meanwhile moves every row down, so read the list again.
+              page "$list" 0
+              if [ "$(items "$SEC/pages/$list-0.html")" = "$total" ]; then break; fi
+              echo "$list changed while it was read (attempt $attempt)."
+            done
+            echo "$list: $total items on $((last + 1)) pages"
+          done
+          (cd "$SEC/pages" && zip -q "$SEC/pages.zip" ./*.html)
+          ls -l "$SEC/pages.zip"
+          # The build records the generation it replaces, so it needs that generation as well as the index.
+          curl --fail --silent --show-error --location "${R2_PUBLIC_URL%/}/publication.v2.json" --output "$SEC/index/publication.v2/live.json"
+          if jq -e '.families["sec-enforcement-actions"]' "$SEC/index/publication.v2/live.json" > /dev/null; then
+            SPICY_REGS_R2_URL="${R2_PUBLIC_URL%/}" uv run --frozen spicy-regs mirror "$SEC/live" --family sec-enforcement-actions
+            rm -r "$SEC/index"
+            mv "$SEC/live" "$SEC/index"
+          fi
+
+      - name: Build
+        run: |
+          set -euo pipefail
+          export TMPDIR="$RUNNER_TEMP"
+          SEC="$RUNNER_TEMP/sec"
+          uv run --frozen python -m spicy_regs.pipelines.sec_enforcement_actions --pages "$SEC/pages.zip" \
+            --read-index "$(ls "$SEC"/index/publication.v2/*.json)" --output-dir "$SEC/build" | tee output/build.json
+          uv run --frozen python - "$SEC/build/generation/sec_enforcement_actions.parquet" <<'PY' | tee output/summary.txt
+          import sys
+
+          import duckdb
+          import pyarrow.parquet as pq
+
+          path = sys.argv[1]
+          meta = pq.read_metadata(path)
+          print(meta.num_rows, "rows", meta.num_row_groups, "row groups")
+          t = f"'{path}'"
+          for query in (
+              f"select kind, count(*) n, min(release_date), max(release_date), count(*) filter (release_number is null) no_number, count(*) filter (file_number is null) no_file, count(related_documents_json) related, count(distinct respondents) names, max(length(respondents)) longest, bit_xor(hash(respondents)) from {t} group by 1 order by 1",
+              f"select left(release_date, 4) y, count(*) filter (kind = 'administrative_proceeding') admin, count(*) filter (kind = 'litigation_release') court, count(*) filter (kind = 'trading_suspension') suspended from {t} group by 1 order by 1",
+          ):
+              duckdb.sql(query).show(max_width=220, max_rows=60)
+          PY
+
+      - name: Dry run, then publish
+        env:
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_BUCKET_NAME: ${{ secrets.R2_BUCKET_NAME }}
+          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ZONE_ID: ${{ secrets.CLOUDFLARE_ZONE_ID }}
+        run: |
+          set -euo pipefail
+          export TMPDIR="$RUNNER_TEMP"
+          SEC="$RUNNER_TEMP/sec"
+          EVIDENCE=$(jq -rs 'last.evidence' output/build.json)
+          PRIOR=$(jq -r '.families["sec-enforcement-actions"].artifactDigest // ""' "$SEC"/index/publication.v2/*.json)
+          ARGS=(--generation "$SEC/build/generation" --family sec-enforcement-actions --evidence "$EVIDENCE" --require-odcs-contract)
+          if [ -n "$PRIOR" ]; then ARGS+=(--expect-prior "$PRIOR"); fi
+          uv run --frozen publish-local-generation "${ARGS[@]}" --dry-run --output "$SEC/dry-run"
+          cp "$SEC/dry-run/dry-run.json" output/
+          if [ "$SKIP_UPLOAD" = "true" ]; then exit 0; fi
+          uv run --frozen publish-local-generation "${ARGS[@]}" --output "$SEC/publish"
+          cp "$SEC/publish/receipt.json" output/
+
+      - name: Keep the receipts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: refresh-sec-enforcement-actions-${{ github.run_id }}-${{ github.run_attempt }}
+          path: output/
+          if-no-files-found: ignore
+          retention-days: 30
