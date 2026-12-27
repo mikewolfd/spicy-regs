@@ -1917,6 +1917,10 @@ JOINS += (
           2, 0, "complete",
           f"Every SEC EDGAR filing resolves 100% to its issuer source capture (2 of 2 CIKs). {_SS1Z3L}",
           expected_cardinality="many"),
+    _join("sec_insider_trades", "issuer_cik", "sec_issuer_sources", "cik", 0, 0,
+          "unmeasured", "The company whose shares were traded. Funds and companies without a yearly or quarterly "
+          "report since 2023 have trades but no row in sec_issuer_sources.",
+          expected_cardinality="many"),
     _join("sec_fact_scopes", "cik", "sec_issuer_sources", "cik",
           2, 0, "complete",
           f"Every SEC EDGAR fact scope resolves 100% to its issuer source capture (2 of 2 CIKs). {_SS1Z3L}",

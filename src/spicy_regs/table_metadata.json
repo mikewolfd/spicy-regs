@@ -29425,6 +29425,184 @@
       "issuer_cik"
     ]
   },
+  "sec_insider_trades": {
+    "table": "sec_insider_trades",
+    "label": "Stock trades by company insiders",
+    "summary": "Shares that directors, officers and owners of more than 10% of a company bought, sold, received or gave away, as they reported them to the Securities and Exchange Commission since 2023.",
+    "grain": "One trade in one report.",
+    "technical_notes": "From the SEC's quarterly Insider Transactions Data Sets (Forms 3, 4 and 5 and their amendments), non-derivative transactions only. Options and other derivatives, holdings without a trade, footnotes and home addresses are left out. Trades reported jointly in separate filings appear once per filing.",
+    "coverage": "Window. Reports filed since 2023-01-01, through the last quarter the SEC has published. The SEC publishes a quarter after it ends, so the newest trades can be about three months old.",
+    "kind": "window",
+    "measured_on": "2026-12-27",
+    "data_quality": null,
+    "columns": [
+      {
+        "column_name": "issuer_cik",
+        "column_type": "VARCHAR",
+        "description": "SEC Central Index Key of the company whose shares were traded, zero-padded to ten digits."
+      },
+      {
+        "column_name": "issuer_name",
+        "column_type": "VARCHAR",
+        "description": "Company name in the report."
+      },
+      {
+        "column_name": "issuer_trading_symbol",
+        "column_type": "VARCHAR",
+        "description": "Ticker as typed in the report. Not a stable identifier."
+      },
+      {
+        "column_name": "accession",
+        "column_type": "VARCHAR",
+        "description": "SEC accession number of the report."
+      },
+      {
+        "column_name": "trade_number",
+        "column_type": "BIGINT",
+        "description": "The SEC's number for this trade line, unique within the report."
+      },
+      {
+        "column_name": "form",
+        "column_type": "VARCHAR",
+        "description": "Report type, 4 for most trades, 5 for a yearly summary, with /A for a correction."
+      },
+      {
+        "column_name": "is_amendment",
+        "column_type": "BOOLEAN",
+        "description": "Whether the report corrects an earlier one."
+      },
+      {
+        "column_name": "original_filing_date",
+        "column_type": "VARCHAR",
+        "description": "For a correction, the filing date of the report it corrects."
+      },
+      {
+        "column_name": "is_restated",
+        "column_type": "BOOLEAN",
+        "description": "Whether a later correction by the same insider repeats this trade, with the same date, code and either share count or price. Leave these rows out to avoid counting a trade twice. Derived here, not by the SEC."
+      },
+      {
+        "column_name": "filing_date",
+        "column_type": "VARCHAR",
+        "description": "Day the report was filed."
+      },
+      {
+        "column_name": "trade_date",
+        "column_type": "VARCHAR",
+        "description": "Day of the trade. Empty when the reported date is after the filing date or before 1993."
+      },
+      {
+        "column_name": "trade_code",
+        "column_type": "VARCHAR",
+        "description": "The SEC's transaction code, such as P for a purchase and S for a sale on the market or privately, A for a grant from the company, F for shares withheld to pay tax, M for an option exercise and G for a gift."
+      },
+      {
+        "column_name": "acquired_or_disposed",
+        "column_type": "VARCHAR",
+        "description": "A when the insider gained the shares, D when the insider gave them up."
+      },
+      {
+        "column_name": "security_title",
+        "column_type": "VARCHAR",
+        "description": "Kind of share, as typed in the report."
+      },
+      {
+        "column_name": "shares",
+        "column_type": "DOUBLE",
+        "description": "Number of shares in the trade."
+      },
+      {
+        "column_name": "price_per_share",
+        "column_type": "DOUBLE",
+        "description": "Price for one share, as typed in the report. Some reports give the total price here by mistake, so a product of shares and price can be far too high. Often 0 for grants and gifts."
+      },
+      {
+        "column_name": "price_may_be_per_depositary_share",
+        "column_type": "BOOLEAN",
+        "description": "Whether the price's footnote speaks of American depositary shares while the row counts ordinary shares. One depositary share can stand for thousands of shares, so don't multiply the two."
+      },
+      {
+        "column_name": "shares_owned_after",
+        "column_type": "DOUBLE",
+        "description": "Shares of this kind the insider held after the trade, in the same form of ownership."
+      },
+      {
+        "column_name": "ownership",
+        "column_type": "VARCHAR",
+        "description": "D for shares held directly, I for shares held through someone or something else, such as a trust."
+      },
+      {
+        "column_name": "nature_of_ownership",
+        "column_type": "VARCHAR",
+        "description": "How the shares are held when not directly, as typed in the report."
+      },
+      {
+        "column_name": "is_planned_10b5_1",
+        "column_type": "BOOLEAN",
+        "description": "Whether the report says a trade in it followed a plan set up in advance (Rule 10b5-1). The box covers the whole report. Empty for reports without the box, mostly before April 2023."
+      },
+      {
+        "column_name": "owner_cik",
+        "column_type": "VARCHAR",
+        "description": "SEC Central Index Key of the insider named first, zero-padded to ten digits."
+      },
+      {
+        "column_name": "owner_name",
+        "column_type": "VARCHAR",
+        "description": "Name of the insider named first, usually last name first."
+      },
+      {
+        "column_name": "owner_relationship",
+        "column_type": "VARCHAR",
+        "description": "The insider's ties to the company (Director, Officer, TenPercentOwner, Other), comma-separated."
+      },
+      {
+        "column_name": "owner_title",
+        "column_type": "VARCHAR",
+        "description": "Officer title, or the other relationship described in the report."
+      },
+      {
+        "column_name": "owner_count",
+        "column_type": "INTEGER",
+        "description": "Number of insiders who filed the report together."
+      },
+      {
+        "column_name": "other_owner_names",
+        "column_type": "VARCHAR",
+        "description": "Names of the other insiders on the report, separated by semicolons."
+      },
+      {
+        "column_name": "filing_url",
+        "column_type": "VARCHAR",
+        "description": "The report's page on SEC.gov."
+      },
+      {
+        "column_name": "quarter",
+        "column_type": "VARCHAR",
+        "description": "The SEC quarterly file the row comes from (YYYYqN)."
+      },
+      {
+        "column_name": "source_sha256",
+        "column_type": "VARCHAR",
+        "description": "SHA-256 of that file."
+      },
+      {
+        "column_name": "source_url",
+        "column_type": "VARCHAR",
+        "description": "Address of that file."
+      },
+      {
+        "column_name": "observed_at",
+        "column_type": "VARCHAR",
+        "description": "When the file was downloaded."
+      }
+    ],
+    "subject": "reference",
+    "identity_columns": [
+      "accession",
+      "trade_number"
+    ]
+  },
   "cisa_dotgov_domains": {
     "table": "cisa_dotgov_domains",
     "label": "CISA GetGov (.gov) domains",

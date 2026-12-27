@@ -651,6 +651,7 @@ TABLES: tuple[str, ...] = (
     "sec_dera_13f_managers",
     "sec_dera_ncen_funds",
     "sec_dera_formd_issuers",
+    "sec_insider_trades",
     "cisa_dotgov_domains",
     "openstates_people",
     "openstates_organizations",
@@ -895,6 +896,7 @@ MCP_QUERYABLE: frozenset[str] = frozenset(
         "sec_dera_13f_managers",
         "sec_dera_ncen_funds",
         "sec_dera_formd_issuers",
+        "sec_insider_trades",
         "cisa_dotgov_domains",
         "openstates_people",
         "openstates_organizations",
@@ -1244,6 +1246,7 @@ def expected_schemas(*, native: bool = True) -> dict[str, list[tuple[str, str]]]
     from spicy_regs.transforms.build_pudl_ex21 import SCHEMA as PUDL_EX21_SCHEMA, TABLE as PUDL_EX21_TABLE
     from spicy_regs.transforms.build_sec_foia_adv import SCHEMAS as SEC_FOIA_ADV_SCHEMAS
     from spicy_regs.transforms.build_sec_dera_bulk import SCHEMAS as SEC_DERA_BULK_SCHEMAS
+    from spicy_regs.transforms.build_sec_insider_trades import SCHEMAS as SEC_INSIDER_TRADE_SCHEMAS
     from spicy_regs.transforms.build_cisa_dotgov import SCHEMAS as CISA_DOTGOV_SCHEMAS
     from spicy_regs.transforms.build_openstates_people import SCHEMAS as OPENSTATES_PEOPLE_SCHEMAS
     from spicy_regs.transforms.build_usac_erate import SCHEMAS as USAC_ERATE_SCHEMAS
@@ -1436,6 +1439,7 @@ def expected_schemas(*, native: bool = True) -> dict[str, list[tuple[str, str]]]
         **IRS_EO_BMF_SCHEMAS,
         **IRS527_SCHEMAS,
         **SEC_SCHEMAS,
+        **SEC_INSIDER_TRADE_SCHEMAS,
         **FJC_SCHEMAS,
         **HOUSE_DISCLOSURE_SCHEMAS,
         WHITE_HOUSE_TABLE: WHITE_HOUSE_SCHEMA,
