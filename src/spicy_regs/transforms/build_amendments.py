@@ -87,6 +87,9 @@ BUDGET = PagedJsonBudget(
 #: than being cut.
 MAX_PAGES = 100
 
+#: Earlier Congresses the default scope keeps: Congress.gov still changed the 118th's amendments in September 2026.
+TRAILING_CONGRESSES = 1
+
 #: Re-ask this many days before the stored watermark, so an amendment updated
 #: after the previous run's cutoff is still picked up.
 OVERLAP_DAYS = 3
@@ -420,7 +423,7 @@ def build_amendments(
     if explicit_since is not None and explicit_until is not None and explicit_until < explicit_since:
         raise ValueError(f"AMENDMENTS_UNTIL {explicit_until} precedes since {explicit_since}")
 
-    congresses = congresses_from_env()
+    congresses = congresses_from_env(trailing=TRAILING_CONGRESSES)
     route = LIST_ROUTES["amendment"]
     last_since: date | None = explicit_since
     last_until: date | None = explicit_until

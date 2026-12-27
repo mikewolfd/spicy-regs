@@ -23,7 +23,7 @@ from spicy_regs.pipelines.raw_releases import READ_INDEX_HELP, inherit_read_inde
 from spicy_regs.source_evidence import CaptureEvidence
 from spicy_regs.transforms.build_amendment_cosponsors import FAMILY, SCHEMA, TABLE, build_amendment_cosponsors
 from spicy_regs.transforms.congress_scope import (
-    BULK_STATUS_FLOOR, bulk_status_budget, current_congress, default_congresses,
+    BULK_STATUS_FLOOR, bulk_status_budget, current_congress, opening_congress,
 )
 
 STAGE = "billstatus-zip"
@@ -85,13 +85,14 @@ def changed_archives(
     a run whose ``reread`` names its Congress.
 
     A new Congress joins once GovInfo serves all eight of its folders. It may be missing for as long as
-    ``default_congresses`` still names the outgoing one; after that, as for any other Congress, a missing folder raises.
+    ``default_congresses`` still names the outgoing one (``opening_congress``); after that, as for any other Congress,
+    a missing folder raises.
     """
     from spicy_docs.sources.congress.bill_status import BILL_TYPES, BillSourceError
     from spicy_docs.sources.congress.bulk_status import MAX_BULK_STATUS_BYTES, BulkStatusAcquirer, bulk_status_locator
 
     newest = current_congress(today)
-    opening = {newest} if len(default_congresses(today)) > 1 else set()
+    opening = opening_congress(today)
     changed: dict[tuple[int, str], dict[str, Any]] = {}
     retained = evidence.transport(transport, stage=STAGE, max_bytes=MAX_BULK_STATUS_BYTES)
     # A listing only decides what to download, so it is not kept: together they are larger than the changed ZIPs.
@@ -102,7 +103,7 @@ def changed_archives(
             try:
                 sizes = {folder: lister.list_archives(*folder).listing.zip_entry.size for folder in folders}
             except BillSourceError as error:
-                if congress in opening and not any(folder in held for folder in folders):
+                if congress == opening and not any(folder in held for folder in folders):
                     logger.warning("Congress {} is not whole on GovInfo yet, so it is left out: {}", congress, error)
                     continue
                 raise

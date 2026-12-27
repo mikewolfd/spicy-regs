@@ -542,15 +542,15 @@ def test_every_spec_marks_a_detail_only_column_and_matches_its_rollup(tmp_path):
 # --------------------------------------------------------------------------- #
 # An earlier Congress kept in scope costs its changes, not a re-walk.
 # --------------------------------------------------------------------------- #
-def test_meetings_keep_the_previous_congress_in_their_default_scope():
-    """Transcripts attach to 118th meetings through 2026; a current-only scope never saw those updates."""
+def test_meetings_and_nominations_keep_the_previous_congress_in_their_default_scope():
+    """Both still changed for the 118th through 2026; a current-only scope never saw those updates."""
     from datetime import date
 
     from spicy_regs.transforms.congress_scope import congresses_from_env
 
-    trailing = INDEX_SPECS["committee_meetings"].trailing_congresses
-    assert congresses_from_env(today=date(2026, 9, 26), trailing=trailing) == (119, 118)
-    assert all(spec.trailing_congresses == 0 for name, spec in INDEX_SPECS.items() if name != "committee_meetings")
+    keeping = {name: spec.trailing_congresses for name, spec in INDEX_SPECS.items() if spec.trailing_congresses}
+    assert keeping == {"committee_meetings": 1, "nominations": 1}
+    assert congresses_from_env(today=date(2026, 9, 26), trailing=1) == (119, 118)
 
 
 def test_an_earlier_congress_is_listed_from_the_day_before_its_newest_or_oldest_unread_stamp():
@@ -980,3 +980,34 @@ def test_nominations_earlier_congress_list_is_windowed_and_drains_unread_details
     list_urls_3 = {_path_of(url): url for url in third_reader.urls if "limit=1" not in url and _path_of(url).count("/") == 1}
     assert "fromDateTime=2024-06-18T23%3A59%3A59Z" in list_urls_3["nomination/118"]
     assert third_reader.details == []
+
+
+@pytest.mark.parametrize(("day", "listed"), [(2, ["119", "118"]), (3, ["120", "119"]), (4, ["120", "119"])])
+def test_nominations_take_their_congresses_from_the_date_and_an_empty_120th_loses_nothing(
+    tmp_path, monkeypatch, day, listed
+):
+    """Before its first nomination Congress.gov lists the 120th as an empty 200 (measured 2026-12-27)."""
+    from datetime import date
+
+    from spicy_regs.transforms import congress_scope
+
+    monkeypatch.delenv("BILL_FAMILY_CONGRESSES", raising=False)
+    monkeypatch.delenv("SPICY_REGS_CONGRESSES", raising=False)
+    held = _nominations(tmp_path, DatedNominations("2026-12-20T00:00:00Z"), lambda: 0.0)
+    assert held
+
+    class Today(date):
+        @classmethod
+        def today(cls):
+            return cls(2027, 1, day)
+
+    class Empty(FixtureReader):
+        def records(self, route, url, *, max_pages=1):
+            self.urls.append(url)
+            yield SimpleNamespace(records=(), declared_count=0)
+
+    monkeypatch.setattr(congress_scope, "date", Today)
+    reader = Empty()
+    out = build_nominations(tmp_path, reader=reader, download_prior=no_download, clock=lambda: 0.0)
+    assert [_path_of(url).split("/")[1] for url in reader.urls] == listed
+    assert pq.read_table(out).to_pylist() == held

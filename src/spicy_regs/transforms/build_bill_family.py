@@ -56,6 +56,7 @@ from spicy_docs.schemas.bill_version_tables import BILL_VERSION_SOURCES
 from spicy_docs.schemas.tables import bill_congress
 from spicy_docs.schemas.tables import bill_id as bill_key
 from spicy_docs.schemas.tables import text
+from spicy_docs.sources.congress.bill_acquisition import BillSourceUnavailableError
 from spicy_docs.sources.congress.bill_status import (
     BillAction,
     BillIdentity,
@@ -138,6 +139,7 @@ from spicy_regs.transforms.congress_scope import (
     bulk_status_budget,
     congresses_from_env,
     default_congresses,
+    opening_congress,
 )
 from spicy_regs.transforms.model_call import resolve_gemini_key
 from spicy_regs.sources.publication import parquet_scan
@@ -2472,9 +2474,15 @@ def build_bill_family(
         for bill_type in bill_types:
             scope = (str(congress), bill_type)
             visited_archives.add(scope)
-            acquisition = _acquire_archive(
-                bulk_acquirer, congress, bill_type, held_archives.get((str(congress), bill_type))
-            )
+            try:
+                acquisition = _acquire_archive(bulk_acquirer, congress, bill_type, held_archives.get(scope))
+            except BillSourceUnavailableError as error:
+                # GovInfo adds a new Congress's folders one by one, days after it convenes. Until then the
+                # outgoing Congress must still be read.
+                if congress != opening_congress() or scope in status_bills:
+                    raise
+                logger.warning("Bill family: {} {} is not on GovInfo yet, so it is left out: {}", congress, bill_type, error)
+                continue
             retained = _retained_entry(bulk_acquirer, acquisition, congress, bill_type)
             if acquisition.skipped_unchanged:
                 if retained is not None:

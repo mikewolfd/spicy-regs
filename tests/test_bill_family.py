@@ -2509,3 +2509,47 @@ def test_build_bill_family_cleans_held_rows_without_refetching_bodies(tmp_path, 
     assert cosponsor["sponsorship_withdrawn_date"] is None and cosponsor["district"] is None
     assert cosponsor["sponsorship_withdrawn_date_status"] == "empty"
     assert cosponsor["source_xml"] == "<item><sponsorshipWithdrawnDate/><district/></item>"
+
+
+class MissingFolders(StubBulkAcquirer):
+    """GovInfo without the folders in ``missing``, which answer 404."""
+
+    def __init__(self, *missing: tuple[int, str]):
+        super().__init__()
+        self.missing = missing
+
+    def acquire(self, congress, bill_type, *, unchanged_since=None):
+        if (congress, bill_type) in self.missing:
+            from spicy_docs.sources.congress.bill_acquisition import BillSourceUnavailableError
+
+            url = f"{BULKDATA}/{congress}/{bill_type}"
+            raise BillSourceUnavailableError(CapturedBodyResponse(url, url, 404, "text/html", "2027-01-03T02:00:00Z", b""))
+        return super().acquire(congress, bill_type, unchanged_since=unchanged_since)
+
+
+@pytest.mark.parametrize(
+    ("day", "missing", "refused"),
+    [((2027, 1, 3), (120, "hr"), False), ((2027, 1, 4), (120, "hr"), False),
+     ((2027, 1, 3), (119, "hr"), True), ((2027, 2, 17), (120, "hr"), True)],
+)
+def test_only_an_opening_congress_may_lack_its_govinfo_folder(tmp_path, scoped, monkeypatch, day, missing, refused):
+    """The 120th's folders answered 404 on 2026-12-27; the 119th's bills must still be read on January 3."""
+    from datetime import date
+
+    from spicy_docs.sources.congress.bill_acquisition import BillSourceUnavailableError
+
+    from spicy_regs.transforms import congress_scope
+
+    class Today(date):
+        @classmethod
+        def today(cls):
+            return cls(*day)
+
+    monkeypatch.setattr(congress_scope, "date", Today)
+    monkeypatch.setenv("BILL_FAMILY_CONGRESSES", "120,119")
+    if refused:
+        with pytest.raises(BillSourceUnavailableError):
+            _run(tmp_path / "run", MissingFolders(missing))
+    else:
+        bills = pq.read_table(_run(tmp_path / "run", MissingFolders(missing))["congress_bills"]).to_pylist()
+        assert [row["bill_id"] for row in bills] == ["119-hr-6028"]

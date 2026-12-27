@@ -12,7 +12,8 @@ from tests.test_bill_family import scoped as fixture_scope
 
 scoped = fixture_scope
 SUMMARIES = "bill_publisher_summaries"
-FULL_DISPATCH = build.replay_dispatch(build.BULK_STATUS_FLOOR, max(build.default_congresses()))
+NEWEST = max(build.default_congresses())
+FULL_DISPATCH = build.replay_dispatch(build.BULK_STATUS_FLOOR, NEWEST)
 
 
 def replay_priors(published):
@@ -58,11 +59,11 @@ def test_a_full_scope_replay_rereads_unchanged_folders_and_bills_and_restates_ev
         "download_prior": _prior_from(tmp_path / "first"), "download_members": _members_from(tmp_path / "first")})
     assert rows(unchanged[SUMMARIES]) == rows(first[SUMMARIES])
 
-    monkeypatch.setenv("BILL_FAMILY_CONGRESSES", "108-119")
+    monkeypatch.setenv("BILL_FAMILY_CONGRESSES", f"{build.BULK_STATUS_FLOOR}-{NEWEST}")
     monkeypatch.delenv("BILL_FAMILY_BILL_TYPES")
     bulk = StubBulkAcquirer()
     replayed = build_run(tmp_path / "replay", bulk, **replay_priors(tmp_path / "first"))
-    assert len(bulk.zip_downloads) == 12 * 8, "every bulk folder is downloaded, unchanged or not"
+    assert len(bulk.zip_downloads) == (NEWEST - build.BULK_STATUS_FLOOR + 1) * 8, "every bulk folder is downloaded, unchanged or not"
     assert rows(replayed[SUMMARIES]) == rows(first[SUMMARIES]), "restated from the XML, not carried"
     assert rows(replayed["bill_versions"]) == rows(first["bill_versions"])
 
@@ -114,7 +115,7 @@ def test_rollup_retains_the_replaced_pair_then_writes_fresh_summary_receipts_onl
 
     with pytest.raises(ValueError, match=re.escape(FULL_DISPATCH)):
         rollup(tmp_path / "nightly")
-    monkeypatch.setenv("BILL_FAMILY_CONGRESSES", "108-119")
+    monkeypatch.setenv("BILL_FAMILY_CONGRESSES", f"{build.BULK_STATUS_FLOOR}-{NEWEST}")
     monkeypatch.delenv("BILL_FAMILY_BILL_TYPES")
     with pytest.raises(ValueError, match="retains source evidence"):
         rollup(tmp_path / "no-evidence", evidence=False)
