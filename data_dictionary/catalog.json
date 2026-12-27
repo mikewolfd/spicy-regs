@@ -6070,6 +6070,34 @@
       ]
     },
     {
+      "table": "house_district_members",
+      "label": "House members by district and Congress",
+      "summary": "Who held each House seat in each Congress since 1989, with their party and the days they served. Use it to go from a district, or a ZIP Code, to the right member, votes and election for that time, not to today's member.",
+      "grain": "One member's term in one House seat in one Congress.",
+      "technical_notes": "Built by `build_house_district_members` from the House terms in `member_terms`, in the same run that writes them. A term belongs to the Congress it starts in, and to each later one it reaches by more than 30 days, as some of Puerto Rico's four-year terms do. Join `geo_zip_congressional_districts` on (`congress`, `district_geoid`); `member_vote_terms` and `member_terms` on (`bioguide_id`, `term_index`); `fec_election_results` on (`state_abbr`, `election_district`, `election_year`) = (`state`, `district`, `source_cycle`).",
+      "coverage": "Derived, and bounded by the community list of members: every House term from the 101st Congress (January 3, 1989) to the sitting one, including delegates and Puerto Rico's Resident Commissioner. A seat has no row for days when it was vacant. Members of a new Congress appear once the list states their terms.",
+      "kind": "derived",
+      "measured_on": "2026-12-26",
+      "data_quality": "Measured 2026-12-26: 8,534 rows, all 435 voting seats in every Congress from the 101st to the 119th, with no overlaps. Of 8,459 members who voted in a Congress, 8,455 are here. The other four have 5 vote rows between them: three are Not Voting on a new Congress's first roll call by members who never took the seat, and two are 2005 votes that appear under the late Robert Matsui's ID. FEC results from 2016 to 2022 match 1,762 of 1,764 seats; Puerto Rico didn't vote for its seat in 2018 and 2022. In North Carolina's 9th District the 2018 result was thrown out, and the member won a new election in 2019.",
+      "columns": [
+        "congress",
+        "district_geoid",
+        "state_abbr",
+        "state_fips",
+        "congressional_district",
+        "bioguide_id",
+        "term_index",
+        "member_name",
+        "party",
+        "service_start",
+        "service_end",
+        "member_order",
+        "seat_member_count",
+        "election_year",
+        "election_district"
+      ]
+    },
+    {
       "table": "scorecard_member_links",
       "label": "Scorecard names matched to members of Congress",
       "summary": "Shows which official member record each scorecard name belongs to, using exact details only. Names that couldn't be matched stay in the list and are marked.",

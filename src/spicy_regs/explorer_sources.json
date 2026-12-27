@@ -1480,6 +1480,14 @@
       "transformation": "Assigns a vote to a historical service term using the vote date and member ID; ambiguous or missing identities remain unresolved.",
       "evidence": "src/spicy_regs/transforms/build_member_vote_terms.py"
     },
+    "house_district_members": {
+      "inputs": [
+        "members",
+        "member_terms"
+      ],
+      "transformation": "Lists the member who held each House seat in each Congress, from the dates, state and district of each term.",
+      "evidence": "src/spicy_regs/transforms/build_house_district_members.py"
+    },
     "court_docket_groups": {
       "inputs": [
         "court_dockets"

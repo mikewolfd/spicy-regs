@@ -5094,6 +5094,59 @@ tables:
       term_start: "The matched term's start date; NULL unless matched."
       term_end: "The matched term's end date; NULL unless matched."
 
+  house_district_members:
+    identity_columns: [congress, district_geoid, bioguide_id, term_index]
+    label: "House members by district and Congress"
+    subject: congress
+    summary: >-
+      Who held each House seat in each Congress since 1989, with their party and
+      the days they served. Use it to go from a district, or a ZIP Code, to the
+      right member, votes and election for that time, not to today's member.
+    grain: >-
+      One member's term in one House seat in one Congress.
+    technical_notes: >-
+      Built by `build_house_district_members` from the House terms in
+      `member_terms`, in the same run that writes them. A term belongs to the
+      Congress it starts in, and to each later one it reaches by more than 30
+      days, as some of Puerto Rico's four-year terms do. Join
+      `geo_zip_congressional_districts` on (`congress`, `district_geoid`);
+      `member_vote_terms` and `member_terms` on (`bioguide_id`, `term_index`);
+      `fec_election_results` on (`state_abbr`, `election_district`,
+      `election_year`) = (`state`, `district`, `source_cycle`).
+    coverage: >-
+      Derived, and bounded by the community list of members: every House term
+      from the 101st Congress (January 3, 1989) to the sitting one, including
+      delegates and Puerto Rico's Resident Commissioner. A seat has no row for
+      days when it was vacant. Members of a new Congress appear once the list
+      states their terms.
+    data_quality: >-
+      Measured 2026-12-26: 8,534 rows, all 435 voting seats in every Congress
+      from the 101st to the 119th, with no overlaps. Of 8,459 members who voted
+      in a Congress, 8,455 are here. The other four have 5 vote rows between
+      them: three are Not Voting on a new Congress's first roll call by members
+      who never took the seat, and two are 2005 votes that appear under the
+      late Robert Matsui's ID. FEC results from 2016 to 2022 match 1,762
+      of 1,764 seats; Puerto Rico didn't vote for its seat in 2018 and 2022. In
+      North Carolina's 9th District the 2018 result was thrown out, and the
+      member won a new election in 2019.
+    measured_on: "2026-12-26"
+    columns:
+      congress: "Number of the Congress. Pick one: the same district number can cover another area, and have another member, in the next."
+      district_geoid: "State code plus two-digit district, such as 4837 for Texas District 37, in the Census spelling that the ZIP Code tables use. Match it together with congress."
+      state_abbr: "Two-letter state or territory the member represents."
+      state_fips: "Two-digit Census code of the state or territory."
+      congressional_district: "Two-digit district number within the state: 00 for a state with one district, 98 for a delegate or the Resident Commissioner."
+      bioguide_id: "The member's Biographical Directory ID."
+      term_index: "Which of the member's terms this is, as in `member_terms`. Match it together with bioguide_id."
+      member_name: "The member's name, as the community list gives it."
+      party: "The party the list gives for the whole term. A member who changed party during it has dated entries in `member_party_affiliations`."
+      service_start: "First day the member held the seat in this Congress."
+      service_end: "Day the member left the seat in this Congress, or is due to. A member who left early may still have voted on this day."
+      member_order: "1 for the seat's first member in this Congress, 2 for the next one, and so on."
+      seat_member_count: "How many members held the seat in this Congress so far. More than 1 means it changed hands."
+      election_year: "Year of the general election that filled this Congress, such as 2022 for the 118th. A member who joined later won a special election."
+      election_district: "The district as the FEC writes it: like congressional_district, but 00 for a delegate or the Resident Commissioner."
+
   committee_reports:
     label: "Committee reports"
     subject: congress

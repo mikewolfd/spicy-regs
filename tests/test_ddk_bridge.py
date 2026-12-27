@@ -775,7 +775,7 @@ def test_readonly_storage_url_ssrf_and_adapter_get_error_mapping() -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_pilot_table_layers_covers_all_40_pilot_tables() -> None:
+def test_pilot_table_layers_covers_all_pilot_tables() -> None:
     from collections import Counter
 
     pilot_tables: list[str] = []
@@ -785,10 +785,10 @@ def test_pilot_table_layers_covers_all_40_pilot_tables() -> None:
         contract, _ = loaded
         pilot_tables.extend(obj["name"] for obj in contract["schema"])
 
-    assert len(pilot_tables) == 40
+    assert len(pilot_tables) == 41
     assert set(pilot_tables) == set(ddk_bridge.PILOT_TABLE_LAYERS)
     counts = Counter(cls.layer for cls in ddk_bridge.PILOT_TABLE_LAYERS.values())
-    assert dict(counts) == {"original": 2, "source": 20, "extracted": 3, "linked": 11, "answers": 4}
+    assert dict(counts) == {"original": 2, "source": 20, "extracted": 3, "linked": 12, "answers": 4}
     for tname, cls in ddk_bridge.PILOT_TABLE_LAYERS.items():
         assert cls == ddk_bridge.classify_table_layer(tname, require_explicit=True)
         assert cls.role in {"original", "source_record", "derived", "application", "evidence"}
@@ -1613,10 +1613,10 @@ def test_e2e_loopback_pilot_subset_dry_run_publish_full_and_range_readback() -> 
         )
         assert dry["status"] == "ok"
         assert dry["parquet_upload_count"] == 0
-        assert dry["tables"] == 32  # 1 + 3 + 20 + 8 (etl_receipts excluded!)
-        assert dry["parquet_referenced_count"] == 33  # bill_sections has 2 partitions
-        assert dry["schema_parity_passed"] == 33
-        assert dry["metadata_location_matches_remote_key"] == 32
+        assert dry["tables"] == 33  # 1 + 4 + 20 + 8 (etl_receipts excluded!)
+        assert dry["parquet_referenced_count"] == 34  # bill_sections has 2 partitions
+        assert dry["schema_parity_passed"] == 34
+        assert dry["metadata_location_matches_remote_key"] == 33
         assert dry["relationship_count"] > 0
         assert srv.put_log == []
 
@@ -1637,10 +1637,10 @@ def test_e2e_loopback_pilot_subset_dry_run_publish_full_and_range_readback() -> 
         assert pub_receipt["parquet_upload_count"] == 0
         assert pub_receipt["release_id"] == dry["release_id"]
         assert pub_receipt["lock_sha256"] == dry["lock_sha256"]
-        assert pub_receipt["metadata_location_matches_remote_key"] == 32
-        assert len(pub_receipt["schema_parity"]) == 33
+        assert pub_receipt["metadata_location_matches_remote_key"] == 33
+        assert len(pub_receipt["schema_parity"]) == 34
         assert all(check["status"] == "passed" and check["footer_sha256"] for check in pub_receipt["schema_parity"])
-        assert len(pub_receipt["readback"]["verified_members"]) == 33
+        assert len(pub_receipt["readback"]["verified_members"]) == 34
 
         # Zero .parquet PUTs and every PUT stayed strictly inside ddk-catalogs/spicy-regs/.
         assert srv.put_log
@@ -1741,9 +1741,9 @@ def test_e2e_loopback_pilot_subset_dry_run_publish_full_and_range_readback() -> 
             allow_insecure_http=True,
         )
         assert full_readback["release_id"] == pub_receipt["release_id"]
-        assert len(full_readback["verified_members"]) == 33
-        assert len(full_readback["verified_iceberg_snapshots"]) == 32
-        assert len(full_readback["verified_schemas"]) == 32
+        assert len(full_readback["verified_members"]) == 34
+        assert len(full_readback["verified_iceberg_snapshots"]) == 33
+        assert len(full_readback["verified_schemas"]) == 33
         assert full_readback["verified_schemas"]["bill_sections"]["files_checked"] == 2
         assert full_readback["verified_schemas"]["members"]["files_checked"] == 1
 
@@ -1760,7 +1760,7 @@ def test_e2e_loopback_pilot_subset_dry_run_publish_full_and_range_readback() -> 
             allow_insecure_http=True,
         )
         assert range_readback["release_id"] == pub_receipt["release_id"]
-        assert len(range_readback["verified_members"]) == 33
+        assert len(range_readback["verified_members"]) == 34
         assert all(m["verification"] == "range" for m in range_readback["verified_members"])
         assert range_readback["verified_schemas"] == full_readback["verified_schemas"]
         full_parquet_gets = [

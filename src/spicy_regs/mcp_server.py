@@ -404,6 +404,7 @@ TABLES = (
     "member_terms",
     "member_party_affiliations",
     "member_vote_terms",
+    "house_district_members",
     "scorecard_publishers",
     "scorecards",
     "scorecard_snapshots",

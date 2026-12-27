@@ -82,7 +82,7 @@ LAG_MIN = 3
 LAG_SHARE = 0.0001
 
 #: Deterministic 2-letter US postal state/territory code -> 2-digit Census FIPS state code.
-_POSTAL_TO_FIPS: tuple[tuple[str, str], ...] = (
+POSTAL_TO_FIPS: tuple[tuple[str, str], ...] = (
     ("AL", "01"), ("AK", "02"), ("AZ", "04"), ("AR", "05"), ("CA", "06"), ("CO", "08"), ("CT", "09"),
     ("DE", "10"), ("DC", "11"), ("FL", "12"), ("GA", "13"), ("HI", "15"), ("ID", "16"), ("IL", "17"),
     ("IN", "18"), ("IA", "19"), ("KS", "20"), ("KY", "21"), ("LA", "22"), ("ME", "23"), ("MD", "24"),
@@ -95,7 +95,7 @@ _POSTAL_TO_FIPS: tuple[tuple[str, str], ...] = (
 _WS = "E' \\t\\r\\n'"
 _POSTAL_FIPS_CASE = (
     f"CASE UPPER(LEFT(TRIM(CAST({{col}} AS VARCHAR), {_WS}), 2)) "
-    + " ".join(f"WHEN '{postal}' THEN '{fips}'" for postal, fips in _POSTAL_TO_FIPS)
+    + " ".join(f"WHEN '{postal}' THEN '{fips}'" for postal, fips in POSTAL_TO_FIPS)
     + " END"
 )
 

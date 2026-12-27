@@ -353,7 +353,7 @@ FAMILY_TABLES: dict[str, tuple[str, ...]] = {
     ),
     "lobbying-quarterly-profiles": ("lobbying_quarterly_profiles",),
     "member-vote-terms": ("member_vote_terms",),
-    "members": ("member_party_affiliations", "member_terms", "members"),
+    "members": ("house_district_members", "member_party_affiliations", "member_terms", "members"),
     "native-legal-references": (
         "native_legal_reference_reads",
         "native_legal_references",
@@ -1026,6 +1026,8 @@ _GEOGRAPHY_FIELDS = {
     ("geo_zip_county", "state_fips"): "state-fips",
     ("gsa_iolp_leases", "state"): "state-abbr",
     ("gsa_iolp_properties", "state"): "state-abbr",
+    ("house_district_members", "state_abbr"): "state-abbr",
+    ("house_district_members", "state_fips"): "state-fips",
     ("irs_eo_bmf", "state"): "state-abbr",
     ("irs527_contributions", "contributor_address_state"): "state-abbr",
     ("irs527_directors", "entity_address_state"): "state-abbr",

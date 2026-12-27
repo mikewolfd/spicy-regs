@@ -53,3 +53,20 @@ The source wheel's additional scorecard catalog entries stay disabled and
 unqualified. This member preparation does not adopt the separate scorecard
 numeric-schema transition or receipt-history changes. See the named member
 tests and `docs/native-generation-lifecycle.md` for source and receipt checks.
+
+## House seats in each Congress
+
+The same run writes `house_district_members`: who held each House seat in each
+Congress since the 101st (1989), worked out from the `member_terms` it has just
+written. It exists so that a district, or a ZIP Code, leads to the member, votes and
+election of its own time rather than to today's member. In
+`current_term_district` of `members`, a district means whoever sat there last.
+
+| From | To | Match |
+| --- | --- | --- |
+| `geo_zip_congressional_districts` | `house_district_members` | `congress`, `district_geoid` |
+| `house_district_members` | `member_vote_terms` | `bioguide_id`, `term_index` |
+| `house_district_members` | `fec_election_results` | `state_abbr`, `election_district`, `election_year` to `state`, `district`, `source_cycle` |
+
+A term this step cannot place is logged and left out; it never stops the member
+run, which the nightly votes depend on.

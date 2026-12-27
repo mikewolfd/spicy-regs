@@ -756,19 +756,25 @@ class SubjectTableRollup(NativeReceiptLifecycle):
     """
 
     source_outputs: ClassVar[tuple[str, ...]] = ()
+    #: Tables of this family that ``build`` derives from the public tables it has just written. They come from no
+    #: source record, so they have no receipt policy and ``build_tables`` never maps them.
+    derived_outputs: ClassVar[tuple[str, ...]] = ()
 
     def __init_subclass__(cls, **kwargs):
         from spicy_regs.subject_catalog import retired_receipt_datasets
 
         super().__init_subclass__(**kwargs)
-        keys = tuple(str(key) for key in (cls.outputs or (cls.output,)))
+        derived = frozenset(cls.derived_outputs)
+        keys = tuple(str(key) for key in (cls.outputs or (cls.output,)) if key not in derived)
         cls.source_outputs = keys
         names = tuple(key.removesuffix(".parquet") for key in keys)
         outcomes = family_tables(names)
         if outcomes:
             cls.added_tables = tuple(dict.fromkeys((*cls.added_tables, *(name + ".parquet" for name in outcomes))))
-            cls.outputs = keys + tuple(name + ".parquet" for name in outcomes)
-        visible_names = {str(key).removesuffix(".parquet") for key in (cls.outputs or (cls.output,))}
+            cls.outputs = keys + tuple(name + ".parquet" for name in outcomes) + cls.derived_outputs
+        visible_names = {
+            str(key).removesuffix(".parquet") for key in (cls.outputs or (cls.output,)) if key not in derived
+        }
         if unretired := sorted(visible_names - retired_receipt_datasets()):
             raise ValueError(f"{cls.__name__}: {unretired} still publish receipts")
 
@@ -777,7 +783,8 @@ class SubjectTableRollup(NativeReceiptLifecycle):
             from spicy_regs.sources import publication
 
             publication.require_live_receipt_pins(snapshot, [key.removesuffix(".parquet")
-                                                             for key in (self.outputs or (self.output,))])
+                                                             for key in (self.outputs or (self.output,))
+                                                             if key not in self.derived_outputs])
         return super()._prime(output_dir, snapshot)
 
     def build_tables(self, output_dir, builder, **kwargs):

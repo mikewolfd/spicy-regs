@@ -82,9 +82,10 @@ ETL_TABLES = {"document_attributes", "docket_attributes", "comment_attributes"}
 
 #: Tables of this repository's own that a hosted rollup publishes beside its contracts: gao-reports' typed product
 #: table, whose schema is the transform's Arrow schema (``build_gao_reports._SCHEMA``), and print-citations' held-field
-#: reads, rebuilt from its citation table's checkpoints (``held_citations.READS_COLUMNS``).
+#: reads, rebuilt from its citation table's checkpoints (``held_citations.READS_COLUMNS``), and the members family's
+#: House seats by Congress, derived from its own terms.
 
-HOSTED_OWN_TABLES = {"gao_reports", "document_citation_reads", *NAVIGATION_OUTCOME_POLICIES}
+HOSTED_OWN_TABLES = {"gao_reports", "document_citation_reads", "house_district_members", *NAVIGATION_OUTCOME_POLICIES}
 
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -612,7 +613,7 @@ def test_the_reusable_workflow_declares_every_input_the_callers_pass():
 
 
 def test_member_and_cosponsor_family_growth_is_explicit():
-    assert MembersRollup.added_tables == ("member_party_affiliations.parquet",)
+    assert MembersRollup.added_tables == ("member_party_affiliations.parquet", "house_district_members.parquet")
     # Run 41270152327 refused a generation holding this table before it was declared.
     assert "committee_report_cbo_letters.parquet" in CommitteeReportsRollup.added_tables
     assert "committee_report_cbo_letters.parquet" in CommitteeReportsRollup.outputs
