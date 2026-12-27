@@ -990,6 +990,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(f"Selected {len(joins)} added or changed joins against {args.changed_since}")
         for name in removed:
             print(f"REMOVED     {name}")
+        if unreviewed := [name for name in removed if name not in table_joins.REMOVED_JOINS]:
+            print("The public DDK federation keeps a published link until its removal is reviewed. Add each with its "
+                  f"reason to table_joins.REMOVED_JOINS: {unreviewed}", file=sys.stderr)
+            return 1
         if not joins:
             if args.receipt:
                 args.receipt.write_text(json.dumps({"changed_since": args.changed_since, "selected": [],

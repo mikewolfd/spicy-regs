@@ -5,8 +5,10 @@ from collections.abc import Sequence
 from importlib import import_module
 import json
 from pathlib import Path
+import sys
 
 from spicy_regs.ddk_bridge import Boto3BridgeStorageAdapter, FEDERATION_PREFIX, FEDERATION_URL
+from spicy_regs.table_joins import REMOVED_JOINS, catalog_link_id
 
 
 def main(argv: Sequence[str] | None = None) -> None:
@@ -23,12 +25,21 @@ def main(argv: Sequence[str] | None = None) -> None:
 
     refresh_published_federation = import_module("ddk.federation_refresh").refresh_published_federation
     storage = Boto3BridgeStorageAdapter(bridge_prefix=FEDERATION_PREFIX) if args.publish else None
-    receipt = refresh_published_federation(
-        FEDERATION_URL,
-        args.output,
-        storage=storage,
-        allowed_origins=args.allow_origin or None,
-    )
+
+    def refresh(**options):
+        return refresh_published_federation(
+            FEDERATION_URL, args.output, storage=storage, allowed_origins=args.allow_origin or None, **options)
+
+    try:
+        receipt = refresh()
+    except ValueError as refusal:
+        # DDK refuses to drop a published link without review, and refuses a permission it has no use for. So allow
+        # a reviewed removal only once DDK names it; any other link it names still refuses on the second attempt.
+        removed = {link for link in map(catalog_link_id, REMOVED_JOINS) if repr(link) in str(refusal)}
+        if not removed:
+            raise
+        print(f"Dropping reviewed links: {sorted(removed)}", file=sys.stderr)
+        receipt = refresh(allow_removed_joins=removed)
     print(json.dumps(receipt, sort_keys=True))
 
 

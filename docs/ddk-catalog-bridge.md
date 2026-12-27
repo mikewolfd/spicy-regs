@@ -244,7 +244,8 @@ the published federation release (`objects/<sha256>/profile.json`). When invoked
 link results from a prior `checks.json` receipt (`spicy_regs.ddk_federation` exposes `--output`,
 `--publish`, and `--allow-origin` only).
 DDK resolves each publisher's selected release, checks the public files, then verifies
-the joins with DuckDB. A changed or missing join requires review. An unchanged release skips
+the joins with DuckDB. A changed or missing join requires review. To remove a published link, list it
+with its reason in `table_joins.REMOVED_JOINS`; the refresh then drops it once. An unchanged release skips
 Parquet reads and storage writes. For a new release the publisher can write only under
 `ddk-catalogs/federation/`. It uploads immutable discovery files and conditionally changes
 `current.json` after rechecking the member pointers and mutable files.

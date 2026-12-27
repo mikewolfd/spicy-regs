@@ -56,6 +56,24 @@ BASELINE_RECEIPTS = (
     "~/.codex/artifacts/spicy-regs-mcp-repair-20260927/01-fr-composite-baseline.json",
 )
 
+#: Links removed on purpose, by ``Join.name``, each with its reason. The public DDK federation keeps every link it
+#: has published until its removal is reviewed; this list is that review. Removing or renaming a declared join
+#: without an entry fails the changed-joins check, which would otherwise surface only as a stalled refresh.
+REMOVED_JOINS = {
+    "state_program_approvals.document_number+publication_date -> "
+    "federal_register_document_bodies.document_number+publication_date":
+        "Matched 0 of 17,714 approvals: the bodies table holds significant rules since 2021, and no approval is one.",
+}
+
+
+def catalog_link_id(name: str) -> str:
+    """The id the DDK catalog gives the join with this ``Join.name``."""
+    sides = [side.partition(".")[::2] for side in name.split(" -> ")]
+    (child, child_columns), (parent, parent_columns) = sides
+    return (f"urn:spicy-regs:rel:{child}:{child_columns.replace('+', '.')}"
+            f":to:{parent}:{parent_columns.replace('+', '.')}")
+
+
 #: What the declared joins in a description establish, bundled as the record's ``basis`` so the server states
 #: the meaning beside the record it describes rather than holding a second copy.
 BASIS = (

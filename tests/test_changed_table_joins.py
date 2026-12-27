@@ -280,3 +280,21 @@ def test_join_checks_both_sides_before_deferring_qualification(
     assert result["status"] == expected_status
     assert result["qualification_pending"] is pending
     assert result["keys"] is result["missing"] is None
+
+
+def test_a_removed_join_needs_a_recorded_reason(monkeypatch, capsys):
+    """The federation refuses to drop an unreviewed link, so the pull request that removes one must say why."""
+    kept = table_joins.JOINS[0]
+    gone = replace(kept, child_columns=("former_column",))
+    monkeypatch.setattr(checker, "previous_record", lambda commit: record(kept, gone))
+    monkeypatch.setattr(table_joins, "JOINS", (kept,))
+    arguments = ["--changed-since", "a" * 40]
+    assert checker.main(arguments) == 1
+    assert gone.name in capsys.readouterr().err
+    monkeypatch.setitem(table_joins.REMOVED_JOINS, gone.name, "Renamed by its publisher.")
+    assert checker.main(arguments) == 0
+
+
+def test_no_declared_join_is_also_listed_as_removed():
+    assert {join.name for join in table_joins.JOINS}.isdisjoint(table_joins.REMOVED_JOINS)
+    assert all(table_joins.REMOVED_JOINS.values())
