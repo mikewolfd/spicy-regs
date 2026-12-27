@@ -1,4 +1,4 @@
-"""Build the stock trades that company insiders reported to the SEC, from its quarterly files.
+"""Build the stock trades that company insiders reported to the SEC, from its quarterly files and newer reports.
 
 The files are downloaded first (see .github/workflows/refresh-sec-insider-trades.yml), so this step works offline.
 """
@@ -9,17 +9,19 @@ import argparse
 import hashlib
 import json
 import re
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from pathlib import Path
 
 from spicy_regs.generations import build_generation
 from spicy_regs.native_types import described_schema
 from spicy_regs.pipelines.raw_releases import inherit_read_index
+from spicy_regs.pipelines.sec_insider_daily import index_url, quarter_of
 from spicy_regs.source_evidence import CaptureEvidence
 from spicy_regs.transforms import build_sec_insider_trades as transform
 
 FAMILY = "sec-insider-trades"
 _FILE = re.compile(r"(\d{4})q([1-4])_form345\.zip")
+_DAY = re.compile(r"\d{8}_form4\.zip")
 
 
 def quarters_in(folder: Path) -> list[tuple[str, Path]]:
@@ -33,7 +35,28 @@ def quarters_in(folder: Path) -> list[tuple[str, Path]]:
     return [(f"{year}q{quarter}", path) for year, quarter, path in found]
 
 
-def build(folder: Path, output_dir: Path, *, observed_at: str | None = None, archive_root=None, read_index=None):
+def days_in(folder: Path, newest_quarter: str) -> list[tuple[date, Path]]:
+    """The days that sec_insider_daily read, in order. All come after the newest quarterly file."""
+    found = sorted(
+        (datetime.strptime(path.name[:8], "%Y%m%d").date(), path)
+        for path in Path(folder).iterdir()
+        if _DAY.fullmatch(path.name)
+    )
+    if found and quarter_of(found[0][0]) <= newest_quarter:
+        raise ValueError(f"{found[0][1].name} is already in the SEC's file for {newest_quarter}")
+    return found
+
+
+def build(
+    folder: Path,
+    output_dir: Path,
+    *,
+    days: Path | None = None,
+    published: Path | None = None,
+    observed_at: str | None = None,
+    archive_root=None,
+    read_index=None,
+):
     from spicy_docs.sources.sec_dera_bulk import dera_quarter_url
 
     output_dir = Path(output_dir)
@@ -44,23 +67,28 @@ def build(folder: Path, output_dir: Path, *, observed_at: str | None = None, arc
     evidence = CaptureEvidence(output_dir, FAMILY, archive_root=archive_root)
     try:
         snapshot = inherit_read_index(evidence, read_index)
+        quarters = quarters_in(folder)
+        newest = quarters[-1][0]
+        inputs = [
+            (quarter, path, dera_quarter_url("forms345", quarter), f"sec-form345-{quarter}")
+            for quarter, path in quarters
+        ]
+        for day, path in days_in(days, newest) if days else []:
+            inputs.append((quarter_of(day), path, index_url(day), f"sec-form4-{day:%Y%m%d}"))
         files = []
-        for quarter, path in quarters_in(folder):
-            url = dera_quarter_url("forms345", quarter)
+        for quarter, path, url, stage in inputs:
             owner = evidence.for_bulk_archive(
                 "sec-insider-trades",
                 byte_size=path.stat().st_size,
                 policy="hash_only",
-                parser_version="sec-insider-trades-v1:sha256:" + code,
+                parser_version="sec-insider-trades-v2:sha256:" + code,
                 policy_decision_id="sec-insider-trades-hash-only",
             )
-            receipt = owner.retain_file(
-                path, stage=f"sec-form345-{quarter}", raw_source=True, original_location=url, observed_at=stamp
-            )
-            files.append(transform.QuarterFile(quarter, path, receipt["sha256"], url))
-        table, count = transform.build_table(files, output_dir / "candidate", observed_at=stamp)
+            receipt = owner.retain_file(path, stage=stage, raw_source=True, original_location=url, observed_at=stamp)
+            files.append(transform.TradeFile(quarter, path, receipt["sha256"], url, is_whole_quarter=quarter <= newest))
+        table, count = transform.build_table(files, output_dir / "candidate", observed_at=stamp, published=published)
         evidence.retain_bytes(
-            json.dumps({"quarters": [item.quarter for item in files], "rows": count}, sort_keys=True).encode(),
+            json.dumps({"files": [item.path.name for item in files], "rows": count}, sort_keys=True).encode(),
             stage="sec-insider-trades-summary",
         )
         artifact = build_generation(
@@ -83,10 +111,14 @@ def build(folder: Path, output_dir: Path, *, observed_at: str | None = None, arc
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--files", type=Path, required=True, help="Folder with the SEC's YYYYqN_form345.zip files")
+    parser.add_argument("--days", type=Path, help="Folder with the days that sec_insider_daily read")
+    parser.add_argument("--published", type=Path, help="The published table, whose newer days are kept")
     parser.add_argument("--output-dir", type=Path, required=True)
     parser.add_argument("--read-index", type=Path)
     args = parser.parse_args()
-    artifact, evidence, count = build(args.files, args.output_dir, read_index=args.read_index)
+    artifact, evidence, count = build(
+        args.files, args.output_dir, days=args.days, published=args.published, read_index=args.read_index
+    )
     print(json.dumps({"digest": artifact.pin.artifact_digest, "rows": count, "evidence": str(evidence)}))
 
 
