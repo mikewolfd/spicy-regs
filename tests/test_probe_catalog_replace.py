@@ -79,3 +79,23 @@ def test_probe_never_fetches_live_publication_index_for_disposable_namespace(con
         "post-MERGE failure rolled back",
     ]
     assert publication.current_index is sentinel
+
+
+@pytest.mark.parametrize(
+    ("message", "attempts", "expected"),
+    [("HTTP Error: returned an error response (HTTP 502). Reason: Bad Gateway", 2, 0), ("HTTP Error: (HTTP 403)", 1, 1)],
+)
+def test_probe_retries_only_a_transient_catalog_response(monkeypatch, message, attempts, expected):
+    namespaces: list[str] = []
+
+    def run_probe(_connect, namespace):
+        namespaces.append(namespace)
+        if len(namespaces) == 1:
+            raise duckdb.HTTPException(message)
+        return ["insert"]
+
+    monkeypatch.setattr(probe.iceberg, "is_configured", lambda: True)
+    monkeypatch.setattr(probe, "run_probe", run_probe)
+    monkeypatch.setattr(probe.time, "sleep", lambda _seconds: None)
+    assert probe.main(["--require"]) == expected
+    assert len(set(namespaces)) == len(namespaces) == attempts
