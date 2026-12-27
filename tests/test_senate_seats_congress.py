@@ -130,9 +130,29 @@ def test_a_senator_who_joins_or_leaves_later_does_not_hold_the_file_back(tmp_pat
     assert seats["120"]["NEWD"] == ("SSJU00", "2027-06-01")
 
 
-def test_an_old_file_served_again_later_keeps_the_new_seats(tmp_path):
-    prior = [*PRIOR, held("120", "NEWD", "SSJU00")]
-    assert senate(run(tmp_path, date(2027, 6, 1), OLD_FILE, prior=prior))["120"] == {"NEWD": ("SSJU00", "2026-12-31")}
+PUBLISHED = [*PRIOR, *(held("120", person, code) for person, code in NEW_FILE.items() if code)]
+
+
+@pytest.mark.parametrize(
+    ("seats", "terms"),
+    [(NEW_FILE | {"APPT": None}, [*TERMS, ("APPT", "Democrat", "2027-05-20", "2029-01-03")]),
+     (NEW_FILE | {"NEWD": None}, TERMS), (NEW_FILE, None)],
+    ids=["appointee-without-a-committee", "a-partys-only-new-senator-unassigned", "no-terms"],
+)  # fmt: skip
+def test_once_published_the_new_seats_keep_updating(tmp_path, seats, terms):
+    updated = seats | {"STAYR": "SSBU00"}
+    after = senate(run(tmp_path, date(2027, 6, 1), updated, prior=PUBLISHED, terms=terms))
+    assert after == {
+        "119": HELD_119, "120": {person: (code, "2027-06-01") for person, code in updated.items() if code}
+    }  # fmt: skip
+
+
+@pytest.mark.parametrize("seats", [OLD_FILE, MEMBERS_ONLY], ids=["old-file", "new-members-old-seats"])
+def test_a_file_gone_back_to_the_old_seats_leaves_the_published_new_ones(tmp_path, capsys, seats):
+    before = senate(run(tmp_path, date(2027, 6, 1), NEW_FILE, prior=PUBLISHED))
+    prior = [row | {"observed_at": "2027-06-01T04:00:00Z"} if row["congress"] == "120" else row for row in PUBLISHED]
+    assert senate(run(tmp_path, date(2027, 6, 2), seats, prior=prior)) == before
+    assert "is not shown to hold Congress 120's seats" in capsys.readouterr().out
 
 
 def test_the_rollup_publishes_the_rest_before_it_fails(tmp_path, monkeypatch):

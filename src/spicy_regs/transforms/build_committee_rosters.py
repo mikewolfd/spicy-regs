@@ -308,7 +308,7 @@ def _has_prior_chamber_rows(prior_file: Path | None, chamber: str, congress: int
         ).fetchone() is not None
 
 
-def _senate_seats_unproved(senators: Any, terms: list[dict], congress: int, today: date) -> str | None:
+def _senate_seats_unproved(senators: Any, terms: list[dict], congress: int, today: date, held: bool) -> str | None:
     """Why the Senate file's seats are not shown to be ``congress``'s, or ``None`` when they are.
 
     The file is written again every morning whatever it holds, so its date and Last-Modified say nothing. Its
@@ -317,6 +317,9 @@ def _senate_seats_unproved(senators: Any, terms: list[dict], congress: int, toda
     only this Congress can have given them: more than half of each party's, since each party fills its seats in a
     resolution of its own and a senator sworn in late waits for one. An Independent sits through one of the two, and
     a senator who joins after the first weeks says nothing: Mark Kelly had no committee for his first in 2020.
+
+    Once this Congress's seats are published (``held``), one seated new senator is enough: a file gone back to the
+    last Congress's has none, and a senator waiting for a committee no longer stops the others' updates.
     """
     first = congress_dates(congress)[0]
     opens = first.isoformat()
@@ -329,12 +332,12 @@ def _senate_seats_unproved(senators: Any, terms: list[dict], congress: int, toda
             parties.setdefault(term["term_party"], set()).add(term["bioguide_id"])
     parties.pop("Independent", None)
     if not parties:
-        return "member_terms names no new senator to tell by"
+        return None if held else "member_terms names no new senator to tell by"
     seated = {senator.bioguide_id for senator in senators if senator.committees}
     counts = {party: (len(new & seated), len(new)) for party, new in sorted(parties.items())}
-    if all(2 * held > new for held, new in counts.values()):
+    if any(n for n, _ in counts.values()) if held else all(2 * n > new for n, new in counts.values()):
         return None
-    return "new senators with a committee: " + ", ".join(f"{p} {held} of {new}" for p, (held, new) in counts.items())
+    return "new senators with a committee: " + ", ".join(f"{p} {n} of {new}" for p, (n, new) in counts.items())
 
 
 def _assignment_rows(
@@ -395,7 +398,8 @@ def _assignment_rows(
         observed_at = senate.capture.observed_at
         before = len(rows)
         terms = [term for term in terms if term["term_type"] == "sen"]
-        if unproved := _senate_seats_unproved(roster.senators, terms, congress, today):
+        held = _has_prior_chamber_rows(prior_file, "senate", congress)
+        if unproved := _senate_seats_unproved(roster.senators, terms, congress, today, held):
             message = f"Senate file updated {roster.last_update_date} is not shown to hold Congress {congress}'s seats"
             annotate("warning", "committee_assignments", f"{message} ({unproved}); the published Senate rows stand")
             if evidence is not None:
