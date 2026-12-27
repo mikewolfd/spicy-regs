@@ -788,7 +788,7 @@
       "logicalType": "object",
       "physicalType": "parquet",
       "businessName": "Financial figures reported by public companies",
-      "description": "A few figures, such as revenue and net income, that companies reported to the Securities and Exchange Commission. The same figure can appear in several filings, so check the period and filing before you compare or add. Most foreign companies have no figures here, because only US accounting terms are read.",
+      "description": "A few figures, such as revenue and net income, that companies reported to the Securities and Exchange Commission. The same figure can appear in several filings, so check the period and filing before you compare or add. Amounts are in each company's own currency, so never add or rank them across units.",
       "properties": [
         {
           "name": "cik",
@@ -863,7 +863,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Literal source unit key, including ratios such as USD/shares. Never silently converted or combined."
+          "description": "The currency or ratio as the company reported it, such as USD, JPY or USD/shares. Nothing is converted. Pick one unit before you compare, rank or add."
         },
         {
           "name": "value_text",
@@ -1262,7 +1262,7 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "ddae9ab3cfa864fdc779958648dd27ee14e621cebf6b6af494e4d16e0fe6c728"
+      "value": "5c5b3a1fc4036be888baaddf163b0418d26958b1025a447580ed1b611dd6d6d9"
     },
     {
       "vendor": "spicy-regs",

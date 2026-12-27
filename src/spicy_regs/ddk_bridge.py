@@ -693,6 +693,19 @@ _TABLE_SCOPE_GUIDANCE: dict[str, _TableScopeGuidance] = {
             "even for a member who won a special election; contest_year and contest_term lead to their own."
         ),
     },
+    "sec_reported_facts": {
+        "usage": (
+            "Pick one unit, one concept and one period before you compare companies. The unit is the currency, "
+            "such as USD, EUR or JPY, and nothing is converted. Companies under US accounting use us-gaap concepts "
+            "such as Revenues and NetIncomeLoss; many foreign ones use ifrs-full concepts such as Revenue and "
+            "ProfitLoss."
+        ),
+        "limitations": (
+            "Never add or rank amounts across units: a figure in yen looks far larger than the same value in dollars. "
+            "The same figure can appear in several filings. US and international accounting define some figures "
+            "differently. A missing company or figure doesn't mean it reported none."
+        ),
+    },
     "cms_part_d_drug_spending": {
         "usage": (
             "Pick one benefit_year before you add, because each drug has a row for every year. Use either "

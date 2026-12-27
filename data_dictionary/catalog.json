@@ -8047,13 +8047,13 @@
     {
       "table": "sec_reported_facts",
       "label": "Financial figures reported by public companies",
-      "summary": "A few figures, such as revenue and net income, that companies reported to the Securities and Exchange Commission. The same figure can appear in several filings, so check the period and filing before you compare or add. Most foreign companies have no figures here, because only US accounting terms are read.",
+      "summary": "A few figures, such as revenue and net income, that companies reported to the Securities and Exchange Commission. The same figure can appear in several filings, so check the period and filing before you compare or add. Amounts are in each company's own currency, so never add or rank them across units.",
       "grain": "One figure in one filing.",
       "technical_notes": "Every selected companyfacts observation, preserving units, periods, fiscal context and accessions. Grain: One original companyfacts JSON observation position.",
       "coverage": "Window. Every company with an annual or quarterly report (10-K, 10-Q, 20-F or 40-F) filed since 2023-01-01, and selected forms, dates and concepts only. SEC submissions continuation inventories are checked for the filing-date window. Companyfacts covers standard-taxonomy whole-entity facts; custom taxonomies, original XBRL contextRef and dimensional detail are outside this API scope. Comparative reports and amendments remain separate observations. The generation evidence records the selection; no publisher-wide completeness is inferred.",
       "kind": "window",
       "measured_on": "2026-12-27",
-      "data_quality": "Figures under international accounting rules are missing. Only US accounting (`us-gaap`) concepts are read, so about 750 companies that file 20-F or 40-F, such as Toyota, Shell, SAP and TSMC, have no figures here. A missing company does not mean it reported nothing.",
+      "data_quality": "Most companies use US accounting (`us-gaap`). Many foreign ones use international rules (`ifrs-full`), with other concept names and often another currency. The two define some figures differently, so revenue or profit under one is not always comparable with the other. A bank or insurer can report revenue under a concept that isn't read here, so a missing figure does not mean it reported none.",
       "columns": [
         "cik",
         "taxonomy",
@@ -8091,7 +8091,7 @@
       "coverage": "Window. Every company with an annual or quarterly report (10-K, 10-Q, 20-F or 40-F) filed since 2023-01-01, and selected forms, dates and concepts only. SEC submissions continuation inventories are checked for the filing-date window. Companyfacts covers standard-taxonomy whole-entity facts; custom taxonomies, original XBRL contextRef and dimensional detail are outside this API scope. Comparative reports and amendments remain separate observations. The generation evidence records the selection; no publisher-wide completeness is inferred.",
       "kind": "window",
       "measured_on": "2026-12-27",
-      "data_quality": "Figures under international accounting rules are missing. Only US accounting (`us-gaap`) concepts are read, so about 750 companies that file 20-F or 40-F, such as Toyota, Shell, SAP and TSMC, have no figures here. A missing company does not mean it reported nothing.",
+      "data_quality": "Most companies use US accounting (`us-gaap`). Many foreign ones use international rules (`ifrs-full`), with other concept names and often another currency. The two define some figures differently, so revenue or profit under one is not always comparable with the other. A bank or insurer can report revenue under a concept that isn't read here, so a missing figure does not mean it reported none.",
       "columns": [
         "cik",
         "taxonomy",
