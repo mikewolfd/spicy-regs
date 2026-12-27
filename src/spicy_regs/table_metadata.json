@@ -29517,6 +29517,11 @@
         "description": "Price for one share, as typed in the report. Some reports give the total price here by mistake, so a product of shares and price can be far too high. Often 0 for grants and gifts."
       },
       {
+        "column_name": "price_may_be_per_depositary_share",
+        "column_type": "BOOLEAN",
+        "description": "Whether the price's footnote speaks of American depositary shares while the row counts ordinary shares. One depositary share can stand for thousands of shares, so don't multiply the two."
+      },
+      {
         "column_name": "shares_owned_after",
         "column_type": "DOUBLE",
         "description": "Shares of this kind the insider held after the trade, in the same form of ownership."

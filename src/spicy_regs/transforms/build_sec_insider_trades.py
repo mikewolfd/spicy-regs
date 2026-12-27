@@ -33,6 +33,7 @@ SCHEMA = pa.schema(
         ("security_title", pa.string()),
         ("shares", pa.float64()),
         ("price_per_share", pa.float64()),
+        ("price_may_be_per_depositary_share", pa.bool_()),
         ("shares_owned_after", pa.float64()),
         ("ownership", pa.string()),
         ("nature_of_ownership", pa.string()),
@@ -63,14 +64,17 @@ _MEMBERS = {
     ),
     "NONDERIV_TRANS": (
         "ACCESSION_NUMBER", "NONDERIV_TRANS_SK", "SECURITY_TITLE", "TRANS_DATE", "TRANS_CODE", "TRANS_SHARES",
-        "TRANS_PRICEPERSHARE", "TRANS_ACQUIRED_DISP_CD", "SHRS_OWND_FOLWNG_TRANS", "DIRECT_INDIRECT_OWNERSHIP",
-        "NATURE_OF_OWNERSHIP",
+        "TRANS_PRICEPERSHARE", "TRANS_PRICEPERSHARE_FN", "TRANS_ACQUIRED_DISP_CD", "SHRS_OWND_FOLWNG_TRANS",
+        "DIRECT_INDIRECT_OWNERSHIP", "NATURE_OF_OWNERSHIP",
     ),
+    "FOOTNOTES": ("ACCESSION_NUMBER", "FOOTNOTE_ID", "FOOTNOTE_TXT"),
 }  # fmt: skip
 #: The SEC added this field in 2023, so earlier files lack it. Nothing else may be missing.
 _OPTIONAL = frozenset({"AFF10B5ONE"})
 #: EDGAR's own test submissions are numbered from here (see build_sec_edgar).
 _TEST_SEQUENCE = 700_000
+#: A foreign company's shares often trade here as depositary shares (ADSs), each worth several or thousands of shares.
+_DEPOSITARY = r"(?i)depositary|depository|\bAD[SR]s?\b"
 
 
 @dataclass(frozen=True)
@@ -124,6 +128,13 @@ WITH owners AS (
         count(*)::INTEGER AS owner_count,
         nullif(array_to_string(list(RPTOWNERNAME ORDER BY rowid)[2:], '; '), '') AS other_owner_names
     FROM REPORTINGOWNER GROUP BY ALL
+), depositary_notes AS (
+    SELECT DISTINCT ACCESSION_NUMBER, FOOTNOTE_ID FROM FOOTNOTES WHERE regexp_matches(FOOTNOTE_TXT, '{_DEPOSITARY}')
+), depositary_prices AS (
+    SELECT DISTINCT t.ACCESSION_NUMBER, t.NONDERIV_TRANS_SK
+    FROM NONDERIV_TRANS t JOIN depositary_notes n ON n.ACCESSION_NUMBER = t.ACCESSION_NUMBER
+        AND list_contains(regexp_extract_all(t.TRANS_PRICEPERSHARE_FN, 'F[0-9]+'), n.FOOTNOTE_ID)
+    WHERE t.TRANS_PRICEPERSHARE IS NOT NULL AND NOT regexp_matches(coalesce(t.SECURITY_TITLE, ''), '{_DEPOSITARY}')
 ), rows AS (
     SELECT lpad(ltrim(s.ISSUERCIK, '0'), 10, '0') AS issuer_cik, s.ISSUERNAME AS issuer_name,
         s.ISSUERTRADINGSYMBOL AS issuer_trading_symbol, ACCESSION_NUMBER AS accession,
@@ -137,6 +148,8 @@ WITH owners AS (
         t.TRANS_CODE AS trade_code, t.TRANS_ACQUIRED_DISP_CD AS acquired_or_disposed,
         t.SECURITY_TITLE AS security_title, CAST(t.TRANS_SHARES AS DOUBLE) AS shares,
         CAST(t.TRANS_PRICEPERSHARE AS DOUBLE) AS price_per_share,
+        EXISTS (FROM depositary_prices d WHERE d.ACCESSION_NUMBER = t.ACCESSION_NUMBER
+            AND d.NONDERIV_TRANS_SK = t.NONDERIV_TRANS_SK) AS price_may_be_per_depositary_share,
         CAST(t.SHRS_OWND_FOLWNG_TRANS AS DOUBLE) AS shares_owned_after,
         t.DIRECT_INDIRECT_OWNERSHIP AS ownership, t.NATURE_OF_OWNERSHIP AS nature_of_ownership,
         CASE lower(s.AFF10B5ONE) WHEN '1' THEN true WHEN 'true' THEN true

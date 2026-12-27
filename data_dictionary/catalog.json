@@ -7155,6 +7155,7 @@
         "security_title",
         "shares",
         "price_per_share",
+        "price_may_be_per_depositary_share",
         "shares_owned_after",
         "ownership",
         "nature_of_ownership",

@@ -35,6 +35,7 @@ Shares that directors, officers and owners of more than 10% of a company bought,
 | `security_title` | `VARCHAR` | Kind of share, as typed in the report. |
 | `shares` | `DOUBLE` | Number of shares in the trade. |
 | `price_per_share` | `DOUBLE` | Price for one share, as typed in the report. Some reports give the total price here by mistake, so a product of shares and price can be far too high. Often 0 for grants and gifts. |
+| `price_may_be_per_depositary_share` | `BOOLEAN` | Whether the price's footnote speaks of American depositary shares while the row counts ordinary shares. One depositary share can stand for thousands of shares, so don't multiply the two. |
 | `shares_owned_after` | `DOUBLE` | Shares of this kind the insider held after the trade, in the same form of ownership. |
 | `ownership` | `VARCHAR` | D for shares held directly, I for shares held through someone or something else, such as a trust. |
 | `nature_of_ownership` | `VARCHAR` | How the shares are held when not directly, as typed in the report. |

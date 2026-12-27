@@ -3,7 +3,7 @@ name: Refresh — sec_insider_trades
 # (docs/sec-insider-trades.md). The SEC adds a quarter some weeks after it ends, so this looks weekly in the first
 # month of each quarter. Every quarter is read again, because the SEC also reissues old ones. A missing quarter, a file
 # that doesn't add up or a table that shrinks stops the run and keeps the published table.
-# A change to the build on main also publishes, and one on a work branch rehearses. A manual run rehearses unless skip_upload is turned off.
+# A change to the build on main also publishes. A manual run rehearses unless skip_upload is turned off.
 on:
   schedule:
     - cron: '41 8 4,11,18,25 1,4,7,10 *'
@@ -120,49 +120,20 @@ jobs:
           t = f"'{path}'"
           for query in (
               f"select count(distinct issuer_cik) companies, count(distinct owner_cik) insiders, min(filing_date), max(filing_date), min(trade_date), max(trade_date) from {t}",
-              f"select left(filing_date, 4) y, count(*) n, count(*) filter (trade_code = 'P') bought, count(*) filter (trade_code = 'S') sold, count(*) filter (is_restated) restated, count(*) filter (trade_date is null) undated from {t} group by 1 order by 1",
+              f"select left(filing_date, 4) y, count(*) n, count(*) filter (trade_code = 'P') bought, count(*) filter (trade_code = 'S') sold, count(*) filter (is_restated) restated, count(*) filter (trade_date is null) undated, count(*) filter (price_may_be_per_depositary_share) depositary from {t} group by 1 order by 1",
               f"select quarter, count(*) n from {t} group by 1 order by 1",
           ):
               duckdb.sql(query).show(max_width=200)
           # Pages read these columns of one block at a time, straight from this file, if they average 150 KB or less.
           read = {
               "issuer_cik", "accession", "filing_date", "trade_date", "trade_code", "acquired_or_disposed", "security_title",
-              "shares", "price_per_share", "is_planned_10b5_1", "is_restated", "owner_name", "owner_relationship", "owner_title", "owner_count",
+              "shares", "price_per_share", "price_may_be_per_depositary_share", "is_planned_10b5_1", "is_restated", "owner_name", "owner_relationship", "owner_title", "owner_count",
           }
           sizes = [
               sum(c.total_compressed_size for c in map(group.column, range(group.num_columns)) if c.path_in_schema in read)
               for group in map(meta.row_group, range(meta.num_row_groups))
           ]
           print("page blocks: average", sum(sizes) // len(sizes), "largest", max(sizes), "bytes")
-          PY
-
-      - name: Look at price footnotes (temporary)
-        if: github.ref != 'refs/heads/main'
-        run: |
-          uv run --frozen python - "$RUNNER_TEMP/sec/files" <<'PY'
-          import sys, zipfile, pathlib, duckdb
-          con = duckdb.connect()
-          made = False
-          for z in sorted(pathlib.Path(sys.argv[1]).glob("*.zip")):
-              a = zipfile.ZipFile(z)
-              for m in ("SUBMISSION", "NONDERIV_TRANS", "FOOTNOTES"):
-                  f = a.extract(m + ".tsv", "/tmp/probe")
-                  cols = {"SUBMISSION": "ACCESSION_NUMBER, ISSUERNAME", "NONDERIV_TRANS": "ACCESSION_NUMBER, SECURITY_TITLE, TRANS_CODE, TRANS_SHARES, TRANS_PRICEPERSHARE, TRANS_SHARES_FN, TRANS_PRICEPERSHARE_FN", "FOOTNOTES": "*"}[m]
-                  q = f"select {cols} from read_csv('{f}', delim='\t', header=true, all_varchar=true, quote='', escape='', null_padding=true, max_line_size=10000000)"
-                  con.execute(f"insert into {m} {q}" if made else f"create table {m} as {q}")
-              made = True
-          show = lambda q: con.sql(q).show(max_rows=80, max_width=600, max_col_width=420)
-          show("describe FOOTNOTES")
-          show("select TRANS_PRICEPERSHARE_FN fn, count(*) n from NONDERIV_TRANS group by 1 order by 2 desc limit 12")
-          con.execute("""create table t as select s.ISSUERNAME as name, n.*, p.note,
-            regexp_matches(SECURITY_TITLE, '(?i)depositary|\\bADSs?\\b|\\bADRs?\\b') as ads_title
-            from (select row_number() over () as rn, * from NONDERIV_TRANS) n join SUBMISSION s using (ACCESSION_NUMBER) left join (select rn, string_agg(FOOTNOTE_TXT, ' | ') as note from (select row_number() over () as rn, ACCESSION_NUMBER, TRANS_PRICEPERSHARE_FN from NONDERIV_TRANS) x join FOOTNOTES f on f.ACCESSION_NUMBER = x.ACCESSION_NUMBER and list_contains(regexp_extract_all(x.TRANS_PRICEPERSHARE_FN, 'F[0-9]+'), f.FOOTNOTE_ID) group by rn) p on p.rn = n.rn where TRANS_CODE in ('P','S')""")
-          con.execute("create view m as from t where regexp_matches(note, '(?i)depositary|\\bADSs?\\b|\\bADRs?\\b')")
-          show("select ads_title, count(*) n, count(distinct name) companies from m group by 1")
-          show("select name, count(*) as n, any_value(SECURITY_TITLE) as title, any_value(note) as note from m where not ads_title group by 1 order by 2 desc limit 45")
-          show("select SECURITY_TITLE, TRANS_SHARES, TRANS_PRICEPERSHARE, TRANS_SHARES_FN, TRANS_PRICEPERSHARE_FN, note from t where name ilike 'saverone%' limit 12")
-          show("select name, TRANS_SHARES, TRANS_PRICEPERSHARE, TRANS_SHARES_FN, TRANS_PRICEPERSHARE_FN, note from t where name ilike 'john hancock ga senior%' limit 5")
-          show("select f.* from FOOTNOTES f join SUBMISSION s using (ACCESSION_NUMBER) where ISSUERNAME ilike 'saverone%' limit 12")
           PY
 
       - name: Dry run, then publish

@@ -249,6 +249,19 @@
           "description": "Price for one share, as typed in the report. Some reports give the total price here by mistake, so a product of shares and price can be far too high. Often 0 for grants and gifts."
         },
         {
+          "name": "price_may_be_per_depositary_share",
+          "logicalType": "boolean",
+          "physicalType": "Boolean",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BOOLEAN"
+            }
+          ],
+          "description": "Whether the price's footnote speaks of American depositary shares while the row counts ordinary shares. One depositary share can stand for thousands of shares, so don't multiply the two."
+        },
+        {
           "name": "shares_owned_after",
           "logicalType": "number",
           "logicalTypeOptions": {
@@ -504,7 +517,7 @@
         {
           "vendor": "spicy-regs",
           "property": "arrowSchemaSha256",
-          "value": "55f03f1424843562ebd20cd7d9465136c677df59eb6f88c870510ce0dd13926d"
+          "value": "0f571eba86ff2423a472028dd8b3c6d29d0cb08d5d82d7afd67b7c2c1623bd10"
         },
         {
           "vendor": "spicy-regs",
@@ -558,7 +571,7 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "f9d9ab53ced83fd695eaa33ef5c01925cd2ec2171f6f1de93f8d0b5cbcc23b92"
+      "value": "ff2937f8845fed037e9a865ec2e888b7d77e4c493f1cce6ce141db9111ec4ce3"
     },
     {
       "vendor": "spicy-regs",

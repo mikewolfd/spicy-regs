@@ -10,9 +10,10 @@ about three months old. The files go back to 2006. To load more, change `FIRST_Y
   count each trade once. The match is ours: the same insider, company, date and code, and the same shares or price.
 - **Joint reports.** Owners who act together sometimes file the same trade separately. Those rows are not merged.
 - **Prices.** Some reports give the total in the price field. Check large products of `shares` and `price_per_share`
-  against the report before you use them.
+  against the report before you use them. `price_may_be_per_depositary_share` marks prices whose footnote speaks of
+  American depositary shares while the row counts ordinary shares. One of those can stand for thousands of shares.
 - **Codes.** `P` and `S` are purchases and sales. `A`, `F`, `M` and `G` are grants, tax withholding, option exercises
   and gifts, which say little about what the insider thinks of the stock.
-- **Left out.** Options and other derivatives, holdings without a trade, footnotes and home addresses.
+- **Left out.** Options and other derivatives, holdings without a trade, the text of footnotes and home addresses.
 
 The table is sorted by company, newest trade first, in small row groups, so a page can read one company's trades alone.
