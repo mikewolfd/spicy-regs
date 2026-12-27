@@ -8,7 +8,7 @@ on:
   schedule:
     - cron: '41 8 4,11,18,25 1,4,7,10 *'
   push:
-    branches: [main, claude/project-thread-qwkja9]
+    branches: [main]
     paths:
       - .github/workflows/refresh-sec-insider-trades.yml
       - src/spicy_regs/pipelines/sec_insider_trades.py
