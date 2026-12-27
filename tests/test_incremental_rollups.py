@@ -1053,3 +1053,33 @@ def test_amendments_quiet_prior_congress_advances_past_90_day_window(tmp_path, m
         (expected_w2_start.isoformat(), fake_today.isoformat()),
         (expected_w3_start.isoformat(), fake_today.isoformat()),
     ]
+
+
+@pytest.mark.parametrize(("day", "listed"), [(2, ["119", "118"]), (3, ["120", "119"]), (4, ["120", "119"])])
+def test_amendments_take_their_congresses_from_the_date_and_an_empty_120th_loses_nothing(
+    tmp_path, monkeypatch, day, listed
+):
+    """Before its first amendment Congress.gov lists the 120th as an empty 200 (measured 2026-12-27)."""
+    from datetime import date
+
+    from spicy_regs.transforms import congress_scope
+    from spicy_regs.transforms.build_amendments import build_amendments
+
+    for name in ("BILL_FAMILY_CONGRESSES", "SPICY_REGS_CONGRESSES", "AMENDMENTS_SINCE", "AMENDMENTS_UNTIL"):
+        monkeypatch.delenv(name, raising=False)
+
+    class Today(date):
+        @classmethod
+        def today(cls):
+            return cls(2027, 1, day)
+
+    monkeypatch.setattr(congress_scope, "date", Today)
+    ids = {f"{congress}-samdt-1" for congress in (117, 118, 119)}
+    seed(tmp_path, "amendments", [
+        {"congress": key[:3], "amendment_type": "samdt", "amendment_number": "1", "detail_read": "true",
+         "update_date": "2026-12-20T00:00:00Z"} for key in sorted(ids)
+    ])
+    reader = StubListingReader()
+    out = build_amendments(tmp_path, reader=reader, download_prior=no_download)
+    assert [url.split("/amendment/")[1][:3] for url in reader.urls] == listed
+    assert {row["amendment_id"] for row in pq.read_table(out).to_pylist()} == ids

@@ -44,6 +44,12 @@ Entries link to the pull request that introduced the change.
 
 ### Fixed
 
+- **The nightly Congress jobs are ready for the 120th Congress.** Amendments and
+  nominations read a fixed list, 118 and 119, and would have missed everything new
+  from January 3, 2027. They now take the current Congress and the one before it
+  from the date. The bills job no longer stops while GovInfo has no files for a new
+  Congress, and the votes job no longer drops the Senate while the Senate still
+  shows the last session's list.
 - **Puerto Rico's votes and elections lead to the right Congress.** Its Resident
   Commissioner serves four years, so `member_vote_terms` now has the `congress` of
   each vote, and `house_district_members` gives both Congresses of a term the one

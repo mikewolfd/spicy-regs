@@ -105,6 +105,16 @@ def default_congresses(today: date | None = None, *, trailing: int = 0) -> tuple
     return tuple(range(congress, max(congress - earlier, 1) - 1, -1))
 
 
+def opening_congress(today: date | None = None) -> int | None:
+    """The current Congress while the outgoing one is still in the default scope, else ``None``.
+
+    In these first weeks a publisher may not serve the new Congress yet, so a reader that holds nothing of it may
+    leave it out and go on with the outgoing one. Afterwards a missing source is a failure like any other.
+    """
+    congresses = default_congresses(today)
+    return congresses[0] if len(congresses) > 1 else None
+
+
 def congresses_from_env(
     var: str = "BILL_FAMILY_CONGRESSES", *, today: date | None = None, trailing: int = 0
 ) -> tuple[int, ...]:
