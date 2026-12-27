@@ -144,7 +144,7 @@ jobs:
           import xml.etree.ElementTree as ET
           import duckdb
           t = f"'{sys.argv[1]}'"
-          picks = duckdb.sql(f"select issuer_cik, accession from (select distinct issuer_cik, accession from {t}) order by hash(accession || 'x') limit 60").fetchall()
+          picks = duckdb.sql(f"select issuer_cik, accession from (select distinct issuer_cik, accession from {t}) order by hash(accession || 'x') limit 15").fetchall()
           same = trades = 0
           for cik, acc in picks:
               url = f"https://www.sec.gov/Archives/edgar/data/{int(cik)}/{acc}.txt"
@@ -165,8 +165,8 @@ jobs:
               time.sleep(0.2)
           print(same, "of", len(picks), "reports match,", trades, "trades")
           show = lambda q: duckdb.sql(q).show(max_rows=60, max_width=250, max_col_width=40)
-          show(f"select issuer_name, owner_name, owner_title, trade_date, trade_code, shares, price_per_share, form, is_restated, filing_date, accession from {t} where issuer_cik = (select issuer_cik from {t} where is_restated and trade_code='S' order by hash(accession) limit 1) and trade_code = 'S' limit 25")
-          show(f"select count(*) amended, count(*) filter (exists (from {t} r where r.is_restated and r.issuer_cik=a.issuer_cik and r.owner_cik=a.owner_cik and r.trade_date=a.trade_date)) matched from {t} a where is_amendment")
+          show(f"select o.issuer_name, o.trade_date, o.trade_code, o.shares, o.price_per_share, n.shares new_shares, n.price_per_share new_price, o.filing_date, n.filing_date new_filed, o.accession, n.accession new_acc from {t} o join {t} n on n.is_amendment and o.issuer_cik=n.issuer_cik and o.owner_cik=n.owner_cik and o.trade_date=n.trade_date and o.trade_code=n.trade_code and n.filing_date>o.filing_date where o.is_restated and o.trade_code in ('P','S') order by hash(o.accession) limit 20")
+          show(f"select count(*) amended, count(*) filter (exists (from {t} r where r.is_restated and r.issuer_cik=a.issuer_cik and r.owner_cik=a.owner_cik and r.trade_date=a.trade_date)) paired from {t} a where is_amendment")
           show(f"select issuer_name, trade_date, shares, price_per_share, shares*price_per_share v, owner_name, owner_relationship, accession from {t} where trade_code='S' and price_per_share<10000 and price_per_share<>shares and not is_restated order by v desc limit 30")
           show(f"select issuer_name, trade_date, shares, price_per_share, shares*price_per_share v, owner_name, owner_relationship, accession from {t} where trade_code='P' and price_per_share<10000 and price_per_share<>shares and not is_restated order by v desc limit 40")
           show(f"select issuer_name, count(*), max(price_per_share), median(shares) from {t} where trade_code in ('P','S') and price_per_share>=10000 group by 1 order by 2 desc limit 25")
