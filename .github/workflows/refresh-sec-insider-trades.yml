@@ -136,41 +136,33 @@ jobs:
           print("page blocks: average", sum(sizes) // len(sizes), "largest", max(sizes), "bytes")
           PY
 
-      - name: Compare a sample with the SEC's own filings (temporary)
+      - name: Look at price footnotes (temporary)
         if: github.ref != 'refs/heads/main'
         run: |
-          uv run --frozen python - "$RUNNER_TEMP/sec/build/generation/sec_insider_trades.parquet" <<'PY'
-          import re, sys, time, urllib.request
-          import xml.etree.ElementTree as ET
-          import duckdb
-          t = f"'{sys.argv[1]}'"
-          picks = duckdb.sql(f"select issuer_cik, accession from (select distinct issuer_cik, accession from {t}) order by hash(accession || 'x') limit 15").fetchall()
-          same = trades = 0
-          for cik, acc in picks:
-              url = f"https://www.sec.gov/Archives/edgar/data/{int(cik)}/{acc}.txt"
-              req = urllib.request.Request(url, headers={"User-Agent": "SpicyGov/1.0 (https://spicygov.ai; contact@spicygov.ai)"})
-              body = urllib.request.urlopen(req, timeout=30).read().decode("utf-8", "replace")
-              root = ET.fromstring(re.search(r"<ownershipDocument>.*?</ownershipDocument>", body, re.S)[0])
-              def val(node, path):
-                  found = node.find(path)
-                  return None if found is None or not (found.text or "").strip() else found.text.strip()
-              num = lambda x: None if x is None else round(float(x), 2)
-              real = sorted(((val(n, "transactionDate/value") or "")[:10], val(n, "transactionCoding/transactionCode") or "", num(val(n, "transactionAmounts/transactionShares/value")) or 0, num(val(n, "transactionAmounts/transactionPricePerShare/value")) or 0, val(n, "transactionAmounts/transactionAcquiredDisposedCode/value") or "") for n in root.iter("nonDerivativeTransaction"))
-              ours = sorted((d or "", c or "", round(s or 0, 2), round(p or 0, 2), a or "") for d, c, s, p, a in duckdb.sql(f"select trade_date, trade_code, shares, price_per_share, acquired_or_disposed from {t} where accession = '{acc}'").fetchall())
-              names = [val(o, "reportingOwnerId/rptOwnerName") for o in root.iter("reportingOwner")]
-              ourname = duckdb.sql(f"select any_value(owner_name), any_value(owner_count), any_value(is_planned_10b5_1) from {t} where accession = '{acc}'").fetchone()
-              ok = real == ours and ourname[0] in names and ourname[1] == len(names)
-              same += ok; trades += len(ours)
-              if not ok: print("DIFF", acc, real[:4], ours[:4], names, ourname)
-              time.sleep(0.2)
-          print(same, "of", len(picks), "reports match,", trades, "trades")
-          show = lambda q: duckdb.sql(q).show(max_rows=60, max_width=250, max_col_width=40)
-          show(f"select o.issuer_name, o.trade_date, o.trade_code, o.shares, o.price_per_share, n.shares new_shares, n.price_per_share new_price, o.filing_date, n.filing_date new_filed, o.accession, n.accession new_acc from {t} o join {t} n on n.is_amendment and o.issuer_cik=n.issuer_cik and o.owner_cik=n.owner_cik and o.trade_date=n.trade_date and o.trade_code=n.trade_code and n.filing_date>o.filing_date where o.is_restated and o.trade_code in ('P','S') order by hash(o.accession) limit 20")
-          show(f"select count(*) amended, count(*) filter (exists (from {t} r where r.is_restated and r.issuer_cik=a.issuer_cik and r.owner_cik=a.owner_cik and r.trade_date=a.trade_date)) paired from {t} a where is_amendment")
-          show(f"select issuer_name, trade_date, shares, price_per_share, shares*price_per_share v, owner_name, owner_relationship, accession from {t} where trade_code='S' and price_per_share<10000 and price_per_share<>shares and not is_restated order by v desc limit 30")
-          show(f"select issuer_name, trade_date, shares, price_per_share, shares*price_per_share v, owner_name, owner_relationship, accession from {t} where trade_code='P' and price_per_share<10000 and price_per_share<>shares and not is_restated order by v desc limit 40")
-          show(f"select issuer_name, count(*), max(price_per_share), median(shares) from {t} where trade_code in ('P','S') and price_per_share>=10000 group by 1 order by 2 desc limit 25")
-          show(f"select security_title, count(*) from {t} where trade_code in ('P','S') group by 1 order by 2 desc limit 25")
+          uv run --frozen python - "$RUNNER_TEMP/sec/files" <<'PY'
+          import sys, zipfile, pathlib, duckdb
+          con = duckdb.connect()
+          made = False
+          for z in sorted(pathlib.Path(sys.argv[1]).glob("*.zip")):
+              a = zipfile.ZipFile(z)
+              for m in ("SUBMISSION", "NONDERIV_TRANS", "FOOTNOTES"):
+                  f = a.extract(m + ".tsv", "/tmp/probe")
+                  cols = {"SUBMISSION": "ACCESSION_NUMBER, ISSUERNAME", "NONDERIV_TRANS": "ACCESSION_NUMBER, SECURITY_TITLE, TRANS_CODE, TRANS_SHARES, TRANS_PRICEPERSHARE, TRANS_SHARES_FN, TRANS_PRICEPERSHARE_FN", "FOOTNOTES": "*"}[m]
+                  q = f"select {cols} from read_csv('{f}', delim='\t', header=true, all_varchar=true, quote='', escape='', null_padding=true, max_line_size=10000000)"
+                  con.execute(f"insert into {m} {q}" if made else f"create table {m} as {q}")
+              made = True
+          show = lambda q: con.sql(q).show(max_rows=80, max_width=600, max_col_width=420)
+          show("describe FOOTNOTES")
+          show("select TRANS_PRICEPERSHARE_FN fn, count(*) n from NONDERIV_TRANS group by 1 order by 2 desc limit 12")
+          con.execute("""create table t as select s.ISSUERNAME name, n.*, (select string_agg(FOOTNOTE_TXT, ' | ') from FOOTNOTES f where f.ACCESSION_NUMBER = n.ACCESSION_NUMBER and list_contains(regexp_extract_all(n.TRANS_PRICEPERSHARE_FN, 'F[0-9]+'), f.FOOTNOTE_ID)) note,
+            regexp_matches(SECURITY_TITLE, '(?i)depositary|\\bADSs?\\b|\\bADRs?\\b') ads_title
+            from NONDERIV_TRANS n join SUBMISSION s using (ACCESSION_NUMBER) where TRANS_CODE in ('P','S')""")
+          con.execute("create view m as from t where regexp_matches(note, '(?i)depositary|\\bADSs?\\b|\\bADRs?\\b')")
+          show("select ads_title, count(*) n, count(distinct name) companies from m group by 1")
+          show("select name, count(*) n, any_value(SECURITY_TITLE) title, any_value(note) note from m where not ads_title group by 1 order by 2 desc limit 45")
+          show("select SECURITY_TITLE, TRANS_SHARES, TRANS_PRICEPERSHARE, TRANS_SHARES_FN, TRANS_PRICEPERSHARE_FN, note from t where name ilike 'saverone%' limit 12")
+          show("select name, TRANS_SHARES, TRANS_PRICEPERSHARE, TRANS_SHARES_FN, TRANS_PRICEPERSHARE_FN, note from t where name ilike 'john hancock ga senior%' limit 5")
+          show("select f.* from FOOTNOTES f join SUBMISSION s using (ACCESSION_NUMBER) where ISSUERNAME ilike 'saverone%' limit 12")
           PY
 
       - name: Dry run, then publish
