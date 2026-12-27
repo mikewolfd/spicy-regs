@@ -25,7 +25,7 @@
       "logicalType": "object",
       "physicalType": "parquet",
       "businessName": "OPM Plum Book political appointees",
-      "description": "Occupied statutory political-appointee executive positions (PAS, PA, NA, SC; excluding career CA and vacant seats) from OPM Plum SPA CSV/JSON and GovInfo GPO-PLUMBOOK-2024.pdf.",
+      "description": "Named political appointees (PAS, PA, NA, SC; excluding career CA and vacant seats) from OPM Plum SPA CSV/JSON and GovInfo GPO-PLUMBOOK-2024.pdf. 3,024 of the 6,813 had already left the position. Those rows have a vacate_date. The newest date in OPM's file is June 15, 2026, so it can't show later changes.",
       "properties": [
         {
           "name": "position_record_id",
@@ -199,6 +199,32 @@
           "description": "Statutory term expiration date when fixed-term."
         },
         {
+          "name": "position_status",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "OPM's status, as published: Filled, or Historical when the named person has left this position. A person can be Historical here and Filled in another row. Empty for rows from the printed book."
+        },
+        {
+          "name": "vacate_date",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Date the named person left the position, from OPM. Someone with a date here no longer held the position; empty means OPM gave no departure date, not that the person is still there today."
+        },
+        {
           "name": "publication_date",
           "logicalType": "string",
           "physicalType": "Utf8",
@@ -238,7 +264,7 @@
           "description": "JSON provenance locator retaining source URL, SHA-256, page or row index."
         }
       ],
-      "dataGranularityDescription": "One occupied political-appointee executive position row keyed by position_record_id.",
+      "dataGranularityDescription": "One political appointee in one executive position, current or past, keyed by position_record_id.",
       "tags": [
         "subject:reference",
         "coverage:not_a_range"
@@ -252,7 +278,7 @@
         {
           "vendor": "spicy-regs",
           "property": "arrowSchemaSha256",
-          "value": "2e7d61a598f7be7606e995727e3c497acc5ffff48f1ce2bd683c6a398be388ce"
+          "value": "649c0af6df441767fbed2729d55325635a14c2e4502814626797605a6712aeae"
         },
         {
           "vendor": "spicy-regs",
@@ -300,7 +326,7 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "088748017a365a0e53e0170b5f39b1d3f47a5fe7191c34e420aa8f3d7853bd59"
+      "value": "4c52c9e71c39885489f48cb5cf9c26089b69ab5863d559079a781aad448d42f9"
     },
     {
       "vendor": "spicy-regs",

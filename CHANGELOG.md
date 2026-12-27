@@ -9,6 +9,12 @@ Entries link to the pull request that introduced the change.
 
 ### Added
 
+- **Nine more ZIP Codes with a congressional district.** American Samoa and the Northern
+  Mariana Islands were missing from the ZIP Code tables, with five ZIP Codes in Alaska,
+  Wyoming and Washington, DC.
+- **When Plum Book appointees left.** `opm_plum_positions` now has OPM's `position_status`
+  and `vacate_date`. Before, 3,024 of its 6,813 rows, such as the Librarian of Congress who
+  left on May 8, 2025, looked like current appointees. Row identifiers don't change.
 - **SEC enforcement actions.** `sec_enforcement_actions` lists the administrative proceedings,
   court cases and trading suspensions on the SEC's site since 1995, with the names, dates,
   release numbers and links that the SEC gives.

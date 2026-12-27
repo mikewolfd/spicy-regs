@@ -2107,7 +2107,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "How the district was assigned. `hud_tract_shares_on_census_blocks`: HUD's address shares by tract, placed on the Census block file. `hud_district_file`: HUD's own ZIP-to-district file, where the tracts couldn't be placed or only that file agrees with 2020 housing."
+          "description": "How the district was assigned. `hud_tract_shares_on_census_blocks`: HUD's address shares by tract, placed on the Census block file. `hud_district_file`: HUD's own ZIP-to-district file, where the tracts couldn't be placed or only that file agrees with 2020 housing. `hud_county_file`: HUD's ZIP-to-county file, for ZIP Codes that HUD lists nowhere else, in a state or territory with one district."
         },
         {
           "name": "census_housing_share",
@@ -2687,7 +2687,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "How the district was assigned. `hud_tract_shares_on_census_blocks`: HUD's address shares by tract, placed on the Census block file. `census_zip_area_housing`: 2020 housing in the ZIP's own Census area, where HUD puts the ZIP in the wrong tract. `hud_district_file`: HUD's own ZIP-to-district file."
+          "description": "How the district was assigned. `hud_tract_shares_on_census_blocks`: HUD's address shares by tract, placed on the Census block file. `census_zip_area_housing`: 2020 housing in the ZIP's own Census area, where HUD puts the ZIP in the wrong tract. `hud_district_file`: HUD's own ZIP-to-district file. `hud_county_file`: HUD's ZIP-to-county file, for ZIP Codes that HUD lists nowhere else, in a state or territory with one district."
         },
         {
           "name": "census_housing_share",
@@ -3344,7 +3344,7 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "088748017a365a0e53e0170b5f39b1d3f47a5fe7191c34e420aa8f3d7853bd59"
+      "value": "4c52c9e71c39885489f48cb5cf9c26089b69ab5863d559079a781aad448d42f9"
     },
     {
       "vendor": "spicy-regs",

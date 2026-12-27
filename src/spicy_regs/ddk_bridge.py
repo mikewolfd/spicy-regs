@@ -3701,12 +3701,13 @@ def _extract_ddk_relationships(
 
         reason_text = str(join.get("reason") or "").strip()
         meaning = reason_text or f"Join {child}({', '.join(child_cols)}) to {parent}({', '.join(parent_cols)})."
+        source: dict[str, Any] = {
+            "dataset": _normalize_dataset_alias(child),
+            "paths": [[{"field": col}] for col in child_cols],
+        }
         rel_doc: dict[str, Any] = {
             "id": rel_id,
-            "source": {
-                "dataset": _normalize_dataset_alias(child),
-                "paths": [[{"field": col}] for col in child_cols],
-            },
+            "source": source,
             "target": {
                 "dataset": _normalize_dataset_alias(parent),
                 "paths": [[{"field": col}] for col in parent_cols],
@@ -3720,7 +3721,7 @@ def _extract_ddk_relationships(
         }
         if child_filter:
             clauses = [{"field": field, "equals": value} for field, value in child_filter]
-            rel_doc["source"]["when"] = clauses[0] if len(clauses) == 1 else {"all": clauses}
+            source["when"] = clauses[0] if len(clauses) == 1 else {"all": clauses}
         if unresolved_reason is not None:
             rel_doc["unresolvedReason"] = unresolved_reason
         relationships.append(rel_doc)

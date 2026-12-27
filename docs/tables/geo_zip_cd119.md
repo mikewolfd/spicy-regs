@@ -12,7 +12,7 @@ Which district of the 119th Congress (2025 to January 3, 2027) each ZIP Code is 
 
 **Coverage.** Not a range. One quarterly HUD USPS release, on the district lines of the 119th Congress, across the 50 states, District of Columbia, and U.S. territories. *(measured 2026-12-26)*
 
-**Data quality.** Measured 2026-12-26 on the 2026Q3 build, 39,347 ZIP Codes. The main district is the one with the most 2020 housing for all but 110 of the ZIP Codes that can be checked (0.65% of housing units); most of those are close splits. In HUD's own file it was 611 (2.7%). Three ZIP Codes (06059, 23173, 78656) have no main district, because neither HUD file agrees with the housing. 15 ZIP Codes use HUD's district file. ZIP Codes without a Census ZIP area, such as PO box ZIP Codes, can't be checked. Some Washington, DC mail goes to offices in Maryland or Virginia, so the district's state can differ from state_abbr.
+**Data quality.** Measured 2026-12-27 on the 2026Q3 build, 39,356 ZIP Codes. The main district is the one with the most 2020 housing for all but 110 of the ZIP Codes that can be checked (0.65% of housing units); most of those are close splits. In HUD's own file it was 611 (2.7%). Three ZIP Codes (06059, 23173, 78656) have no main district, because neither HUD file agrees with the housing. 15 ZIP Codes use HUD's district file and nine its county file. ZIP Codes without a Census ZIP area, such as PO box ZIP Codes, can't be checked. Some Washington, DC mail goes to offices in Maryland or Virginia, so the district's state can differ from state_abbr.
 
 - **Parquet file:** `geo_zip_cd119.parquet`
 - **MCP `query_sql` support:** Configured; requires an available artifact.
@@ -44,7 +44,7 @@ Which district of the 119th Congress (2025 to January 3, 2027) each ZIP Code is 
 | `raw_source_sha256` | `VARCHAR` | Exact SHA-256 digest (sha256:<hex>) of the upstream HUD User API JSON response the row was read from. |
 | `geography_authority` | `VARCHAR` | RefSpec geography authority resource identifier governing the GEOID composition rules. |
 | `congress` | `INTEGER` | The Congress whose district lines these are. The 119th ends on January 3, 2027, and several states have new districts after it. |
-| `district_method` | `VARCHAR` | How the district was assigned. `hud_tract_shares_on_census_blocks`: HUD's address shares by tract, placed on the Census block file. `hud_district_file`: HUD's own ZIP-to-district file, where the tracts couldn't be placed or only that file agrees with 2020 housing. |
+| `district_method` | `VARCHAR` | How the district was assigned. `hud_tract_shares_on_census_blocks`: HUD's address shares by tract, placed on the Census block file. `hud_district_file`: HUD's own ZIP-to-district file, where the tracts couldn't be placed or only that file agrees with 2020 housing. `hud_county_file`: HUD's ZIP-to-county file, for ZIP Codes that HUD lists nowhere else, in a state or territory with one district. |
 | `census_housing_share` | `DOUBLE` | Share of the ZIP area's 2020 housing units that the Census block file puts in this district. NULL for ZIP Codes with no Census ZIP area (ZCTA) or no housing, such as PO box ZIP Codes. |
 | `hud_primary_district_geoid` | `VARCHAR` | The main district HUD's own ZIP-to-district file states for this ZIP Code. It can follow lines used before 2023, so use it only to compare. NULL where that file has no district for the ZIP Code. |
 | `census_source_sha256` | `VARCHAR` | SHA-256 digest (sha256:<hex>) of the table of Census blocks by tract, ZIP area and district that placed the tracts. |

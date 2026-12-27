@@ -4,9 +4,9 @@
 
 **OPM Plum Book political appointees**
 
-Occupied statutory political-appointee executive positions (PAS, PA, NA, SC; excluding career CA and vacant seats) from OPM Plum SPA CSV/JSON and GovInfo GPO-PLUMBOOK-2024.pdf.
+Named political appointees (PAS, PA, NA, SC; excluding career CA and vacant seats) from OPM Plum SPA CSV/JSON and GovInfo GPO-PLUMBOOK-2024.pdf. 3,024 of the 6,813 had already left the position. Those rows have a vacate_date. The newest date in OPM's file is June 15, 2026, so it can't show later changes.
 
-**One row.** One occupied political-appointee executive position row keyed by position_record_id.
+**One row.** One political appointee in one executive position, current or past, keyed by position_record_id.
 
 **Coverage.** Not a range. Pinned snapshot of occupied statutory political-appointee executive positions (PAS, PA, NA, SC; career CA and vacant seats excluded) from OPM Plum Reporting and GovInfo GPO-PLUMBOOK-2024. *(measured 2026-12-23)*
 
@@ -30,6 +30,8 @@ Occupied statutory political-appointee executive positions (PAS, PA, NA, SC; exc
 | `location` | `VARCHAR` | Duty station city and state. |
 | `incumbent_start_date` | `VARCHAR` | Reported incumbent start date when available. |
 | `expiration_date` | `VARCHAR` | Statutory term expiration date when fixed-term. |
+| `position_status` | `VARCHAR` | OPM's status, as published: Filled, or Historical when the named person has left this position. A person can be Historical here and Filled in another row. Empty for rows from the printed book. |
+| `vacate_date` | `VARCHAR` | Date the named person left the position, from OPM. Someone with a date here no longer held the position; empty means OPM gave no departure date, not that the person is still there today. |
 | `publication_date` | `VARCHAR` | Plum Book or SPA snapshot publication date. |
 | `source_format` | `VARCHAR` | Ingested source format (opm_spa_csv, opm_spa_json, or govinfo_pdf). |
 | `source_locator_json` | `VARCHAR` | JSON provenance locator retaining source URL, SHA-256, page or row index. |

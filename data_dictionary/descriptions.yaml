@@ -20954,12 +20954,13 @@ tables:
     subject: reference
     identity_columns:
     - position_record_id
-    summary: Occupied statutory political-appointee executive positions (PAS, PA, NA, SC; excluding career
-      CA and vacant seats) from OPM Plum SPA CSV/JSON and GovInfo GPO-PLUMBOOK-2024.pdf.
+    summary: Named political appointees (PAS, PA, NA, SC; excluding career CA and vacant seats) from OPM Plum
+      SPA CSV/JSON and GovInfo GPO-PLUMBOOK-2024.pdf. 3,024 of the 6,813 had already left the position. Those
+      rows have a vacate_date. The newest date in OPM's file is June 15, 2026, so it can't show later changes.
     coverage: Not a range. Pinned snapshot of occupied statutory political-appointee executive positions
       (PAS, PA, NA, SC; career CA and vacant seats excluded) from OPM Plum Reporting and GovInfo GPO-PLUMBOOK-2024.
     measured_on: '2026-12-23'
-    grain: One occupied political-appointee executive position row keyed by position_record_id.
+    grain: One political appointee in one executive position, current or past, keyed by position_record_id.
     columns:
       position_record_id: Deterministic SHA-256 identifier for the occupied appointee position.
       agency_name: Cabinet department or independent federal agency name.
@@ -20975,6 +20976,10 @@ tables:
       location: Duty station city and state.
       incumbent_start_date: Reported incumbent start date when available.
       expiration_date: Statutory term expiration date when fixed-term.
+      position_status: "OPM's status, as published: Filled, or Historical when the named person has left this
+        position. A person can be Historical here and Filled in another row. Empty for rows from the printed book."
+      vacate_date: Date the named person left the position, from OPM. Someone with a date here no longer held
+        the position; empty means OPM gave no departure date, not that the person is still there today.
       publication_date: Plum Book or SPA snapshot publication date.
       source_format: Ingested source format (opm_spa_csv, opm_spa_json, or govinfo_pdf).
       source_locator_json: JSON provenance locator retaining source URL, SHA-256, page or row index.
@@ -21093,12 +21098,12 @@ tables:
       the 119th Congress, across the 50 states, District of Columbia, and
       U.S. territories.
     data_quality: >-
-      Measured 2026-12-26 on the 2026Q3 build, 39,347 ZIP Codes. The main
+      Measured 2026-12-27 on the 2026Q3 build, 39,356 ZIP Codes. The main
       district is the one with the most 2020 housing for all but 110 of the ZIP
       Codes that can be checked (0.65% of housing units); most of those are
       close splits. In HUD's own file it was 611 (2.7%). Three ZIP Codes (06059,
       23173, 78656) have no main district, because neither HUD file agrees with
-      the housing. 15 ZIP Codes use HUD's district file. ZIP Codes without a
+      the housing. 15 ZIP Codes use HUD's district file and nine its county file. ZIP Codes without a
       Census ZIP area, such as PO box ZIP Codes, can't be checked. Some
       Washington, DC mail goes to offices in Maryland or Virginia, so the
       district's state can differ from state_abbr.
@@ -21129,7 +21134,7 @@ tables:
       raw_source_sha256: Exact SHA-256 digest (sha256:<hex>) of the upstream HUD User API JSON response the row was read from.
       geography_authority: RefSpec geography authority resource identifier governing the GEOID composition rules.
       congress: The Congress whose district lines these are. The 119th ends on January 3, 2027, and several states have new districts after it.
-      district_method: "How the district was assigned. `hud_tract_shares_on_census_blocks`: HUD's address shares by tract, placed on the Census block file. `hud_district_file`: HUD's own ZIP-to-district file, where the tracts couldn't be placed or only that file agrees with 2020 housing."
+      district_method: "How the district was assigned. `hud_tract_shares_on_census_blocks`: HUD's address shares by tract, placed on the Census block file. `hud_district_file`: HUD's own ZIP-to-district file, where the tracts couldn't be placed or only that file agrees with 2020 housing. `hud_county_file`: HUD's ZIP-to-county file, for ZIP Codes that HUD lists nowhere else, in a state or territory with one district."
       census_housing_share: Share of the ZIP area's 2020 housing units that the Census block file puts in this district. NULL for ZIP Codes with no Census ZIP area (ZCTA) or no housing, such as PO box ZIP Codes.
       hud_primary_district_geoid: The main district HUD's own ZIP-to-district file states for this ZIP Code. It can follow lines used before 2023, so use it only to compare. NULL where that file has no district for the ZIP Code.
       census_source_sha256: SHA-256 digest (sha256:<hex>) of the table of Census blocks by tract, ZIP area and district that placed the tracts.
@@ -21161,7 +21166,7 @@ tables:
       have new districts in the 120th: Alabama, California, Florida, Louisiana,
       North Carolina, Ohio, Tennessee, Texas and Utah.
     data_quality: >-
-      Measured 2026-12-26 on the 2026Q3 addresses, 39,347 ZIP Codes in each
+      Measured 2026-12-27 on the 2026Q3 addresses, 39,356 ZIP Codes in each
       Congress. 2,849 ZIP Codes have another main district in the 120th than in
       the 119th, all but one in the nine states that changed (42223, Fort
       Campbell, reaches into Tennessee). The main district isn't the one with the
@@ -21200,7 +21205,7 @@ tables:
       source_sha256: "SHA-256 digest (sha256:<hex>) of the HUD file the addresses came from."
       raw_source_sha256: "SHA-256 digest (sha256:<hex>) of the HUD response the row was read from."
       geography_authority: "RefSpec identifier of the rules for composing geographic codes."
-      district_method: "How the district was assigned. `hud_tract_shares_on_census_blocks`: HUD's address shares by tract, placed on the Census block file. `census_zip_area_housing`: 2020 housing in the ZIP's own Census area, where HUD puts the ZIP in the wrong tract. `hud_district_file`: HUD's own ZIP-to-district file."
+      district_method: "How the district was assigned. `hud_tract_shares_on_census_blocks`: HUD's address shares by tract, placed on the Census block file. `census_zip_area_housing`: 2020 housing in the ZIP's own Census area, where HUD puts the ZIP in the wrong tract. `hud_district_file`: HUD's own ZIP-to-district file. `hud_county_file`: HUD's ZIP-to-county file, for ZIP Codes that HUD lists nowhere else, in a state or territory with one district."
       census_housing_share: "Share of the ZIP area's 2020 housing units in this district. NULL for ZIP Codes with no Census ZIP area (ZCTA) or no housing, such as PO box ZIP Codes."
       census_source_sha256: "SHA-256 digest (sha256:<hex>) of the table of Census blocks by tract, ZIP area and district that placed the tracts."
   geo_zip_county:
