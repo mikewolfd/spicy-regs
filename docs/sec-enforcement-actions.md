@@ -11,4 +11,4 @@
   people and companies can share a name, so a match by name is not proof that two records are about the same one.
 - **Releases, not cases.** One case can have several releases. `file_number` groups administrative ones.
 - **Checks.** Each list has to hold as many different releases as the SEC says. If a release is added while the pages
-  are read, the workflow reads that list again.
+  are read, the workflow reads that list again. An empty list, or a release without a number, stops the refresh.

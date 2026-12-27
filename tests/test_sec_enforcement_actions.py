@@ -76,8 +76,13 @@ def test_build_keeps_names_numbers_and_links(tmp_path):
         ),
         ({"litigation_releases_0": page(1, "Someday|" + release("/x", "A", "1"))}, "unreadable date"),
         ({"litigation_releases_0": page(1, "Dec. 30, 2026|" + release("/x", "A", "1"))}, "after it was read"),
+        ({"trading_suspensions_0": page(0).replace("1 to", "0 to")}, "trading-suspensions is empty"),
+        (
+            {"litigation_releases_0": page(1, "May 3, 2026|" + release("/x", "A", "1").replace("No.", "Id:"))},
+            "without a release number",
+        ),
     ],
 )
-def test_a_short_or_shifted_list_stops_the_build(tmp_path, changes, message):
+def test_a_short_shifted_or_changed_list_stops_the_build(tmp_path, changes, message):
     with pytest.raises(ValueError, match=message):
         build(pages(tmp_path, **changes), tmp_path / "out", observed_at=STAMP, archive_root=tmp_path / "raw")
