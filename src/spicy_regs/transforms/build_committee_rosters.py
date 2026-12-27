@@ -11,7 +11,8 @@ Senate's ``cvc_member_data.xml``: two keyless requests for the current Congress
 only, because that is the only Congress those files describe. The House file
 states its Congress and the reader proves it against the request; the Senate
 file states none, so its rows carry the caller's Congress with
-``congress_basis = caller``. A vacancy, and a seated member whose only
+``congress_basis = caller``, once :func:`_senate_seats_unproved` finds that its
+seats are that Congress's. A vacancy, and a seated member whose only
 assignment is the file's ``<committee rank=""/>`` placeholder, have no row.
 Needs an api.data.gov key for the two Congress.gov routes; the chamber files
 are keyless.
@@ -58,6 +59,7 @@ import json
 import os
 from collections import Counter
 from collections.abc import Callable, Mapping
+from datetime import date, timedelta
 from pathlib import Path
 from typing import Any, NamedTuple, Protocol
 
@@ -81,7 +83,8 @@ from spicy_docs.transport.credentials import CredentialRefusedError, scrub_crede
 from spicy_regs.phase_log import annotate
 from spicy_regs.sources import r2
 from spicy_regs.sources.congress_bills import API_KEY_ENV_VARS, _resolve_api_key
-from spicy_regs.transforms.congress_scope import current_congress
+from spicy_regs.transforms.build_geo_crosswalks import congress_dates
+from spicy_regs.transforms.congress_scope import CONGRESS_BOUNDARY_OVERLAP_DAYS, current_congress, opening_congress
 from spicy_regs.transforms.congress_walk import ListingSource, PerRunCap, walk_route
 from spicy_regs.transforms.directory_rosters import (
     ARCHIVED_CHAMBER_FILES,
@@ -156,6 +159,17 @@ NAME = "committees"
 ASSIGNMENTS = "committee_assignments"
 ENTRIES = "committee_directory_entries"
 TRUE = "true"
+
+
+class SenateSeatsUnproved(RuntimeError):
+    """The new Congress is past its first weeks and no Senate file has yet shown its seats.
+
+    Raised once every output is written, carrying them (``outputs``): the rollup publishes them, then fails the run.
+    """
+
+    def __init__(self, congress: int, outputs: tuple[Path, Path, Path]) -> None:
+        super().__init__(f"No Senate committee seats could be established for Congress {congress}; the rest was built")
+        self.outputs = outputs
 
 
 class HeldCommittee(NamedTuple):
@@ -279,7 +293,7 @@ def _committee_rows(
     return rows
 
 
-def _has_prior_chamber_rows(prior_file: Path | None, chamber: str) -> bool:
+def _has_prior_chamber_rows(prior_file: Path | None, chamber: str, congress: int | None = None) -> bool:
     if prior_file is None or not prior_file.exists():
         return False
     import duckdb
@@ -289,15 +303,46 @@ def _has_prior_chamber_rows(prior_file: Path | None, chamber: str) -> bool:
         return False
     with duckdb.connect() as con:
         return con.execute(
-            "SELECT 1 FROM read_parquet(?) WHERE chamber = ? LIMIT 1", [str(prior_file), chamber]
+            "SELECT 1 FROM read_parquet(?) WHERE chamber = ? AND congress = coalesce(?, congress) LIMIT 1",
+            [str(prior_file), chamber, None if congress is None else str(congress)],
         ).fetchone() is not None
 
 
+def _senate_seats_unproved(senators: Any, terms: list[dict], congress: int, today: date) -> str | None:
+    """Why the Senate file's seats are not shown to be ``congress``'s, or ``None`` when they are.
+
+    The file is written again every morning whatever it holds, so its date and Last-Modified say nothing. Its
+    members change before its seats do: on January 16, 2013 it listed all 13 new senators, none with a committee,
+    beside the 112th's 391 seats of the other senators, unchanged. So the proof is the new senators' own seats, which
+    only this Congress can have given them: more than half of each party's, since each party fills its seats in a
+    resolution of its own and a senator sworn in late waits for one. An Independent sits through one of the two, and
+    a senator who joins after the first weeks says nothing: Mark Kelly had no committee for his first in 2020.
+    """
+    first = congress_dates(congress)[0]
+    opens = first.isoformat()
+    joined_by = min(today, first + timedelta(days=CONGRESS_BOUNDARY_OVERLAP_DAYS)).isoformat()
+    outgoing = {term["bioguide_id"] for term in terms if term["term_start"] < opens <= term["term_end"]}
+    parties: dict[str, set[str]] = {}
+    for term in terms:
+        joined = opens <= term["term_start"] <= joined_by and term["term_end"] > today.isoformat()
+        if joined and term["bioguide_id"] not in outgoing:
+            parties.setdefault(term["term_party"], set()).add(term["bioguide_id"])
+    parties.pop("Independent", None)
+    if not parties:
+        return "member_terms names no new senator to tell by"
+    seated = {senator.bioguide_id for senator in senators if senator.committees}
+    counts = {party: (len(new & seated), len(new)) for party, new in sorted(parties.items())}
+    if all(2 * held > new for held, new in counts.values()):
+        return None
+    return "new senators with a committee: " + ", ".join(f"{p} {held} of {new}" for p, (held, new) in counts.items())
+
+
 def _assignment_rows(
-    rosters: RosterSource, congress: int, prior_file: Path | None, *, evidence: Any = None
+    rosters: RosterSource, congress: int, prior_file: Path | None, *, terms: list[dict], today: date,
+    evidence: Any = None,
 ) -> list[dict]:
     """Today's seats from both chamber files; a file not established (or a refused Senate read with prior Senate rows)
-    leaves its chamber's prior rows."""
+    leaves its chamber's prior rows, and so does a Senate file whose seats are not shown to be this Congress's."""
     rows: list[dict] = []
     try:
         house = rosters.acquire_house(congress=congress)
@@ -349,7 +394,23 @@ def _assignment_rows(
         roster = senate.roster
         observed_at = senate.capture.observed_at
         before = len(rows)
+        terms = [term for term in terms if term["term_type"] == "sen"]
+        if unproved := _senate_seats_unproved(roster.senators, terms, congress, today):
+            message = f"Senate file updated {roster.last_update_date} is not shown to hold Congress {congress}'s seats"
+            annotate("warning", "committee_assignments", f"{message} ({unproved}); the published Senate rows stand")
+            if evidence is not None:
+                evidence.event("senate-seats-unproved", congress=str(congress), file_date=roster.last_update_date,
+                               reason=unproved)
+            return rows
+        opens = congress_dates(congress)[0].isoformat()
+        left = {term["bioguide_id"] for term in terms} - {
+            term["bioguide_id"] for term in terms if term["term_end"] > opens
+        }
         for senator in roster.senators:
+            if senator.bioguide_id in left:
+                logger.warning("Committee assignments: {} left the Senate before Congress {}", senator.bioguide_id,
+                               congress)  # fmt: skip
+                continue
             for assignment in senator.committees:
                 rows.append(
                     shape_senate_assignment(
@@ -498,8 +559,14 @@ def build_committee_rosters(
     senate_paid_ladder: bool = False,
     max_details: int = MAX_DETAILS_PER_RUN,
     download_prior: Callable[[str, Path], bool] = r2.download,
+    today: date | None = None,
 ) -> tuple[Path, Path, Path]:
-    """Build ``committees.parquet``, ``committee_assignments.parquet`` and ``committee_directory_entries.parquet``."""
+    """Build ``committees.parquet``, ``committee_assignments.parquet`` and ``committee_directory_entries.parquet``.
+
+    :class:`SenateSeatsUnproved` is raised with all three built when a Congress past its opening weeks has no Senate seat.
+    """
+    today = today or date.today()
+    congress = current_congress(today)
     if reader is None:
         reader = CongressListingReader(budget=LIST_BUDGET, api_key=_api_key())
     if rosters is None and senate_paid_ladder:
@@ -516,7 +583,13 @@ def build_committee_rosters(
     committee_rows = _committee_rows(listed, _held_committees(priors[NAME]), reader, max_details)
 
     # 2. Today's seats, for the Congress the files describe.
-    assignment_rows = _assignment_rows(rosters, current_congress(), priors[ASSIGNMENTS], evidence=evidence)
+    terms = read_rows(published_table(output_dir, "member_terms", download_prior))
+    assignment_rows = _assignment_rows(
+        rosters, congress, priors[ASSIGNMENTS], terms=terms, today=today, evidence=evidence
+    )
+    senate_seats = any(row["chamber"] == "senate" for row in assignment_rows) or _has_prior_chamber_rows(
+        priors[ASSIGNMENTS], "senate", congress
+    )
 
     # 3. Earlier Congresses' seats, once each, from their directory editions.
     reread = {int(c) for c in os.environ.get(DIRECTORY_REREAD_ENV, "").split(",") if c.strip()}
@@ -530,8 +603,11 @@ def build_committee_rosters(
         )
         assignment_rows += seats
 
-    return (
+    outputs = (
         merge_contract_table(output_dir, NAME, committee_rows, prior_present=priors[NAME] is not None),
         merge_contract_table(output_dir, ASSIGNMENTS, assignment_rows, prior_present=priors[ASSIGNMENTS] is not None),
         merge_contract_table(output_dir, ENTRIES, entry_rows, prior_present=priors[ENTRIES] is not None),
     )
+    if not senate_seats and opening_congress(today) is None:
+        raise SenateSeatsUnproved(congress, outputs)
+    return outputs

@@ -19,7 +19,7 @@ from spicy_docs.sources.govinfo.directory_rosters import PrintedSeat, parse_dire
 
 from spicy_regs.transforms import build_committee_rosters as bcr
 from spicy_regs.transforms import directory_rosters as dr
-from tests.test_committee_rosters import StubListingReader, StubRosters
+from tests.test_committee_rosters import StubListingReader, StubRosters, settled_119th
 from tests.test_incremental_rollups import no_download, seed
 
 FIXTURES = Path(__file__).parent / "fixtures" / "govinfo_directory"
@@ -212,7 +212,7 @@ def _references_download(remote_key, local_path):
 
 @pytest.fixture(autouse=True)
 def scoped(monkeypatch):
-    monkeypatch.setattr(bcr, "current_congress", lambda: 119)
+    settled_119th(monkeypatch)
 
 
 def _build(tmp_path, directory, monkeypatch, reread=""):

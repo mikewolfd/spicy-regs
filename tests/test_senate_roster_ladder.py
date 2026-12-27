@@ -23,7 +23,7 @@ from spicy_docs.sources.zyte import ZyteTransportError
 from spicy_regs.source_evidence import CaptureEvidence
 from spicy_regs.sources.senate_roster_ladder import LadderCommitteeRosterAcquirer, is_senate_xml
 from spicy_regs.transforms import build_committee_rosters as bcr
-from tests.test_committee_rosters import StubListingReader
+from tests.test_committee_rosters import StubListingReader, settled_119th
 from tests.test_incremental_rollups import no_download
 from tests.test_source_evidence import journal
 
@@ -239,7 +239,7 @@ def test_a_byte_order_mark_before_the_xml_is_the_file():
 
 @pytest.fixture(autouse=True)
 def scoped(monkeypatch):
-    monkeypatch.setattr(bcr, "current_congress", lambda: 119)
+    settled_119th(monkeypatch)
     monkeypatch.setattr("spicy_docs.sources.walled_fetch.time.sleep", lambda _seconds: None)
 
 

@@ -112,10 +112,15 @@ def _by_code(path: Path) -> dict[str, dict]:
     return {row["system_code"]: row for row in _rows(path)}
 
 
+def settled_119th(monkeypatch):
+    """The House fixture states the 119th, and the Senate fixture's seats are its (test_senate_seats_congress.py)."""
+    monkeypatch.setattr(bcr, "current_congress", lambda today: 119)
+    monkeypatch.setattr(bcr, "_senate_seats_unproved", lambda *_: None)
+
+
 @pytest.fixture(autouse=True)
 def scoped(monkeypatch):
-    # The House fixture states the 119th; the roster leg always asks for the sitting Congress.
-    monkeypatch.setattr(bcr, "current_congress", lambda: 119)
+    settled_119th(monkeypatch)
 
 
 def _build(tmp_path, *, reader=None, rosters=None, **kw):
