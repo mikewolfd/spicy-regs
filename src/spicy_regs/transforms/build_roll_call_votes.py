@@ -109,6 +109,7 @@ from spicy_docs.sources.congress.votes import (
     ClerkRollNotServedError,
     VoteBudget,
     VoteLocator,
+    VoteMenuIdentityError,
     VoteSourceError,
     locator_from_index_entry,
     locator_from_menu_entry,
@@ -710,7 +711,7 @@ def _last_house_rolls(held: Collection[tuple[str, ...]]) -> dict[tuple[int, int]
 
 def _list_chamber(
     acquirer: VoteSource, chamber: str, congresses: Sequence[int], last_house_rolls: Mapping[tuple[int, int], int],
-    evidence: CaptureEvidence | None = None,
+    evidence: CaptureEvidence | None = None, *, senate_sessions: Collection[tuple[int, int]] = (),
 ) -> tuple[set[VoteKey], list[tuple[VoteKey, str]]]:
     """One chamber's roll calls over the Congresses in scope, and the Senate menu's withheld votes.
 
@@ -727,7 +728,10 @@ def _list_chamber(
     ``ClerkRollNotServedError``) has held no House vote yet, as every session
     does from its first day to its first vote. It lists nothing, the run goes
     on, and the empty session is journaled. A held roll the Clerk no longer
-    serves, or any other answer (a 404), still refuses the chamber.
+    serves, or any other answer (a 404), still refuses the chamber. The Senate
+    says the same by answering with an earlier session's menu (measured
+    2026-12-27: 120-1 served 119-2's); ``senate_sessions`` are those with a held
+    roll, where that answer still refuses.
     """
     keys: set[VoteKey] = set()
     withheld: list[tuple[VoteKey, str]] = []
@@ -749,7 +753,16 @@ def _list_chamber(
                         continue
                     keys.update(locator_from_index_entry(index, entry).as_vote_key() for entry in index.votes)
                 continue
-            menu = acquirer.list_senate_votes(congress, session).menu
+            try:
+                menu = acquirer.list_senate_votes(congress, session).menu
+            except VoteMenuIdentityError as error:
+                if (congress, session) in senate_sessions or error.parsed >= error.requested:
+                    raise
+                logger.info("Roll-call votes: Senate {}-{} holds no roll call yet: {}", congress, session, error)
+                if evidence is not None:
+                    evidence.event("vote-session-empty", chamber="senate", congress=congress, session=session,
+                                   statement=str(error))
+                continue
             for entry in menu.votes:
                 key = locator_from_menu_entry(menu, entry).as_vote_key()
                 if entry.data_available:
@@ -811,12 +824,14 @@ def build_roll_call_votes(
     have_prior = prior_file is not None
     held: set[tuple[str, ...]] = set() if prior_file is None else _held_votes(prior_file)
     last_house_rolls = _last_house_rolls(held)
+    senate_sessions = {(int(row[0]), int(row[2])) for row in held if row[1] == "senate"}
     listed_keys: set[VoteKey] = set()
     withheld: list[tuple[VoteKey, str]] = []
     refused_chambers: dict[str, BaseException] = {}
     for chamber in chambers:
         try:
-            keys, chamber_withheld = _list_chamber(acquirer, chamber, congresses, last_house_rolls, evidence)
+            keys, chamber_withheld = _list_chamber(acquirer, chamber, congresses, last_house_rolls, evidence,
+                                                   senate_sessions=senate_sessions)
         except _LISTING_REFUSALS as error:
             refused_chambers[chamber] = error
             logger.error("Roll-call votes: the {} listing refused, so no {} roll call is read or changed this run: {}",

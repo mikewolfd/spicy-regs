@@ -8,6 +8,7 @@ one. Getting that wrong points a January run at a Congress with no bills in it.
 from __future__ import annotations
 
 from datetime import date, timedelta
+from pathlib import Path
 
 import pytest
 
@@ -18,6 +19,7 @@ from spicy_regs.transforms.congress_scope import (
     congresses_from_env,
     current_congress,
     default_congresses,
+    opening_congress,
     session_of,
     sessions_of,
 )
@@ -118,3 +120,23 @@ def test_congress_range_and_spicy_regs_congresses_fallback(monkeypatch):
     assert congresses_from_env() == (93, 94, 95, 119)
     monkeypatch.setenv("BILL_FAMILY_CONGRESSES", "119-117")
     assert congresses_from_env() == (119, 118, 117)
+
+
+@pytest.mark.parametrize(
+    ("day", "expected", "opening"),
+    [(date(2027, 1, 2), (119, 118), None), (date(2027, 1, 3), (120, 119), 120), (date(2027, 1, 4), (120, 119), 120),
+     (date(2027, 2, 16), (120, 119), 120), (date(2027, 2, 17), (120, 119), None)],
+)
+def test_the_120th_opens_on_january_3_2027_and_the_119th_stays(monkeypatch, day, expected, opening):
+    monkeypatch.delenv("BILL_FAMILY_CONGRESSES", raising=False)
+    monkeypatch.delenv("SPICY_REGS_CONGRESSES", raising=False)
+    assert congresses_from_env(today=day, trailing=1) == expected
+    assert opening_congress(day) == opening
+
+
+def test_no_scheduled_workflow_names_a_congress():
+    """A Congress written into a workflow is still there after January 3: scheduled runs take theirs from the date."""
+    lines = [line for path in (Path(__file__).parents[1] / ".github/workflows").glob("*.yml")
+             for line in path.read_text().splitlines() if "congresses:" in line and "||" in line]
+    assert len(lines) > 2
+    assert [line for line in lines if any(character.isdigit() for character in line)] == []

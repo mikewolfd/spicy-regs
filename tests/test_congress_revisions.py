@@ -8,6 +8,7 @@ table merge, scorecard resolution, relationship views, and Explorer navigation.
 from __future__ import annotations
 
 import hashlib
+from datetime import date
 import json
 from pathlib import Path
 from types import SimpleNamespace
@@ -541,7 +542,7 @@ def test_nominations_retains_revisions_and_isolates_older_relationships_and_view
     held, _ = _held_revision_rows(prior_file, INDEX_SPECS["nominations"])
     assert set(held) == {("119", "PN1273-8"), ("119", "PN937-10")}
     assert held[("119", "PN1273-8")].stamp == "2026-09-19T11:00:27Z"
-    assert _windows(held, [119, 118], table="nominations") == {}
+    assert _windows(held, [119, 118], table="nominations", today=date(2026, 12, 27)) == {}
     unread = _unread_prior_nominations(prior_file, held, frozenset(), [119], {("119", "PN1273-8")})
     assert [u.key for u in unread] == [("119", "PN937-10")]
 
@@ -939,7 +940,7 @@ def test_amendments_frozen_list_update_date_latest_action_probe_idempotency_and_
     import httpx
     from spicy_docs.transport.http import RetryableHTTPStatusError
 
-    monkeypatch.setenv("CONGRESS_CONGRESSES", "119")
+    monkeypatch.setenv("BILL_FAMILY_CONGRESSES", "119")
     monkeypatch.setenv("AMENDMENTS_SINCE", "2026-11-10")
     monkeypatch.setenv("AMENDMENTS_UNTIL", "2026-11-20")
 
@@ -1201,6 +1202,7 @@ def test_findings_2_3_5_6_7_strict_stub_coalescing_frozen_clears_midwalk_and_det
     tmp_path: Path, monkeypatch
 ):
     """Covers Findings 2, 3, 5, 6, and 7 in core revision modules (nominations/treaties/amendments)."""
+    monkeypatch.setenv("BILL_FAMILY_CONGRESSES", "119")
     from spicy_docs.schemas.congress_index_tables import shape_nomination, shape_treaty
     from spicy_regs.congress_revisions import (
         compatible_cross_instant_stub_completion,
@@ -1368,7 +1370,7 @@ def test_findings_2_3_5_6_7_strict_stub_coalescing_frozen_clears_midwalk_and_det
     assert sorted(r["update_date"] for r in tr_by_num["2"]) == [t_t, t_t1], "Incompatible topic treaty stub must stay"
 
     # --- Finding 5 + Finding 6 extra build_amendments cases ---
-    monkeypatch.setenv("CONGRESS_CONGRESSES", "119")
+    monkeypatch.setenv("BILL_FAMILY_CONGRESSES", "119")
     monkeypatch.setenv("AMENDMENTS_SINCE", "2026-11-10")
     monkeypatch.setenv("AMENDMENTS_UNTIL", "2026-11-25")
 

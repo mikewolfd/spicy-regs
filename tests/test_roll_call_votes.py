@@ -1978,3 +1978,52 @@ def test_an_archive_copy_or_a_refused_senate_file_is_a_ci_warning(tmp_path, scop
     build_roll_call_votes(tmp_path / "quiet", acquirer=StubVoteAcquirer(senate_rolls=(2,)), download_prior=_no_prior,
                           open_congresses=(119,))  # fmt: skip
     assert "::warning" not in capsys.readouterr().out
+
+
+class EarlierMenu(StubVoteAcquirer):
+    """LIS before a session's first vote: ``unopened`` answers with the menu of the session before it."""
+
+    unopened = (119, 2)
+
+    def list_senate_votes(self, congress, session):
+        from spicy_docs.sources.congress.votes import VoteMenuIdentityError
+
+        if (congress, session) == self.unopened:
+            raise VoteMenuIdentityError(requested=(congress, session), parsed=(119, 1))
+        return super().list_senate_votes(congress, session)
+
+
+def test_a_senate_session_answered_with_the_earlier_menu_is_empty_not_a_refusal(tmp_path, scoped):
+    """Measured 2026-12-27: ``vote_menu_120_1.xml`` answers 200 with the 119th's second session."""
+    from spicy_regs.source_evidence import CaptureEvidence
+
+    evidence = CaptureEvidence(tmp_path / "audit", "roll-call-votes")
+    paths = build_roll_call_votes(tmp_path, acquirer=EarlierMenu(house_rolls=(7,), senate_rolls=(1,)),
+                                  download_prior=_no_prior, evidence=evidence, open_congresses=(119,))
+    assert {row["vote_id"] for row in pq.read_table(paths[0]).to_pylist()} == {"119-house-1-7", "119-senate-1-1"}
+    [event] = _events(evidence, "vote-session-empty")
+    assert (event["chamber"], event["congress"], event["session"]) == ("senate", 119, 2)
+
+
+@pytest.mark.parametrize("case", ["held", "later"])
+def test_another_sessions_menu_still_refuses_the_senate(tmp_path, scoped, case):
+    """Where a roll is held, or the menu is a later session's, the answer is wrong rather than early."""
+    from spicy_docs.sources.congress.votes import VoteMenuIdentityError
+
+    from spicy_regs.transforms.build_roll_call_votes import ChamberListingRefused
+
+    first = tmp_path / "held"
+    first.mkdir()
+    build_roll_call_votes(first, acquirer=StubVoteAcquirer(senate_rolls=(1,)), download_prior=_no_prior,
+                          open_congresses=(119,))
+
+    class Wrong(StubVoteAcquirer):
+        def list_senate_votes(self, congress, session):
+            parsed = (118, 2) if case == "held" else (119, 2)
+            if session == 1:
+                raise VoteMenuIdentityError(requested=(congress, session), parsed=parsed)
+            return super().list_senate_votes(congress, session)
+
+    with pytest.raises(ChamberListingRefused):
+        build_roll_call_votes(tmp_path, acquirer=Wrong(house_rolls=(7,)), open_congresses=(119,),
+                              download_prior=_carried(first) if case == "held" else _no_prior)
