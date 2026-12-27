@@ -25,6 +25,8 @@ Covers:
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Mapping
+from contextlib import contextmanager
 from hashlib import sha256
 import json
 import os
@@ -3884,10 +3886,104 @@ def test_schema_contract_v1_offline_drift_gate() -> None:
         assert tuple(contract["forbiddenTablePrefixes"]) == remote._FORBIDDEN_TABLE_PREFIXES
 
 
+@contextmanager
+def _serve_root_with_range(
+    root: Path,
+    *,
+    redirect_paths: Mapping[str, str] | None = None,
+):
+    """Serve ``root`` over loopback HTTP with HEAD, Accept-Ranges: bytes, 206 Partial Content, and optional 302s."""
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    import threading
+
+    requests_log: list[tuple[str, str, int, int]] = []
+    lock = threading.Lock()
+    redirects = dict(redirect_paths or {})
+
+    class _Handler(BaseHTTPRequestHandler):
+        def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
+            return
+
+        def _handle(self, *, send_body: bool) -> None:
+            path = self.path.split("?", 1)[0]
+            if path in redirects:
+                self.send_response(302)
+                self.send_header("Location", redirects[path])
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                with lock:
+                    requests_log.append((self.command, path, 302, 0))
+                return
+            rel = path.lstrip("/")
+            if not rel or ".." in rel.split("/"):
+                self.send_error(404)
+                return
+            fpath = (root / rel).resolve()
+            if not fpath.is_file() or root.resolve() not in fpath.parents:
+                self.send_error(404)
+                return
+            data = fpath.read_bytes()
+            total = len(data)
+            range_hdr = self.headers.get("Range")
+            if send_body and range_hdr and range_hdr.startswith("bytes="):
+                spec = range_hdr[len("bytes=") :].split(",", 1)[0].strip()
+                start_s, _, end_s = spec.partition("-")
+                if not start_s:
+                    suffix_len = int(end_s)
+                    start = max(0, total - suffix_len)
+                    end = total - 1
+                else:
+                    start = int(start_s)
+                    end = int(end_s) if end_s else total - 1
+                end = min(end, total - 1)
+                if start < 0 or start > end or start >= total:
+                    self.send_response(416)
+                    self.send_header("Content-Range", f"bytes */{total}")
+                    self.end_headers()
+                    return
+                slice_bytes = data[start : end + 1]
+                self.send_response(206)
+                self.send_header("Accept-Ranges", "bytes")
+                self.send_header("Content-Range", f"bytes {start}-{end}/{total}")
+                self.send_header("Content-Length", str(len(slice_bytes)))
+                self.send_header("Content-Type", "application/octet-stream")
+                self.end_headers()
+                self.wfile.write(slice_bytes)
+                with lock:
+                    requests_log.append((self.command, path, 206, len(slice_bytes)))
+                return
+            self.send_response(200)
+            self.send_header("Accept-Ranges", "bytes")
+            self.send_header("Content-Length", str(total))
+            self.send_header("Content-Type", "application/octet-stream")
+            self.end_headers()
+            if send_body:
+                self.wfile.write(data)
+            with lock:
+                requests_log.append((self.command, path, 200, total if send_body else 0))
+
+        def do_HEAD(self) -> None:  # noqa: N802
+            self._handle(send_body=False)
+
+        def do_GET(self) -> None:  # noqa: N802
+            self._handle(send_body=True)
+
+    httpd = ThreadingHTTPServer(("127.0.0.1", 0), _Handler)
+    port = httpd.server_address[1]
+    thread = threading.Thread(target=httpd.serve_forever, daemon=True)
+    thread.start()
+    try:
+        yield f"http://127.0.0.1:{port}", requests_log
+    finally:
+        httpd.shutdown()
+        httpd.server_close()
+        thread.join(timeout=2.0)
+
+
 def test_ss_z44m_partition_pruned_dossier_parity_and_byte_savings(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
-    """Wave A1 (ss-z44m Parts A+B): partition-pruned + graph-pruned + HTTP Range dossier matches baseline exactly."""
+    """Wave A1 (ss-z44m Parts A+B): partition-pruned + graph-pruned + real 206 HTTP Range dossier matches baseline."""
     monkeypatch.setenv("SPICYENTITIES_ALLOW_LOOPBACK_HTTP", "1")
     remote.clear_spicyentities_remote_cache()
 
@@ -3918,7 +4014,9 @@ def test_ss_z44m_partition_pruned_dossier_parity_and_byte_savings(
             "rowGroups": 1,
         }
 
-    with _serve_root(srv_root) as (origin, seen):
+    with _serve_root_with_range(srv_root) as (origin, seen_log):
+        def _req_paths() -> set[str]:
+            return {path for _, path, _, _ in seen_log}
         pub_base = f"{origin.rstrip('/')}/spicyentities"
         for sub in (
             "entity_resolution/entity_kind=organization",
@@ -4320,7 +4418,7 @@ def test_ss_z44m_partition_pruned_dossier_parity_and_byte_savings(
         ptr = f"{pub_base}/publication.v2.json"
 
         # 1. Baseline unpruned dossier (no resolver, no HTTP Range, no graph artifacts)
-        seen.clear()
+        seen_log.clear()
         pub_full = remote.load_spicyentities_publication(pointer_url=ptr)
         # Build a baseline copy without graphArtifacts to guarantee full unpruned table download
         pub_no_graph = remote.SpicyEntitiesPublication(
@@ -4344,12 +4442,12 @@ def test_ss_z44m_partition_pruned_dossier_parity_and_byte_savings(
             enable_http_range=False,
             _publication=pub_no_graph,
         )
-        baseline_paths = {p for p, _ in seen}
+        baseline_paths = _req_paths()
         assert any("org_kind=state_registered_entity" in p for p in baseline_paths)
         assert any("relationship_type=granted_to" in p for p in baseline_paths)
 
         class _FakeHostedResolver:
-            def __init__(self, *, rel_id: str = release_id, audience: str | None = None, ready: bool = True):
+            def __init__(self, *, rel_id: str | None = release_id, audience: str | None = None, ready: bool = True):
                 self._rel_id = rel_id
                 self._audience = audience
                 self._ready = ready
@@ -4364,14 +4462,15 @@ def test_ss_z44m_partition_pruned_dossier_parity_and_byte_savings(
                     "current_entity_id": eid,
                     "entity_kind": "organization",
                     "org_kind": "sec_registrant",
-                    "release_id": self._rel_id,
                 }
+                if self._rel_id is not None:
+                    out["release_id"] = self._rel_id
                 if self._audience is not None:
                     out["audience"] = self._audience
                 return out
 
         # 2. Pruned Part A+B (cache mode, HostedResolver + graph pruning)
-        seen.clear()
+        seen_log.clear()
         pruned_cache = power.query_entity_dossier(
             entity_id="org:aep1",
             cache_dir=tmp_path / "cache_pruned",
@@ -4379,7 +4478,7 @@ def test_ss_z44m_partition_pruned_dossier_parity_and_byte_savings(
             enable_http_range=False,
             _publication=pub_full,
         )
-        pruned_paths = {p for p, _ in seen}
+        pruned_paths = _req_paths()
 
         # Exact field-for-field dossier parity (including self-loop k_lob_self + peer k_lob_peer!)
         assert {k: v for k, v in pruned_cache.items() if k != "provenance"} == {
@@ -4409,9 +4508,12 @@ def test_ss_z44m_partition_pruned_dossier_parity_and_byte_savings(
         assert not any("relationship_episodes/relationship_type=granted_to/" in p for p in pruned_paths)
         assert len(pruned_paths) < len(baseline_paths)
 
-        # 3. Pruned Part A+B + HTTP Range mode (0 bytes cached to disk, byte/field-identical!)
-        seen.clear()
+        # 3. Pruned Part A+B + real 206 Partial Content HTTP Range mode (0 bytes cached to disk, fast, identical!)
+        import time
+
+        seen_log.clear()
         range_cache_dir = tmp_path / "cache_range"
+        t0 = time.monotonic()
         pruned_range = power.query_entity_dossier(
             entity_id="org:aep1",
             cache_dir=range_cache_dir,
@@ -4420,19 +4522,42 @@ def test_ss_z44m_partition_pruned_dossier_parity_and_byte_savings(
             allow_loopback_http=True,
             _publication=pub_full,
         )
+        range_elapsed = time.monotonic() - t0
         assert {k: v for k, v in pruned_range.items() if k != "provenance"} == {
             k: v for k, v in baseline.items() if k != "provenance"
         }
         assert not range_cache_dir.exists() or list(range_cache_dir.rglob("*.parquet")) == []
-        range_paths = {p for p, _ in seen}
+        range_paths = _req_paths()
         assert not any("organizations/org_kind=state_registered_entity/" in p for p in range_paths)
         assert not any("projected_relationships/relationship_type=granted_to/" in p for p in range_paths)
         assert not any("/people.parquet" in p for p in range_paths)
+        assert any(method == "HEAD" and status == 200 for method, _, status, _ in seen_log)
+        assert any(method == "GET" and status == 206 for method, _, status, _ in seen_log)
+        assert not any(status == 501 for _, _, status, _ in seen_log)
+        assert range_elapsed < 15.0
 
-        # 4. Warming / mismatched-release resolver safely falls back to full scan with identical output
+        # 3b. Isolated entity absent from graph_nodes returns mismatched only (never scans granted_to!)
+        assert power._discover_rel_types_via_graph(
+            pub_full,
+            "org:isolated_not_in_graph",
+            cache_dir=range_cache_dir,
+            use_range=True,
+            allow_loopback_http=True,
+        ) == frozenset({"lobbies_for"})
+
+        # 3c. clear_spicyentities_remote_cache() clears _graph_mismatch_cache
+        assert power._graph_mismatch_cache
+        remote.clear_spicyentities_remote_cache()
+        assert not power._graph_mismatch_cache
+
+        # 4. Warming / mismatched / missing / blank release_id resolver safely falls back to full scan
+        for bad_rel_id in (None, "", "   ", "urn:spicyentities:release:stale"):
+            assert not power._resolver_matches_publication({"release_id": bad_rel_id}, pub_full)
         for fallback_resolver in (
             _FakeHostedResolver(ready=False),
             _FakeHostedResolver(rel_id="urn:spicyentities:release:stale"),
+            _FakeHostedResolver(rel_id=None),
+            _FakeHostedResolver(rel_id="   "),
         ):
             fb_doc = power.query_entity_dossier(
                 entity_id="org:aep1",
@@ -4449,6 +4574,30 @@ def test_ss_z44m_partition_pruned_dossier_parity_and_byte_savings(
         monkeypatch.setenv("SPICYENTITIES_DISABLE_HTTP_RANGE", "1")
         assert remote.http_range_enabled(pub_full, enable_http_range=True, allow_loopback_http=True) is False
         monkeypatch.delenv("SPICYENTITIES_DISABLE_HTTP_RANGE")
+
+        # 5b. _validate_range_parquet_url negative controls (globs, control chars, origin, scheme)
+        for bad_url in (
+            "https://data.spicygov.ai/releases/r1/a*.parquet",
+            "https://data.spicygov.ai/releases/r1/a?.parquet",
+            "https://data.spicygov.ai/releases/r1/a[0].parquet",
+            "https://data.spicygov.ai/releases/r1/a\x01.parquet",
+            "https://data.spicygov.ai/releases/r1/a\x7f.parquet",
+            "https://data.spicygov.ai/releases/r1/%2e%2e/secret.parquet",
+            "https://evil.example/releases/r1/part.parquet",
+            "http://127.0.0.1:9999/releases/r1/part.parquet",
+        ):
+            with pytest.raises(remote.SpicyEntitiesIntegrityError):
+                remote._validate_range_parquet_url(bad_url, allow_loopback_http=False)
+
+        # 5c. HTTP 302 redirect fails closed immediately inside _open_range_duckdb HEAD preflight!
+        with _serve_root_with_range(
+            srv_root,
+            redirect_paths={f"/{prefix}/people.parquet": "https://evil.example/secret.parquet"},
+        ) as (redir_origin, _):
+            redir_url = f"{redir_origin}/{prefix}/people.parquet"
+            with pytest.raises(remote.SpicyEntitiesIntegrityError, match="redirect"):
+                with remote._open_range_duckdb((redir_url,), allow_loopback_http=True):
+                    pass
 
         # 6. audience != 'publishable' from resolver fails closed!
         with pytest.raises(remote.SpicyEntitiesAudienceError, match="audience"):
@@ -4474,6 +4623,176 @@ def test_ss_z44m_partition_pruned_dossier_parity_and_byte_savings(
             )
         with pytest.raises(remote.SpicyEntitiesAudienceError, match="audience != 'publishable'"):
             remote._verify_single_parquet_publishable_audience(poison_er, "entity_resolution")
+
+        # 8. Range read on government_unit_codes / government_unit_events missing audience fails closed!
+        no_aud_gc = rel_dir / "no_aud_gc.parquet"
+        no_aud_ge = rel_dir / "no_aud_ge.parquet"
+        no_aud_er = rel_dir / "no_aud_er_gov.parquet"
+        no_aud_gu = rel_dir / "no_aud_gu.parquet"
+        with duckdb.connect() as con:
+            con.execute(
+                f"COPY (SELECT 'gov_unit:epa'::VARCHAR AS entity_id, 'gov_unit'::VARCHAR AS entity_kind, "
+                f"'active'::VARCHAR AS status, 'current'::VARCHAR AS resolution_status, "
+                f"'gov_unit:epa'::VARCHAR AS current_entity_id, 'publishable'::VARCHAR AS audience) "
+                f"TO '{no_aud_er}' (FORMAT PARQUET)"
+            )
+            con.execute(
+                f"COPY (SELECT 'gov_unit:epa'::VARCHAR AS gov_unit_id, 'EPA'::VARCHAR AS canonical_name, "
+                f"'federal_agency'::VARCHAR AS unit_kind, NULL::VARCHAR AS parent_gov_unit_id, "
+                f"NULL::DATE AS valid_from, NULL::DATE AS valid_through, 'publishable'::VARCHAR AS audience) "
+                f"TO '{no_aud_gu}' (FORMAT PARQUET)"
+            )
+            con.execute(
+                f"COPY (SELECT 'gov_unit:epa'::VARCHAR AS gov_unit_id, 'fr'::VARCHAR AS source_system, "
+                f"'EPA'::VARCHAR AS source_identifier, NULL::DATE AS valid_from, NULL::DATE AS valid_through) "
+                f"TO '{no_aud_gc}' (FORMAT PARQUET)"
+            )
+            con.execute(
+                f"COPY (SELECT 'gov_unit:epa'::VARCHAR AS gov_unit_id, 'created'::VARCHAR AS event_kind, "
+                f"DATE '1970-12-02' AS effective_on, NULL::VARCHAR AS successor_id, 'eo:1'::VARCHAR AS evidence_locator) "
+                f"TO '{no_aud_ge}' (FORMAT PARQUET)"
+            )
+        gov_tables = dict(pub_full.tables)
+        gov_tables["entity_resolution"] = remote.SpicyEntitiesTablePin(
+            "entity_resolution",
+            f"{prefix}/no_aud_er_gov.parquet",
+            f"{pub_base}/{prefix}/no_aud_er_gov.parquet",
+            sha256(no_aud_er.read_bytes()).hexdigest(),
+            no_aud_er.stat().st_size,
+            1,
+            "publishable",
+        )
+        gov_tables["government_units"] = remote.SpicyEntitiesTablePin(
+            "government_units",
+            f"{prefix}/no_aud_gu.parquet",
+            f"{pub_base}/{prefix}/no_aud_gu.parquet",
+            sha256(no_aud_gu.read_bytes()).hexdigest(),
+            no_aud_gu.stat().st_size,
+            1,
+            "publishable",
+        )
+        gov_tables["government_unit_codes"] = remote.SpicyEntitiesTablePin(
+            "government_unit_codes",
+            f"{prefix}/no_aud_gc.parquet",
+            f"{pub_base}/{prefix}/no_aud_gc.parquet",
+            sha256(no_aud_gc.read_bytes()).hexdigest(),
+            no_aud_gc.stat().st_size,
+            1,
+            "publishable",
+        )
+        gov_tables["government_unit_events"] = remote.SpicyEntitiesTablePin(
+            "government_unit_events",
+            f"{prefix}/no_aud_ge.parquet",
+            f"{pub_base}/{prefix}/no_aud_ge.parquet",
+            sha256(no_aud_ge.read_bytes()).hexdigest(),
+            no_aud_ge.stat().st_size,
+            1,
+            "publishable",
+        )
+        gov_pub = remote.SpicyEntitiesPublication(
+            pointer_url=pub_full.pointer_url,
+            base_url=pub_full.base_url,
+            prefix=pub_full.prefix,
+            release_id=pub_full.release_id,
+            lock_sha256=pub_full.lock_sha256,
+            published_at=pub_full.published_at,
+            statutory_notice=pub_full.statutory_notice,
+            privacy_audit=dict(pub_full.privacy_audit),
+            tables=gov_tables,
+            fetched_at=pub_full.fetched_at,
+            schema_version=pub_full.schema_version,
+        )
+        with pytest.raises(remote.SpicyEntitiesAudienceError, match="missing required 'audience' column"):
+            power.query_entity_dossier(
+                entity_id="gov_unit:epa",
+                cache_dir=tmp_path / "cache_gov_no_aud",
+                enable_http_range=True,
+                allow_loopback_http=True,
+                _publication=gov_pub,
+            )
+
+        # 9. Corrupt KV JSON and forbidden predicate in Range rel_type_vocab fail closed
+        for label, bad_kv, exc_cls in (
+            ("corrupt_kv", "{not-json", remote.SpicyEntitiesIntegrityError),
+            ("forbidden_kv", json.dumps(["campaign_contribution"]), remote.SpicyEntitiesAudienceError),
+        ):
+            bad_topo = rel_dir / f"{label}.parquet"
+            with duckdb.connect() as con:
+                con.execute(
+                    f"COPY (SELECT 0::INT AS edge_idx, 0::INT AS src_idx, 1::INT AS dst_idx, "
+                    f"0::SMALLINT AS rel_type_id, 97::UTINYINT AS flags, 1::INT AS episode_count) "
+                    f"TO '{bad_topo}' (FORMAT PARQUET, KV_METADATA {{'spicyentities.rel_type_vocab': '{bad_kv}'}})"
+                )
+            bad_ga = remote.SpicyEntitiesGraphArtifactsPin(
+                nodes=pub_full.graph_artifacts.nodes,  # type: ignore[union-attr]
+                topology=remote.SpicyEntitiesTablePin(
+                    "graph_topology",
+                    f"{prefix}/{label}.parquet",
+                    f"{pub_base}/{prefix}/{label}.parquet",
+                    sha256(bad_topo.read_bytes()).hexdigest(),
+                    bad_topo.stat().st_size,
+                    1,
+                    "publishable",
+                ),
+            )
+            bad_pub = remote.SpicyEntitiesPublication(
+                pointer_url=pub_full.pointer_url,
+                base_url=pub_full.base_url,
+                prefix=pub_full.prefix,
+                release_id=pub_full.release_id,
+                lock_sha256=pub_full.lock_sha256,
+                published_at=pub_full.published_at,
+                statutory_notice=pub_full.statutory_notice,
+                privacy_audit=dict(pub_full.privacy_audit),
+                tables=dict(pub_full.tables),
+                fetched_at=pub_full.fetched_at,
+                schema_version=pub_full.schema_version,
+                graph_artifacts=bad_ga,
+            )
+            with pytest.raises(exc_cls):
+                power._discover_rel_types_via_graph(
+                    bad_pub,
+                    "org:aep1",
+                    cache_dir=tmp_path / f"cache_{label}",
+                    use_range=True,
+                    allow_loopback_http=True,
+                )
+
+        # 10. _validate_derived_uc_row rejects invalid control_status and self-controller
+        with pytest.raises(remote.SpicyEntitiesIntegrityError, match="control_status"):
+            power._validate_derived_uc_row(
+                ("org:a", "org:b", "derived", "v1", 0.5, 0.8, "bogus", 1, False, False, [], ["k1"], "2026-01-01", "publishable")
+            )
+        with pytest.raises(remote.SpicyEntitiesIntegrityError, match="self-controller"):
+            power._validate_derived_uc_row(
+                ("org:a", "org:a", "derived", "v1", 0.5, 0.8, "sole_majority", 1, False, False, [], ["k1"], "2026-01-01", "publishable")
+            )
+
+        # 11. Cancelled RequestBound TimeoutError propagates instead of being swallowed
+        from spicy_regs.runtime_bounds import RequestBound
+
+        for call_fn in (
+            lambda: power._probe_resolver_entity_hint(_FakeHostedResolver(), "org:aep1", pub_full),
+            lambda: power._query_entity_search_via_resolver(
+                resolver=_FakeHostedResolver(),
+                pub=pub_full,
+                cleaned_query="org:aep1",
+                entity_kind=None,
+                normalized_system=None,
+                normalized_state=None,
+                result_limit=5,
+            ),
+        ):
+            bound = RequestBound(5.0, "expired")
+            raised_in_call = False
+            with pytest.raises(TimeoutError), bound.scope():
+                bound.cancel()
+                try:
+                    call_fn()
+                except TimeoutError:
+                    raised_in_call = True
+                    raise
+            assert raised_in_call
 
 
 def test_ss_dnh4_part_c_hosted_resolver_entity_search_and_fallback(
@@ -4613,6 +4932,17 @@ def test_ss_dnh4_part_c_hosted_resolver_entity_search_and_fallback(
                         "results": rows[: kw["limit"]],
                     }
                 if kind == "person":
+                    if "lobbyist" in q and "alice" not in q:
+                        # Real Resolver.search() rejects surname-only person queries!
+                        return {
+                            "release_id": release_id,
+                            "as_of_date": "2026-12-23",
+                            "verdict": "ABSTAIN",
+                            "reason": "no_supported_match",
+                            "ambiguous": False,
+                            "result_count": 0,
+                            "results": [],
+                        }
                     return {
                         "release_id": release_id,
                         "as_of_date": "2026-12-23",
@@ -4633,6 +4963,17 @@ def test_ss_dnh4_part_c_hosted_resolver_entity_search_and_fallback(
                         ],
                     }
                 if kind == "gov_unit":
+                    if q != "environmental protection agency":
+                        # Real Resolver.search() only matches exact normalized gov_unit labels!
+                        return {
+                            "release_id": release_id,
+                            "as_of_date": "2026-12-23",
+                            "verdict": "ABSTAIN",
+                            "reason": "no_supported_match",
+                            "ambiguous": False,
+                            "result_count": 0,
+                            "results": [],
+                        }
                     return {
                         "release_id": release_id,
                         "as_of_date": "2026-12-23",
@@ -4680,7 +5021,12 @@ def test_ss_dnh4_part_c_hosted_resolver_entity_search_and_fallback(
 
             def resolve(self, **kw: Any) -> dict[str, Any]:
                 resolve_calls.append(dict(kw))
-                if kw.get("source_system") == "entity_id" and kw.get("source_identifier") == "org:sub1":
+                lim = kw.get("limit", 5)
+                if not isinstance(lim, int) or isinstance(lim, bool) or not 1 <= lim <= 25:
+                    raise ValueError("Invalid entity_kind or limit")
+                ssys = kw.get("source_system")
+                sid = kw.get("source_identifier")
+                if ssys == "entity_id" and sid == "org:sub1":
                     return {
                         "release_id": release_id,
                         "as_of_date": "2026-12-23",
@@ -4692,6 +5038,42 @@ def test_ss_dnh4_part_c_hosted_resolver_entity_search_and_fallback(
                         "org_kind": "sam_registrant",
                         "state": "DE",
                         "entity_status": "active",
+                    }
+                if ssys == "entity_id" and sid == "org:old_sub":
+                    # Mirror real Resolver._lookup(): non-hydrated redirect returns old owner name!
+                    return {
+                        "release_id": release_id,
+                        "as_of_date": "2026-12-23",
+                        "verdict": "MATCH",
+                        "entity_id": "org:old_sub",
+                        "current_entity_id": "org:sub1",
+                        "canonical_name": "OLD SUPERSEDED NAME",
+                        "entity_kind": "organization",
+                        "org_kind": "sam_registrant",
+                        "state": "TX",
+                        "entity_status": "merged",
+                    }
+                if ssys == "nppes" and sid == "1234567890":
+                    return {
+                        "release_id": release_id,
+                        "as_of_date": "2026-12-23",
+                        "verdict": "MATCH",
+                        "entity_id": "person:p1",
+                        "current_entity_id": "person:p1",
+                        "canonical_name": "Alice Lobbyist",
+                        "entity_kind": "person",
+                        "role": "lobbyist",
+                        "state": None,
+                        "entity_status": "active",
+                    }
+                if ssys == "uei" and sid == "MANY0001":
+                    return {
+                        "release_id": release_id,
+                        "as_of_date": "2026-12-23",
+                        "verdict": "AMBIGUOUS",
+                        "entity_id": None,
+                        "candidate_count": 30,
+                        "candidates": [],
                     }
                 return {"release_id": release_id, "as_of_date": "2026-12-23", "verdict": "ABSTAIN", "entity_id": None}
 
@@ -4728,12 +5110,21 @@ def test_ss_dnh4_part_c_hosted_resolver_entity_search_and_fallback(
         srv = server.build_server()
 
         # 1. Organization search bypasses 700 MB Parquet cap, returns sub-ms with 0 shard fetches!
+        warm_pub = remote.load_spicyentities_publication(pointer_url=ptr)
         seen.clear()
-        t0 = time.monotonic()
         org_res = _call_mcp_dict(
             srv,
             "entity_search",
             {"query": "Acme Operating", "entity_kind": "organization", "state": "DE", "limit": 5},
+        )
+        t0 = time.monotonic()
+        direct_res = power.query_entity_search(
+            query="Acme Operating",
+            entity_kind="organization",
+            state="DE",
+            limit=5,
+            resolver=holder["hr"],
+            _publication=warm_pub,
         )
         elapsed_ms = (time.monotonic() - t0) * 1000
         assert org_res["status"] == "ok"
@@ -4745,8 +5136,9 @@ def test_ss_dnh4_part_c_hosted_resolver_entity_search_and_fallback(
         assert org_res["results"][0]["state"] == "DE"
         assert org_res["results"][0]["match_basis"] == "fts5:bm25_and"
         assert org_res["provenance"]["resolver_v2"]["seal_sha256"] == seal_sha
+        assert direct_res["search_backend"] == "resolver_v2_sqlite"
         assert not any(".parquet" in p for p, _ in seen)
-        assert elapsed_ms < 50.0
+        assert elapsed_ms < 10.0
 
         # 2. State filter withholding exact org yields ABSTAIN (0 results)
         ny_res = _call_mcp_dict(
@@ -4757,23 +5149,38 @@ def test_ss_dnh4_part_c_hosted_resolver_entity_search_and_fallback(
         assert ny_res["search_backend"] == "resolver_v2_sqlite"
         assert ny_res["verdict"] == "ABSTAIN" and ny_res["count"] == 0
 
-        # 3. Unfiltered, person, and gov_unit all route through Resolver v2
-        for kind, expected_id in (
-            (None, "org:sub1"),
-            ("person", "person:p1"),
-            ("gov_unit", "gov_unit:us_epa"),
+        # 3. Unfiltered, person (full name), and gov_unit (exact label) all route through Resolver v2
+        for kind, q_str, expected_id in (
+            (None, "Target", "org:sub1"),
+            ("person", "Alice Lobbyist", "person:p1"),
+            ("gov_unit", "Environmental Protection Agency", "gov_unit:us_epa"),
         ):
-            args: dict[str, Any] = {"query": "Target", "limit": 5}
+            args: dict[str, Any] = {"query": q_str, "limit": 5}
             if kind is not None:
                 args["entity_kind"] = kind
             res_k = _call_mcp_dict(srv, "entity_search", args)
             assert res_k["search_backend"] == "resolver_v2_sqlite"
             assert res_k["results"][0]["entity_id"] == expected_id
 
-        # 4. OOD abstention (0 false positives)
-        ood = _call_mcp_dict(srv, "entity_search", {"query": "nonexistent zxqv corp"})
-        assert ood["search_backend"] == "resolver_v2_sqlite"
-        assert ood["verdict"] == "ABSTAIN" and ood["count"] == 0 and ood["results"] == []
+        # 3b. Contract-faithful ABSTAIN fallbacks: person surname, gov_unit partial, Ring-2 entity_id
+        person_fb = _call_mcp_dict(srv, "entity_search", {"query": "Lobbyist", "entity_kind": "person"})
+        assert person_fb["search_backend"] in ("search_entities_shards", "core_tables_fallback")
+        assert any(r["entity_id"] == "person:p1" for r in person_fb["results"])
+        gov_fb = _call_mcp_dict(srv, "entity_search", {"query": "Environmental Protection", "entity_kind": "gov_unit"})
+        assert gov_fb["search_backend"] == "core_tables_fallback"
+        assert any(r["entity_id"] == "gov_unit:us_epa" for r in gov_fb["results"])
+        ring2_fb = _call_mcp_dict(srv, "entity_search", {"query": "org:mid1"})
+        assert ring2_fb["search_backend"] in ("search_entities_shards", "core_tables_fallback")
+        assert any(r["entity_id"] == "org:mid1" for r in ring2_fb["results"])
+
+        # 4. OOD abstention (0 false positives, sub-ms, 0 Parquet hits on unfiltered & organization)
+        for ood_kind in (None, "organization"):
+            ood_args: dict[str, Any] = {"query": "nonexistent zxqv corp"}
+            if ood_kind is not None:
+                ood_args["entity_kind"] = ood_kind
+            ood = _call_mcp_dict(srv, "entity_search", ood_args)
+            assert ood["search_backend"] == "resolver_v2_sqlite"
+            assert ood["verdict"] == "ABSTAIN" and ood["count"] == 0 and ood["results"] == []
 
         # 5. MHER homonym ambiguity preserved + truncation flagged
         amb = _call_mcp_dict(srv, "entity_search", {"query": "Shared Name Corp", "limit": 1})
@@ -4781,11 +5188,28 @@ def test_ss_dnh4_part_c_hosted_resolver_entity_search_and_fallback(
         assert amb["verdict"] == "AMBIGUOUS" and amb["ambiguous"] is True
         assert amb["count"] == 1 and amb["truncated"] is True
 
-        # 6. Exact entity_id routes to resolver.resolve
-        exact_eid = _call_mcp_dict(srv, "entity_search", {"query": "org:sub1"})
+        # 6. Exact entity_id routes to resolver.resolve (including limit=50 capped to 25 + redirect rehydration!)
+        exact_eid = _call_mcp_dict(srv, "entity_search", {"query": "org:sub1", "limit": 50})
         assert exact_eid["search_backend"] == "resolver_v2_sqlite"
         assert exact_eid["results"][0]["entity_id"] == "org:sub1"
         assert exact_eid["results"][0]["match_basis"] == "exact_entity_id"
+
+        redir_eid = _call_mcp_dict(srv, "entity_search", {"query": "org:old_sub"})
+        assert redir_eid["search_backend"] == "resolver_v2_sqlite"
+        assert redir_eid["results"][0]["entity_id"] == "org:sub1"
+        assert redir_eid["results"][0]["canonical_name"] == "Acme Operating Sub LLC"
+        assert redir_eid["results"][0]["state"] == "DE"
+        assert redir_eid["results"][0]["status"] == "active"
+
+        # 6b. Unfiltered source_system='npi' expands ('npi', 'nppes') and matches person:p1!
+        npi_res = _call_mcp_dict(srv, "entity_search", {"query": "1234567890", "source_system": "npi"})
+        assert npi_res["search_backend"] == "resolver_v2_sqlite"
+        assert npi_res["results"][0]["entity_id"] == "person:p1"
+        assert npi_res["results"][0]["matched_identifier"]["source_system"] == "nppes"
+
+        # 6c. Ambiguous exact lookup with candidate_count=30 and limit=50 falls back cleanly (never silently caps at 25)
+        many_res = _call_mcp_dict(srv, "entity_search", {"query": "MANY0001", "source_system": "sam", "limit": 50})
+        assert many_res["search_backend"] == "core_tables_fallback"
 
         # 7. Poisoned audience != 'publishable' fails closed via MCP unavailable envelope
         mode["state"] = "poison_audience"

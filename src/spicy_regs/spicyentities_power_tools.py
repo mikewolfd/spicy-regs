@@ -58,6 +58,7 @@ from spicy_regs.spicyentities_client import (
     resolve_external_url,
 )
 from spicy_regs.spicyentities_remote_client import (
+    DERIVED_ULTIMATE_CONTROLLERS_STATUSES,
     MAX_POWER_DIFF_HISTORY,
     REQUIRED_AUDIENCE,
     VALID_RELATIONSHIP_FAMILIES,
@@ -68,8 +69,10 @@ from spicy_regs.spicyentities_remote_client import (
     SpicyEntitiesJsonArtifactPin,
     SpicyEntitiesPublication,
     SpicyEntitiesUnavailableError,
+    _cached_derived_uc_if_present,
     _cached_graph_artifacts_if_present,
     _cached_table_parts_if_present,
+    _escape_duckdb_glob,
     _escape_like,
     _open_hardened_duckdb,
     _open_range_duckdb,
@@ -88,6 +91,7 @@ from spicy_regs.spicyentities_remote_client import (
     load_spicyentities_publication,
     normalize_entity_id,
     parse_power_diff_index_pin,
+    register_cache_clear_hook,
     resolve_max_search_download_bytes,
     select_table_parts,
     table_parts_total_bytes,
@@ -1326,12 +1330,11 @@ def _infer_kind_for_id(entity_id: str) -> str:
 _MAX_RESOLVER_ORG_KIND_PROBES = 200
 
 
+_RANGE_WORKER_MEMORY_LIMIT = "128MB"
+
+
 def _resolver_timeout(default: float = 1.0) -> float:
-    try:
-        t = remaining_timeout(default)
-        return t if t > 0 else default
-    except Exception:
-        return default
+    return remaining_timeout(default)
 
 
 def _is_resolver_unavailable_reply(reply: Any) -> bool:
@@ -1340,9 +1343,7 @@ def _is_resolver_unavailable_reply(reply: Any) -> bool:
 
 def _resolver_matches_publication(reply: Mapping[str, Any], pub: SpicyEntitiesPublication) -> bool:
     rid = reply.get("release_id")
-    if rid is None or (isinstance(rid, str) and not rid.strip()):
-        return True
-    return str(rid).strip() == pub.release_id
+    return isinstance(rid, str) and bool(rid.strip()) and rid.strip() == pub.release_id
 
 
 def _assert_resolver_publishable_audience(obj: Mapping[str, Any]) -> None:
@@ -1370,7 +1371,7 @@ def _probe_resolver_entity_hint(
             limit=1,
             timeout=_resolver_timeout(1.0),
         )
-    except SpicyEntitiesAudienceError:
+    except (SpicyEntitiesAudienceError, TimeoutError):
         raise
     except Exception:
         return None, None, None
@@ -1388,7 +1389,7 @@ def _probe_resolver_entity_hint(
                 limit=1,
                 timeout=_resolver_timeout(1.0),
             )
-        except SpicyEntitiesAudienceError:
+        except (SpicyEntitiesAudienceError, TimeoutError):
             raise
         except Exception:
             target_reply = None
@@ -1474,7 +1475,14 @@ def _read_table_with_strategy(
         if not parts:
             return False, None
         urls = [part.url for part in parts]
-        with _open_range_duckdb(urls, allow_loopback_http=allow_loopback_http) as con:
+        expected_sizes = {part.url: part.size for part in parts}
+        with _open_range_duckdb(
+            urls,
+            expected_sizes=expected_sizes,
+            allow_loopback_http=allow_loopback_http,
+            memory_limit=_RANGE_WORKER_MEMORY_LIMIT,
+            threads=1,
+        ) as con:
             return True, query_fn(con, _sql_parquet_urls(urls))
     paths = ensure_spicyentities_table_parts_cached(
         pub, table_name, partition_filter=partition_filter, cache_dir=cache_dir
@@ -1483,6 +1491,36 @@ def _read_table_with_strategy(
         return False, None
     with _open_hardened_duckdb(paths) as con:
         return True, query_fn(con, _sql_parquet(paths))
+
+
+def _validate_derived_uc_row(row: tuple[Any, ...] | None) -> tuple[Any, ...] | None:
+    """Enforce row-level ``derived_ultimate_controllers`` invariants on Range reads."""
+    if row is None:
+        return None
+    subj_id, uc_id, basis, method_ver, _alpha, _share, ctrl_status, _hops, _cyc, _wn, conduits, supp, _as_of, aud = row
+    if aud != REQUIRED_AUDIENCE:
+        raise SpicyEntitiesAudienceError(
+            f"Refusing derived_ultimate_controllers row with audience={aud!r}."
+        )
+    if basis != "derived":
+        raise SpicyEntitiesIntegrityError(
+            f"Refusing derived_ultimate_controllers row with assertion_basis={basis!r}."
+        )
+    if not isinstance(method_ver, str) or not method_ver.strip():
+        raise SpicyEntitiesIntegrityError("Refusing derived_ultimate_controllers row with empty method_version.")
+    if ctrl_status not in DERIVED_ULTIMATE_CONTROLLERS_STATUSES:
+        raise SpicyEntitiesIntegrityError(
+            f"Refusing derived_ultimate_controllers row with invalid control_status={ctrl_status!r}."
+        )
+    if uc_id is not None and uc_id == subj_id:
+        raise SpicyEntitiesIntegrityError("Refusing derived_ultimate_controllers self-controller row.")
+    if conduits is None or supp is None:
+        raise SpicyEntitiesIntegrityError("Refusing derived_ultimate_controllers row with NULL list fields.")
+    if subj_id in conduits:
+        raise SpicyEntitiesIntegrityError("Refusing derived_ultimate_controllers self-conduit row.")
+    if uc_id is not None and len(supp) == 0:
+        raise SpicyEntitiesIntegrityError("Refusing derived_ultimate_controllers row with empty supporting_relationship_keys.")
+    return row
 
 
 def _read_derived_uc_with_strategy(
@@ -1518,8 +1556,22 @@ def _read_derived_uc_with_strategy(
         LIMIT 1
     """
     if use_range:
-        with _open_range_duckdb((pin.url,), allow_loopback_http=allow_loopback_http) as con:
-            return con.execute(sql_template.format(scan=_sql_parquet_urls((pin.url,))), [resolved_id]).fetchone()
+        cached = _cached_derived_uc_if_present(pub, cache_dir=cache_dir)
+        if cached is not None:
+            with _open_hardened_duckdb((cached,)) as con:
+                return _validate_derived_uc_row(
+                    con.execute(sql_template.format(scan=_sql_parquet(cached)), [resolved_id]).fetchone()
+                )
+        with _open_range_duckdb(
+            (pin.url,),
+            expected_sizes={pin.url: pin.size},
+            allow_loopback_http=allow_loopback_http,
+            memory_limit=_RANGE_WORKER_MEMORY_LIMIT,
+            threads=1,
+        ) as con:
+            return _validate_derived_uc_row(
+                con.execute(sql_template.format(scan=_sql_parquet_urls((pin.url,))), [resolved_id]).fetchone()
+            )
     derived_uc_path = ensure_spicyentities_derived_table_cached(pub, "ultimate_controllers", cache_dir=cache_dir)
     if derived_uc_path is None:
         return None
@@ -1529,6 +1581,14 @@ def _read_derived_uc_with_strategy(
 
 _graph_mismatch_cache_lock = threading.Lock()
 _graph_mismatch_cache: dict[str, frozenset[str] | None] = {}
+
+
+def _clear_graph_mismatch_cache() -> None:
+    with _graph_mismatch_cache_lock:
+        _graph_mismatch_cache.clear()
+
+
+register_cache_clear_hook(_clear_graph_mismatch_cache)
 
 
 def _graph_topology_mismatched_rel_types(
@@ -1611,25 +1671,38 @@ def _discover_rel_types_via_graph(
         topo_scan: str,
         topo_kv_lit: str,
     ) -> frozenset[str] | None:
-        nrow = con.execute(
-            f"SELECT node_idx FROM {nodes_scan} WHERE entity_id = ? LIMIT 1",
-            [entity_id],
-        ).fetchone()
-        if nrow is None:
-            return None
-        node_idx = int(nrow[0])
         kv_rows = con.execute(
             f"SELECT decode(value) FROM parquet_kv_metadata({topo_kv_lit}) "
             "WHERE decode(key) = 'spicyentities.rel_type_vocab' LIMIT 1"
         ).fetchall()
         if not kv_rows:
             return None
-        vocab = json.loads(kv_rows[0][0])
+        try:
+            vocab = json.loads(kv_rows[0][0])
+        except (TypeError, json.JSONDecodeError) as exc:
+            raise SpicyEntitiesIntegrityError(
+                f"Malformed spicyentities.rel_type_vocab metadata in graph_topology: {exc}"
+            ) from exc
         if not isinstance(vocab, list) or not all(isinstance(item, str) for item in vocab):
-            return None
+            raise SpicyEntitiesIntegrityError(
+                "Expected JSON string list in spicyentities.rel_type_vocab metadata of graph_topology."
+            )
+        forbidden_vocab = [v for v in vocab if is_forbidden_relationship_type(v)]
+        if forbidden_vocab:
+            raise SpicyEntitiesAudienceError(
+                f"Refusing graph_topology: statutorily forbidden predicate(s) in "
+                f"'spicyentities.rel_type_vocab': {', '.join(forbidden_vocab)}."
+            )
         mismatched = _graph_topology_mismatched_rel_types(con, pub, topo_scan, vocab)
         if mismatched is None:
             return None
+        nrow = con.execute(
+            f"SELECT node_idx FROM {nodes_scan} WHERE entity_id = ? LIMIT 1",
+            [entity_id],
+        ).fetchone()
+        if nrow is None:
+            return mismatched
+        node_idx = int(nrow[0])
         rt_rows = con.execute(
             f"SELECT DISTINCT rel_type_id FROM {topo_scan} WHERE src_idx = ? OR dst_idx = ?",
             [node_idx, node_idx],
@@ -1638,9 +1711,7 @@ def _discover_rel_types_via_graph(
         for (rtid,) in rt_rows:
             idx = int(rtid)
             if 0 <= idx < len(vocab):
-                pred = vocab[idx]
-                if not is_forbidden_relationship_type(pred):
-                    discovered.add(pred)
+                discovered.add(vocab[idx])
         return frozenset(discovered)
 
     cached_graph = _cached_graph_artifacts_if_present(pub, cache_dir=cache_dir)
@@ -1656,8 +1727,14 @@ def _discover_rel_types_via_graph(
     if use_range:
         nodes_url = ga.nodes.url
         topo_url = ga.topology.url
-        topo_lit = "'" + topo_url.replace("'", "''") + "'"
-        with _open_range_duckdb((nodes_url, topo_url), allow_loopback_http=allow_loopback_http) as con:
+        topo_lit = "'" + _escape_duckdb_glob(topo_url).replace("'", "''") + "'"
+        with _open_range_duckdb(
+            (nodes_url, topo_url),
+            expected_sizes={nodes_url: ga.nodes.size, topo_url: ga.topology.size},
+            allow_loopback_http=allow_loopback_http,
+            memory_limit=_RANGE_WORKER_MEMORY_LIMIT,
+            threads=1,
+        ) as con:
             return _query_graph(
                 con,
                 _sql_parquet_urls((nodes_url,)),
@@ -2221,10 +2298,13 @@ def _query_entity_dossier_impl(
         if entity_kind == "gov_unit":
             def _query_gov_codes(con: duckdb.DuckDBPyConnection, scan: str) -> list[tuple[Any, ...]]:
                 id_cols = _table_columns(con, scan)
-                aud_clause = "AND audience = 'publishable'" if "audience" in id_cols else ""
+                if "audience" not in id_cols:
+                    raise SpicyEntitiesAudienceError(
+                        "Refusing SpicyEntities table 'government_unit_codes': missing required 'audience' column."
+                    )
                 return con.execute(
                     f"SELECT source_system, source_identifier, valid_from, valid_through "
-                    f"FROM {scan} WHERE gov_unit_id = ? {aud_clause}",
+                    f"FROM {scan} WHERE gov_unit_id = ? AND audience = 'publishable'",
                     [resolved_id],
                 ).fetchall()
 
@@ -2340,10 +2420,13 @@ def _query_entity_dossier_impl(
         if entity_kind == "gov_unit":
             def _query_gov_events(con: duckdb.DuckDBPyConnection, scan: str) -> list[tuple[Any, ...]]:
                 ev_cols = _table_columns(con, scan)
-                aud_clause = "AND audience = 'publishable'" if "audience" in ev_cols else ""
+                if "audience" not in ev_cols:
+                    raise SpicyEntitiesAudienceError(
+                        "Refusing SpicyEntities table 'government_unit_events': missing required 'audience' column."
+                    )
                 return con.execute(
                     f"SELECT event_kind, effective_on, successor_id, evidence_locator "
-                    f"FROM {scan} WHERE gov_unit_id = ? {aud_clause}",
+                    f"FROM {scan} WHERE gov_unit_id = ? AND audience = 'publishable'",
                     [resolved_id],
                 ).fetchall()
 
@@ -2466,14 +2549,9 @@ def _query_entity_dossier_impl(
         my_pairs = sorted(my_pair_set)
         if not my_pairs:
             return out_j
-        my_conds = " OR ".join(
-            "(j.left_source_system = ? AND j.left_source_identifier = ?) "
-            "OR (j.right_source_system = ? AND j.right_source_identifier = ?)"
-            for _ in my_pairs
-        )
-        my_params: list[Any] = [entity_kind]
-        for ssys, sid in my_pairs:
-            my_params.extend([ssys, sid, ssys, sid])
+        pair_tuples = ", ".join("(?, ?)" for _ in my_pairs)
+        pair_params: list[Any] = [val for pair in my_pairs for val in pair]
+        my_params: list[Any] = [entity_kind, *pair_params, *pair_params]
         j_filter = {"entity_kind": entity_kind}
         required_j = {
             "judgement_id",
@@ -2514,7 +2592,10 @@ def _query_entity_dossier_impl(
                   AND LOWER(COALESCE(j.left_source_system, '')) NOT IN ('org_mention', 'person_mention')
                   AND LOWER(COALESCE(j.right_source_system, '')) NOT IN ('org_mention', 'person_mention')
                   {j_ret_clause}
-                  AND ({my_conds})
+                  AND (
+                      (j.left_source_system, j.left_source_identifier) IN (VALUES {pair_tuples})
+                      OR (j.right_source_system, j.right_source_identifier) IN (VALUES {pair_tuples})
+                  )
                 ORDER BY
                     CASE j.evidence_grade
                         WHEN 'E1' THEN 1
@@ -2525,7 +2606,7 @@ def _query_entity_dossier_impl(
                         ELSE 99
                     END ASC,
                     j.judgement_id ASC
-                LIMIT 200
+                LIMIT 2000
                 """,
                 my_params,
             ).fetchall()
@@ -2543,17 +2624,15 @@ def _query_entity_dossier_impl(
         )
         verified_pairs = set(my_pair_set)
         if counter_pairs:
-            cp_conds = " OR ".join("(source_system = ? AND source_identifier = ?)" for _ in counter_pairs)
-            cp_params: list[Any] = [entity_kind]
-            for ssys, sid in counter_pairs:
-                cp_params.extend([ssys, sid])
+            cp_tuples = ", ".join("(?, ?)" for _ in counter_pairs)
+            cp_params: list[Any] = [entity_kind, *(val for pair in counter_pairs for val in pair)]
 
             def _verify_counter_pairs(con: duckdb.DuckDBPyConnection, scan: str) -> list[tuple[Any, ...]]:
                 id_cols = _table_columns(con, scan)
                 id_aud = "AND audience = 'publishable'" if "audience" in id_cols else ""
                 return con.execute(
                     f"SELECT DISTINCT source_system, source_identifier FROM {scan} "
-                    f"WHERE entity_kind = ? {id_aud} AND ({cp_conds})",
+                    f"WHERE entity_kind = ? {id_aud} AND (source_system, source_identifier) IN (VALUES {cp_tuples})",
                     cp_params,
                 ).fetchall()
 
@@ -3649,6 +3728,32 @@ def _format_resolver_search_entry(
     return entry
 
 
+def _rehydrate_redirected_resolver_match(
+    resolve_fn: Callable[..., Any],
+    row: Mapping[str, Any],
+    *,
+    pub: SpicyEntitiesPublication,
+    timeout: float,
+) -> Mapping[str, Any] | None:
+    """Follow ``current_entity_id`` on exact-ID/identifier matches because ``Resolver._lookup`` keeps old owner metadata."""
+    eid = str(row.get("entity_id") or "").strip()
+    curr_id = str(row.get("current_entity_id") or eid).strip()
+    if not curr_id or curr_id == eid:
+        return row
+    target_reply = resolve_fn(
+        source_system="entity_id",
+        source_identifier=curr_id,
+        limit=1,
+        timeout=timeout,
+    )
+    if _is_resolver_unavailable_reply(target_reply) or not _resolver_matches_publication(target_reply, pub):
+        return None
+    _assert_resolver_publishable_audience(target_reply)
+    if target_reply.get("verdict") != "MATCH":
+        return None
+    return target_reply
+
+
 def _query_entity_search_via_resolver(
     *,
     resolver: Any,
@@ -3671,22 +3776,80 @@ def _query_entity_search_via_resolver(
             is_exact_eid = False
 
     timeout = _resolver_timeout(1.0)
+    resolve_limit = min(result_limit, 25)
     reply: Any = None
     exact_lookup = False
+    matched_system_used = normalized_system
+    merged_exact_rows: list[Mapping[str, Any]] | None = None
+    merged_exact_total: int | None = None
+    merged_exact_verdict: str | None = None
     try:
         if normalized_system is not None:
             resolve_fn = getattr(resolver, "resolve", None)
             if not callable(resolve_fn):
                 return None
             exact_lookup = True
-            reply = resolve_fn(
-                source_system=normalized_system,
-                source_identifier=cleaned_query,
-                entity_kind=entity_kind,
-                state=normalized_state,
-                limit=result_limit,
-                timeout=timeout,
-            )
+            sys_cands = _system_candidates(normalized_system, entity_kind)
+            if len(sys_cands) == 1:
+                matched_system_used = sys_cands[0]
+                reply = resolve_fn(
+                    source_system=matched_system_used,
+                    source_identifier=cleaned_query,
+                    entity_kind=entity_kind,
+                    state=normalized_state,
+                    limit=resolve_limit,
+                    timeout=timeout,
+                )
+            else:
+                # Multi-scheme alias (e.g. unfiltered source_system='npi' -> ('npi', 'nppes')).
+                combined: dict[str, tuple[str, Mapping[str, Any]]] = {}
+                last_reply: Mapping[str, Any] | None = None
+                total_candidates = 0
+                for cand_sys in sys_cands:
+                    sub_reply = resolve_fn(
+                        source_system=cand_sys,
+                        source_identifier=cleaned_query,
+                        entity_kind=entity_kind,
+                        state=normalized_state,
+                        limit=resolve_limit,
+                        timeout=timeout,
+                    )
+                    if _is_resolver_unavailable_reply(sub_reply) or not _resolver_matches_publication(sub_reply, pub):
+                        return None
+                    _assert_resolver_publishable_audience(sub_reply)
+                    sub_verdict = sub_reply.get("verdict")
+                    if sub_verdict not in ("MATCH", "AMBIGUOUS", "ABSTAIN"):
+                        return None
+                    last_reply = sub_reply
+                    if sub_verdict == "ABSTAIN":
+                        continue
+                    sub_rows = (
+                        [sub_reply]
+                        if sub_verdict == "MATCH"
+                        else [c for c in (sub_reply.get("candidates") or []) if isinstance(c, Mapping)]
+                    )
+                    sub_count = sub_reply.get("candidate_count", len(sub_rows))
+                    if isinstance(sub_count, int) and not isinstance(sub_count, bool):
+                        total_candidates += sub_count
+                    for sr in sub_rows:
+                        rehydrated = _rehydrate_redirected_resolver_match(resolve_fn, sr, pub=pub, timeout=timeout)
+                        if rehydrated is None:
+                            return None
+                        cid = str(rehydrated.get("current_entity_id") or rehydrated.get("entity_id") or "").strip()
+                        if cid and cid not in combined:
+                            combined[cid] = (cand_sys, rehydrated)
+                if not combined:
+                    return None
+                if last_reply is None:
+                    return None
+                reply = last_reply
+                merged_exact_total = max(total_candidates, len(combined))
+                if result_limit > 25 and merged_exact_total > 25:
+                    return None
+                merged_exact_verdict = "AMBIGUOUS" if len(combined) >= 2 else "MATCH"
+                merged_exact_rows = [
+                    {**r_obj, "_matched_system": m_sys} for m_sys, r_obj in combined.values()
+                ]
         elif is_exact_eid:
             resolve_fn = getattr(resolver, "resolve", None)
             if not callable(resolve_fn):
@@ -3697,7 +3860,7 @@ def _query_entity_search_via_resolver(
                 source_identifier=cleaned_query,
                 entity_kind=entity_kind,
                 state=normalized_state,
-                limit=result_limit,
+                limit=resolve_limit,
                 timeout=timeout,
             )
         else:
@@ -3711,7 +3874,7 @@ def _query_entity_search_via_resolver(
                 limit=result_limit,
                 timeout=timeout,
             )
-    except SpicyEntitiesAudienceError:
+    except (SpicyEntitiesAudienceError, TimeoutError):
         raise
     except Exception:
         return None
@@ -3719,22 +3882,49 @@ def _query_entity_search_via_resolver(
     if _is_resolver_unavailable_reply(reply) or not _resolver_matches_publication(reply, pub):
         return None
     _assert_resolver_publishable_audience(reply)
-    verdict = reply.get("verdict")
+    verdict = merged_exact_verdict if merged_exact_verdict is not None else reply.get("verdict")
     if verdict not in ("MATCH", "AMBIGUOUS", "ABSTAIN"):
         return None
-    # On source_system queries, ABSTAIN falls through to Parquet so substring identifier search still works.
-    if normalized_system is not None and verdict == "ABSTAIN":
+    # On ABSTAIN, fall back to Parquet for substring source_system, Ring-2 entity_id,
+    # gov_unit (Resolver only checks exact label), and person (Resolver requires first+last).
+    if verdict == "ABSTAIN" and (
+        normalized_system is not None or is_exact_eid or entity_kind in ("gov_unit", "person")
+    ):
         return None
 
     raw_rows: list[Mapping[str, Any]] = []
-    if verdict == "ABSTAIN":
+    if merged_exact_rows is not None:
+        raw_rows = merged_exact_rows
+    elif verdict == "ABSTAIN":
         raw_rows = []
     elif exact_lookup:
-        if verdict == "MATCH":
-            raw_rows = [reply]
-        else:
-            cands = reply.get("candidates")
-            raw_rows = [c for c in cands if isinstance(c, Mapping)] if isinstance(cands, list) else []
+        resolve_fn = getattr(resolver, "resolve", None)
+        if not callable(resolve_fn):
+            return None
+        cand_count = reply.get("candidate_count")
+        if (
+            result_limit > 25
+            and verdict == "AMBIGUOUS"
+            and isinstance(cand_count, int)
+            and not isinstance(cand_count, bool)
+            and cand_count > 25
+        ):
+            return None
+        base_rows = (
+            [reply]
+            if verdict == "MATCH"
+            else [c for c in (reply.get("candidates") or []) if isinstance(c, Mapping)]
+        )
+        try:
+            for br in base_rows:
+                rehydrated = _rehydrate_redirected_resolver_match(resolve_fn, br, pub=pub, timeout=timeout)
+                if rehydrated is None:
+                    return None
+                raw_rows.append(rehydrated)
+        except (SpicyEntitiesAudienceError, TimeoutError):
+            raise
+        except Exception:
+            return None
     else:
         rows_obj = reply.get("results")
         raw_rows = [r for r in rows_obj if isinstance(r, Mapping)] if isinstance(rows_obj, list) else []
@@ -3742,10 +3932,11 @@ def _query_entity_search_via_resolver(
     deduped: list[dict[str, Any]] = []
     seen_eids: set[str] = set()
     for row in raw_rows:
+        row_sys = str(row["_matched_system"]) if "_matched_system" in row else matched_system_used
         formatted = _format_resolver_search_entry(
             row,
             exact_id_lookup=is_exact_eid,
-            source_system=normalized_system,
+            source_system=row_sys,
             source_identifier=cleaned_query if normalized_system is not None else None,
         )
         if formatted is None:
@@ -3756,14 +3947,16 @@ def _query_entity_search_via_resolver(
         seen_eids.add(eid)
         deduped.append(formatted)
 
-    reported_total = reply.get("result_count")
-    if reported_total is None:
-        reported_total = reply.get("candidate_count", len(deduped))
+    reported_total = (
+        merged_exact_total
+        if merged_exact_total is not None
+        else (reply.get("result_count") if reply.get("result_count") is not None else reply.get("candidate_count", len(deduped)))
+    )
     truncated = len(deduped) > result_limit or (
         isinstance(reported_total, int) and not isinstance(reported_total, bool) and reported_total > result_limit
     )
     final_results = deduped[:result_limit]
-    ambiguous = bool(reply.get("ambiguous", verdict == "AMBIGUOUS"))
+    ambiguous = bool(verdict == "AMBIGUOUS" or (merged_exact_verdict is None and reply.get("ambiguous", False)))
 
     provenance = pub.provenance(())
     resolver_meta: dict[str, Any] = {}

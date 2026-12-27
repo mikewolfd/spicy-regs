@@ -29,7 +29,7 @@ Privacy & runtime boundary:
 
 from __future__ import annotations
 
-from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import date, datetime
@@ -38,6 +38,7 @@ import fnmatch
 import hashlib
 import json
 import logging
+import math
 import os
 from pathlib import Path
 import re
@@ -639,6 +640,14 @@ class SpicyEntitiesPublication:
 _cache_lock = threading.Lock()
 _publication_cache: dict[str, SpicyEntitiesPublication] = {}
 _verified_parquet_audience: set[tuple[str, str]] = set()
+_cache_clear_hooks: list[Callable[[], None]] = []
+
+
+def register_cache_clear_hook(hook: Callable[[], None]) -> None:
+    """Register a callback invoked by :func:`clear_spicyentities_remote_cache`."""
+    with _cache_lock:
+        if hook not in _cache_clear_hooks:
+            _cache_clear_hooks.append(hook)
 
 
 def clear_spicyentities_remote_cache() -> None:
@@ -646,6 +655,9 @@ def clear_spicyentities_remote_cache() -> None:
     with _cache_lock:
         _publication_cache.clear()
         _verified_parquet_audience.clear()
+        hooks = tuple(_cache_clear_hooks)
+    for hook in hooks:
+        hook()
 
 
 def _pointer_ttl_seconds() -> float:
@@ -2320,10 +2332,13 @@ def _sql_parquet_literal(path: Path) -> str:
 
 def _validate_range_parquet_url(url: str, *, allow_loopback_http: bool | None = None) -> str:
     cleaned = url.strip() if isinstance(url, str) else ""
-    if not cleaned or any(ch in cleaned for ch in ("'", "\\", "\x00", "\n", "\r", " ", "\t")):
+    if not cleaned or any(
+        ord(ch) < 32 or ord(ch) == 127 or ch in ("'", "\\", " ", "*", "?", "[", "]") for ch in cleaned
+    ):
         raise SpicyEntitiesIntegrityError("Invalid Parquet Range URL.")
     parsed = urlsplit(cleaned)
     host = (parsed.hostname or "").lower()
+    rel_path = parsed.path.lstrip("/")
     if (
         not host
         or parsed.username is not None
@@ -2333,7 +2348,8 @@ def _validate_range_parquet_url(url: str, *, allow_loopback_http: bool | None = 
         or parsed.fragment
         or "%" in parsed.path
         or not parsed.path.endswith(".parquet")
-        or any(seg in (".", "..") for seg in parsed.path.split("/"))
+        or not _REMOTE_PATH_RE.fullmatch(rel_path)
+        or any(seg in ("", ".", "..") for seg in rel_path.split("/"))
     ):
         raise SpicyEntitiesIntegrityError("Invalid Parquet Range URL.")
     if parsed.scheme == "https":
@@ -2344,6 +2360,71 @@ def _validate_range_parquet_url(url: str, *, allow_loopback_http: bool | None = 
     else:
         raise SpicyEntitiesIntegrityError("Range URL must use an allowlisted https:// origin.")
     return cleaned
+
+
+def _preflight_range_url(
+    url: str,
+    *,
+    expected_size: int | None = None,
+    timeout_seconds: float = 10.0,
+) -> None:
+    """HEAD-preflight a Range Parquet URL with ``follow_redirects=False``.
+
+    Fails closed on redirects (closing initial 302 origin escape in DuckDB 1.5.5 ``httpfs``),
+    missing byte-range support, and declared ``Content-Length`` mismatches.
+    """
+    checkpoint()
+    headers = {"User-Agent": USER_AGENT, "Accept-Encoding": "identity"}
+    try:
+        with httpx.Client(
+            headers=headers,
+            timeout=_http_timeout(timeout_seconds),
+            follow_redirects=False,
+            trust_env=_client_trust_env(url),
+        ) as client:
+            resp = client.head(url)
+    except TimeoutError:
+        raise
+    except (httpx.HTTPError, httpx.InvalidURL, OSError) as exc:
+        raise SpicyEntitiesUnavailableError(f"HEAD preflight failed for Range URL {url}: {exc}") from exc
+    if 300 <= resp.status_code < 400:
+        raise SpicyEntitiesIntegrityError(
+            f"Refusing HTTP {resp.status_code} redirect on Parquet Range URL: {url}"
+        )
+    if resp.status_code != 200:
+        raise SpicyEntitiesUnavailableError(
+            f"HTTP {resp.status_code} on HEAD preflight for Parquet Range URL: {url}"
+        )
+    accept_ranges = resp.headers.get("accept-ranges", "").strip().lower()
+    if accept_ranges != "bytes":
+        raise SpicyEntitiesUnavailableError(
+            f"Parquet Range URL does not advertise Accept-Ranges: bytes: {url}"
+        )
+    raw_len = resp.headers.get("content-length")
+    if expected_size is not None and raw_len is not None:
+        try:
+            actual_len = int(raw_len.strip())
+        except ValueError as exc:
+            raise SpicyEntitiesIntegrityError(
+                f"Malformed Content-Length {raw_len!r} for Parquet Range URL: {url}"
+            ) from exc
+        if actual_len != expected_size:
+            raise SpicyEntitiesIntegrityError(
+                f"Content-Length mismatch for Parquet Range URL {url}: expected {expected_size}, got {actual_len}."
+            )
+
+
+def _is_safe_existing_private_dir(path: Path) -> bool:
+    """Return True only when ``path`` exists, is not a symlink, is a directory, and is owned by euid."""
+    try:
+        info = os.lstat(path)
+    except OSError:
+        return False
+    if not stat.S_ISDIR(info.st_mode):
+        return False
+    if info.st_uid != os.geteuid():
+        return False
+    return True
 
 
 def http_range_enabled(
@@ -2378,40 +2459,66 @@ def _sql_parquet_urls(urls: Sequence[str]) -> str:
 def _open_range_duckdb(
     allowed_urls: Sequence[str],
     *,
+    expected_sizes: Mapping[str, int] | None = None,
     allow_loopback_http: bool | None = None,
+    memory_limit: str = DEFAULT_DUCKDB_MEMORY_LIMIT,
+    threads: int = 1,
 ) -> Iterator[duckdb.DuckDBPyConnection]:
-    """Open a locked-down DuckDB connection restricted strictly to allowlisted Parquet URLs."""
+    """Open a locked-down DuckDB connection restricted strictly to allowlisted Parquet URLs.
+
+    Trust boundary: HTTP Range skips full-file SHA-256 verification and relies on TLS + origin
+    allowlisting (plus ``HEAD`` preflight with ``follow_redirects=False``, ``Accept-Ranges: bytes``,
+    and ``Content-Length`` verification). DuckDB 1.5.5 ``httpfs`` exposes no redirect-disable knob
+    for subsequent GETs; callers requiring strict per-byte SHA-256 verification on every read
+    should set ``SPICYENTITIES_DISABLE_HTTP_RANGE=1`` (or ``enable_http_range=False``).
+    """
     validated_urls = list(
         dict.fromkeys(_validate_range_parquet_url(u, allow_loopback_http=allow_loopback_http) for u in allowed_urls)
     )
     if not validated_urls:
         raise SpicyEntitiesIntegrityError("Expected at least one allowlisted Parquet URL.")
+    if isinstance(threads, bool) or not isinstance(threads, int) or threads < 1:
+        raise ValueError(f"Invalid threads {threads!r}; expected positive integer.")
+    http_timeout_f = max(1.0, remaining_timeout(30.0))
+    for url in validated_urls:
+        _preflight_range_url(
+            url,
+            expected_size=expected_sizes.get(url) if expected_sizes is not None else None,
+            timeout_seconds=min(10.0, http_timeout_f),
+        )
     allowed_list = list(
         dict.fromkeys(entry for url in validated_urls for entry in (url, _escape_duckdb_glob(url)))
     )
-    con = duckdb.connect(":memory:", config={"custom_user_agent": USER_AGENT})
-    try:
-        with bounded_connection(con):
-            con.execute("SET preserve_insertion_order=false")
-            con.execute("SET enable_progress_bar=false")
-            con.execute("SET autoinstall_known_extensions=false")
-            con.execute("SET autoload_known_extensions=false")
-            con.execute("SET allow_unsigned_extensions=false")
-            con.execute("LOAD httpfs")
-            con.execute("SET http_retries=4")
-            con.execute("SET http_retry_wait_ms=1000")
-            con.execute("SET http_retry_backoff=2")
-            if con.execute("SELECT current_setting('allow_persistent_secrets')").fetchone() != (False,):
-                con.execute("SET allow_persistent_secrets=false")
-            con.execute(f"SET memory_limit='{DEFAULT_DUCKDB_MEMORY_LIMIT}'")
-            con.execute("SET allowed_paths=?", [allowed_list])
-            con.execute("SET enable_external_access=false")
-            con.execute("SET lock_configuration=true")
-            yield con
-    except duckdb.Error as exc:
-        raise SpicyEntitiesUnavailableError(f"DuckDB HTTP Range read failed: {exc}") from exc
-    finally:
-        con.close()
+    temp_root = os.environ.get("SPICY_REGS_TEMP_DIR") or tempfile.gettempdir()
+    with tempfile.TemporaryDirectory(prefix="spicy-entities-range-", dir=temp_root) as spill_dir:
+        con = duckdb.connect(":memory:", config={"custom_user_agent": USER_AGENT})
+        try:
+            with bounded_connection(con):
+                con.execute("SET preserve_insertion_order=false")
+                con.execute("SET enable_progress_bar=false")
+                con.execute("SET enable_http_logging=false")
+                con.execute("SET autoinstall_known_extensions=false")
+                con.execute("SET autoload_known_extensions=false")
+                con.execute("SET allow_unsigned_extensions=false")
+                con.execute("LOAD httpfs")
+                con.execute(f"SET threads={threads}")
+                con.execute(f"SET http_timeout={max(1, int(math.ceil(http_timeout_f)))}")
+                con.execute("SET http_retries=4")
+                con.execute("SET http_retry_wait_ms=1000")
+                con.execute("SET http_retry_backoff=2")
+                if con.execute("SELECT current_setting('allow_persistent_secrets')").fetchone() != (False,):
+                    con.execute("SET allow_persistent_secrets=false")
+                escaped_spill = spill_dir.replace("'", "''")
+                con.execute(f"SET temp_directory='{escaped_spill}'")
+                con.execute(f"SET memory_limit='{memory_limit}'")
+                con.execute("SET allowed_paths=?", [allowed_list])
+                con.execute("SET enable_external_access=false")
+                con.execute("SET lock_configuration=true")
+                yield con
+        except duckdb.Error as exc:
+            raise SpicyEntitiesUnavailableError(f"DuckDB HTTP Range read failed: {exc}") from exc
+        finally:
+            con.close()
 
 
 def _cached_table_parts_if_present(
@@ -2436,7 +2543,7 @@ def _cached_table_parts_if_present(
         return ()
     root = resolve_cache_dir(cache_dir)
     lock_dir = root / publication.lock_sha256
-    if not lock_dir.is_dir():
+    if not _is_safe_existing_private_dir(lock_dir):
         return None
     single_legacy = len(pin.parts) == 1 and not pin.partition_keys and pin.parts[0].part_id == "single"
     out: list[Path] = []
@@ -2476,7 +2583,7 @@ def _cached_graph_artifacts_if_present(
         return None
     root = resolve_cache_dir(cache_dir)
     lock_dir = root / publication.lock_sha256
-    if not lock_dir.is_dir():
+    if not _is_safe_existing_private_dir(lock_dir):
         return None
     nodes_dest = lock_dir / f"graph_nodes-{ga.nodes.sha256[:16]}.parquet"
     topo_dest = lock_dir / f"graph_topology-{ga.topology.sha256[:16]}.parquet"
@@ -2501,6 +2608,46 @@ def _cached_graph_artifacts_if_present(
                     _verified_parquet_audience.clear()
                 _verified_parquet_audience.add(cache_key)
     return nodes_dest, topo_dest
+
+
+def _cached_derived_uc_if_present(
+    publication: SpicyEntitiesPublication,
+    *,
+    cache_dir: Path | str | None = None,
+) -> Path | None:
+    """Return verified local ``derived_ultimate_controllers`` path if already cached."""
+    if publication.privacy_audit.get("passed") is not True:
+        raise SpicyEntitiesAudienceError("Refusing SpicyEntities publication whose privacyAudit did not pass.")
+    pin = publication.derived_tables.get("ultimate_controllers")
+    if pin is None:
+        return None
+    if pin.audience != REQUIRED_AUDIENCE:
+        raise SpicyEntitiesAudienceError(
+            f"Refusing non-publishable derived table 'ultimate_controllers' (audience={pin.audience!r})."
+        )
+    if pin.assertion_basis != "derived":
+        raise SpicyEntitiesIntegrityError(
+            f"Refusing derived table 'ultimate_controllers' with assertion_basis={pin.assertion_basis!r}."
+        )
+    root = resolve_cache_dir(cache_dir)
+    lock_dir = root / publication.lock_sha256
+    if not _is_safe_existing_private_dir(lock_dir):
+        return None
+    dest = lock_dir / f"{pin.table_name}-{pin.sha256[:16]}.parquet"
+    if not dest.is_file():
+        return None
+    if not _verify_cached_file(dest, expected_sha256=pin.sha256, expected_size=pin.size):
+        return None
+    cache_key = (str(dest), pin.sha256)
+    with _cache_lock:
+        already_verified = cache_key in _verified_parquet_audience
+    if not already_verified:
+        _verify_single_parquet_publishable_audience(dest, pin.table_name)
+        with _cache_lock:
+            if len(_verified_parquet_audience) >= 256:
+                _verified_parquet_audience.clear()
+            _verified_parquet_audience.add(cache_key)
+    return dest
 
 
 def _sql_parquet(paths: Path | Sequence[Path]) -> str:
