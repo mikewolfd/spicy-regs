@@ -37,7 +37,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import Future, ThreadPoolExecutor
 import contextvars
 from datetime import date, datetime
 import json
@@ -98,6 +98,17 @@ from spicy_regs.spicyentities_remote_client import (
 )
 
 _T = TypeVar("_T")
+
+
+def _submit_in_context(pool: ThreadPoolExecutor, step: Callable[[], _T]) -> Future[_T]:
+    """Run ``step`` on ``pool`` with a copy of the caller's context, keeping its result type."""
+    context = contextvars.copy_context()
+
+    def run() -> _T:
+        return context.run(step)
+
+    return pool.submit(run)
+
 
 SIX_DEGREES_SCHEMA_VERSION = "spicyentities.six_degrees.v1"
 DOSSIER_SCHEMA_VERSION = "spicyentities.dossier.v1"
@@ -2495,13 +2506,13 @@ def _query_entity_dossier_impl(
 
     if use_range:
         with ThreadPoolExecutor(max_workers=4) as pool:
-            f_redir = pool.submit(contextvars.copy_context().run, _step_redirects)
-            f_cw = pool.submit(contextvars.copy_context().run, _step_crosswalk)
-            f_ids = pool.submit(contextvars.copy_context().run, _step_identifiers)
-            f_lbls = pool.submit(contextvars.copy_context().run, _step_labels)
-            f_ev = pool.submit(contextvars.copy_context().run, _step_events)
-            f_grt = pool.submit(contextvars.copy_context().run, _step_graph_rel_types)
-            f_duc = pool.submit(contextvars.copy_context().run, _step_derived_uc)
+            f_redir = _submit_in_context(pool, _step_redirects)
+            f_cw = _submit_in_context(pool, _step_crosswalk)
+            f_ids = _submit_in_context(pool, _step_identifiers)
+            f_lbls = _submit_in_context(pool, _step_labels)
+            f_ev = _submit_in_context(pool, _step_events)
+            f_grt = _submit_in_context(pool, _step_graph_rel_types)
+            f_duc = _submit_in_context(pool, _step_derived_uc)
             redirected_from.update(f_redir.result())
             crosswalk = f_cw.result()
             identifiers, resolved_id_pairs = f_ids.result()
@@ -2696,8 +2707,8 @@ def _query_entity_dossier_impl(
 
     if use_range:
         with ThreadPoolExecutor(max_workers=2) as pool:
-            f_j = pool.submit(contextvars.copy_context().run, _step_judgements)
-            f_r = pool.submit(contextvars.copy_context().run, _step_direct_rels)
+            f_j = _submit_in_context(pool, _step_judgements)
+            f_r = _submit_in_context(pool, _step_direct_rels)
             judgements = f_j.result()
             raw_rels = f_r.result()
     else:
