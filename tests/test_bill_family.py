@@ -2509,3 +2509,34 @@ def test_build_bill_family_cleans_held_rows_without_refetching_bodies(tmp_path, 
     assert cosponsor["sponsorship_withdrawn_date"] is None and cosponsor["district"] is None
     assert cosponsor["sponsorship_withdrawn_date_status"] == "empty"
     assert cosponsor["source_xml"] == "<item><sponsorshipWithdrawnDate/><district/></item>"
+
+
+@pytest.mark.parametrize(("message", "failures", "calls"), [
+    ("BILLSTATUS archive is malformed", 1, 2),
+    ("BILLSTATUS archive is malformed", 2, 2),
+    ("source Content-Type differs", 1, 1),
+])
+def test_a_malformed_status_archive_is_asked_for_once_more(monkeypatch, message, failures, calls):
+    from spicy_docs.sources.congress.bill_status import BillSourceError
+
+    from spicy_regs.transforms import build_bill_family as module
+
+    asked = []
+
+    class Acquirer(StubBulkAcquirer):
+        def __init__(self):
+            pass
+
+        def acquire(self, congress, bill_type, *, unchanged_since=None):
+            asked.append((congress, bill_type))
+            if len(asked) <= failures:
+                raise BillSourceError(message)
+            return "archive"
+
+    monkeypatch.setattr(module, "MALFORMED_ARCHIVE_WAIT_SECONDS", 0)
+    if failures < calls:
+        assert module._acquire_archive(Acquirer(), 119, "hr", None) == "archive"
+    else:
+        with pytest.raises(BillSourceError, match=message):
+            module._acquire_archive(Acquirer(), 119, "hr", None)
+    assert len(asked) == calls
