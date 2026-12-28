@@ -51,6 +51,8 @@ _BOOKKEEPING = {
     *("doc_len", "term_count_unique", "text_sha256", "shard"),
 }
 _SOURCE_MAP = ddk_bridge.SEARCH_SOURCE_MAP_EXT
+#: What the public catalog itself says of court opinions. DDK adds it to the entry of the pack.
+_BRIDGE_ENTRY = {"court_opinions": ddk_bridge.SEARCH_SOURCES_BY_ID["court_opinions"].to_ddk_target()}
 _Answer = tuple[int, dict[str, str], bytes]
 
 
@@ -342,6 +344,26 @@ def _build_all(tmp_path: Path, collection: str, **options: Any) -> CollectionBui
     return _build(tmp_path, collection, tables, **options)
 
 
+#: Texts by opinion and cluster ID that ``court_opinions`` does not bear out: it has opinion 402 in cluster 302, and has
+#: neither of the other two opinions.
+_STRAY_TEXTS = [("402", "7777777"), ("9999999", "8888888"), ("6666666", "301")]
+
+
+def _build_court_opinions(tmp_path: Path, texts: list[tuple[str, str]]) -> CollectionBuildResult:
+    """Build opinion 401 of cluster 301, which has no row, and 402 of 302, with a text for each pair of IDs given."""
+    clusters = ["302", "7777777", "8888888"]
+    tables = {
+        "court_opinions": {"opinion_id": ["401", "402"], "cluster_id": ["301", "302"]},
+        "court_opinion_texts": {
+            "opinion_id": [opinion for opinion, _ in texts],
+            "cluster_id": [cluster for _, cluster in texts],
+            "markdown": [f"wetlands {opinion} {cluster}" for opinion, cluster in texts],
+        },
+        "court_opinion_clusters": {"cluster_id": clusters, "case_name": [f"case {cluster}" for cluster in clusters]},
+    }
+    return _build(tmp_path, "court_opinions", tables, shard_count=1)
+
+
 def _docs(result: CollectionBuildResult) -> list[dict[str, Any]]:
     return [row for shard in result.shards for row in pq.read_table(shard.docs_path).to_pylist()]
 
@@ -491,7 +513,6 @@ def test_ddk_gives_away_nothing_that_a_pack_took_from_a_withheld_table(
     result = _build_all(tmp_path, "court_opinions", shard_count=1)
     reader, rows = read_with_ddk(result), _rows_by_id(result)
     stated = reader.catalog["extensions"][_SOURCE_MAP]
-    published = {"court_opinions": ddk_bridge.SEARCH_SOURCES_BY_ID["court_opinions"].to_ddk_target()}
     [source] = get_collection_spec("court_opinions").sources
     assert source.join_spec is not None
     taken = {}
@@ -505,7 +526,7 @@ def test_ddk_gives_away_nothing_that_a_pack_took_from_a_withheld_table(
         said = repr([*reader.search("court-opinions").values(), *answers])
         return {alias: {value for value in values if value in said} for alias, values in taken.items()}
 
-    for beside in ({}, published):
+    for beside in ({}, _BRIDGE_ENTRY):
         reader.catalog = _catalog("court_opinions") | {"searchSourceMap": beside}
         assert reader.finds("court-opinions", query="markdown") == rows.keys()
         assert given_away() == taken
@@ -524,6 +545,48 @@ def test_ddk_gives_away_nothing_that_a_pack_took_from_a_withheld_table(
             if not clusters:
                 with pytest.raises(_ddk().CatalogError, match="not disclosed"):
                     reader.client.facets({"dataset": "court-opinions", "field": "court_id"}, catalog=reader.catalog)
+
+
+@pytest.mark.parametrize("own", [[("402", "302")], []], ids=["beside-its-own-text", "alone"])
+def test_ddk_never_gets_an_id_that_only_the_texts_of_court_opinions_have(
+    tmp_path: Path, read_with_ddk: Any, own: list[tuple[str, str]]
+) -> None:
+    """DDK takes a document's IDs for those of ``court_opinions``, and shows them where the texts are withheld."""
+    texts = [("401", "301"), *own]
+    result = _build_court_opinions(tmp_path / "strays", [*texts, *_STRAY_TEXTS])
+    rows = _rows_by_id(result)
+    assert rows == _rows_by_id(_build_court_opinions(tmp_path / "aligned", texts))
+    assert sorted(row["identifiers"] for row in rows.values()) == [[*ids] for ids in texts]
+
+    reader = read_with_ddk(result)
+    stated = reader.catalog["extensions"][_SOURCE_MAP]
+    for withheld, source_map, beside in product(((), ("court-opinion-texts",)), (stated, None), ({}, _BRIDGE_ENTRY)):
+        reader.catalog = _catalog("court_opinions", withheld, source_map) | {"searchSourceMap": beside}
+        hits = reader.search("court-opinions")
+        assert hits.keys() == rows.keys()
+        said = repr([*hits.values(), *(reader.client.record(name, catalog=reader.catalog) for name in hits)])
+        for stray in ("6666666", "7777777", "8888888", "9999999"):
+            assert stray not in said
+            assert not reader.finds("court-opinions", identifier=stray)
+            assert not reader.finds("court-opinions", query=stray)
+        # The manifest's map opens no identifiers, since a docket ID of the clusters is one of them.
+        for opinion, cluster in texts:
+            found = {f"court_opinions:{opinion}"} if source_map is None else set()
+            assert reader.finds("court-opinions", identifier=opinion) == found
+            assert reader.finds("court-opinions", identifier=cluster) == found
+
+
+def test_the_manifest_states_the_join_that_court_opinions_are_built_with(tmp_path: Path) -> None:
+    """An engine that joins the tables as the manifest says must leave out the same texts."""
+    result = _build_court_opinions(tmp_path, [("401", "301"), *_STRAY_TEXTS])
+    join = json.loads(result.manifest_path.read_text())["joins"]["court_opinions"]
+    joined = [f"{entry['type']} JOIN {entry['table']} USING ({', '.join(entry['on'])})" for entry in join["joins"]]
+    with duckdb.connect() as con:
+        for path in (tmp_path / "in").iterdir():
+            con.read_parquet(str(path)).create_view(path.stem)
+        stated = con.sql(f"SELECT opinion_id, cluster_id FROM {join['primaryTable']} {' '.join(joined)}").fetchall()
+    assert stated == [("401", "301")]
+    assert [row["identifiers"] for row in _docs(result)] == [[*ids] for ids in stated]
 
 
 def test_a_map_made_for_a_catalog_opens_only_what_it_shows_of_a_joined_table() -> None:

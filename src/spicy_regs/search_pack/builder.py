@@ -419,21 +419,26 @@ def _materialize_court_opinions_join(
     memory_limit: str,
     tmp_dir: Path,
 ) -> Path:
-    """Disk-spilled DuckDB ``LEFT JOIN`` assembling enriched ``court_opinions`` rows."""
+    """Disk-spilled DuckDB join of court opinions to their texts and clusters.
+
+    DDK shows the opinion and cluster ID of a document wherever ``court_opinions`` is public, even if the texts are
+    withheld. So both come from ``court_opinions``, and a text that it does not have under the same two IDs is left out.
+    An opinion whose cluster has no row is kept.
+    """
     t_sql = ", ".join(sql_literal(str(p)) for p in opinion_texts_paths)
     c_sql = ", ".join(sql_literal(str(p)) for p in opinion_clusters_paths) if opinion_clusters_paths else ""
-    o_sql = ", ".join(sql_literal(str(p)) for p in opinions_paths) if opinions_paths else ""
+    o_sql = ", ".join(sql_literal(str(p)) for p in opinions_paths)
 
     t_cols = set(pq.read_schema(opinion_texts_paths[0]).names)
     c_cols = set(pq.read_schema(opinion_clusters_paths[0]).names) if opinion_clusters_paths else set()
-    o_cols = set(pq.read_schema(opinions_paths[0]).names) if opinions_paths else set()
+    o_cols = set(pq.read_schema(opinions_paths[0]).names)
 
     def col_expr(alias: str, avail: set[str], name: str) -> str:
         return f"{alias}.{quoted(name)} AS {quoted(name)}" if name in avail else f"NULL::VARCHAR AS {quoted(name)}"
 
     select_parts = [
-        col_expr("t", t_cols, "opinion_id"),
-        col_expr("t", t_cols, "cluster_id"),
+        col_expr("o", o_cols, "opinion_id"),
+        col_expr("o", o_cols, "cluster_id"),
         col_expr("t", t_cols, "markdown"),
         col_expr("c", c_cols, "case_name"),
         col_expr("c", c_cols, "case_name_full"),
@@ -459,13 +464,11 @@ def _materialize_court_opinions_join(
         )
     else:
         from_sql += " LEFT JOIN (SELECT NULL::VARCHAR AS cluster_id WHERE FALSE) c ON FALSE"
-    if o_sql:
-        from_sql += (
-            f" LEFT JOIN read_parquet([{o_sql}], hive_partitioning=false) o"
-            ' ON CAST(t."opinion_id" AS VARCHAR) = CAST(o."opinion_id" AS VARCHAR)'
-        )
-    else:
-        from_sql += " LEFT JOIN (SELECT NULL::VARCHAR AS opinion_id WHERE FALSE) o ON FALSE"
+    from_sql += (
+        f" INNER JOIN read_parquet([{o_sql}], hive_partitioning=false) o"
+        ' ON CAST(t."opinion_id" AS VARCHAR) = CAST(o."opinion_id" AS VARCHAR)'
+        ' AND CAST(t."cluster_id" AS VARCHAR) = CAST(o."cluster_id" AS VARCHAR)'
+    )
 
     with spilling_duckdb(memory_limit, tmp_dir) as con:
         con.execute(

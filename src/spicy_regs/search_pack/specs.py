@@ -296,7 +296,7 @@ COURT_OPINIONS_JOIN_SPEC: dict[str, Any] = {
     "primaryTable": "court_opinion_texts",
     "joins": [
         {"table": "court_opinion_clusters", "type": "left", "on": ["cluster_id"]},
-        {"table": "court_opinions", "type": "left", "on": ["opinion_id"]},
+        {"table": "court_opinions", "type": "inner", "on": ["opinion_id", "cluster_id"]},
     ],
     "bodyColumns": ["markdown"],
     "clusterColumns": [
