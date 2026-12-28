@@ -18227,18 +18227,19 @@ tables:
   house_disclosure_filings:
     summary: >-
       A list of financial disclosures filed with the House, of every type.
-      Trades have been read only from selected reports. The rest are
-      listed so you can find the original.
+      Trades are read only from trade reports. The rest are listed so you
+      can find the original.
     grain: >-
       One entry in the House's list.
     technical_notes: One retained House index line, preserving every filing category and repeated
       DocID occurrence.
     label: "House members' financial disclosure filings"
     subject: congress
-    coverage: Sampled. One declared retained index snapshot and explicitly selected
-      periodic transaction report originals. Other categories are discovery only; image-form
-      extraction and source-wide completeness remain unqualified.
-    measured_on: '2026-11-13'
+    coverage: Sampled. Every entry in the House's yearly filing lists since 2008. The lists
+      for this year and last year are read again each week. An entry the House removes
+      from its list stays here. Only periodic transaction reports (type P) are read;
+      other filings are listed without their contents.
+    measured_on: '2026-12-28'
     data_quality: Native blanks, ranges, repeated index entries and original/amended
       observations remain separate. Refused reading is not a valid empty report. Page
       regions retain unqualified checkboxes; annual sections and scanned transactions
@@ -18264,30 +18265,33 @@ tables:
         It does not establish possession or availability.
       report_url_basis: How the file locator was constructed and its availability limit.
       index_uri: Official URL of the retained index ZIP.
-      index_sha256: SHA-256 of the exact original index ZIP.
+      index_sha256: SHA-256 of the exact original index ZIP this row was read from. An
+        entry keeps its row while later versions of the list repeat it, so the rows
+        of one year can name several versions.
       observed_at: Recorded source capture instant; null when no supported capture time
         is known.
       raw_cells_json: Ordered original header/value pairs, including blank and unfamiliar
         fields.
       index_year: Selected publisher index year, distinct from the date range of transaction
         activity.
-      source_line: One-based physical line in the original yearFD.txt ZIP member.
+      source_line: One-based physical line in the yearFD.txt member of the index ZIP that
+        index_sha256 names.
       filing_date: Parsed index filing date; null with explicit status when blank or
         unreadable.
   house_disclosure_reports:
     summary: >-
-      Selected reports of stock and other trades filed with the House, and
-      whether each could be read. Scanned forms often can't be.
+      Reports of stock and other trades filed with the House, and whether
+      each could be read. Scanned forms often can't be.
     grain: >-
       One report and the result of reading it.
-    technical_notes: One explicitly selected P filing PDF reading, including refusals and the
-      exact source/backend version.
+    technical_notes: One P filing PDF reading, including refusals and the exact source/backend
+      version.
     label: "House members' trade reports"
     subject: congress
-    coverage: Sampled. One declared retained index snapshot and explicitly selected
-      periodic transaction report originals. Other categories are discovery only; image-form
-      extraction and source-wide completeness remain unqualified.
-    measured_on: '2026-11-13'
+    coverage: Sampled. Periodic transaction reports named in house_disclosure_filings, with
+      new ones added each week. A report has no row while its file is missing or broken,
+      or when it names the filer differently than the House's list does.
+    measured_on: '2026-12-28'
     data_quality: Native blanks, ranges, repeated index entries and original/amended
       observations remain separate. Refused reading is not a valid empty report. Page
       regions retain unqualified checkboxes; annual sections and scanned transactions
@@ -18328,18 +18332,17 @@ tables:
         selected report; zero with refusal does not establish no transactions.
   house_disclosure_pages:
     summary: >-
-      The text of each page read from selected House trade reports, with
-      pages that couldn't be read marked.
+      The text of each page read from House trade reports, with pages that
+      couldn't be read marked.
     grain: >-
       One page of one report.
     technical_notes: One visited original PDF page, preserving native text and explicit image/layout
       failures.
     label: "Pages of House members' trade reports"
     subject: congress
-    coverage: Sampled. One declared retained index snapshot and explicitly selected
-      periodic transaction report originals. Other categories are discovery only; image-form
-      extraction and source-wide completeness remain unqualified.
-    measured_on: '2026-11-13'
+    coverage: Sampled. Pages of the reports in house_disclosure_reports. A report that is
+      encrypted or over the page limit has no pages here.
+    measured_on: '2026-12-28'
     data_quality: Native blanks, ranges, repeated index entries and original/amended
       observations remain separate. Refused reading is not a valid empty report. Page
       regions retain unqualified checkboxes; annual sections and scanned transactions
@@ -18362,19 +18365,20 @@ tables:
       page_number: One-based page number in the original PDF.
   house_disclosure_transactions:
     summary: >-
-      Stock and other trades listed in selected reports filed with the
-      House. Amounts are given as ranges. Reports that were scanned or not
-      selected are missing, so no trade here doesn't mean none was made.
+      Stock and other trades listed in reports filed with the House.
+      Amounts are given as ranges. Trades on scanned reports, and on any
+      report filed before April 2022, are missing, so no trade here doesn't
+      mean none was made.
     grain: >-
       One trade on one report.
     technical_notes: One qualified native PTR row with reported brackets, native blanks and
       every source-page fragment.
     label: "Trades reported by House members"
     subject: congress
-    coverage: Sampled. One declared retained index snapshot and explicitly selected
-      periodic transaction report originals. Other categories are discovery only; image-form
-      extraction and source-wide completeness remain unqualified.
-    measured_on: '2026-11-13'
+    coverage: Sampled. Trades from the reports in house_disclosure_reports that could be read.
+      Scanned reports have no trades here, and neither does any report filed before
+      April 2022, when the House used a form this reader does not know.
+    measured_on: '2026-12-28'
     data_quality: Native blanks, ranges, repeated index entries and original/amended
       observations remain separate. Refused reading is not a valid empty report. Page
       regions retain unqualified checkboxes; annual sections and scanned transactions
@@ -18443,10 +18447,9 @@ tables:
       letter, bound to both PDF versions.
     label: "Corrections to House trade reports"
     subject: congress
-    coverage: Sampled. One declared retained index snapshot and explicitly selected
-      periodic transaction report originals. Other categories are discovery only; image-form
-      extraction and source-wide completeness remain unqualified.
-    measured_on: '2026-11-13'
+    coverage: Sampled. Corrections found by reviewing selected original reports by eye. Most
+      reports have not been reviewed.
+    measured_on: '2026-12-28'
     data_quality: Native blanks, ranges, repeated index entries and original/amended
       observations remain separate. Refused reading is not a valid empty report. Page
       regions retain unqualified checkboxes; annual sections and scanned transactions

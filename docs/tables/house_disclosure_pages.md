@@ -4,13 +4,13 @@
 
 **Pages of House members' trade reports**
 
-The text of each page read from selected House trade reports, with pages that couldn't be read marked.
+The text of each page read from House trade reports, with pages that couldn't be read marked.
 
 **One row.** One page of one report.
 
 **Technical notes.** One visited original PDF page, preserving native text and explicit image/layout failures.
 
-**Coverage.** Sampled. One declared retained index snapshot and explicitly selected periodic transaction report originals. Other categories are discovery only; image-form extraction and source-wide completeness remain unqualified. *(measured 2026-11-13)*
+**Coverage.** Sampled. Pages of the reports in house_disclosure_reports. A report that is encrypted or over the page limit has no pages here. *(measured 2026-12-28)*
 
 **Data quality.** Native blanks, ranges, repeated index entries and original/amended observations remain separate. Refused reading is not a valid empty report. Page regions retain unqualified checkboxes; annual sections and scanned transactions are outside this pilot.
 

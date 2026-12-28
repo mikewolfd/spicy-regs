@@ -38060,12 +38060,12 @@
   "house_disclosure_filings": {
     "table": "house_disclosure_filings",
     "label": "House members' financial disclosure filings",
-    "summary": "A list of financial disclosures filed with the House, of every type. Trades have been read only from selected reports. The rest are listed so you can find the original.",
+    "summary": "A list of financial disclosures filed with the House, of every type. Trades are read only from trade reports. The rest are listed so you can find the original.",
     "grain": "One entry in the House's list.",
     "technical_notes": "One retained House index line, preserving every filing category and repeated DocID occurrence.",
-    "coverage": "Sampled. One declared retained index snapshot and explicitly selected periodic transaction report originals. Other categories are discovery only; image-form extraction and source-wide completeness remain unqualified.",
+    "coverage": "Sampled. Every entry in the House's yearly filing lists since 2008. The lists for this year and last year are read again each week. An entry the House removes from its list stays here. Only periodic transaction reports (type P) are read; other filings are listed without their contents.",
     "kind": "sampled",
-    "measured_on": "2026-11-13",
+    "measured_on": "2026-12-28",
     "data_quality": "Native blanks, ranges, repeated index entries and original/amended observations remain separate. Refused reading is not a valid empty report. Page regions retain unqualified checkboxes; annual sections and scanned transactions are outside this pilot.",
     "columns": [
       {
@@ -38141,7 +38141,7 @@
       {
         "column_name": "index_sha256",
         "column_type": "VARCHAR",
-        "description": "SHA-256 of the exact original index ZIP."
+        "description": "SHA-256 of the exact original index ZIP this row was read from. An entry keeps its row while later versions of the list repeat it, so the rows of one year can name several versions."
       },
       {
         "column_name": "observed_at",
@@ -38161,7 +38161,7 @@
       {
         "column_name": "source_line",
         "column_type": "BIGINT",
-        "description": "One-based physical line in the original yearFD.txt ZIP member."
+        "description": "One-based physical line in the yearFD.txt member of the index ZIP that index_sha256 names."
       },
       {
         "column_name": "filing_date",
@@ -38177,12 +38177,12 @@
   "house_disclosure_reports": {
     "table": "house_disclosure_reports",
     "label": "House members' trade reports",
-    "summary": "Selected reports of stock and other trades filed with the House, and whether each could be read. Scanned forms often can't be.",
+    "summary": "Reports of stock and other trades filed with the House, and whether each could be read. Scanned forms often can't be.",
     "grain": "One report and the result of reading it.",
-    "technical_notes": "One explicitly selected P filing PDF reading, including refusals and the exact source/backend version.",
-    "coverage": "Sampled. One declared retained index snapshot and explicitly selected periodic transaction report originals. Other categories are discovery only; image-form extraction and source-wide completeness remain unqualified.",
+    "technical_notes": "One P filing PDF reading, including refusals and the exact source/backend version.",
+    "coverage": "Sampled. Periodic transaction reports named in house_disclosure_filings, with new ones added each week. A report has no row while its file is missing or broken, or when it names the filer differently than the House's list does.",
     "kind": "sampled",
-    "measured_on": "2026-11-13",
+    "measured_on": "2026-12-28",
     "data_quality": "Native blanks, ranges, repeated index entries and original/amended observations remain separate. Refused reading is not a valid empty report. Page regions retain unqualified checkboxes; annual sections and scanned transactions are outside this pilot.",
     "columns": [
       {
@@ -38289,12 +38289,12 @@
   "house_disclosure_pages": {
     "table": "house_disclosure_pages",
     "label": "Pages of House members' trade reports",
-    "summary": "The text of each page read from selected House trade reports, with pages that couldn't be read marked.",
+    "summary": "The text of each page read from House trade reports, with pages that couldn't be read marked.",
     "grain": "One page of one report.",
     "technical_notes": "One visited original PDF page, preserving native text and explicit image/layout failures.",
-    "coverage": "Sampled. One declared retained index snapshot and explicitly selected periodic transaction report originals. Other categories are discovery only; image-form extraction and source-wide completeness remain unqualified.",
+    "coverage": "Sampled. Pages of the reports in house_disclosure_reports. A report that is encrypted or over the page limit has no pages here.",
     "kind": "sampled",
-    "measured_on": "2026-11-13",
+    "measured_on": "2026-12-28",
     "data_quality": "Native blanks, ranges, repeated index entries and original/amended observations remain separate. Refused reading is not a valid empty report. Page regions retain unqualified checkboxes; annual sections and scanned transactions are outside this pilot.",
     "columns": [
       {
@@ -38351,12 +38351,12 @@
   "house_disclosure_transactions": {
     "table": "house_disclosure_transactions",
     "label": "Trades reported by House members",
-    "summary": "Stock and other trades listed in selected reports filed with the House. Amounts are given as ranges. Reports that were scanned or not selected are missing, so no trade here doesn't mean none was made.",
+    "summary": "Stock and other trades listed in reports filed with the House. Amounts are given as ranges. Trades on scanned reports, and on any report filed before April 2022, are missing, so no trade here doesn't mean none was made.",
     "grain": "One trade on one report.",
     "technical_notes": "One qualified native PTR row with reported brackets, native blanks and every source-page fragment.",
-    "coverage": "Sampled. One declared retained index snapshot and explicitly selected periodic transaction report originals. Other categories are discovery only; image-form extraction and source-wide completeness remain unqualified.",
+    "coverage": "Sampled. Trades from the reports in house_disclosure_reports that could be read. Scanned reports have no trades here, and neither does any report filed before April 2022, when the House used a form this reader does not know.",
     "kind": "sampled",
-    "measured_on": "2026-11-13",
+    "measured_on": "2026-12-28",
     "data_quality": "Native blanks, ranges, repeated index entries and original/amended observations remain separate. Refused reading is not a valid empty report. Page regions retain unqualified checkboxes; annual sections and scanned transactions are outside this pilot.",
     "columns": [
       {
@@ -38516,9 +38516,9 @@
     "summary": "Letters in which House members changed an earlier trade report, matched to that report by reading the originals. Covers only selected reports.",
     "grain": "One letter that points to one earlier report.",
     "technical_notes": "One original-image-reviewed prior-filing-date reference in a retained amendment letter, bound to both PDF versions.",
-    "coverage": "Sampled. One declared retained index snapshot and explicitly selected periodic transaction report originals. Other categories are discovery only; image-form extraction and source-wide completeness remain unqualified.",
+    "coverage": "Sampled. Corrections found by reviewing selected original reports by eye. Most reports have not been reviewed.",
     "kind": "sampled",
-    "measured_on": "2026-11-13",
+    "measured_on": "2026-12-28",
     "data_quality": "Native blanks, ranges, repeated index entries and original/amended observations remain separate. Refused reading is not a valid empty report. Page regions retain unqualified checkboxes; annual sections and scanned transactions are outside this pilot.",
     "columns": [
       {

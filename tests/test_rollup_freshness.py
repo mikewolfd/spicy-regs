@@ -435,6 +435,15 @@ def test_house_quarters_are_held_by_the_quarter_end_in_their_rows():
     assert evaluate_date_rows(rows, date(2026, 12, 15)), "July-September not published by mid-December is stale"
 
 
+def test_house_trade_reports_are_held_by_the_day_the_newest_was_saved(tmp_path):
+    member = tmp_path / "house_disclosure_reports.parquet"
+    pq.write_table(pa.table({"observed_at": ["2026-12-19T09:44:01.123456+00:00", None, "2025-01-04T09:44:00+00:00"]}), member)
+    rows = duckdb.sql(freshness._query({"house_disclosure_reports": [str(member)]})).fetchall()
+    assert evaluate_date_rows(rows, date(2027, 1, 9)) == []
+    assert evaluate_date_rows(rows, date(2027, 1, 10)) == [
+        "house_disclosure_reports (newest report saved) is 22d old (budget 21d)"]
+
+
 def test_fara_weekly_freshness_excludes_future_stamped_dates(tmp_path):
     """Future-dated DOJ stamps (`date_after_capture=True`) must not mask a stale FARA refresh.
 

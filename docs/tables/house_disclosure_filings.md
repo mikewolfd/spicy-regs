@@ -4,13 +4,13 @@
 
 **House members' financial disclosure filings**
 
-A list of financial disclosures filed with the House, of every type. Trades have been read only from selected reports. The rest are listed so you can find the original.
+A list of financial disclosures filed with the House, of every type. Trades are read only from trade reports. The rest are listed so you can find the original.
 
 **One row.** One entry in the House's list.
 
 **Technical notes.** One retained House index line, preserving every filing category and repeated DocID occurrence.
 
-**Coverage.** Sampled. One declared retained index snapshot and explicitly selected periodic transaction report originals. Other categories are discovery only; image-form extraction and source-wide completeness remain unqualified. *(measured 2026-11-13)*
+**Coverage.** Sampled. Every entry in the House's yearly filing lists since 2008. The lists for this year and last year are read again each week. An entry the House removes from its list stays here. Only periodic transaction reports (type P) are read; other filings are listed without their contents. *(measured 2026-12-28)*
 
 **Data quality.** Native blanks, ranges, repeated index entries and original/amended observations remain separate. Refused reading is not a valid empty report. Page regions retain unqualified checkboxes; annual sections and scanned transactions are outside this pilot.
 
@@ -35,9 +35,9 @@ A list of financial disclosures filed with the House, of every type. Trades have
 | `report_url` | `VARCHAR` | Publisher file route constructed from category, index year and DocID. It does not establish possession or availability. |
 | `report_url_basis` | `VARCHAR` | How the file locator was constructed and its availability limit. |
 | `index_uri` | `VARCHAR` | Official URL of the retained index ZIP. |
-| `index_sha256` | `VARCHAR` | SHA-256 of the exact original index ZIP. |
+| `index_sha256` | `VARCHAR` | SHA-256 of the exact original index ZIP this row was read from. An entry keeps its row while later versions of the list repeat it, so the rows of one year can name several versions. |
 | `observed_at` | `VARCHAR` | Recorded source capture instant; null when no supported capture time is known. |
 | `raw_cells_json` | `VARCHAR` | Ordered original header/value pairs, including blank and unfamiliar fields. |
 | `index_year` | `BIGINT` | Selected publisher index year, distinct from the date range of transaction activity. |
-| `source_line` | `BIGINT` | One-based physical line in the original yearFD.txt ZIP member. |
+| `source_line` | `BIGINT` | One-based physical line in the yearFD.txt member of the index ZIP that index_sha256 names. |
 | `filing_date` | `DATE` | Parsed index filing date; null with explicit status when blank or unreadable. |

@@ -1,4 +1,4 @@
-"""Validation tests for the Wave B manual-dispatch refresh workflows (ss-wjvp AC #3)."""
+"""Validation tests for the Wave B refresh workflows (ss-wjvp AC #3): House weekly, FEC by hand."""
 
 from __future__ import annotations
 
@@ -49,15 +49,15 @@ def _clean_env(extra: dict[str, str]) -> dict[str, str]:
 
 
 @pytest.mark.parametrize(
-    ("path", "expected_group", "expected_family"),
+    ("path", "expected_group", "expected_family", "expected_triggers"),
     [
-        (HOUSE_WORKFLOW, "refresh-house-disclosures", "house-disclosures"),
-        (FEC_WORKFLOW, "refresh-fec-research-profiles", "fec-research-profiles"),
+        (HOUSE_WORKFLOW, "refresh-house-disclosures", "house-disclosures", {"schedule", "workflow_dispatch"}),
+        (FEC_WORKFLOW, "refresh-fec-research-profiles", "fec-research-profiles", {"workflow_dispatch"}),
     ],
     ids=["house-disclosures", "fec-research-profiles"],
 )
 def test_wave_b_workflows_have_valid_structure_permissions_concurrency_and_safe_defaults(
-    path: Path, expected_group: str, expected_family: str
+    path: Path, expected_group: str, expected_family: str, expected_triggers: set[str]
 ):
     assert path.is_file(), f"missing {path}"
     raw_text = path.read_text(encoding="utf-8")
@@ -66,7 +66,7 @@ def test_wave_b_workflows_have_valid_structure_permissions_concurrency_and_safe_
     assert isinstance(doc.get("name"), str) and doc["name"].strip()
 
     triggers = _triggers(doc)
-    assert set(triggers) == {"workflow_dispatch"}, "Wave B refresh workflows must be manual-dispatch only"
+    assert set(triggers) == expected_triggers
     inputs = triggers["workflow_dispatch"]["inputs"]
     assert inputs["skip_upload"]["type"] == "boolean"
     assert inputs["skip_upload"]["default"] is True
@@ -99,9 +99,16 @@ def test_wave_b_workflows_have_valid_structure_permissions_concurrency_and_safe_
             if name not in {"Install pinned dependencies", "Retain invocation scope"}:
                 assert 'TMPDIR="$RUNNER_TEMP"' in step["run"], f"{path.name}:{name} must pin TMPDIR to $RUNNER_TEMP"
 
-    # Publish step is strictly gated on skip_upload == false and sets explicit User-Agent.
+    # A manual run publishes only with skip_upload turned off, and a scheduled one only from main. A scheduled run has
+    # no inputs, so a workflow with a schedule cannot gate on skip_upload alone.
     publish = steps["Publish candidate generation"]
-    assert publish["if"] == "inputs.skip_upload == false"
+    if "schedule" in expected_triggers:
+        assert job["env"]["SKIP_UPLOAD"] == (
+            "${{ github.ref != 'refs/heads/main' || (github.event_name == 'workflow_dispatch' && inputs.skip_upload) }}")
+        assert publish["if"] == "env.SKIP_UPLOAD != 'true'"
+        assert not any("SKIP_UPLOAD" in step.get("env", {}) for step in steps.values())
+    else:
+        assert publish["if"] == "inputs.skip_upload == false"
     assert "WORKFLOW_USER_AGENT" in publish["env"]
     assert '-H "User-Agent: $WORKFLOW_USER_AGENT"' in publish["run"]
     assert "unset SPICYGOV_RAW_ROOT R2_ALLOW_SHRINK R2_MIN_SIZE_RATIO" in publish["run"]
@@ -124,7 +131,6 @@ def test_workflow_cli_flags_match_live_help_parsers():
     assert "spicy-regs" in scripts
 
     house_base = [sys.executable, "-m", "spicy_regs.pipelines.house_disclosures"]
-    acquire_index_flags = _help_flags([*house_base, "acquire-index", "--help"])
     acquire_indexes_flags = _help_flags([*house_base, "acquire-indexes", "--help"])
     acquire_flags = _help_flags([*house_base, "acquire", "--help"])
     house_build_flags = _help_flags([*house_base, "build", "--help"])
@@ -135,9 +141,11 @@ def test_workflow_cli_flags_match_live_help_parsers():
     publish_flags = _help_flags([sys.executable, "-m", "spicy_regs.local_publication", "--help"])
     mirror_flags = _help_flags([sys.executable, "-m", "spicy_regs.cli", "mirror", "--help"])
 
-    assert {"--year", "--output-dir", "--archive-root", "--captures-out"} <= acquire_index_flags
     assert {"--year", "--max-requests", "--output-dir", "--archive-root", "--captures-out"} <= acquire_indexes_flags
-    assert {"--selection", "--doc-id", "--max-requests", "--output-dir", "--archive-root", "--captures-out"} <= acquire_flags
+    assert {
+        "--selection", "--doc-id", "--newest", "--read-index", "--max-requests", "--output-dir", "--archive-root",
+        "--captures-out",
+    } <= acquire_flags
     assert {"--selection", "--output-dir", "--archive-root", "--read-index"} <= house_build_flags
     assert {"--selection", "--output-dir", "--archive-root", "--read-index"} <= fec_build_flags
     assert {
@@ -161,10 +169,8 @@ def test_workflow_cli_flags_match_live_help_parsers():
 @pytest.mark.parametrize(
     ("env_overrides", "expected_error"),
     [
-        ({"HOUSE_YEARS": ""}, "years is required"),
         ({"HOUSE_YEARS": "1999"}, "out of supported range"),
         ({"HOUSE_YEARS": "2025,2025"}, "Duplicate House index year"),
-        ({"HOUSE_YEARS": "2025", "HOUSE_DOC_IDS": "20030591", "HOUSE_MAX_PTRS": "2"}, "not both"),
         ({"HOUSE_YEARS": "2025", "HOUSE_MAX_REQUESTS": "0"}, "Invalid max_requests"),
         ({"HOUSE_YEARS": "2024,2025", "HOUSE_MAX_REQUESTS": "1"}, "exceeding max_requests=1"),
         ({"HOUSE_YEARS": "2025", "HOUSE_MAX_PTRS": "3", "HOUSE_MAX_REQUESTS": "2"}, "exceeds max_requests"),
@@ -176,52 +182,102 @@ def test_workflow_cli_flags_match_live_help_parsers():
     ],
 )
 def test_house_workflow_validation_fails_closed_on_invalid_inputs(tmp_path: Path, env_overrides, expected_error):
-    step = _steps_by_name(_load_workflow(HOUSE_WORKFLOW))["Validate inputs"]
-    github_output = tmp_path / "github_output.txt"
-    github_output.write_text("", encoding="utf-8")
-    result = subprocess.run(
-        ["bash", "-c", step["run"]],
-        cwd=REPO_ROOT,
-        env=_clean_env(
-            {
-                "RUNNER_TEMP": str(tmp_path.resolve()),
-                "GITHUB_OUTPUT": str(github_output),
-                "HOUSE_YEARS": "2025",
-                "HOUSE_DOC_IDS": "",
-                "HOUSE_MAX_PTRS": "0",
-                "HOUSE_MAX_REQUESTS": "16",
-                "HOUSE_EXPECT_PRIOR": "",
-                **env_overrides,
-            }
-        ),
-        capture_output=True,
-        text=True,
-        timeout=30,
-    )
+    result, _ = _validate_house_inputs(tmp_path, **env_overrides)
     assert result.returncode != 0
     assert expected_error in (result.stderr + result.stdout)
 
 
+def _validate_house_inputs(tmp_path: Path, *, now: str | None = None, **inputs) -> tuple:
+    """Run the workflow's own validation step, as if at ``now`` when given; returns its result and its outputs."""
+    step = _steps_by_name(_load_workflow(HOUSE_WORKFLOW))["Validate inputs"]
+    github_output = tmp_path / "github_output.txt"
+    github_output.write_text("", encoding="utf-8")
+    env = {
+        "RUNNER_TEMP": str(tmp_path.resolve()),
+        "GITHUB_OUTPUT": str(github_output),
+        "HOUSE_YEARS": "2025",
+        "HOUSE_DOC_IDS": "",
+        "HOUSE_MAX_PTRS": "0",
+        "HOUSE_MAX_REQUESTS": "16",
+        "HOUSE_EXPECT_PRIOR": "",
+        **inputs,
+    }
+    if now:
+        # Python runs sitecustomize before anything else, so the step and the readers it imports all see this clock.
+        clock = tmp_path / "clock"
+        clock.mkdir()
+        (clock / "sitecustomize.py").write_text(
+            "import datetime\n"
+            "class Clock(datetime.datetime):\n"
+            "    @classmethod\n"
+            "    def now(cls, tz=None):\n"
+            f"        return cls.fromisoformat({now!r}).astimezone(tz)\n"
+            "datetime.datetime = Clock\n", encoding="utf-8")
+        env["PYTHONPATH"] = str(clock)
+    result = subprocess.run(
+        ["bash", "-c", step["run"]], cwd=REPO_ROOT, env=_clean_env(env), capture_output=True, text=True, timeout=30
+    )
+    lines = github_output.read_text(encoding="utf-8").splitlines()
+    return result, dict(line.split("=", 1) for line in lines)
+
+
 @pytest.mark.parametrize(
-    ("years_csv", "doc_ids_csv", "skip_upload", "expected_subcommands"),
+    ("now", "years", "doc_ids", "expected"),
     [
-        ("2025", "", "true", [["acquire-index", "--year", "2025"]]),
-        ("2024,2025", "", "true", [["acquire-indexes", "--year", "2024", "--year", "2025", "--max-requests", "16"]]),
+        ("2026-12-31T23:59:59+00:00", "", "", ("2025,2026", "", "60")),
+        ("2027-01-01T00:00:00+00:00", "", "", ("2026,2027", "", "60")),
+        ("2031-03-01T09:41:00+00:00", "", "", ("2030,2031", "", "60")),
+        ("2027-01-01T00:00:00+00:00", "2019", "", ("2019", "", "60")),
+        ("2027-01-01T00:00:00+00:00", "2025", "20030591", ("2025", "20030591", "0")),
+    ],
+    ids=["last-day-of-2026", "first-day-of-2027", "a-later-year", "manual-year", "manual-report"],
+)
+def test_house_workflow_follows_the_calendar_unless_a_year_is_named(tmp_path: Path, now, years, doc_ids, expected):
+    defaults = {name: item["default"] for name, item in _triggers(_load_workflow(HOUSE_WORKFLOW))["workflow_dispatch"]["inputs"].items()}
+    assert defaults["years"] == defaults["doc_ids"] == ""
+    result, outputs = _validate_house_inputs(
+        tmp_path, now=now, HOUSE_YEARS=years, HOUSE_DOC_IDS=doc_ids,
+        HOUSE_MAX_PTRS=defaults["max_ptrs"], HOUSE_MAX_REQUESTS=defaults["max_requests"])
+    assert result.returncode == 0, result.stderr
+    assert (outputs["years_csv"], outputs["doc_ids_csv"], outputs["max_ptrs"]) == expected
+
+
+def test_a_scheduled_house_run_uses_the_manual_defaults():
+    """A scheduled run has no inputs, so the workflow repeats two defaults; a manual run must rehearse the same work."""
+    doc = _load_workflow(HOUSE_WORKFLOW)
+    inputs = _triggers(doc)["workflow_dispatch"]["inputs"]
+    env = _steps_by_name(doc)["Validate inputs"]["env"]
+    assert [entry["cron"].split()[-1] for entry in _triggers(doc)["schedule"]] == ["6"]
+    for name in ("max_ptrs", "max_requests"):
+        assert env[f"HOUSE_{name.upper()}"] == f"${{{{ inputs.{name} || '{inputs[name]['default']}' }}}}"
+
+
+@pytest.mark.parametrize(
+    ("overrides", "expected_calls"),
+    [
+        ({"YEARS_CSV": "2025"}, [["acquire-indexes", "--year", "2025"]]),
         (
-            "2025",
-            "20030591,2025:20030594",
-            "false",
+            {"YEARS_CSV": "2026,2027", "MAX_PTRS": "60", "READ_INDEX": "/mirror/publication.v2/live.json"},
             [
-                ["acquire-index", "--year", "2025"],
-                ["acquire", "--doc-id", "20030591", "--doc-id", "2025:20030594", "--max-requests", "16"],
+                ["acquire-indexes", "--year", "2026", "--year", "2027"],
+                ["acquire", "--newest", "60", "--read-index", "/mirror/publication.v2/live.json"],
+            ],
+        ),
+        (
+            {"YEARS_CSV": "2026,2027", "MAX_PTRS": "60"},
+            [["acquire-indexes", "--year", "2026", "--year", "2027"], ["acquire", "--newest", "60"]],
+        ),
+        (
+            {"YEARS_CSV": "2025", "DOC_IDS_CSV": "20030591,2025:20030594", "SKIP_UPLOAD": "false"},
+            [
+                ["acquire-indexes", "--year", "2025"],
+                ["acquire", "--doc-id", "20030591", "--doc-id", "2025:20030594"],
             ],
         ),
     ],
-    ids=["single-year-dry", "multi-year-dry", "single-year-explicit-ptrs-publish"],
+    ids=["lists-only", "weekly", "before-the-first-publication", "named-reports-publish"],
 )
-def test_house_acquire_step_constructs_exact_quoted_cli_invocations(
-    tmp_path: Path, years_csv: str, doc_ids_csv: str, skip_upload: str, expected_subcommands: list[list[str]]
-):
+def test_house_acquire_step_constructs_exact_quoted_cli_invocations(tmp_path: Path, overrides, expected_calls):
     step = _steps_by_name(_load_workflow(HOUSE_WORKFLOW))["Acquire House disclosure index and selected PTRs"]
     work_dir = tmp_path.resolve() / "house-disclosures"
     work_dir.mkdir()
@@ -230,35 +286,29 @@ def test_house_acquire_step_constructs_exact_quoted_cli_invocations(
     stub = (
         f'uv() {{ python3 -c "import json, sys; open({str(log)!r}, \'a\').write(json.dumps(sys.argv[1:]) + \'\\n\')" "$@"; }}\n'
     )
+    env = {
+        "RUNNER_TEMP": str(tmp_path.resolve()), "WORK_DIR": str(work_dir), "DOC_IDS_CSV": "", "MAX_PTRS": "0",
+        "MAX_REQUESTS": "64", "READ_INDEX": "", "SKIP_UPLOAD": "true", **overrides,
+    }
     subprocess.run(
-        ["bash", "-c", stub + step["run"]],
-        cwd=REPO_ROOT,
-        env=_clean_env(
-            {
-                "RUNNER_TEMP": str(tmp_path.resolve()),
-                "WORK_DIR": str(work_dir),
-                "YEARS_CSV": years_csv,
-                "DOC_IDS_CSV": doc_ids_csv,
-                "MAX_PTRS": "0",
-                "MAX_REQUESTS": "16",
-                "SKIP_UPLOAD": skip_upload,
-            }
-        ),
-        capture_output=True,
-        text=True,
-        check=True,
-        timeout=30,
+        ["bash", "-c", stub + step["run"]], cwd=REPO_ROOT, env=_clean_env(env), capture_output=True, text=True,
+        check=True, timeout=30,
     )
     calls = [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines() if line.strip()]
-    assert len(calls) == len(expected_subcommands)
-    for actual, expected_tokens in zip(calls, expected_subcommands, strict=True):
-        assert actual[:5] == ["run", "--frozen", "python", "-m", "spicy_regs.pipelines.house_disclosures"]
-        for token in expected_tokens:
-            assert token in actual
-        if skip_upload == "true":
-            assert "--archive-root" in actual
-        else:
-            assert "--archive-root" not in actual
+    archive = ["--archive-root", str(work_dir / "raw-archive")] if env["SKIP_UPLOAD"] == "true" else []
+    files = {
+        "acquire-indexes": ["--output-dir", str(work_dir / "acquire-index"),
+                            "--captures-out", str(work_dir / "selection.json")],
+        "acquire": ["--output-dir", str(work_dir / "acquire-ptrs"), "--captures-out", str(work_dir / "captures.json"),
+                    "--selection", str(work_dir / "selection.json")],
+    }
+    assert len(calls) == len(expected_calls)
+    for actual, (command, *chosen) in zip(calls, expected_calls, strict=True):
+        assert actual[:6] == ["run", "--frozen", "python", "-m", "spicy_regs.pipelines.house_disclosures", command]
+        pairs = [*chosen, *files[command], "--max-requests", "64", *archive]
+        assert sorted(zip(actual[6::2], actual[7::2], strict=True)) == sorted(zip(pairs[::2], pairs[1::2], strict=True))
+    # Without a report to read, the lists alone are what gets built.
+    assert (work_dir / "captures.json").exists() == (len(expected_calls) == 1)
 
 
 def test_house_build_and_validate_step_runs_end_to_end_on_retained_fixture(tmp_path: Path):
@@ -516,74 +566,6 @@ def test_fec_research_profiles_workflow_validates_and_builds_end_to_end_on_retai
     assert validation["rows"]["fec_outside_spending_spenders.parquet"] == 73
     assert validation["skip_upload"] is True
     assert "artifact_digest=sha256:" in build_out.read_text(encoding="utf-8")
-
-
-def test_house_acquire_step_max_ptrs_branch_selects_bounded_native_ptrs(tmp_path: Path):
-    """Exercise the MAX_PTRS > 0 branch against the real retained 2025FD.zip index fixture."""
-    runner_temp = tmp_path.resolve() / "runner-temp"
-    work_dir = runner_temp / "house-disclosures"
-    raw_root = work_dir / "raw-archive"
-    work_dir.mkdir(parents=True)
-
-    manifest = json.loads((HOUSE_FIXTURES / "manifest.json").read_text(encoding="utf-8"))
-    evidence = CaptureEvidence(tmp_path / "seed-idx", "house-disclosures", archive_root=raw_root)
-    evidence.retain_file(
-        HOUSE_FIXTURES / "2025FD.zip",
-        stage="original-test-input",
-        raw_source=True,
-        original_location=manifest["2025FD.zip"]["url"],
-    )
-    evidence.finish()
-
-    selection = {
-        "format": "house-disclosures-captures",
-        "version": 1,
-        "scope": "Retained 2025 index fixture for MAX_PTRS branch test.",
-        "index": {**manifest["2025FD.zip"], "year": 2025},
-        "reports": [],
-    }
-    (work_dir / "selection.json").write_text(json.dumps(selection), encoding="utf-8")
-
-    step = _steps_by_name(_load_workflow(HOUSE_WORKFLOW))["Acquire House disclosure index and selected PTRs"]
-    log = tmp_path / "uv-max-ptrs-calls.jsonl"
-    # Execute the real inline Python selector (`uv run --frozen python - ...`) while stubbing network acquire CLIs.
-    stub = (
-        "uv() {\n"
-        '  if [ "${3:-}" = "python" ] && [ "${4:-}" = "-" ]; then\n'
-        '    command uv "$@"\n'
-        "    return $?\n"
-        "  fi\n"
-        f'  python3 -c "import json, sys; open({str(log)!r}, \'a\').write(json.dumps(sys.argv[1:]) + \'\\n\')" "$@"\n'
-        "}\n"
-    )
-    subprocess.run(
-        ["bash", "-c", stub + step["run"]],
-        cwd=REPO_ROOT,
-        env=_clean_env(
-            {
-                "RUNNER_TEMP": str(runner_temp),
-                "WORK_DIR": str(work_dir),
-                "YEARS_CSV": "2025",
-                "DOC_IDS_CSV": "",
-                "MAX_PTRS": "3",
-                "MAX_REQUESTS": "8",
-                "SKIP_UPLOAD": "true",
-            }
-        ),
-        capture_output=True,
-        text=True,
-        check=True,
-        timeout=30,
-    )
-    calls = [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines() if line.strip()]
-    assert len(calls) == 2
-    assert calls[0][5] == "acquire-index"
-    assert calls[1][5] == "acquire"
-    selected_docs = [calls[1][idx + 1] for idx, token in enumerate(calls[1]) if token == "--doc-id"]
-    assert len(selected_docs) == 3
-    assert selected_docs == sorted(selected_docs)
-    assert all(re.fullmatch(r"2025:[A-Za-z0-9_-]+", item) for item in selected_docs)
-    assert "--max-requests" in calls[1] and calls[1][calls[1].index("--max-requests") + 1] == "8"
 
 
 def test_fec_research_profiles_validation_handles_response_sha256_only_pages_and_missing_digests(tmp_path: Path):

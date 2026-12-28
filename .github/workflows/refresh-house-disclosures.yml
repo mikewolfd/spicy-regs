@@ -1,31 +1,36 @@
 name: Refresh — house_disclosures
-# Manual-dispatch refresh workflow for the house-disclosures family (ss-wjvp).
-# Unlike hosted RollupPipeline families (rollup-*.yml), house-disclosures stays in
-# LOCAL_FAMILIES and publishes through publish-local-generation using the existing
-# spicy_regs.pipelines.house_disclosures CLI. Default skip_upload=true performs a
-# bounded build and candidate validation into $RUNNER_TEMP without touching R2.
+# Every Saturday this reads the House's lists of filings for this year and last year, downloads the stock-trade reports
+# (PTRs) that the published tables don't have yet, and adds them (docs/house-disclosures.md). Everything already
+# published stays. The years come from the calendar, so a new year needs no change here.
+# A refused download, a report form the reader doesn't know, or a published row missing from the new tables stops the run
+# and keeps the published tables. The next run picks up whatever is still missing.
+# A manual run does the same as a rehearsal, unless skip_upload is turned off. It can also name years or reports.
+# house-disclosures stays in LOCAL_FAMILIES and publishes through publish-local-generation.
 on:
+  schedule:
+    # The House updates its lists on weekday mornings, so by Saturday the week is complete.
+    - cron: '41 9 * * 6'
   workflow_dispatch:
     inputs:
       years:
-        description: 'Comma-separated House disclosure index years to acquire (2008-2026; e.g. 2025 or 2024,2025)'
+        description: 'Comma-separated index years to read (e.g. 2025 or 2024,2025); blank reads this year and last year'
         required: false
-        default: '2025'
+        default: ''
         type: string
       doc_ids:
-        description: 'Optional comma-separated PTR DocIDs (or YEAR:DOC_ID) to acquire; blank skips PTR PDFs unless max_ptrs > 0'
+        description: 'Comma-separated PTR DocIDs (or YEAR:DOC_ID) to read, even if already saved; blank reads the newest unsaved ones'
         required: false
         default: ''
         type: string
       max_ptrs:
-        description: 'Optional bounded cap (0-64) of native FilingType=P PTRs to acquire when doc_ids is blank (0 = index-only)'
+        description: 'Most unsaved PTRs to read when doc_ids is blank, newest first (0-64; 0 reads the lists only)'
         required: false
-        default: '0'
+        default: '60'
         type: string
       max_requests:
         description: 'Bounded HTTP request cap (1-64) passed to house_disclosures acquire steps'
         required: false
-        default: '16'
+        default: '64'
         type: string
       expect_prior:
         description: 'Optional live house-disclosures digest (8-64 hex chars) required when skip_upload is false; blank re-reads live publication.v2.json'
@@ -49,6 +54,9 @@ jobs:
   run:
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    env:
+      # A scheduled run publishes. A manual one publishes only from main, with skip_upload turned off.
+      SKIP_UPLOAD: ${{ github.ref != 'refs/heads/main' || (github.event_name == 'workflow_dispatch' && inputs.skip_upload) }}
 
     steps:
       - name: Checkout
@@ -71,6 +79,7 @@ jobs:
 
       - name: Retain invocation scope
         env:
+          EVENT_NAME: ${{ github.event_name }}
           WORKFLOW_INPUTS: ${{ toJSON(inputs) }}
         run: |
           set -euo pipefail
@@ -89,6 +98,7 @@ jobs:
               "workflow_revision": os.environ["GITHUB_SHA"],
               "run_id": os.environ["GITHUB_RUN_ID"],
               "run_attempt": os.environ["GITHUB_RUN_ATTEMPT"],
+              "event": os.environ["EVENT_NAME"],
               "inputs": json.loads(os.environ["WORKFLOW_INPUTS"]),
           }
           Path("output/invocation.json").write_text(json.dumps(receipt, indent=2) + "\n", encoding="utf-8")
@@ -99,8 +109,9 @@ jobs:
         env:
           HOUSE_YEARS: ${{ inputs.years }}
           HOUSE_DOC_IDS: ${{ inputs.doc_ids }}
-          HOUSE_MAX_PTRS: ${{ inputs.max_ptrs }}
-          HOUSE_MAX_REQUESTS: ${{ inputs.max_requests }}
+          # A scheduled run has no inputs, so these repeat the defaults above.
+          HOUSE_MAX_PTRS: ${{ inputs.max_ptrs || '60' }}
+          HOUSE_MAX_REQUESTS: ${{ inputs.max_requests || '64' }}
           HOUSE_EXPECT_PRIOR: ${{ inputs.expect_prior }}
         run: |
           set -euo pipefail
@@ -115,10 +126,10 @@ jobs:
           from pathlib import Path
 
           from spicy_docs.sources.house_disclosures import DEFAULT_MAX_INDEX_YEAR, DEFAULT_MAX_REQUESTS, MIN_INDEX_YEAR
+          from spicy_regs.pipelines.house_disclosures import refresh_years
 
           raw_years = [item.strip() for item in os.environ.get("HOUSE_YEARS", "").split(",") if item.strip()]
-          if not raw_years:
-              raise SystemExit("years is required: specify one or more House index years (e.g. 2025)")
+          raw_years = raw_years or [str(year) for year in refresh_years()]
           years: list[int] = []
           for item in raw_years:
               if not re.fullmatch(r"\d{4}", item):
@@ -148,8 +159,8 @@ jobs:
           for doc in raw_docs:
               if not re.fullmatch(r"(\d{4}:)?[A-Za-z0-9_-]+", doc):
                   raise SystemExit(f"Invalid doc_id entry: {doc!r}")
-          if raw_docs and max_ptrs > 0:
-              raise SystemExit("Specify either doc_ids or max_ptrs > 0, not both")
+          if raw_docs:
+              max_ptrs = 0
           if len(years) > 1 and len(years) > max_requests:
               raise SystemExit(f"Requested {len(years)} House index years, exceeding max_requests={max_requests}")
           if max_ptrs > max_requests:
@@ -220,13 +231,17 @@ jobs:
           DOC_IDS_CSV: ${{ steps.validate.outputs.doc_ids_csv }}
           MAX_PTRS: ${{ steps.validate.outputs.max_ptrs }}
           MAX_REQUESTS: ${{ steps.validate.outputs.max_requests }}
-          SKIP_UPLOAD: ${{ inputs.skip_upload }}
+          READ_INDEX: ${{ steps.live.outputs.read_index }}
         run: |
           set -euo pipefail
           export TMPDIR="$RUNNER_TEMP"
           unset R2_ALLOW_SHRINK R2_MIN_SIZE_RATIO ZYTE_TOKEN FIRECRAWL_API_KEY
 
-          IDX_ARGS=(--output-dir "$WORK_DIR/acquire-index" --captures-out "$WORK_DIR/selection.json")
+          IDX_ARGS=(
+            --max-requests "$MAX_REQUESTS"
+            --output-dir "$WORK_DIR/acquire-index"
+            --captures-out "$WORK_DIR/selection.json"
+          )
           PTR_ARGS=(
             --selection "$WORK_DIR/selection.json"
             --max-requests "$MAX_REQUESTS"
@@ -242,75 +257,32 @@ jobs:
           fi
 
           IFS=',' read -r -a YEARS <<< "$YEARS_CSV"
-          if [ "${#YEARS[@]}" -eq 1 ]; then
-            uv run --frozen python -m spicy_regs.pipelines.house_disclosures acquire-index \
-              --year "${YEARS[0]}" \
-              "${IDX_ARGS[@]}"
-          else
-            for year in "${YEARS[@]}"; do
-              IDX_ARGS+=(--year "$year")
-            done
-            IDX_ARGS+=(--max-requests "$MAX_REQUESTS")
-            uv run --frozen python -m spicy_regs.pipelines.house_disclosures acquire-indexes \
-              "${IDX_ARGS[@]}"
-          fi
+          for year in "${YEARS[@]}"; do
+            IDX_ARGS+=(--year "$year")
+          done
+          uv run --frozen python -m spicy_regs.pipelines.house_disclosures acquire-indexes "${IDX_ARGS[@]}"
 
-          HAS_DOCS=0
           if [ -n "$DOC_IDS_CSV" ]; then
             IFS=',' read -r -a DOC_IDS <<< "$DOC_IDS_CSV"
             for doc_id in "${DOC_IDS[@]}"; do
-              if [ -n "$doc_id" ]; then
-                PTR_ARGS+=(--doc-id "$doc_id")
-                HAS_DOCS=1
-              fi
+              PTR_ARGS+=(--doc-id "$doc_id")
             done
           elif [ "$MAX_PTRS" -gt 0 ]; then
-            SELECTED_DOCS=$(uv run --frozen python - "$WORK_DIR/selection.json" "$MAX_PTRS" <<'PY'
-          import json
-          import sys
-          from pathlib import Path
-
-          from spicy_docs.sources.house_disclosures import is_native_ptr_candidate
-          from spicy_regs.pipelines import house_disclosures as house
-
-          selection = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
-          limit = int(sys.argv[2])
-          store = house.open_raw()
-          _, rows = house._indexes(store, selection)
-          groups: dict[tuple[int, str], list] = {}
-          for row in rows:
-              groups.setdefault((row.index_year, row.doc_id), []).append(row)
-          candidates = sorted(
-              (year, doc_id)
-              for (year, doc_id), group in groups.items()
-              if len(group) == 1 and is_native_ptr_candidate(group[0])
-          )[:limit]
-          if not candidates:
-              raise SystemExit("No unambiguous native PTR (FilingType=P) filings found in acquired index")
-          for year, doc_id in candidates:
-              print(f"{year}:{doc_id}")
-          PY
-            )
-            while IFS= read -r pair; do
-              if [ -n "$pair" ]; then
-                PTR_ARGS+=(--doc-id "$pair")
-                HAS_DOCS=1
-              fi
-            done <<< "$SELECTED_DOCS"
-          fi
-
-          if [ "$HAS_DOCS" -eq 1 ]; then
-            uv run --frozen python -m spicy_regs.pipelines.house_disclosures acquire "${PTR_ARGS[@]}"
+            PTR_ARGS+=(--newest "$MAX_PTRS")
+            if [ -n "$READ_INDEX" ]; then
+              PTR_ARGS+=(--read-index "$READ_INDEX")
+            fi
           else
             cp "$WORK_DIR/selection.json" "$WORK_DIR/captures.json"
+            exit 0
           fi
+          uv run --frozen python -m spicy_regs.pipelines.house_disclosures acquire "${PTR_ARGS[@]}"
 
       - name: Build and validate candidate generation
         id: build
         env:
           WORK_DIR: ${{ steps.validate.outputs.work_dir }}
           READ_INDEX: ${{ steps.live.outputs.read_index }}
-          SKIP_UPLOAD: ${{ inputs.skip_upload }}
         run: |
           set -euo pipefail
           export TMPDIR="$RUNNER_TEMP"
@@ -372,7 +344,7 @@ jobs:
           PY
 
       - name: Publish candidate generation
-        if: inputs.skip_upload == false
+        if: env.SKIP_UPLOAD != 'true'
         env:
           WORK_DIR: ${{ steps.validate.outputs.work_dir }}
           GENERATION_DIR: ${{ steps.build.outputs.generation_dir }}
@@ -440,7 +412,7 @@ jobs:
           retention-days: 30
 
       - name: Retain build-only candidate outputs and failures
-        if: failure() || (success() && inputs.skip_upload)
+        if: failure() || (success() && env.SKIP_UPLOAD == 'true')
         uses: actions/upload-artifact@v4
         with:
           name: refresh-house-disclosures-output-${{ github.run_id }}-${{ github.run_attempt }}

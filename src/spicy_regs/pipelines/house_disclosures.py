@@ -1,26 +1,31 @@
-"""Capture selected House PTRs and build source-linked filing and transaction tables.
+"""Capture House indexes and selected PTRs, and build source-linked filing and transaction tables.
 
-Use an explicit hash-pinned index snapshot and selected PDF captures. Builds are
+Use explicit hash-pinned index snapshots and selected PDF captures. Builds are
 offline, renew every source hash and keep unsuccessful readings as report/page
-facts. The existing generation/evidence path owns admission and publication.
+facts. A build that reads the published index adds to the published tables: it
+replaces what it read again and keeps every other row, IDs included. The
+existing generation/evidence path owns admission and publication.
 """
 
 from __future__ import annotations
 
 import argparse
+from collections import Counter
 from dataclasses import asdict
-from datetime import datetime
+from datetime import UTC, date, datetime
 import hashlib
 import json
 from pathlib import Path
 import re
 
 import pyarrow as pa
+import pyarrow.parquet as pq
 
 from spicy_regs.generations import build_generation
 from spicy_regs.native_types import described_schema
 from spicy_regs.parquet_rows import write_rows
-from spicy_regs.pipelines.raw_releases import inherit_read_index, open_raw
+from spicy_regs.phase_log import annotate
+from spicy_regs.pipelines.raw_releases import READ_INDEX_HELP, inherit_read_index, open_raw, published_table
 from spicy_regs.source_evidence import CaptureEvidence
 
 FAMILY = "house-disclosures"
@@ -30,6 +35,13 @@ PAGES = "house_disclosure_pages"
 TRANSACTIONS = "house_disclosure_transactions"
 LINKS = "house_disclosure_amendment_links"
 VERSION = "house-disclosures-v1"
+#: What an index line says about a filing, without its place in the file.
+LINE = ("index_year", "doc_id", "filing_type", "filing_date_raw", "prefix", "first", "last", "suffix",
+        "state_district", "year_raw")
+#: Of this many new reports or more, at least a quarter must be readable. The House changed its form in April 2022 and
+#: no earlier report can be read; since that July no week of 10 or more fell below 57% (measured 2026-12-28). A report
+#: saved as unreadable is not read again by itself, so a new form must stop the run instead.
+LAYOUT_SAMPLE = 10
 
 
 def _schema(strings, integers=(), dates=()):
@@ -104,18 +116,6 @@ def _original(store, source):
     return body
 
 
-def _index(store, selection):
-    from spicy_docs.sources.house_disclosures import index_url, parse_index_zip
-
-    if selection.get("format") != "house-disclosures-captures" or selection.get("version") != 1:
-        raise ValueError("Unsupported House capture selection")
-    index = selection["index"]
-    if index["url"] != index_url(index["year"]):
-        raise ValueError("House index URL differs from its selected year")
-    body = _original(store, index)
-    return index, body, parse_index_zip(body, year=index["year"])
-
-
 def _indexes(store, selection):
     """Load single-year (``index``) or multi-year (``indexes``) House index ZIPs deterministically."""
     from spicy_docs.sources.house_disclosures import index_url, parse_index_zips
@@ -146,151 +146,174 @@ def _indexes(store, selection):
     return loaded, rows
 
 
-def acquire_index(year, output_dir, *, archive_root=None, transport=None):
-    """Capture one explicit annual index; callers check retained versions before refresh."""
-    from spicy_docs.sources.house_disclosures import HouseDisclosureAcquirer, MAX_BYTES
+def refresh_years(today=None):
+    """Last year and this year: the indexes a refresh reads when no year is named.
 
-    evidence = CaptureEvidence(Path(output_dir), FAMILY, archive_root=archive_root)
-    try:
-        retained = evidence.transport(transport, stage="house-index", max_bytes=MAX_BYTES)
-        with HouseDisclosureAcquirer(transport=retained) as acquirer:
-            _, capture = acquirer.acquire_index(year=year)
-        selection = {"format": "house-disclosures-captures", "version": 1,
-                     "scope": f"Observed complete House {year} index response; report originals are selected separately.",
-                     "index": {"year": year, "url": capture.requested_url, "sha256": capture.sha256,
-                               "bytes": capture.byte_size, "observed_at": capture.observed_at}, "reports": []}
-    except BaseException as error:
-        evidence.finish(error)
-        raise
-    evidence.finish()
-    return selection
+    The House keeps adding to a year's index after the year ends, so the new year's index alone would miss the
+    reports filed in the old year's last days.
+    """
+    year = (today or datetime.now(UTC).date()).year
+    return year - 1, year
 
 
-def acquire_indexes(
-    years=None,
-    output_dir=None,
-    *,
-    start_year=None,
-    end_year=None,
-    max_requests=None,
-    archive_root=None,
-    transport=None,
-):
-    """Capture multiple annual House disclosure index ZIPs under one bounded request budget."""
-    from spicy_docs.sources.house_disclosures import (
-        DEFAULT_MAX_INDEX_YEAR,
-        DEFAULT_MAX_REQUESTS,
-        MIN_INDEX_YEAR,
-        HouseDisclosureAcquirer,
-        MAX_BYTES,
-        index_years,
-    )
+def _answer(error):
+    """The HTTP status and media type of the answer a failed capture carries; ``(None, "")`` when none came."""
+    from spicy_docs.reading.media_types import bare_media_type
+    from spicy_docs.transport.captured import attached_capture
 
-    if output_dir is None:
-        raise ValueError("output_dir is required")
-    selected_years = index_years(
-        years,
-        start_year=MIN_INDEX_YEAR if start_year is None else start_year,
-        end_year=DEFAULT_MAX_INDEX_YEAR if end_year is None else end_year,
-    )
-    budget = DEFAULT_MAX_REQUESTS if max_requests is None else max_requests
-    evidence = CaptureEvidence(Path(output_dir), FAMILY, archive_root=archive_root)
-    try:
-        retained = evidence.transport(transport, stage="house-index", max_bytes=MAX_BYTES)
-        with HouseDisclosureAcquirer(max_requests=budget, transport=retained) as acquirer:
-            captures = acquirer.acquire_indexes(selected_years)
-        indexes = [
-            {
-                "year": item.year,
-                "url": item.capture.requested_url,
-                "sha256": item.capture.sha256,
-                "bytes": item.capture.byte_size,
-                "observed_at": item.capture.observed_at,
-            }
-            for item in captures
-        ]
-        year_span = (
-            f"{selected_years[0]}"
-            if len(selected_years) == 1
-            else f"{selected_years[0]}-{selected_years[-1]}"
-        )
-        selection = {
-            "format": "house-disclosures-captures",
-            "version": 1,
-            "scope": (
-                f"Observed complete House {year_span} annual index responses ({len(selected_years)} years); "
-                "report originals are selected separately."
-            ),
-            "indexes": indexes,
-            "reports": [],
-        }
-    except BaseException as error:
-        evidence.finish(error)
-        raise
-    evidence.finish()
-    return selection
+    capture = attached_capture(error)
+    return (None, "") if capture is None else (capture.status_code, bare_media_type(capture.content_type))
 
 
-def acquire(selection: dict, doc_ids, output_dir: Path, *, max_requests: int | None = None, archive_root=None, transport=None):
-    """Acquire only missing explicitly selected PTRs; exact existing captures replay locally.
+def acquire_indexes(years, output_dir, *, max_requests=None, archive_root=None, transport=None, today=None):
+    """Capture annual indexes under one bounded request budget; ``refresh_years`` when ``years`` is ``None``.
 
-    A caller checks the source catalog before this operation. Existing entries
-    must have the exact expected URL, DocID, year and verified bytes to be reused.
-    Source refusal aborts the operation and leaves its ordinary failed evidence.
+    The House posts a new year's index once the year has begun. Until February a missing one is noted and the other
+    years go on. Every other failure aborts the operation.
     """
     from spicy_docs.sources.house_disclosures import (
         DEFAULT_MAX_REQUESTS,
         HouseDisclosureAcquirer,
+        HouseDisclosureError,
         MAX_BYTES,
-        is_native_ptr_candidate,
+        index_years,
+    )
+
+    today = today or datetime.now(UTC).date()
+    selected_years = index_years(refresh_years(today) if years is None else years)
+    budget = DEFAULT_MAX_REQUESTS if max_requests is None else max_requests
+    evidence = CaptureEvidence(Path(output_dir), FAMILY, archive_root=archive_root)
+    indexes = []
+    try:
+        retained = evidence.transport(transport, stage="house-index", max_bytes=MAX_BYTES)
+        with HouseDisclosureAcquirer(max_requests=budget, transport=retained) as acquirer:
+            for year in selected_years:
+                try:
+                    _, capture = acquirer.acquire_index(year=year, reset_budget=False)
+                except HouseDisclosureError as error:
+                    if _answer(error)[0] not in (404, 410) or (today.year, today.month) != (year, 1):
+                        raise
+                    evidence.event("house-index-not-posted", year=year)
+                    annotate("warning", FAMILY, f"The House has not posted its {year} index yet.")
+                    continue
+                indexes.append({"year": year, "url": capture.requested_url, "sha256": capture.sha256,
+                                "bytes": capture.byte_size, "observed_at": capture.observed_at})
+        if not indexes:
+            raise ValueError("The House has posted none of the selected indexes")
+    except BaseException as error:
+        evidence.finish(error)
+        raise
+    evidence.finish()
+    captured = ", ".join(str(index["year"]) for index in indexes)
+    return {"format": "house-disclosures-captures", "version": 1,
+            "scope": f"Observed complete House index responses for {captured}; report originals are selected separately.",
+            "indexes": indexes, "reports": []}
+
+
+def _named_ptrs(rows, doc_ids):
+    """The ``(year, DocID)`` of each named PTR, from a DocID or such a pair; any other filing or a repeated ID refuses."""
+    from spicy_docs.sources.house_disclosures import is_native_ptr_candidate
+
+    refusal = "Select index-stated P filings; P does not cover the other categories"
+    printed = Counter((row.index_year, row.doc_id) for row in rows)
+    by_doc, native = {}, set()
+    for row in rows:
+        if printed[key := (row.index_year, row.doc_id)] == 1:
+            by_doc.setdefault(row.doc_id, []).append(key)
+            if is_native_ptr_candidate(row):
+                native.add(key)
+    pairs = set()
+    for item in doc_ids:
+        if isinstance(item, str):
+            matches = by_doc.get(item, ())
+            if len(matches) != 1:
+                raise ValueError(refusal)
+            item = matches[0]
+        elif not (isinstance(item, tuple) and len(item) == 2):
+            raise ValueError("House PTR selection must be doc_id or (year, doc_id)")
+        if item not in native:
+            raise ValueError(refusal)
+        pairs.add(item)
+    if not pairs:
+        raise ValueError(refusal)
+    return sorted(pairs)
+
+
+def _unsaved_ptrs(loaded, rows, published):
+    """Index lines of the PTRs that have no published report, newest first.
+
+    A report belongs to the line it was read under, so it is read again once the House corrects that line. A report
+    that a reviewed amendment link names stays as it was reviewed.
+    """
+    lines, _ = _filing_rows(loaded, rows, published[INDEX])
+    saved = {report["filing_id"] for report in published[REPORTS]}
+    linked = {link[side] for link in published[LINKS] for side in ("original_report_id", "amended_report_id")}
+    reviewed = {_filing_key(report) for report in published[REPORTS] if report["report_id"] in linked}
+    printed = Counter(map(_filing_key, lines))
+    unsaved = [line for line in lines if line["filing_type"] == "P" and line["filing_id"] not in saved
+               and printed[_filing_key(line)] == 1 and _filing_key(line) not in reviewed]
+    return sorted(unsaved, key=lambda line: (line["filing_date"] or date.min, line["doc_id"]), reverse=True)
+
+
+def acquire(selection: dict, doc_ids, output_dir: Path, *, newest: int | None = None, read_index: Path | None = None,
+            max_requests: int | None = None, archive_root=None, transport=None):
+    """Acquire the PTRs that ``doc_ids`` name or, given ``newest``, up to that many that ``read_index`` has no report of.
+
+    A caller checks the source catalog before this operation. Existing entries
+    must have the exact expected URL, DocID, year and verified bytes to be reused.
+    Source refusal aborts the operation and leaves its ordinary failed evidence.
+    One of the newest whose own file is missing or broken, or that contradicts
+    its index line, is left out with its reason, so it never holds up the rest.
+    """
+    from spicy_docs.reading.house_ptr import read_ptr_pdf
+    from spicy_docs.sources.house_disclosures import (
+        DEFAULT_MAX_REQUESTS,
+        HouseDisclosureAcquirer,
+        HouseDisclosureError,
+        MAX_BYTES,
         report_url,
     )
 
     store = open_raw(archive_root)
     loaded, rows = _indexes(store, selection)
     years = {index["year"] for index, _ in loaded}
-    groups = {}
-    by_doc = {}
-    for row in rows:
-        groups.setdefault((row.index_year, row.doc_id), []).append(row)
-        by_doc.setdefault(row.doc_id, []).append(row)
-    filings = {key: group[0] for key, group in groups.items() if len(group) == 1}
-
-    selected_pairs = []
-    for item in doc_ids:
-        if isinstance(item, tuple) and len(item) == 2:
-            pair = (item[0], item[1])
-        elif isinstance(item, str):
-            matches = [row for row in by_doc.get(item, ()) if len(groups.get((row.index_year, row.doc_id), ())) == 1]
-            if len(matches) != 1:
-                raise ValueError("Select index-stated P filings; P does not cover the other categories")
-            pair = (matches[0].index_year, matches[0].doc_id)
-        else:
-            raise ValueError("House PTR selection must be doc_id or (year, doc_id)")
-        if pair not in filings or not is_native_ptr_candidate(filings[pair]):
-            raise ValueError("Select index-stated P filings; P does not cover the other categories")
-        selected_pairs.append(pair)
-    selected_pairs = sorted(set(selected_pairs))
-    if not selected_pairs:
-        raise ValueError("Select index-stated P filings; P does not cover the other categories")
-
     held = {}
     for source in selection.get("reports", []):
         key = (source["year"], source["doc_id"])
         if key in held or key[0] not in years or source["url"] != report_url(key[0], key[1], ptr=True):
             raise ValueError("Ambiguous or mismatched House report selection")
         held[key] = source
+    unsaved = [] if newest is None else _unsaved_ptrs(loaded, rows, published_rows(read_index))
+    lines = {_filing_key(line): line for line in unsaved[:newest]}
+    wanted = _named_ptrs(rows, doc_ids) if newest is None else sorted(lines)
     budget = DEFAULT_MAX_REQUESTS if max_requests is None else max_requests
+    statuses, left_out = [], []
     evidence = CaptureEvidence(Path(output_dir), FAMILY, archive_root=archive_root)
     try:
         retained = evidence.transport(transport, stage="house-ptr-pdf", max_bytes=MAX_BYTES)
         with HouseDisclosureAcquirer(max_requests=budget, transport=retained) as acquirer:
-            for year, doc in selected_pairs:
+            for year, doc in wanted:
                 if (year, doc) in held:
                     _original(store, held[(year, doc)])
                     evidence.event("house-ptr-reused", year=year, doc_id=doc, sha256=held[(year, doc)]["sha256"])
                     continue
-                _, capture = acquirer.acquire_ptr(year=year, doc_id=doc, reset_budget=False)
+                line, problem = lines.get((year, doc)), None
+                try:
+                    _, capture = acquirer.acquire_ptr(year=year, doc_id=doc, reset_budget=False)
+                    if line:
+                        reading = read_ptr_pdf(capture.body, doc_id=doc)
+                        statuses.append(reading["status"])
+                        problem = _contradiction(reading, line)
+                except HouseDisclosureError as error:
+                    answer = _answer(error)
+                    if not line or not (answer[0] in (404, 410) or answer == (200, "application/pdf")):
+                        raise
+                    problem = str(error)
+                if problem:
+                    left_out.append({"year": year, "doc_id": doc, "reason": problem})
+                    evidence.event("house-ptr-left-out", **left_out[-1])
+                    annotate("warning", FAMILY, f"Trade report {year}:{doc} was left out. {problem}")
+                    continue
                 held[(year, doc)] = {
                     "year": year,
                     "doc_id": doc,
@@ -299,36 +322,113 @@ def acquire(selection: dict, doc_ids, output_dir: Path, *, max_requests: int | N
                     "bytes": capture.byte_size,
                     "observed_at": capture.observed_at,
                 }
+        readable = statuses.count("native_layout")
+        if len(statuses) >= LAYOUT_SAMPLE and 4 * readable < len(statuses):
+            raise ValueError(f"Only {readable} of {len(statuses)} new House reports could be read; "
+                             "the House may have changed its form")
     except BaseException as error:
         evidence.finish(error)
         raise
     evidence.finish()
-    return {**selection, "reports": [held[key] for key in sorted(held, key=lambda item: (item[1], item[0]))]}
+    outcome = {} if newest is None else {"left_out": left_out, "waiting": len(unsaved) - len(lines)}
+    return {**selection, "reports": [held[key] for key in sorted(held, key=lambda item: (item[1], item[0]))], **outcome}
 
 
-def candidate(selection, output_dir, evidence, *, store):
+def published_rows(read_index):
+    """Each table's published rows, from the mirror beside ``read_index``; none without one or before a first publication."""
+    paths = {name: published_table(read_index, FAMILY, name + ".parquet") for name in SCHEMAS}
+    return {name: [] if path is None else pq.read_table(path).to_pylist() for name, path in paths.items()}
+
+
+def _filing_key(row):
+    return row["index_year"], row["doc_id"]
+
+
+def _filing_rows(loaded, filings, published):
+    """One row for each index line, and the published rows that no line matches.
+
+    A line that says what a published row says keeps that row. IDs name a line of one exact file, and the House
+    re-sorts an index as it adds to it, so new rows for old lines would change nearly every ID each time.
+    """
+    index_by_year = {index["year"]: index for index, _ in loaded}
+    unmatched = {}
+    for row in published:
+        unmatched.setdefault(tuple(row[name] for name in LINE), []).append(row)
+    rows = []
+    for filing in filings:
+        row = asdict(filing)
+        if same := unmatched.get(tuple(row[name] for name in LINE)):
+            rows.append(same.pop(0))
+            continue
+        index = index_by_year[filing.index_year]
+        filing_date, date_status = _date(filing.filing_date_raw)
+        row.update(filing_id=_id(index["sha256"], filing.source_line), filing_date=filing_date,
+                   filing_date_status=date_status, report_url=filing.url,
+                   report_url_basis="publisher_route_constructed_from_category_year_docid;availability_unverified",
+                   index_uri=index["url"], index_sha256=index["sha256"], observed_at=index.get("observed_at"),
+                   raw_cells_json=_json(row.pop("raw_cells")))
+        rows.append(row)
+    return rows, [row for same in unmatched.values() for row in same]
+
+
+def _contradiction(reading, filing):
+    """How a readable report contradicts its index line, or ``None``.
+
+    The qualified originals spell the native name as these literal
+    index components in this order. Only whitespace is folded; no
+    aliases, omitted honorifics, initials or fuzzy names are inferred.
+    """
+    if reading["status"] != "native_layout":
+        return None
+    listed = " ".join(" ".join(filing[field].split()) for field in ("prefix", "first", "last", "suffix")
+                      if filing[field].strip())
+    printed = " ".join((reading.get("filer_name_raw") or "").split())
+    if not listed or printed != listed:
+        return f"House native filer name differs from its selected index name: {printed!r}, not {listed!r}"
+    if reading.get("state_district_raw") != filing["state_district"]:
+        return (f"House report district differs from its selected filing: {reading.get('state_district_raw')!r}, "
+                f"not {filing['state_district']!r}")
+    return None
+
+
+def _keep_published(tables, published, unmatched):
+    """Add every published row that this build did not replace, in the published order.
+
+    A report stays until its filing is read again, and a filing stays when the House no longer lists it. A filing whose
+    line the House corrected gives way to the corrected line, but not before its report has been read under that line.
+    """
+    read, listed = set(map(_filing_key, tables[REPORTS])), set(map(_filing_key, tables[INDEX]))
+    reports = [row for row in published[REPORTS] if _filing_key(row) not in read]
+    report_ids, filing_ids = {row["report_id"] for row in reports}, {row["filing_id"] for row in reports}
+    link_ids = {row["link_id"] for row in tables[LINKS]}
+    tables[INDEX] += [row for row in unmatched if _filing_key(row) not in listed or row["filing_id"] in filing_ids]
+    tables[REPORTS] += reports
+    for name in (PAGES, TRANSACTIONS):
+        tables[name] += [row for row in published[name] if row["report_id"] in report_ids]
+    tables[LINKS] += [row for row in published[LINKS] if row["link_id"] not in link_ids]
+    tables[INDEX].sort(key=lambda row: row["index_year"])
+    tables[REPORTS].sort(key=_filing_key)
+    place = {row["report_id"]: number for number, row in enumerate(tables[REPORTS])}
+    tables[PAGES].sort(key=lambda row: (place[row["report_id"]], row["page_number"]))
+    tables[TRANSACTIONS].sort(key=lambda row: (place[row["report_id"]], row["row_number"]))
+
+
+def candidate(selection, output_dir, evidence, *, store, published=None):
+    """Write the tables of what ``selection`` names, with the ``published`` rows it does not replace."""
     from spicy_docs.reading.house_ptr import read_ptr_pdf
     from spicy_docs.sources.house_disclosures import PARSER_VERSION, report_url
 
+    published = published or published_rows(None)
     loaded, filings = _indexes(store, selection)
-    index_by_year = {index["year"]: index for index, _ in loaded}
+    years = {index["year"] for index, _ in loaded}
     for index, body in loaded:
         evidence.retain_bytes(body, stage="house-index", raw_source=True, original_location=index["url"],
                               observed_at=index.get("observed_at"))
     tables = {name: [] for name in SCHEMAS}
+    tables[INDEX], unmatched = _filing_rows(loaded, filings, published[INDEX])
     indexed = {}
-    for filing in filings:
-        index = index_by_year[filing.index_year]
-        filing_id = _id(index["sha256"], filing.source_line)
-        filing_date, date_status = _date(filing.filing_date_raw)
-        row = {**asdict(filing), "filing_id": filing_id, "filing_date": filing_date,
-               "filing_date_status": date_status, "report_url": filing.url,
-               "report_url_basis": "publisher_route_constructed_from_category_year_docid;availability_unverified",
-               "index_uri": index["url"], "index_sha256": index["sha256"], "observed_at": index.get("observed_at"),
-               "raw_cells_json": _json(filing.raw_cells)}
-        row.pop("raw_cells")
-        tables[INDEX].append(row)
-        indexed.setdefault((filing.index_year, filing.doc_id), []).append(row)
+    for row in tables[INDEX]:
+        indexed.setdefault(_filing_key(row), []).append(row)
     indexed = {key: group[0] for key, group in indexed.items() if len(group) == 1}
     reports, reports_by_doc, seen = {}, {}, set()
     for source in sorted(selection.get("reports", []), key=lambda item: (item["year"], item["doc_id"])):
@@ -337,23 +437,14 @@ def candidate(selection, output_dir, evidence, *, store):
         if key in seen or key not in indexed or indexed[key]["filing_type"] != "P":
             raise ValueError("House report selection is duplicate, absent from the index or not P")
         seen.add(key)
-        if source["year"] not in index_by_year or source["url"] != report_url(source["year"], doc, ptr=True):
+        if source["year"] not in years or source["url"] != report_url(source["year"], doc, ptr=True):
             raise ValueError("House report locator differs from its index identity")
         body = _original(store, source)
         evidence.retain_bytes(body, stage="house-ptr-pdf", raw_source=True,
                               original_location=source["url"], observed_at=source.get("observed_at"))
         reading = read_ptr_pdf(body, doc_id=doc)
-        if reading["status"] == "native_layout":
-            # The qualified originals spell the native name as these literal
-            # index components in this order. Only whitespace is folded; no
-            # aliases, omitted honorifics, initials or fuzzy names are inferred.
-            declared_name = " ".join(" ".join(indexed[key][field].split())
-                                     for field in ("prefix", "first", "last", "suffix")
-                                     if indexed[key][field].strip())
-            if not declared_name or " ".join((reading.get("filer_name_raw") or "").split()) != declared_name:
-                raise ValueError("House native filer name differs from its selected index name")
-            if reading.get("state_district_raw") != indexed[key]["state_district"]:
-                raise ValueError("House report district differs from its selected filing")
+        if problem := _contradiction(reading, indexed[key]):
+            raise ValueError(problem)
         report_id = _id(indexed[key]["filing_id"], source["sha256"])
         report = {"report_id": report_id, "filing_id": indexed[key]["filing_id"], "doc_id": doc,
                   "index_year": source["year"], "source_uri": source["url"], "source_sha256": source["sha256"],
@@ -447,16 +538,62 @@ def candidate(selection, output_dir, evidence, *, store):
                 raise ValueError("Duplicate House amendment link")
             link_ids.add(row["link_id"])
             tables[LINKS].append(row)
+    read, listed = list(tables[REPORTS]), set(map(_filing_key, tables[INDEX]))
+    _keep_published(tables, published, unmatched)
+    report_ids = {row["report_id"] for row in tables[REPORTS]}
+    if any(link[side] not in report_ids for link in tables[LINKS] for side in ("original_report_id", "amended_report_id")):
+        raise ValueError("A published amendment link names a report the House has replaced; select a new review of it")
     output_dir.mkdir(parents=True, exist_ok=False)
     for name, schema in SCHEMAS.items():
         write_rows(tables[name], output_dir / (name + ".parquet"), schema)
+    known = {row["filing_id"] for row in published[INDEX]}
     summary = {"scope": selection["scope"], "index_parser_version": PARSER_VERSION,
                "index_categories": sorted({row.filing_type for row in filings}),
                "rows": {name: len(rows) for name, rows in tables.items()},
+               "new_filings": sum(row["filing_id"] not in known for row in tables[INDEX]),
+               "unlisted_filings": sum(row["index_year"] in years and _filing_key(row) not in listed
+                                       for row in tables[INDEX]),
                "reports": [{key: report[key] for key in ("doc_id", "extraction_status", "refusal_reason", "transaction_count")}
-                           for report in tables[REPORTS]]}
+                           for report in read],
+               "left_out": selection.get("left_out", []), "waiting": selection.get("waiting", 0)}
     evidence.event("house-declared-population", **summary)
     return summary
+
+
+def check_tables(directory, read_index=None):
+    """Refuse written tables that lost a published filing or report, repeat an ID or disagree with their own counts.
+
+    This reads the files back with SQL and shares no code with the merge, so it sees the merge's own mistakes.
+    """
+    import duckdb
+
+    from spicy_regs.sources.publication import parquet_scan
+
+    scans = {name: parquet_scan([str(Path(directory) / (name + ".parquet"))]) for name in SCHEMAS}
+    problems = []
+    with duckdb.connect() as con:
+        for name, key in ((INDEX, "filing_id"), (REPORTS, "report_id"), (PAGES, "page_id"),
+                          (TRANSACTIONS, "transaction_id"), (LINKS, "link_id")):
+            repeated = con.sql(f"SELECT count(*) - count(DISTINCT {key}) FROM {scans[name]}").fetchall()[0][0]
+            if repeated:
+                problems.append(f"{repeated} repeated IDs in {name}")
+        for name in (INDEX, REPORTS):
+            if (path := published_table(read_index, FAMILY, name + ".parquet")) is not None:
+                lost = con.sql(f"""SELECT index_year, doc_id FROM {parquet_scan([str(path)])}
+                    EXCEPT SELECT index_year, doc_id FROM {scans[name]} ORDER BY ALL""").fetchall()
+                if lost:
+                    problems.append(f"{len(lost)} published filings lost from {name}, such as {lost[0]}")
+        # A PDF that is encrypted or over the page limit is counted but not read page by page.
+        uneven = con.sql(f"""SELECT count(*) FROM {scans[REPORTS]} r
+            LEFT JOIN {scans[INDEX]} f USING (filing_id)
+            LEFT JOIN (SELECT report_id, count(*) AS n FROM {scans[PAGES]} GROUP BY 1) p USING (report_id)
+            LEFT JOIN (SELECT report_id, count(*) AS n FROM {scans[TRANSACTIONS]} GROUP BY 1) t USING (report_id)
+            WHERE f.filing_id IS NULL OR coalesce(t.n, 0) <> r.transaction_count OR (coalesce(p.n, 0) <> r.page_count
+                AND coalesce(r.refusal_reason, '') NOT IN ('encrypted_pdf', 'page_budget_exceeded'))""").fetchall()[0][0]
+        if uneven:
+            problems.append(f"{uneven} reports without their filing, pages or transactions")
+    if problems:
+        raise ValueError("House tables are not safe to publish: " + "; ".join(problems))
 
 
 def build(selection, output_dir, *, archive_root=None, read_index=None):
@@ -470,7 +607,9 @@ def build(selection, output_dir, *, archive_root=None, read_index=None):
         control = output_dir / "selection.json"
         control.write_text(_json(selection) + "\n")
         evidence.retain_control(control, stage="house-selection")
-        summary = candidate(selection, output_dir / "candidate", evidence, store=open_raw(archive_root))
+        summary = candidate(selection, output_dir / "candidate", evidence, store=open_raw(archive_root),
+                            published=published_rows(read_index))
+        check_tables(output_dir / "candidate", read_index)
         artifact = build_generation(
             output_dir / "generation", family=FAMILY,
             files=[output_dir / "candidate" / (name + ".parquet") for name in SCHEMAS],
@@ -497,54 +636,38 @@ def _parse_doc_arg(value: str):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
-    for command in ("build", "acquire", "acquire-index", "acquire-indexes"):
+    for command in ("acquire-indexes", "acquire", "build"):
         sub = commands.add_parser(command)
-        if command in ("build", "acquire"):
-            sub.add_argument("--selection", type=Path, required=True)
-        elif command == "acquire-index":
-            sub.add_argument("--year", type=int, required=True)
-        else:
-            sub.add_argument("--year", type=int, action="append", dest="years")
-            sub.add_argument("--start-year", type=int)
-            sub.add_argument("--end-year", type=int)
-            sub.add_argument("--max-requests", type=int)
         sub.add_argument("--output-dir", type=Path, required=True)
         sub.add_argument("--archive-root", type=Path)
+        if command == "acquire-indexes":
+            sub.add_argument("--year", type=int, action="append", dest="years",
+                             help="Index year, repeatable; last year and this year when none is given")
+        else:
+            sub.add_argument("--selection", type=Path, required=True)
+            sub.add_argument("--read-index", type=Path, help=READ_INDEX_HELP)
+        if command == "acquire":
+            reports = sub.add_mutually_exclusive_group(required=True)
+            reports.add_argument("--doc-id", action="append", help="PTR DocID or YEAR:DOCID, repeatable")
+            reports.add_argument("--newest", type=int, help="Up to this many of the newest PTRs without a published report")
         if command != "build":
-            if command == "acquire":
-                sub.add_argument("--doc-id", action="append", required=True)
-                sub.add_argument("--max-requests", type=int)
+            sub.add_argument("--max-requests", type=int)
             sub.add_argument("--captures-out", type=Path, required=True)
-        else:
-            sub.add_argument("--read-index", type=Path)
     args = parser.parse_args()
-    if args.command != "build":
-        if args.command == "acquire-index":
-            selected = acquire_index(args.year, args.output_dir, archive_root=args.archive_root)
-        elif args.command == "acquire-indexes":
-            selected = acquire_indexes(
-                args.years,
-                args.output_dir,
-                start_year=args.start_year,
-                end_year=args.end_year,
-                max_requests=args.max_requests,
-                archive_root=args.archive_root,
-            )
-        else:
-            doc_ids = [_parse_doc_arg(item) for item in args.doc_id]
-            selected = acquire(
-                json.loads(args.selection.read_text()),
-                doc_ids,
-                args.output_dir,
-                max_requests=args.max_requests,
-                archive_root=args.archive_root,
-            )
-        args.captures_out.write_text(_json(selected) + "\n")
-        print(_json({"captures": str(args.captures_out), "reports": len(selected["reports"])}))
-    else:
-        artifact, evidence, summary = build(json.loads(args.selection.read_text()), args.output_dir, archive_root=args.archive_root,
-                                             read_index=args.read_index)
+    if args.command == "build":
+        artifact, evidence, summary = build(json.loads(args.selection.read_text()), args.output_dir,
+                                            archive_root=args.archive_root, read_index=args.read_index)
         print(_json({"artifact_digest": artifact.pin.artifact_digest, "evidence": str(evidence), **summary}))
+        return
+    if args.command == "acquire-indexes":
+        selected = acquire_indexes(args.years, args.output_dir, max_requests=args.max_requests,
+                                   archive_root=args.archive_root)
+    else:
+        selected = acquire(json.loads(args.selection.read_text()), [_parse_doc_arg(item) for item in args.doc_id or ()],
+                           args.output_dir, newest=args.newest, read_index=args.read_index,
+                           max_requests=args.max_requests, archive_root=args.archive_root)
+    args.captures_out.write_text(_json(selected) + "\n")
+    print(_json({"captures": str(args.captures_out), "reports": len(selected["reports"])}))
 
 
 if __name__ == "__main__":

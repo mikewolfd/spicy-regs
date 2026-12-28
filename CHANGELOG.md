@@ -79,6 +79,10 @@ Entries link to the pull request that introduced the change.
 
 ### Changed
 
+- **New House trade reports arrive every Saturday.** The House tables were last filled by hand
+  in November. A weekly job now adds each trade report filed since. Everything already saved
+  stays, with the same row identifiers, and on January 1 the job starts on the 2027 list by
+  itself.
 - **The DDK catalog says what unclear columns hold.** `column_facts.yaml` gives 47
   columns a plainer name, such as "Measure" for `legis_num`, says which date counts
   where the DDK site would pick another, and marks numbers that are codes, such as

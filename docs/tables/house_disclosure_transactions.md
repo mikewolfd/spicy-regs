@@ -4,13 +4,13 @@
 
 **Trades reported by House members**
 
-Stock and other trades listed in selected reports filed with the House. Amounts are given as ranges. Reports that were scanned or not selected are missing, so no trade here doesn't mean none was made.
+Stock and other trades listed in reports filed with the House. Amounts are given as ranges. Trades on scanned reports, and on any report filed before April 2022, are missing, so no trade here doesn't mean none was made.
 
 **One row.** One trade on one report.
 
 **Technical notes.** One qualified native PTR row with reported brackets, native blanks and every source-page fragment.
 
-**Coverage.** Sampled. One declared retained index snapshot and explicitly selected periodic transaction report originals. Other categories are discovery only; image-form extraction and source-wide completeness remain unqualified. *(measured 2026-11-13)*
+**Coverage.** Sampled. Trades from the reports in house_disclosure_reports that could be read. Scanned reports have no trades here, and neither does any report filed before April 2022, when the House used a form this reader does not know. *(measured 2026-12-28)*
 
 **Data quality.** Native blanks, ranges, repeated index entries and original/amended observations remain separate. Refused reading is not a valid empty report. Page regions retain unqualified checkboxes; annual sections and scanned transactions are outside this pilot.
 

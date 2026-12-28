@@ -10,7 +10,7 @@ Letters in which House members changed an earlier trade report, matched to that 
 
 **Technical notes.** One original-image-reviewed prior-filing-date reference in a retained amendment letter, bound to both PDF versions.
 
-**Coverage.** Sampled. One declared retained index snapshot and explicitly selected periodic transaction report originals. Other categories are discovery only; image-form extraction and source-wide completeness remain unqualified. *(measured 2026-11-13)*
+**Coverage.** Sampled. Corrections found by reviewing selected original reports by eye. Most reports have not been reviewed. *(measured 2026-12-28)*
 
 **Data quality.** Native blanks, ranges, repeated index entries and original/amended observations remain separate. Refused reading is not a valid empty report. Page regions retain unqualified checkboxes; annual sections and scanned transactions are outside this pilot.
 

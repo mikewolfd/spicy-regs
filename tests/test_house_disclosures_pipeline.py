@@ -1,17 +1,23 @@
 """Real retained House source rows through candidate, generation, replay and refusal paths."""
 
 from copy import deepcopy
+from datetime import date
 import hashlib
 from io import BytesIO
 import json
 from pathlib import Path
+import shutil
 
 import httpx
 import pyarrow.parquet as pq
 import pytest
+from spicy_docs.sources.house_disclosures import HouseDisclosureError
+from spicy_docs.transport.credentials import CredentialRefusedError
 
+from spicy_regs.generations import verify_generation_metadata
 from spicy_regs.pipelines import house_disclosures as house
 from spicy_regs.source_evidence import CaptureEvidence
+from spicy_regs.sources import publication
 
 FIXTURES = Path(__file__).parent / "fixtures" / "house_disclosures"
 
@@ -36,6 +42,29 @@ def selected(tmp_path, monkeypatch):
 
 def rows(path, table):
     return pq.read_table(path / "generation" / (table + ".parquet")).to_pylist()
+
+
+class Clerk(httpx.MockTransport):
+    """The Clerk's server: an index ZIP for each year, a PDF for each ``(year, DocID)``, and 404 for anything else.
+
+    A value that is a response answers as it is, so a test can also be refused or served a broken file.
+    """
+
+    def __init__(self, indexes, reports=()):
+        from spicy_docs.sources.house_disclosures import index_url, report_url
+
+        self.asked = []
+        files = {index_url(year): (body, "application/zip") for year, body in indexes.items()}
+        files |= {report_url(*key, ptr=True): (body, "application/pdf") for key, body in dict(reports).items()}
+
+        def answer(request):
+            self.asked.append(str(request.url).rsplit("/", 1)[1])
+            body, media_type = files.get(str(request.url), (httpx.Response(404, html="<h1>404</h1>"), ""))
+            if isinstance(body, httpx.Response):
+                return httpx.Response(body.status_code, headers=body.headers, stream=httpx.ByteStream(body.content))
+            return httpx.Response(200, headers={"content-type": media_type}, stream=httpx.ByteStream(body))
+
+        super().__init__(answer)
 
 
 def planted_name(replacement, *, change_signature=False):
@@ -182,12 +211,10 @@ def test_unreadable_and_open_ended_amounts_never_become_exact_values():
 def test_index_refresh_retains_all_categories_in_the_requested_archive(tmp_path):
     body = (FIXTURES / "2025FD.zip").read_bytes()
     raw = tmp_path / "explicit-archive"
-    selection = house.acquire_index(2025, tmp_path / "refresh", archive_root=raw,
-        transport=httpx.MockTransport(lambda request: httpx.Response(
-            200, stream=httpx.ByteStream(body), headers={"content-type": "application/zip"})))
-    assert selection["reports"] == [] and selection["index"]["bytes"] == len(body)
-    index, kept, rows = house._index(house.open_raw(raw), selection)
-    assert kept == body and len(rows) == 2935
+    selection = house.acquire_indexes([2025], tmp_path / "refresh", archive_root=raw, transport=Clerk({2025: body}))
+    assert selection["reports"] == [] and selection["indexes"][0]["bytes"] == len(body)
+    ((index, kept),), rows = house._indexes(house.open_raw(raw), selection)
+    assert index["year"] == 2025 and kept == body and len(rows) == 2935
     assert {row.filing_type for row in rows} >= {"A", "P", "O"}
 
 
@@ -317,3 +344,195 @@ def test_multi_year_indexes_and_configurable_ptr_batch_preserve_guards(tmp_path,
     assert summary["rows"][house.REPORTS] == 2
     txs = rows(tmp_path / "multi-build", house.TRANSACTIONS)
     assert txs and all(row["owner_raw"] == "" for row in txs)
+
+
+SCHNEIDER = ("Bradley S.", "Schneider", "P", "IL10")
+READABLE, LATER, SCANNED = ((FIXTURES / f"{doc}.pdf").read_bytes() for doc in ("20030591", "20030594", "8220747"))
+
+
+class Refresh:
+    """A House family that is published once and then refreshed, as the weekly workflow does it."""
+
+    def __init__(self, root):
+        self.root, self.raw, self.read_index, self.runs = root, root / "raw", None, 0
+
+    def capture(self, clerk, *, today=date(2027, 1, 5), newest=60, doc_ids=()):
+        self.runs += 1
+        run = self.root / f"run-{self.runs}"
+        selection = house.acquire_indexes(None, run / "indexes", archive_root=self.raw, transport=clerk, today=today)
+        return run, house.acquire(selection, doc_ids, run / "reports", newest=None if doc_ids else newest,
+                                  read_index=self.read_index, archive_root=self.raw, transport=clerk)
+
+    def __call__(self, clerk, **options):
+        run, captures = self.capture(clerk, **options)
+        _, _, summary = house.build(captures, run / "build", archive_root=self.raw, read_index=self.read_index)
+        return run / "build", summary
+
+    def publish(self, build):
+        """Lay the build out as ``spicy-regs mirror`` saves a published generation."""
+        artifact, members = verify_generation_metadata(build / "generation")
+        entry = publication.generation_entry(artifact, members)
+        mirror = self.root / f"live-{self.runs}"
+        shutil.copytree(build / "generation", mirror / entry["prefix"])
+        self.read_index = mirror / publication.SNAPSHOT_DIRECTORY / "index.json"
+        self.read_index.parent.mkdir()
+        self.read_index.write_text(json.dumps({**publication.empty_index(), "families": {house.FAMILY: entry}}))
+
+
+@pytest.fixture
+def refresh(tmp_path):
+    """The family as published in December 2026: two reports, one readable and one scanned, and one other filing."""
+    refresh = Refresh(tmp_path)
+    index = _synthetic_index_zip(2026, [("Ada", "Annual", "C", "NY01", "3/3/2026", "10000001"),
+                                        (*SCHNEIDER, "7/1/2026", "20030591"),
+                                        ("Zed", "Paper", "P", "CA01", "6/1/2026", "8220747")])
+    build, summary = refresh(Clerk({2025: _synthetic_index_zip(2025, []), 2026: index},
+                                   {(2026, "20030591"): READABLE, (2026, "8220747"): SCANNED}), today=date(2026, 12, 26))
+    assert summary["rows"][house.REPORTS] == summary["new_filings"] - 1 == 2
+    refresh.publish(build)
+    return refresh
+
+
+@pytest.mark.parametrize("today,years", [
+    (date(2026, 12, 31), (2025, 2026)), (date(2027, 1, 1), (2026, 2027)), (date(2031, 6, 1), (2030, 2031))])
+def test_a_refresh_follows_the_calendar_and_still_reads_last_year(today, years):
+    assert house.refresh_years(today) == years
+
+
+def test_a_refresh_adds_the_2027_reports_and_changes_no_published_row(refresh):
+    published = house.published_rows(refresh.read_index)
+    # The House re-sorts an index as it adds to it, so every published line sits on another line of another file.
+    clerk = Clerk({2026: _synthetic_index_zip(2026, [("Aaron", "Aardvark", "C", "TX01", "12/30/2026", "10000002"),
+                                                     ("Ada", "Annual", "C", "NY01", "3/3/2026", "10000001"),
+                                                     ("Zed", "Paper", "P", "CA01", "6/1/2026", "8220747"),
+                                                     (*SCHNEIDER, "7/1/2026", "20030591")]),
+                   2027: _synthetic_index_zip(2027, [(*SCHNEIDER, "1/4/2027", "20030594")])},
+                  {(2027, "20030594"): LATER})
+    build, summary = refresh(clerk)
+    assert clerk.asked == ["2026FD.zip", "2027FD.zip", "20030594.pdf"]
+    for name in house.SCHEMAS:
+        assert all(rows(build, name).count(row) == 1 for row in published[name])
+    assert [row["doc_id"] for row in rows(build, house.REPORTS)] == ["20030591", "8220747", "20030594"]
+    (trade,) = [row for row in rows(build, house.TRANSACTIONS) if row["doc_id"] == "20030594"]
+    assert trade["source_uri"].endswith("/ptr-pdfs/2027/20030594.pdf")
+    assert (summary["new_filings"], summary["unlisted_filings"], len(summary["reports"])) == (2, 0, 1)
+
+    # With nothing new, a refresh asks for no report and writes the same tables again.
+    refresh.publish(build)
+    clerk.asked.clear()
+    again, summary = refresh(clerk)
+    assert clerk.asked == ["2026FD.zip", "2027FD.zip"] and summary["new_filings"] == 0
+    for name in house.SCHEMAS:
+        assert (again / "generation" / f"{name}.parquet").read_bytes() == (
+            build / "generation" / f"{name}.parquet").read_bytes()
+
+
+def test_a_corrected_entry_replaces_the_old_one_and_a_withdrawn_one_stays(refresh):
+    published = {name: {row["doc_id"]: row for row in kept}
+                 for name, kept in house.published_rows(refresh.read_index).items()}
+    corrected = _synthetic_index_zip(2026, [("Ada", "Annual", "C", "NY02", "3/3/2026", "10000001"),
+                                            (*SCHNEIDER, "7/2/2026", "20030591")])
+    empty = _synthetic_index_zip(2027, [])
+
+    # Until the corrected entry's report can be read again, the published one stays beside it.
+    build, summary = refresh(Clerk({2026: corrected, 2027: empty}))
+    assert [item["doc_id"] for item in summary["left_out"]] == ["20030591"]
+    entries = [(row["doc_id"], row["state_district"], row["filing_date_raw"]) for row in rows(build, house.INDEX)]
+    assert sorted(entries) == [("10000001", "NY02", "3/3/2026"), ("20030591", "IL10", "7/1/2026"),
+                               ("20030591", "IL10", "7/2/2026"), ("8220747", "CA01", "6/1/2026")]
+    assert {row["doc_id"]: row for row in rows(build, house.REPORTS)} == published[house.REPORTS]
+    refresh.publish(build)
+
+    build, summary = refresh(Clerk({2026: corrected, 2027: empty}, {(2026, "20030591"): READABLE}))
+    filings = {row["doc_id"]: row for row in rows(build, house.INDEX)}
+    assert len(filings) == len(rows(build, house.INDEX)) == 3 and summary["unlisted_filings"] == 1
+    assert filings["20030591"]["filing_date"] == date(2026, 7, 2)
+    assert filings["8220747"] == published[house.INDEX]["8220747"]
+    reports = {row["doc_id"]: row for row in rows(build, house.REPORTS)}
+    assert reports["8220747"] == published[house.REPORTS]["8220747"]
+    assert reports["20030591"]["filing_id"] == filings["20030591"]["filing_id"]
+    assert [row["report_id"] for row in rows(build, house.TRANSACTIONS)] == [reports["20030591"]["report_id"]]
+
+
+def test_a_named_report_is_read_again_and_a_reviewed_link_holds_it_to_its_version(refresh, monkeypatch):
+    """Naming a saved report replaces its rows, and its IDs change only if the House replaced the file."""
+    published = house.published_rows(refresh.read_index)
+    index = _synthetic_index_zip(2026, [(*SCHNEIDER, "7/1/2026", "20030591"), ("Zed", "Paper", "P", "CA01", "6/1/2026", "8220747")])
+    clerk = Clerk({2026: index, 2027: _synthetic_index_zip(2027, [])}, {(2026, "20030591"): READABLE})
+    build, summary = refresh(clerk, doc_ids=[(2026, "20030591")])
+    assert clerk.asked[-1] == "20030591.pdf" and [report["doc_id"] for report in summary["reports"]] == ["20030591"]
+    ids = {report["doc_id"]: report["report_id"] for report in rows(build, house.REPORTS)}
+    assert ids == {report["doc_id"]: report["report_id"] for report in published[house.REPORTS]}
+    assert rows(build, house.TRANSACTIONS) == published[house.TRANSACTIONS]
+
+    link = dict.fromkeys(house.SCHEMAS[house.LINKS].names, "x") | {
+        "original_report_id": ids["8220747"], "amended_report_id": ids["20030591"], "original_page_number": 1,
+        "amended_page_number": 1}
+    monkeypatch.setattr(house, "published_rows", lambda read_index: {**published, house.LINKS: [link]})
+    build, _ = refresh(clerk, doc_ids=[(2026, "20030591")])
+    assert rows(build, house.LINKS) == [link]
+    replaced = Clerk({2026: index, 2027: _synthetic_index_zip(2027, [])}, {(2026, "20030591"): READABLE + b"\n"})
+    with pytest.raises(ValueError, match="names a report the House has replaced"):
+        refresh(replaced, doc_ids=[(2026, "20030591")])
+
+
+def test_unusable_reports_are_left_out_but_a_refusal_stops_the_run(refresh):
+    entries = [(*SCHNEIDER, "1/8/2027", "20030594"), ("Someone", "Else", "P", "IL10", "1/9/2027", "20030591"),
+               ("Not", "Posted", "P", "OH01", "1/10/2027", "20039998"), ("Cut", "Short", "P", "OH02", "1/11/2027", "20039999")]
+    indexes = {2026: _synthetic_index_zip(2026, []), 2027: _synthetic_index_zip(2027, entries)}
+    reports = {(2027, "20030594"): LATER, (2027, "20030591"): READABLE, (2027, "20039999"): READABLE[:-600]}
+    _, captures = refresh.capture(Clerk(indexes, reports))
+    assert [report["doc_id"] for report in captures["reports"]] == ["20030594"]
+    reasons = {item["doc_id"]: item["reason"] for item in captures["left_out"]}
+    assert set(reasons) == {"20030591", "20039998", "20039999"} and "HTTP 404" in reasons["20039998"]
+    assert "'Hon. Bradley S. Schneider', not 'Hon. Someone Else'" in reasons["20030591"]
+
+    # The newest come first, so a report that is never usable cannot hold back later ones.
+    _, captures = refresh.capture(Clerk(indexes, reports), newest=2)
+    assert {item["doc_id"] for item in captures["left_out"]} == {"20039998", "20039999"} and captures["waiting"] == 2
+
+    for answer, error in ((httpx.Response(403, html="denied"), CredentialRefusedError),
+                          (httpx.Response(200, html="<h1>Please wait</h1>"), HouseDisclosureError)):
+        clerk = Clerk(indexes, {key: answer for key in reports})
+        with pytest.raises(error):
+            refresh.capture(clerk)
+        assert len(clerk.asked) == 3  # Both indexes and one report: nothing more is asked for after a refusal.
+
+
+def test_only_januarys_missing_index_is_expected(tmp_path):
+    def capture(name, day, answer, years=None):
+        clerk = Clerk({2026: _synthetic_index_zip(2026, []), 2027: httpx.Response(answer, html="no")})
+        return house.acquire_indexes(years, tmp_path / name, archive_root=tmp_path / "raw", transport=clerk, today=day)
+
+    new_year, february = date(2027, 1, 1), date(2027, 2, 1)
+    assert [index["year"] for index in capture("new-year", new_year, 404)["indexes"]] == [2026]
+    with pytest.raises(ValueError, match="none of the selected indexes"):
+        capture("alone", new_year, 404, years=[2027])
+    with pytest.raises(CredentialRefusedError):
+        capture("refused", new_year, 403)
+    with pytest.raises(HouseDisclosureError, match="HTTP 404"):
+        capture("february", february, 404)
+
+
+def test_a_new_report_form_stops_the_run_instead_of_saving_unread_reports(refresh, monkeypatch):
+    monkeypatch.setattr(house, "LAYOUT_SAMPLE", 1)
+    clerk = Clerk({2026: _synthetic_index_zip(2026, []),
+                   2027: _synthetic_index_zip(2027, [("Zed", "Paper", "P", "CA01", "1/9/2027", "8220748")])},
+                  {(2027, "8220748"): SCANNED})
+    with pytest.raises(ValueError, match="Only 0 of 1 new House reports could be read"):
+        refresh.capture(clerk)
+
+
+def test_a_build_that_lost_published_rows_is_refused(refresh, monkeypatch):
+    clerk = Clerk({2026: _synthetic_index_zip(2026, [(*SCHNEIDER, "7/1/2026", "20030591")]),
+                   2027: _synthetic_index_zip(2027, [])})
+    with monkeypatch.context() as patched:
+        patched.setattr(house, "_keep_published", lambda *tables: None)
+        with pytest.raises(ValueError, match="2 published filings lost from house_disclosure_filings.*2 published "
+                                             "filings lost from house_disclosure_reports"):
+            refresh(clerk)
+    build, _ = refresh(clerk)
+    trades = build / "candidate" / f"{house.TRANSACTIONS}.parquet"
+    pq.write_table(pq.read_table(trades).slice(1), trades)
+    with pytest.raises(ValueError, match="1 reports without their filing, pages or transactions"):
+        house.check_tables(build / "candidate", refresh.read_index)

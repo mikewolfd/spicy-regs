@@ -4,13 +4,13 @@
 
 **House members' trade reports**
 
-Selected reports of stock and other trades filed with the House, and whether each could be read. Scanned forms often can't be.
+Reports of stock and other trades filed with the House, and whether each could be read. Scanned forms often can't be.
 
 **One row.** One report and the result of reading it.
 
-**Technical notes.** One explicitly selected P filing PDF reading, including refusals and the exact source/backend version.
+**Technical notes.** One P filing PDF reading, including refusals and the exact source/backend version.
 
-**Coverage.** Sampled. One declared retained index snapshot and explicitly selected periodic transaction report originals. Other categories are discovery only; image-form extraction and source-wide completeness remain unqualified. *(measured 2026-11-13)*
+**Coverage.** Sampled. Periodic transaction reports named in house_disclosure_filings, with new ones added each week. A report has no row while its file is missing or broken, or when it names the filer differently than the House's list does. *(measured 2026-12-28)*
 
 **Data quality.** Native blanks, ranges, repeated index entries and original/amended observations remain separate. Refused reading is not a valid empty report. Page regions retain unqualified checkboxes; annual sections and scanned transactions are outside this pilot.
 

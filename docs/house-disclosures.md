@@ -1,10 +1,47 @@
-# House filing lookup and transaction pilot
+# House filing lookup and trades
 
-The House pipeline builds a complete selected index snapshot and a declared
-selection of periodic transaction report (PTR) originals. It uses SpicyDocs for
-capture and native source reading, the central archive for originals, and the
-ordinary generation/evidence path for candidate admission. It does not select
-shared publication state.
+The House pipeline reads the House's yearly lists of financial disclosure
+filings and the periodic transaction reports (PTRs) they name. It uses SpicyDocs
+for capture and native source reading, the central archive for originals, and
+the ordinary generation/evidence path for candidate admission.
+
+## Weekly refresh
+
+`refresh-house-disclosures.yml` runs every Saturday. It reads the lists for this
+year and last year, saves up to 60 PTRs that have no published report, newest
+first, and adds them to the published tables. The years come from the calendar.
+Last year stays because the House keeps adding to a list after its year ends.
+
+What a refresh does with what is already published:
+
+| The House's list | The published tables |
+| --- | --- |
+| Repeats an entry | Keep the row and its IDs, even when the entry moved to another line |
+| Adds an entry | Gain a row and, for a PTR, its report |
+| Corrects an entry | Read the report again; the old entry and report stay until that works |
+| Drops an entry | Keep the entry and its report |
+
+A PTR is left out, with a warning on the run, when its file is missing or broken
+or when it names the filer or district differently than the list does. The next
+run tries it again.
+
+The run stops and the published tables stay as they are when:
+
+- the House refuses a download (such as HTTP 403);
+- a list is missing, except this year's list during January;
+- fewer than a quarter of ten or more new reports can be read, which means the
+  House changed its form;
+- the new tables lack a published filing or report, repeat an ID, or disagree
+  with their own counts;
+- another build was published in the meantime.
+
+A manual run does the same without publishing, unless `skip_upload` is turned
+off. It can name other `years`, or name reports in `doc_ids` to read them again
+even though they are already saved, for example after a reader fix. If the House
+has replaced a report that a reviewed amendment link names, the build stops
+until its selection includes a new review.
+
+## What the tables hold
 
 The filing lookup retains every category, including repeated DocIDs as separate
 index-line observations. `P` selects PTRs, not all financial disclosures. An
@@ -32,14 +69,14 @@ preserved, including on explicit native identity refusals.
 ## Use and bounded replay
 
 Query the selected source catalog before acquisition. A selection JSON uses
-`format: house-disclosures-captures`, `version: 1`, a plain-language `scope`, one
-`index` and a `reports` list. The index names `year`, official `url`, `sha256`,
+`format: house-disclosures-captures`, `version: 1`, a plain-language `scope`, an
+`indexes` list and a `reports` list. Each index names `year`, official `url`, `sha256`,
 original `bytes` and supported `observed_at`. Each report additionally names its
 `doc_id`. The raw archive holds those exact bytes; local build paths never become
 source URLs. Missing capture times remain null.
 
 ```sh
-uv run --frozen python -m spicy_regs.pipelines.house_disclosures acquire-index \
+uv run --frozen python -m spicy_regs.pipelines.house_disclosures acquire-indexes \
   --year 2025 --output-dir "$RUN/index-acquisition" \
   --captures-out "$RUN/selection.json"
 uv run --frozen python -m spicy_regs.pipelines.house_disclosures acquire \
@@ -49,19 +86,20 @@ uv run --frozen python -m spicy_regs.pipelines.house_disclosures build \
   --selection "$RUN/captures.json" --output-dir "$RUN/build"
 ```
 
-Use `acquire-index` only when a refresh is required or the needed index version
-is not retained. Otherwise begin with the exact retained index selection.
+Use `acquire-indexes` only when a refresh is required or the needed index version
+is not retained. Without `--year` it reads this year and last year. Otherwise
+begin with the exact retained index selection.
 Acquisition reuses an explicitly selected exact capture after hash verification.
 Only missing selected P files are requested, through `CaptureEvidence`; access
 refusal aborts with failed evidence. Build is offline and requires a fresh output
 directory. Rebuilding an unchanged selection produces the same Parquet table
-bytes. Pass `--read-index` when comparing with an already published generation;
-the coordinator owns shared integration, package release and publication.
+bytes.
 
-The installed `spicy-docs` version must include the House readers. During a
-coordinated local source/consumer review, use the exact two source heads through
-an explicit Python import path; this does not establish installed-wheel or hosted
-acceptance. No new source wheel is built by this lane.
+`--read-index` names the index of a local `spicy-regs mirror --family
+house-disclosures`. With it, `acquire --newest N` replaces `--doc-id` and selects
+unsaved PTRs, and `build` adds to the published tables. Without it, `build` holds
+only what the selection names, and the publisher refuses such a build if it is
+much smaller than what is live.
 
 ## Inspect reported changes
 

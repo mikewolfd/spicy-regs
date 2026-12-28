@@ -117,6 +117,10 @@ EXTERNAL_DATE_CHECKS = (
     DateCheck("fara_filings", "stamped_date", 14, "stamped date", where="NOT COALESCE(date_after_capture, FALSE)"),
     # Weekly rebuild from the SEC bulk archives (refresh-sec-edgar.yml, Saturdays 07:23 UTC).
     DateCheck("sec_filings", "filing_date", 16, "newest filing", managed_only=True),
+    # Weekly (refresh-house-disclosures.yml, Saturdays 09:41 UTC). House trade reports are filed at most 9 days apart
+    # (2023-2026, measured 2026-12-28), so up to 16 days can pass between two saved ones. This reads when the newest
+    # report was saved, not the filing dates, which move even when no report can be downloaded.
+    DateCheck("house_disclosure_reports", "observed_at", 21, "newest report saved", managed_only=True),
     # Monthly IRS EO BMF regional extract polled weekly (refresh-irs-eo-bmf.yml, Sundays 08:19 UTC).
     # Observed 2026 IRS posting dates: 09/08, 10/13 (35d), 11/10 (28d), 12/08 (28d). A 50-day budget
     # covers a 35-day monthly interval plus 7-day weekly polling plus 8 days holiday/posting grace.
