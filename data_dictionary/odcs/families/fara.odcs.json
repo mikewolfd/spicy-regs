@@ -654,61 +654,6 @@
               "value": "Each foreign principal links to its registrant by registration number. The Justice Department sometimes publishes multiple observations for the same registration."
             }
           ]
-        },
-        {
-          "id": "fk-fara_foreign_principals-country-to-lobbying_foreign_entities-country_display",
-          "type": "foreignKey",
-          "from": "fara_foreign_principals.country",
-          "to": "lobbying_foreign_entities.country_display",
-          "customProperties": [
-            {
-              "vendor": "spicy-regs",
-              "property": "joinKind",
-              "value": "scope"
-            },
-            {
-              "vendor": "spicy-regs",
-              "property": "expectedCardinality",
-              "value": "many"
-            },
-            {
-              "vendor": "spicy-regs",
-              "property": "baselineKeys",
-              "value": 265
-            },
-            {
-              "vendor": "spicy-regs",
-              "property": "baselineMissing",
-              "value": 128
-            },
-            {
-              "vendor": "spicy-regs",
-              "property": "floorPct",
-              "value": 51.6981
-            },
-            {
-              "vendor": "spicy-regs",
-              "property": "targetFamily",
-              "value": "lobbying-filings"
-            },
-            {
-              "vendor": "spicy-regs",
-              "property": "keyNormalization",
-              "value": {
-                "child_transforms": [
-                  "upper"
-                ],
-                "parent_transforms": [
-                  "upper"
-                ]
-              }
-            },
-            {
-              "vendor": "spicy-regs",
-              "property": "reason",
-              "value": "Match country names in Foreign Agents Registration Act records to foreign-entity disclosures under the Lobbying Disclosure Act, ignoring case and surrounding spaces. The two sources cover different countries and historical jurisdictions."
-            }
-          ]
         }
       ],
       "customProperties": [

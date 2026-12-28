@@ -115,6 +115,15 @@ def catalog_link_id(name: str) -> str:
             f":to:{parent}:{parent_columns.replace('+', '.')}")
 
 
+def contract_link_id(name: str) -> str:
+    """The id DDK gives a link it takes from the table contract's foreign key instead of from the catalog.
+
+    The joins in ``NOT_IN_CATALOG`` were published this way on 2026-12-28, so their removal needs these ids.
+    """
+    child, parent = (side.replace(".", "-").replace("+", "_") for side in name.split(" -> "))
+    return f"urn:spicy-regs:catalog:public:relationship:fk-{child}-to-{parent}"
+
+
 #: What the declared joins in a description establish, bundled as the record's ``basis`` so the server states
 #: the meaning beside the record it describes rather than holding a second copy.
 BASIS = (

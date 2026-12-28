@@ -683,69 +683,6 @@
               "value": "The member this House election sent. Presidential, Senate and statewide totals have none."
             }
           ]
-        },
-        {
-          "id": "fk-fec_election_results-state_district-to-members-current_term_state_current_term_district",
-          "type": "foreignKey",
-          "from": [
-            "fec_election_results.state",
-            "fec_election_results.district"
-          ],
-          "to": [
-            "members.current_term_state",
-            "members.current_term_district"
-          ],
-          "customProperties": [
-            {
-              "vendor": "spicy-regs",
-              "property": "joinKind",
-              "value": "scope"
-            },
-            {
-              "vendor": "spicy-regs",
-              "property": "expectedCardinality",
-              "value": "many"
-            },
-            {
-              "vendor": "spicy-regs",
-              "property": "baselineKeys",
-              "value": 608
-            },
-            {
-              "vendor": "spicy-regs",
-              "property": "baselineMissing",
-              "value": 159
-            },
-            {
-              "vendor": "spicy-regs",
-              "property": "floorPct",
-              "value": 73.8486
-            },
-            {
-              "vendor": "spicy-regs",
-              "property": "targetFamily",
-              "value": "members"
-            },
-            {
-              "vendor": "spicy-regs",
-              "property": "keyNormalization",
-              "value": {
-                "child_transforms": [
-                  "upper",
-                  "district_unpadded"
-                ],
-                "parent_transforms": [
-                  "upper",
-                  "district_unpadded"
-                ]
-              }
-            },
-            {
-              "vendor": "spicy-regs",
-              "property": "reason",
-              "value": "House district rows in FEC election results matched to member districts (449 of 608 keys = 73.85%; Senate, Presidential, and statewide H aggregate codes have no House district row). district_unpadded aligns 2-digit FEC districts with unpadded member district strings without mutating raw columns. Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json."
-            }
-          ]
         }
       ],
       "customProperties": [

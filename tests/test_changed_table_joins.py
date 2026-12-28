@@ -3,7 +3,10 @@
 from dataclasses import replace
 import http.server
 import json
+from pathlib import Path
 import threading
+from types import SimpleNamespace
+from typing import Any
 
 import duckdb
 import pyarrow as pa
@@ -313,3 +316,32 @@ def test_a_join_that_rewrites_its_key_is_left_out_of_the_catalog():
     joins = {join.name: {*join.child_transforms, *join.parent_transforms} for join in table_joins.JOINS}
     assert table_joins.NOT_IN_CATALOG.keys() <= joins.keys()
     assert {name for name, used in joins.items() if used & rewrites} <= table_joins.NOT_IN_CATALOG.keys()
+
+
+def test_ddk_finds_no_left_out_join_in_the_table_contracts():
+    """DDK adds a link for each contract foreign key the catalog doesn't list, which would bring these back."""
+    publication = pytest.importorskip("ddk.publication")
+
+    from spicy_regs import ddk_bridge, odcs_contracts
+
+    joins, _ = odcs_contracts.load_table_joins()
+    contracts = Path(__file__).parents[1] / "data_dictionary/odcs/families"
+    schemas = {table["name"]: table for path in contracts.glob("*.json")
+               for table in json.loads(path.read_text())["schema"]}
+
+    def links():
+        tables: list[Any] = [SimpleNamespace(table_name=name, schema_obj=schema, withheld_columns=())
+                  for name, schema in schemas.items()]
+        return {link["id"] for link in publication._extract_odcs_foreign_key_relationships(
+            tables, {name: (schema, None) for name, schema in schemas.items()},
+            {name: ddk_bridge._normalize_dataset_alias(name) for name in schemas},
+            ddk_bridge._extract_ddk_relationships(tables), ddk_bridge.DEFAULT_CATALOG_ID)}
+
+    assert links() == set()
+
+    # Declared in the contracts again, they come back under exactly the ids the federation may drop.
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(odcs_contracts, "NOT_IN_CATALOG", {})
+        for name, schema in schemas.items():
+            schema["relationships"] = odcs_contracts._build_table_relationships(name, joins["joins"])
+    assert links() == set(map(table_joins.contract_link_id, table_joins.NOT_IN_CATALOG))
