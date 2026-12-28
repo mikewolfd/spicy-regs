@@ -3612,6 +3612,11 @@ def _copied_id_relationships(props_by_table: Mapping[str, Mapping[str, Any]]) ->
             yield _catalog_link(child, path, parent, parent_column, when, cardinality, meaning)
 
 
+#: Compares the first five digits of two ZIP Codes, with or without the last four. The DDK viewer runs this rule from
+#: viewer/src/domain/link-rules.ts; an older viewer hides a link that names a rule it doesn't have.
+_ZIP_RULE = {"id": "urn:ddk:rule:zip-first-five", "version": "1.0.0"}
+
+
 def _extract_ddk_relationships(
     tables: Sequence[CollectedTable],
     *,
@@ -3676,8 +3681,7 @@ def _extract_ddk_relationships(
         if not compatible:
             continue
 
-        name = f"{child}.{'+'.join(child_cols)} -> {parent}.{'+'.join(parent_cols)}"
-        if name in table_joins.NOT_IN_CATALOG:
+        if f"{child}.{'+'.join(child_cols)} -> {parent}.{'+'.join(parent_cols)}" in table_joins.NOT_IN_CATALOG:
             continue
         rel_id = f"urn:spicy-regs:rel:{child}:{'.'.join(child_cols)}:to:{parent}:{'.'.join(parent_cols)}"
         child_filter = sorted((join.get("child_filter") or {}).items())
@@ -3685,8 +3689,11 @@ def _extract_ddk_relationships(
             continue  # Without its condition the link would also run on rows it isn't meant for.
         if child_filter:
             rel_id += ":when:" + ".".join(field for field, _ in child_filter)
-        by_zip = name in table_joins.ZIP_RULE_JOINS
+        normalization = join.get("normalization") or {}
+        by_zip = "zip5" in (*normalization.get("child_transforms", ()), *normalization.get("parent_transforms", ()))
         if by_zip:
+            if len(child_cols) != 1:
+                continue  # The rule compares one ZIP Code with another.
             rel_id += ":by:zip-first-five"
         if rel_id in seen_ids:
             continue
@@ -3730,7 +3737,8 @@ def _extract_ddk_relationships(
                 "dataset": _normalize_dataset_alias(parent),
                 "paths": [[{"field": col}] for col in parent_cols],
             },
-            **({"match": "project_rule", "rule": dict(table_joins.ZIP_RULE)} if by_zip else {"match": "equal"}),
+            "match": "project_rule" if by_zip else "equal",
+            **({"rule": dict(_ZIP_RULE)} if by_zip else {}),
             "cardinality": cardinality,
             "scope": "same_release",
             "resolution": resolution,

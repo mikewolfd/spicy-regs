@@ -106,14 +106,6 @@ REISSUED_JOINS = {
     )
 }
 
-#: Joins, by ``Join.name``, that the catalog compares by the first five digits of a ZIP Code, with the rule the DDK
-#: viewer runs. Without it the catalog compares ``01069-1507`` with ``01069`` and finds nothing. Columns that also
-#: hold postcodes of other countries (``sam_entities``, ``lobbying_filings``) keep the plain comparison.
-#: Each one is reissued, so its old id is allowed to go.
-ZIP_RULE = {"id": "urn:ddk:rule:zip-first-five", "version": "1.0.0"}
-ZIP_RULE_JOINS = ("irs_eo_bmf.zip_code -> geo_zip_county.zip5",)
-REISSUED_JOINS |= {name: "The catalog now compares the first five digits." for name in ZIP_RULE_JOINS}
-
 
 def catalog_link_id(name: str) -> str:
     """The id the DDK catalog gives the join with this ``Join.name``."""
@@ -2811,6 +2803,12 @@ JOINS = tuple(_measured(_native_join(join), declared_cardinality=True)
               for join in SOURCE_JOINS if not _processing_join(join))
 RETIRED_PROCESSING_JOINS = tuple(join for join in SOURCE_JOINS
                                if _processing_join(join) or _native_join(join) != join)
+
+#: The catalog compared whole ZIP Codes until 2026-12-27, so 20001 missed 20001-1234. These links now name a rule.
+REISSUED_JOINS |= {
+    join.name: "The catalog now compares the first five digits of the ZIP Code."
+    for join in JOINS if "zip5" in (*join.child_transforms, *join.parent_transforms)
+}
 
 
 def joins_for(table: str) -> dict[str, list[dict]]:

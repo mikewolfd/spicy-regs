@@ -60,8 +60,6 @@ Entries link to the pull request that introduced the change.
   Congress's own files name another Congress for each.
 - **The federation refresh keeps search and graph settings.** It used an older DDK
   that dropped them without an error.
-- **Exempt organizations link to counties by ZIP Code.** The catalog link from `irs_eo_bmf` to
-  `geo_zip_county` compares the first five digits, because the IRS publishes nine.
 - **Foreign companies' figures.** `sec_reported_facts` now also reads international accounting
   (`ifrs-full`) concepts, so companies such as Toyota, Shell, SAP and TSMC have figures, each in
   its own currency.
