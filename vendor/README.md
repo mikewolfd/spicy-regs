@@ -44,9 +44,10 @@ name, so their digests are recorded here, hashed from the bytes at `000770ea`:
   lifts limits set for 2026: the default House disclosure index years follow the calendar, and a document that cites
   Federal Register volume 92, a 120th Congress bill or a 120th Congress report keeps the citation, which the reader
   before dropped. House joint committees take their Congress.gov codes in any Congress, now with the Joint Economic
-  Committee (`jsec00`). The reader also states a House vote's `vote_type`, which this repository accepts and does not
-  publish yet. Citations go from candidate 43 to that commit: comment-page links, Title 3 compilation places and
-  statutory notes are read apart from document and section citations.
+  Committee (`jsec00`). The Senate press feed is the committee's new one, so this repository no longer names it. The
+  reader also states a House vote's `vote_type`, which this repository accepts and does not publish yet. Citations go
+  from candidate 43 to that commit: comment-page links, Title 3 compilation places and statutory notes are read apart
+  from document and section citations.
   Reader `sha256:c0b0a269...`, citations `sha256:1fde9a3f...`.
   [Reader receipt](spicy_docs-0.85.0+readers.20261228.2.json) ·
   [Citations receipt](spicy_docs_citations-1.2.3+ss.kew8.20261228.2.json)

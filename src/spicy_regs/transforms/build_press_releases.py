@@ -72,7 +72,6 @@ from spicy_docs.sources.congress.press_releases import (
     PressRelease,
     PressReleaseAcquirer,
     PressReleaseBudget,
-    PressReleaseFeed,
 )
 
 from spicy_regs.sources import r2
@@ -190,17 +189,6 @@ BUDGET = PressReleaseBudget(
     timeout_seconds=60.0,
     min_request_interval_seconds=1.0,
 )
-
-#: The feeds to read. spicy-docs still names the Senate feed that answers 404 since the committee's site moved on
-#: 2026-12-16. The new one's channel is "... Committee on Appropriations — News: Majority and Minority press releases".
-FEEDS: dict[str, PressReleaseFeed] = {
-    **PRESS_RELEASE_FEEDS,
-    "senate": replace(
-        PRESS_RELEASE_FEEDS["senate"],
-        url="https://www.appropriations.senate.gov/rss/news/",
-        identity_title_contains=("Committee on Appropriations", "press releases"),
-    ),
-}
 
 #: How far apart two copies of one release may be dated. The old Senate feed wrote ``EST`` all year.
 SAME_RELEASE_WINDOW = timedelta(days=2)
@@ -366,7 +354,7 @@ def build_press_releases(
         else evidence.transport(stage="press-release-feed", max_bytes=BUDGET.max_bytes),
     )
 
-    acquired = [(chamber, feed, acquirer.acquire_press_releases(feed)) for chamber, feed in FEEDS.items()]
+    acquired = [(chamber, feed, acquirer.acquire_press_releases(feed)) for chamber, feed in PRESS_RELEASE_FEEDS.items()]
 
     prior = published_table(output_dir, "press_releases", download_prior)
     held: list[dict[str, str | None]] = []

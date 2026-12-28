@@ -514,7 +514,7 @@ def test_press_releases_retains_each_feed_without_local_paths(tmp_path, monkeypa
     pr = importlib.import_module("spicy_regs.transforms.build_press_releases")
     monkeypatch.setattr(pr, "BUDGET", replace(pr.BUDGET, min_request_interval_seconds=0.0))
     evidence = CaptureEvidence(tmp_path / "audit", "press-releases")
-    bodies = {feed.url: feed_body(chamber) for chamber, feed in pr.FEEDS.items()}
+    bodies = {feed.url: feed_body(chamber) for chamber, feed in pr.PRESS_RELEASE_FEEDS.items()}
     tee(
         evidence,
         lambda request: httpx.Response(

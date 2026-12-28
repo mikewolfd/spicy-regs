@@ -19,10 +19,10 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 from spicy_docs.schemas import TABLE_CONTRACTS
-from spicy_docs.sources.congress.press_releases import parse_press_release_feed
+from spicy_docs.sources.congress.press_releases import PRESS_RELEASE_FEEDS, parse_press_release_feed
 from spicy_docs.transport.captured import CapturedBodyResponse
 
-from spicy_regs.transforms.build_press_releases import FEEDS, build_press_releases, decode_title_entities
+from spicy_regs.transforms.build_press_releases import build_press_releases, decode_title_entities
 from spicy_regs.transforms.table_merge import prior_scratch_path
 
 FIXTURES = Path(__file__).parent / "fixtures" / "press_releases"
@@ -304,7 +304,7 @@ def test_every_feed_is_still_asked_for(tmp_path):
             return super().acquire_press_releases(feed)
 
     _rows(tmp_path, Counting())
-    assert asked == list(FEEDS)
+    assert asked == list(PRESS_RELEASE_FEEDS)
 
 
 def test_the_seeded_prior_is_read_through_download_prior_when_absent_locally(tmp_path):
