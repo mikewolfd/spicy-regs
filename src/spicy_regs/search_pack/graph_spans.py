@@ -1,17 +1,21 @@
-"""Streaming graph (``FSGX0001`` / ``csr-v2``) and citation-span (``FSTX0001``) sidecar builders.
+"""Streaming Parquet staging builders for ``fr_docket_links`` and ``document_citations``.
 
-Covers the two stranded high-value ``ddk-9l6v`` feeder tables:
-- ``fr_docket_links`` -> ``FSGX0001`` / ``csr-v2`` directed bipartite edge list with explicit
-  direction/provenance metadata, cycle/self-loop guard, and hub-degree guard.
-- ``document_citations`` -> ``FSTX0001`` span sidecar verifying Unicode codepoint offsets
-  (``span_start``/``span_end``) against ``matched_text`` and computing verified UTF-8 byte offsets
-  when source document text is provided.
+Covers the two stranded high-value ``ddk-9l6v`` feeder tables with honest staging schemas
+(never stamping binary container magics ``FSGX0001`` / ``FSTX0001`` onto Parquet/JSON outputs):
+- ``fr_docket_links`` -> ``graph_staging_manifest.json`` targeting ``FSGX0001`` / ``csr-v2``
+  (``audienceScope: "public"``), distinguishing ``bipartiteVerified``, ``forwardSubgraphDagVerified``,
+  and ``emittedGraphDagVerified`` (``False`` when reverse edges create 2-cycles).
+- ``document_citations`` -> ``citation_spans_manifest.json`` targeting ``FSTX0001``
+  (``audienceScope: "public"``), accepting published all-``VARCHAR`` schemas strictly, sorting
+  disk-spilled by ``(doc_key_at, span_start, ...)`` first, and walking incremental UTF-8 byte
+  offsets in ``O(L + sum|span_i|)`` time per document with ``O(L)`` peak text memory.
 """
 
 from __future__ import annotations
 
 import hashlib
 import json
+import re
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -26,10 +30,14 @@ import pyarrow.parquet as pq
 from spicy_regs.parquet_layout import BufferedParquetWriter
 from spicy_regs.search_pack.specs import GRAPH_FORMAT_MAGIC, GRAPH_LAYOUT_VERSION, SPAN_SIDECAR_FORMAT_MAGIC
 
+GRAPH_STAGING_SCHEMA = "spicy-regs.graph-staging.v1"
+CITATION_SPANS_STAGING_SCHEMA = "spicy-regs.citation-spans-staging.v1"
 FR_DOC_NODE_PREFIX = "fr_doc:"
 DOCKET_NODE_PREFIX = "docket:"
 DEFAULT_MAX_HUB_DEGREE = 50_000
 DEFAULT_TOP_HUBS = 20
+
+_ASCII_INT_RE = re.compile(r"\A-?[0-9]+\Z")
 
 NODES_SCHEMA = pa.schema(
     [
@@ -63,6 +71,26 @@ CSR_INDPTR_SCHEMA = pa.schema(
         pa.field("offset_start", pa.uint64(), nullable=False),
         pa.field("offset_end", pa.uint64(), nullable=False),
         pa.field("degree", pa.uint32(), nullable=False),
+    ]
+)
+
+_PRE_SPANS_SCHEMA = pa.schema(
+    [
+        pa.field("doc_key_at", pa.string(), nullable=False),
+        pa.field("document_kind", pa.string(), nullable=False),
+        pa.field("document_key", pa.string(), nullable=False),
+        pa.field("body_version_id", pa.string(), nullable=False),
+        pa.field("cite_kind", pa.string(), nullable=False),
+        pa.field("target_key", pa.string(), nullable=False),
+        pa.field("target_table", pa.string(), nullable=True),
+        pa.field("target_resolved", pa.bool_(), nullable=True),
+        pa.field("target_rule", pa.string(), nullable=True),
+        pa.field("stated_by_index", pa.bool_(), nullable=True),
+        pa.field("span_start", pa.int64(), nullable=False),
+        pa.field("span_end", pa.int64(), nullable=False),
+        pa.field("codepoint_len", pa.int64(), nullable=False),
+        pa.field("utf8_byte_len", pa.int64(), nullable=False),
+        pa.field("matched_text", pa.string(), nullable=False),
     ]
 )
 
@@ -104,7 +132,9 @@ class GraphBuildResult:
     edge_count: int
     self_loops: int
     duplicate_pairs: int
-    bipartite_dag_verified: bool
+    bipartite_verified: bool
+    forward_subgraph_dag_verified: bool
+    emitted_graph_dag_verified: bool
     hub_guard_exceeded_count: int
 
 
@@ -129,7 +159,7 @@ def _sha256_file(path: Path) -> str:
 def _write_json_atomic(path: Path, payload: Mapping[str, Any]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(f".{path.name}.tmp")
-    tmp.write_text(json.dumps(payload, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    tmp.write_text(json.dumps(payload, indent=2, ensure_ascii=False, allow_nan=False) + "\n", encoding="utf-8")
     tmp.replace(path)
 
 
@@ -213,7 +243,7 @@ def build_fr_docket_graph(
     batch_size: int = 16_384,
     release_id: str | None = None,
 ) -> GraphBuildResult:
-    """Stream ``fr_docket_links`` Parquet into ``FSGX0001`` / ``csr-v2`` nodes, edges, and CSR indptr."""
+    """Stream ``fr_docket_links`` Parquet into CSR-v2 staging artifacts targeting ``FSGX0001``."""
     if max_hub_degree <= 0:
         raise ValueError(f"max_hub_degree must be positive, got {max_hub_degree!r}")
     if batch_size <= 0:
@@ -232,7 +262,7 @@ def build_fr_docket_graph(
     nodes_path = output_dir / "nodes.parquet"
     edges_path = output_dir / "edges.parquet"
     csr_indptr_path = output_dir / "csr_indptr.parquet"
-    manifest_path = output_dir / "graph_manifest.json"
+    manifest_path = output_dir / "graph_staging_manifest.json"
     paths_sql = ", ".join(_sql_lit(str(fp)) for fp in files)
 
     with TemporaryDirectory(prefix=".fsgx-tmp-", dir=output_dir) as tmp_str:
@@ -246,17 +276,15 @@ def build_fr_docket_graph(
             raw_edges_sql = _build_fr_docket_graph_sql(paths_sql, include_reverse=include_reverse)
             con.execute(f"CREATE TEMP TABLE raw_edges AS {raw_edges_sql}")
 
-            # Reject malformed composite delimiter '@' inside document_number / publication_date.
             bad_delim_row = con.execute(
                 "SELECT count(*) FROM raw_edges WHERE contains(document_number, '@') OR contains(publication_date, '@')"
             ).fetchone()
             bad_delim = int(bad_delim_row[0]) if bad_delim_row else 0
             if bad_delim > 0:
                 raise ValueError(
-                    f"FSGX0001: {bad_delim} fr_docket_links rows contain '@' inside document_number/publication_date"
+                    f"GRAPH-STAGING: {bad_delim} fr_docket_links rows contain '@' inside document_number/publication_date"
                 )
 
-            # Cycle & self-loop guard: check literal equality and bipartite prefix invariant.
             self_loop_row = con.execute("SELECT count(*) FROM raw_edges WHERE src_id = dst_id").fetchone()
             self_loops = int(self_loop_row[0]) if self_loop_row else 0
             if self_loops > 0 and fail_on_self_loop:
@@ -274,9 +302,11 @@ def build_fr_docket_graph(
                 """
             ).fetchone()
             bad_bipartite = int(bad_bipartite_row[0]) if bad_bipartite_row else 0
-            bipartite_dag_verified = self_loops == 0 and bad_bipartite == 0
+            bipartite_verified = self_loops == 0 and bad_bipartite == 0
+            forward_subgraph_dag_verified = bipartite_verified
+            # Reverse edges introduce directed 2-cycles (fr_doc -> docket -> fr_doc).
+            emitted_graph_dag_verified = bipartite_verified and not include_reverse
 
-            # Duplicate forward (fr_doc, docket) pair count (kept visible, never silently dropped).
             dup_row = con.execute(
                 """
                 SELECT COALESCE(SUM(cnt - 1), 0)
@@ -291,7 +321,6 @@ def build_fr_docket_graph(
             ).fetchone()
             duplicate_pairs = int(dup_row[0]) if dup_row else 0
 
-            # Build canonical sorted node table with uint32 node_idx.
             con.execute(
                 f"""
                 CREATE TEMP TABLE nodes AS
@@ -313,7 +342,6 @@ def build_fr_docket_graph(
             node_count_row = con.execute("SELECT count(*) FROM nodes").fetchone()
             node_count = int(node_count_row[0]) if node_count_row else 0
 
-            # Stream nodes.parquet.
             with BufferedParquetWriter(nodes_path, NODES_SCHEMA, compression="zstd", compression_level=3) as nw:
                 reader = con.execute(
                     "SELECT node_idx, node_id, node_kind FROM nodes ORDER BY node_idx"
@@ -329,7 +357,6 @@ def build_fr_docket_graph(
                 finally:
                     reader.close()
 
-            # Build sorted CSR edge table referencing uint32 indices.
             con.execute(
                 """
                 CREATE TEMP TABLE edges_sorted AS
@@ -368,7 +395,6 @@ def build_fr_docket_graph(
                 finally:
                     reader.close()
 
-            # Build CSR v2 row-offset table (exact contiguous [offset_start, offset_end) per node).
             con.execute(
                 """
                 CREATE TEMP TABLE csr_indptr AS
@@ -418,7 +444,6 @@ def build_fr_docket_graph(
                 finally:
                     reader.close()
 
-            # Provenance counts and hub-degree guard.
             prov_rows = con.execute(
                 "SELECT link_source, count(*) FROM raw_edges WHERE direction = 'fr_to_docket' "
                 "GROUP BY link_source ORDER BY link_source"
@@ -449,8 +474,10 @@ def build_fr_docket_graph(
         )
 
     manifest: dict[str, Any] = {
-        "format": GRAPH_FORMAT_MAGIC,
-        "layout": GRAPH_LAYOUT_VERSION,
+        "format": GRAPH_STAGING_SCHEMA,
+        "targetFormat": GRAPH_FORMAT_MAGIC,
+        "targetLayout": GRAPH_LAYOUT_VERSION,
+        "audienceScope": "public",
         "sourceTable": "fr_docket_links",
         "release_id": release_id,
         "generatedAt": datetime.now(UTC).replace(microsecond=0).isoformat().replace("+00:00", "Z"),
@@ -467,7 +494,9 @@ def build_fr_docket_graph(
         "cycleGuard": {
             "selfLoops": self_loops,
             "badBipartiteEdges": bad_bipartite,
-            "bipartiteDagVerified": bipartite_dag_verified,
+            "bipartiteVerified": bipartite_verified,
+            "forwardSubgraphDagVerified": forward_subgraph_dag_verified,
+            "emittedGraphDagVerified": emitted_graph_dag_verified,
             "duplicateForwardPairs": duplicate_pairs,
         },
         "hubGuard": {
@@ -498,7 +527,9 @@ def build_fr_docket_graph(
         edge_count=edge_count,
         self_loops=self_loops,
         duplicate_pairs=duplicate_pairs,
-        bipartite_dag_verified=bipartite_dag_verified,
+        bipartite_verified=bipartite_verified,
+        forward_subgraph_dag_verified=forward_subgraph_dag_verified,
+        emitted_graph_dag_verified=emitted_graph_dag_verified,
         hub_guard_exceeded_count=len(hub_exceeded),
     )
 
@@ -507,6 +538,28 @@ def _validate_non_empty_str(value: Any, *, field_name: str, row_desc: str) -> st
     if not isinstance(value, str) or not value:
         raise ValueError(f"FSTX0001: {row_desc}: {field_name} must be a non-empty string, got {value!r}")
     return value
+
+
+def _parse_strict_int(value: Any, *, field_name: str, row_desc: str) -> int:
+    """Accept ``int`` (non-``bool``) or ASCII decimal ``str`` (published ``VARCHAR`` Parquet)."""
+    if type(value) is int:
+        return value
+    if isinstance(value, str) and _ASCII_INT_RE.fullmatch(value):
+        return int(value)
+    raise ValueError(f"FSTX0001: {row_desc}: {field_name} must be an integer or ASCII decimal string, got {value!r}")
+
+
+def _parse_strict_optional_bool(value: Any, *, field_name: str, row_desc: str) -> bool | None:
+    """Accept ``None``, ``bool``, or exact ``"true"``/``"false"`` (never ``bool("false") == True``)."""
+    if value is None:
+        return None
+    if type(value) is bool:
+        return value
+    if value == "true":
+        return True
+    if value == "false":
+        return False
+    raise ValueError(f"FSTX0001: {row_desc}: {field_name} must be bool, 'true', 'false', or null, got {value!r}")
 
 
 def _encode_doc_key_at(document_kind: str, document_key: str, body_version_id: str) -> str:
@@ -520,13 +573,7 @@ def _encode_doc_key_at(document_kind: str, document_key: str, body_version_id: s
     return f"{document_kind}@{document_key}@{body_version_id}"
 
 
-def _verify_and_shape_span(
-    row: Mapping[str, Any],
-    *,
-    version_col: str,
-    resolver: Callable[[str, str, str], str | None] | None,
-    allow_unverified_length_only: bool,
-) -> dict[str, Any]:
+def _parse_and_validate_span_row(row: Mapping[str, Any], *, version_col: str) -> dict[str, Any]:
     doc_kind = _validate_non_empty_str(row.get("document_kind"), field_name="document_kind", row_desc="row")
     doc_key = _validate_non_empty_str(row.get("document_key"), field_name="document_key", row_desc=doc_kind)
     row_desc = f"{doc_kind}@{doc_key}"
@@ -535,12 +582,8 @@ def _verify_and_shape_span(
     target_key = _validate_non_empty_str(row.get("target_key"), field_name="target_key", row_desc=row_desc)
     matched_text = _validate_non_empty_str(row.get("matched_text"), field_name="matched_text", row_desc=row_desc)
 
-    span_start = row.get("span_start")
-    span_end = row.get("span_end")
-    if type(span_start) is not int or type(span_end) is not int:
-        raise ValueError(
-            f"FSTX0001: {row_desc}: span_start/span_end must be integers, got {span_start!r}..{span_end!r}"
-        )
+    span_start = _parse_strict_int(row.get("span_start"), field_name="span_start", row_desc=row_desc)
+    span_end = _parse_strict_int(row.get("span_end"), field_name="span_end", row_desc=row_desc)
     if span_start < 0 or span_end <= span_start:
         raise ValueError(f"FSTX0001: {row_desc}: invalid span bounds [{span_start}, {span_end})")
 
@@ -555,38 +598,16 @@ def _verify_and_shape_span(
     except UnicodeEncodeError as exc:
         raise ValueError(f"FSTX0001-UTF8-ERROR: {row_desc}: matched_text is not valid UTF-8") from exc
 
-    doc_text = resolver(doc_kind, doc_key, body_ver) if resolver is not None else None
-    if doc_text is not None:
-        if span_end > len(doc_text):
-            raise ValueError(
-                f"FSTX0001-OFFSET-OOB: {row_desc}: span_end={span_end} exceeds text length {len(doc_text)}"
-            )
-        sliced = doc_text[span_start:span_end]
-        if sliced != matched_text:
-            raise ValueError(
-                f"FSTX0001-TEXT-MISMATCH: {row_desc}: text[{span_start}:{span_end}]={sliced!r} != {matched_text!r}"
-            )
-        try:
-            prefix_bytes = doc_text[:span_start].encode("utf-8", errors="strict")
-            byte_start = len(prefix_bytes)
-            byte_end = byte_start + len(utf8_bytes)
-            full_bytes = doc_text.encode("utf-8", errors="strict")
-        except UnicodeEncodeError as exc:
-            raise ValueError(f"FSTX0001-UTF8-ERROR: {row_desc}: document text is not valid UTF-8") from exc
-        if full_bytes[byte_start:byte_end] != utf8_bytes:
-            raise ValueError(
-                f"FSTX0001-BYTE-MISMATCH: {row_desc}: UTF-8 slice [{byte_start}:{byte_end}] disagrees with matched_text"
-            )
-        alignment_status = "verified"
-    else:
-        if not allow_unverified_length_only:
-            raise ValueError(
-                f"FSTX0001-MISSING-TEXT: {row_desc}@{body_ver} missing normalized source text for offset verification"
-            )
-        byte_start = None
-        byte_end = None
-        alignment_status = "length_only"
-
+    target_resolved = _parse_strict_optional_bool(
+        row.get("target_resolved"),
+        field_name="target_resolved",
+        row_desc=row_desc,
+    )
+    stated_by_index = _parse_strict_optional_bool(
+        row.get("stated_by_index"),
+        field_name="stated_by_index",
+        row_desc=row_desc,
+    )
     return {
         "doc_key_at": _encode_doc_key_at(doc_kind, doc_key, body_ver),
         "document_kind": doc_kind,
@@ -595,17 +616,13 @@ def _verify_and_shape_span(
         "cite_kind": cite_kind,
         "target_key": target_key,
         "target_table": str(row["target_table"]) if row.get("target_table") is not None else None,
-        "target_resolved": bool(row["target_resolved"]) if row.get("target_resolved") is not None else None,
+        "target_resolved": target_resolved,
         "target_rule": str(row["target_rule"]) if row.get("target_rule") is not None else None,
-        "stated_by_index": bool(row["stated_by_index"]) if row.get("stated_by_index") is not None else None,
+        "stated_by_index": stated_by_index,
         "span_start": span_start,
         "span_end": span_end,
         "codepoint_len": cp_len,
-        "byte_start": byte_start,
-        "byte_end": byte_end,
         "utf8_byte_len": len(utf8_bytes),
-        "offset_unit": "unicode_codepoint",
-        "alignment_status": alignment_status,
         "matched_text": matched_text,
     }
 
@@ -621,7 +638,13 @@ def build_citation_spans(
     memory_limit: str = "1GB",
     release_id: str | None = None,
 ) -> CitationSpanBuildResult:
-    """Stream ``document_citations`` into an aligned ``FSTX0001`` span sidecar Parquet + manifest."""
+    """Stream ``document_citations`` into sorted staging Parquet targeting ``FSTX0001``.
+
+    Pass 1 validates row shapes (including published all-``VARCHAR`` schemas) and writes a
+    temporary Parquet file; DuckDB sorts disk-spilled by ``(doc_key_at, span_start, ...)``;
+    Pass 2 walks each document's text **once** with an incremental UTF-8 byte cursor so
+    offset verification runs in ``O(L + sum|span_i|)`` time and ``O(L)`` peak text memory.
+    """
     if texts_by_doc is not None and text_lookup is not None:
         raise ValueError("Supply at most one of texts_by_doc or text_lookup")
     if batch_size <= 0:
@@ -630,9 +653,7 @@ def build_citation_spans(
     resolver: Callable[[str, str, str], str | None] | None = (
         text_lookup
         if text_lookup is not None
-        else (lambda k, d, v: texts_by_doc.get((k, d, v)))
-        if texts_by_doc is not None
-        else None
+        else ((lambda k, d, v: texts_by_doc.get((k, d, v))) if texts_by_doc is not None else None)
     )
 
     files = _expand_parquet_files(input_paths)
@@ -657,7 +678,7 @@ def build_citation_spans(
     output_dir = Path(output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
     spans_path = output_dir / "spans.parquet"
-    manifest_path = output_dir / "spans_manifest.json"
+    manifest_path = output_dir / "citation_spans_manifest.json"
 
     row_count = 0
     verified_count = 0
@@ -668,7 +689,7 @@ def build_citation_spans(
     with TemporaryDirectory(prefix=".fstx-tmp-", dir=output_dir) as tmp_str:
         tmp_unsorted = Path(tmp_str) / "spans_unsorted.parquet"
         batch_rows: list[dict[str, Any]] = []
-        with BufferedParquetWriter(tmp_unsorted, SPANS_SCHEMA, compression="zstd", compression_level=3) as writer:
+        with BufferedParquetWriter(tmp_unsorted, _PRE_SPANS_SCHEMA, compression="zstd", compression_level=3) as writer:
             for fp in files:
                 pf = pq.ParquetFile(fp)
                 avail = set(pf.schema_arrow.names)
@@ -678,32 +699,27 @@ def build_citation_spans(
                 cols = [*sorted(required_cols), *optional]
                 for batch in pf.iter_batches(batch_size=batch_size, columns=cols):
                     for raw in batch.to_pylist():
-                        shaped = _verify_and_shape_span(
-                            raw,
-                            version_col=version_col,
-                            resolver=resolver,
-                            allow_unverified_length_only=allow_unverified_length_only,
-                        )
+                        shaped = _parse_and_validate_span_row(raw, version_col=version_col)
                         batch_rows.append(shaped)
                         row_count += 1
-                        if shaped["alignment_status"] == "verified":
-                            verified_count += 1
-                        else:
-                            length_only_count += 1
-                        if shaped["utf8_byte_len"] != shaped["codepoint_len"]:
-                            multibyte_span_count += 1
-                        if shaped["target_resolved"] is True:
-                            resolved_count += 1
                         if len(batch_rows) >= batch_size:
-                            writer.write_table(pa.Table.from_pylist(batch_rows, schema=SPANS_SCHEMA))
+                            writer.write_table(pa.Table.from_pylist(batch_rows, schema=_PRE_SPANS_SCHEMA))
                             batch_rows.clear()
             if batch_rows:
-                writer.write_table(pa.Table.from_pylist(batch_rows, schema=SPANS_SCHEMA))
+                writer.write_table(pa.Table.from_pylist(batch_rows, schema=_PRE_SPANS_SCHEMA))
                 batch_rows.clear()
             elif row_count == 0:
-                writer.write_table(SPANS_SCHEMA.empty_table())
+                writer.write_table(_PRE_SPANS_SCHEMA.empty_table())
 
-        # Canonical disk-spilled sort for deterministic binary-searchable sidecar order.
+        # Pass 2: stream sorted by (doc_key_at, span_start) so each doc's text is validated
+        # and encoded ONCE, with incremental UTF-8 byte offsets in O(L + sum|span_i|).
+        cur_doc_key: str | None = None
+        cur_doc_text: str | None = None
+        cur_doc_bytes: bytes | None = None
+        cur_cp = 0
+        cur_byte = 0
+        out_rows: list[dict[str, Any]] = []
+
         with duckdb.connect() as con:
             con.execute("SET threads = 1")
             con.execute(f"SET memory_limit = {_sql_lit(memory_limit)}")
@@ -715,18 +731,97 @@ def build_citation_spans(
                     "ORDER BY doc_key_at ASC, span_start ASC, span_end ASC, cite_kind ASC, target_key ASC"
                 ).to_arrow_reader(batch_size=batch_size)
                 try:
-                    wrote = False
                     for batch in reader:
-                        if batch.num_rows:
-                            out_writer.write_table(pa.Table.from_batches([batch]).cast(SPANS_SCHEMA))
-                            wrote = True
-                    if not wrote:
-                        out_writer.write_table(SPANS_SCHEMA.empty_table())
+                        for row in batch.to_pylist():
+                            dkey = row["doc_key_at"]
+                            if dkey != cur_doc_key:
+                                cur_doc_key = dkey
+                                cur_cp = 0
+                                cur_byte = 0
+                                cur_doc_text = (
+                                    resolver(row["document_kind"], row["document_key"], row["body_version_id"])
+                                    if resolver is not None
+                                    else None
+                                )
+                                if cur_doc_text is not None:
+                                    try:
+                                        cur_doc_bytes = cur_doc_text.encode("utf-8", errors="strict")
+                                    except UnicodeEncodeError as exc:
+                                        raise ValueError(
+                                            f"FSTX0001-UTF8-ERROR: {dkey}: document text is not valid UTF-8"
+                                        ) from exc
+                                else:
+                                    cur_doc_bytes = None
+
+                            span_start = row["span_start"]
+                            span_end = row["span_end"]
+                            matched_text = row["matched_text"]
+                            utf8_byte_len = row["utf8_byte_len"]
+
+                            if cur_doc_text is not None and cur_doc_bytes is not None:
+                                if span_end > len(cur_doc_text):
+                                    raise ValueError(
+                                        f"FSTX0001-OFFSET-OOB: {dkey}: span_end={span_end} "
+                                        f"exceeds text length {len(cur_doc_text)}"
+                                    )
+                                sliced = cur_doc_text[span_start:span_end]
+                                if sliced != matched_text:
+                                    raise ValueError(
+                                        f"FSTX0001-TEXT-MISMATCH: {dkey}: text[{span_start}:{span_end}]="
+                                        f"{sliced!r} != {matched_text!r}"
+                                    )
+                                # Because rows for dkey are sorted ascending by span_start, cur_cp <= span_start always holds.
+                                if span_start > cur_cp:
+                                    cur_byte += len(cur_doc_text[cur_cp:span_start].encode("utf-8", errors="strict"))
+                                    cur_cp = span_start
+                                byte_start = cur_byte
+                                byte_end = byte_start + utf8_byte_len
+                                if cur_doc_bytes[byte_start:byte_end] != matched_text.encode("utf-8", errors="strict"):
+                                    raise ValueError(
+                                        f"FSTX0001-BYTE-MISMATCH: {dkey}: UTF-8 slice [{byte_start}:{byte_end}] "
+                                        "disagrees with matched_text"
+                                    )
+                                alignment_status = "verified"
+                                verified_count += 1
+                            else:
+                                if not allow_unverified_length_only:
+                                    raise ValueError(
+                                        f"FSTX0001-MISSING-TEXT: {dkey} missing normalized source text for offset verification"
+                                    )
+                                byte_start = None
+                                byte_end = None
+                                alignment_status = "length_only"
+                                length_only_count += 1
+
+                            if utf8_byte_len != row["codepoint_len"]:
+                                multibyte_span_count += 1
+                            if row["target_resolved"] is True:
+                                resolved_count += 1
+
+                            out_rows.append(
+                                {
+                                    **row,
+                                    "byte_start": byte_start,
+                                    "byte_end": byte_end,
+                                    "offset_unit": "unicode_codepoint",
+                                    "alignment_status": alignment_status,
+                                }
+                            )
+                            if len(out_rows) >= batch_size:
+                                out_writer.write_table(pa.Table.from_pylist(out_rows, schema=SPANS_SCHEMA))
+                                out_rows.clear()
                 finally:
                     reader.close()
+                if out_rows:
+                    out_writer.write_table(pa.Table.from_pylist(out_rows, schema=SPANS_SCHEMA))
+                    out_rows.clear()
+                elif row_count == 0:
+                    out_writer.write_table(SPANS_SCHEMA.empty_table())
 
     manifest: dict[str, Any] = {
-        "format": SPAN_SIDECAR_FORMAT_MAGIC,
+        "format": CITATION_SPANS_STAGING_SCHEMA,
+        "targetFormat": SPAN_SIDECAR_FORMAT_MAGIC,
+        "audienceScope": "public",
         "sourceTable": "document_citations",
         "release_id": release_id,
         "generatedAt": datetime.now(UTC).replace(microsecond=0).isoformat().replace("+00:00", "Z"),
