@@ -25,7 +25,7 @@ Members' seats on House and Senate committees. Current seats come from the chamb
 | `congress_basis` | `VARCHAR` | `file` when the file states that Congress itself (the House file does), `caller` when it states none and the caller supplied it (the Senate file states only its update date), `directory` when the row is from a Congressional Directory edition, whose package MODS states the Congress, `directory-manual` when it is from a reviewed one-off reading of an edition's PDF. |
 | `session` | `VARCHAR` | The session the House file states; the Senate file states none. |
 | `chamber` | `VARCHAR` | Which file the seat came from: house or senate; for a directory row, the member's chamber. |
-| `system_code` | `VARCHAR` | Derived join code: House native standing/select type selects hs/hl; the Senate code is lowercased. Verified 119th Congress House joint codes use their Congress.gov counterparts; unresolved House joint codes keep their legacy spelling. |
+| `system_code` | `VARCHAR` | Derived join code: House native standing/select type selects hs/hl; the Senate code is lowercased. Verified top-level House joint codes (EC00, JL00, JP00, IT00) use their Congress.gov counterparts (jsec00, jslc00, jspr00, jstx00) in any Congress when native type='joint' and committee name match verbatim; unresolved House joint codes keep their legacy spelling. |
 | `committee_code` | `VARCHAR` | The file's own committee code, verbatim; the directory prints none. |
 | `is_subcommittee` | `BOOLEAN` | true for a House subcommittee seat; the Senate file lists full committees only. |
 | `parent_system_code` | `VARCHAR` | The parent committee's systemCode for a subcommittee seat. |

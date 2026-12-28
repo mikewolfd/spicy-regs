@@ -14,6 +14,21 @@ from spicy_docs.storage.publication import ImmutablePublicationError
 from spicy_docs.storage.raw_archive import CentralRawArchiveStore
 
 
+def _assert_receipt_is_for(wheel: Path, package: str, version: str) -> None:
+    """The receipt names these exact wheel bytes and every packaged source file, and nothing else."""
+    receipt = json.loads(wheel.with_name(f"{package}-{version}.json").read_text())
+    assert (receipt["filename"], receipt["version"]) == (wheel.name, version)
+    assert receipt["byte_size"] == wheel.stat().st_size
+    assert receipt["sha256"] == hashlib.sha256(wheel.read_bytes()).hexdigest()
+    with zipfile.ZipFile(wheel) as archive:
+        packaged = {
+            name: hashlib.sha256(archive.read(name)).hexdigest()
+            for name in archive.namelist()
+            if ".dist-info/" not in name and not name.endswith("/")
+        }
+    assert packaged == receipt["source_package_files"]
+
+
 def test_pinned_reader_wheel_matches_its_receipt():
     """`uv sync --frozen` already holds the wheel to the lock's hash; this holds the receipt to the wheel."""
     root = Path(__file__).parents[1]
@@ -23,10 +38,7 @@ def test_pinned_reader_wheel_matches_its_receipt():
     # The reviewed Word build joins the existing reader and House feed build families.
     pattern = r"\d+\.\d+\.\d+(?:\+(?:readers\.\d{8}\.\d+(?:\.housefeed\.\d+)?|word\.\d{8}\.\d+))?"
     assert re.fullmatch(pattern, version), version
-    receipt = json.loads((root / f"vendor/spicy_docs-{version}.json").read_text())
-    assert receipt["filename"] == wheel.name and receipt["version"] == version
-    assert receipt["byte_size"] == wheel.stat().st_size
-    assert hashlib.sha256(wheel.read_bytes()).hexdigest() == receipt["sha256"]
+    _assert_receipt_is_for(wheel, "spicy_docs", version)
     with zipfile.ZipFile(wheel) as archive:
         assert {"spicy_docs/storage/raw_archive.py", "spicy_docs/reading/refusals.py"} <= set(archive.namelist())
         metadata = BytesParser().parsebytes(archive.read(f"spicy_docs-{version}.dist-info/METADATA"))
@@ -88,16 +100,7 @@ def test_pinned_citations_wheel_is_zero_dep_and_matches_reader_dependency():
     cit_version = cit_wheel.name.removeprefix("spicy_docs_citations-").removesuffix("-py3-none-any.whl")
     assert re.fullmatch(r"1\.2\.3(?:\+ss\.kew8\.\d{8}\.\d+)?", cit_version), cit_version
     if "+" in cit_version:
-        receipt = json.loads((root / f"vendor/spicy_docs_citations-{cit_version}.json").read_text())
-        assert (receipt["package"], receipt["version"]) == ("spicy-docs-citations", cit_version)
-        assert cit_wheel.name == f"spicy_docs_citations-{cit_version}-py3-none-any.whl"
-        if "filename" in receipt:
-            assert receipt["filename"] == cit_wheel.name
-        with zipfile.ZipFile(cit_wheel) as archive:
-            for name, digest in receipt["reader_sources_sha256"].items():
-                assert hashlib.sha256(archive.read(name)).hexdigest() == digest, name
-        assert receipt["byte_size"] == cit_wheel.stat().st_size
-        assert hashlib.sha256(cit_wheel.read_bytes()).hexdigest() == receipt["wheel_sha256"]
+        _assert_receipt_is_for(cit_wheel, "spicy_docs_citations", cit_version)
     with zipfile.ZipFile(cit_wheel) as archive:
         cit_meta = BytesParser().parsebytes(
             archive.read(f"spicy_docs_citations-{cit_version}.dist-info/METADATA")
@@ -120,6 +123,26 @@ def test_pinned_citations_wheel_is_zero_dep_and_matches_reader_dependency():
         assert required.rpartition(".")[2].isdigit()
         assert int(required.rpartition(".")[2]) < int(cit_version.rpartition(".")[2])
         assert f"spicy-docs-citations=={cit_version}" in project["tool"]["uv"]["override-dependencies"]
+
+
+def test_pinned_readers_accept_the_first_sources_of_2027():
+    """The wheels before these ended the House's default years at 2026 and dropped the Register, bill and report cites."""
+    from spicy_docs.sources.house_disclosures import index_years
+    from spicy_docs_citations import BULK_CITATION_KINDS, extract_document_citation_evidence
+
+    body = (
+        "See 92 FR 1234 (Jan. 8, 2027), 141 Stat. 12, Pub. L. 120-1, H.R. 1 of the 120th Congress, "
+        "H. Rept. 120-5 and Executive Order 14700."
+    )
+    assert extract_document_citation_evidence({"body": body}, kinds=BULK_CITATION_KINDS).cited_references == (
+        "bill_number:120-hr-1",
+        "committee_report:120-hrpt-5",
+        "executive_order:14700",
+        "federal_register_cite:92-1234",
+        "public_law:120-public-1",
+        "statutes_at_large:141-12",
+    )
+    assert 2027 in index_years()
 
 
 @pytest.mark.parametrize("existing", [None, "raw", "gzip"])

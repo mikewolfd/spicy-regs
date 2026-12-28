@@ -38,7 +38,20 @@ name, so their digests are recorded here, hashed from the bytes at `000770ea`:
 | `spicy_docs-0.63.0-py3-none-any.whl` | `7e5786e93d2bd8dc9773313b6b4dcc5f8d96513da02de734f9011097b44d82e4` | 2,587,129 |
 | `spicy_docs-0.64.0-py3-none-any.whl` | `fbe34056c040b624c00b38117eb57f8b945e9ce5d188ec59de46454e2141ff0e` | 2,613,712 |
 
-- **Current reader provider** `spicy_docs-0.85.0+readers.20261226.1` is built from `8e9d2ca3` (tree `8906a386...`,
+- **Current reader provider** `spicy_docs-0.85.0+readers.20261228.2`, paired with
+  `spicy_docs_citations-1.2.3+ss.kew8.20261228.2`, is built from `fbdcef91` (tree `03e12da8...`,
+  `mikewolfd/spicy-docs` `main`). Every packaged file in both wheels is byte-identical to that commit's `src/`. It
+  lifts limits set for 2026: the default House disclosure index years follow the calendar, and a document that cites
+  Federal Register volume 92, a 120th Congress bill or a 120th Congress report keeps the citation, which the reader
+  before dropped. House joint committees take their Congress.gov codes in any Congress, now with the Joint Economic
+  Committee (`jsec00`). The reader also states a House vote's `vote_type`, which this repository accepts and does not
+  publish yet. Citations go from candidate 43 to that commit: comment-page links, Title 3 compilation places and
+  statutory notes are read apart from document and section citations.
+  Reader `sha256:c0b0a269...`, citations `sha256:1fde9a3f...`.
+  [Reader receipt](spicy_docs-0.85.0+readers.20261228.2.json) ·
+  [Citations receipt](spicy_docs_citations-1.2.3+ss.kew8.20261228.2.json)
+
+- **Prior reader provider** `spicy_docs-0.85.0+readers.20261226.1` is built from `8e9d2ca3` (tree `8906a386...`,
   `mikewolfd/spicy-docs` `main`), the `.20261225.1` source plus two changes: the Regulations.gov reader accepts rows that
   share a document id when each has its own `objectId`, and a Senate travel RE-3 OCR reader, unused here. Two clean
   `git archive` builds with `SOURCE_DATE_EPOCH=1700000000` are byte-identical (`sha256:2babdee8...`). The same recipe

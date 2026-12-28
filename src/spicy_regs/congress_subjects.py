@@ -203,7 +203,7 @@ INPUT_COLUMNS = {
         'present not_voting tallies_json member_vote_count bill_id match_rule match_action_index '
         'match_url conflict_count tally_kind documents_json amendments_json vote_day legis_num '
         'clerk_body_element vote_desc vote_question_text vote_title majority_requirement modify_date '
-        'tie_breaker_by_whom tie_breaker_vote party_totals_json source_sha256'
+        'tie_breaker_by_whom tie_breaker_vote party_totals_json vote_type source_sha256'
     .split()),
     'treaties': tuple(
         'treaty_id congress_received congress_considered number suffix old_number '
@@ -257,7 +257,9 @@ PROCESSING = {
     .split()),
     'public_activity_events': frozenset('detected_at'.split()),
     'record_issues': frozenset('url chambers_rule package_id_rule articles_url detail_read'.split()),
-    'roll_call_votes': frozenset('source_url match_rule match_action_index match_url conflict_count'.split()),
+    # The House Clerk's vote-type is read but not published yet: the column needs a policy version of its own and the
+    # held House files read again (mikewolfd/spicy-docs#110).
+    'roll_call_votes': frozenset('source_url match_rule match_action_index match_url conflict_count vote_type'.split()),
     'treaties': frozenset('url package_id_rule actions_url detail_read'.split()),
     'bill_family_archives': frozenset('name link formatted_last_modified_time modified_at size congress bill_type observed_at'.split()),
     'bill_family_backfills': frozenset('congress bill_type number list_update_date_including_text refusal observed_at'.split()),

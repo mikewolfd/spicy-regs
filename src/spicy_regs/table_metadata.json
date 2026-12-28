@@ -52938,7 +52938,7 @@
       {
         "column_name": "system_code",
         "column_type": "VARCHAR",
-        "description": "Derived join code: House native standing/select type selects hs/hl; the Senate code is lowercased. Verified 119th Congress House joint codes use their Congress.gov counterparts; unresolved House joint codes keep their legacy spelling."
+        "description": "Derived join code: House native standing/select type selects hs/hl; the Senate code is lowercased. Verified top-level House joint codes (EC00, JL00, JP00, IT00) use their Congress.gov counterparts (jsec00, jslc00, jspr00, jstx00) in any Congress when native type='joint' and committee name match verbatim; unresolved House joint codes keep their legacy spelling."
       },
       {
         "column_name": "committee_code",

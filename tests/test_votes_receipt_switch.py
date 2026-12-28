@@ -64,9 +64,11 @@ def test_the_published_table_reads_back_as_the_builders_rows(tmp_path, dataset):
     to_public(dataset, back, again)
     assert table_differences(again, public, key=IDENTITIES[dataset]) == []
     restored, read_back = pq.read_table(legacy), pq.read_table(back)
-    if dataset in VOTE_SOURCE_TABLES:
-        assert read_back["source_sha256"].null_count == read_back.num_rows
-        read_back = read_back.drop(["source_sha256"])
+    # Newer than the fixtures, so empty; vote_type is read but not published yet, so it always reads back empty.
+    newer = ["vote_type"] if dataset == "roll_call_votes" else []
+    for name in [*newer, *(["source_sha256"] if dataset in VOTE_SOURCE_TABLES else [])]:
+        assert read_back[name].null_count == read_back.num_rows
+        read_back = read_back.drop([name])
     assert read_back.column_names == restored.column_names
     if dataset != "roll_call_votes":
         assert read_back.equals(restored)
