@@ -2,7 +2,8 @@ name: Rollup — committee_rosters
 on:
   schedule:
     # 03:50 UTC — the committee list of every Congress (four pages) with the
-    # details of new or changed committees, capped, and the two chamber roster files.
+    # details of new or changed committees, capped, the two chamber roster files,
+    # and each Senate committee's own file for its subcommittees, one a second.
     # After the 03:00 members refresh: a Congressional Directory edition not yet
     # read resolves its members against the published members and member_terms.
     - cron: '50 3 * * *'

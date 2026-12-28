@@ -42,7 +42,7 @@ def senate_file(seats, stamp):
 
 def held(congress, person, code):
     return {"congress": congress, "congress_basis": "caller", "chamber": "senate", "system_code": code.lower(),
-            "bioguide_id": person, "observed_at": "2026-12-31T00:00:00Z"}  # fmt: skip
+            "is_subcommittee": "false", "bioguide_id": person, "observed_at": "2026-12-31T00:00:00Z"}  # fmt: skip
 
 
 PRIOR = [held("119", person, code) for person, code in OLD_FILE.items()]

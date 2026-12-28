@@ -161,7 +161,7 @@
       "name": "Senate member records",
       "url": "https://www.senate.gov/legislative/LIS_MEMBER/cvc_member_data.xml",
       "kind": "government",
-      "note": ""
+      "note": "Lists full committees. Subcommittee seats come from each committee's own list, such as https://www.senate.gov/general/committee_membership/committee_memberships_SSAF.xml for Agriculture."
     },
     "house-appropriations": {
       "id": "house-appropriations",

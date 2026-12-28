@@ -12,8 +12,11 @@ only, because that is the only Congress those files describe. The House file
 states its Congress and the reader proves it against the request; the Senate
 file states none, so its rows carry the caller's Congress with
 ``congress_basis = caller``, once :func:`_senate_seats_unproved` finds that its
-seats are that Congress's. A vacancy, and a seated member whose only
-assignment is the file's ``<committee rank=""/>`` placeholder, have no row.
+seats are that Congress's. It lists full committees only: once it is accepted,
+each Senate committee's own file is read for its subcommittees
+(:mod:`spicy_regs.transforms.senate_subcommittees`). A vacancy, and a seated
+member whose only assignment is the file's ``<committee rank=""/>``
+placeholder, have no row.
 Needs an api.data.gov key for the two Congress.gov routes; the chamber files
 are keyless.
 
@@ -33,8 +36,11 @@ replaces rows whole. A ``401``/``403`` aborts the run.
 **Assignments are snapshots.** Each file captured this run replaces every prior
 row for its chamber and Congress (:func:`retire_prior_rows`), so a seat the
 file no longer lists is gone on the next capture and an earlier Congress keeps
-its last capture. A chamber whose file was not established this run keeps its
-prior rows; a keyless ``401``/``403`` (``CommitteeRosterRefusedError``) aborts.
+its last capture. The Senate's subcommittee seats are apart: a committee's file
+replaces that committee's alone, and one refused, missing, emptied or not shown
+to be this Congress's replaces nothing. A chamber whose file was not
+established this run keeps its prior rows; a keyless ``401``/``403``
+(``CommitteeRosterRefusedError``) from a chamber file aborts.
 ``senate_paid_ladder`` (the rollup's ``--senate-paid-ladder``) builds the
 acquirer that reads today's Senate file through the shared walled-fetch ladder
 (:mod:`spicy_regs.sources.senate_roster_ladder`; 3 prior rungs plus up to
@@ -73,6 +79,7 @@ from spicy_docs.sources.congress.committee_rosters import (
     CommitteeRosterBudget,
     CommitteeRosterError,
     CommitteeRosterRefusedError,
+    SenateCvc,
 )
 from spicy_docs.sources.congress.listing import LIST_ROUTES, MAX_LIMIT, CongressListingReader, list_route_url
 from spicy_docs.sources.govinfo.body_acquisition import GovInfoBodyBudget
@@ -83,6 +90,7 @@ from spicy_docs.transport.credentials import CredentialRefusedError, scrub_crede
 from spicy_regs.phase_log import annotate
 from spicy_regs.sources import r2
 from spicy_regs.sources.congress_bills import API_KEY_ENV_VARS, _resolve_api_key
+from spicy_regs.sources.senate_committee_files import SenateCommitteeFileAcquirer
 from spicy_regs.transforms.build_geo_crosswalks import congress_dates
 from spicy_regs.transforms.congress_scope import CONGRESS_BOUNDARY_OVERLAP_DAYS, current_congress, opening_congress
 from spicy_regs.transforms.congress_walk import ListingSource, PerRunCap, walk_route
@@ -97,6 +105,7 @@ from spicy_regs.transforms.directory_rosters import (
     read_rows,
     reconcile,
 )
+from spicy_regs.transforms.senate_subcommittees import CommitteeFiles, new_seats_unproved, subcommittee_seats
 from spicy_regs.transforms.table_merge import merge_contract_table, published_table, retire_prior_rows
 
 
@@ -127,6 +136,15 @@ ROSTER_BUDGET = CommitteeRosterBudget(
     max_requests=3 + DEFAULT_SESSION_MAX_ATTEMPTS,
     max_bytes=4 * 1024 * 1024,
     timeout_seconds=120.0,
+    min_request_interval_seconds=1.0,
+)
+
+#: One operation per Senate committee file: 27 of them, the largest 29 KB (2026-12-28), about half a minute a night.
+#: The first two that get no answer in three attempts end it (``senate_subcommittees.MAX_UNANSWERED``).
+COMMITTEE_FILE_BUDGET = CommitteeRosterBudget(
+    max_requests=3,
+    max_bytes=1024 * 1024,
+    timeout_seconds=30.0,
     min_request_interval_seconds=1.0,
 )
 
@@ -334,18 +352,19 @@ def _senate_seats_unproved(senators: Any, terms: list[dict], congress: int, toda
     if not parties:
         return None if held else "member_terms names no new senator to tell by"
     seated = {senator.bioguide_id for senator in senators if senator.committees}
-    counts = {party: (len(new & seated), len(new)) for party, new in sorted(parties.items())}
-    if any(n for n, _ in counts.values()) if held else all(2 * n > new for n, new in counts.values()):
-        return None
-    return "new senators with a committee: " + ", ".join(f"{p} {n} of {new}" for p, (n, new) in counts.items())
+    counts = new_seats_unproved(parties, seated, held)
+    return None if counts is None else f"new senators with a committee: {counts}"
 
 
 def _assignment_rows(
     rosters: RosterSource, congress: int, prior_file: Path | None, *, terms: list[dict], today: date,
     evidence: Any = None,
-) -> list[dict]:
+) -> tuple[list[dict], SenateCvc | None]:
     """Today's seats from both chamber files; a file not established (or a refused Senate read with prior Senate rows)
-    leaves its chamber's prior rows, and so does a Senate file whose seats are not shown to be this Congress's."""
+    leaves its chamber's prior rows, and so does a Senate file whose seats are not shown to be this Congress's.
+
+    The Senate file comes back too once its seats are shown to be, which is what its committees' own files are read by.
+    """
     rows: list[dict] = []
     try:
         house = rosters.acquire_house(congress=congress)
@@ -405,7 +424,7 @@ def _assignment_rows(
             if evidence is not None:
                 evidence.event("senate-seats-unproved", congress=str(congress), file_date=roster.last_update_date,
                                reason=unproved)
-            return rows
+            return rows, None
         opens = congress_dates(congress)[0].isoformat()
         left = {term["bioguide_id"] for term in terms} - {
             term["bioguide_id"] for term in terms if term["term_end"] > opens
@@ -422,7 +441,8 @@ def _assignment_rows(
                     )
                 )
         if prior_file is not None:
-            retire_prior_rows(prior_file, congress=str(congress), chamber="senate")
+            # Subcommittee seats come from the committees' own files, which replace their own.
+            retire_prior_rows(prior_file, congress=str(congress), chamber="senate", is_subcommittee="false")
         logger.info(
             "Committee assignments: Senate file updated {} (states no Congress; rows carry {} from the caller) — {:,} senators, {:,} seats",
             roster.last_update_date,
@@ -430,7 +450,8 @@ def _assignment_rows(
             len(roster.senators),
             len(rows) - before,
         )
-    return rows
+        return rows, roster
+    return rows, None
 
 
 def _directory_rows(
@@ -439,16 +460,13 @@ def _directory_rows(
     rosters: RosterSource,
     pending: list[int],
     reread: set[int],
-    committee_rows: list[dict],
+    committees: Mapping[str, dict],
+    members: Mapping[str, dict],
+    terms: list[dict],
     priors: Mapping[str, Path | None],
-    download_prior: Callable[[str, Path], bool],
     evidence,
 ) -> tuple[list[dict], list[dict]]:
     """Seats and non-seat entries for each pending Congress; an edition not read keeps its prior rows."""
-    by_code = {str(row["system_code"]): row for row in read_rows(priors[NAME])}
-    by_code.update({str(row["system_code"]): row for row in committee_rows})
-    members = {str(row["bioguide_id"]): row for row in read_rows(published_table(output_dir, "members", download_prior))}
-    terms = read_rows(published_table(output_dir, "member_terms", download_prior))
     if not members or not terms:
         logger.warning("Committee assignments: members or member_terms unavailable; directory editions wait a run")
         return [], []
@@ -469,7 +487,7 @@ def _directory_rows(
         if capture.edition.congress != str(congress):
             raise DirectoryRosterError(f"{package_id} states Congress {capture.edition.congress}, not {congress}")
         result = interpret_edition(
-            capture.edition, capture.granules, committees=by_code.values(), terms=terms, members=members,
+            capture.edition, capture.granules, committees=committees.values(), terms=terms, members=members,
             observed_at=capture.observed_at, congress_basis="directory-manual" if manual else "directory",
         )  # fmt: skip
         seats = result.rows
@@ -551,6 +569,7 @@ def build_committee_rosters(
     *,
     reader: ListingSource | None = None,
     rosters: RosterSource | None = None,
+    committee_files: CommitteeFiles | None = None,
     directory: DirectorySource | None = None,
     evidence=None,
     senate_paid_ladder: bool = False,
@@ -566,6 +585,9 @@ def build_committee_rosters(
     congress = current_congress(today)
     if reader is None:
         reader = CongressListingReader(budget=LIST_BUDGET, api_key=_api_key())
+    if rosters is None and committee_files is None:
+        # Always direct: ``senate_paid_ladder`` covers the member file alone.
+        committee_files = SenateCommitteeFileAcquirer(budget=COMMITTEE_FILE_BUDGET)
     if rosters is None and senate_paid_ladder:
         from spicy_regs.sources.senate_roster_ladder import LadderCommitteeRosterAcquirer
 
@@ -580,10 +602,20 @@ def build_committee_rosters(
     committee_rows = _committee_rows(listed, _held_committees(priors[NAME]), reader, max_details)
 
     # 2. Today's seats, for the Congress the files describe.
+    committees = {str(row["system_code"]): row for row in (*read_rows(priors[NAME]), *committee_rows)}
+    members = {str(row["bioguide_id"]): row for row in read_rows(published_table(output_dir, "members", download_prior))}
     terms = read_rows(published_table(output_dir, "member_terms", download_prior))
-    assignment_rows = _assignment_rows(
+    assignment_rows, senate = _assignment_rows(
         rosters, congress, priors[ASSIGNMENTS], terms=terms, today=today, evidence=evidence
     )
+    replaced: set[tuple[str, str]] = set()
+    if senate is not None and committee_files is not None:
+        subcommittees = subcommittee_seats(
+            committee_files, senate, congress=congress, terms=terms, members=members, committees=committees.values(),
+            prior_file=priors[ASSIGNMENTS], evidence=evidence,
+        )  # fmt: skip
+        assignment_rows += subcommittees.rows
+        replaced = subcommittees.replaced
     senate_seats = any(row["chamber"] == "senate" for row in assignment_rows) or _has_prior_chamber_rows(
         priors[ASSIGNMENTS], "senate", congress
     )
@@ -596,13 +628,14 @@ def build_committee_rosters(
     elif pending:
         directory = directory or _directory_source(_api_key(), evidence)
         seats, entry_rows = _directory_rows(
-            output_dir, directory, rosters, pending, reread, committee_rows, priors, download_prior, evidence
+            output_dir, directory, rosters, pending, reread, committees, members, terms, priors, evidence
         )
         assignment_rows += seats
 
     outputs = (
         merge_contract_table(output_dir, NAME, committee_rows, prior_present=priors[NAME] is not None),
-        merge_contract_table(output_dir, ASSIGNMENTS, assignment_rows, prior_present=priors[ASSIGNMENTS] is not None),
+        merge_contract_table(output_dir, ASSIGNMENTS, assignment_rows, prior_present=priors[ASSIGNMENTS] is not None,
+                             replace_parents=(("congress", "parent_system_code"), replaced)),
         merge_contract_table(output_dir, ENTRIES, entry_rows, prior_present=priors[ENTRIES] is not None),
     )
     if not senate_seats and opening_congress(today) is None:

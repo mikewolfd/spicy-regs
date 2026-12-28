@@ -9,6 +9,10 @@ Entries link to the pull request that introduced the change.
 
 ### Added
 
+- **Who sits on each Senate subcommittee.** For the current Congress, `committee_assignments`
+  had subcommittee seats for the House only. It now has the Senate's too, from each
+  committee's own list. The Senate clears those lists when a Congress begins, so seats in the
+  120th will appear as each committee organizes.
 - **Private copies of large source files.** Files too large for published evidence left only a
   digest. The runs that read them now keep every version in a private bucket
   (`docs/raw-copies.md`).

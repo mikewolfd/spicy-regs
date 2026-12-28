@@ -289,6 +289,7 @@ def test_a_capture_replaces_its_chambers_seats_and_leaves_earlier_congresses(tmp
                 "system_code": "ssxx00",
                 "bioguide_id": "X000002",
                 "chamber": "senate",
+                "is_subcommittee": "false",
                 "observed_at": "2026-01-01",
             },
             {
@@ -344,6 +345,7 @@ def test_a_file_not_established_keeps_its_chambers_prior_seats(tmp_path):
                 "system_code": "ssxx00",
                 "bioguide_id": "X000002",
                 "chamber": "senate",
+                "is_subcommittee": "false",
                 "observed_at": "2026-01-01",
             },
         ],
@@ -385,6 +387,7 @@ def test_senate_403_preserves_prior_senate_rows_while_updating_house_and_committ
                 "system_code": "ssxx00",
                 "bioguide_id": "X000002",
                 "chamber": "senate",
+                "is_subcommittee": "false",
                 "observed_at": "2026-01-01",
             },
         ],

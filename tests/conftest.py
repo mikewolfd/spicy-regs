@@ -138,6 +138,29 @@ def no_cbo_feed(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("spicy_regs.transforms.bill_family_cbo.CboAcquirer", _NoCboFeed, raising=False)
 
 
+class _NoSenateCommitteeFiles:
+    """The committee rollup's default Senate committee-file client, off the network: the Senate refuses it.
+
+    So a run keeps its published subcommittee seats, as it does when www.senate.gov refuses; a test of the files
+    passes its own ``committee_files``.
+    """
+
+    def __init__(self, **_arguments) -> None:
+        pass
+
+    def acquire_committee_file(self, code: str):
+        from spicy_docs.sources.congress.committee_rosters import CommitteeRosterRefusedError
+
+        raise CommitteeRosterRefusedError(f"a hermetic test ({code})")
+
+
+@pytest.fixture(autouse=True)
+def no_senate_committee_files(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep the committee rollup's default committee-file client off the network (see ``_NoSenateCommitteeFiles``)."""
+    monkeypatch.setattr("spicy_regs.transforms.build_committee_rosters.SenateCommitteeFileAcquirer",
+                        _NoSenateCommitteeFiles, raising=False)  # fmt: skip
+
+
 def _no_generation_root(base_url, entry):
     from spicy_regs.sources.publication import PublicationError
 
