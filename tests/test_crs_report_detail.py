@@ -395,3 +395,50 @@ def test_the_scheduled_rollup_reads_details_and_reports_a_failed_page(tmp_path, 
     job = rollup.CrsReportsRollup(output_dir=tmp_path)
     job.build(tmp_path)
     assert seen["detail_budget"] == rollup.DetailBudget() and job.deferred_failure is not None
+
+
+@pytest.mark.parametrize("malformed", [
+    {"authors": ["Alice"]},
+    {"authors": "Alice"},
+    {"topics": "Health"},
+    {"formats": [{"format": 123, "url": "https://example.test/r2.pdf"}]},
+    {"relatedMaterials": [{"url": "https://a.test", "URL": "https://b.test"}]},
+    {"summary": {"unexpected": "object"}},
+], ids=["author-string-item", "authors-string", "topics-string", "format-int", "conflicting-url-case", "summary-dict"])
+def test_malformed_detail_page_preserves_prior_and_publishes_healthy_reports(scheduled, malformed):
+    """One malformed CRS detail page must fail only that row inside the scheduled guard (#609)."""
+    refresh, add, pages, asked, listed = scheduled
+    for report_id in ("R1", "R2", "R3"):
+        add(report_id)
+    rows, coverage = refresh()
+    prior_r2 = rows["R2", "2026-10-01"]
+    assert prior_r2["detail_state"] == "ok" and coverage["detail_failed"] == 0
+
+    # New report R4 arrives healthy alongside a malformed retry on R2 (and a malformed new report R5).
+    add("R4", "2026-10-02", summary="Healthy report R4")
+    add("R5", "2026-10-02", **malformed)
+    # Use a fresh updateDate? No — retry R2 at the same coordinate by clearing its prior attempt?
+    # Trigger R2's direct _apply_detail guard AND R5's scheduled-pass guard in the same build.
+    rows, coverage = refresh()
+    assert rows["R4", "2026-10-02"]["detail_state"] == "ok"
+    assert rows["R4", "2026-10-02"]["summary"] == "Healthy report R4"
+    assert rows["R5", "2026-10-02"]["detail_state"] == "not_requested"
+    assert rows["R5", "2026-10-02"]["detail_attempt_state"] == "failed"
+    assert rows["R5", "2026-10-02"]["detail_error"]
+    assert coverage["detail_failed"] == 1
+
+    # Calling _apply_detail directly on a row with prior qualified detail must raise GovernmentShapeError
+    # without mutating any field of the prior row.
+    from spicy_regs.transforms.build_crs_reports import _apply_detail
+
+    row_copy = dict(prior_r2)
+    snapshot = dict(row_copy)
+    outcome = {
+        "state": "ok",
+        "report": {**DETAIL, "id": "R2", **malformed},
+        "witnesses": json.loads(prior_r2["detail_witness_json"]),
+        "version": 2,
+    }
+    with pytest.raises(GovernmentShapeError):
+        _apply_detail(row_copy, outcome)
+    assert row_copy == snapshot

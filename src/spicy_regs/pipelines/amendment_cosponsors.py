@@ -9,7 +9,7 @@ publishes only what ``check_refresh`` admits.
 from __future__ import annotations
 
 import argparse
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from datetime import date
 import json
 from pathlib import Path
@@ -23,7 +23,12 @@ from spicy_regs.pipelines.raw_releases import READ_INDEX_HELP, inherit_read_inde
 from spicy_regs.source_evidence import CaptureEvidence
 from spicy_regs.transforms.build_amendment_cosponsors import FAMILY, SCHEMA, TABLE, build_amendment_cosponsors
 from spicy_regs.transforms.congress_scope import (
-    BULK_STATUS_FLOOR, bulk_status_budget, current_congress, opening_congress,
+    BULK_STATUS_FLOOR,
+    MALFORMED_ARCHIVE_WAIT_SECONDS,
+    bulk_status_budget,
+    current_congress,
+    opening_congress,
+    retry_govinfo_archive,
 )
 
 STAGE = "billstatus-zip"
@@ -66,16 +71,61 @@ def published_archives(evidence, today: date) -> dict[tuple[int, str], dict[str,
     held = {}
     for congress in range(BULK_STATUS_FLOOR, current_congress(today) + 1):
         for kind in BILL_TYPES:
-            event = evidence.inherited_event("retained-file", stage=STAGE, source_url=bulk_status_locator(congress, kind))
+            url = bulk_status_locator(congress, kind)
+            # Full receipts record source_url; >50 MiB hash_only receipts omit caller
+            # metadata and record resolved_url instead (see source_evidence._retained).
+            event = (
+                evidence.inherited_event("retained-file", stage=STAGE, source_url=url)
+                or evidence.inherited_event("retained-file", stage=STAGE, resolved_url=url)
+            )
             if event is not None:
-                held[congress, kind] = {"congress": congress, "bill_type": kind, "sha256": event["sha256"],
-                                        "byte_size": event["byte_size"]}
+                held[congress, kind] = {
+                    "congress": congress,
+                    "bill_type": kind,
+                    "sha256": event["sha256"],
+                    "byte_size": event["byte_size"],
+                    "body_retained": event.get("body_retained") is not False
+                    and event.get("evidence_policy", "full") == "full",
+                }
     return held
+
+
+def fetch_archives(
+    evidence,
+    folders: Sequence[tuple[int, str]],
+    *,
+    transport=None,
+    sleep: Callable[[float], None] | None = None,
+) -> dict[tuple[int, str], dict[str, Any]]:
+    """Download the named BILLSTATUS folder ZIPs into ``evidence`` with delayed retries."""
+    from spicy_docs.sources.congress.bulk_status import MAX_BULK_STATUS_BYTES, BulkStatusAcquirer, bulk_status_locator
+
+    fetched: dict[tuple[int, str], dict[str, Any]] = {}
+    if not folders:
+        return fetched
+    retained = evidence.transport(transport, stage=STAGE, max_bytes=MAX_BULK_STATUS_BYTES)
+    with BulkStatusAcquirer(budget=bulk_status_budget(), transport=retained) as acquirer:
+        for folder in folders:
+            capture = retry_govinfo_archive(
+                lambda f=folder: acquirer.acquire(*f),
+                label=f"BILLSTATUS archive {folder[0]} {folder[1]}",
+                malformed_wait_seconds=MALFORMED_ARCHIVE_WAIT_SECONDS,
+                sleep=sleep,
+            ).capture
+            if capture is None:
+                raise RuntimeError(f"No original was captured for {bulk_status_locator(*folder)}")
+            fetched[folder] = {
+                "congress": folder[0],
+                "bill_type": folder[1],
+                "sha256": capture.sha256,
+                "byte_size": capture.byte_size,
+            }
+    return fetched
 
 
 def changed_archives(
     evidence, held: Mapping[tuple[int, str], Mapping[str, Any]], today: date, *, reread: Collection[int] = (),
-    transport=None,
+    transport=None, sleep: Callable[[float], None] | None = None,
 ) -> dict[tuple[int, str], dict[str, Any]]:
     """Download each folder ZIP that GovInfo lists at another size than the held one, and every folder of ``reread``.
 
@@ -89,32 +139,34 @@ def changed_archives(
     a missing folder raises.
     """
     from spicy_docs.sources.congress.bill_status import BILL_TYPES, BillSourceError
-    from spicy_docs.sources.congress.bulk_status import MAX_BULK_STATUS_BYTES, BulkStatusAcquirer, bulk_status_locator
+    from spicy_docs.sources.congress.bulk_status import BulkStatusAcquirer
 
     newest = current_congress(today)
     opening = opening_congress(today)
     changed: dict[tuple[int, str], dict[str, Any]] = {}
-    retained = evidence.transport(transport, stage=STAGE, max_bytes=MAX_BULK_STATUS_BYTES)
     # A listing only decides what to download, so it is not kept: together they are larger than the changed ZIPs.
-    with (BulkStatusAcquirer(budget=bulk_status_budget(), transport=transport) as lister,
-          BulkStatusAcquirer(budget=bulk_status_budget(), transport=retained) as acquirer):
+    with BulkStatusAcquirer(budget=bulk_status_budget(), transport=transport) as lister:
         for congress in range(BULK_STATUS_FLOOR, newest + 1):
             folders = [(congress, kind) for kind in BILL_TYPES]
             try:
-                sizes = {folder: lister.list_archives(*folder).listing.zip_entry.size for folder in folders}
+                sizes = {
+                    folder: retry_govinfo_archive(
+                        lambda f=folder: lister.list_archives(*f),
+                        label=f"BILLSTATUS listing {folder[0]} {folder[1]}",
+                        sleep=sleep,
+                    ).listing.zip_entry.size
+                    for folder in folders
+                }
             except BillSourceError as error:
                 if congress == opening and not any(folder in held for folder in folders):
                     logger.warning("Congress {} is not whole on GovInfo yet, so it is left out: {}", congress, error)
                     continue
                 raise
-            for folder in folders:
-                if congress not in reread and folder in held and held[folder]["byte_size"] == sizes[folder]:
-                    continue
-                capture = acquirer.acquire(*folder).capture
-                if capture is None:
-                    raise RuntimeError(f"No original was captured for {bulk_status_locator(*folder)}")
-                changed[folder] = {"congress": congress, "bill_type": folder[1], "sha256": capture.sha256,
-                                   "byte_size": capture.byte_size}
+            to_fetch = [
+                folder for folder in folders
+                if congress in reread or folder not in held or held[folder]["byte_size"] != sizes[folder]
+            ]
+            changed |= fetch_archives(evidence, to_fetch, transport=transport, sleep=sleep)
     return changed
 
 

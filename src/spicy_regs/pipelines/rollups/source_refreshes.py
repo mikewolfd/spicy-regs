@@ -258,6 +258,7 @@ class AmendmentCosponsorsRollup(SourceRefreshRollup):
     """
 
     name = amendment_cosponsors.FAMILY
+    inputs = ("members.parquet", "amendments.parquet")
     output = f"{amendment_cosponsors.TABLE}.parquet"
     #: The day the run takes as today; ``None`` reads the clock.
     today: date | None = None
@@ -271,6 +272,7 @@ class AmendmentCosponsorsRollup(SourceRefreshRollup):
 
     def build(self, output_dir: Path) -> Path:
         from spicy_docs.sources.congress.bulk_status import MAX_BULK_STATUS_BYTES
+        from spicy_regs.source_evidence import stat_raw_blob
 
         evidence, today = self.evidence, self.today or datetime.now(UTC).date()
         held = amendment_cosponsors.published_archives(evidence, today)
@@ -283,15 +285,30 @@ class AmendmentCosponsorsRollup(SourceRefreshRollup):
         if not changed:
             raise Unchanged(f"GovInfo lists the {len(held)} published BILLSTATUS ZIPs unchanged")
         logger.info("Rollup {}: {} of {} ZIPs changed: {}", self.name, len(changed), len(held | changed), sorted(changed))
-        restore_originals(evidence.store, [item["sha256"] for folder, item in held.items() if folder not in changed],
-                          getenv("R2_PUBLIC_URL", r2.VERIFIED_PUBLIC_URL), max_bytes=MAX_BULK_STATUS_BYTES,
-                          transport=self.transport)
+        unchanged = {folder: item for folder, item in held.items() if folder not in changed}
+        public_digests = [item["sha256"] for item in unchanged.values() if item.get("body_retained", True)]
+        if public_digests:
+            restore_originals(evidence.store, public_digests, getenv("R2_PUBLIC_URL", r2.VERIFIED_PUBLIC_URL),
+                              max_bytes=MAX_BULK_STATUS_BYTES, transport=self.transport)
+        missing_hash_only = [
+            folder for folder, item in unchanged.items()
+            if not item.get("body_retained", True) and stat_raw_blob(evidence.store, item["sha256"]) is None
+        ]
+        if missing_hash_only:
+            logger.info(
+                "Rollup {}: re-downloading {} hash_only unchanged ZIP(s) absent from local raw store: {}",
+                self.name, len(missing_hash_only), sorted(missing_hash_only),
+            )
+            refetched = amendment_cosponsors.fetch_archives(evidence, missing_hash_only, transport=self.transport)
+            for folder, archive in refetched.items():
+                if archive["sha256"] != held[folder]["sha256"]:
+                    changed[folder] = archive
         archives = amendment_cosponsors.selected_archives({"archives": list((held | changed).values())})
         (published,) = self.published_tables(output_dir / "published")
         table, _ = amendment_cosponsors.retain_and_build(archives, output_dir, evidence, evidence.store)
-        joined = {name: output_dir / "published" / f"{name}.parquet" for name in ("members", "amendments")}
+        joined = {name: output_dir / f"{name}.parquet" for name in ("members", "amendments")}
         for path in joined.values():
-            if not r2.download(path.name, path):
+            if not path.exists() and not r2.download(path.name, path):
                 raise RuntimeError(f"{self.name}: published {path.name} is required to check the refresh")
         replaced = {folder: (held[folder]["sha256"], archive["sha256"])
                     for folder, archive in changed.items() if folder in held}

@@ -2542,6 +2542,100 @@ def test_a_malformed_status_archive_is_asked_for_once_more(monkeypatch, message,
     assert len(asked) == calls
 
 
+@pytest.mark.parametrize("error_factory", [
+    lambda: ConnectionResetError("connection reset"),
+    lambda: TimeoutError("timed out"),
+    lambda: httpx.ConnectError("refused"),
+    lambda: httpx.ReadTimeout("read timed out"),
+    lambda: httpx.HTTPStatusError(
+        "503", request=httpx.Request("GET", BULKDATA), response=httpx.Response(503)
+    ),
+], ids=["connection-reset", "timeout", "connect-error", "read-timeout", "http-503"])
+def test_acquire_archive_retries_transient_transport_errors_with_injected_delay(error_factory):
+    """Transient GovInfo transport errors recover after bounded delayed retries (#610)."""
+    from spicy_regs.transforms import build_bill_family as module
+    from spicy_regs.transforms.congress_scope import GOVINFO_TRANSIENT_RETRY_DELAYS_SECONDS
+
+    asked = []
+    waits: list[float] = []
+
+    class Acquirer(StubBulkAcquirer):
+        def __init__(self):
+            pass
+
+        def acquire(self, congress, bill_type, *, unchanged_since=None):
+            asked.append((congress, bill_type))
+            if len(asked) == 1:
+                raise error_factory()
+            return "archive"
+
+    assert module._acquire_archive(Acquirer(), 119, "hr", None, sleep=waits.append) == "archive"
+    assert len(asked) == 2
+    assert waits == [GOVINFO_TRANSIENT_RETRY_DELAYS_SECONDS[0]]
+
+
+def test_acquire_archive_stops_after_bounded_transient_retries():
+    """Persistent transient transport errors fail after the finite delay schedule (#610)."""
+    from spicy_docs.transport.capture import _RetryableTransportError
+
+    from spicy_regs.transforms import build_bill_family as module
+    from spicy_regs.transforms.congress_scope import GOVINFO_TRANSIENT_RETRY_DELAYS_SECONDS
+
+    asked = []
+    waits: list[float] = []
+
+    class Acquirer(StubBulkAcquirer):
+        def __init__(self):
+            pass
+
+        def acquire(self, congress, bill_type, *, unchanged_since=None):
+            asked.append((congress, bill_type))
+            raise _RetryableTransportError("Body source transport failed while acquiring a response")
+
+    with pytest.raises(_RetryableTransportError):
+        module._acquire_archive(Acquirer(), 119, "hr", None, sleep=waits.append)
+    assert len(asked) == 1 + len(GOVINFO_TRANSIENT_RETRY_DELAYS_SECONDS)
+    assert waits == list(GOVINFO_TRANSIENT_RETRY_DELAYS_SECONDS)
+
+
+@pytest.mark.parametrize("status", [401, 403, 404])
+def test_acquire_archive_never_retries_terminal_http_refusals(status):
+    """HTTP 401, 403, and 404 fail immediately with zero retries and zero sleeps (#610)."""
+    from spicy_docs.sources.congress.bill_acquisition import BillSourceUnavailableError
+    from spicy_docs.sources.congress.bill_status import BillSourceError
+    from spicy_docs.transport.credentials import CredentialRefusedError
+
+    from spicy_regs.transforms import build_bill_family as module
+
+    url = f"{BULKDATA}/119/hr/BILLSTATUS-119-hr.zip"
+    candidates = [httpx.HTTPStatusError(str(status), request=httpx.Request("GET", url),
+                                        response=httpx.Response(status))]
+    if status in (401, 403):
+        candidates.append(CredentialRefusedError(f"HTTP {status}"))
+        candidates.append(BillSourceError(url))
+    else:
+        candidates.append(BillSourceUnavailableError(
+            CapturedBodyResponse(url, url, 404, "text/html", "2026-12-28T00:00:00Z", b"")
+        ))
+
+    for error in candidates:
+        asked = []
+        waits: list[float] = []
+
+        class Acquirer(StubBulkAcquirer):
+            def __init__(self):
+                pass
+
+            def acquire(self, congress, bill_type, *, unchanged_since=None):
+                asked.append((congress, bill_type))
+                raise error
+
+        with pytest.raises(type(error)):
+            module._acquire_archive(Acquirer(), 119, "hr", None, sleep=waits.append)
+        assert len(asked) == 1
+        assert waits == []
+
+
 class MissingFolders(StubBulkAcquirer):
     """GovInfo without the folders in ``missing``, which answer 404."""
 

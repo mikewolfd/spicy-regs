@@ -15,12 +15,23 @@ value means "the default", never "none", so a cron with no inputs still runs.
 from __future__ import annotations
 
 import os
+import time
+from collections.abc import Callable, Sequence
 from datetime import date, timedelta
 from functools import cache
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, TypeVar
 
 if TYPE_CHECKING:
     from spicy_docs.sources.congress.bulk_status import BulkStatusBudget
+
+_T = TypeVar("_T")
+
+#: Delays between outer retries for transient GovInfo bulk transport failures.
+#: Bounded (two delayed retries, 180s total wait) so brief network/edge drops
+#: recover without hanging a job indefinitely.
+GOVINFO_TRANSIENT_RETRY_DELAYS_SECONDS: tuple[float, ...] = (60.0, 120.0)
+#: Single wait before re-requesting a GovInfo bulk ZIP that failed ZIP parsing.
+MALFORMED_ARCHIVE_WAIT_SECONDS = 60.0
 
 #: Congress 1 convened in 1789 and each runs two calendar years, session 1 in
 #: the odd year. This is the inverse of the rule ``spicy_docs.sources.congress
@@ -52,8 +63,12 @@ BULK_STATUS_FLOOR = 108
 def bulk_status_budget() -> BulkStatusBudget:
     """One BILLSTATUS folder zip per call; the archive bounds live on the budget.
 
-    Built on first use rather than at import: the transforms facade imports this
-    module on a base install, which has no spicy-docs.
+    ``max_requests=4`` covers a listing read plus immediate short-jittered ZIP
+    retries inside one call; delayed retries across calls go through
+    :func:`retry_govinfo_archive`, which stays bounded by
+    :data:`GOVINFO_TRANSIENT_RETRY_DELAYS_SECONDS`. Built on first use rather
+    than at import: the transforms facade imports this module on a base install,
+    which has no spicy-docs.
     """
     from spicy_docs.sources.congress.bulk_status import BulkStatusBudget
 
@@ -63,6 +78,90 @@ def bulk_status_budget() -> BulkStatusBudget:
         timeout_seconds=300.0,
         min_request_interval_seconds=1.0,
     )
+
+
+def is_transient_govinfo_error(error: BaseException) -> bool:
+    """Whether ``error`` is a retryable GovInfo transport or 429/5xx failure.
+
+    HTTP ``401``, ``403``, and ``404`` (including ``CredentialRefusedError`` and
+    ``BillSourceError`` / ``BillSourceUnavailableError``) are never retried.
+    """
+    from spicy_docs.sources.congress.bill_status import BillSourceError
+    from spicy_docs.transport.credentials import CredentialRefusedError
+
+    if isinstance(error, (CredentialRefusedError, BillSourceError)):
+        return False
+    if isinstance(error, (ConnectionError, TimeoutError)):
+        return True
+    try:
+        import httpx
+    except ImportError:
+        return False
+    if isinstance(error, httpx.TransportError):
+        return True
+    if isinstance(error, httpx.HTTPStatusError):
+        status = error.response.status_code if error.response is not None else 0
+        return status == 429 or status >= 500
+    return False
+
+
+def retry_govinfo_archive(
+    operation: Callable[[], _T],
+    *,
+    label: str,
+    transport_delays: Sequence[float] = GOVINFO_TRANSIENT_RETRY_DELAYS_SECONDS,
+    malformed_wait_seconds: float | None = None,
+    sleep: Callable[[float], None] | None = None,
+) -> _T:
+    """Run one GovInfo bulk operation with bounded delayed retries.
+
+    Transient transport failures (connection drops/resets, timeouts, and
+    retryable 429/5xx errors) wait through ``transport_delays`` before retrying.
+    When ``malformed_wait_seconds`` is set, a ``BillSourceError`` whose message
+    reports ``"archive is malformed"`` is retried at most once. Terminal errors
+    (including HTTP ``401``, ``403``, and ``404``) fail immediately without sleep.
+    """
+    from spicy_docs.sources.congress.bill_status import BillSourceError
+
+    wait = time.sleep if sleep is None else sleep
+    transport_attempt = 0
+    malformed_retried = False
+    while True:
+        try:
+            return operation()
+        except BillSourceError as error:
+            if (
+                malformed_wait_seconds is not None
+                and not malformed_retried
+                and "archive is malformed" in str(error)
+            ):
+                malformed_retried = True
+                from loguru import logger
+
+                logger.warning(
+                    "{} archive is malformed; asking once more in {}s",
+                    label,
+                    malformed_wait_seconds,
+                )
+                wait(malformed_wait_seconds)
+                continue
+            raise
+        except Exception as error:
+            if transport_attempt >= len(transport_delays) or not is_transient_govinfo_error(error):
+                raise
+            delay = transport_delays[transport_attempt]
+            transport_attempt += 1
+            from loguru import logger
+
+            logger.warning(
+                "{} hit transient transport error ({}); retry {}/{} in {}s",
+                label,
+                type(error).__name__,
+                transport_attempt,
+                len(transport_delays),
+                delay,
+            )
+            wait(delay)
 
 
 def current_congress(today: date | None = None) -> int:

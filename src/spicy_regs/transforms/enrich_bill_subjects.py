@@ -70,7 +70,13 @@ from spicy_regs.sources.bill_subjects import (
     assignment,
 )
 from spicy_regs.sources.congress_bills import _resolve_api_key
-from spicy_regs.transforms.congress_scope import BULK_STATUS_FLOOR, bulk_status_budget, current_congress
+from spicy_regs.transforms.congress_scope import (
+    BULK_STATUS_FLOOR,
+    MALFORMED_ARCHIVE_WAIT_SECONDS,
+    bulk_status_budget,
+    current_congress,
+    retry_govinfo_archive,
+)
 
 if TYPE_CHECKING:
     from spicy_docs.sources.congress.bulk_status import BulkStatusArchive
@@ -298,7 +304,11 @@ def _folder_reader(injected: FolderReader | None, evidence: CaptureEvidence | No
     ) as acquirer:
 
         def read(congress: int, bill_type: str) -> BulkStatusArchive:
-            archive = acquirer.acquire(congress, bill_type).archive
+            archive = retry_govinfo_archive(
+                lambda: acquirer.acquire(congress, bill_type).archive,
+                label=f"Bill subjects: {congress} {bill_type}",
+                malformed_wait_seconds=MALFORMED_ARCHIVE_WAIT_SECONDS,
+            )
             assert archive is not None  # only an ``unchanged_since`` skip returns none, and none is passed
             return archive
 

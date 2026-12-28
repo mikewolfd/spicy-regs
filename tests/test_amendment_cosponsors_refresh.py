@@ -13,7 +13,9 @@ import pytest
 from spicy_regs.pipelines import amendment_cosponsors as pipeline
 from spicy_regs.pipelines.rollups import source_refreshes as rollups
 from spicy_regs.source_evidence import CaptureEvidence
+from spicy_regs.transforms import congress_scope
 from spicy_regs.transforms.build_amendment_cosponsors import build_amendment_cosponsors
+from tests.generation_fakes import Store
 from tests.test_amendment_cosponsors import amendment, archive, bill, listed, person
 from tests.test_source_refresh_rollups import generations, published
 
@@ -54,6 +56,7 @@ class World:
         monkeypatch.setattr(pipeline, "bulk_status_budget",
                             lambda: type(budget)(max_requests=1, max_bytes=10**7, timeout_seconds=5,
                                                  min_request_interval_seconds=0))
+        monkeypatch.setattr(congress_scope.time, "sleep", lambda _: None)
         monkeypatch.setattr(rollups.AmendmentCosponsorsRollup, "transport", httpx.MockTransport(self.serve))
         monkeypatch.setattr(rollups.AmendmentCosponsorsRollup, "today", today)
         monkeypatch.setattr(CaptureEvidence, "inherited_event", lambda _, event, **match: self.inherited(event, **match))
@@ -252,3 +255,245 @@ def test_120th_rows_that_amendments_lacks_refuse_only_past_one_percent(tmp_path,
         world.refuses("name no row of amendments")
     else:
         assert len(rows(world.run())) == 141
+
+
+def _publish_real_prior(tmp_path, monkeypatch, *, govinfo, hash_only=False):
+    """Build and publish a real prior ``amendment-cosponsors`` generation plus ``members`` and ``amendments``."""
+    from spicy_regs import generations as gen_mod, source_evidence
+    from spicy_regs.contract_types import described_schema
+    from spicy_regs.sources import publication, r2
+    from spicy_regs.transforms.build_amendment_cosponsors import SCHEMA as COS_SCHEMA
+
+    live_url = "https://published.example"
+    monkeypatch.setenv("R2_PUBLIC_URL", live_url)
+    monkeypatch.setenv("R2_BUCKET_NAME", "fixture")
+    monkeypatch.setenv("SPICYGOV_RAW_ROOT", str(tmp_path / "seed-raw"))
+    monkeypatch.delenv("SPICY_REGS_CONGRESSES", raising=False)
+    monkeypatch.delenv("CLOUDFLARE_API_TOKEN", raising=False)
+    monkeypatch.delenv("CLOUDFLARE_ZONE_ID", raising=False)
+    monkeypatch.setattr(pipeline, "BULK_STATUS_FLOOR", 118)
+    budget = pipeline.bulk_status_budget()
+    monkeypatch.setattr(
+        pipeline,
+        "bulk_status_budget",
+        lambda: type(budget)(max_requests=1, max_bytes=10**7, timeout_seconds=5, min_request_interval_seconds=0),
+    )
+    monkeypatch.setattr(congress_scope.time, "sleep", lambda _: None)
+    monkeypatch.setattr(rollups.AmendmentCosponsorsRollup, "today", MIDTERM)
+    if hash_only:
+        # Senate fixture ZIPs are ~9 KB while the 14 empty folders and rollup metadata blob are <5 KB,
+        # matching production's mix of >50 MiB hash_only archives and <50 MiB full archives.
+        monkeypatch.setattr(source_evidence, "BULK_ARCHIVE_HASH_ONLY_BYTES", 5000)
+
+    store = Store()
+
+    from contextlib import contextmanager
+
+    def fake_bounded_get(url, *, allow_missing=False, **_):
+        raw = store.objects.get(url.removeprefix(live_url + "/"))
+        if raw is None and not allow_missing:
+            raise AssertionError(f"Missing fixture object: {url}")
+        return raw
+
+    @contextmanager
+    def fake_stream(method, url, **_):
+        raw = store.objects.get(url.removeprefix(live_url + "/"))
+        yield answer(404, b"missing", "text/plain") if raw is None else answer(200, raw, "application/octet-stream")
+
+    monkeypatch.setattr(publication, "_bounded_get", fake_bounded_get)
+    monkeypatch.setattr(publication.httpx, "stream", fake_stream)
+    monkeypatch.setattr(r2, "get_r2_client", lambda: store)
+    monkeypatch.setattr(r2, "require_credentials", lambda _: None)
+
+    def serve(request):
+        path = request.url.path
+        requested_paths.append(path)
+        if "/source-evidence/blobs/sha256/" in path:
+            raw = store.objects.get(path.lstrip("/"))
+            return answer(404, b"missing", "text/plain") if raw is None else answer(200, raw, "application/zip")
+        found = re.search(r"BILLSTATUS/(\d+)/(\w+)", path)
+        assert found is not None
+        folder = int(found[1]), found[2]
+        body = govinfo[folder]
+        if "/json/" not in path:
+            return answer(200, body, "application/zip")
+        name = f"BILLSTATUS-{folder[0]}-{folder[1]}.zip"
+        return answer(200, json.dumps({"files": [{
+            "name": name, "displayLabel": name, "justFileName": name, "folder": False, "mimeType": "application/zip",
+            "link": f"https://www.govinfo.gov/bulkdata/BILLSTATUS/{folder[0]}/{folder[1]}/{name}",
+            "formattedLastModifiedTime": "26-Dec-2026 15:08", "fileExtension": "zip", "formattedSize": "1 KB",
+            "size": len(body)}]}).encode(), "application/json")
+
+    requested_paths: list[str] = []
+    monkeypatch.setattr(rollups.AmendmentCosponsorsRollup, "transport", httpx.MockTransport(serve))
+
+    # Build seed ZIPs and table, then publish members, amendments, and prior amendment-cosponsors.
+    seed_dir = tmp_path / "seed"
+    seed_dir.mkdir()
+    seed_archives = []
+    for (congress, kind), body in sorted(govinfo.items()):
+        zip_path = seed_dir / f"{congress}{kind}.zip"
+        zip_path.write_bytes(body)
+        seed_archives.append({"congress": congress, "bill_type": kind, "sha256": digest(body),
+                              "byte_size": len(body), "path": zip_path,
+                              "url": f"https://www.govinfo.gov/bulkdata/BILLSTATUS/{congress}/{kind}/BILLSTATUS-{congress}-{kind}.zip"})
+    seed_table, _ = build_amendment_cosponsors(seed_archives, seed_dir)
+    seed_rows = pq.read_table(seed_table).to_pylist()
+    index = publication.empty_index()
+    parent_pins = {}
+    for family, col, values in (
+        ("members", "bioguide_id", sorted({r["bioguide_id"] for r in seed_rows} | {"NEW0001"})),
+        ("amendments", "amendment_id", sorted({r["amendment_id"] for r in seed_rows})),
+    ):
+        fam_dir = tmp_path / f"fam-{family}"
+        fam_dir.mkdir()
+        pq.write_table(pa.table({col: values}), fam_dir / f"{family}.parquet")
+        fam_ev = CaptureEvidence(fam_dir / "ev", family)
+        fam_ev.event("seed", note=family)
+        fam_ev.seal(outcome="build-complete")
+        fam_ev.finish()
+        art = gen_mod.build_generation(
+            fam_dir / "generation",
+            family=family,
+            files=[fam_dir / f"{family}.parquet"],
+            expected_keys=(f"{family}.parquet",),
+            schemas={family: described_schema(pa.schema([(col, pa.string())]))},
+            inputs=fam_ev.inputs(),
+        )
+        index = publication.publish_generation(
+            fam_dir / "generation", client=store, bucket="fixture", prior_index=index,
+            evidence_directories=(fam_ev.artifact_dir,),
+        )
+        member = index["families"][family]["tables"][f"{family}.parquet"]
+        parent_pins[f"{family}.parquet"] = {
+            "sha256": member["sha256"],
+            "byteSize": member["byteSize"],
+            "family": family,
+            "artifactDigest": art.pin.artifact_digest,
+        }
+
+    # Publish the prior amendment-cosponsors generation with real evidence and real parents.
+    cos_dir = tmp_path / "seed-cos"
+    cos_ev = CaptureEvidence(cos_dir / "ev", pipeline.FAMILY)
+    for archive_item in seed_archives:
+        cos_ev.retain_file(
+            archive_item["path"], stage=pipeline.STAGE, raw_source=True,
+            original_location=archive_item["url"], source_url=archive_item["url"],
+        )
+    cos_ev.event(pipeline.BUILD_EVENT, congresses=[118, 119])
+    cos_ev.seal(outcome="build-complete")
+    cos_ev.finish()
+    gen_mod.build_generation(
+        cos_dir / "generation",
+        family=pipeline.FAMILY,
+        files=[seed_table],
+        expected_keys=(f"{pipeline.TABLE}.parquet",),
+        schemas={pipeline.TABLE: described_schema(COS_SCHEMA)},
+        inputs=cos_ev.inputs(),
+        parents=parent_pins,
+        read_snapshot=index,
+    )
+    index = publication.publish_generation(
+        cos_dir / "generation", client=store, bucket="fixture", prior_index=index,
+        evidence_directories=(cos_ev.artifact_dir,),
+    )
+    store.writes.clear()
+    requested_paths.clear()
+    return store, index, requested_paths, cos_ev.artifact_dir
+
+
+def test_unchanged_rerun_against_real_prior_generation_does_not_republish(tmp_path, monkeypatch):
+    """Recording join parents in _prime prevents a spurious republish the night after a change (#608)."""
+    from spicy_regs.sources import publication
+
+    govinfo = folders(118, [f"A{n:06}" for n in range(40)]) | folders(119, [f"A{n:06}" for n in range(40)])
+    store, index, requested_paths, _ = _publish_real_prior(tmp_path, monkeypatch, govinfo=govinfo)
+
+    # Night 1: real rollup run with one changed ZIP publishes with real _SELECTION_EVENT and join parents.
+    govinfo[119, "s"] = senate(119, [f"A{n:06}" for n in range(40)] + ["NEW0001"])
+    run1_dir = tmp_path / "change-run"
+    rollups.AmendmentCosponsorsRollup(output_dir=run1_dir, skip_upload=False).run()
+    assert len(generations(run1_dir)) == 1
+    index = publication.parse_index(store.objects[publication.INDEX_V2_KEY])
+    prefix = index["families"][pipeline.FAMILY]["prefix"].rstrip("/")
+    prior_root = json.loads(store.objects[f"{prefix}/artifact.json"])
+    assert set(prior_root["spec"]["parents"]) == {"members.parquet", "amendments.parquet"}
+    store.writes.clear()
+    requested_paths.clear()
+    before_objects = dict(store.objects)
+
+    # Night 2: no ZIP changed; must skip publishing completely instead of republishing with parents={}.
+    run2_dir = tmp_path / "unchanged-run"
+    rollups.AmendmentCosponsorsRollup(output_dir=run2_dir, skip_upload=False).run()
+    assert generations(run2_dir) == []
+    assert store.writes == []
+    assert store.objects == before_objects
+    assert not any(path.endswith(".zip") for path in requested_paths)
+
+
+def test_hash_only_prior_zips_refetch_without_public_blobs_and_track_replaced_folder(tmp_path, monkeypatch):
+    """Real >50 MiB hash_only receipts (resolved_url, no source_url, no R2 blob) refresh cleanly (#608)."""
+    from spicy_regs.sources import publication
+
+    govinfo = folders(118, [f"A{n:06}" for n in range(40)]) | folders(119, [f"A{n:06}" for n in range(40)])
+    store, index, requested_paths, prior_ev_dir = _publish_real_prior(
+        tmp_path, monkeypatch, govinfo=govinfo, hash_only=True
+    )
+    prior_events = [json.loads(line) for line in (prior_ev_dir / "journal.jsonl").read_text().splitlines()]
+    retained = [e for e in prior_events if e["event"] == "retained-file" and e["stage"] == pipeline.STAGE]
+    assert len(retained) == 16
+    hash_only_events = [e for e in retained if e["evidence_policy"] == "hash_only"]
+    full_events = [e for e in retained if e["evidence_policy"] == "full"]
+    assert len(hash_only_events) == 2 and len(full_events) == 14
+    assert all(
+        e["body_retained"] is False and "source_url" not in e and "resolved_url" in e for e in hash_only_events
+    )
+    hash_only_blobs = {"source-evidence/blobs/sha256/" + e["sha256"].removeprefix("sha256:") for e in hash_only_events}
+    assert hash_only_blobs.isdisjoint(store.objects)
+
+    # Simulate a fresh hosted runner with an empty raw store and one changed hash_only ZIP (119-s).
+    monkeypatch.setenv("SPICYGOV_RAW_ROOT", str(tmp_path / "fresh-runner-raw"))
+    govinfo[119, "s"] = senate(119, [f"A{n:06}" for n in range(40)] + ["NEW0001"])
+    run_dir = tmp_path / "refresh-run"
+    rollups.AmendmentCosponsorsRollup(output_dir=run_dir, skip_upload=False).run()
+
+    # The unchanged hash_only 118-s ZIP must NOT be requested from public R2 blobs; full siblings still restore.
+    assert not any(path.lstrip("/") in hash_only_blobs for path in requested_paths)
+    assert any("/source-evidence/blobs/sha256/" in path for path in requested_paths)
+    after = rows(run_dir)
+    assert "NEW0001" in {r["bioguide_id"] for r in after if r["amendment_id"].startswith("119-")}
+    assert len([r for r in after if r["amendment_id"].startswith("118-")]) == 40
+    new_index = publication.parse_index(store.objects[publication.INDEX_V2_KEY])
+    assert new_index["families"][pipeline.FAMILY]["artifactDigest"] != index["families"][pipeline.FAMILY]["artifactDigest"]
+    assert hash_only_blobs.isdisjoint(store.objects)
+    (ev_dir,) = run_dir.glob("source-evidence/*/artifact")
+    events = [json.loads(line) for line in (ev_dir / "journal.jsonl").read_text().splitlines()]
+    [refresh] = [e for e in events if e["event"] == "amendment-cosponsors-refresh"]
+    assert (refresh["changed"], refresh["added"], refresh["lost"]) == ([[119, "s"]], 1, 0)
+
+
+def test_fetch_archives_retries_transient_transport_error(tmp_path, monkeypatch):
+    """Shared delayed retry helper recovers transient errors in amendment_cosponsors.fetch_archives (#610)."""
+    from spicy_regs.transforms.congress_scope import GOVINFO_TRANSIENT_RETRY_DELAYS_SECONDS
+
+    monkeypatch.setenv("SPICYGOV_RAW_ROOT", str(tmp_path / "raw"))
+    body = senate(119, ["NEW0001"])
+    attempts = 0
+    waits: list[float] = []
+
+    def serve(request):
+        nonlocal attempts
+        attempts += 1
+        if attempts <= 4:
+            raise httpx.ConnectError("transient drop")
+        return answer(200, body, "application/zip")
+
+    evidence = CaptureEvidence(tmp_path / "ev", pipeline.FAMILY)
+    monkeypatch.setattr("spicy_docs.transport.retry.time.sleep", lambda _: None)
+    fetched = pipeline.fetch_archives(
+        evidence, [(119, "s")], transport=httpx.MockTransport(serve), sleep=waits.append
+    )
+    evidence.finish()
+    assert fetched[119, "s"]["sha256"] == digest(body)
+    assert attempts == 5
+    assert waits == [GOVINFO_TRANSIENT_RETRY_DELAYS_SECONDS[0]]

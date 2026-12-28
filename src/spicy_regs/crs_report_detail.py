@@ -164,7 +164,14 @@ def qualified_detail(report: dict, witness: list[dict]) -> dict:
         value = report.get(field)
         state = "missing" if field not in report else "null" if value is None else "empty" if value in ("", []) else "value"
         states.append({"name": field, "state": state})
-        result[column] = value if column == "summary" else json_text(value) if field in report else None
+        if column == "summary":
+            result[column] = value
+        elif field in report:
+            encoded = json_text(value)
+            detail_array(column.removesuffix("_json"), encoded)
+            result[column] = encoded
+        else:
+            result[column] = None
     return {**result, "detail_state": "ok", "detail_attempt_state": "ok", "detail_error": None,
             "detail_fields_json": json_text(states),
             "detail_witness_json": json_text(witness), "detail_attempt_witness_json": json_text(witness)}

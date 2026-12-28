@@ -188,7 +188,11 @@ def _apply_detail(row: dict, outcome: dict) -> None:
             ("published_date", "publishDate"))):
         raise GovernmentShapeError("CRS incompatible list/detail metadata; prior preserved")
     check_detail_replacement(row, outcome["report"])
-    row.update(qualified_detail(outcome["report"], outcome["witnesses"]))
+    detail = qualified_detail(outcome["report"], outcome["witnesses"])
+    candidate = {**row, **detail}
+    candidate.pop(DETAIL_VERSION, None)
+    map_subject("crs_reports", candidate)
+    row.update(detail)
     row[DETAIL_VERSION] = outcome["version"]
 
 
