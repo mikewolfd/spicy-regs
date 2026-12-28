@@ -17,11 +17,12 @@ from pathlib import Path
 
 import pyarrow as pa
 import pyarrow.parquet as pq
+import pytest
 from spicy_docs.schemas import TABLE_CONTRACTS
-from spicy_docs.sources.congress.press_releases import PRESS_RELEASE_FEEDS, parse_press_release_feed
+from spicy_docs.sources.congress.press_releases import parse_press_release_feed
 from spicy_docs.transport.captured import CapturedBodyResponse
 
-from spicy_regs.transforms.build_press_releases import build_press_releases, decode_title_entities
+from spicy_regs.transforms.build_press_releases import FEEDS, build_press_releases, decode_title_entities
 from spicy_regs.transforms.table_merge import prior_scratch_path
 
 FIXTURES = Path(__file__).parent / "fixtures" / "press_releases"
@@ -30,6 +31,16 @@ OBSERVED_AT = "2026-09-19T00:00:00Z"
 
 #: The bills the House feed's titles name, as captured, plus one no title names.
 PUBLISHED_BILLS = [("119", "hr", "6500"), ("119", "hr", "9770"), ("119", "hr", "8595"), ("119", "s", "2503")]
+
+
+def feed_body(chamber: str) -> bytes:
+    """The captured feed. The Senate one is from before the site moved, so it gets the new channel title."""
+    body = (FIXTURES / FEED_FILES[chamber]).read_bytes()
+    if chamber == "senate":
+        old, new = b"Appropriations Press Feed", "Appropriations — News: Majority and Minority press releases"
+        assert old in body
+        body = body.replace(old, new.encode(), 1)
+    return body
 
 
 class _Acquisition:
@@ -45,7 +56,7 @@ class StubAcquirer:
         self.edits = edits or {}
 
     def acquire_press_releases(self, feed):
-        body = (FIXTURES / FEED_FILES[feed.chamber]).read_bytes()
+        body = feed_body(feed.chamber)
         for old, new in self.edits.get(feed.chamber, ()):
             assert old.encode() in body, f"the fixture no longer carries {old!r}"
             body = body.replace(old.encode(), new.encode(), 1)
@@ -238,6 +249,51 @@ def test_the_prior_table_is_merged_with_the_match_columns_kept(tmp_path):
     assert sum(1 for row in second if row["bill_id"]) == sum(1 for row in first if row["bill_id"])
 
 
+MURRAY = (
+    "www.appropriations.senate.gov/news/minority/murray-kaptur-demand-energy-department-restore-eliminated-safety-rules-"
+    "justify-rewrite-of-dozens-of-critical-safety-and-accountability-measures"
+)
+MURRAY_TITLE = "Murray, Kaptur Demand Energy Department Restore Eliminated Safety Rules"
+
+
+def _rerun_with(output_dir: Path, edits) -> tuple[set[str], set[str]]:
+    """The held ids, and the ids after a second run whose Senate feed carries ``edits``."""
+    first = _rows(output_dir)
+    shutil.move(output_dir / "press_releases.parquet", prior_scratch_path(output_dir, "press_releases"))
+    second = _rows(output_dir, StubAcquirer({"senate": edits}))
+    assert len({row["release_id"] for row in second}) == len(second)
+    return {row["release_id"] for row in first}, {row["release_id"] for row in second}
+
+
+@pytest.mark.parametrize(
+    ("edits", "added"),
+    [
+        pytest.param([(f"<link>http://{MURRAY}<", f"<link>https://{MURRAY}/<")], 0, id="scheme-and-slash"),
+        pytest.param([(f"<link>http://{MURRAY}<", "<link>https://www.appropriations.senate.gov/x/<")], 0, id="title"),
+        pytest.param(
+            [
+                (f"<link>http://{MURRAY}<", "<link>https://www.appropriations.senate.gov/x/<"),
+                ("Wed, 16 Sep 2026 11:11:00", "Wed, 23 Sep 2026 11:11:00"),
+            ],
+            1,
+            id="same-title-a-week-later",
+        ),
+        pytest.param(
+            [
+                (f"<link>http://{MURRAY}<", "<link>https://www.appropriations.senate.gov/x/<"),
+                (MURRAY_TITLE, "Another title"),
+            ],
+            1,
+            id="new-release",
+        ),
+    ],
+)
+def test_a_held_release_keeps_its_id_when_the_site_moves(tmp_path, edits, added):
+    held, after = _rerun_with(tmp_path, edits)
+    assert held <= after
+    assert len(after - held) == added
+
+
 def test_every_feed_is_still_asked_for(tmp_path):
     """The linkage is a merge-time join; it changes nothing about what is fetched."""
     asked: list[str] = []
@@ -248,7 +304,7 @@ def test_every_feed_is_still_asked_for(tmp_path):
             return super().acquire_press_releases(feed)
 
     _rows(tmp_path, Counting())
-    assert asked == list(PRESS_RELEASE_FEEDS)
+    assert asked == list(FEEDS)
 
 
 def test_the_seeded_prior_is_read_through_download_prior_when_absent_locally(tmp_path):
@@ -269,7 +325,7 @@ def test_the_seeded_prior_is_read_through_download_prior_when_absent_locally(tmp
 
     path = build_press_releases(tmp_path, acquirer=StubAcquirer(), download_prior=download)
     rows = pq.read_table(path).to_pylist()
-    assert asked == ["congress_bills.parquet", "press_releases.parquet"]
+    assert asked == ["press_releases.parquet", "congress_bills.parquet"]
     assert sum(1 for row in rows if row["bill_id"]) == 4
 
 

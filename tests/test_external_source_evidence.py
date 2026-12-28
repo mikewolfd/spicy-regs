@@ -509,14 +509,12 @@ def test_bill_subjects_api_and_bulk_readers_retain_their_responses_without_the_k
 def test_press_releases_retains_each_feed_without_local_paths(tmp_path, monkeypatch, tee):
     from dataclasses import replace
 
-    from spicy_docs.sources.congress.press_releases import PRESS_RELEASE_FEEDS
-
-    from tests.test_press_releases import FEED_FILES, FIXTURES
+    from tests.test_press_releases import feed_body
 
     pr = importlib.import_module("spicy_regs.transforms.build_press_releases")
     monkeypatch.setattr(pr, "BUDGET", replace(pr.BUDGET, min_request_interval_seconds=0.0))
     evidence = CaptureEvidence(tmp_path / "audit", "press-releases")
-    bodies = {feed.url: (FIXTURES / FEED_FILES[chamber]).read_bytes() for chamber, feed in PRESS_RELEASE_FEEDS.items()}
+    bodies = {feed.url: feed_body(chamber) for chamber, feed in pr.FEEDS.items()}
     tee(
         evidence,
         lambda request: httpx.Response(

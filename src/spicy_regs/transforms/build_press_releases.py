@@ -35,6 +35,12 @@ readable ``pub_date`` to scope by. The third must never be published as the
 second: asserting "no bill names this" on an empty bill list is a false
 measurement, and one that erases a true one.
 
+**A held release keeps its address, and so its id.** The Senate committee moved
+its site in December 2026. The new feed writes ``https`` and a closing slash,
+and a few releases have a new address altogether, so ``link`` alone would
+publish the same release twice. A fresh release that is already held takes the
+held link before its id is made (:func:`_with_held_links`).
+
 Keyless: both feeds are public RSS; the bills table is read from R2.
 """
 
@@ -43,10 +49,13 @@ from __future__ import annotations
 import html
 from html.entities import html5 as _HTML5_ENTITIES
 import re
+import unicodedata
 from collections.abc import Callable, Collection, Iterable, Sequence
 from dataclasses import replace
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol
+from urllib.parse import urlsplit
 
 from loguru import logger
 from spicy_docs.interpretation.release_matching import (
@@ -63,6 +72,7 @@ from spicy_docs.sources.congress.press_releases import (
     PressRelease,
     PressReleaseAcquirer,
     PressReleaseBudget,
+    PressReleaseFeed,
 )
 
 from spicy_regs.sources import r2
@@ -181,8 +191,75 @@ BUDGET = PressReleaseBudget(
     min_request_interval_seconds=1.0,
 )
 
+#: The feeds to read. spicy-docs still names the Senate feed that answers 404 since the committee's site moved on
+#: 2026-12-16. The new one's channel is "... Committee on Appropriations — News: Majority and Minority press releases".
+FEEDS: dict[str, PressReleaseFeed] = {
+    **PRESS_RELEASE_FEEDS,
+    "senate": replace(
+        PRESS_RELEASE_FEEDS["senate"],
+        url="https://www.appropriations.senate.gov/rss/news/",
+        identity_title_contains=("Committee on Appropriations", "press releases"),
+    ),
+}
+
+#: How far apart two copies of one release may be dated. The old Senate feed wrote ``EST`` all year.
+SAME_RELEASE_WINDOW = timedelta(days=2)
+
 #: The published table the bill identities are read from.
 BILLS_TABLE = "congress_bills"
+
+
+def _address(link: str) -> str:
+    """``link`` without what a site move changes: the scheme and a closing slash."""
+    parts = urlsplit(link)
+    return f"{(parts.hostname or '').casefold()}{parts.path.rstrip('/')}?{parts.query}"
+
+
+def _title_key(title: str | None) -> str:
+    """``title`` reduced to its letters and digits, since the two Senate sites punctuate differently."""
+    text = unicodedata.normalize("NFKC", decode_title_entities(title) or "").casefold()
+    return " ".join(re.findall(r"\w+", re.sub(r"['\u2018\u2019]", "", text)))
+
+
+def _with_held_links(releases: Sequence[PressRelease], held: Sequence[dict[str, str | None]]) -> list[PressRelease]:
+    """Give each release that is already held the link it is held under.
+
+    An address match comes first. Failing that, a title match counts only when
+    it is the one held release of that title dated within
+    ``SAME_RELEASE_WINDOW``, and no other fresh release has the same claim.
+    """
+    by_address: dict[str, str] = {}
+    by_title: dict[str, list[tuple[str, datetime]]] = {}
+    for row in held:
+        link, instant = row["link"], row["pub_date_instant"]
+        if link is None:
+            continue
+        by_address.setdefault(_address(link), link)
+        key = _title_key(row["title"])
+        if key and instant:
+            by_title.setdefault(key, []).append((link, datetime.fromisoformat(instant)))
+
+    links = [by_address.get(_address(release.link)) for release in releases]
+    taken = {link for link in links if link is not None}
+    claims: dict[str, list[int]] = {}
+    for index, release in enumerate(releases):
+        if links[index] is not None or release.pub_date_instant is None:
+            continue
+        near = {
+            link
+            for link, instant in by_title.get(_title_key(release.title), ())
+            if abs(instant - release.pub_date_instant) <= SAME_RELEASE_WINDOW
+        }
+        if len(near) == 1 and not near & taken:
+            claims.setdefault(near.pop(), []).append(index)
+    for link, indexes in claims.items():
+        if len(indexes) == 1:
+            links[indexes[0]] = link
+            logger.info("Press releases: {} is already held as {}", releases[indexes[0]].link, link)
+    return [
+        release if link is None or link == release.link else replace(release, link=link)
+        for release, link in zip(releases, links, strict=True)
+    ]
 
 
 def release_congress(release: PressRelease) -> int | None:
@@ -275,7 +352,7 @@ def build_press_releases(
 ) -> Path:
     """Build ``press_releases.parquet`` from both chambers' feeds.
 
-    **Both feeds are captured before the bills table is asked for.** A feed is
+    **Both feeds are captured before any published table is asked for.** A feed is
     a rotating window: an item the publisher drops is gone, and this table is
     the only place it survives. Downloading a linkage input first would put an
     R2 refusal between the run and a capture it can never retake, so the
@@ -289,13 +366,21 @@ def build_press_releases(
         else evidence.transport(stage="press-release-feed", max_bytes=BUDGET.max_bytes),
     )
 
+    acquired = [(chamber, feed, acquirer.acquire_press_releases(feed)) for chamber, feed in FEEDS.items()]
+
+    prior = published_table(output_dir, "press_releases", download_prior)
+    held: list[dict[str, str | None]] = []
+    if prior is not None:
+        import pyarrow.parquet as pq
+
+        held = pq.read_table(prior, columns=["chamber", "link", "title", "pub_date_instant"]).to_pylist()
+
     captures = []
     decoded_fresh: dict[str, tuple[str, str]] = {}
-    for chamber, feed in PRESS_RELEASE_FEEDS.items():
-        acquisition = acquirer.acquire_press_releases(feed)
+    for chamber, feed, acquisition in acquired:
         channel = acquisition.channel
         normalized_releases = []
-        for release in channel.releases:
+        for release in _with_held_links(channel.releases, [row for row in held if row["chamber"] == chamber]):
             decoded_title = decode_title_entities(release.title)
             if decoded_title is not None and decoded_title != release.title:
                 decoded_fresh[press_release_id(release.chamber, release.link)] = (release.title, decoded_title)
@@ -358,5 +443,5 @@ def build_press_releases(
             undated,
             unscoped,
         )
-    merged = merge_contract_table(output_dir, "press_releases", rows, download_prior=download_prior)
+    merged = merge_contract_table(output_dir, "press_releases", rows, download_prior=download_prior, prior_present=prior is not None)
     return _decode_merged_titles(merged, decoded_fresh=decoded_fresh, evidence=evidence)
