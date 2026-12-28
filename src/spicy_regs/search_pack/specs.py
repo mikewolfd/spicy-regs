@@ -26,6 +26,7 @@ from spicy_regs.search_pack.bm25_stats import (
     DEFAULT_TOKENIZER,
     FORBIDDEN_BM25_FORMATS,
     LEAN4_T4_RULE,
+    SINGLE_ARCHIVE_FORMAT_MAGIC,
 )
 from spicy_regs.transforms import build_comments_search, search_views
 from spicy_regs.transforms.search_hygiene import TABLE_FIELD_CLEANERS
@@ -92,9 +93,11 @@ class SourceExtractionBinding:
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class SourcePackSpec(SourceExtractionBinding):
-    """Normalized ``FSEK0002`` / ``FSBM0003`` / ``FSROAR01`` packing spec for one source table."""
+    """Normalized packing spec for one source table."""
 
+    #: Names the input, in a build's arguments and its counts.
     source_id: str
+    #: What the documents publish as ``source_id``, so what DDK looks a search hit up by.
     default_source_id: str
     table_name: str
     search_collection: str
@@ -174,8 +177,13 @@ class CoreCollectionSpec:
     #: Archive shards to pack by default. A build may ask for one archive whatever this says.
     recommended_shards: int = 1
 
-    def to_plan_dict(self, *, release_id: str | None = None) -> dict[str, Any]:
-        """Render an engine-agnostic collection pack plan without reading Parquet payloads."""
+    def to_plan_dict(self, *, release_id: str | None = None, single_archive: bool | None = None) -> dict[str, Any]:
+        """Render an engine-agnostic collection pack plan without reading Parquet payloads.
+
+        ``single_archive`` decides the BM25 format, and follows ``recommended_shards`` unless a build says otherwise.
+        """
+        if single_archive is None:
+            single_archive = self.recommended_shards == 1
         join_specs = {src.source_id: dict(src.join_spec) for src in self.sources if src.join_spec is not None}
         row_filters = {src.source_id: [dict(f) for f in src.row_filters] for src in self.sources if src.row_filters}
         return {
@@ -185,7 +193,8 @@ class CoreCollectionSpec:
             "release_id": release_id,
             "recommendedShards": self.recommended_shards,
             "bm25": {
-                "format": BM25_FORMAT_MAGIC,
+                "format": SINGLE_ARCHIVE_FORMAT_MAGIC if single_archive else BM25_FORMAT_MAGIC,
+                "singleArchive": single_archive,
                 "scope": "global_additive",
                 "tokenizer": DEFAULT_TOKENIZER,
                 "forbiddenFormats": sorted(FORBIDDEN_BM25_FORMATS),
@@ -193,7 +202,7 @@ class CoreCollectionSpec:
             },
             "exactKey": {
                 "format": EXACT_KEY_FORMAT_MAGIC,
-                "sources": {src.source_id: src.exact_key_spec() for src in self.sources},
+                "sources": {src.default_source_id: src.exact_key_spec() for src in self.sources},
             },
             "facets": {
                 "format": FACET_BITMAP_FORMAT_MAGIC,
@@ -211,7 +220,7 @@ class CoreCollectionSpec:
             },
             "ddkSourceMap": {
                 "extension": ddk_bridge.SEARCH_SOURCE_MAP_EXT,
-                "targets": {src.source_id: src.to_ddk_source_map_target() for src in self.sources},
+                "targets": {src.default_source_id: src.to_ddk_source_map_target() for src in self.sources},
             },
         }
 
@@ -691,15 +700,16 @@ def _build_comments_search_source_spec() -> SourcePackSpec:
     manifest = search_views.build_comments_search_manifest()
     schema_cols = set(build_comments_search.COMMENTS_SEARCH_SCHEMA.names)
     labels = tuple(manifest["fields"]["labels"].keys())
-    for col in ("title", "comment_text", "organization", *labels, "comment_id", "identifiers", "source_url"):
+    for col in ("title", "comment_text", "organization", *labels, "member_key", "identifiers", "source_url"):
         if col not in schema_cols:
             raise ValueError(f"comments_search schema drift: missing expected column {col!r}")
     return SourcePackSpec(
         source_id="comments_search",
-        default_source_id="regulations_comments",  # matches build_comments_search.py & ddk/serenedb_policy.py
+        default_source_id="regulations_comments",  # what build_comments_search.py writes in every row
         table_name="comments_search",
         search_collection="comments_search",
-        key_fields=("comment_id",),
+        # The same value as comment_id. Of a table that has this column, DDK discloses no key by another name.
+        key_fields=("member_key",),
         key_encoding="raw",
         title_columns=("title",),
         text_source_columns=("title", "comment_text", "organization"),

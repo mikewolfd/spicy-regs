@@ -147,6 +147,12 @@ def test_registry_covers_all_23_collections_and_every_mapped_source() -> None:
     plan = build_all_pack_plan(release_id="r1")["collections"]
     assert list(plan) == list(ALL_COLLECTION_NAMES)
     assert plan["fec_campaign_finance"]["recommendedShards"] == 16
+    # What the archives are, which only the consumer tests can see: 13 collections have one, and it is FSBM0002.
+    stated = {name: (entry["bm25"]["format"], entry["bm25"]["singleArchive"]) for name, entry in plan.items()}
+    assert stated == {
+        name: ("FSBM0003", False) if spec.recommended_shards > 1 else ("FSBM0002", True) for name, spec in specs.items()
+    }
+    assert Counter(stated.values()) == {("FSBM0002", True): 13, ("FSBM0003", False): 10}
     assert plan["congress_disbursements"]["rowFilters"] == {
         "house_disbursements": [{"column": "row_kind", "op": "=", "value": "transaction"}]
     }
@@ -521,9 +527,58 @@ def test_rows_of_a_repeated_record_make_one_document(tmp_path: Path) -> None:
         meeting = rows["2060-AA01@2026-02-01@Org@"]
         assert meeting["identifiers"] == ["2060-AA01", "m1", "m2", "m3"]
         assert (meeting["title"], meeting["text"]) == ("Air Rule", "Air Rule\nBenefits.; Costs.\nOrg")
-        assert meeting["source_url"] == "https://example.gov/1"
+        assert (meeting["source_url"], meeting["source_urls"]) == (
+            None,
+            ["https://example.gov/1", "https://example.gov/2"],
+        )
         assert (result.global_stats.num_docs, result.duplicate_keys_by_source) == (2, {"oira_meetings": 2})
         assert json.loads(result.manifest_path.read_text())["duplicateKeysBySource"] == {"oira_meetings": 2}
+
+
+def _meetings(rows: int, **columns: list[Any]) -> dict[str, list[Any]]:
+    """Rows of the meeting log that share a key, but for the columns given."""
+    key = {"rin": "2060-AA01", "meeting_date": "2026-02-01", "requestor_organization": "Org", "requestor_name": "A"}
+    return {**{name: [value] * rows for name, value in key.items()}, "title": ["Air Rule"] * rows, **columns}
+
+
+@pytest.mark.parametrize(
+    ("urls", "link", "listed"),
+    [
+        (["https://example.gov/2", "https://example.gov/1"], None, ["https://example.gov/1", "https://example.gov/2"]),
+        (["https://example.gov/1", None], None, ["https://example.gov/1"]),
+        (["https://example.gov/1", "https://example.gov/1"], "https://example.gov/1", ["https://example.gov/1"]),
+        ([None, None], None, []),
+    ],
+)
+def test_a_merged_document_links_only_to_a_page_its_rows_share(
+    tmp_path: Path, urls: list[str | None], link: str | None, listed: list[str]
+) -> None:
+    """One meeting's page is not the source of what another's row says."""
+    meetings = _meetings(2, summary=["Costs.", "Benefits."], url=urls)
+    [row] = _docs(_build(tmp_path, "rulemaking_dockets", {"oira_meetings": meetings}))
+    assert (row["text"], row["source_url"], row["source_urls"]) == ("Air Rule\nBenefits.; Costs.\nOrg\nA", link, listed)
+
+
+@pytest.mark.parametrize("shard_count", [1, 3])
+def test_records_whose_key_parts_join_alike_stay_apart(tmp_path: Path, shard_count: int) -> None:
+    """An ``@`` in free text could belong to either column. Each meeting is here twice, and only those rows merge."""
+    met = [("Acme", "amy@example.org"), ("Acme@amy", "example.org")]
+    organizations, names = zip(*met, *met, strict=True)
+    meetings = _meetings(4, requestor_organization=list(organizations), requestor_name=list(names))
+    result = _build(tmp_path, "rulemaking_dockets", {"oira_meetings": meetings}, shard_count=shard_count)
+    rows = _docs(result)
+    assert {row["key_encoding"] for row in rows} == {"json"}
+    assert sorted(json.loads(row["member_key"]) for row in rows) == [["2060-AA01", "2026-02-01", *pair] for pair in met]
+    assert result.duplicate_keys_by_source == result.unresolved_keys_by_source == {"oira_meetings": 2}
+    assert result.overlong_keys == ()
+
+
+def test_a_publisher_may_put_a_quote_in_a_column_name(tmp_path: Path) -> None:
+    """Merging lists every column of the file, whether or not a pack has a use for it."""
+    meetings = _meetings(2, summary=["Costs.", "Costs."], **{'Notes "internal"': ["a", "b"], '"': [1, 2]})
+    result = _build(tmp_path, "rulemaking_dockets", {"oira_meetings": meetings})
+    [row] = _docs(result)
+    assert (row["text"], result.duplicate_keys_by_source) == ("Air Rule\nCosts.\nOrg\nA", {"oira_meetings": 1})
 
 
 def test_a_review_listed_twice_is_one_document(tmp_path: Path) -> None:
@@ -615,13 +670,18 @@ def test_a_split_pack_is_stated_in_fast_searchs_own_manifest(tmp_path: Path) -> 
     }
 
 
-@pytest.mark.parametrize(("shard_count", "lexical_mode", "shard_by"), [(1, "fsbm2", None), (3, "fsbm3", "shard")])
+@pytest.mark.parametrize(
+    ("shard_count", "lexical_mode", "shard_by", "stated"),
+    [(1, "fsbm2", None, ("FSBM0002", True)), (3, "fsbm3", "shard", ("FSBM0003", False))],
+)
 def test_a_pack_tells_the_tool_how_to_pack_it(
-    tmp_path: Path, shard_count: int, lexical_mode: str, shard_by: str | None
+    tmp_path: Path, shard_count: int, lexical_mode: str, shard_by: str | None, stated: tuple[str, bool]
 ) -> None:
     """The tool's own default is ``fshi1``, whose shards score by themselves."""
     result = _build(tmp_path, "nonprofit_irs990", _filings(40), shard_count=shard_count)
     assert (result.multi_shard_manifest_path is None) == (shard_count == 1)
+    bm25 = json.loads(result.manifest_path.read_text())["bm25"]
+    assert (bm25["format"], bm25["singleArchive"]) == stated  # Whatever the collection's own recommendation is.
     [job] = json.loads(result.collections_manifest_path.read_text())["collections"]
     assert job == {
         "name": "nonprofit_irs990",

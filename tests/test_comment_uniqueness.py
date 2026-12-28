@@ -18,6 +18,7 @@ import pytest
 
 from spicy_regs.search_pack import comment_uniqueness as cu
 from spicy_regs.transforms import build_comments_search as search
+from spicy_regs.transforms.partition_comments import partition_comments
 
 LETTER = (
     "I am writing to urge the Environmental Protection Agency to finalize the strongest possible limits on methane "
@@ -387,6 +388,33 @@ def test_search_shards_give_the_figures_of_the_export(tmp_path: Path) -> None:
     assert (list(dockets), agencies["EPA"]["comment_count"]) == (["EPA-1", "EPA-2", "I-7"], 49)
 
 
+def test_agency_folders_give_the_figures_of_the_export(tmp_path: Path) -> None:
+    """The mirror keeps an agency only in its folder's name, as text: 012 is not the agency 12."""
+    export = _table(
+        [("A-1", "012", LETTER), ("A-1", "012", LETTER + " Ana"), ("B-1", "12", "Yes"), ("E-1", "EPA", "No")]
+    )
+    pq.write_table(export, tmp_path / "comments.parquet")
+    folders = partition_comments(tmp_path)
+    files = sorted(folders.rglob("*.parquet"))
+    assert [path.parent.name for path in files] == ["agency_code=012", "agency_code=12", "agency_code=EPA"]
+    assert not any("agency_code" in pq.read_schema(path).names for path in files)
+
+    dockets, agencies = _build(tmp_path / "from_export", export)
+    figures = [list(dockets.values()), list(agencies.values())]
+    assert [(row["agency_code"], row["comment_count"]) for row in figures[1]] == [("012", 2), ("12", 1), ("EPA", 1)]
+    # In the same build, the other two agencies come from a file with the column, which counts over its folder's name.
+    rest = tmp_path / "agency_code=12" / "rest.parquet"
+    rest.parent.mkdir()
+    pq.write_table(export.slice(2), rest)
+    for name, inputs in (("folders", folders), ("both", [files[0], rest])):
+        paths = cu.build_comment_uniqueness_from_parquet(inputs, tmp_path / name)
+        assert [pq.read_table(path).to_pylist() for path in paths] == figures
+    # Alone, a folder whose name is all digits is one that DuckDB would read as a number.
+    for path, agency in zip(files, figures[1], strict=True):
+        _, alone = cu.build_comment_uniqueness_from_parquet(path, tmp_path / agency["agency_code"])
+        assert pq.read_table(alone).to_pylist() == [agency]
+
+
 @pytest.mark.parametrize("column", ["docket_id", "agency_code"])
 def test_a_comment_that_lists_two_dockets_is_refused(tmp_path: Path, column: str) -> None:
     """Taking the first of several would drop the comment from the others without a word."""
@@ -410,6 +438,8 @@ def test_unusable_inputs_are_refused(tmp_path: Path) -> None:
         _build(tmp_path / "a", good.drop_columns("comment"))
     with pytest.raises(ValueError, match="missing or invalid coordinates"):
         _build(tmp_path / "b", _table([("E-1", "", "Yes")]))
+    with pytest.raises(ValueError, match="0.parquet has no agency_code column and is in no agency_code= folder"):
+        _build(tmp_path / "c", good.drop_columns("agency_code"))
     with pytest.raises(FileNotFoundError):
         cu.build_comment_uniqueness_from_parquet(tmp_path / "absent", tmp_path / "out")
 

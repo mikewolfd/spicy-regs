@@ -11,21 +11,25 @@ Key invariants:
   shard must score with (Lean 4 T4).
 - ``member_key`` is unique within its source and is the key an archive publishes, so ``decode_member_key`` in
   ``ddk.serenedb_policy`` turns a search hit back into its record. NULL key parts are ``""``, and values are joined
-  as they stand: the decoder knows no escape. It hands back whole, unread, the few keys that it cannot split,
-  and the manifest counts them. A disk-spilled DuckDB query checks uniqueness across every shard.
-- Where a publisher repeats records (``allow_duplicate_keys``), the rows of one key become one document.
+  as they stand, because the decoder knows no escape, or listed as JSON where two records could join alike. It hands
+  back whole, unread, the few keys that it cannot split, and the manifest counts them. A disk-spilled DuckDB query
+  checks uniqueness across every shard.
+- Where a publisher repeats records (``allow_duplicate_keys``), the rows of one key become one document. It lists
+  all their URLs in ``source_urls``, and has a ``source_url`` only where they share it.
 - Emits normalized shard Parquet carrying ``member_key``, canonical ``source_id``, ``title``,
   ``text``, ``identifiers``, ``date_value``, ``source_url``, and typed ``list<string>`` facet
   columns alongside a ``migrate_to_fast_search.py --dataset``-compatible ``dataset.json``.
 
 Pack the result with ``migrate_to_fast_search.py pack --collections-manifest <pack>/collections_manifest.json
 --out <archives>``. That file asks for global statistics (``fsbm3``, or ``fsbm2`` for one archive), which
-``dataset.json`` has no way to say and the tool does not assume.
+``dataset.json`` has no way to say and the tool does not assume. ``manifest.json`` states the format this gives the
+archives: ``FSBM0003``, or ``FSBM0002`` for one.
 """
 
 from __future__ import annotations
 
 import hashlib
+import json
 import re
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import ExitStack
@@ -40,6 +44,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 
 from spicy_regs.parquet_layout import BufferedParquetWriter
+from spicy_regs.relationship_views.core import quoted
 from spicy_regs.search_pack.bm25_stats import (
     BM25_B,
     BM25_FORMAT_MAGIC,
@@ -84,6 +89,8 @@ MULTI_SHARD_SCHEMA = "fast-search/multi-shard-archive"
 MULTI_SHARD_SCHEMA_VERSION = 1
 #: Column that names a row's shard. Only a pack of several archives has it.
 SHARD_COLUMN = "shard"
+#: Column with every URL of a document. Only a collection that merges repeated records has it.
+SOURCE_URLS_COLUMN = "source_urls"
 #: The name ``migrate_to_fast_search.py`` looks for beside ``dataset.json``.
 CORPUS_STATS_FILE = "fsbm3_corpus_stats.json"
 
@@ -105,7 +112,9 @@ _BASE_PACK_FIELDS: tuple[pa.Field, ...] = (
     pa.field("term_count_unique", pa.int32(), nullable=False),
     pa.field("text_sha256", pa.string(), nullable=False),
 )
-_RESERVED_BASE_NAMES: frozenset[str] = frozenset({SHARD_COLUMN, *(f.name for f in _BASE_PACK_FIELDS)})
+_RESERVED_BASE_NAMES: frozenset[str] = frozenset(
+    {SHARD_COLUMN, SOURCE_URLS_COLUMN, *(f.name for f in _BASE_PACK_FIELDS)}
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -157,10 +166,12 @@ def _facet_col_name(facet: str) -> str:
     return f"facet_{facet}" if facet in _RESERVED_BASE_NAMES else facet
 
 
-def _collection_pack_schema(facet_fields: Sequence[str], *, sharded: bool) -> pa.Schema:
-    facet_pa = [pa.field(_facet_col_name(f), pa.list_(pa.string()), nullable=False) for f in facet_fields]
+def _collection_pack_schema(spec: CoreCollectionSpec, facet_fields: Sequence[str], *, sharded: bool) -> pa.Schema:
     shard = [pa.field(SHARD_COLUMN, pa.string(), nullable=False)] if sharded else []
-    return pa.schema([*_BASE_PACK_FIELDS, *shard, *facet_pa])
+    merges = any(source.allow_duplicate_keys and source.source_url_field for source in spec.sources)
+    lists = [*([SOURCE_URLS_COLUMN] if merges else []), *map(_facet_col_name, facet_fields)]
+    listed = [pa.field(name, pa.list_(pa.string()), nullable=False) for name in lists]
+    return pa.schema([*_BASE_PACK_FIELDS, *shard, *listed])
 
 
 def encode_exact_key_with_mode(
@@ -178,6 +189,9 @@ def encode_exact_key_with_mode(
     - A column that ``allow_at_in_free_text_keys`` names may hold ``"@"``, which is joined as it stands, as
       ``spicyentities`` joins its own. The decoder then finds a part too many and hands the key back whole. An
       escape would do worse: it knows none, so ``100% Rule`` stored as ``100%25 Rule`` reads back as that.
+    - With two such columns, different records can join to one key: ``Acme`` with ``amy@example.org``, and
+      ``Acme@amy`` with ``example.org``. There a key with ``"@"`` in either is a JSON array of its parts instead,
+      stated as ``"json"``. It spells the character ``\\u0040``, so the decoder never splits it.
     - Delimiter ``"@"`` inside non-exempt key fields still fails closed with ``ValueError``.
     """
     if not key_fields:
@@ -207,6 +221,9 @@ def encode_exact_key_with_mode(
 
     if encoding == "hex":
         return parts[0].encode("utf-8").hex(), "hex"
+    free_text = allow_at_in_free_text_keys.intersection(key_fields)
+    if encoding == "at" and len(free_text) > 1 and any("@" in part for part in parts):
+        return json.dumps(parts, ensure_ascii=False, separators=(",", ":")).replace("@", "\\u0040"), "json"
     return separator.join(parts), encoding
 
 
@@ -315,7 +332,7 @@ def _iter_rows(
     filters a batch stays inside one row group, which ``parquet_layout`` caps at 32 MB however long its text.
     """
     if where:
-        names = ", ".join(f'"{column}"' for column in columns)
+        names = ", ".join(map(quoted, columns))
         with spilling_duckdb(memory_limit, tmp_dir, ordered=True) as con:
             passing = con.execute(
                 f"SELECT {names} FROM read_parquet(?, hive_partitioning=false) WHERE {where}", [str(parquet_path)]
@@ -373,6 +390,7 @@ def _iter_documents(
         text = "\n".join(cleaned[c] for c in texts if cleaned[c])
         # A packer indexes the title of a document that has no text, and refuses statistics that do not.
         tokens = tokenize_text(text or title)
+        page = row.get(source.source_url_field or "")
         yield (
             {
                 "doc_id": f"{source.default_source_id}@{member_key}",
@@ -385,7 +403,9 @@ def _iter_documents(
                 "text": text,
                 "identifiers": _distinct(row, source.identifiers_columns),
                 "date_value": _date_value(next(_strings(row.get(source.date_column or "")), "")),
-                "source_url": next(_strings(row.get(source.source_url_field or "")), None),
+                # Merged rows that differ here have no one page, and one row's would pass for the source of them all.
+                "source_url": None if isinstance(page, list) and len(page) > 1 else next(_strings(page), None),
+                SOURCE_URLS_COLUMN: list(_strings(page)),  # Written only where ``pack_schema`` has the column.
                 "doc_len": len(tokens),
                 "term_count_unique": len(set(tokens)),
                 "text_sha256": hashlib.sha256(text.encode("utf-8")).hexdigest(),
@@ -414,7 +434,7 @@ def _materialize_court_opinions_join(
     o_cols = set(pq.read_schema(opinions_paths[0]).names) if opinions_paths else set()
 
     def col_expr(alias: str, avail: set[str], name: str) -> str:
-        return f'{alias}."{name}" AS "{name}"' if name in avail else f'NULL::VARCHAR AS "{name}"'
+        return f"{alias}.{quoted(name)} AS {quoted(name)}" if name in avail else f"NULL::VARCHAR AS {quoted(name)}"
 
     select_parts = [
         col_expr("t", t_cols, "opinion_id"),
@@ -652,11 +672,10 @@ def _merge_repeated_records(
     """
     dest = tmp_dir / f"{source.source_id}.parquet"
     columns = dict.fromkeys(name for path in files for name in pq.read_schema(path).names)
-    keys = ", ".join(f'coalesce("{column}"::VARCHAR, \'\') AS "{column}"' for column in source.key_fields)
+    keys = ", ".join(f"coalesce({name}::VARCHAR, '') AS {name}" for name in map(quoted, source.key_fields))
     lists = "".join(
-        f', list(DISTINCT "{column}" ORDER BY "{column}") AS "{column}"'
-        for column in columns
-        if column not in source.key_fields
+        f", list(DISTINCT {name} ORDER BY {name}) AS {name}"
+        for name in (quoted(column) for column in columns if column not in source.key_fields)
     )
     inputs = ", ".join(sql_literal(str(path)) for path in files)
     with spilling_duckdb(memory_limit, tmp_dir) as con:
@@ -727,11 +746,12 @@ def build_collection_pack(
     memory_limit: str = "1GB",
     max_docs: int | None = None,
 ) -> CollectionBuildResult:
-    """Stream one collection's source Parquet into ``FSBM0003`` pack artifacts + manifests.
+    """Stream one collection's source Parquet into pack artifacts + manifests.
 
     ``shard_count`` defaults to the spec's ``recommended_shards``. With 1, which any collection may ask for, each
-    input file is a shard of a single archive. With more, each shard is an archive of its own and scores with the
-    shared corpus statistics.
+    input file is a shard of a single archive (``FSBM0002``). With more, each shard is an archive of its own and
+    scores with the shared corpus statistics (``FSBM0003``). Either way the statistics written here are ``FSBM0003``,
+    and a ``bm25_format`` that would score without them is refused.
     """
     if bm25_format in FORBIDDEN_BM25_FORMATS or bm25_format != BM25_FORMAT_MAGIC:
         validate_bm25_manifest({"format": bm25_format, "scope": "global_additive"})
@@ -756,7 +776,7 @@ def build_collection_pack(
     sources = [source for source in spec.sources if source.source_id in input_sources]
     all_facet_fields = tuple(f for f in spec.facet_fields if f != "source_id")
     sharded = shard_count > 1
-    pack_schema = _collection_pack_schema(all_facet_fields, sharded=sharded)
+    pack_schema = _collection_pack_schema(spec, all_facet_fields, sharded=sharded)
 
     shard_results: list[ShardBuildResult] = []
     accumulator = GlobalBm25Accumulator(spec.name)
@@ -861,14 +881,9 @@ def build_collection_pack(
     }
     write_json_atomic(collections_manifest_path, {"collections": [packing]})
 
-    plan = spec.to_plan_dict(release_id=release_id)
+    plan = spec.to_plan_dict(release_id=release_id, single_archive=not sharded)
     plan["generatedAt"] = datetime.now(UTC).replace(microsecond=0).isoformat().replace("+00:00", "Z")
-    plan["bm25"] = {
-        "format": BM25_FORMAT_MAGIC,
-        "scope": "global_additive",
-        "tokenizer": DEFAULT_TOKENIZER,
-        "forbiddenFormats": sorted(FORBIDDEN_BM25_FORMATS),
-        "calibrationRule": LEAN4_T4_RULE,
+    plan["bm25"] |= {
         "k1": BM25_K1,
         "b": BM25_B,
         "num_docs": global_stats.doc_count,
@@ -929,7 +944,6 @@ def _pack_plan(specs: Mapping[str, CoreCollectionSpec], release_id: str | None) 
     return {
         "schema_version": PACK_MANIFEST_SCHEMA,
         "release_id": release_id,
-        "bm25DefaultFormat": BM25_FORMAT_MAGIC,
         "defaultTokenizer": DEFAULT_TOKENIZER,
         "forbiddenBm25Formats": sorted(FORBIDDEN_BM25_FORMATS),
         "calibrationRule": LEAN4_T4_RULE,

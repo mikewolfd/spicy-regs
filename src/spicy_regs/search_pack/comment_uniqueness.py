@@ -36,12 +36,14 @@ from zlib import crc32
 import duckdb
 import numpy as np
 import pyarrow as pa
+import pyarrow.parquet as pq
 from loguru import logger
 
 from spicy_regs.parquet_layout import BufferedParquetWriter, write_query
 from spicy_regs.search_pack.bm25_stats import tokenize_text
 from spicy_regs.search_pack.pack_files import expand_parquet_files, spilling_duckdb, sql_literal
 from spicy_regs.transforms.comment_partitions import validate_comment_coordinates
+from spicy_regs.transforms.partition_comments import agency_comments
 from spicy_regs.transforms.search_hygiene import clean_comment_body
 
 DOCKET_OUTPUT = "docket_comment_uniqueness.parquet"
@@ -284,16 +286,39 @@ def build_comment_uniqueness(con: duckdb.DuckDBPyConnection, source_sql: str, ou
     return docket_path, agency_path
 
 
+def _comments_sql(con: duckdb.DuckDBPyConnection, files: Sequence[Path]) -> str:
+    """Return a query over ``files``, with ``agency_code`` from a folder's name only where the file leaves it out.
+
+    ``partition_comments`` writes ``agency_code=012/part-0.parquet`` without the column. A search shard's folder
+    repeats a column the file has, and DuckDB would read the name over it.
+    """
+    stated: list[Path] = []
+    foldered: list[Path] = []
+    for path in files:
+        if "agency_code" in pq.read_schema(path).names:
+            stated.append(path)
+        elif any(name.startswith("agency_code=") for name in path.parent.parts):
+            foldered.append(path)
+        else:
+            raise ValueError(f"{path} has no agency_code column and is in no agency_code= folder")
+    reads = []
+    if stated:
+        listed = ", ".join(sql_literal(str(path)) for path in stated)
+        reads.append(f"SELECT * FROM read_parquet([{listed}], union_by_name=true, hive_partitioning=false)")
+    if foldered:
+        agency_comments(con, foldered).create_view("agency_folders")
+        reads.append("SELECT * FROM agency_folders")
+    return " UNION ALL BY NAME ".join(reads)
+
+
 def build_comment_uniqueness_from_parquet(
     input_paths: Path | Sequence[Path], output_dir: Path, *, memory_limit: str = "1GB"
 ) -> tuple[Path, Path]:
     """Run :func:`build_comment_uniqueness` over Parquet files or folders, spilling at ``memory_limit``."""
-    files = ", ".join(sql_literal(str(path)) for path in expand_parquet_files(input_paths))
+    files = expand_parquet_files(input_paths)
     output_dir.mkdir(parents=True, exist_ok=True)
     with (
         TemporaryDirectory(prefix=".comment-uniqueness-spill-", dir=output_dir) as spill,
         spilling_duckdb(memory_limit, Path(spill)) as con,
     ):
-        # A shard's folder repeats its ``agency_code``, which the file already states.
-        source_sql = f"SELECT * FROM read_parquet([{files}], union_by_name=true, hive_partitioning=false)"
-        return build_comment_uniqueness(con, source_sql, output_dir)
+        return build_comment_uniqueness(con, _comments_sql(con, files), output_dir)

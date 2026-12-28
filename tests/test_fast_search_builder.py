@@ -73,7 +73,6 @@ def _write_parquet(path: Path, table: pa.Table) -> Path:
 def test_core_pack_plan_covers_five_collections_and_preserves_key_index() -> None:
     plan = build_core_pack_plan(release_id="rel-test-1")
     assert tuple(plan["collections"].keys()) == CORE_COLLECTION_NAMES
-    assert plan["bm25DefaultFormat"] == BM25_FORMAT_MAGIC
     assert plan["defaultTokenizer"] == DEFAULT_TOKENIZER == "plain"
     assert "FSHI0001" in plan["forbiddenBm25Formats"]
     assert plan["exactKeyFormat"] == EXACT_KEY_FORMAT_MAGIC
@@ -268,6 +267,11 @@ def test_fsbm0003_validation_and_p1_8_invariants() -> None:
         validate_bm25_manifest({"format": BM25_FORMAT_MAGIC, "scope": "shard_local"})
     with pytest.raises(ValueError, match="LEAN4-T4-LOCAL-BM25-FORBIDDEN"):
         validate_bm25_manifest({"format": BM25_FORMAT_MAGIC, "scope": "global_additive", "localAvgdl": True})
+    # FSBM0002 scores with an archive's own statistics, which are the collection's only where it is alone.
+    validate_bm25_manifest({"format": "FSBM0002", "scope": "global_additive", "singleArchive": True})
+    for split in ({"singleArchive": False}, {}):
+        with pytest.raises(ValueError, match="LEAN4-T4-LOCAL-BM25-FORBIDDEN"):
+            validate_bm25_manifest({"format": "FSBM0002", "scope": "global_additive", **split})
     with pytest.raises(ValueError, match="LEAN4-T4-LOCAL-BM25-FORBIDDEN"):
         ShardBm25Stats(shard_id="bad", format_magic="FSHI0001")
     with pytest.raises(ValueError, match="out of valid range"):
@@ -543,8 +547,9 @@ def test_comments_canonical_source_id_bill_html_cleanup_and_oira_duplicates(tmp_
     assert res_m.duplicate_keys_by_source["oira_meetings"] == 1
     [meeting] = pq.read_table(res_m.shards[0].docs_path).to_pylist()
     assert meeting["identifiers"] == ["2060-AA01", "m1", "m2"]
-    assert meeting["key_encoding"] == "at"
-    assert meeting["member_key"] == "2060-AA01@2026-02-01@Org @ DC@"
+    # Two columns of this key are free text, so an '@' in one of them could be read as either's.
+    assert meeting["key_encoding"] == "json"
+    assert meeting["member_key"] == r"""["2060-AA01","2026-02-01","Org \u0040 DC",""]"""
 
 
 # --------------------------------------------------------------------------- #

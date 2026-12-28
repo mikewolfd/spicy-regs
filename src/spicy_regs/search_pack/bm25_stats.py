@@ -24,6 +24,9 @@ from types import MappingProxyType
 from typing import Any
 
 BM25_FORMAT_MAGIC = "FSBM0003"
+#: What ``fast-search`` writes when one archive holds a whole collection: it has no ``FSBM0003`` for a lone archive,
+#: which needs none, because the statistics of its own documents are the collection's.
+SINGLE_ARCHIVE_FORMAT_MAGIC = "FSBM0002"
 FORBIDDEN_BM25_FORMATS: frozenset[str] = frozenset({"FSHI0001"})
 LEAN4_T4_RULE = "lean4_distributed_search.T4:global_additive_avgdl_and_df"
 DEFAULT_TOKENIZER = "plain"
@@ -314,11 +317,16 @@ class GlobalBm25Accumulator:
 
 
 def validate_bm25_manifest(payload: Mapping[str, Any], *, require_global_scope: bool = True) -> None:
-    """Fail-closed Lean 4 T4 check forbidding ``FSHI0001`` or uncalibrated local-stats manifests."""
+    """Fail-closed Lean 4 T4 check forbidding ``FSHI0001`` or uncalibrated local-stats manifests.
+
+    ``FSBM0002`` scores with an archive's own statistics, so it passes only where ``singleArchive`` says that these
+    are the whole collection's.
+    """
     if not isinstance(payload, Mapping):
         raise ValueError("BM25 manifest payload must be a mapping")
     fmt = payload.get("format") or payload.get("format_magic")
-    _validate_format_magic(fmt, context="BM25 manifest")
+    if (fmt, payload.get("singleArchive")) != (SINGLE_ARCHIVE_FORMAT_MAGIC, True):
+        _validate_format_magic(fmt, context="BM25 manifest")
     for forbidden_key in ("localAvgdl", "local_avgdl", "localIdf", "local_idf", "useLocalStats", "use_local_stats"):
         if payload.get(forbidden_key):
             raise ValueError(
