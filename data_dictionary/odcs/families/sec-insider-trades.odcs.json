@@ -97,7 +97,7 @@
           ],
           "primaryKey": true,
           "primaryKeyPosition": 2,
-          "description": "The SEC's number for this trade line, unique within the report."
+          "description": "Number of this trade line, unique within the report. The SEC's own number in rows from its quarterly files, and the line's place in the report in newer rows, so it changes when a quarterly file replaces them."
         },
         {
           "name": "form",
@@ -301,7 +301,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "How the shares are held when not directly, as typed in the report."
+          "description": "How the shares are held when not directly, as typed in the report. In some reports with several trades, the SEC's quarterly files put it on the wrong one."
         },
         {
           "name": "is_planned_10b5_1",
@@ -421,7 +421,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "The SEC quarterly file the row comes from (YYYYqN)."
+          "description": "Quarter in which the report was filed (YYYYqN)."
         },
         {
           "name": "source_sha256",
@@ -434,7 +434,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "SHA-256 of that file."
+          "description": "SHA-256 of the file the row was read from."
         },
         {
           "name": "source_url",
@@ -447,7 +447,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Address of that file."
+          "description": "Address of that file, which is the SEC's ZIP for the quarter or, for newer days, the report itself."
         },
         {
           "name": "observed_at",
@@ -460,7 +460,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "When the file was downloaded."
+          "description": "When the file was read."
         }
       ],
       "dataGranularityDescription": "One trade in one report.",
@@ -527,7 +527,7 @@
         {
           "vendor": "spicy-regs",
           "property": "technicalNotes",
-          "value": "From the SEC's quarterly Insider Transactions Data Sets (Forms 3, 4 and 5 and their amendments), non-derivative transactions only. Options and other derivatives, holdings without a trade, footnotes and home addresses are left out. Trades reported jointly in separate filings appear once per filing."
+          "value": "From the SEC's quarterly Insider Transactions Data Sets (Forms 3, 4 and 5 and their amendments) and, for the days after the last of them, from each Form 4 and 5 in the SEC's daily lists. Non-derivative transactions only. Options and other derivatives, holdings without a trade, footnotes and home addresses are left out. Trades reported jointly in separate filings appear once per filing."
         },
         {
           "vendor": "ddk",
@@ -571,7 +571,7 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "f03f073a2f59cf62d3508d90e1d58dee2148813015c536c39043a49793197101"
+      "value": "c19ebf826266f1d9157aeff4d4d245be3786ff6d18a3eeb744c0a2fc3851137f"
     },
     {
       "vendor": "spicy-regs",
