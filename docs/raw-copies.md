@@ -18,6 +18,10 @@ for each GB.
   and SHA-256 are kept too.
 - **Any other file** is kept byte for byte, inside zstd when that saves at least
   a tenth.
+  That includes a zip whose records Python can't open, such as some of the IRS's.
+
+A file is named after the end of its address. Where that says nothing, as with
+the `export.csv` of several state registers, the site and dataset come first.
 
 `versions/<family>/<file>/<number>-<sha256>.json` describes each version and is
 written last. An object that no version names is left from a failed run.
