@@ -8,7 +8,7 @@ stay untouched; hygiene runs strictly inside search/citation projections.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 import hashlib
 import json
@@ -201,6 +201,33 @@ def extract_ofac_primary_names(primary_names_json: str | None) -> tuple[str, ...
     return tuple(names)
 
 
+def clean_ofac_primary_names(primary_names_json: str | None) -> str | None:
+    """Join ``extract_ofac_primary_names`` into one display string."""
+    return "; ".join(extract_ofac_primary_names(primary_names_json)) or None
+
+
+def clean_ofac_section(section_json: str | None) -> str | None:
+    """Return the source text of an ``ofac_entity_observations`` section column, without its markup.
+
+    ``build_ofac`` stores each section as XML element nodes (``name``, ``attributes``, ``content``).
+    Only strings under ``content`` are source text; tag names and reference ids are not. Nor are flags such
+    as ``isPrimary``, which would put ``true`` and ``false`` in every record.
+    """
+
+    def text(node: Any) -> Iterator[str]:
+        if isinstance(node, str):
+            yield from () if node in {"true", "false"} else node.split()
+        elif isinstance(node, Mapping):
+            yield from text(node.get("content"))
+        elif isinstance(node, list):
+            for child in node:
+                yield from text(child)
+
+    if not section_json:
+        return None
+    return " ".join(text(json.loads(section_json))) or None
+
+
 def clean_unified_agenda_abstract(value: str | None) -> str | None:
     """Strip full HTML document markup and entities from ``unified_agenda.abstract``."""
     return strip_html_xml(value)
@@ -242,7 +269,19 @@ def clean_comment_body(comment_text: str | None, comment_html: str | None = None
     return None
 
 
-#: Canonical per-(table, field) Lane B hygiene normalizers built on ``html_text.strip_html_xml``.
+#: ``ofac_entity_observations`` columns holding XML element nodes that people search by.
+_OFAC_SECTIONS: tuple[str, ...] = (
+    "names_json",
+    "list_memberships_json",
+    "programs_json",
+    "sanction_types_json",
+    "legal_authorities_json",
+    "addresses_json",
+    "identifiers_json",
+    "features_json",
+)
+
+#: Canonical per-(table, field) Lane B hygiene normalizers: markup and JSON to source text.
 TABLE_FIELD_CLEANERS: dict[tuple[str, str], Callable[[str | None], str | None]] = {
     ("unified_agenda", "abstract"): clean_unified_agenda_abstract,
     ("bill_publisher_summaries", "summary_html"): clean_bill_summary_html,
@@ -256,6 +295,8 @@ TABLE_FIELD_CLEANERS: dict[tuple[str, str], Callable[[str | None], str | None]] 
     ("grants_opportunity_observations", "eligibility_text"): clean_entity_prose,
     ("grants_opportunity_observations", "close_date_explanation"): clean_entity_prose,
     ("gao_reports", "abstract"): clean_entity_prose,
+    ("ofac_entity_observations", "primary_names_json"): clean_ofac_primary_names,
+    **{("ofac_entity_observations", column): clean_ofac_section for column in _OFAC_SECTIONS},
 }
 
 

@@ -191,8 +191,19 @@ def _pairs(pairs):
     return result
 
 
+def is_positive_byte_size(value: Any) -> bool:
+    """Whether ``value`` can be the size of a stored Parquet file.
+
+    No Parquet file is empty: one without rows still holds its magic bytes and footer. A zero therefore means that
+    nobody measured the file, and a reader that budgets bytes or finds the footer from the end would act on it.
+    The exact type check also refuses ``True``, which compares equal to 1.
+    """
+    return type(value) is int and value > 0
+
+
 def _counts(value: Mapping) -> bool:
-    return all(type(value[field]) is int and value[field] >= 0 for field in ("byteSize", "rows"))
+    """Whether a descriptor states a possible file size and a row count, which may be zero."""
+    return is_positive_byte_size(value["byteSize"]) and type(value["rows"]) is int and value["rows"] >= 0
 
 
 def is_split_table(table: Mapping) -> bool:
@@ -333,6 +344,8 @@ def table_entries(
             if [member.object_key for member in found] != [key]:
                 raise ValueError("Generation membership differs from its table declarations")
             entries[key] = {"sha256": found[0].sha256, "byteSize": found[0].byte_size, **declared}
+            if not is_positive_byte_size(entries[key]["byteSize"]):
+                raise ValueError(f"{key} byteSize must be a positive integer, got {entries[key]['byteSize']!r}")
             continue
         inline_entry = {**declared, "byteSize": sum(member.byte_size for member in found), "members": [
             {"key": member.object_key, "sha256": member.sha256, "byteSize": member.byte_size,
@@ -412,6 +425,10 @@ def generation_entry(artifact, members, *, inline_members: bool = False) -> dict
     if "etlReceipts" in spec:
         declared = spec["etlReceipts"]
         receipt = next(m for m in members if m.object_key == "etl_receipts.parquet")
+        if not is_positive_byte_size(receipt.byte_size):
+            raise PublicationError(
+                f"etl_receipts.parquet byteSize must be a positive integer, got {receipt.byte_size!r}"
+            )
         entry["etlReceipts"] = {
             "key": receipt.object_key, "sha256": receipt.sha256, "byteSize": receipt.byte_size,
             "rows": receipt.record_count, "columns": declared["columns"], "generationId": declared["generationId"],
@@ -1430,8 +1447,7 @@ def family_checkpoint_members(
         if (
             not isinstance(sha, str)
             or not _DIGEST.fullmatch(sha)
-            or type(byte_size) is not int
-            or byte_size < 0
+            or not is_positive_byte_size(byte_size)
             or (rows is not None and (type(rows) is not int or rows < 0))
         ):
             raise PublicationError(f"Pinned checkpoint {key!r} has invalid manifest digest or size")

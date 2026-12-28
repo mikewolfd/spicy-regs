@@ -13,8 +13,6 @@ Covers the two stranded high-value ``ddk-9l6v`` feeder tables with honest stagin
 
 from __future__ import annotations
 
-import hashlib
-import json
 import re
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
@@ -23,11 +21,17 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
 
-import duckdb
 import pyarrow as pa
 import pyarrow.parquet as pq
 
 from spicy_regs.parquet_layout import BufferedParquetWriter
+from spicy_regs.search_pack.pack_files import (
+    expand_parquet_files,
+    sha256_file,
+    spilling_duckdb,
+    sql_literal,
+    write_json_atomic,
+)
 from spicy_regs.search_pack.specs import GRAPH_FORMAT_MAGIC, GRAPH_LAYOUT_VERSION, SPAN_SIDECAR_FORMAT_MAGIC
 
 GRAPH_STAGING_SCHEMA = "spicy-regs.graph-staging.v1"
@@ -151,41 +155,6 @@ class CitationSpanBuildResult:
     multibyte_span_count: int
 
 
-def _sha256_file(path: Path) -> str:
-    with path.open("rb") as fh:
-        return hashlib.file_digest(fh, "sha256").hexdigest()
-
-
-def _write_json_atomic(path: Path, payload: Mapping[str, Any]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(f".{path.name}.tmp")
-    tmp.write_text(json.dumps(payload, indent=2, ensure_ascii=False, allow_nan=False) + "\n", encoding="utf-8")
-    tmp.replace(path)
-
-
-def _expand_parquet_files(input_paths: Path | Sequence[Path]) -> list[Path]:
-    raw_items = [input_paths] if isinstance(input_paths, (str, Path)) else list(input_paths)
-    files: list[Path] = []
-    for item in raw_items:
-        p = Path(item)
-        if not p.exists():
-            raise FileNotFoundError(f"Input path does not exist: {p}")
-        if p.is_file():
-            files.append(p)
-        else:
-            found = sorted(c for c in p.rglob("*.parquet") if c.is_file() and not c.name.startswith("."))
-            if not found:
-                raise ValueError(f"No Parquet files found under {p}")
-            files.extend(found)
-    if not files:
-        raise ValueError("At least one Parquet file is required")
-    return files
-
-
-def _sql_lit(value: str) -> str:
-    return "'" + value.replace("'", "''") + "'"
-
-
 def _build_fr_docket_graph_sql(
     paths_sql: str,
     *,
@@ -249,7 +218,7 @@ def build_fr_docket_graph(
     if batch_size <= 0:
         raise ValueError(f"batch_size must be positive, got {batch_size!r}")
 
-    files = _expand_parquet_files(input_paths)
+    files = expand_parquet_files(input_paths)
     required_cols = {"document_number", "publication_date", "docket_id", "link_source", "docket_source_ordinal"}
     for fp in files:
         avail = set(pq.read_schema(fp).names)
@@ -263,16 +232,11 @@ def build_fr_docket_graph(
     edges_path = output_dir / "edges.parquet"
     csr_indptr_path = output_dir / "csr_indptr.parquet"
     manifest_path = output_dir / "graph_staging_manifest.json"
-    paths_sql = ", ".join(_sql_lit(str(fp)) for fp in files)
+    paths_sql = ", ".join(sql_literal(str(fp)) for fp in files)
 
     with TemporaryDirectory(prefix=".fsgx-tmp-", dir=output_dir) as tmp_str:
         tmp_dir = Path(tmp_str)
-        with duckdb.connect() as con:
-            con.execute("SET threads = 1")
-            con.execute(f"SET memory_limit = {_sql_lit(memory_limit)}")
-            con.execute("SET preserve_insertion_order = false")
-            con.execute(f"SET temp_directory = {_sql_lit(str(tmp_dir))}")
-
+        with spilling_duckdb(memory_limit, tmp_dir) as con:
             raw_edges_sql = _build_fr_docket_graph_sql(paths_sql, include_reverse=include_reverse)
             con.execute(f"CREATE TEMP TABLE raw_edges AS {raw_edges_sql}")
 
@@ -510,12 +474,12 @@ def build_fr_docket_graph(
             [f"{len(hub_exceeded)} node(s) exceed hub-degree threshold {max_hub_degree}"] if hub_exceeded else []
         ),
         "files": {
-            "nodes": {"path": nodes_path.name, "sha256": _sha256_file(nodes_path)},
-            "edges": {"path": edges_path.name, "sha256": _sha256_file(edges_path)},
-            "csrIndptr": {"path": csr_indptr_path.name, "sha256": _sha256_file(csr_indptr_path)},
+            "nodes": {"path": nodes_path.name, "sha256": sha256_file(nodes_path)},
+            "edges": {"path": edges_path.name, "sha256": sha256_file(edges_path)},
+            "csrIndptr": {"path": csr_indptr_path.name, "sha256": sha256_file(csr_indptr_path)},
         },
     }
-    _write_json_atomic(manifest_path, manifest)
+    write_json_atomic(manifest_path, manifest)
 
     return GraphBuildResult(
         output_dir=output_dir,
@@ -656,7 +620,7 @@ def build_citation_spans(
         else ((lambda k, d, v: texts_by_doc.get((k, d, v))) if texts_by_doc is not None else None)
     )
 
-    files = _expand_parquet_files(input_paths)
+    files = expand_parquet_files(input_paths)
     first_cols = set(pq.read_schema(files[0]).names)
     version_col = "body_version_id" if "body_version_id" in first_cols else "text_sha256"
     required_cols = {
@@ -720,14 +684,10 @@ def build_citation_spans(
         cur_byte = 0
         out_rows: list[dict[str, Any]] = []
 
-        with duckdb.connect() as con:
-            con.execute("SET threads = 1")
-            con.execute(f"SET memory_limit = {_sql_lit(memory_limit)}")
-            con.execute("SET preserve_insertion_order = false")
-            con.execute(f"SET temp_directory = {_sql_lit(tmp_str)}")
+        with spilling_duckdb(memory_limit, Path(tmp_str)) as con:
             with BufferedParquetWriter(spans_path, SPANS_SCHEMA, compression="zstd", compression_level=3) as out_writer:
                 reader = con.execute(
-                    f"SELECT * FROM read_parquet({_sql_lit(str(tmp_unsorted))}) "
+                    f"SELECT * FROM read_parquet({sql_literal(str(tmp_unsorted))}) "
                     "ORDER BY doc_key_at ASC, span_start ASC, span_end ASC, cite_kind ASC, target_key ASC"
                 ).to_arrow_reader(batch_size=batch_size)
                 try:
@@ -834,10 +794,10 @@ def build_citation_spans(
         "multibyteSpanCount": multibyte_span_count,
         "resolvedCount": resolved_count,
         "files": {
-            "spans": {"path": spans_path.name, "sha256": _sha256_file(spans_path)},
+            "spans": {"path": spans_path.name, "sha256": sha256_file(spans_path)},
         },
     }
-    _write_json_atomic(manifest_path, manifest)
+    write_json_atomic(manifest_path, manifest)
 
     return CitationSpanBuildResult(
         output_dir=output_dir,

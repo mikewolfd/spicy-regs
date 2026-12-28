@@ -465,7 +465,7 @@ def dictionary_publication(monkeypatch):
         "logicalId": "urn:spicy:test:dictionary-dockets",
         "artifactDigest": f"sha256:{digest}",
         "tables": {"dockets.parquet": {
-            "sha256": "sha256:" + "b" * 64, "byteSize": 0, "rows": 1,
+            "sha256": "sha256:" + "b" * 64, "byteSize": 1, "rows": 1,
             "columns": dd.expected_schemas()["dockets"],
         }},
     }}}

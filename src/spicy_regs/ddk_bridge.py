@@ -3408,6 +3408,10 @@ class CollectedMember:
     partition_values: Mapping[str, str]
     output_name: str
 
+    def __post_init__(self) -> None:
+        """Hold the size rule on the type, so no way of making a member can put an unmeasured file in the catalog."""
+        _positive_byte_size(self.size, label=f"{self.remote_key} size")
+
 
 @dataclass(frozen=True)
 class CollectedTable:
@@ -3471,6 +3475,13 @@ def _strip_sha256_prefix(value: Any, *, label: str) -> str:
     if not _HEX64_RE.fullmatch(digest):
         raise BridgeError(f"{label} is not a valid 64-hex lowercase sha256: {value!r}")
     return digest
+
+
+def _positive_byte_size(value: Any, *, label: str) -> int:
+    """Refuse a size that no Parquet file can have, instead of letting ``int()`` read ``True`` or ``1.5`` as 1."""
+    if not pub.is_positive_byte_size(value):
+        raise BridgeError(f"{label} must be a positive integer, got {value!r}")
+    return value
 
 
 def _parse_hive_partition(rel_key: str) -> dict[str, str]:
@@ -4104,12 +4115,14 @@ def collect_pilot_external_tables(
                             f"Split member {rel_member_key!r} partitions {sorted(pvals)} disagree with {list(partition_cols)}"
                         )
                     m_sha = _strip_sha256_prefix(member.get("sha256"), label=f"{table_name}/{rel_member_key}.sha256")
-                    m_size = int(member["byteSize"])
+                    m_size = _positive_byte_size(
+                        member.get("byteSize"), label=f"{table_name}/{rel_member_key}.byteSize"
+                    )
                     m_rows = int(member["rows"] if "rows" in member else member["rowCount"])
                     parsed_members.append((rel_member_key, pvals, m_sha, m_size, m_rows))
 
                 expected_rows = int(table_meta["rows"] if "rows" in table_meta else table_meta["rowCount"])
-                expected_size = int(table_meta["byteSize"])
+                expected_size = _positive_byte_size(table_meta.get("byteSize"), label=f"{family}/{table_name}.byteSize")
                 if sum(item[4] for item in parsed_members) != expected_rows:
                     raise BridgeError(f"Split table {family}/{table_name} member rows do not sum to table rows")
                 if sum(item[3] for item in parsed_members) != expected_size:
@@ -4153,7 +4166,7 @@ def collect_pilot_external_tables(
                 eff_partition_keys = ()
                 remote_key = f"{gen_prefix}/{table_key}"
                 t_sha = _strip_sha256_prefix(table_meta.get("sha256"), label=f"{family}/{table_name}.sha256")
-                t_size = int(table_meta["byteSize"])
+                t_size = _positive_byte_size(table_meta.get("byteSize"), label=f"{family}/{table_name}.byteSize")
                 t_rows = int(table_meta["rows"] if "rows" in table_meta else table_meta["rowCount"])
                 member_specs = [
                     CollectedMember(
@@ -4284,7 +4297,9 @@ def collect_pilot_external_tables(
                     f"Rulemaking artifact {table_name!r} remote_key {remote_key!r} outside {expected_rm_prefix!r}"
                 )
             art_sha = _strip_sha256_prefix(art.get("sha256"), label=f"rulemaking/{table_name}.sha256")
-            art_size = int(art["bytes"] if "bytes" in art else art["byte_size"])
+            art_size = _positive_byte_size(
+                art["bytes"] if "bytes" in art else art.get("byte_size"), label=f"rulemaking/{table_name}.bytes"
+            )
             art_rows = int(art["rows"] if "rows" in art else art["row_count"])
             arrow_schema = odcs_contracts.odcs_schema_to_pyarrow(schema_obj)
             if table_name in declared_schemas:
@@ -4551,8 +4566,7 @@ def _validate_manifest_entry(
                 or not _HEX64_RE.fullmatch(m["sha256"].removeprefix("sha256:"))
                 or type(m["rows"]) is not int
                 or m["rows"] < 0
-                or type(m["byteSize"]) is not int
-                or m["byteSize"] <= 0
+                or not pub.is_positive_byte_size(m["byteSize"])
             ):
                 raise ValueError("malformed member binding")
         expected_members = [
@@ -4581,7 +4595,7 @@ def _validate_manifest_entry(
             raise ValueError(f"rows {rows!r} != expected {expected_rows}")
 
         byte_size = entry.get("byteSize")
-        if type(byte_size) is not int or byte_size <= 0:
+        if not pub.is_positive_byte_size(byte_size):
             raise ValueError(f"byteSize {byte_size!r} must be a positive integer")
 
         digest = _strip_sha256_prefix(entry.get("sha256"), label=f"{key_id} index sha256")
