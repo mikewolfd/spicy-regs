@@ -98,6 +98,10 @@ jobs:
             --concept us-gaap:NetIncomeLoss --concept us-gaap:ProfitLoss \
             --concept us-gaap:NetIncomeLossAvailableToCommonStockholdersBasic \
             --concept us-gaap:EarningsPerShareDiluted --concept us-gaap:EarningsPerShareBasic \
+            --concept ifrs-full:Assets --concept ifrs-full:Revenue \
+            --concept ifrs-full:RevenueFromContractsWithCustomers \
+            --concept ifrs-full:ProfitLoss --concept ifrs-full:ProfitLossAttributableToOwnersOfParent \
+            --concept ifrs-full:DilutedEarningsLossPerShare --concept ifrs-full:BasicEarningsLossPerShare \
             --filing-start "$FILING_START" --filing-end "$TODAY" \
             --fact-start "$FILING_START" --fact-end "$TODAY" \
             --read-index "$(ls "$SEC"/live/publication.v2/*.json)" \
@@ -124,6 +128,16 @@ jobs:
           print(duckdb.sql(f"select count(distinct cik), min(filing_date), max(filing_date) from '{root}/sec_filings.parquet'"))
           print(duckdb.sql(f"select form, count(*) n from '{root}/sec_filings.parquet' group by 1 order by 2 desc"))
           print(duckdb.sql(f"select concept, unit, count(*) n, count(distinct cik) from '{root}/sec_reported_facts.parquet' group by 1, 2 order by 3 desc limit 12"))
+          print(duckdb.sql(f"""
+              select taxonomy, concept, count(*) n, count(distinct cik) companies, count(distinct unit) units
+              from '{root}/sec_reported_facts.parquet' group by 1, 2 order by 1, 4 desc"""))
+          print(duckdb.sql(f"""
+              with foreign_filers as (
+                  select distinct cik from '{root}/sec_filings.parquet' where form in ('20-F', '20-F/A', '40-F', '40-F/A'))
+              select count(*) foreign_filers, count(f.cik) with_figures, count(f.cik) filter (f.international) with_ifrs_figures
+              from foreign_filers left join (
+                  select cik, bool_or(taxonomy = 'ifrs-full') international
+                  from '{root}/sec_reported_facts.parquet' group by 1) f using (cik)"""))
           PY
 
       - name: Dry run, then publish

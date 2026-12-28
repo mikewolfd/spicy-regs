@@ -60,8 +60,9 @@ Entries link to the pull request that introduced the change.
   Congress's own files name another Congress for each.
 - **The federation refresh keeps search and graph settings.** It used an older DDK
   that dropped them without an error.
-- **The notes say that foreign companies' figures are missing.** `sec_reported_facts`
-  reads only US accounting concepts.
+- **Foreign companies' figures.** `sec_reported_facts` now also reads international accounting
+  (`ifrs-full`) concepts, so companies such as Toyota, Shell, SAP and TSMC have figures, each in
+  its own currency.
 - **Tables that are described but not published yet no longer stop the DDK
   catalog.** Five new IRS Form 990 tables were described on December 23 and have
   no published files yet, so every catalog publish failed. A full publish now
