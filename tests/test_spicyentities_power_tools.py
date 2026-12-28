@@ -4435,6 +4435,7 @@ def test_ss_z44m_partition_pruned_dossier_parity_and_byte_savings(
             fetched_at=pub_full.fetched_at,
             schema_version=pub_full.schema_version,
             graph_artifacts=None,
+            derived_tables=pub_full.derived_tables,
         )
         baseline = power.query_entity_dossier(
             entity_id="org:aep1",
@@ -5255,4 +5256,856 @@ def test_ss_dnh4_part_c_hosted_resolver_entity_search_and_fallback(
         assert len(search_calls) >= 7
         assert any(c.get("source_system") == "entity_id" for c in resolve_calls)
         assert any(c.get("source_system") == "sam" for c in resolve_calls)
+
+
+def test_ss_xpkn_range_head_pool_parallel_memoization_and_fail_closed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """Verify pooled HEAD client reuse, parallel uncached preflights, strict cache key rules, and fail-closed errors."""
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    import threading
+    import time
+    from spicy_regs.runtime_bounds import RequestBound
+
+    monkeypatch.setenv("SPICYENTITIES_ALLOW_LOOPBACK_HTTP", "1")
+    remote.clear_spicyentities_remote_cache()
+
+    created_clients: list[dict[str, Any]] = []
+    closed_clients: list[int] = []
+    orig_client_cls = remote.httpx.Client
+
+    class _SpyClient(orig_client_cls):
+        def __init__(self, *args: Any, **kwargs: Any) -> None:
+            created_clients.append(
+                {
+                    "follow_redirects": kwargs.get("follow_redirects"),
+                    "trust_env": kwargs.get("trust_env"),
+                    "headers": dict(kwargs.get("headers") or {}),
+                }
+            )
+            super().__init__(*args, **kwargs)
+
+        def close(self) -> None:
+            closed_clients.append(1)
+            super().close()
+
+    monkeypatch.setattr(remote.httpx, "Client", _SpyClient)
+
+    rel_dir = tmp_path / "releases" / "r1"
+    rel_dir.mkdir(parents=True)
+    lat_dir = tmp_path / "latest"
+    lat_dir.mkdir(parents=True)
+    part_paths: list[Path] = []
+    with duckdb.connect() as con:
+        for i in range(6):
+            p = rel_dir / f"part-{i}.parquet"
+            con.execute(f"COPY (SELECT {i}::INT AS id) TO '{p}' (FORMAT PARQUET)")
+            part_paths.append(p)
+        mutable_p = lat_dir / "part.parquet"
+        con.execute(f"COPY (SELECT 1::INT AS id) TO '{mutable_p}' (FORMAT PARQUET)")
+    rel_json = rel_dir / "publication.v2.json"
+    rel_json.write_text("{}", encoding="utf-8")
+
+    head_counts: dict[str, int] = {}
+    received_cookies: list[str | None] = []
+    head_lock = threading.Lock()
+    state: dict[str, Any] = {
+        "head_delay": 0.15,
+        "faults": {},
+        "emit_cookies": False,
+        "block_path": None,
+        "block_entered": threading.Event(),
+        "block_release": threading.Event(),
+        "block_release_set": False,
+    }
+
+    class _Handler(BaseHTTPRequestHandler):
+        def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
+            return
+
+        def do_HEAD(self) -> None:  # noqa: N802
+            path = self.path.split("?", 1)[0]
+            with head_lock:
+                seq = head_counts.get(path, 0) + 1
+                head_counts[path] = seq
+                received_cookies.append(self.headers.get("Cookie"))
+            if state["block_path"] == path:
+                state["block_entered"].set()
+                state["block_release"].wait(timeout=5.0)
+            delay = float(state["head_delay"])
+            if delay > 0:
+                time.sleep(delay)
+            fault = state["faults"].get(path)
+            if fault == "redirect":
+                self.send_response(302)
+                self.send_header("Location", "https://evil.example/escaped.parquet")
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
+            if fault == "status_503":
+                self.send_response(503)
+                self.end_headers()
+                return
+            if fault == "no_accept_ranges":
+                self.send_response(200)
+                self.send_header("Content-Length", "10")
+                self.end_headers()
+                return
+            if fault == "wrong_length":
+                self.send_response(200)
+                self.send_header("Accept-Ranges", "bytes")
+                self.send_header("Content-Length", "9999999")
+                self.end_headers()
+                return
+            fpath = (tmp_path / path.lstrip("/")).resolve()
+            if not fpath.is_file():
+                self.send_error(404)
+                return
+            self.send_response(200)
+            self.send_header("Accept-Ranges", "bytes")
+            self.send_header("Content-Length", str(fpath.stat().st_size))
+            if state["emit_cookies"]:
+                self.send_header("Set-Cookie", f"edge_{seq}=val_{seq}; Path=/")
+            self.end_headers()
+
+    httpd = ThreadingHTTPServer(("127.0.0.1", 0), _Handler)
+    port = httpd.server_address[1]
+    srv_thread = threading.Thread(target=httpd.serve_forever, daemon=True)
+    srv_thread.start()
+    try:
+        origin = f"http://127.0.0.1:{port}"
+        urls = [f"{origin}/releases/r1/part-{i}.parquet" for i in range(6)]
+        sizes = {f"{origin}/releases/r1/part-{i}.parquet": part_paths[i].stat().st_size for i in range(6)}
+        lock_a = "a" * 64
+        lock_b = "b" * 64
+
+        # 1. Parallel uncached HEAD preflights share ONE pooled httpx.Client with strict invariants
+        t0 = time.monotonic()
+        remote._preflight_range_urls_parallel(urls, expected_sizes=sizes, lock_sha256=lock_a, timeout_seconds=5.0)
+        elapsed_par = time.monotonic() - t0
+        assert elapsed_par < 0.65  # 6 x 0.15s serial would be >= 0.90s
+        assert len(created_clients) == 1
+        assert created_clients[0]["follow_redirects"] is False
+        assert created_clients[0]["trust_env"] is False
+        assert created_clients[0]["headers"]["User-Agent"] == remote.USER_AGENT
+        assert created_clients[0]["headers"]["Accept-Encoding"] == "identity"
+        assert sum(head_counts.values()) == 6
+
+        # 2. Second pass with same (lock_sha256, url, expected_size) makes ZERO HEAD calls
+        remote._preflight_range_urls_parallel(urls, expected_sizes=sizes, lock_sha256=lock_a, timeout_seconds=5.0)
+        assert sum(head_counts.values()) == 6
+
+        # 2b. Cancelled RequestBound raises TimeoutError on cached hits AND inside uncached parallel worker threads
+        bound = RequestBound(5.0, "expired")
+        with pytest.raises(TimeoutError), bound.scope():
+            bound.cancel()
+            remote._preflight_range_urls_parallel(urls, expected_sizes=sizes, lock_sha256=lock_a, timeout_seconds=5.0)
+
+        # Real worker-thread contextvars propagation: uncached URLs hit deadline inside ThreadPoolExecutor
+        deadline_entered = threading.Event()
+        orig_pf = remote._preflight_range_url
+        state["head_delay"] = 0.25
+
+        def _spy_pf(u: str, **kw: Any) -> None:
+            if threading.current_thread() is not threading.main_thread():
+                deadline_entered.set()
+            orig_pf(u, **kw)
+
+        monkeypatch.setattr(remote, "_preflight_range_url", _spy_pf)
+        uncached_deadline_urls = [urls[0], urls[1]]
+        worker_bound = RequestBound(0.05, "worker-deadline")
+        with pytest.raises(TimeoutError), worker_bound.scope():
+            remote._preflight_range_urls_parallel(
+                uncached_deadline_urls,
+                expected_sizes=sizes,
+                lock_sha256="c" * 64,
+                timeout_seconds=5.0,
+            )
+        assert deadline_entered.is_set()
+        monkeypatch.setattr(remote, "_preflight_range_url", orig_pf)
+
+        # 2c. Pooled client refuses to store or replay Set-Cookie headers across requests (P1-4)
+        state["head_delay"] = 0.0
+        state["emit_cookies"] = True
+        received_cookies.clear()
+        remote._preflight_range_url(urls[2], expected_size=sizes[urls[2]], lock_sha256="d" * 64)
+        remote._preflight_range_url(urls[3], expected_size=sizes[urls[3]], lock_sha256="d" * 64)
+        assert all(c is None for c in received_cookies)
+        with remote._cache_lock:
+            assert len(remote._range_head_clients[False].client.cookies) == 0
+        state["emit_cookies"] = False
+
+        # 3. Changing lock_sha256 invalidates cache key and re-preflights
+        state["head_delay"] = 0.0
+        p0_before = head_counts["/releases/r1/part-0.parquet"]
+        p1_before = head_counts["/releases/r1/part-1.parquet"]
+        remote._preflight_range_urls_parallel(urls[:2], expected_sizes=sizes, lock_sha256=lock_b, timeout_seconds=5.0)
+        assert head_counts["/releases/r1/part-0.parquet"] == p0_before + 1
+        assert head_counts["/releases/r1/part-1.parquet"] == p1_before + 1
+
+        # 4. Changing expected_size misses cache key and fails closed on mismatch without caching failure
+        wrong_sizes = dict(sizes)
+        wrong_sizes[urls[0]] = sizes[urls[0]] + 1
+        p0_mismatch_before = head_counts["/releases/r1/part-0.parquet"]
+        with pytest.raises(remote.SpicyEntitiesIntegrityError, match="Content-Length mismatch"):
+            remote._preflight_range_url(urls[0], expected_size=wrong_sizes[urls[0]], lock_sha256=lock_a)
+        assert head_counts["/releases/r1/part-0.parquet"] == p0_mismatch_before + 1
+        with pytest.raises(remote.SpicyEntitiesIntegrityError, match="Content-Length mismatch"):
+            remote._preflight_range_url(urls[0], expected_size=wrong_sizes[urls[0]], lock_sha256=lock_a)
+        assert head_counts["/releases/r1/part-0.parquet"] == p0_mismatch_before + 2
+
+        # 5. Mutable .json, non-/releases/, traversal, query, blank lock, or missing size are NEVER cached
+        never_cached = [
+            (f"{origin}/releases/r1/publication.v2.json", rel_json.stat().st_size, lock_a),
+            (f"{origin}/latest/part.parquet", mutable_p.stat().st_size, lock_a),
+            (f"{origin}/releases/r1/part-0.parquet", sizes[urls[0]], ""),
+            (f"{origin}/releases/r1/part-0.parquet", sizes[urls[0]], "   "),
+            (f"{origin}/releases/r1/part-0.parquet", sizes[urls[0]], None),
+            (f"{origin}/releases/r1/part-0.parquet", None, lock_a),
+        ]
+        for target_url, exp_sz, lk in never_cached:
+            assert remote._range_preflight_cache_key(target_url, expected_size=exp_sz, lock_sha256=lk) is None
+            path_only = target_url.split(origin, 1)[1].split("?", 1)[0]
+            before = head_counts.get(path_only, 0)
+            remote._preflight_range_url(target_url, expected_size=exp_sz, lock_sha256=lk)
+            remote._preflight_range_url(target_url, expected_size=exp_sz, lock_sha256=lk)
+            assert head_counts.get(path_only, 0) == before + 2
+        for bad_raw_url in (
+            f"{origin}/releases/r1/part-0.parquet?v=1",
+            f"{origin}/releases/r1/part-0.parquet?",
+            f"{origin}/releases/r1/part-0.parquet#",
+            f"{origin}/releases/r1/part-0.parquet#frag",
+            f"{origin}/releases/../latest/part.parquet",
+            f"{origin}/releases/..\\latest\\part.parquet",
+            f"{origin}/releases//r1/part-0.parquet",
+            f" {origin}/releases/r1/part-0.parquet",
+            f"{origin}/releases/r1/part-0.parquet\n",
+            f"{origin}/latest/releases/r1/part-0.parquet",
+            f"{origin}/releases/.parquet",
+            "ftp://data.spicygov.ai/releases/r1/part-0.parquet",
+        ):
+            assert (
+                remote._range_preflight_cache_key(bad_raw_url, expected_size=1, lock_sha256=lock_a) is None
+            ), bad_raw_url
+        assert (
+            remote._range_preflight_cache_key(
+                f"{origin}/releases/r1/part-0.parquet", expected_size=True, lock_sha256=lock_a
+            )
+            is None
+        )
+
+        # 6. Faulty HEAD responses fail closed and are NEVER cached
+        fault_cases = [
+            ("/releases/r1/f-redir.parquet", "redirect", remote.SpicyEntitiesIntegrityError),
+            ("/releases/r1/f-503.parquet", "status_503", remote.SpicyEntitiesUnavailableError),
+            ("/releases/r1/f-noar.parquet", "no_accept_ranges", remote.SpicyEntitiesUnavailableError),
+            ("/releases/r1/f-wronglen.parquet", "wrong_length", remote.SpicyEntitiesIntegrityError),
+        ]
+        for fpath, fmode, exc_cls in fault_cases:
+            state["faults"][fpath] = fmode
+            furl = f"{origin}{fpath}"
+            before = head_counts.get(fpath, 0)
+            with pytest.raises(exc_cls):
+                remote._preflight_range_url(furl, expected_size=10, lock_sha256=lock_a)
+            with pytest.raises(exc_cls):
+                remote._preflight_range_url(furl, expected_size=10, lock_sha256=lock_a)
+            assert head_counts.get(fpath, 0) == before + 2
+
+        # 6a. Malformed Content-Length header fails closed AND missing Content-Length is never cached (P1-2)
+        badlen_hits = 0
+        missing_len_hits = 0
+
+        def _header_edge_handler(req: Any) -> Any:
+            nonlocal badlen_hits, missing_len_hits
+            if str(req.url).endswith("/f-badlen.parquet"):
+                badlen_hits += 1
+                return remote.httpx.Response(200, headers={"Accept-Ranges": "bytes", "Content-Length": "not-an-int"})
+            missing_len_hits += 1
+            return remote.httpx.Response(200, headers={"Accept-Ranges": "bytes"})
+
+        remote.clear_spicyentities_remote_cache()
+        monkeypatch.setattr(
+            remote.httpx,
+            "Client",
+            lambda **kw: orig_client_cls(transport=remote.httpx.MockTransport(_header_edge_handler), **kw),
+        )
+        badlen_url = f"{origin}/releases/r1/f-badlen.parquet"
+        with pytest.raises(remote.SpicyEntitiesIntegrityError, match="Malformed Content-Length"):
+            remote._preflight_range_url(badlen_url, expected_size=10, lock_sha256=lock_a)
+        with pytest.raises(remote.SpicyEntitiesIntegrityError, match="Malformed Content-Length"):
+            remote._preflight_range_url(badlen_url, expected_size=10, lock_sha256=lock_a)
+        assert badlen_hits == 2
+
+        missing_len_url = f"{origin}/releases/r1/f-nolen.parquet"
+        remote._preflight_range_url(missing_len_url, expected_size=10, lock_sha256=lock_a)
+        remote._preflight_range_url(missing_len_url, expected_size=10, lock_sha256=lock_a)
+        assert missing_len_hits == 2
+        assert (lock_a, missing_len_url, 10) not in remote._range_head_preflight_cache
+
+        remote.clear_spicyentities_remote_cache()
+        monkeypatch.setattr(remote.httpx, "Client", _SpyClient)
+        created_clients.clear()
+        closed_clients.clear()
+        # Re-warm pooled client for parallel batch test + teardown assertions below
+        remote._preflight_range_url(urls[0], expected_size=sizes[urls[0]], lock_sha256=lock_a)
+        assert len(created_clients) == 1
+
+        # 6b. In parallel batch: IntegrityError > TimeoutError > UnavailableError
+        with pytest.raises(remote.SpicyEntitiesIntegrityError, match="redirect"):
+            remote._preflight_range_urls_parallel(
+                [f"{origin}/releases/r1/f-503.parquet", f"{origin}/releases/r1/f-redir.parquet"],
+                expected_sizes={
+                    f"{origin}/releases/r1/f-503.parquet": 10,
+                    f"{origin}/releases/r1/f-redir.parquet": 10,
+                },
+                lock_sha256=lock_a,
+                timeout_seconds=5.0,
+            )
+
+        orig_pf2 = remote._preflight_range_url
+        prio_barrier = threading.Barrier(2, timeout=2.0)
+
+        def _prio_pf(u: str, **kw: Any) -> None:
+            prio_barrier.wait()
+            if u.endswith("/prio-timeout.parquet"):
+                raise TimeoutError("timed out")
+            if u.endswith("/prio-503.parquet"):
+                raise remote.SpicyEntitiesUnavailableError("503")
+            if u.endswith("/prio-redir.parquet"):
+                raise remote.SpicyEntitiesIntegrityError("302")
+            orig_pf2(u, **kw)
+
+        monkeypatch.setattr(remote, "_preflight_range_url", _prio_pf)
+        with pytest.raises(TimeoutError, match="timed out"):
+            remote._preflight_range_urls_parallel(
+                [f"{origin}/releases/r1/prio-503.parquet", f"{origin}/releases/r1/prio-timeout.parquet"],
+                expected_sizes=None,
+                lock_sha256=lock_a,
+                timeout_seconds=5.0,
+            )
+        prio_barrier.reset()
+        with pytest.raises(remote.SpicyEntitiesIntegrityError, match="302"):
+            remote._preflight_range_urls_parallel(
+                [f"{origin}/releases/r1/prio-timeout.parquet", f"{origin}/releases/r1/prio-redir.parquet"],
+                expected_sizes=None,
+                lock_sha256=lock_a,
+                timeout_seconds=5.0,
+            )
+        monkeypatch.setattr(remote, "_preflight_range_url", orig_pf2)
+
+        # 7. clear_spicyentities_remote_cache() defers close on active borrower, blocks stale write-back (P1-5),
+        #    and isolates client.close() failures so hooks still execute (P2-2).
+        remote.clear_spicyentities_remote_cache()
+        assert len(closed_clients) == 1
+        assert not remote._range_head_clients
+        assert not remote._range_head_preflight_cache
+
+        inflight_url = urls[4]
+        state["block_path"] = "/releases/r1/part-4.parquet"
+        state["block_entered"].clear()
+        state["block_release"].clear()
+        inflight_err: list[BaseException] = []
+
+        def _inflight_head() -> None:
+            try:
+                remote._preflight_range_url(inflight_url, expected_size=sizes[inflight_url], lock_sha256="e" * 64)
+            except BaseException as exc:
+                inflight_err.append(exc)
+
+        t_inflight = threading.Thread(target=_inflight_head, daemon=True)
+        t_inflight.start()
+        assert state["block_entered"].wait(3.0)
+        closed_before_clear = len(closed_clients)
+        remote.clear_spicyentities_remote_cache()
+        # Still active -> MUST NOT close yet
+        assert len(closed_clients) == closed_before_clear
+        state["block_release"].set()
+        t_inflight.join(3.0)
+        assert not inflight_err
+        # Retired client closes upon borrower exit, and pre-clear entry MUST NOT repopulate cache
+        assert len(closed_clients) == closed_before_clear + 1
+        assert ("e" * 64, inflight_url, sizes[inflight_url]) not in remote._range_head_preflight_cache
+        state["block_path"] = None
+
+        hook_ran: list[bool] = []
+        remote.register_cache_clear_hook(lambda: hook_ran.append(True))
+
+        class _BoomCloseClient(orig_client_cls):
+            def close(self) -> None:
+                super().close()
+                raise RuntimeError("close boom")
+
+        monkeypatch.setattr(remote.httpx, "Client", _BoomCloseClient)
+        remote._preflight_range_url(urls[0], expected_size=sizes[urls[0]], lock_sha256=lock_a)
+        remote.clear_spicyentities_remote_cache()
+        assert hook_ran == [True]
+        assert not remote._range_head_clients
+        monkeypatch.setattr(remote.httpx, "Client", _SpyClient)
+        remote._cache_clear_hooks[:] = [h for h in remote._cache_clear_hooks if h.__name__ != "<lambda>"]
+
+        # Confirm clearing forces fresh HEAD calls
+        created_clients.clear()
+        remote._preflight_range_url(urls[0], expected_size=sizes[urls[0]], lock_sha256=lock_a)
+        assert len(created_clients) == 1
+        assert head_counts["/releases/r1/part-0.parquet"] >= 5
+
+        # 8. Real LRU eviction + promotion exercised through _preflight_range_url (P1-8)
+        remote.clear_spicyentities_remote_cache()
+        monkeypatch.setattr(remote, "MAX_RANGE_PREFLIGHT_CACHE_ENTRIES", 3)
+        p_counts_before = {i: head_counts.get(f"/releases/r1/part-{i}.parquet", 0) for i in range(4)}
+        for i in (0, 1, 2):
+            remote._preflight_range_url(urls[i], expected_size=sizes[urls[i]], lock_sha256=lock_a)
+        # Re-hit part-0 to promote it ahead of part-1
+        remote._preflight_range_url(urls[0], expected_size=sizes[urls[0]], lock_sha256=lock_a)
+        assert head_counts["/releases/r1/part-0.parquet"] == p_counts_before[0] + 1
+        # Insert part-3 -> must evict least-recently-used part-1, keeping part-0
+        remote._preflight_range_url(urls[3], expected_size=sizes[urls[3]], lock_sha256=lock_a)
+        assert len(remote._range_head_preflight_cache) == 3
+        remote._preflight_range_url(urls[0], expected_size=sizes[urls[0]], lock_sha256=lock_a)
+        assert head_counts["/releases/r1/part-0.parquet"] == p_counts_before[0] + 1  # still cached
+        remote._preflight_range_url(urls[1], expected_size=sizes[urls[1]], lock_sha256=lock_a)
+        assert head_counts["/releases/r1/part-1.parquet"] == p_counts_before[1] + 2  # evicted & re-fetched
+    finally:
+        httpd.shutdown()
+        httpd.server_close()
+        remote.clear_spicyentities_remote_cache()
+
+
+def test_ss_xpkn_dossier_cold_wait_pruning_fallback_and_head_memo_parity(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """Verify cold-start resolver wait delivers real org_kind pruning, fail-closed errors, and zero repeat preflights."""
+    import threading
+    import time
+    from spicy_regs.runtime_bounds import RequestBound
+
+    monkeypatch.setenv("SPICYENTITIES_ALLOW_LOOPBACK_HTTP", "1")
+    remote.clear_spicyentities_remote_cache()
+
+    # Helper unit checks for _resolver_cold_wait_seconds and _wait_for_resolver_if_preparing (P1-6, P2-2, P2-3)
+    for bad_env in ("nan", "inf", "-inf", "-1", "abc", "0"):
+        monkeypatch.setenv("SPICYENTITIES_RESOLVER_COLD_WAIT_SECONDS", bad_env)
+        assert power._resolver_cold_wait_seconds() == 0.0
+    monkeypatch.delenv("SPICYENTITIES_RESOLVER_COLD_WAIT_SECONDS", raising=False)
+    assert power._resolver_cold_wait_seconds() == power.DEFAULT_RESOLVER_COLD_WAIT_SECONDS
+
+    class _CountingWaitResolver:
+        def __init__(self) -> None:
+            self.wait_calls = 0
+
+        @property
+        def is_ready(self) -> bool:
+            return False
+
+        @property
+        def is_preparing(self) -> bool:
+            return True
+
+        def wait_ready(self, timeout_seconds: float) -> bool:
+            self.wait_calls += 1
+            return False
+
+    cw_res = _CountingWaitResolver()
+    pre_cancel = threading.Event()
+    pre_cancel.set()
+    assert power._wait_for_resolver_if_preparing(cw_res, 5.0, cancel=pre_cancel) is False
+    for bad_t in (float("nan"), float("inf"), float("-inf"), -1.0, 0.0, True):
+        assert power._wait_for_resolver_if_preparing(cw_res, bad_t) is False  # type: ignore[arg-type]
+    assert cw_res.wait_calls == 0
+
+    # remaining_timeout caps cold wait
+    seen_budgets: list[float] = []
+
+    class _BudgetSpyResolver:
+        @property
+        def is_ready(self) -> bool:
+            return False
+
+        @property
+        def is_preparing(self) -> bool:
+            return True
+
+        def wait_ready(self, timeout_seconds: float) -> bool:
+            seen_budgets.append(timeout_seconds)
+            return False
+
+    with RequestBound(0.15, "short").scope():
+        power._wait_for_resolver_if_preparing(_BudgetSpyResolver(), 5.0)
+    assert len(seen_budgets) == 1 and seen_budgets[0] <= 0.16
+
+    srv_root = tmp_path / "srv"
+    srv_root.mkdir()
+    with _serve_root_with_range(srv_root) as (origin, seen_log):
+        _write_rich_v2_publication(srv_root, base_url=origin)
+        ptr = _attach_wavea_artifacts(srv_root, base_url=origin)
+        pub_unpartitioned = remote.load_spicyentities_publication(pointer_url=ptr)
+
+        # Build a REAL org_kind-partitioned organizations table (corporation vs state_registered_entity)
+        # so cold-wait pruning assertions are strictly non-vacuous (P1-8)!
+        se_root = srv_root / "spicyentities"
+        pub_doc = json.loads((se_root / "publication.v2.json").read_text(encoding="utf-8"))
+        prefix = pub_doc["prefix"]
+        rel_dir = se_root / prefix
+        part_base = rel_dir / "organizations"
+        corp_dir = part_base / "org_kind=corporation"
+        state_dir = part_base / "org_kind=state_registered_entity"
+        corp_dir.mkdir(parents=True)
+        state_dir.mkdir(parents=True)
+        with duckdb.connect() as con:
+            con.execute(
+                f"""
+                COPY (
+                    SELECT * FROM read_parquet('{rel_dir / "organizations.parquet"}')
+                    WHERE org_kind = 'corporation'
+                ) TO '{corp_dir / "part-00.parquet"}' (FORMAT PARQUET)
+                """
+            )
+            con.execute(
+                f"""
+                COPY (
+                    SELECT 'org:state_other'::VARCHAR AS org_id, 'State Only LLC'::VARCHAR AS canonical_name,
+                           'state_registered_entity'::VARCHAR AS org_kind, NULL::VARCHAR AS parent_org_id,
+                           'VA'::VARCHAR AS state, 'US'::VARCHAR AS country, 'active'::VARCHAR AS status,
+                           'publishable'::VARCHAR AS audience
+                ) TO '{state_dir / "part-00.parquet"}' (FORMAT PARQUET)
+                """
+            )
+        corp_bytes = (corp_dir / "part-00.parquet").read_bytes()
+        state_bytes = (state_dir / "part-00.parquet").read_bytes()
+        corp_rel = f"{prefix}/organizations/org_kind=corporation/part-00.parquet"
+        state_rel = f"{prefix}/organizations/org_kind=state_registered_entity/part-00.parquet"
+        pub_doc["tables"]["organizations"] = {
+            "audience": "publishable",
+            "partitionKeys": ["org_kind"],
+            "rows": pub_doc["tables"]["organizations"]["rows"] + 1,
+            "bytes": len(corp_bytes) + len(state_bytes),
+            "parts": [
+                {
+                    "partId": "org_kind=corporation",
+                    "partitionValues": {"org_kind": "corporation"},
+                    "path": corp_rel,
+                    "url": f"{se_root.as_posix().replace(srv_root.as_posix(), origin)}/{corp_rel}",
+                    "sha256": sha256(corp_bytes).hexdigest(),
+                    "rows": pub_doc["tables"]["organizations"]["rows"],
+                    "bytes": len(corp_bytes),
+                },
+                {
+                    "partId": "org_kind=state_registered_entity",
+                    "partitionValues": {"org_kind": "state_registered_entity"},
+                    "path": state_rel,
+                    "url": f"{se_root.as_posix().replace(srv_root.as_posix(), origin)}/{state_rel}",
+                    "sha256": sha256(state_bytes).hexdigest(),
+                    "rows": 1,
+                    "bytes": len(state_bytes),
+                },
+            ],
+        }
+        (se_root / "publication.v2.json").write_bytes(json.dumps(pub_doc).encode("utf-8"))
+        remote.clear_spicyentities_remote_cache()
+        pub_full = remote.load_spicyentities_publication(pointer_url=ptr)
+        pub_no_graph = remote.SpicyEntitiesPublication(
+            pointer_url=pub_full.pointer_url,
+            base_url=pub_full.base_url,
+            prefix=pub_full.prefix,
+            release_id=pub_full.release_id,
+            lock_sha256=pub_full.lock_sha256,
+            published_at=pub_full.published_at,
+            statutory_notice=pub_full.statutory_notice,
+            privacy_audit=dict(pub_full.privacy_audit),
+            tables=dict(pub_full.tables),
+            fetched_at=pub_full.fetched_at,
+            schema_version=pub_full.schema_version,
+            graph_artifacts=None,
+            derived_tables=pub_full.derived_tables,
+        )
+        baseline = power.query_entity_dossier(
+            entity_id="org:sub1",
+            cache_dir=tmp_path / "cache_base",
+            resolver=None,
+            enable_http_range=False,
+            _publication=pub_no_graph,
+        )
+        rel_id = pub_full.release_id
+
+        class _PreparingResolver:
+            def __init__(
+                self,
+                *,
+                ready_after: float | None,
+                preparing: bool = True,
+                initially_ready: bool = False,
+                wait_error: BaseException | None = None,
+            ):
+                self._ready_event = threading.Event()
+                self._ready = initially_ready
+                self._preparing = preparing
+                self._wait_error = wait_error
+                self.wait_calls = 0
+                self.cancelled = False
+                if initially_ready or not preparing:
+                    self._ready_event.set()
+                elif ready_after is not None:
+                    def _finish() -> None:
+                        time.sleep(ready_after)
+                        self._ready = True
+                        self._preparing = False
+                        self._ready_event.set()
+
+                    threading.Thread(target=_finish, daemon=True).start()
+
+            @property
+            def is_ready(self) -> bool:
+                return self._ready
+
+            @property
+            def is_preparing(self) -> bool:
+                return self._preparing
+
+            def wait_ready(self, timeout_seconds: float, *, cancel: threading.Event | None = None) -> bool:
+                self.wait_calls += 1
+                if self._wait_error is not None:
+                    raise self._wait_error
+                if self._ready:
+                    return True
+                if not self._preparing or timeout_seconds <= 0:
+                    return self._ready
+                end = time.monotonic() + timeout_seconds
+                while not self._ready_event.is_set():
+                    if cancel is not None and cancel.is_set():
+                        self.cancelled = True
+                        return self._ready
+                    left = end - time.monotonic()
+                    if left <= 0:
+                        break
+                    self._ready_event.wait(timeout=min(0.02, left))
+                return self._ready
+
+            def resolve(self, **kw: Any) -> dict[str, Any]:
+                if not self._ready:
+                    return {"status": "unavailable", "reason": "warming"}
+                eid = kw.get("source_identifier")
+                return {
+                    "verdict": "MATCH",
+                    "release_id": rel_id,
+                    "entity_id": eid,
+                    "current_entity_id": eid,
+                    "entity_kind": "organization",
+                    "org_kind": "corporation",
+                }
+
+        # 1. Cold start where resolver finishes within budget: REAL org_kind shard pruning + exact parity!
+        preflight_calls: list[str] = []
+        orig_borrow = remote._borrow_range_head_client
+
+        @contextmanager
+        def _spy_borrow(url: str):
+            preflight_calls.append(url)
+            with orig_borrow(url) as client:
+                yield client
+
+        monkeypatch.setattr(remote, "_borrow_range_head_client", _spy_borrow)
+        monkeypatch.setenv("SPICYENTITIES_RESOLVER_COLD_WAIT_SECONDS", "1.5")
+        remote.clear_spicyentities_remote_cache()
+        seen_log.clear()
+        res_fast = _PreparingResolver(ready_after=0.12)
+        cold_doc = power.query_entity_dossier(
+            entity_id="org:sub1",
+            cache_dir=tmp_path / "cache_cold_range",
+            resolver=res_fast,
+            enable_http_range=True,
+            allow_loopback_http=True,
+            _publication=pub_full,
+        )
+        cold_heads = [p for m, p, s, _ in seen_log if m == "HEAD" and s == 200]
+        cold_preflight_count = len(preflight_calls)
+        assert res_fast.wait_calls == 1
+        assert cold_preflight_count > 0
+        # Non-vacuous check: target org_kind shard WAS fetched AND sibling shard WAS pruned!
+        assert any("organizations/org_kind=corporation/part-00.parquet" in p for p in cold_heads)
+        assert not any("organizations/org_kind=state_registered_entity/" in p for p in cold_heads)
+        assert {k: v for k, v in cold_doc.items() if k != "provenance"} == {
+            k: v for k, v in baseline.items() if k != "provenance"
+        }
+
+        # 2. Second Range dossier on same lock_sha256 (fresh cache dir!) issues ZERO repeat preflight HEADs!
+        preflight_calls.clear()
+        seen_log.clear()
+        warm_doc = power.query_entity_dossier(
+            entity_id="org:sub1",
+            cache_dir=tmp_path / "cache_warm_range_empty",
+            resolver=res_fast,
+            enable_http_range=True,
+            allow_loopback_http=True,
+            _publication=pub_full,
+        )
+        warm_heads = [p for m, p, _, _ in seen_log if m == "HEAD"]
+        assert preflight_calls == []
+        assert len(warm_heads) == len(cold_heads) - cold_preflight_count
+        assert {k: v for k, v in warm_doc.items() if k != "provenance"} == {
+            k: v for k, v in baseline.items() if k != "provenance"
+        }
+
+        # 3. Hydration timeout falls back cleanly without raising and keeps full parity
+        monkeypatch.setenv("SPICYENTITIES_RESOLVER_COLD_WAIT_SECONDS", "0.1")
+        res_slow = _PreparingResolver(ready_after=None, preparing=True)
+        fb_doc = power.query_entity_dossier(
+            entity_id="org:sub1",
+            cache_dir=tmp_path / "cache_timeout_fb",
+            resolver=res_slow,
+            enable_http_range=True,
+            allow_loopback_http=True,
+            _publication=pub_full,
+        )
+        assert res_slow.wait_calls == 1
+        assert {k: v for k, v in fb_doc.items() if k != "provenance"} == {
+            k: v for k, v in baseline.items() if k != "provenance"
+        }
+
+        # 4. Failed / disabled / person / cold_wait=0 / unpartitioned organizations never wait (P2-1)
+        res_failed = _PreparingResolver(ready_after=None, preparing=False)
+        power.query_entity_dossier(
+            entity_id="org:sub1",
+            cache_dir=tmp_path / "cache_failed_fb",
+            resolver=res_failed,
+            enable_http_range=True,
+            allow_loopback_http=True,
+            _publication=pub_full,
+        )
+        assert res_failed.wait_calls == 0
+
+        res_person = _PreparingResolver(ready_after=None, preparing=True)
+        monkeypatch.setenv("SPICYENTITIES_RESOLVER_COLD_WAIT_SECONDS", "1.5")
+        power.query_entity_dossier(
+            entity_id="person:p1",
+            cache_dir=tmp_path / "cache_person",
+            resolver=res_person,
+            enable_http_range=True,
+            allow_loopback_http=True,
+            _publication=pub_full,
+        )
+        assert res_person.wait_calls == 0
+
+        res_unpart = _PreparingResolver(ready_after=None, preparing=True)
+        power.query_entity_dossier(
+            entity_id="org:sub1",
+            cache_dir=tmp_path / "cache_unpart",
+            resolver=res_unpart,
+            enable_http_range=True,
+            allow_loopback_http=True,
+            _publication=pub_unpartitioned,
+        )
+        assert res_unpart.wait_calls == 0
+
+        monkeypatch.setenv("SPICYENTITIES_RESOLVER_COLD_WAIT_SECONDS", "0")
+        res_disabled = _PreparingResolver(ready_after=None, preparing=True)
+        power.query_entity_dossier(
+            entity_id="org:sub1",
+            cache_dir=tmp_path / "cache_zero_wait",
+            resolver=res_disabled,
+            enable_http_range=True,
+            allow_loopback_http=True,
+            _publication=pub_full,
+        )
+        assert res_disabled.wait_calls == 0
+
+        # 4b. Range -> cache fallback only waits ONCE via shared _wait_state (P2-1)
+        monkeypatch.setenv("SPICYENTITIES_RESOLVER_COLD_WAIT_SECONDS", "0.1")
+        res_fb_once = _PreparingResolver(ready_after=None, preparing=True)
+        orig_read_table = power._read_table_with_strategy
+        failed_once = {"done": False}
+
+        def _fail_org_range_once(*args: Any, **kw: Any) -> Any:
+            if kw.get("use_range") and args[1] == "organizations" and not failed_once["done"]:
+                failed_once["done"] = True
+                raise remote.SpicyEntitiesUnavailableError("transient range error")
+            return orig_read_table(*args, **kw)
+
+        monkeypatch.setattr(power, "_read_table_with_strategy", _fail_org_range_once)
+        power.query_entity_dossier(
+            entity_id="org:sub1",
+            cache_dir=tmp_path / "cache_fb_once",
+            resolver=res_fb_once,
+            enable_http_range=True,
+            allow_loopback_http=True,
+            _publication=pub_full,
+        )
+        assert res_fb_once.wait_calls == 1
+        monkeypatch.setattr(power, "_read_table_with_strategy", orig_read_table)
+
+        # 5. Missing entity cancels overlapping waiter promptly instead of blocking full cold_wait
+        monkeypatch.setenv("SPICYENTITIES_RESOLVER_COLD_WAIT_SECONDS", "3.0")
+        res_missing = _PreparingResolver(ready_after=None, preparing=True)
+        t0 = time.monotonic()
+        missing = power.query_entity_dossier(
+            entity_id="org:does_not_exist",
+            cache_dir=tmp_path / "cache_missing",
+            resolver=res_missing,
+            enable_http_range=True,
+            allow_loopback_http=True,
+            _publication=pub_full,
+        )
+        assert missing["found"] is False
+        assert time.monotonic() - t0 < 1.0
+
+        # 6. SpicyEntitiesAudienceError from overlapped wait_ready propagates fail-closed on early exit
+        #    AND when entity_resolution raises SpicyEntitiesUnavailableError (P1-1)!
+        res_aud_err = _PreparingResolver(
+            ready_after=None,
+            preparing=True,
+            wait_error=remote.SpicyEntitiesAudienceError("poisoned audience"),
+        )
+        with pytest.raises(remote.SpicyEntitiesAudienceError, match="poisoned audience"):
+            power.query_entity_dossier(
+                entity_id="org:does_not_exist",
+                cache_dir=tmp_path / "cache_aud_early",
+                resolver=res_aud_err,
+                enable_http_range=True,
+                allow_loopback_http=True,
+                _publication=pub_full,
+            )
+
+        def _er_unavailable(*args: Any, **kw: Any) -> Any:
+            if kw.get("use_range") and args[1] == "entity_resolution":
+                raise remote.SpicyEntitiesUnavailableError("er 503")
+            return orig_read_table(*args, **kw)
+
+        monkeypatch.setattr(power, "_read_table_with_strategy", _er_unavailable)
+        with pytest.raises(remote.SpicyEntitiesAudienceError, match="poisoned audience"):
+            power.query_entity_dossier(
+                entity_id="org:sub1",
+                cache_dir=tmp_path / "cache_aud_er_err",
+                resolver=res_aud_err,
+                enable_http_range=True,
+                allow_loopback_http=True,
+                _publication=pub_full,
+            )
+        monkeypatch.setattr(power, "_read_table_with_strategy", orig_read_table)
+
+        # 7. Parallel _fetch_summaries never masks IntegrityError behind sibling UnavailableError (P1-7)
+        org_range_calls = 0
+
+        def _summary_prio_fault(*args: Any, **kw: Any) -> Any:
+            nonlocal org_range_calls
+            tname = args[1]
+            if kw.get("use_range") and tname == "organizations":
+                org_range_calls += 1
+                if org_range_calls >= 2:
+                    raise remote.SpicyEntitiesUnavailableError("org 503")
+            if kw.get("use_range") and tname == "people":
+                raise remote.SpicyEntitiesIntegrityError("people 302")
+            return orig_read_table(*args, **kw)
+
+        monkeypatch.setattr(power, "_read_table_with_strategy", _summary_prio_fault)
+        with pytest.raises(remote.SpicyEntitiesIntegrityError, match="people 302"):
+            power.query_entity_dossier(
+                entity_id="org:sub1",
+                cache_dir=tmp_path / "cache_summary_prio",
+                resolver=None,
+                enable_http_range=True,
+                allow_loopback_http=True,
+                _publication=pub_full,
+            )
+        assert org_range_calls >= 2
+        monkeypatch.setattr(power, "_read_table_with_strategy", orig_read_table)
+
 

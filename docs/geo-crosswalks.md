@@ -20,6 +20,8 @@ HUD's ZIP-to-district file still puts some ZIP Codes on district lines from befo
 
 `district_method` says which method a row used. A ZIP keeps HUD's own district rows (`hud_district_file`) when any of its tracts can't be placed, when HUD says it has no district, such as Wake Island, or when only HUD's main district passes the housing check below. HUD's tract numbers for Connecticut use the new planning regions, so tracts are matched by state and tract number; a number that two tracts share is never guessed.
 
+HUD lists nine ZIP Codes only in its ZIP-to-county file: 96799 in American Samoa, 96950, 96951 and 96952 in the Northern Mariana Islands, 20388 and 56998 in Washington, DC, 82002 and 82010 in Cheyenne, and 99811 in Juneau. Each of those states and territories is one district, so the county is enough (`hud_county_file`). The rows have no `census_housing_share`.
+
 `census_housing_share` holds the share of the ZIP area's 2020 housing in that district, as a check. Where the main district would hold under 5% of it, no row has `is_primary_cd = TRUE`. The build stops if that happens for more than 1% of ZIP Codes. `hud_primary_district_geoid` keeps what HUD's district file said.
 
 The table describes the 119th Congress, which ends on January 3, 2027. Several states have new districts after that. Even a correct table can't say who represents one person in a ZIP Code that crosses lines; that needs the street address.

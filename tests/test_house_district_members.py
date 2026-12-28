@@ -152,3 +152,10 @@ def test_both_congresses_of_a_puerto_rico_term_lead_to_the_one_election():
     rows = seat_rows([], [_term("P", "2017-01-03", "2021-01-03", "PR", "0"), _term("Q", "2025-01-03", "2029-01-03", "PR", "0")])
     assert [(r["congress"], r["election_year"], r["contest_year"], r["contest_term"]) for r in rows] == [
         (115, 2016, 2016, "full"), (116, 2016, 2016, "full"), (119, 2024, 2024, "full"), (120, 2024, 2024, "full")]
+
+
+def test_a_puerto_rico_term_split_in_two_keeps_its_one_election():
+    rows = seat_rows([], [_term("P", "2021-01-03", "2023-01-03", "PR", "0"), _term("P", "2023-01-03", "2025-01-03", "PR", "0"),
+                          _term("F", "1991-01-03", "1992-03-03", "PR", "0")])
+    assert sorted((r["congress"], r["election_year"], r["contest_year"]) for r in rows) == [
+        (102, 1988, 1988), (117, 2020, 2020), (118, 2020, 2020)]

@@ -427,13 +427,15 @@
           ]
         },
         {
-          "id": "fk-house_district_members-bioguide_id_term_index-to-member_vote_terms-bioguide_id_term_index",
+          "id": "fk-house_district_members-congress_bioguide_id_term_index-to-member_vote_terms-congress_bioguide_id_term_index",
           "type": "foreignKey",
           "from": [
+            "house_district_members.congress",
             "house_district_members.bioguide_id",
             "house_district_members.term_index"
           ],
           "to": [
+            "member_vote_terms.congress",
             "member_vote_terms.bioguide_id",
             "member_vote_terms.term_index"
           ],
@@ -451,17 +453,17 @@
             {
               "vendor": "spicy-regs",
               "property": "baselineKeys",
-              "value": 8529
+              "value": 8534
             },
             {
               "vendor": "spicy-regs",
               "property": "baselineMissing",
-              "value": 74
+              "value": 79
             },
             {
               "vendor": "spicy-regs",
               "property": "floorPct",
-              "value": 99.1323
+              "value": 99.0742
             },
             {
               "vendor": "spicy-regs",
@@ -471,7 +473,7 @@
             {
               "vendor": "spicy-regs",
               "property": "reason",
-              "value": "The member's votes during this term. A few short terms, mostly delegates', have none."
+              "value": "The member's votes in this Congress during this term. A few short terms, and most delegates' terms, have none."
             }
           ]
         },
@@ -1646,12 +1648,12 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "088748017a365a0e53e0170b5f39b1d3f47a5fe7191c34e420aa8f3d7853bd59"
+      "value": "51dcccd948088ede1d5c5b280a5e5561cb00ee052166aadc648b057d23c4e604"
     },
     {
       "vendor": "spicy-regs",
       "property": "tableJoinsSha256",
-      "value": "be58062ef58c7243fcf74fca9ec02b92b63f49cf8989924bf5d0ddd3253252f7"
+      "value": "f153ca82a2eef333c883a64783f1eda0f84530672e5ba2e1a974f9ee03b64214"
     }
   ]
 }

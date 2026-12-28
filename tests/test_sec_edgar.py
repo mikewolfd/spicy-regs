@@ -726,3 +726,29 @@ def test_bulk_public_companies_leave_out_edgar_test_filings(tmp_path, monkeypatc
     kept = pq.read_table(generation / "sec_filings.parquet").to_pylist()
     assert {row["accession"] for row in kept} == {number for _, number, _ in own} | {"9999999997-24-800580"}
     assert pq.read_table(generation / "sec_reported_facts.parquet")["accession"].to_pylist() == [f"{real}-24-000001"]
+
+
+def test_international_figures_keep_their_currency_beside_us_ones(tmp_path, monkeypatch):
+    """A foreign company's amounts are read as reported: one row for each currency, none converted or merged."""
+    def foreign(kind, value):
+        if kind == "companyfacts":
+            units = value["facts"]["us-gaap"]["Assets"]["units"]["USD"]
+            value["facts"]["ifrs-full"] = {"Assets": {
+                "label": "Assets", "description": None,
+                "units": {"JPY": [{**units[0], "val": 90_114_296_000_000}], "USD": [{**units[0], "val": 595_000_000_000}]},
+            }}
+
+    raw, selection = sources(tmp_path, monkeypatch, mutate=foreign)
+    build(selection, [*CONCEPTS, ("ifrs-full", "Assets")], tmp_path / "build",
+          fact_start="2000-01-01", fact_end="2024-12-31", archive_root=raw)
+    with connection(tmp_path / "build" / "generation") as con:
+        rows = con.execute("select unit, value_text from sec_reported_facts where taxonomy = 'ifrs-full' order by unit").fetchall()
+        assert rows == [("JPY", "90114296000000"), ("USD", "595000000000")]
+        assert con.execute("select count(*) from sec_reported_facts where taxonomy = 'us-gaap' and concept = 'Assets'").fetchone()[0]
+
+
+def test_the_weekly_refresh_reads_the_same_figures_under_both_accounting_rules():
+    workflow = (Path(__file__).parents[1] / ".github/workflows/refresh-sec-edgar.yml").read_text()
+    for concept in ("us-gaap:Assets", "us-gaap:Revenues", "us-gaap:ProfitLoss", "us-gaap:EarningsPerShareDiluted",
+                    "ifrs-full:Assets", "ifrs-full:Revenue", "ifrs-full:ProfitLoss", "ifrs-full:DilutedEarningsLossPerShare"):
+        assert f"--concept {concept} " in workflow

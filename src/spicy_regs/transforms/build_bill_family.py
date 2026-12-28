@@ -11,6 +11,7 @@ from __future__ import annotations
 import functools
 import json
 import os
+import time
 from collections import Counter
 from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
@@ -1252,12 +1253,26 @@ def _comparable_entry(held: BulkListingEntry | None, congress: int, bill_type: s
     return None
 
 
+MALFORMED_ARCHIVE_WAIT_SECONDS = 60
+
+
 def _acquire_archive(acquirer: BulkStatusSource, congress: int, bill_type: str, held: BulkListingEntry | None) -> Any:
-    """One folder's archive, skipping the zip when the retained entry still describes it."""
+    """One folder's archive, skipping the zip when the retained entry still describes it.
+
+    GovInfo sometimes answers with a file that isn't a zip (the nights of 2026-12-25 and 12-27, each fine on the next
+    run), so a malformed archive is asked for once more before it fails the run.
+    """
     entry = _comparable_entry(held, congress, bill_type)
-    if entry is None:
-        return acquirer.acquire(congress, bill_type)
-    return acquirer.acquire(congress, bill_type, unchanged_since=entry)
+    acquire = functools.partial(acquirer.acquire, congress, bill_type, **({"unchanged_since": entry} if entry else {}))
+    try:
+        return acquire()
+    except BillSourceError as error:
+        if "archive is malformed" not in str(error):
+            raise
+        logger.warning("Bill family: {} {} archive is malformed; asking once more in {}s", congress, bill_type,
+                       MALFORMED_ARCHIVE_WAIT_SECONDS)
+        time.sleep(MALFORMED_ARCHIVE_WAIT_SECONDS)
+        return acquire()
 
 
 def _retained_entry(acquirer: BulkStatusSource, acquisition: Any, congress: int, bill_type: str) -> dict | None:

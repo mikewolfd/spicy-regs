@@ -40,7 +40,7 @@ import urllib.request
 import pyarrow as pa
 import pyarrow.parquet as pq
 
-from spicy_regs import key_index, odcs_contracts
+from spicy_regs import key_index, odcs_contracts, table_joins
 from spicy_regs.sources import cloudflare, publication as pub, r2
 
 BRIDGE_PREFIX = "ddk-catalogs/spicy-regs"
@@ -691,6 +691,19 @@ _TABLE_SCOPE_GUIDANCE: dict[str, _TableScopeGuidance] = {
             "service_end is the day the term is due to end unless the member left early. Election results here "
             "cover 2016 to 2022 only. election_year alone leads to the contest for the whole Congress, "
             "even for a member who won a special election; contest_year and contest_term lead to their own."
+        ),
+    },
+    "sec_reported_facts": {
+        "usage": (
+            "Pick one unit, one concept and one period before you compare companies. The unit is the currency, "
+            "such as USD, EUR or JPY, and nothing is converted. Companies under US accounting use us-gaap concepts "
+            "such as Revenues and NetIncomeLoss; many foreign ones use ifrs-full concepts such as Revenue and "
+            "ProfitLoss."
+        ),
+        "limitations": (
+            "Never add or rank amounts across units: a figure in yen looks far larger than the same value in dollars. "
+            "The same figure can appear in several filings. US and international accounting define some figures "
+            "differently. A missing company or figure doesn't mean it reported none."
         ),
     },
     "cms_part_d_drug_spending": {
@@ -3662,7 +3675,14 @@ def _extract_ddk_relationships(
         if not compatible:
             continue
 
+        if f"{child}.{'+'.join(child_cols)} -> {parent}.{'+'.join(parent_cols)}" in table_joins.NOT_IN_CATALOG:
+            continue
         rel_id = f"urn:spicy-regs:rel:{child}:{'.'.join(child_cols)}:to:{parent}:{'.'.join(parent_cols)}"
+        child_filter = sorted((join.get("child_filter") or {}).items())
+        if any(field not in props_by_table[child] for field, _ in child_filter):
+            continue  # Without its condition the link would also run on rows it isn't meant for.
+        if child_filter:
+            rel_id += ":when:" + ".".join(field for field, _ in child_filter)
         if rel_id in seen_ids:
             continue
         seen_ids.add(rel_id)
@@ -3694,12 +3714,13 @@ def _extract_ddk_relationships(
 
         reason_text = str(join.get("reason") or "").strip()
         meaning = reason_text or f"Join {child}({', '.join(child_cols)}) to {parent}({', '.join(parent_cols)})."
+        source: dict[str, Any] = {
+            "dataset": _normalize_dataset_alias(child),
+            "paths": [[{"field": col}] for col in child_cols],
+        }
         rel_doc: dict[str, Any] = {
             "id": rel_id,
-            "source": {
-                "dataset": _normalize_dataset_alias(child),
-                "paths": [[{"field": col}] for col in child_cols],
-            },
+            "source": source,
             "target": {
                 "dataset": _normalize_dataset_alias(parent),
                 "paths": [[{"field": col}] for col in parent_cols],
@@ -3711,6 +3732,9 @@ def _extract_ddk_relationships(
             "meaning": meaning,
             "nulls": "skip",
         }
+        if child_filter:
+            clauses = [{"field": field, "equals": value} for field, value in child_filter]
+            source["when"] = clauses[0] if len(clauses) == 1 else {"all": clauses}
         if unresolved_reason is not None:
             rel_doc["unresolvedReason"] = unresolved_reason
         relationships.append(rel_doc)

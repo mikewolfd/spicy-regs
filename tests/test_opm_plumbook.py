@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import pyarrow.parquet as pq
 import pytest
 
 from spicy_regs.pipelines.opm_plumbook import build as build_plum_pipeline
-from spicy_regs.transforms.build_opm_plumbook import TABLE, build_opm_plumbook
+from spicy_regs.transforms.build_opm_plumbook import TABLE, build_opm_plumbook, published_ids, with_departures
 
 SPA_URL = "https://www.opm.gov/about-us/open-government/plum-reporting/plum-data-2024.csv"
 PDF_URL = "https://www.govinfo.gov/content/pkg/GPO-PLUMBOOK-2024/pdf/GPO-PLUMBOOK-2024.pdf"
@@ -112,3 +113,50 @@ def test_opm_plumbook_transform_refuses_career_and_vacant(tmp_path: Path) -> Non
             ],
             tmp_path,
         )
+
+
+@pytest.mark.parametrize("source_format", ["opm_spa_csv", "opm_spa_json"])
+def test_an_appointee_who_left_keeps_the_departure_date_and_row_id(tmp_path: Path, source_format: str) -> None:
+    from spicy_docs.sources.opm_plumbook import parse_plum_csv, parse_plum_json
+
+    names = ["Agency Name", "Position Title", "Incumbent Name", "Type of Appointment", "Position Status", "Vacate Date"]
+    source = [
+        ["Library of Congress", "Counsel", "Vacant", "PA", "Vacant", ""],  # Skipped, so rows and records don't line up.
+        ["Library of Congress", "Librarian of Congress", "Carla Hayden", "PAS", "Historical", "05/08/2025"],
+        ["Department of Energy", "Secretary", "Chris Wright", "PAS", "Filled", ""],
+    ]
+    if source_format == "opm_spa_csv":
+        body, parse = "\n".join(",".join(row) for row in [names, *source]).encode(), parse_plum_csv
+    else:
+        body, parse = json.dumps([dict(zip(names, row)) for row in source]).encode(), parse_plum_json
+    _, records, _ = parse(body, source_url=SPA_URL, observed_at=OBSERVED_AT, publication_date="2025-12-01")
+
+    before = pq.read_table(build_opm_plumbook(records, tmp_path / "before")).to_pylist()
+    after = pq.read_table(build_opm_plumbook(with_departures(records, body, source_format), tmp_path / "after")).to_pylist()
+    assert [row["position_record_id"] for row in after] == [row["position_record_id"] for row in before]
+    assert {row["incumbent_name"]: (row["position_status"], row["vacate_date"]) for row in after} == {
+        "Carla Hayden": ("Historical", "2025-05-08"), "Chris Wright": ("Filled", None)}
+
+    with pytest.raises(ValueError, match="unreadable vacate date"):
+        with_departures(records, body.replace(b"05/08/2025", b"May 2025"), source_format)
+
+
+def test_a_rebuild_keeps_the_ids_of_the_published_table(tmp_path: Path) -> None:
+    records: list[dict] = [
+        {"agency_name": "Library of Congress", "position_title": "Librarian", "incumbent_name": name,
+         "appointment_type": "PAS", "publication_date": "2025-12-01",
+         "source_locator": {"response_sha256": "sha256:" + "a" * 64, "ordinal": ordinal}}
+        for ordinal, name in [(1, "Carla Hayden"), (4, "Robert Newlen")]
+    ]
+    table = pq.read_table(build_opm_plumbook(records, tmp_path / "first"))
+    other_ids = tmp_path / "published.parquet"
+    pq.write_table(table.set_column(0, "position_record_id", [["older-a", "older-b"]]), other_ids)
+    ids = published_ids(other_ids)
+
+    rebuilt = pq.read_table(build_opm_plumbook(records, tmp_path / "again", keep_ids=ids))
+    assert published_ids(tmp_path / "again" / f"{TABLE}.parquet") == ids and rebuilt.num_rows == 2
+    with pytest.raises(ValueError, match="has 1 rows; the published table has 2"):
+        build_opm_plumbook(records[:1], tmp_path / "short", keep_ids=ids)
+    extra = {**records[0], "source_locator": {**records[0]["source_locator"], "ordinal": 9}}
+    with pytest.raises(ValueError, match="row 9 is not in the published table"):
+        build_opm_plumbook([*records, extra], tmp_path / "extra", keep_ids=ids)

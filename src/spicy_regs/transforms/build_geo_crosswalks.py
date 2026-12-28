@@ -166,6 +166,7 @@ HUD_NON_REPRESENTED_CD_CODES: frozenset[str] = frozenset({"6800"})
 METHOD_TRACT = "hud_tract_shares_on_census_blocks"
 METHOD_HUD = "hud_district_file"
 METHOD_ZIP_AREA = "census_zip_area_housing"
+METHOD_COUNTY = "hud_county_file"
 #: A main district holding less than this share of the ZIP area's 2020 housing contradicts the Census lines.
 MIN_PRIMARY_HOUSING_SHARE = 0.05
 #: Refuse a build in which more than this share of ZIPs has no main district for that reason.
@@ -961,15 +962,30 @@ def _place_by_zip_area(
     return _place_zip(tract_rows[0], totals) if tract_rows else []
 
 
+def _place_by_county(county_rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The ZIP's district where HUD's county file puts all of it in states or territories with a single one."""
+    totals: dict[str, dict[str, float]] = defaultdict(lambda: dict.fromkeys(_RATIOS, 0.0))
+    for row in county_rows:
+        # HUD writes American Samoa as county 00060.
+        code = row["source_county_geoid"]
+        district = SINGLE_DISTRICT_CD119.get(code[3:] if code in HUD_PACIFIC_COUNTY_PLACEHOLDERS else code[:2])
+        if district is None:
+            return []
+        for name in _RATIOS:
+            totals[district][name] += row[name]
+    return _place_zip(county_rows[0], totals) if county_rows else []
+
+
 def _zip_district_groups(
-    stated: ZipGroups, tracts: ZipGroups, blocks: dict[int, CensusDistrictShares]
+    stated: ZipGroups, tracts: ZipGroups, counties: ZipGroups, blocks: dict[int, CensusDistrictShares]
 ) -> dict[int, ZipGroups]:
     """Share out each ZIP's addresses by district in every Congress, from HUD's tract file and the Census lines.
 
     HUD's own ZIP-to-district file describes the 119th Congress and still puts some ZIPs on lines used before
     2023. It decides only where HUD gives a ZIP no district at all, and where its district agrees with 2020
     housing while its tracts don't. Those tracts are wrong in any Congress, so other Congresses then use the
-    housing in the ZIP's own area.
+    housing in the ZIP's own area. HUD lists a few ZIPs, such as those of American Samoa, only in its
+    county file, which is enough where the whole state or territory is one district.
     """
     by_congress: dict[int, ZipGroups] = {congress: {} for congress in blocks}
     for key in sorted(stated.keys() | tracts.keys()):
@@ -1013,6 +1029,23 @@ def _zip_district_groups(
                 }
                 for member in members
             ]
+    for key in sorted(counties.keys() - stated.keys() - tracts.keys()):
+        members = _place_by_county(counties[key])
+        for congress, shares in blocks.items() if members else ():
+            start, end = congress_dates(congress)
+            by_congress[congress][key] = [
+                {
+                    **member,
+                    "congress": congress,
+                    "congress_start": start,
+                    "congress_end": end,
+                    "district_method": METHOD_COUNTY,
+                    "census_housing_share": None,
+                    "hud_primary_district_geoid": None,
+                    "census_source_sha256": shares.sha256,
+                }
+                for member in members
+            ]
     return by_congress
 
 
@@ -1036,6 +1069,7 @@ def _kept_rows(path: Path, schema: pa.Schema) -> dict[int, list[dict[str, Any]]]
 def _build_zip_district_tables(
     hud_districts: VerifiedCorpusFile,
     hud_tracts: VerifiedCorpusFile,
+    hud_counties: VerifiedCorpusFile,
     census_blocks: dict[int, VerifiedCorpusFile],
     *,
     cd119_destination: Path,
@@ -1049,7 +1083,8 @@ def _build_zip_district_tables(
     """
     stated, _ = _read_hud_zip_groups(hud_districts, kind="zip_cd119", expected_period=expected_period)
     tracts, _ = _read_hud_zip_groups(hud_tracts, kind="zip_tract", expected_period=expected_period)
-    for kind, groups_read in (("zip_cd119", stated), ("zip_tract", tracts)):
+    counties, _ = _read_hud_zip_groups(hud_counties, kind="zip_county", expected_period=expected_period)
+    for kind, groups_read in (("zip_cd119", stated), ("zip_tract", tracts), ("zip_county", counties)):
         for key, rows in groups_read.items():
             _check_ratio_sums(rows, kind=kind, key=key)
     blocks = {congress: CensusDistrictShares(verified, congress) for congress, verified in census_blocks.items()}
@@ -1057,7 +1092,7 @@ def _build_zip_district_tables(
     audits: dict[int, dict[str, Any]] = {}
     all_rows: list[dict[str, Any]] = []
     main: dict[int, dict[str, str | None]] = {}
-    for congress, groups in _zip_district_groups(stated, tracts, blocks).items():
+    for congress, groups in _zip_district_groups(stated, tracts, counties, blocks).items():
         status_counts: dict[str, int] = defaultdict(int)
         methods: dict[str, int] = defaultdict(int)
         for members in groups.values():
@@ -1105,7 +1140,8 @@ def _build_zip_district_tables(
                 written[congress] = kept
                 kept_congresses.add(congress)
         write_rows([row for congress in sorted(written) for row in written[congress]], destination, schema)
-    changed = sum(row["is_primary_cd"] and row["district_geoid"] != row["hud_primary_district_geoid"] for row in current)
+    changed = sum(row["is_primary_cd"] and row["district_method"] != METHOD_COUNTY
+                  and row["district_geoid"] != row["hud_primary_district_geoid"] for row in current)
     cd119_audit = {
         **audits[119],
         "rows": pq.read_metadata(cd119_destination).num_rows,
@@ -1500,6 +1536,7 @@ def build_geo_crosswalks(
         zip_cd119_audit, zip_districts_audit = _build_zip_district_tables(
             verified[ZIP_CD119_TABLE],
             verified[ZIP_TRACT_INPUT],
+            verified[ZIP_COUNTY_TABLE],
             census_blocks,
             cd119_destination=tmp_paths[ZIP_CD119_TABLE],
             districts_destination=tmp_paths[ZIP_DISTRICTS_TABLE],

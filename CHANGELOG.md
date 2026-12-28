@@ -9,12 +9,19 @@ Entries link to the pull request that introduced the change.
 
 ### Added
 
+- **Nine more ZIP Codes with a congressional district.** American Samoa and the Northern
+  Mariana Islands were missing from the ZIP Code tables, with five ZIP Codes in Alaska,
+  Wyoming and Washington, DC.
+- **When Plum Book appointees left.** `opm_plum_positions` now has OPM's `position_status`
+  and `vacate_date`. Before, 3,024 of its 6,813 rows, such as the Librarian of Congress who
+  left on May 8, 2025, looked like current appointees. Row identifiers don't change.
 - **SEC enforcement actions.** `sec_enforcement_actions` lists the administrative proceedings,
   court cases and trading suspensions on the SEC's site since 1995, with the names, dates,
   release numbers and links that the SEC gives.
 - **Stock trades by company insiders.** `sec_insider_trades` lists the shares that directors,
   officers and owners of more than 10% of a company bought, sold, received or gave away since
-  2023, from the SEC's quarterly files of Forms 3, 4 and 5.
+  2023, from the SEC's quarterly files of Forms 3, 4 and 5 and, for newer days, from the
+  reports themselves, read every business day.
 - **Who held each House seat in each Congress.** `house_district_members` lists every
   member since 1989 by Congress and district, with the days they served, so a ZIP Code's
   district in a given Congress leads to that Congress's member, votes and election
@@ -26,6 +33,10 @@ Entries link to the pull request that introduced the change.
 
 ### Removed
 
+- **Nine links in the catalog that found nothing or lost most rows.** The catalog compares
+  values exactly as published, and these need a value rewritten first, such as `CA47` to
+  `0647`. The joins stay declared and checked here. Links that are for only some rows of a
+  table now say which rows.
 - **Two agency links that could lead to the wrong agency.** `unified_agenda` uses
   the White House's agency codes, so its link to SpicyEntities as a
   Regulations.gov agency code is gone: `OST` there is "Office of the Secretary".
@@ -49,8 +60,9 @@ Entries link to the pull request that introduced the change.
   Congress's own files name another Congress for each.
 - **The federation refresh keeps search and graph settings.** It used an older DDK
   that dropped them without an error.
-- **The notes say that foreign companies' figures are missing.** `sec_reported_facts`
-  reads only US accounting concepts.
+- **Foreign companies' figures.** `sec_reported_facts` now also reads international accounting
+  (`ifrs-full`) concepts, so companies such as Toyota, Shell, SAP and TSMC have figures, each in
+  its own currency.
 - **Tables that are described but not published yet no longer stop the DDK
   catalog.** Five new IRS Form 990 tables were described on December 23 and have
   no published files yet, so every catalog publish failed. A full publish now

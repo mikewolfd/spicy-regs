@@ -632,17 +632,19 @@
           ]
         },
         {
-          "id": "fk-fec_election_results-state_district_source_cycle-to-house_district_members-state_abbr_election_district_election_year",
+          "id": "fk-fec_election_results-state_district_source_cycle_seat_term-to-house_district_members-state_abbr_election_district_contest_year_contest_term",
           "type": "foreignKey",
           "from": [
             "fec_election_results.state",
             "fec_election_results.district",
-            "fec_election_results.source_cycle"
+            "fec_election_results.source_cycle",
+            "fec_election_results.seat_term"
           ],
           "to": [
             "house_district_members.state_abbr",
             "house_district_members.election_district",
-            "house_district_members.election_year"
+            "house_district_members.contest_year",
+            "house_district_members.contest_term"
           ],
           "customProperties": [
             {
@@ -658,17 +660,17 @@
             {
               "vendor": "spicy-regs",
               "property": "baselineKeys",
-              "value": 2277
+              "value": 2290
             },
             {
               "vendor": "spicy-regs",
               "property": "baselineMissing",
-              "value": 515
+              "value": 523
             },
             {
               "vendor": "spicy-regs",
               "property": "floorPct",
-              "value": 77.3825
+              "value": 77.1615
             },
             {
               "vendor": "spicy-regs",
@@ -678,7 +680,7 @@
             {
               "vendor": "spicy-regs",
               "property": "reason",
-              "value": "The members of the Congress that this House election filled. Presidential, Senate and statewide totals have none."
+              "value": "The member this House election sent. Presidential, Senate and statewide totals have none."
             }
           ]
         },
@@ -985,12 +987,12 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "088748017a365a0e53e0170b5f39b1d3f47a5fe7191c34e420aa8f3d7853bd59"
+      "value": "51dcccd948088ede1d5c5b280a5e5561cb00ee052166aadc648b057d23c4e604"
     },
     {
       "vendor": "spicy-regs",
       "property": "tableJoinsSha256",
-      "value": "be58062ef58c7243fcf74fca9ec02b92b63f49cf8989924bf5d0ddd3253252f7"
+      "value": "f153ca82a2eef333c883a64783f1eda0f84530672e5ba2e1a974f9ee03b64214"
     }
   ]
 }

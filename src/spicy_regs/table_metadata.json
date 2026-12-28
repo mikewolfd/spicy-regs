@@ -29446,8 +29446,8 @@
     "label": "Stock trades by company insiders",
     "summary": "Shares that directors, officers and owners of more than 10% of a company bought, sold, received or gave away, as they reported them to the Securities and Exchange Commission since 2023.",
     "grain": "One trade in one report.",
-    "technical_notes": "From the SEC's quarterly Insider Transactions Data Sets (Forms 3, 4 and 5 and their amendments), non-derivative transactions only. Options and other derivatives, holdings without a trade, footnotes and home addresses are left out. Trades reported jointly in separate filings appear once per filing.",
-    "coverage": "Window. Reports filed since 2023-01-01, through the last quarter the SEC has published. The SEC publishes a quarter after it ends, so the newest trades can be about three months old.",
+    "technical_notes": "From the SEC's quarterly Insider Transactions Data Sets (Forms 3, 4 and 5 and their amendments) and, for the days after the last of them, from each Form 4 and 5 in the SEC's daily lists. Non-derivative transactions only. Options and other derivatives, holdings without a trade, footnotes and home addresses are left out. Trades reported jointly in separate filings appear once per filing.",
+    "coverage": "Window. Reports filed since 2023-01-01, through the last business day the update read. It runs Tuesday to Saturday mornings, so a trade appears the day after its report. Insiders have two business days to report a trade.",
     "kind": "window",
     "measured_on": "2026-12-27",
     "data_quality": null,
@@ -29475,7 +29475,7 @@
       {
         "column_name": "trade_number",
         "column_type": "BIGINT",
-        "description": "The SEC's number for this trade line, unique within the report."
+        "description": "Number of this trade line, unique within the report. The SEC's own number in rows from its quarterly files, and the line's place in the report in newer rows, so it changes when a quarterly file replaces them."
       },
       {
         "column_name": "form",
@@ -29550,7 +29550,7 @@
       {
         "column_name": "nature_of_ownership",
         "column_type": "VARCHAR",
-        "description": "How the shares are held when not directly, as typed in the report."
+        "description": "How the shares are held when not directly, as typed in the report. In some reports with several trades, the SEC's quarterly files put it on the wrong one."
       },
       {
         "column_name": "is_planned_10b5_1",
@@ -29595,22 +29595,22 @@
       {
         "column_name": "quarter",
         "column_type": "VARCHAR",
-        "description": "The SEC quarterly file the row comes from (YYYYqN)."
+        "description": "Quarter in which the report was filed (YYYYqN)."
       },
       {
         "column_name": "source_sha256",
         "column_type": "VARCHAR",
-        "description": "SHA-256 of that file."
+        "description": "SHA-256 of the file the row was read from."
       },
       {
         "column_name": "source_url",
         "column_type": "VARCHAR",
-        "description": "Address of that file."
+        "description": "Address of that file, which is the SEC's ZIP for the quarter or, for newer days, the report itself."
       },
       {
         "column_name": "observed_at",
         "column_type": "VARCHAR",
-        "description": "When the file was downloaded."
+        "description": "When the file was read."
       }
     ],
     "subject": "reference",
@@ -30276,8 +30276,8 @@
   "opm_plum_positions": {
     "table": "opm_plum_positions",
     "label": "OPM Plum Book political appointees",
-    "summary": "Occupied statutory political-appointee executive positions (PAS, PA, NA, SC; excluding career CA and vacant seats) from OPM Plum SPA CSV/JSON and GovInfo GPO-PLUMBOOK-2024.pdf.",
-    "grain": "One occupied political-appointee executive position row keyed by position_record_id.",
+    "summary": "Named political appointees (PAS, PA, NA, SC; excluding career CA and vacant seats) from OPM Plum SPA CSV/JSON and GovInfo GPO-PLUMBOOK-2024.pdf. 3,024 of the 6,813 had already left the position. Those rows have the date they left. The newest date in OPM's file is June 15, 2026, so it can't show later changes.",
+    "grain": "One political appointee in one executive position, current or past, keyed by position_record_id.",
     "technical_notes": null,
     "coverage": "Not a range. Pinned snapshot of occupied statutory political-appointee executive positions (PAS, PA, NA, SC; career CA and vacant seats excluded) from OPM Plum Reporting and GovInfo GPO-PLUMBOOK-2024.",
     "kind": "not_a_range",
@@ -30348,6 +30348,16 @@
         "column_name": "expiration_date",
         "column_type": "VARCHAR",
         "description": "Statutory term expiration date when fixed-term."
+      },
+      {
+        "column_name": "position_status",
+        "column_type": "VARCHAR",
+        "description": "OPM's status, as published: Filled, or Historical when the named person has left this position. A person can be Historical here and Filled in another row. Empty for rows from the printed book."
+      },
+      {
+        "column_name": "vacate_date",
+        "column_type": "VARCHAR",
+        "description": "Date the named person left the position, from OPM. Someone with a date here no longer held the position; empty means OPM gave no departure date, not that the person is still there today."
       },
       {
         "column_name": "publication_date",
@@ -30598,7 +30608,7 @@
     "coverage": "Not a range. One quarterly HUD USPS release, on the district lines of the 119th Congress, across the 50 states, District of Columbia, and U.S. territories.",
     "kind": "not_a_range",
     "measured_on": "2026-12-26",
-    "data_quality": "Measured 2026-12-26 on the 2026Q3 build, 39,347 ZIP Codes. The main district is the one with the most 2020 housing for all but 110 of the ZIP Codes that can be checked (0.65% of housing units); most of those are close splits. In HUD's own file it was 611 (2.7%). Three ZIP Codes (06059, 23173, 78656) have no main district, because neither HUD file agrees with the housing. 15 ZIP Codes use HUD's district file. ZIP Codes without a Census ZIP area, such as PO box ZIP Codes, can't be checked. Some Washington, DC mail goes to offices in Maryland or Virginia, so the district's state can differ from state_abbr.",
+    "data_quality": "Measured 2026-12-27 on the 2026Q3 build, 39,356 ZIP Codes. The main district is the one with the most 2020 housing for all but 110 of the ZIP Codes that can be checked (0.65% of housing units); most of those are close splits. In HUD's own file it was 611 (2.7%). Three ZIP Codes (06059, 23173, 78656) have no main district, because neither HUD file agrees with the housing. 15 ZIP Codes use HUD's district file and nine its county file. ZIP Codes without a Census ZIP area, such as PO box ZIP Codes, can't be checked. Some Washington, DC mail goes to offices in Maryland or Virginia, so the district's state can differ from state_abbr.",
     "columns": [
       {
         "column_name": "year",
@@ -30718,7 +30728,7 @@
       {
         "column_name": "district_method",
         "column_type": "VARCHAR",
-        "description": "How the district was assigned. `hud_tract_shares_on_census_blocks`: HUD's address shares by tract, placed on the Census block file. `hud_district_file`: HUD's own ZIP-to-district file, where the tracts couldn't be placed or only that file agrees with 2020 housing."
+        "description": "How the district was assigned. `hud_tract_shares_on_census_blocks`: HUD's address shares by tract, placed on the Census block file. `hud_district_file`: HUD's own ZIP-to-district file, where the tracts couldn't be placed or only that file agrees with 2020 housing. `hud_county_file`: HUD's ZIP-to-county file, for ZIP Codes that HUD lists nowhere else, in a state or territory with one district."
       },
       {
         "column_name": "census_housing_share",
@@ -30753,7 +30763,7 @@
     "coverage": "Not a range. The 119th and 120th Congresses, on one quarterly HUD USPS release, across the 50 states, District of Columbia, and U.S. territories. Nine states have new districts in the 120th: Alabama, California, Florida, Louisiana, North Carolina, Ohio, Tennessee, Texas and Utah.",
     "kind": "not_a_range",
     "measured_on": "2026-12-26",
-    "data_quality": "Measured 2026-12-26 on the 2026Q3 addresses, 39,347 ZIP Codes in each Congress. 2,849 ZIP Codes have another main district in the 120th than in the 119th, all but one in the nine states that changed (42223, Fort Campbell, reaches into Tennessee). The main district isn't the one with the most 2020 housing for 110 ZIP Codes in the 119th and 97 in the 120th, under 1% of housing units. No main district is marked for 06059 and 23173 in either Congress, 78656 in the 119th, and 34101 and 76824 in the 120th. Of 216 street addresses checked for the 120th, 202 were in the ZIP Code's main district and 215 in a listed one.",
+    "data_quality": "Measured 2026-12-27 on the 2026Q3 addresses, 39,356 ZIP Codes in each Congress. 2,849 ZIP Codes have another main district in the 120th than in the 119th, all but one in the nine states that changed (42223, Fort Campbell, reaches into Tennessee). The main district isn't the one with the most 2020 housing for 110 ZIP Codes in the 119th and 97 in the 120th, under 1% of housing units. No main district is marked for 06059 and 23173 in either Congress, 78656 in the 119th, and 34101 and 76824 in the 120th. Of 216 street addresses checked for the 120th, 202 were in the ZIP Code's main district and 215 in a listed one.",
     "columns": [
       {
         "column_name": "congress",
@@ -30883,7 +30893,7 @@
       {
         "column_name": "district_method",
         "column_type": "VARCHAR",
-        "description": "How the district was assigned. `hud_tract_shares_on_census_blocks`: HUD's address shares by tract, placed on the Census block file. `census_zip_area_housing`: 2020 housing in the ZIP's own Census area, where HUD puts the ZIP in the wrong tract. `hud_district_file`: HUD's own ZIP-to-district file."
+        "description": "How the district was assigned. `hud_tract_shares_on_census_blocks`: HUD's address shares by tract, placed on the Census block file. `census_zip_area_housing`: 2020 housing in the ZIP's own Census area, where HUD puts the ZIP in the wrong tract. `hud_district_file`: HUD's own ZIP-to-district file. `hud_county_file`: HUD's ZIP-to-county file, for ZIP Codes that HUD lists nowhere else, in a state or territory with one district."
       },
       {
         "column_name": "census_housing_share",
@@ -32540,13 +32550,13 @@
   "sec_reported_facts": {
     "table": "sec_reported_facts",
     "label": "Financial figures reported by public companies",
-    "summary": "A few figures, such as revenue and net income, that companies reported to the Securities and Exchange Commission. The same figure can appear in several filings, so check the period and filing before you compare or add. Most foreign companies have no figures here, because only US accounting terms are read.",
+    "summary": "A few figures, such as revenue and net income, that companies reported to the Securities and Exchange Commission. The same figure can appear in several filings, so check the period and filing before you compare or add. Amounts are in each company's own currency, so never add or rank them across units.",
     "grain": "One figure in one filing.",
     "technical_notes": "Every selected companyfacts observation, preserving units, periods, fiscal context and accessions. Grain: One original companyfacts JSON observation position.",
     "coverage": "Window. Every company with an annual or quarterly report (10-K, 10-Q, 20-F or 40-F) filed since 2023-01-01, and selected forms, dates and concepts only. SEC submissions continuation inventories are checked for the filing-date window. Companyfacts covers standard-taxonomy whole-entity facts; custom taxonomies, original XBRL contextRef and dimensional detail are outside this API scope. Comparative reports and amendments remain separate observations. The generation evidence records the selection; no publisher-wide completeness is inferred.",
     "kind": "window",
     "measured_on": "2026-12-27",
-    "data_quality": "Figures under international accounting rules are missing. Only US accounting (`us-gaap`) concepts are read, so about 750 companies that file 20-F or 40-F, such as Toyota, Shell, SAP and TSMC, have no figures here. A missing company does not mean it reported nothing.",
+    "data_quality": "Most companies use US accounting (`us-gaap`). Many foreign ones use international rules (`ifrs-full`), with other concept names and often another currency. The two define some figures differently, so revenue or profit under one is not always comparable with the other. A bank or insurer can report revenue under a concept that isn't read here, so a missing figure does not mean it reported none.",
     "columns": [
       {
         "column_name": "cik",
@@ -32566,7 +32576,7 @@
       {
         "column_name": "unit",
         "column_type": "VARCHAR",
-        "description": "Literal source unit key, including ratios such as USD/shares. Never silently converted or combined."
+        "description": "The currency or ratio as the company reported it, such as USD, JPY or USD/shares. Nothing is converted. Pick one unit before you compare, rank or add."
       },
       {
         "column_name": "value_text",
@@ -32688,7 +32698,7 @@
     "coverage": "Window. Every company with an annual or quarterly report (10-K, 10-Q, 20-F or 40-F) filed since 2023-01-01, and selected forms, dates and concepts only. SEC submissions continuation inventories are checked for the filing-date window. Companyfacts covers standard-taxonomy whole-entity facts; custom taxonomies, original XBRL contextRef and dimensional detail are outside this API scope. Comparative reports and amendments remain separate observations. The generation evidence records the selection; no publisher-wide completeness is inferred.",
     "kind": "window",
     "measured_on": "2026-12-27",
-    "data_quality": "Figures under international accounting rules are missing. Only US accounting (`us-gaap`) concepts are read, so about 750 companies that file 20-F or 40-F, such as Toyota, Shell, SAP and TSMC, have no figures here. A missing company does not mean it reported nothing.",
+    "data_quality": "Most companies use US accounting (`us-gaap`). Many foreign ones use international rules (`ifrs-full`), with other concept names and often another currency. The two define some figures differently, so revenue or profit under one is not always comparable with the other. A bank or insurer can report revenue under a concept that isn't read here, so a missing figure does not mean it reported none.",
     "columns": [
       {
         "column_name": "cik",

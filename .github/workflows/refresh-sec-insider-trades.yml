@@ -1,16 +1,19 @@
 name: Refresh — sec_insider_trades
-# Stock trades that company insiders reported (Forms 3, 4 and 5) since 2023, from the SEC's quarterly files
-# (docs/sec-insider-trades.md). The SEC adds a quarter some weeks after it ends, so this looks weekly in the first
-# month of each quarter. Every quarter is read again, because the SEC also reissues old ones. A missing quarter, a file
-# that doesn't add up or a table that shrinks stops the run and keeps the published table.
+# Stock trades that company insiders reported (Forms 3, 4 and 5) since 2023, from the SEC's quarterly files and, for the
+# days after them, from the reports themselves (docs/sec-insider-trades.md). Every quarter is read again, because the SEC
+# also reissues old ones. The days in the published table are kept, so a run reads only the new ones. A missing quarter,
+# a file that doesn't add up, a day with many unreadable reports or a table that shrinks stops the run and keeps the
+# published table. The next run then reads the days that are missing.
 # A change to the build on main also publishes. A manual run rehearses unless skip_upload is turned off.
 on:
   schedule:
-    - cron: '41 8 4,11,18,25 1,4,7,10 *'
+    # After the SEC's nightly lists are complete, and before the daily ETL publishes the catalog.
+    - cron: '10 5 * * 2-6'
   push:
     branches: [main]
     paths:
       - .github/workflows/refresh-sec-insider-trades.yml
+      - src/spicy_regs/pipelines/sec_insider_daily.py
       - src/spicy_regs/pipelines/sec_insider_trades.py
       - src/spicy_regs/transforms/build_sec_insider_trades.py
   workflow_dispatch:
@@ -31,7 +34,7 @@ concurrency:
 jobs:
   run:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 270
     env:
       SKIP_UPLOAD: ${{ github.ref != 'refs/heads/main' || (github.event_name == 'workflow_dispatch' && inputs.skip_upload) }}
       FIRST_YEAR: '2023'
@@ -101,12 +104,23 @@ jobs:
             mv "$SEC/live" "$SEC/index"
           fi
 
+      - name: Read the reports of the days after the last quarterly file
+        run: |
+          set -euo pipefail
+          SEC="$RUNNER_TEMP/sec"
+          # The first days of a quarter come some weeks before the SEC's file for the last one, so both are read here.
+          PUBLISHED=$(find "$SEC/index" -name sec_insider_trades.parquet)
+          uv run --frozen python -m spicy_regs.pipelines.sec_insider_daily --files "$SEC/files" --output-dir "$SEC/days" \
+            ${PUBLISHED:+--published "$PUBLISHED"} --minutes 180 | tee output/days.txt
+
       - name: Build
         run: |
           set -euo pipefail
           export TMPDIR="$RUNNER_TEMP"
           SEC="$RUNNER_TEMP/sec"
-          uv run --frozen python -m spicy_regs.pipelines.sec_insider_trades --files "$SEC/files" \
+          PUBLISHED=$(find "$SEC/index" -name sec_insider_trades.parquet)
+          uv run --frozen python -m spicy_regs.pipelines.sec_insider_trades --files "$SEC/files" --days "$SEC/days" \
+            ${PUBLISHED:+--published "$PUBLISHED"} \
             --read-index "$(ls "$SEC"/index/publication.v2/*.json)" --output-dir "$SEC/build" | tee output/build.json
           uv run --frozen python - "$SEC/build/generation/sec_insider_trades.parquet" <<'PY' | tee output/summary.txt
           import sys

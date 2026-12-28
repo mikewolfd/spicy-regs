@@ -7,6 +7,11 @@ figures: assets, revenue, net income and earnings per share. Companies choose th
 XBRL concept, so revenue is read from five of them, net income from three and
 earnings per share from two. For revenue a bank uses `RevenuesNetOfInterestExpense`
 and a utility `RegulatedAndUnregulatedOperatingRevenue`.
+Companies that report under international rules use the `ifrs-full` taxonomy, which is read for the same
+figures: `Assets`, `Revenue` or `RevenueFromContractsWithCustomers`, `ProfitLoss` or
+`ProfitLossAttributableToOwnersOfParent`, and diluted and basic earnings per share. On December 27, 2026,
+before those were read, 754 of the 1,527 companies that filed a 20-F or 40-F had no figure here.
+`unit` holds each amount's currency. Nothing is converted, so never add or rank amounts across units.
 Insider trades and other forms are left out; `sec_dera_form345_owners` lists
 insiders. `.github/workflows/refresh-sec-edgar.yml` rebuilds it every Saturday
 from the SEC's two bulk archives with `build-bulk --public-companies`.

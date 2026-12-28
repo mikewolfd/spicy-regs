@@ -9,7 +9,7 @@ from pathlib import Path
 from spicy_regs.contract_types import described_schema
 from spicy_regs.generations import build_generation
 from spicy_regs.source_evidence import CaptureEvidence
-from spicy_regs.transforms.build_opm_plumbook import SCHEMA, TABLE, build_opm_plumbook
+from spicy_regs.transforms.build_opm_plumbook import SCHEMA, TABLE, build_opm_plumbook, published_ids, with_departures
 
 FAMILY = "opm-plumbook"
 
@@ -24,6 +24,7 @@ def build(
     publication_date: str,
     crosscheck_pdf_path: Path | None = None,
     crosscheck_pdf_url: str | None = None,
+    published_table: Path | None = None,
 ):
     """Retain pinned OPM Plum Book original(s), cross-check optional PDF, and emit occupied political positions."""
     from spicy_docs.sources.opm_plumbook import (
@@ -91,7 +92,11 @@ def build(
             )
             if ret_pdf["sha256"] != pdf_scope["response_sha256"]:
                 raise ValueError("OPM Plum crosscheck PDF digest mismatch")
-        table_path = build_opm_plumbook(rows, output_dir)
+        table_path = build_opm_plumbook(
+            with_departures(rows, body, source_format),
+            output_dir,
+            keep_ids=published_ids(published_table) if published_table else None,
+        )
         evidence.event(
             "opm-plum-selection",
             scope=scope,
@@ -123,6 +128,8 @@ def main() -> None:
     parser.add_argument("--publication-date", required=True)
     parser.add_argument("--crosscheck-pdf", type=Path, default=None)
     parser.add_argument("--crosscheck-pdf-url", default=None)
+    parser.add_argument("--published-table", type=Path, default=None,
+                        help="Published opm_plum_positions.parquet from the same original, whose row ids to keep")
     parser.add_argument("--output-dir", type=Path, required=True)
     args = parser.parse_args()
     artifact, evidence_dir = build(
@@ -134,6 +141,7 @@ def main() -> None:
         publication_date=args.publication_date,
         crosscheck_pdf_path=args.crosscheck_pdf,
         crosscheck_pdf_url=args.crosscheck_pdf_url,
+        published_table=args.published_table,
     )
     print(
         json.dumps(

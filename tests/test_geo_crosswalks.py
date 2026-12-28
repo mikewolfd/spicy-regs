@@ -298,6 +298,12 @@ def test_build_geo_crosswalks_pipeline_end_to_end_and_plain_sql_joins(tmp_path: 
     assert austin["hud_primary_district_geoid"] == "4821" and austin["congress"] == 119
     assert austin["district_method"] == builder.METHOD_TRACT
     assert audit["tables"]["geo_zip_cd119"]["zips_whose_main_district_differs_from_hud"] == 1
+    # HUD lists American Samoa in its county file only, under a placeholder county.
+    samoa = cd_rows[("96799", "6000")]
+    assert samoa["district_geoid"] == "6098" and samoa["is_primary_cd"] is True
+    assert samoa["district_method"] == builder.METHOD_COUNTY and samoa["census_housing_share"] is None
+    assert {r["congress"] for r in pq.read_table(gen_dir / "geo_zip_congressional_districts.parquet").to_pylist()
+            if r["district_geoid"] == "6098"} == set(builder.CONGRESSES)
     # No ZIP area to compare with, and an island with no district whatever tract HUD gives it.
     assert cd_rows[("00501", "3602")]["census_housing_share"] is None
     assert cd_rows[("96898", "6800")]["district_method"] == builder.METHOD_HUD
@@ -922,3 +928,19 @@ def test_census_block_parts_refuse_a_missing_state(tmp_path: Path):
 def test_published_descriptions_hold_no_unfilled_placeholder():
     text = dd.DEFAULT_DESCRIPTIONS.read_text(encoding="utf-8")
     assert re.findall(r"__[A-Z]{2,}__", text) == []
+
+
+@pytest.mark.parametrize("counties, district", [
+    (["00060"], "6098"),  # American Samoa, as HUD writes it
+    (["69110"], "6998"),
+    (["69100", "69120"], "6998"),
+    (["00068"], None),  # the Marshall Islands have no delegate
+    (["48453"], None),  # a state with several districts needs more than a county
+    (["69110", "48453"], None),
+])
+def test_a_county_places_a_zip_only_in_a_state_or_territory_with_one_district(counties, district):
+    rows = [{**dict.fromkeys(builder._SHARED_ZIP_FIELDS, "x"), "source_county_geoid": county,
+             **dict.fromkeys(builder._RATIOS, 1 / len(counties))} for county in counties]
+    placed = builder._place_by_county(rows)
+    assert [row["district_geoid"] for row in placed] == ([district] if district else [])
+    assert all(row["tot_ratio"] == pytest.approx(1.0) for row in placed)

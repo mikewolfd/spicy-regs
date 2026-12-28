@@ -788,7 +788,7 @@
       "logicalType": "object",
       "physicalType": "parquet",
       "businessName": "Financial figures reported by public companies",
-      "description": "A few figures, such as revenue and net income, that companies reported to the Securities and Exchange Commission. The same figure can appear in several filings, so check the period and filing before you compare or add. Most foreign companies have no figures here, because only US accounting terms are read.",
+      "description": "A few figures, such as revenue and net income, that companies reported to the Securities and Exchange Commission. The same figure can appear in several filings, so check the period and filing before you compare or add. Amounts are in each company's own currency, so never add or rank them across units.",
       "properties": [
         {
           "name": "cik",
@@ -863,7 +863,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Literal source unit key, including ratios such as USD/shares. Never silently converted or combined."
+          "description": "The currency or ratio as the company reported it, such as USD, JPY or USD/shares. Nothing is converted. Pick one unit before you compare, rank or add."
         },
         {
           "name": "value_text",
@@ -1175,17 +1175,17 @@
             {
               "vendor": "spicy-regs",
               "property": "baselineKeys",
-              "value": 27
+              "value": 93617
             },
             {
               "vendor": "spicy-regs",
               "property": "baselineMissing",
-              "value": 12
+              "value": 3098
             },
             {
               "vendor": "spicy-regs",
               "property": "floorPct",
-              "value": 55.5555
+              "value": 96.6907
             },
             {
               "vendor": "spicy-regs",
@@ -1262,12 +1262,12 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "088748017a365a0e53e0170b5f39b1d3f47a5fe7191c34e420aa8f3d7853bd59"
+      "value": "51dcccd948088ede1d5c5b280a5e5561cb00ee052166aadc648b057d23c4e604"
     },
     {
       "vendor": "spicy-regs",
       "property": "tableJoinsSha256",
-      "value": "be58062ef58c7243fcf74fca9ec02b92b63f49cf8989924bf5d0ddd3253252f7"
+      "value": "f153ca82a2eef333c883a64783f1eda0f84530672e5ba2e1a974f9ee03b64214"
     }
   ]
 }

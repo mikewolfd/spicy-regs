@@ -4,7 +4,7 @@
 
 **Financial figures reported by public companies**
 
-A few figures, such as revenue and net income, that companies reported to the Securities and Exchange Commission. The same figure can appear in several filings, so check the period and filing before you compare or add. Most foreign companies have no figures here, because only US accounting terms are read.
+A few figures, such as revenue and net income, that companies reported to the Securities and Exchange Commission. The same figure can appear in several filings, so check the period and filing before you compare or add. Amounts are in each company's own currency, so never add or rank them across units.
 
 **One row.** One figure in one filing.
 
@@ -12,7 +12,7 @@ A few figures, such as revenue and net income, that companies reported to the Se
 
 **Coverage.** Window. Every company with an annual or quarterly report (10-K, 10-Q, 20-F or 40-F) filed since 2023-01-01, and selected forms, dates and concepts only. SEC submissions continuation inventories are checked for the filing-date window. Companyfacts covers standard-taxonomy whole-entity facts; custom taxonomies, original XBRL contextRef and dimensional detail are outside this API scope. Comparative reports and amendments remain separate observations. The generation evidence records the selection; no publisher-wide completeness is inferred. *(measured 2026-12-27)*
 
-**Data quality.** Figures under international accounting rules are missing. Only US accounting (`us-gaap`) concepts are read, so about 750 companies that file 20-F or 40-F, such as Toyota, Shell, SAP and TSMC, have no figures here. A missing company does not mean it reported nothing.
+**Data quality.** Most companies use US accounting (`us-gaap`). Many foreign ones use international rules (`ifrs-full`), with other concept names and often another currency. The two define some figures differently, so revenue or profit under one is not always comparable with the other. A bank or insurer can report revenue under a concept that isn't read here, so a missing figure does not mean it reported none.
 
 - **Parquet file:** `sec_reported_facts.parquet`
 - **MCP `query_sql` support:** Configured; requires an available artifact.
@@ -24,7 +24,7 @@ A few figures, such as revenue and net income, that companies reported to the Se
 | `cik` | `VARCHAR` | SEC Central Index Key, zero-padded to ten digits. Stable issuer identity; tickers are descriptive metadata. |
 | `taxonomy` | `VARCHAR` | Source taxonomy name; no cross-taxonomy equivalence is inferred. |
 | `concept` | `VARCHAR` | Native XBRL concept tag; interpreted only within taxonomy and unit. |
-| `unit` | `VARCHAR` | Literal source unit key, including ratios such as USD/shares. Never silently converted or combined. |
+| `unit` | `VARCHAR` | The currency or ratio as the company reported it, such as USD, JPY or USD/shares. Nothing is converted. Pick one unit before you compare, rank or add. |
 | `value_text` | `VARCHAR` | Exact numeric value as decimal text; original bytes preserve number spelling. NULL requires value_status. |
 | `value_status` | `VARCHAR` | reported or json_null; a missing fact is a separate query/scope outcome. |
 | `period_kind` | `VARCHAR` | instant when start is absent, duration when start is a date, unknown when start is explicit null. |

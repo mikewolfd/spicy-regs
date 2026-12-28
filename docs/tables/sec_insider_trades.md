@@ -8,9 +8,9 @@ Shares that directors, officers and owners of more than 10% of a company bought,
 
 **One row.** One trade in one report.
 
-**Technical notes.** From the SEC's quarterly Insider Transactions Data Sets (Forms 3, 4 and 5 and their amendments), non-derivative transactions only. Options and other derivatives, holdings without a trade, footnotes and home addresses are left out. Trades reported jointly in separate filings appear once per filing.
+**Technical notes.** From the SEC's quarterly Insider Transactions Data Sets (Forms 3, 4 and 5 and their amendments) and, for the days after the last of them, from each Form 4 and 5 in the SEC's daily lists. Non-derivative transactions only. Options and other derivatives, holdings without a trade, footnotes and home addresses are left out. Trades reported jointly in separate filings appear once per filing.
 
-**Coverage.** Window. Reports filed since 2023-01-01, through the last quarter the SEC has published. The SEC publishes a quarter after it ends, so the newest trades can be about three months old. *(measured 2026-12-27)*
+**Coverage.** Window. Reports filed since 2023-01-01, through the last business day the update read. It runs Tuesday to Saturday mornings, so a trade appears the day after its report. Insiders have two business days to report a trade. *(measured 2026-12-27)*
 
 - **Parquet file:** `sec_insider_trades.parquet`
 - **MCP `query_sql` support:** Configured; requires an available artifact.
@@ -23,7 +23,7 @@ Shares that directors, officers and owners of more than 10% of a company bought,
 | `issuer_name` | `VARCHAR` | Company name in the report. |
 | `issuer_trading_symbol` | `VARCHAR` | Ticker as typed in the report. Not a stable identifier. |
 | `accession` | `VARCHAR` | SEC accession number of the report. |
-| `trade_number` | `BIGINT` | The SEC's number for this trade line, unique within the report. |
+| `trade_number` | `BIGINT` | Number of this trade line, unique within the report. The SEC's own number in rows from its quarterly files, and the line's place in the report in newer rows, so it changes when a quarterly file replaces them. |
 | `form` | `VARCHAR` | Report type, 4 for most trades, 5 for a yearly summary, with /A for a correction. |
 | `is_amendment` | `BOOLEAN` | Whether the report corrects an earlier one. |
 | `original_filing_date` | `VARCHAR` | For a correction, the filing date of the report it corrects. |
@@ -38,7 +38,7 @@ Shares that directors, officers and owners of more than 10% of a company bought,
 | `price_may_be_per_depositary_share` | `BOOLEAN` | Whether the price's footnote speaks of American depositary shares while the row counts ordinary shares. One depositary share can stand for thousands of shares, so don't multiply the two. |
 | `shares_owned_after` | `DOUBLE` | Shares of this kind the insider held after the trade, in the same form of ownership. |
 | `ownership` | `VARCHAR` | D for shares held directly, I for shares held through someone or something else, such as a trust. |
-| `nature_of_ownership` | `VARCHAR` | How the shares are held when not directly, as typed in the report. |
+| `nature_of_ownership` | `VARCHAR` | How the shares are held when not directly, as typed in the report. In some reports with several trades, the SEC's quarterly files put it on the wrong one. |
 | `is_planned_10b5_1` | `BOOLEAN` | Whether the report says a trade in it followed a plan set up in advance (Rule 10b5-1). The box covers the whole report. Empty for reports without the box, mostly before April 2023. |
 | `owner_cik` | `VARCHAR` | SEC Central Index Key of the insider named first, zero-padded to ten digits. |
 | `owner_name` | `VARCHAR` | Name of the insider named first, usually last name first. |
@@ -47,7 +47,7 @@ Shares that directors, officers and owners of more than 10% of a company bought,
 | `owner_count` | `INTEGER` | Number of insiders who filed the report together. |
 | `other_owner_names` | `VARCHAR` | Names of the other insiders on the report, separated by semicolons. |
 | `filing_url` | `VARCHAR` | The report's page on SEC.gov. |
-| `quarter` | `VARCHAR` | The SEC quarterly file the row comes from (YYYYqN). |
-| `source_sha256` | `VARCHAR` | SHA-256 of that file. |
-| `source_url` | `VARCHAR` | Address of that file. |
-| `observed_at` | `VARCHAR` | When the file was downloaded. |
+| `quarter` | `VARCHAR` | Quarter in which the report was filed (YYYYqN). |
+| `source_sha256` | `VARCHAR` | SHA-256 of the file the row was read from. |
+| `source_url` | `VARCHAR` | Address of that file, which is the SEC's ZIP for the quarter or, for newer days, the report itself. |
+| `observed_at` | `VARCHAR` | When the file was read. |
