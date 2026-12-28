@@ -70,6 +70,14 @@ jobs:
             ${{ runner.temp }}/federation/resolved.json
           if-no-files-found: ignore
           retention-days: 14
+      # A trial selects nothing, so the next job reads the new federation from here instead of the live one.
+      - uses: actions/upload-artifact@v4
+        if: github.event_name != 'schedule' && !inputs.publish
+        with:
+          name: federation-trial-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/federation
+          if-no-files-found: error
+          retention-days: 1
 
   # The site stops offering a combined list, such as FCC filings, once its index is older than the catalogs.
   view-indexes:
@@ -89,6 +97,12 @@ jobs:
           enable-cache: true
       - name: Install the pinned DDK publisher
         run: uv sync --frozen --group ddk-bridge
+      - uses: actions/download-artifact@v4
+        if: github.event_name != 'schedule' && !inputs.publish
+        with:
+          pattern: federation-trial-${{ github.run_id }}-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/federation
       - name: Bring each combined list's index up to date
         env:
           PUBLISH: ${{ github.event_name == 'schedule' || inputs.publish }}
@@ -99,7 +113,7 @@ jobs:
         run: |
           set -euo pipefail
           ARGS=()
-          if [[ "$PUBLISH" == true ]]; then ARGS+=(--publish); fi
+          if [[ "$PUBLISH" == true ]]; then ARGS+=(--publish); else ARGS+=(--trial "$RUNNER_TEMP/federation"); fi
           uv run --no-sync python -m spicy_regs.ddk_view_indexes \
             --output "$RUNNER_TEMP/indexes" "${ARGS[@]}" \
             | tee "$RUNNER_TEMP/indexes.json"
