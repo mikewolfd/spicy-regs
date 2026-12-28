@@ -161,8 +161,8 @@ def test_encode_exact_key_nullable_free_text_and_delimiter_guards() -> None:
     assert plain_enc == "at"
     assert plain_key == "2060-AA01@EPA@Final Rule@2026-01-01@@Clean Air Rule@abc"
 
-    # Free-text '@' and '%' in oira_reviews.title escape losslessly with 'at+pct'.
-    esc_key, esc_enc = encode_exact_key_with_mode(
+    # Free-text '@' and '%' in oira_reviews.title stay as they are: DDK's decoder knows no escape.
+    free_key, free_enc = encode_exact_key_with_mode(
         {
             "rin": "2060-AA01",
             "agency_code": "EPA",
@@ -177,8 +177,8 @@ def test_encode_exact_key_nullable_free_text_and_delimiter_guards() -> None:
         nullable_key_fields=oira_spec.nullable_key_fields,
         allow_at_in_free_text_keys=oira_spec.allow_at_in_free_text_keys,
     )
-    assert esc_enc == "at+pct"
-    assert esc_key == "2060-AA01@EPA@Final Rule@2026-01-01@@100%25 Rule %40 EPA@abc"
+    assert free_enc == "at"
+    assert free_key == "2060-AA01@EPA@Final Rule@2026-01-01@@100% Rule @ EPA@abc"
 
     # Non-exempt strict key fields still fail closed on '@', NULL, and invalid encoding.
     with pytest.raises(ValueError, match="delimiter '@'"):
@@ -446,6 +446,7 @@ def test_court_opinions_joins_texts_and_clusters_and_cleans_html(tmp_path: Path)
             "court_opinion_texts": texts_pq,
             "court_opinion_clusters": clusters_pq,
         },
+        shard_count=1,
     )
     row = pq.read_table(res.shards[0].docs_path).to_pylist()[0]
     assert row["title"] == "Example v. Agency"
@@ -484,6 +485,7 @@ def test_comments_canonical_source_id_bill_html_cleanup_and_oira_duplicates(tmp_
         get_core_collection_spec("comments_search"),
         {"comments_search": c_pq},
         tmp_path / "out_comments",
+        shard_count=1,
     )
     c_row = pq.read_table(res_c.shards[0].docs_path).to_pylist()[0]
     assert c_row["source_id"] == "regulations_comments"
@@ -513,7 +515,7 @@ def test_comments_canonical_source_id_bill_html_cleanup_and_oira_duplicates(tmp_
     assert "<p>" not in leg_row["text"]
     assert "Clean Water Act" in leg_row["text"]
 
-    # P0-4: oira_meetings allows duplicate keys, nullable fields, and free-text '@'.
+    # P0-4: oira_meetings allows repeated keys, whose rows make one document, nullable fields, and free-text '@'.
     meetings_pq = _write_parquet(
         tmp_path / "oira_meetings.parquet",
         pa.table(
@@ -539,11 +541,10 @@ def test_comments_canonical_source_id_bill_html_cleanup_and_oira_duplicates(tmp_
         tmp_path / "out_oira",
     )
     assert res_m.duplicate_keys_by_source["oira_meetings"] == 1
-    m_rows = pq.read_table(res_m.shards[0].docs_path).to_pylist()
-    assert len(m_rows) == 2
-    assert m_rows[0]["doc_id"] != m_rows[1]["doc_id"]
-    assert m_rows[0]["key_encoding"] == "at+pct"
-    assert m_rows[0]["member_key"] == "2060-AA01@2026-02-01@Org %40 DC@"
+    [meeting] = pq.read_table(res_m.shards[0].docs_path).to_pylist()
+    assert meeting["identifiers"] == ["2060-AA01", "m1", "m2"]
+    assert meeting["key_encoding"] == "at"
+    assert meeting["member_key"] == "2060-AA01@2026-02-01@Org @ DC@"
 
 
 # --------------------------------------------------------------------------- #

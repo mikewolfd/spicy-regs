@@ -28,6 +28,9 @@ FORBIDDEN_BM25_FORMATS: frozenset[str] = frozenset({"FSHI0001"})
 LEAN4_T4_RULE = "lean4_distributed_search.T4:global_additive_avgdl_and_df"
 DEFAULT_TOKENIZER = "plain"
 VALID_TOKENIZERS: frozenset[str] = frozenset({"plain", "nfkd"})
+#: What ``fast-search`` scores with. Its packer writes them into every archive, and its tool offers no others.
+BM25_K1 = 1.5
+BM25_B = 0.75
 
 _WORD_RE = re.compile(r"[^\W_]+", re.UNICODE)
 
@@ -352,8 +355,8 @@ def bm25_score(
     query_terms: Sequence[str],
     stats: GlobalBm25Stats,
     *,
-    k1: float = 1.2,
-    b: float = 0.75,
+    k1: float = BM25_K1,
+    b: float = BM25_B,
 ) -> float:
     """Compute Okapi BM25 in ``O(|query|)`` using immutable global additive ``FSBM0003`` statistics."""
     if not isinstance(stats, GlobalBm25Stats):

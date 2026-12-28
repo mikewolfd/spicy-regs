@@ -9,10 +9,12 @@ core regulatory/court ones (``comments_search``, ``federal_register_documents``,
 ``FSTX0001``). ``comment_uniqueness`` holds the docket and agency tables on mass form-letter campaigns
 vs. unique submissions.
 
-Staging manifests are labeled honestly as staging schemas rather than stamping binary container
-magics onto Parquet/JSON outputs. Existing SereneDB builders (``build_engine_citations.py``,
-``build_comments_search.py``, ``search_views.py``) and ``spicy_regs.key_index`` (sorted range/ZIP
-Parquet key indexes) remain untouched.
+Graph and span staging manifests are labeled honestly as staging schemas rather than stamping binary
+container magics onto Parquet/JSON outputs. The ``multi_shard_manifest_staging.json`` of a split pack is in
+``fast-search``'s own format: it states the archive to come, under a name that no reader takes for one.
+
+Existing SereneDB builders (``build_engine_citations.py``, ``build_comments_search.py``,
+``search_views.py``) and ``spicy_regs.key_index`` (sorted range/ZIP Parquet key indexes) remain untouched.
 """
 
 from spicy_regs.search_pack.bm25_stats import (
@@ -30,7 +32,9 @@ from spicy_regs.search_pack.bm25_stats import (
     validate_bm25_manifest,
 )
 from spicy_regs.search_pack.builder import (
-    MULTI_SHARD_STAGING_SCHEMA,
+    CORPUS_STATS_FILE,
+    MULTI_SHARD_SCHEMA,
+    SHARD_COLUMN,
     CollectionBuildResult,
     ShardBuildResult,
     build_all_pack_plan,
@@ -71,6 +75,7 @@ __all__ = [
     "BM25_FORMAT_MAGIC",
     "CITATION_SPANS_STAGING_SCHEMA",
     "CORE_COLLECTION_NAMES",
+    "CORPUS_STATS_FILE",
     "DEFAULT_TOKENIZER",
     "EXACT_KEY_FORMAT_MAGIC",
     "FACET_BITMAP_FORMAT_MAGIC",
@@ -80,8 +85,9 @@ __all__ = [
     "GRAPH_STAGING_SCHEMA",
     "KEY_INDEX_PRESERVATION_NOTE",
     "LEAN4_T4_RULE",
-    "MULTI_SHARD_STAGING_SCHEMA",
+    "MULTI_SHARD_SCHEMA",
     "PACK_MANIFEST_SCHEMA",
+    "SHARD_COLUMN",
     "SPAN_SIDECAR_FORMAT_MAGIC",
     "CitationSpanBuildResult",
     "CollectionBuildResult",

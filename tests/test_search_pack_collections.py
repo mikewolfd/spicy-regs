@@ -4,12 +4,11 @@ from __future__ import annotations
 
 import json
 from collections import Counter
-from collections.abc import Mapping
-from dataclasses import replace
+from collections.abc import Iterator, Mapping
 from datetime import date
 from decimal import Decimal
 from hashlib import sha256
-from itertools import count, product
+from itertools import count
 from pathlib import Path
 from typing import Any
 
@@ -22,7 +21,6 @@ from spicy_regs import data_dictionary, ddk_bridge
 from spicy_regs.search_pack import (
     ALL_COLLECTION_NAMES,
     CORE_COLLECTION_NAMES,
-    MULTI_SHARD_STAGING_SCHEMA,
     CollectionBuildResult,
     ShardBm25Stats,
     SourcePackSpec,
@@ -134,6 +132,9 @@ def test_registry_covers_all_23_collections_and_every_mapped_source() -> None:
     assert set(packed) == set(ddk_bridge.SEARCH_SOURCES_BY_ID) | UNMAPPED | {"comments_search"}
     assert max(packed.values()) == 1
     assert {name: spec.recommended_shards for name, spec in specs.items() if spec.recommended_shards > 1} == {
+        "comments_search": 8,
+        "court_opinions": 4,
+        "spicy_entities": 16,
         "fec_campaign_finance": 16,
         "courtlistener_bankruptcy": 10,
         "nonprofit_irs990": 10,
@@ -368,10 +369,11 @@ FILTERED = [
         "spicy_entities",
         "entity_labels",
         {
-            "entity_id": ["e1", "e1"],
-            "label_kind": ["legal_name", "matching_alias"],
-            "label": ["Acme Inc", "matchtoken"],
-            "tenure": pa.array([None, 1], pa.int64()),
+            "entity_id": ["e1"] * 5,
+            "label_kind": ["legal_name", "matching_alias", "Matching_Alias", "legal_name", "trade_name"],
+            "label": ["Acme Inc", "matchtoken", "matchtoken", "matchtoken internal", "matchtoken unstated"],
+            "tenure": pa.array([None, 1, 1, 1, 1], pa.int64()),
+            "audience": ["publishable", "publishable", "publishable", "internal", None],
         },
         {"e1@legal_name@Acme Inc@"},
         "matchtoken",
@@ -421,6 +423,17 @@ def test_filters_match_the_live_views_and_cover_every_fec_table() -> None:
     assert house.row_filters == search_views.HOUSE_DISBURSEMENTS_VIEW_FILTERS
 
 
+def test_labels_without_an_audience_column_lose_only_the_match_tokens(tmp_path: Path) -> None:
+    """A label release may leave ``audience`` out, file by file; its readers then hide match tokens alone."""
+    labels = {"entity_id": ["e1"] * 3, "label_kind": ["legal_name", "matching_alias", "MATCHING_ALIAS"]}
+    labels |= {"label": ["Acme Inc", "token", "token"], "tenure": pa.array([None] * 3, pa.int64())}
+    stated = {**labels, "entity_id": ["e2"] * 3, "audience": ["internal"] * 3}
+    files = [_parquet(tmp_path / f"{i}.parquet", columns) for i, columns in enumerate((labels, stated))]
+    result = build_collection_pack(get_collection_spec("spicy_entities"), {"entity_labels": files}, tmp_path / "out")
+    assert [row["member_key"] for row in _docs(result)] == ["e1@legal_name@Acme Inc@"]
+    assert result.filtered_rows_by_source == {"entity_labels": 5}
+
+
 def test_a_file_without_the_filter_column_is_refused(tmp_path: Path) -> None:
     unfiltered = {name: column for name, column in RECEIPTS.items() if name != "correction_operation"}
     with pytest.raises(ValueError, match=r"missing key or filter columns \['correction_operation'\]"):
@@ -432,35 +445,6 @@ def test_a_file_without_the_filter_column_is_refused(tmp_path: Path) -> None:
 # --------------------------------------------------------------------------- #
 
 
-def test_free_text_keys_never_collide_and_always_decode() -> None:
-    """Every label of up to four characters over the escape alphabet gets its own key, and reads back."""
-    labels = ["".join(chars) for size in range(1, 5) for chars in product("a%@240", repeat=size)]
-    keys: dict[str, str] = {}
-    for label in labels:
-        key, encoding = encode_exact_key_with_mode(
-            {"id": "e%1", "label": label}, ("id", "label"), "at", allow_at_in_free_text_keys=frozenset({"label"})
-        )
-        assert keys.setdefault(key, label) == label
-        assert encoding == "at+pct"  # the strict part holds a ``%``, so the whole key is escaped
-        assert [part.replace("%40", "@").replace("%25", "%") for part in key.split("@")] == ["e%1", label]
-    assert len(keys) == len(labels)
-
-
-@pytest.mark.parametrize(
-    ("label", "expected"),
-    [
-        ("Fee @ EPA", ("k@Fee %40 EPA", "at+pct")),
-        ("Fee %40 EPA", ("k@Fee %2540 EPA", "at+pct")),
-        ("100% Rule", ("k@100%25 Rule", "at+pct")),
-        ("Plain Rule", ("k@Plain Rule", "at")),
-    ],
-)
-def test_percent_escapes_even_without_an_at_sign(label: str, expected: tuple[str, str]) -> None:
-    row = {"id": "k", "label": label}
-    free_text = frozenset({"label"})
-    assert encode_exact_key_with_mode(row, ("id", "label"), "at", allow_at_in_free_text_keys=free_text) == expected
-
-
 def test_strict_keys_keep_a_percent_and_refuse_an_at_sign() -> None:
     fields = ("decision_number", "url")
     row = {"decision_number": "B-1", "url": "https://www.gao.gov/a%20b"}
@@ -470,48 +454,88 @@ def test_strict_keys_keep_a_percent_and_refuse_an_at_sign() -> None:
             encode_exact_key_with_mode(strict, ("id", "label"), "at", allow_at_in_free_text_keys=frozenset({"label"}))
 
 
-def test_colliding_labels_build_as_two_documents(tmp_path: Path) -> None:
-    labels = {
-        "entity_id": ["e1"] * 3,
-        "label_kind": ["trade_name"] * 3,
-        "label": ["Fee @ EPA", "Fee %40 EPA", "Plain"],
-        "tenure": pa.array([None] * 3, pa.int64()),
-    }
-    result = _build(tmp_path, "spicy_entities", {"entity_labels": labels})
-    assert result.duplicate_keys_by_source == {"entity_labels": 0}
-    assert result.shards[0].escaped_key_count == 2
-    assert [row["key_encoding"] for row in _docs(result)] == ["at+pct", "at+pct", "at"]
-
-
-def test_dataset_key_is_unique_where_member_keys_repeat(tmp_path: Path) -> None:
-    """A grant and an officer are both entry 1 of one filing, so ``member_key`` alone would merge them."""
+def test_one_key_in_two_sources_stays_two_documents(tmp_path: Path) -> None:
+    """A grant and an officer are both entry 1 of one filing; the key an archive publishes comes with its source."""
     entries = {"filing_id": ["F1", "F1"], "entry_ordinal": [1, 2]}
-    result = _build(
-        tmp_path,
-        "nonprofit_irs990",
-        {
-            "irs990_grants": {**entries, "recipient_name": ["Food Bank", "Shelter"]},
-            "irs990_officers": {**entries, "person_name": ["A. Chair", "B. Chair"]},
-        },
-        shard_count=1,
-    )
+    grants = {**entries, "recipient_name": ["Food Bank", "Shelter"]}
+    officers = {**entries, "person_name": ["A. Chair", "B. Chair"]}
+    result = _build(tmp_path, "nonprofit_irs990", {"irs990_grants": grants, "irs990_officers": officers})
     rows = _docs(result)
     assert sorted(row["member_key"] for row in rows) == ["F1@1", "F1@1", "F1@2", "F1@2"]
-    assert len({row["doc_id"] for row in rows}) == 4
-    assert json.loads(result.dataset_manifest_path.read_text())["fields"]["key"] == "doc_id"
+    assert len({(row["source_id"], row["member_key"]) for row in rows}) == len({row["doc_id"] for row in rows}) == 4
+    assert result.duplicate_keys_by_source == {"irs990_grants": 0, "irs990_officers": 0}
 
 
-def test_dataset_key_follows_the_collection_not_the_inputs() -> None:
-    specs = build_all_collection_specs()
-    for spec in specs.values():
-        repeats = len(spec.sources) > 1 or spec.sources[0].allow_duplicate_keys
-        assert spec.dataset_key == ("doc_id" if repeats else "member_key"), spec.name
-    assert specs["federal_register_documents"].dataset_key == "member_key"
-    assert specs["rulemaking_dockets"].dataset_key == "doc_id"
-    # One log table on its own repeats keys just the same.
-    rulemaking = get_core_collection_spec("rulemaking_dockets")
-    meetings = next(s for s in rulemaking.sources if s.source_id == "oira_meetings")
-    assert replace(rulemaking, sources=(meetings,)).dataset_key == "doc_id"
+def test_an_overlong_key_is_published_as_its_digest_and_reported(tmp_path: Path) -> None:
+    """``fast-search`` takes 1,000 characters to a key, and ten labels of one real release need up to 1,439."""
+    stem = len("org:1@trade_name@@")
+    # Two that differ only in the last character, then the longest key that fits and the shortest that does not.
+    names = ["x" * 1438 + "a", "x" * 1438 + "b", "y" * (1000 - stem), "z" * (1001 - stem)]
+    labels = {"entity_id": ["org:1"] * 4, "label_kind": ["trade_name"] * 4, "label": names}
+    labels |= {"tenure": pa.array([None] * 4, pa.int64())}
+    result = _build(tmp_path, "spicy_entities", {"entity_labels": labels})
+
+    rows = {row["exact_key"]: row for row in _docs(result)}
+    whole = [f"org:1@trade_name@{name}@" for name in names]
+    digests = [f"sha256-{sha256(key.encode()).hexdigest()}" for key in whole]
+    published = [digests[0], digests[1], whole[2], digests[3]]
+    assert [rows[key]["member_key"] for key in whole] == published
+    assert [rows[key]["title"] for key in whole] == names
+    reported = [
+        {"sourceId": "entity_labels", "memberKey": digests[i], "chars": len(whole[i])}
+        for i in sorted((0, 1, 3), key=lambda i: digests[i])
+    ]
+    assert list(result.overlong_keys) == reported
+    assert result.unresolved_keys_by_source == {"entity_labels": 3}
+    manifest = json.loads(result.manifest_path.read_text())
+    assert (manifest["overlongKeys"], manifest["unresolvedKeysBySource"]) == (reported, {"entity_labels": 3})
+
+
+def test_an_overlong_key_without_free_text_is_refused(tmp_path: Path) -> None:
+    with pytest.raises(ValueError, match="'gao_reports': exact key of 1,001 characters is over the 1,000"):
+        _build(tmp_path, "oversight_and_spending", {"gao_reports": {"report_id": ["R" * 1001], "title": ["Audit"]}})
+
+
+def test_rows_of_a_repeated_record_make_one_document(tmp_path: Path) -> None:
+    """The log lists one meeting twice, within a file and between two; a key names both rows, so both are kept."""
+    first = {
+        "meeting_id": ["m2", "m1", "m9"],
+        "rin": ["2060-AA01", "2060-AA01", "0938-AB12"],
+        "meeting_date": ["2026-02-01"] * 3,
+        "requestor_organization": ["Org"] * 3,
+        "requestor_name": [None, "", "A. Person"],  # NULL and "" are one key text
+        "title": ["Air Rule", "Air Rule", "Medicare Rule"],
+        "summary": ["Costs.", "Benefits.", "Payment."],
+        "url": ["https://example.gov/2", "https://example.gov/1", None],
+    }
+    second = {name: values[:1] for name, values in first.items()} | {"meeting_id": ["m3"], "summary": [None]}
+    files = [_parquet(tmp_path / f"{i}.parquet", columns) for i, columns in enumerate((first, second))]
+    spec = get_core_collection_spec("rulemaking_dockets")
+    built = [
+        build_collection_pack(spec, {"oira_meetings": paths}, tmp_path / f"out{i}", shard_count=shards)
+        for i, (paths, shards) in enumerate(((files, 1), (files[::-1], 1), (files, 5)))
+    ]
+    for result in built:
+        rows = {row["member_key"]: row for row in _docs(result)}
+        assert set(rows) == {"2060-AA01@2026-02-01@Org@", "0938-AB12@2026-02-01@Org@A. Person"}
+        meeting = rows["2060-AA01@2026-02-01@Org@"]
+        assert meeting["identifiers"] == ["2060-AA01", "m1", "m2", "m3"]
+        assert (meeting["title"], meeting["text"]) == ("Air Rule", "Air Rule\nBenefits.; Costs.\nOrg")
+        assert meeting["source_url"] == "https://example.gov/1"
+        assert (result.global_stats.num_docs, result.duplicate_keys_by_source) == (2, {"oira_meetings": 2})
+        assert json.loads(result.manifest_path.read_text())["duplicateKeysBySource"] == {"oira_meetings": 2}
+
+
+def test_a_review_listed_twice_is_one_document(tmp_path: Path) -> None:
+    """Seven of the real table's 49,274 rows are copies, two of them but for a ``published_date`` no pack holds."""
+    key = {"rin": "2060-AA01", "agency_code": "EPA", "stage": "Final Rule", "received_date": "2026-01-01"}
+    rest = {"concluded_date": None, "title": "100% Rule", "source_sha256": "abc", "review_status": "Pending"}
+    copies = pa.Table.from_pylist([{**key, **rest, "published_date": day} for day in ("2026-02-01", "2026-02-02")])
+    result = _build(tmp_path, "rulemaking_dockets", {"oira_reviews": copies.to_pydict()})
+    [row] = _docs(result)
+    assert row["member_key"] == "2060-AA01@EPA@Final Rule@2026-01-01@@100% Rule@abc"
+    assert (row["date_value"], row["review_status"]) == ("2026-01-01", ["Pending"])
+    assert result.duplicate_keys_by_source == {"oira_reviews": 1}
 
 
 # --------------------------------------------------------------------------- #
@@ -542,6 +566,7 @@ def test_corpus_statistics_do_not_depend_on_the_shard_count(tmp_path: Path) -> N
     single = builds[1]
     documents = sorted(_docs(single), key=lambda row: row["doc_id"])
     assert len(documents) == 120
+    assert "shard" not in documents[0]
     for shards, result in builds.items():
         assert (result.global_stats.num_docs, result.global_stats.total_doc_len) == (
             120,
@@ -549,32 +574,79 @@ def test_corpus_statistics_do_not_depend_on_the_shard_count(tmp_path: Path) -> N
         )
         assert result.global_stats.df == single.global_stats.df
         assert result.global_stats.avgdl == single.global_stats.avgdl
-        assert sorted(_docs(result), key=lambda row: row["doc_id"]) == documents
+        rows = [{name: value for name, value in row.items() if name != "shard"} for row in _docs(result)]
+        assert sorted(rows, key=lambda row: row["doc_id"]) == documents
         if shards > 1:
             assert len(result.shards) == shards
             for index, shard in enumerate(result.shards):
-                held = pq.read_table(shard.docs_path, columns=["doc_id"])["doc_id"].to_pylist()
-                assert {shard_index(doc_id, shards) for doc_id in held} <= {index}
+                held = pq.read_table(shard.docs_path, columns=["doc_id", "shard"]).to_pylist()
+                assert {shard_index(row["doc_id"], shards) for row in held} <= {index}
+                assert {row["shard"] for row in held} <= {shard.shard_id}
 
 
-def test_multi_shard_manifest_states_the_statistics_every_shard_scores_with(tmp_path: Path) -> None:
+def test_a_split_pack_is_stated_in_fast_searchs_own_manifest(tmp_path: Path) -> None:
+    """Every key of the ``fast-search/multi-shard-archive`` v1 document; the consumer tests pack it for real."""
     spec = get_collection_spec("nonprofit_irs990")
-    result = _build(tmp_path, spec.name, _filings(40), release_id="r9")
+    result = _build(tmp_path, spec.name, _filings(4), release_id="r9")
+    held = {shard.shard_id: shard.doc_count for shard in result.shards}
+    # Without ``shard_count`` the collection's own recommendation decides, and a shard of no documents is not one.
+    assert list(held) == [f"shard-{i:04d}-of-0010" for i in range(10)]
+    assert sum(held.values()) == 8 and 0 in held.values()
     assert result.multi_shard_manifest_path == result.output_dir / "multi_shard_manifest_staging.json"
-    manifest = json.loads(result.multi_shard_manifest_path.read_text())
-    assert (manifest["format"], manifest["targetFile"]) == (MULTI_SHARD_STAGING_SCHEMA, "multi_shard_manifest.json")
-    assert (manifest["collection"], manifest["release_id"]) == (spec.name, "r9")
-    # Without ``shard_count`` the collection's own recommendation decides.
-    assert manifest["shardCount"] == len(manifest["shards"]) == spec.recommended_shards == 10
-    assert manifest["assignment"] == {"column": "doc_id", "function": "sha256_be_u32_mod"}
+    assert json.loads(result.multi_shard_manifest_path.read_text()) == {
+        "schema": "fast-search/multi-shard-archive",
+        "schemaVersion": 1,
+        "shardBy": "shard",
+        "numDocs": 8,
+        "hasGlobalIdf": True,
+        "shards": [
+            {"name": name, "dir": f"shards/{name}", "numDocs": docs, "releaseSeq": 1}
+            for name, docs in held.items()
+            if docs
+        ],
+        "collectionMeta": {
+            "label": spec.label,
+            "release_id": "r9",
+            "tokenizer": "plain",
+            "lexicalMode": "fsbm2",
+            "exactMode": "fsek2",
+        },
+        "projection": None,
+    }
 
-    corpus = manifest["corpusStats"]
-    assert (corpus["format"], corpus["scope"]) == ("FSBM0003", "global_additive")
-    stated = (result.output_dir / corpus["statsFile"]).read_bytes()
-    assert sha256(stated).hexdigest() == corpus["statsSha256"]
+
+@pytest.mark.parametrize(("shard_count", "lexical_mode", "shard_by"), [(1, "fsbm2", None), (3, "fsbm3", "shard")])
+def test_a_pack_tells_the_tool_how_to_pack_it(
+    tmp_path: Path, shard_count: int, lexical_mode: str, shard_by: str | None
+) -> None:
+    """The tool's own default is ``fshi1``, whose shards score by themselves."""
+    result = _build(tmp_path, "nonprofit_irs990", _filings(40), shard_count=shard_count)
+    assert (result.multi_shard_manifest_path is None) == (shard_count == 1)
+    [job] = json.loads(result.collections_manifest_path.read_text())["collections"]
+    assert job == {
+        "name": "nonprofit_irs990",
+        "label": "Nonprofit Tax Returns",
+        "dataset": "dataset.json",
+        "lexical_mode": lexical_mode,
+        "exact_mode": "fsek2",
+    }
+    dataset = json.loads(result.dataset_manifest_path.read_text())
+    assert (dataset.get("shard_by"), dataset["fields"]["key"]) == (shard_by, "member_key")
+    with duckdb.connect() as con:
+        counted = "SELECT count(DISTINCT doc_id) FROM read_parquet(?)"
+        assert con.execute(counted, [dataset["input"]["parquet"]]).fetchone() == (80,)
+
+
+def test_shard_statistics_add_up_to_the_ones_the_pack_names(tmp_path: Path) -> None:
+    result = _build(tmp_path, "nonprofit_irs990", _filings(40))
+    stated_path = result.output_dir / json.loads(result.dataset_manifest_path.read_text())["corpus_stats_path"]
+    plan = json.loads(result.manifest_path.read_text())
+    assert (stated_path.name, plan["bm25"]["statsFile"]) == ("fsbm3_corpus_stats.json", "fsbm3_corpus_stats.json")
+    assert sha256(stated_path.read_bytes()).hexdigest() == plan["bm25"]["statsSha256"]
+    assert (plan["bm25"]["k1"], plan["bm25"]["b"]) == (1.5, 0.75)  # the constants ``fast-search`` scores with
     # Re-add the shards from their own files: the sums must be the statement, term by term.
     totals: Counter[str] = Counter()
-    for shard in manifest["shards"]:
+    for shard in plan["shards"]:
         docs, stats = result.output_dir / shard["docsPath"], result.output_dir / shard["statsPath"]
         assert sha256(docs.read_bytes()).hexdigest() == shard["docsSha256"]
         assert sha256(stats.read_bytes()).hexdigest() == shard["statsSha256"]
@@ -582,73 +654,68 @@ def test_multi_shard_manifest_states_the_statistics_every_shard_scores_with(tmp_
         assert (shard["num_docs"], shard["total_doc_len"]) == (len(rows), sum(row["doc_len"] for row in rows))
         for row in rows:
             totals.update(set(tokenize_text(row["text"])))
-    assert dict(totals) == json.loads(stated)["df"]
-    assert corpus["num_docs"] == sum(shard["num_docs"] for shard in manifest["shards"]) == 80
-    assert corpus["total_doc_len"] == sum(shard["total_doc_len"] for shard in manifest["shards"])
-    assert corpus["avgdl"] == corpus["total_doc_len"] / corpus["num_docs"]
+    stated = json.loads(stated_path.read_text())
+    assert dict(totals) == stated["df"]
+    assert stated["num_docs"] == sum(shard["num_docs"] for shard in plan["shards"]) == 80
+    assert stated["total_doc_len"] == sum(shard["total_doc_len"] for shard in plan["shards"])
+    assert stated["avgdl"] == stated["total_doc_len"] / stated["num_docs"]
 
-    # A packer finds every shard through the one glob, and a single archive has no such manifest.
-    glob = json.loads(result.dataset_manifest_path.read_text())["input"]["parquet"]
-    with duckdb.connect() as con:
-        assert con.execute("SELECT count(DISTINCT doc_id) FROM read_parquet(?)", [glob]).fetchone() == (80,)
-    assert _build(tmp_path / "one", spec.name, _filings(4), shard_count=1).multi_shard_manifest_path is None
+
+def test_a_document_without_text_counts_the_words_of_its_title(tmp_path: Path) -> None:
+    """A packer indexes the title of such a document, so statistics that count nothing for it are refused."""
+    grants = {"filing_id": ["F1"], "entry_ordinal": [1], "recipient_name": pa.array([None], pa.string())}
+    result = _build(tmp_path, "nonprofit_irs990", {"irs990_grants": grants}, shard_count=1)
+    [row] = _docs(result)
+    assert (row["title"], row["text"]) == ("F1", "")
+    assert (row["doc_len"], row["term_count_unique"]) == (1, 1)
+    stats = result.global_stats
+    assert (stats.num_docs, stats.total_doc_len, stats.avgdl, dict(stats.df)) == (1, 1, 1.0, {"f1": 1})
 
 
 def _ranking(result: CollectionBuildResult, term: str, *, local: bool) -> list[tuple[float, str]]:
-    """Score every document, by the corpus statistics or by the shard's own as ``FSHI0001`` did."""
+    """Rank the documents that hold ``term``, by the corpus statistics or by the shard's own as ``FSHI0001`` did."""
     scored = []
     for shard in result.shards:
         own = merge_shard_stats("one shard", [ShardBm25Stats.from_dict(json.loads(shard.stats_path.read_text()))])
         for row in pq.read_table(shard.docs_path).to_pylist():
             terms = Counter(tokenize_text(row["text"]))
             score = bm25_score(terms, row["doc_len"], [term], own if local else result.global_stats)
-            scored.append((score, row["member_key"]))
+            if term in terms:
+                scored.append((score, row["member_key"]))
     return sorted(scored, reverse=True)
 
 
 def test_shards_rank_as_one_archive_where_local_statistics_would_reverse(tmp_path: Path) -> None:
-    """``tariff`` is common in one shard and rare in the other, so local IDF inflates the weaker match."""
-    ids = {shard: (str(i) for i in count() if shard_index(f"court_parentheticals@{i}", 2) == shard) for shard in (0, 1)}
-    strong, weak = next(ids[0]), next(ids[1])
-    texts = {strong: "tariff tariff tariff ruling", weak: "tariff ruling on appeal today"}
-    texts |= {next(ids[0]): f"tariff schedule entry {n}" for n in range(12)}
-    texts |= {next(ids[1]): f"custody hearing entry {n}" for n in range(12)}
+    """``tariff`` is in one short document and one long one. Beside shorter still, the short one looks long."""
+
+    def ids(shard: int) -> Iterator[str]:
+        return (str(i) for i in count() if shard_index(f"court_parentheticals@{i}", 2) == shard)
+
+    first, second = ids(0), ids(1)
+    short, long = next(first), next(second)
+    texts = {short: "tariff " + "word " * 9, long: "tariff " + "word " * 24}
+    texts |= {next(first): "other words" for _ in range(10)}
+    texts |= {next(second): "other words " * 70 for _ in range(10)}
+    assert len(texts) == 22
     table = {"court_parentheticals": {"parenthetical_id": list(texts), "text": list(texts.values())}}
 
     sharded = _build(tmp_path / "two", "court_parentheticals", table)
     single = _build(tmp_path / "one", "court_parentheticals", table, shard_count=1)
-    assert len(sharded.shards) == 2
-    assert _ranking(sharded, "tariff", local=False) == _ranking(single, "tariff", local=False)
-    assert _ranking(sharded, "tariff", local=False)[0][1] == strong
-    # The negative control: the same shards scored alone put the weaker match first.
-    assert _ranking(sharded, "tariff", local=True)[0][1] == weak
+    held = [set(pq.read_table(shard.docs_path)["member_key"].to_pylist()) for shard in sharded.shards]
+    assert [len(keys) for keys in held] == [11, 11]
+    assert (short in held[0], long in held[1], held[0] | held[1]) == (True, True, set(texts))
+
+    ranked = _ranking(sharded, "tariff", local=False)
+    assert ranked == _ranking(single, "tariff", local=False)
+    assert [key for _, key in ranked] == [short, long]
+    # The negative control: the same shards scored alone put the longer document first.
+    assert [key for _, key in _ranking(sharded, "tariff", local=True)] == [long, short]
 
 
-def test_shard_assignment_is_the_function_the_manifest_names() -> None:
+def test_a_documents_id_alone_decides_its_shard() -> None:
     for doc_id in ("a", "irs990_filings@F001", "naïve@1"):
         leading = int(sha256(doc_id.encode()).hexdigest()[:8], 16)
         assert [shard_index(doc_id, shards) for shards in (1, 2, 16)] == [0, leading % 2, leading % 16]
-
-
-def test_log_rows_keep_their_doc_id_across_files_and_shard_counts(tmp_path: Path) -> None:
-    """The log repeats its own keys, within a file and between two, so only the row's place tells them apart."""
-    meetings = {
-        "rin": ["2060-AA01"] * 3,
-        "meeting_date": ["2026-02-01"] * 3,
-        "requestor_organization": ["Org"] * 3,
-        "requestor_name": [None] * 3,
-        "title": ["Air Rule"] * 3,
-    }
-    files = [_parquet(tmp_path / "in" / name, meetings) for name in ("1.parquet", "2.parquet")]
-    spec = get_core_collection_spec("rulemaking_dockets")
-    built = [
-        build_collection_pack(spec, {"oira_meetings": files}, tmp_path / str(shards), shard_count=shards)
-        for shards in (1, 5)
-    ]
-    ids = [sorted(row["doc_id"] for row in _docs(result)) for result in built]
-    assert ids[0] == ids[1]
-    assert [doc_id.rsplit("#", 1)[1] for doc_id in ids[0]] == ["0", "1", "2", "3", "4", "5"]
-    assert [result.duplicate_keys_by_source for result in built] == [{"oira_meetings": 5}] * 2
 
 
 def test_duplicate_keys_are_found_across_shards(tmp_path: Path) -> None:
@@ -677,6 +744,9 @@ def test_shards_of_an_earlier_build_are_refused(tmp_path: Path) -> None:
     for options in ({"shard_count": 1}, {"shard_count": 3}, {"shard_count": 2, "max_docs": 1}):
         with pytest.raises(ValueError, match="from an earlier build"):
             _build(tmp_path, "court_parentheticals", table, **options)
+    _build(tmp_path / "one", "court_parentheticals", table, shard_count=1)
+    with pytest.raises(ValueError, match="from an earlier build"):
+        _build(tmp_path / "one", "court_parentheticals", table, shard_count=2)
 
 
 def test_long_text_is_written_before_a_row_group_fills(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

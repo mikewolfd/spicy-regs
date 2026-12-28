@@ -6,6 +6,7 @@ import random
 from collections.abc import Iterable, Sequence
 from fractions import Fraction
 from hashlib import sha256
+from itertools import pairwise
 from pathlib import Path
 from typing import Any
 
@@ -16,6 +17,7 @@ import pyarrow.parquet as pq
 import pytest
 
 from spicy_regs.search_pack import comment_uniqueness as cu
+from spicy_regs.transforms import build_comments_search as search
 
 LETTER = (
     "I am writing to urge the Environmental Protection Agency to finalize the strongest possible limits on methane "
@@ -183,20 +185,26 @@ def _signatures(bodies: Iterable[Sequence[str]]) -> np.ndarray:
     return np.frombuffer(b"".join(ordered), np.uint8).reshape(-1, cu.SIGNATURE_VALUES)
 
 
-def _every_pair(signatures: np.ndarray) -> list[int]:
-    """Group rows by comparing each with every other, by union-find."""
-    parent = list(range(len(signatures)))
+def _components(rows: int, links: Iterable[tuple[int, int]]) -> list[int]:
+    """Label each row with the lowest row that links lead to, one link at a time."""
+    parent = list(range(rows))
 
     def root(row: int) -> int:
         while parent[row] != row:
             row = parent[row]
         return row
 
-    for row in range(len(signatures)):
-        for other in np.flatnonzero((signatures[:row] == signatures[row]).sum(axis=1) >= cu.MIN_EQUAL_VALUES):
-            low, high = sorted((root(row), root(int(other))))
-            parent[high] = low
-    return [root(row) for row in range(len(signatures))]
+    for link in links:
+        low, high = sorted(map(root, link))
+        parent[high] = low
+    return [root(row) for row in range(rows)]
+
+
+def _every_pair(signatures: np.ndarray) -> list[int]:
+    """Group rows by comparing each with every other."""
+    alike = ((signatures[:row] == signatures[row]).sum(axis=1) for row in range(len(signatures)))
+    links = ((row, int(other)) for row, n in enumerate(alike) for other in np.flatnonzero(n >= cu.MIN_EQUAL_VALUES))
+    return _components(len(signatures), links)
 
 
 def test_equal_values_estimate_the_share_of_phrases_in_common() -> None:
@@ -272,6 +280,55 @@ def test_near_copies_are_found_in_a_crowd() -> None:
     assert all(found), f"{found.count(False)} of {len(found)} copies unfound"
 
 
+CHAIN = (0, 4, 3, 2, 1)
+
+
+def _chain() -> np.ndarray:
+    """Five signatures in which 0-4-3-2-1 each agree with the next on 104 of 128 values, and no other pair does.
+
+    Each link of the chain changes 24 values of its own: one of the four that lead each of the sixteen sorts, and
+    eight that do not affect one. ``sorts`` gives the four leading values in turn, as the link that changes the
+    value and whether the rows after that link sort higher. The order this makes is noted beside each. No sort puts
+    two rows of a link side by side again once a split could have parted them, so nothing hides a split.
+    """
+    sorts = [
+        ((3, False), (0, False), (2, True), (1, False)),  # 1 3 4 2 0, which puts 3 beside 4 and no other link
+        ((0, True), (3, False), (2, False), (1, False)),  # 0 1 2 3 4, which links 1, 2 and 3 in one step
+        *[((3, True), (2, False), (1, True), (0, False))] * 14,  # 2 4 0 3 1, the first to put 4 beside 0
+    ]
+    signatures = np.zeros((5, 16, 8), np.uint8)
+    for place, row in enumerate(CHAIN):
+        for sort, leading in enumerate(sorts):
+            for value, (link, higher) in zip((7, 6, 5, 4), leading, strict=True):
+                signatures[row, sort, value] = (place > link) is higher
+        signatures[row, :8, :4] = place > np.arange(4)
+    return signatures.reshape(5, cu.SIGNATURE_VALUES)
+
+
+def test_a_chain_is_one_group_in_whatever_order_its_links_are_found() -> None:
+    """Merging two rows, and not the groups they are in, split this chain into [0, 1, 0, 1, 0]."""
+    signatures = _chain()
+    equal = (signatures[:, None] == signatures).sum(axis=2)
+    assert [equal[pair] for pair in pairwise(CHAIN)] == [104] * 4
+    assert sum(equal[a, b] >= cu.MIN_EQUAL_VALUES for a in range(5) for b in range(a)) == 4
+    groups = cu.near_duplicate_groups(np.zeros(5, np.int32), signatures)
+    assert groups.tolist() == _every_pair(signatures) == [0] * 5
+
+
+def test_links_make_the_same_groups_in_any_order_and_any_number_at_a_time() -> None:
+    rng = random.Random(6)
+    for _ in range(3000):
+        rows = rng.randrange(2, 12)
+        links = [(rng.randrange(rows), rng.randrange(rows)) for _ in range(rng.randrange(1, 14))]
+        labels, left = np.arange(rows), links
+        while left:
+            size = rng.randrange(1, 6)
+            found, left = np.array(left[:size]), left[size:]
+            labels = cu._join(labels, found[:, 0], found[:, 1])
+            assert (labels[labels] == labels).all()
+        assert labels.tolist() == _components(rows, links), links
+
+
 def test_groups_never_cross_dockets() -> None:
     signatures = _signatures(_quoted(random.Random(2)))
     alone = cu.near_duplicate_groups(np.zeros(len(signatures), np.int32), signatures)
@@ -298,6 +355,48 @@ def test_reads_any_query_and_leaves_the_connection_and_folder_clean(tmp_path: Pa
         assert con.execute("SELECT table_name FROM duckdb_tables()").fetchall() == []
     assert pq.read_table(paths[0]).to_pylist() == list(from_html.values())
     assert sorted(path.name for path in (tmp_path / "sql").iterdir()) == [cu.AGENCY_OUTPUT, cu.DOCKET_OUTPUT]
+
+
+def _shard(rows: Iterable[tuple[str | None, str, str]], **replaced: list[list[str]]) -> pa.Table:
+    """Comments in the schema ``build_comments_search`` publishes, shaped by its own row function."""
+    shaped = [
+        search._shape_comment_search_row({"comment_id": f"C-{i}", "docket_id": docket, "comment_text": body}, agency)
+        for i, (docket, agency, body) in enumerate(rows)
+    ]
+    for column, values in replaced.items():
+        for row, value in zip(shaped, values, strict=True):
+            row[column] = value
+    return pa.Table.from_pylist(shaped, schema=search.COMMENTS_SEARCH_SCHEMA)
+
+
+def test_search_shards_give_the_figures_of_the_export(tmp_path: Path) -> None:
+    """The export states a docket as text and the search shards as a list, over the same comments."""
+    export = _table([*_campaign("EPA-1"), ("EPA-2", "EPA", LETTER, 40), (None, "EPA", LETTER), ("I-7", "DOI", "Yes")])
+    pq.write_table(export, tmp_path / "comments.parquet")
+    built = search.build_comments_search(tmp_path / "comments.parquet", tmp_path / "search")
+    shards = [pq.read_schema(path) for path in built.output_dir.rglob("*.parquet")]
+    assert [str(schema.field(name).type) for schema in shards for name in ("docket_id", "agency_code")] == [
+        "list<element: string>"
+    ] * 4
+
+    paths = cu.build_comment_uniqueness_from_parquet(built.output_dir, tmp_path / "from_shards")
+    dockets, agencies = _build(tmp_path / "from_export", export)
+    assert [pq.read_table(path).to_pylist() for path in paths] == [list(dockets.values()), list(agencies.values())]
+    assert dockets["EPA-1"]["unique_comment_clusters"] == 9
+    # The comment with no docket is an empty list in the shard, and in neither table either way.
+    assert (list(dockets), agencies["EPA"]["comment_count"]) == (["EPA-1", "EPA-2", "I-7"], 49)
+
+
+@pytest.mark.parametrize("column", ["docket_id", "agency_code"])
+def test_a_comment_that_lists_two_dockets_is_refused(tmp_path: Path, column: str) -> None:
+    """Taking the first of several would drop the comment from the others without a word."""
+    rows = [("E-1", "EPA", "Yes"), ("E-2", "EPA", "No"), (None, "EPA", "Maybe")]
+    assert _build(tmp_path / "one", _shard(rows))[0].keys() == {"E-1", "E-2"}
+    listed = _shard(rows, **{column: [["E-1"], ["E-2", "E-3"], ["E-4", "E-5"]]})
+    with pytest.raises(ValueError, match=rf"2 comments list more than one {column}, such as \['E-2', 'E-3'\]"):
+        _build(tmp_path / "two", listed)
+    with pytest.raises(ValueError, match="1 rows have missing or invalid coordinates"):
+        _build(tmp_path / "none", _shard(rows, agency_code=[["EPA"], ["EPA"], []]))
 
 
 def test_no_comments_make_two_empty_tables(tmp_path: Path) -> None:

@@ -131,22 +131,29 @@ def _link(labels: np.ndarray, signatures: np.ndarray, a: np.ndarray, b: np.ndarr
     """Merge the groups of each pair of rows whose signatures agree, skipping pairs already in one group."""
     apart = labels[a] != labels[b]
     a, b = a[apart], b[apart]
+    alike = np.zeros(len(a), bool)
     for start in range(0, len(a), _CLUSTER_ROWS):
         part = slice(start, start + _CLUSTER_ROWS)
-        alike = np.count_nonzero(signatures[a[part]] == signatures[b[part]], axis=1) >= MIN_EQUAL_VALUES
-        labels = _join(labels, a[part][alike], b[part][alike])
-    return labels
+        alike[part] = np.count_nonzero(signatures[a[part]] == signatures[b[part]], axis=1) >= MIN_EQUAL_VALUES
+    return _join(labels, a[alike], b[alike])
 
 
 def _join(labels: np.ndarray, a: np.ndarray, b: np.ndarray) -> np.ndarray:
-    """Point both labels of each pair at the lower one, then follow labels to the end, until every pair agrees."""
-    while (labels[a] != labels[b]).any():
-        ends = labels[a], labels[b]
-        lower = np.minimum(*ends)
-        for end in ends:
-            np.minimum.at(labels, end, lower)
-        labels = labels[labels]
-    return labels
+    """Merge the groups of each pair of rows: union-find, on whole arrays at once.
+
+    A label is a parent, and ``labels`` comes and goes with every row pointing straight at its root, the lowest row
+    of its group. Only a root ever moves, under a lower one, so its whole group follows it. Moving any other row
+    would leave behind the rest of the group it was found in. Two rounds at least halve the groups left to merge.
+    """
+    while True:
+        a, b = labels[a], labels[b]
+        apart = a != b
+        if not apart.any():
+            return labels
+        a, b = a[apart], b[apart]
+        np.minimum.at(labels, np.maximum(a, b), np.minimum(a, b))
+        while ((roots := labels[labels]) != labels).any():
+            labels = roots
 
 
 def _write_signatures(con: duckdb.DuckDBPyConnection, source_sql: str, path: Path) -> None:
@@ -206,6 +213,23 @@ def _group_counts(held: list[pa.RecordBatch]) -> pa.Table:
     return pa.table([docket_ids.dictionary, np.bincount(firsts)], schema=_GROUP_SCHEMA)
 
 
+def _single_coordinates(con: duckdb.DuckDBPyConnection, source_sql: str) -> str:
+    """Return a query whose ``docket_id`` and ``agency_code`` are plain text, whichever way the source stores them.
+
+    ``comments`` holds text. ``comments_search`` holds a list of one value, or of none for a comment that states no
+    docket. A list of several has no one docket to count the comment in, so it is refused rather than cut short.
+    """
+    types = {row[0]: row[1] for row in con.execute(f"DESCRIBE ({source_sql})").fetchall()}
+    listed = [column for column in ("docket_id", "agency_code") if types.get(column, "").endswith("[]")]
+    for column in listed:
+        several = con.execute(f"SELECT count(*), any_value({column}) FROM ({source_sql}) WHERE len({column}) > 1")
+        rows, example = several.fetchone() or (0, None)
+        if rows:
+            raise ValueError(f"{rows:,} comments list more than one {column}, such as {example}")
+    firsts = ", ".join(f"{column}[1] AS {column}" for column in listed)
+    return f"SELECT * REPLACE ({firsts}) FROM ({source_sql})" if listed else source_sql
+
+
 def build_comment_uniqueness(con: duckdb.DuckDBPyConnection, source_sql: str, output_dir: Path) -> tuple[Path, Path]:
     """Write both tables from any query over ``comments`` or ``comments_search`` rows, and return their paths.
 
@@ -213,6 +237,7 @@ def build_comment_uniqueness(con: duckdb.DuckDBPyConnection, source_sql: str, ou
     comments carry different agency codes goes to the first in lexical order, as in
     ``docket_daily_comment_volume``.
     """
+    source_sql = _single_coordinates(con, source_sql)
     validate_comment_coordinates(con, source_sql)
     output_dir.mkdir(parents=True, exist_ok=True)
     docket_path, agency_path = output_dir / DOCKET_OUTPUT, output_dir / AGENCY_OUTPUT
@@ -269,4 +294,6 @@ def build_comment_uniqueness_from_parquet(
         TemporaryDirectory(prefix=".comment-uniqueness-spill-", dir=output_dir) as spill,
         spilling_duckdb(memory_limit, Path(spill)) as con,
     ):
-        return build_comment_uniqueness(con, f"SELECT * FROM read_parquet([{files}], union_by_name=true)", output_dir)
+        # A shard's folder repeats its ``agency_code``, which the file already states.
+        source_sql = f"SELECT * FROM read_parquet([{files}], union_by_name=true, hive_partitioning=false)"
+        return build_comment_uniqueness(con, source_sql, output_dir)

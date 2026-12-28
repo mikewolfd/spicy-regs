@@ -5,16 +5,22 @@ Key invariants:
   ``row_filters`` refuse are dropped in SQL and never reach a shard.
 - A collection of one archive gets one shard per input file, and folds each shard's ``FSBM0003`` stats into a
   single :class:`GlobalBm25Accumulator` before the next. A larger one is split by a hash of ``doc_id`` across
-  ``recommended_shards`` in the same single pass, with a ``multi_shard_manifest_staging.json``. Either way the
-  corpus statistics are the same exact sums, which every shard must score with (Lean 4 T4).
-- Verifies ``FSEK0002`` key uniqueness within each source, across every shard, using a disk-spilled DuckDB query
-  instead of an unbounded Python ``set[str]``.
-- Supports ``nullable_key_fields`` (encoding NULL as ``""`` under ``keyEncoding="at"`` matching
-  ``ddk.serenedb_policy.decode_member_key``), lossless ``at+pct`` escaping for declared free-text
-  key fields, and ``allow_duplicate_keys=True`` for log tables (``oira_meetings``).
+  ``recommended_shards`` in the same single pass. Its rows name their shard in a ``shard`` column, which
+  ``dataset.json`` gives as ``shard_by``, and ``multi_shard_manifest_staging.json`` states the archive this makes
+  in ``fast-search``'s own manifest format. Either way the corpus statistics are the same exact sums, which every
+  shard must score with (Lean 4 T4).
+- ``member_key`` is unique within its source and is the key an archive publishes, so ``decode_member_key`` in
+  ``ddk.serenedb_policy`` turns a search hit back into its record. NULL key parts are ``""``, and values are joined
+  as they stand: the decoder knows no escape. It hands back whole, unread, the few keys that it cannot split,
+  and the manifest counts them. A disk-spilled DuckDB query checks uniqueness across every shard.
+- Where a publisher repeats records (``allow_duplicate_keys``), the rows of one key become one document.
 - Emits normalized shard Parquet carrying ``member_key``, canonical ``source_id``, ``title``,
   ``text``, ``identifiers``, ``date_value``, ``source_url``, and typed ``list<string>`` facet
   columns alongside a ``migrate_to_fast_search.py --dataset``-compatible ``dataset.json``.
+
+Pack the result with ``migrate_to_fast_search.py pack --collections-manifest <pack>/collections_manifest.json
+--out <archives>``. That file asks for global statistics (``fsbm3``, or ``fsbm2`` for one archive), which
+``dataset.json`` has no way to say and the tool does not assume.
 """
 
 from __future__ import annotations
@@ -25,7 +31,7 @@ from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import ExitStack
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
-from itertools import chain, count, islice
+from itertools import chain, islice
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
@@ -35,7 +41,9 @@ import pyarrow.parquet as pq
 
 from spicy_regs.parquet_layout import BufferedParquetWriter
 from spicy_regs.search_pack.bm25_stats import (
+    BM25_B,
     BM25_FORMAT_MAGIC,
+    BM25_K1,
     DEFAULT_TOKENIZER,
     FORBIDDEN_BM25_FORMATS,
     LEAN4_T4_RULE,
@@ -62,7 +70,7 @@ from spicy_regs.search_pack.specs import (
     build_all_collection_specs,
     build_core_collection_specs,
 )
-from spicy_regs.transforms.search_views import compile_view_filters_sql
+from spicy_regs.transforms.build_comments_search import MAX_MEMBER_KEY_CHARS
 
 DEFAULT_BATCH_SIZE = 4_096
 DEFAULT_ROW_GROUP_SIZE = 16_384
@@ -71,11 +79,14 @@ MAX_BUFFERED_TEXT_CHARS = 32 * 1024**2
 #: Length at which a title joined from several columns stops; a source map may let one fall through to prose.
 MAX_JOINED_TITLE_CHARS = 300
 
-MULTI_SHARD_STAGING_SCHEMA = "spicy-regs.multi-shard-staging.v1"
-#: How :func:`shard_index` assigns documents, named in the staging manifest for a reader that must repeat it.
-SHARD_ASSIGNMENT = {"column": "doc_id", "function": "sha256_be_u32_mod"}
+#: ``fast-search``'s manifest of one collection in several archives (``fast_search.server_archive``).
+MULTI_SHARD_SCHEMA = "fast-search/multi-shard-archive"
+MULTI_SHARD_SCHEMA_VERSION = 1
+#: Column that names a row's shard. Only a pack of several archives has it.
+SHARD_COLUMN = "shard"
+#: The name ``migrate_to_fast_search.py`` looks for beside ``dataset.json``.
+CORPUS_STATS_FILE = "fsbm3_corpus_stats.json"
 
-_DOCS_GLOB = "shards/*/*/docs.parquet"
 _US_DATE = re.compile(r"(\d{1,2})/(\d{1,2})/(\d{4})(?!\d)")
 
 _BASE_PACK_FIELDS: tuple[pa.Field, ...] = (
@@ -94,7 +105,7 @@ _BASE_PACK_FIELDS: tuple[pa.Field, ...] = (
     pa.field("term_count_unique", pa.int32(), nullable=False),
     pa.field("text_sha256", pa.string(), nullable=False),
 )
-_RESERVED_BASE_NAMES: frozenset[str] = frozenset(f.name for f in _BASE_PACK_FIELDS)
+_RESERVED_BASE_NAMES: frozenset[str] = frozenset({SHARD_COLUMN, *(f.name for f in _BASE_PACK_FIELDS)})
 
 
 @dataclass(frozen=True, slots=True)
@@ -109,7 +120,6 @@ class ShardBuildResult:
     stats_sha256: str
     doc_count: int
     total_doc_len: int
-    escaped_key_count: int = 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -120,11 +130,17 @@ class CollectionBuildResult:
     output_dir: Path
     manifest_path: Path
     dataset_manifest_path: Path
+    collections_manifest_path: Path
     global_stats_path: Path
     global_stats: GlobalBm25Stats
     shards: tuple[ShardBuildResult, ...]
+    #: Rows merged into another row of the same key.
     duplicate_keys_by_source: dict[str, int]
     filtered_rows_by_source: dict[str, int]
+    #: Documents whose key DDK hands back whole, for each source with free text in its key.
+    unresolved_keys_by_source: dict[str, int]
+    #: Those among them whose key is too long to publish, as ``sourceId``, published ``memberKey`` and ``chars``.
+    overlong_keys: tuple[dict[str, Any], ...]
     #: Written only when the collection is split across archives.
     multi_shard_manifest_path: Path | None = None
 
@@ -141,9 +157,10 @@ def _facet_col_name(facet: str) -> str:
     return f"facet_{facet}" if facet in _RESERVED_BASE_NAMES else facet
 
 
-def _collection_pack_schema(facet_fields: Sequence[str]) -> pa.Schema:
+def _collection_pack_schema(facet_fields: Sequence[str], *, sharded: bool) -> pa.Schema:
     facet_pa = [pa.field(_facet_col_name(f), pa.list_(pa.string()), nullable=False) for f in facet_fields]
-    return pa.schema([*_BASE_PACK_FIELDS, *facet_pa])
+    shard = [pa.field(SHARD_COLUMN, pa.string(), nullable=False)] if sharded else []
+    return pa.schema([*_BASE_PACK_FIELDS, *shard, *facet_pa])
 
 
 def encode_exact_key_with_mode(
@@ -158,10 +175,9 @@ def encode_exact_key_with_mode(
 
     - Nullable composite components listed in ``nullable_key_fields`` encode as ``""`` under
       ``keyEncoding="at"`` (round-tripping with ``ddk.serenedb_policy.decode_member_key``).
-    - Where ``allow_at_in_free_text_keys`` names a column, a composite key with ``"@"`` or ``"%"`` in any
-      part is losslessly percent-escaped whole (``"%" -> "%25"``, ``"@" -> "%40"``) and tagged
-      ``effective_encoding="at+pct"``. ``"%"`` alone must escape too, or a title holding a literal ``%40``
-      takes the key of the same title holding ``"@"``. Other rows remain byte-identical with ``"at"``.
+    - A column that ``allow_at_in_free_text_keys`` names may hold ``"@"``, which is joined as it stands, as
+      ``spicyentities`` joins its own. The decoder then finds a part too many and hands the key back whole. An
+      escape would do worse: it knows none, so ``100% Rule`` stored as ``100%25 Rule`` reads back as that.
     - Delimiter ``"@"`` inside non-exempt key fields still fails closed with ``ValueError``.
     """
     if not key_fields:
@@ -182,19 +198,15 @@ def encode_exact_key_with_mode(
             raise ValueError(f"FSEK0002 key column {col!r} is {'NULL' if raw is None else 'empty'}")
         if "\x00" in text:
             raise ValueError(f"FSEK0002 key column {col!r} contains NUL")
-        escapable = encoding == "at" and col in allow_at_in_free_text_keys
-        if composite and separator in text and not escapable:
+        exempt = encoding == "at" and col in allow_at_in_free_text_keys
+        if composite and separator in text and not exempt:
             raise ValueError(
                 f"FSEK0002 key column {col!r} contains delimiter {separator!r} under keyEncoding={encoding!r}: {text!r}"
             )
         parts.append(text)
 
-    if encoding == "raw":
-        return parts[0], "raw"
     if encoding == "hex":
         return parts[0].encode("utf-8").hex(), "hex"
-    if composite and encoding == "at" and allow_at_in_free_text_keys and any("@" in p or "%" in p for p in parts):
-        return "@".join(p.replace("%", "%25").replace("@", "%40") for p in parts), "at+pct"
     return separator.join(parts), encoding
 
 
@@ -215,6 +227,22 @@ def encode_exact_key(
         allow_at_in_free_text_keys=allow_at_in_free_text_keys,
     )
     return key
+
+
+def _member_key(source: SourcePackSpec, exact_key: str) -> str:
+    """Return the key an archive publishes: the exact key, or its digest where that is longer than one accepts.
+
+    A shortened key could name another record, or two at once. A digest holds no ``"@"``, so DDK hands it back
+    whole, and ``exact_key`` keeps what it stands for. Only free text runs this long; elsewhere it is bad input.
+    """
+    if len(exact_key) <= MAX_MEMBER_KEY_CHARS:
+        return exact_key
+    if not source.allow_at_in_free_text_keys:
+        raise ValueError(
+            f"Source {source.source_id!r}: exact key of {len(exact_key):,} characters is over the "
+            f"{MAX_MEMBER_KEY_CHARS:,} an archive accepts: {exact_key[:80]!r}..."
+        )
+    return f"sha256-{hashlib.sha256(exact_key.encode('utf-8')).hexdigest()}"
 
 
 def _is_text(dtype: pa.DataType) -> bool:
@@ -252,9 +280,8 @@ def _join_title(parts: Iterable[str]) -> str:
     return title if len(title) <= MAX_JOINED_TITLE_CHARS else title[:MAX_JOINED_TITLE_CHARS].rsplit(" ", 1)[0]
 
 
-def _date_value(value: Any) -> str | None:
+def _date_value(text: str) -> str | None:
     """Return a source date in ISO form, or None: consumers cast this column, and ``Spring 2018`` would fail it."""
-    text = "" if value is None else _scalar_to_str(value).strip()
     if us_date := _US_DATE.match(text):
         text = f"{us_date[3]}-{us_date[1]:0>2}-{us_date[2]:0>2}"
     try:
@@ -274,10 +301,10 @@ def _facet_values(row: Mapping[str, Any], facet: str, columns: Sequence[str]) ->
 
 
 def _iter_rows(
-    source: SourcePackSpec,
     parquet_path: Path,
     columns: Sequence[str],
     *,
+    where: str,
     batch_size: int,
     memory_limit: str,
     tmp_dir: Path,
@@ -287,13 +314,11 @@ def _iter_rows(
     Filters run in DuckDB, so a NULL compares as it does in the ``search_views`` that declare them. Without
     filters a batch stays inside one row group, which ``parquet_layout`` caps at 32 MB however long its text.
     """
-    if source.row_filters:
+    if where:
         names = ", ".join(f'"{column}"' for column in columns)
         with spilling_duckdb(memory_limit, tmp_dir, ordered=True) as con:
             passing = con.execute(
-                f"SELECT {names} FROM read_parquet(?, hive_partitioning=false) "
-                f"WHERE {compile_view_filters_sql(source.row_filters)}",
-                [str(parquet_path)],
+                f"SELECT {names} FROM read_parquet(?, hive_partitioning=false) WHERE {where}", [str(parquet_path)]
             )
             for batch in passing.to_arrow_reader(batch_size):
                 yield from batch.to_pylist()
@@ -307,23 +332,14 @@ def _iter_rows(
 def _iter_documents(
     source: SourcePackSpec,
     parquet_path: Path,
-    ordinals: Iterator[int],
     *,
     facet_fields: Sequence[str],
-    tokenizer: str,
     batch_size: int,
     memory_limit: str,
     tmp_dir: Path,
 ) -> Iterator[tuple[dict[str, Any], list[str]]]:
-    """Yield one input file's documents, each as its pack row and the tokens of its text.
-
-    ``ordinals`` numbers a log table's rows across its files, so their ``doc_id`` does not depend on sharding.
-    """
+    """Yield one input file's documents, each as its pack row and the tokens a packer will count for it."""
     types = {column.name: column.type for column in pq.read_schema(parquet_path)}
-    required = dict.fromkeys([*source.key_fields, *(entry["column"] for entry in source.row_filters)])
-    if missing := [column for column in required if column not in types]:
-        raise ValueError(f"{parquet_path}: source {source.source_id!r} missing key or filter columns {missing}")
-
     # A year in a title is worth finding (``humira 2022``); other numbers would only add noise terms.
     titles = [c for c in source.title_columns if c in types and (_is_text(types[c]) or pa.types.is_integer(types[c]))]
     texts = [c for c in source.text_source_columns if c in types and (_is_text(types[c]) or c in titles)]
@@ -339,7 +355,10 @@ def _iter_documents(
     columns = [column for column in dict.fromkeys(bound) if column in types]
     cleaners = {column: source.text_cleaners.get(column) for column in (*titles, *texts)}
     facets = [(_facet_col_name(facet), facet, source.facet_column_map.get(facet, ())) for facet in facet_fields]
-    rows = _iter_rows(source, parquet_path, columns, batch_size=batch_size, memory_limit=memory_limit, tmp_dir=tmp_dir)
+    where = source.filter_sql(types)
+    rows = _iter_rows(
+        parquet_path, columns, where=where, batch_size=batch_size, memory_limit=memory_limit, tmp_dir=tmp_dir
+    )
     for row in rows:
         exact_key, key_encoding = encode_exact_key_with_mode(
             row,
@@ -348,23 +367,24 @@ def _iter_documents(
             nullable_key_fields=source.nullable_key_fields,
             allow_at_in_free_text_keys=source.allow_at_in_free_text_keys,
         )
-        doc_id = f"{source.default_source_id}@{exact_key}"
+        member_key = _member_key(source, exact_key)
         cleaned = {column: _clean_text(row[column], clean) for column, clean in cleaners.items()}
         title = _join_title(cleaned[c] for c in titles) if len(titles) > 1 else "".join(cleaned[c] for c in titles)
         text = "\n".join(cleaned[c] for c in texts if cleaned[c])
-        tokens = tokenize_text(text, tokenizer=tokenizer)
+        # A packer indexes the title of a document that has no text, and refuses statistics that do not.
+        tokens = tokenize_text(text or title)
         yield (
             {
-                "doc_id": f"{doc_id}#{next(ordinals)}" if source.allow_duplicate_keys else doc_id,
+                "doc_id": f"{source.default_source_id}@{member_key}",
                 "source_id": source.default_source_id,
-                "member_key": exact_key,
+                "member_key": member_key,
                 "table_name": source.table_name,
                 "exact_key": exact_key,
                 "key_encoding": key_encoding,
                 "title": title or None,
                 "text": text,
                 "identifiers": _distinct(row, source.identifiers_columns),
-                "date_value": _date_value(row.get(source.date_column or "")),
+                "date_value": _date_value(next(_strings(row.get(source.date_column or "")), "")),
                 "source_url": next(_strings(row.get(source.source_url_field or "")), None),
                 "doc_len": len(tokens),
                 "term_count_unique": len(set(tokens)),
@@ -441,7 +461,7 @@ def _materialize_court_opinions_join(
 
 
 def shard_index(doc_id: str, shard_count: int) -> int:
-    """Return the shard that holds ``doc_id``: ``SHARD_ASSIGNMENT``, which no input order can change."""
+    """Return the shard that holds ``doc_id``, which no input order can change."""
     return int.from_bytes(hashlib.sha256(doc_id.encode("utf-8")).digest()[:4], "big") % shard_count
 
 
@@ -464,7 +484,6 @@ def _write_shards(
     """
     stats = [ShardBm25Stats(shard_id=shard_id) for shard_id in group.docs_paths]
     pending: list[list[dict[str, Any]]] = [[] for _ in stats]
-    escaped = [0] * len(stats)
     buffered_rows = buffered_chars = 0
     with ExitStack() as open_files:
         writers: list[BufferedParquetWriter] = []
@@ -480,8 +499,8 @@ def _write_shards(
 
         for row, tokens in islice(group.documents, max_docs):
             index = shard_index(row["doc_id"], len(stats))
+            row[SHARD_COLUMN] = stats[index].shard_id  # Written only where ``pack_schema`` has the column.
             stats[index].add_document(tokens)
-            escaped[index] += row["key_encoding"] == "at+pct"
             pending[index].append(row)
             buffered_rows += 1
             buffered_chars += len(row["text"])
@@ -490,7 +509,7 @@ def _write_shards(
                 buffered_rows = buffered_chars = 0
         flush()
 
-    for shard, docs_path, escaped_keys in zip(stats, group.docs_paths.values(), escaped, strict=True):
+    for shard, docs_path in zip(stats, group.docs_paths.values(), strict=True):
         stats_path = docs_path.with_name("stats.fsbm0003.json")
         write_json_atomic(stats_path, shard.to_dict())
         receipt = ShardBuildResult(
@@ -502,23 +521,22 @@ def _write_shards(
             stats_sha256=sha256_file(stats_path),
             doc_count=shard.doc_count,
             total_doc_len=shard.total_doc_len,
-            escaped_key_count=escaped_keys,
         )
         yield receipt, shard
 
 
 def _repeated_keys(docs_paths: Sequence[Path], *, memory_limit: str, tmp_dir: Path) -> dict[str, tuple[int, str]]:
-    """Map each ``source_id`` that repeats an exact key to its extra rows and one such key, spilling to disk."""
+    """Map each ``source_id`` that repeats a key to its extra rows and one such key, spilling to disk."""
     if not docs_paths:
         return {}
     with spilling_duckdb(memory_limit, tmp_dir) as con:
         rows = con.execute(
             """
-            SELECT source_id, SUM(copies - 1)::BIGINT, MIN(exact_key)
+            SELECT source_id, SUM(copies - 1)::BIGINT, MIN(member_key)
             FROM (
-                SELECT source_id, exact_key, count(*) AS copies
+                SELECT source_id, member_key, count(*) AS copies
                 FROM read_parquet(?, hive_partitioning=false)
-                GROUP BY source_id, exact_key
+                GROUP BY source_id, member_key
                 HAVING count(*) > 1
             )
             GROUP BY source_id
@@ -528,15 +546,33 @@ def _repeated_keys(docs_paths: Sequence[Path], *, memory_limit: str, tmp_dir: Pa
     return {source_id: (extra, sample) for source_id, extra, sample in rows}
 
 
+def _unresolved_keys(
+    source: SourcePackSpec, docs_paths: Sequence[Path], *, memory_limit: str, tmp_dir: Path
+) -> tuple[int, list[dict[str, Any]]]:
+    """Count a source's keys that DDK cannot split into columns, and list those published as a digest."""
+    if not docs_paths:
+        return 0, []
+    published = "FROM read_parquet(?, hive_partitioning=false) WHERE source_id = ?"
+    bound = [[str(path) for path in docs_paths], source.default_source_id]
+    with spilling_duckdb(memory_limit, tmp_dir) as con:
+        [(unresolved,)] = con.execute(
+            f"SELECT count(*) {published} AND len(string_split(member_key, '@')) <> {len(source.key_fields)}", bound
+        ).fetchall()
+        overlong = con.execute(
+            f"SELECT member_key, length(exact_key) {published} AND member_key <> exact_key ORDER BY member_key", bound
+        ).fetchall()
+    return unresolved, [{"sourceId": source.source_id, "memberKey": key, "chars": chars} for key, chars in overlong]
+
+
 def _filtered_row_count(source: SourcePackSpec, files: Sequence[Path], *, memory_limit: str, tmp_dir: Path) -> int:
     """Count the input rows a source's filters refuse, so a filter that takes everything or nothing shows."""
+    refused = 0
     with spilling_duckdb(memory_limit, tmp_dir) as con:
-        row = con.execute(
-            "SELECT count(*) FROM read_parquet(?, hive_partitioning=false) "
-            f"WHERE ({compile_view_filters_sql(source.row_filters)}) IS NOT TRUE",
-            [[str(path) for path in files]],
-        ).fetchone()
-    return row[0] if row else 0
+        for path in files:
+            if where := source.filter_sql(pq.read_schema(path).names):
+                counted = f"SELECT count(*) FROM read_parquet(?, hive_partitioning=false) WHERE ({where}) IS NOT TRUE"
+                refused += con.execute(counted, [str(path)]).fetchall()[0][0]
+    return refused
 
 
 def _build_migrate_dataset_manifest(
@@ -546,10 +582,11 @@ def _build_migrate_dataset_manifest(
     release_id: str | None,
     has_any_date: bool,
     filter_cols: Sequence[str],
+    sharded: bool,
 ) -> dict[str, Any]:
     """Build a ``migrate_to_fast_search.py --dataset``-compatible ``dataset.json``."""
     fields: dict[str, Any] = {
-        "key": spec.dataset_key,
+        "key": "member_key",
         "title": "title",
         "text": ["text"],
         "url": "source_url",
@@ -559,15 +596,75 @@ def _build_migrate_dataset_manifest(
         fields["date_default"] = "date_value"
     if filter_cols:
         fields["filter_fields"] = list(filter_cols)
+    docs_glob = "shards/*/docs.parquet" if sharded else "shards/*/*/docs.parquet"
     manifest: dict[str, Any] = {
-        "input": {"parquet": str((output_dir / _DOCS_GLOB).resolve())},
+        "input": {"parquet": str((output_dir / docs_glob).resolve())},
         "label": spec.label,
         "default_source_id": spec.sources[0].default_source_id,
+        "corpus_stats_path": CORPUS_STATS_FILE,
         "fields": fields,
     }
+    if sharded:
+        manifest["shard_by"] = SHARD_COLUMN
     if release_id is not None:
         manifest["release_id"] = release_id
     return manifest
+
+
+def _multi_shard_manifest(
+    spec: CoreCollectionSpec, shards: Sequence[ShardBuildResult], *, release_id: str | None
+) -> dict[str, Any]:
+    """State the archive a packer makes of these shards, as its first release of them.
+
+    ``fast-search`` lists only shards that hold documents, and records ``fsbm2`` as the mode of ``FSBM0003`` shards.
+    """
+    return {
+        "schema": MULTI_SHARD_SCHEMA,
+        "schemaVersion": MULTI_SHARD_SCHEMA_VERSION,
+        "shardBy": SHARD_COLUMN,
+        "numDocs": sum(shard.doc_count for shard in shards),
+        "hasGlobalIdf": True,
+        "shards": [
+            {"name": shard.shard_id, "dir": f"shards/{shard.shard_id}", "numDocs": shard.doc_count, "releaseSeq": 1}
+            for shard in shards
+            if shard.doc_count
+        ],
+        "collectionMeta": {
+            "label": spec.label,
+            "release_id": release_id,
+            "tokenizer": DEFAULT_TOKENIZER,
+            "lexicalMode": "fsbm2",
+            "exactMode": "fsek2",
+        },
+        "projection": None,
+    }
+
+
+def _merge_repeated_records(
+    source: SourcePackSpec, files: Sequence[Path], *, memory_limit: str, tmp_dir: Path
+) -> tuple[Path, int]:
+    """Write a table with one row for each key, and count the rows this folds into another.
+
+    A key names all its rows, and a DDK lookup returns them all, so they are one document. Each column outside the
+    key becomes a list of the distinct values the rows hold, in order, so none is lost to search and none depends
+    on the order of the input. The tables that repeat records are small: the lists have to fit in memory. NULL and
+    ``""`` make the same key text, so they group as one.
+    """
+    dest = tmp_dir / f"{source.source_id}.parquet"
+    columns = dict.fromkeys(name for path in files for name in pq.read_schema(path).names)
+    keys = ", ".join(f'coalesce("{column}"::VARCHAR, \'\') AS "{column}"' for column in source.key_fields)
+    lists = "".join(
+        f', list(DISTINCT "{column}" ORDER BY "{column}") AS "{column}"'
+        for column in columns
+        if column not in source.key_fields
+    )
+    inputs = ", ".join(sql_literal(str(path)) for path in files)
+    with spilling_duckdb(memory_limit, tmp_dir) as con:
+        [(kept,)] = con.execute(
+            f"COPY (SELECT {keys}{lists} FROM read_parquet([{inputs}], union_by_name=true, hive_partitioning=false) "
+            f"GROUP BY ALL ORDER BY ALL) TO {sql_literal(str(dest))} (FORMAT PARQUET, COMPRESSION ZSTD)"
+        ).fetchall()
+    return dest, sum(pq.read_metadata(path).num_rows for path in files) - kept
 
 
 def _source_files(
@@ -577,26 +674,38 @@ def _source_files(
     *,
     memory_limit: str,
     tmp_dir: Path,
-) -> list[Path]:
-    """List a source's input files, joining ``court_opinions`` to its companion tables where they are given."""
+) -> tuple[list[Path], int]:
+    """List the files that hold a source's rows, one row to a key, and count the rows merged to make it so.
+
+    ``court_opinions`` is joined to its companion tables where they are given.
+    """
     files = expand_parquet_files(input_sources[source.source_id])
-    if source.source_id != "court_opinions" or "court_opinion_texts" not in companion_tables:
-        return files
-    clusters = companion_tables.get("court_opinion_clusters")
-    joined = _materialize_court_opinions_join(
-        opinion_texts_paths=expand_parquet_files(companion_tables["court_opinion_texts"]),
-        opinion_clusters_paths=[] if clusters is None else expand_parquet_files(clusters),
-        opinions_paths=files,
-        dest_path=tmp_dir / "court_opinions_joined.parquet",
-        memory_limit=memory_limit,
-        tmp_dir=tmp_dir,
-    )
-    return [joined]
+    if source.source_id == "court_opinions" and "court_opinion_texts" in companion_tables:
+        clusters = companion_tables.get("court_opinion_clusters")
+        joined = _materialize_court_opinions_join(
+            opinion_texts_paths=expand_parquet_files(companion_tables["court_opinion_texts"]),
+            opinion_clusters_paths=[] if clusters is None else expand_parquet_files(clusters),
+            opinions_paths=files,
+            dest_path=tmp_dir / "court_opinions_joined.parquet",
+            memory_limit=memory_limit,
+            tmp_dir=tmp_dir,
+        )
+        files = [joined]
+    filters = (entry["column"] for entry in source.row_filters if "optional" not in entry)
+    required = dict.fromkeys([*source.key_fields, *filters])
+    for path in files:
+        names = set(pq.read_schema(path).names)
+        if missing := [column for column in required if column not in names]:
+            raise ValueError(f"{path}: source {source.source_id!r} missing key or filter columns {missing}")
+    if not source.allow_duplicate_keys:
+        return files, 0
+    merged, repeats = _merge_repeated_records(source, files, memory_limit=memory_limit, tmp_dir=tmp_dir)
+    return [merged], repeats
 
 
 def _refuse_leftover_shards(output_dir: Path, planned: set[Path]) -> None:
     """Refuse shards this build will not overwrite: ``dataset.json`` names shards by glob and would index them."""
-    if leftover := sorted(set(output_dir.glob(_DOCS_GLOB)) - planned):
+    if leftover := sorted(set(output_dir.glob("shards/**/docs.parquet")) - planned):
         raise ValueError(
             f"{output_dir} holds {len(leftover)} shard(s) from an earlier build, such as "
             f"{leftover[0].relative_to(output_dir)}; build into an empty directory"
@@ -612,9 +721,6 @@ def build_collection_pack(
     release_id: str | None = None,
     shard_count: int | None = None,
     bm25_format: str = BM25_FORMAT_MAGIC,
-    tokenizer: str = DEFAULT_TOKENIZER,
-    k1: float = 1.2,
-    b: float = 0.75,
     batch_size: int = DEFAULT_BATCH_SIZE,
     row_group_size: int = DEFAULT_ROW_GROUP_SIZE,
     check_duplicates: bool = True,
@@ -623,13 +729,12 @@ def build_collection_pack(
 ) -> CollectionBuildResult:
     """Stream one collection's source Parquet into ``FSBM0003`` pack artifacts + manifests.
 
-    ``shard_count`` defaults to the spec's ``recommended_shards``. With one, each input file is a shard of a
-    single archive; with more, each shard is an archive of its own and scores with the shared corpus statistics.
+    ``shard_count`` defaults to the spec's ``recommended_shards``. With 1, which any collection may ask for, each
+    input file is a shard of a single archive. With more, each shard is an archive of its own and scores with the
+    shared corpus statistics.
     """
     if bm25_format in FORBIDDEN_BM25_FORMATS or bm25_format != BM25_FORMAT_MAGIC:
         validate_bm25_manifest({"format": bm25_format, "scope": "global_additive"})
-    if k1 < 0 or not 0.0 <= b <= 1.0:
-        raise ValueError(f"Invalid BM25 hyperparameters k1={k1!r}, b={b!r}")
     if batch_size <= 0 or row_group_size <= 0:
         raise ValueError("batch_size and row_group_size must be positive integers")
     if shard_count is None:
@@ -650,29 +755,27 @@ def build_collection_pack(
     output_dir.mkdir(parents=True, exist_ok=True)
     sources = [source for source in spec.sources if source.source_id in input_sources]
     all_facet_fields = tuple(f for f in spec.facet_fields if f != "source_id")
-    pack_schema = _collection_pack_schema(all_facet_fields)
+    sharded = shard_count > 1
+    pack_schema = _collection_pack_schema(all_facet_fields, sharded=sharded)
 
     shard_results: list[ShardBuildResult] = []
     accumulator = GlobalBm25Accumulator(spec.name)
 
     with TemporaryDirectory(prefix=".pack-tmp-", dir=output_dir) as tmp_str:
         tmp_dir = Path(tmp_str)
-        files = {
-            source.source_id: _source_files(
+        files: dict[str, list[Path]] = {}
+        repeats: dict[str, int] = {}
+        for source in sources:
+            files[source.source_id], repeats[source.source_id] = _source_files(
                 source, input_sources, companion_tables or {}, memory_limit=memory_limit, tmp_dir=tmp_dir
             )
-            for source in sources
-        }
         groups: list[_ShardGroup] = []
         for source in sources:
-            ordinals = count()
             for idx, parquet_path in enumerate(files[source.source_id]):
                 documents = _iter_documents(
                     source,
                     parquet_path,
-                    ordinals,
                     facet_fields=all_facet_fields,
-                    tokenizer=tokenizer,
                     batch_size=batch_size,
                     memory_limit=memory_limit,
                     tmp_dir=tmp_dir,
@@ -680,9 +783,9 @@ def build_collection_pack(
                 docs_path = output_dir / "shards" / source.source_id / f"part-{idx:04d}" / "docs.parquet"
                 shard_id = f"{source.source_id}.part-{idx:04d}"
                 groups.append(_ShardGroup(source.source_id, {shard_id: docs_path}, documents))
-        if shard_count > 1:
+        if sharded:
             names = [f"shard-{idx:04d}-of-{shard_count:04d}" for idx in range(shard_count)]
-            docs_paths = {f"{spec.name}.{n}": output_dir / "shards" / spec.name / n / "docs.parquet" for n in names}
+            docs_paths = {name: output_dir / "shards" / name / "docs.parquet" for name in names}
             groups = [_ShardGroup(None, docs_paths, chain.from_iterable(group.documents for group in groups))]
 
         # A capped build may stop before its last shard, so it can vouch for no shard already there.
@@ -703,19 +806,28 @@ def build_collection_pack(
                 if remaining is not None:
                     remaining -= receipt.doc_count
 
-        checked = [source for source in sources if check_duplicates or source.allow_duplicate_keys]
-        repeated = _repeated_keys(
-            [shard.docs_path for shard in shard_results] if checked else [], memory_limit=memory_limit, tmp_dir=tmp_dir
-        )
-        duplicate_keys_by_source: dict[str, int] = {}
-        for source in checked:
-            extra, sample_key = repeated.get(source.default_source_id, (0, None))
-            if extra and not source.allow_duplicate_keys:
+        written = [shard.docs_path for shard in shard_results]
+        repeated = _repeated_keys(written, memory_limit=memory_limit, tmp_dir=tmp_dir) if check_duplicates else {}
+        for source in sources:
+            if source.default_source_id in repeated:
+                extra, sample_key = repeated[source.default_source_id]
                 raise ValueError(
                     f"Duplicate FSEK0002 key detected in source {source.source_id!r}: "
                     f"{extra} extra row(s), sample={sample_key!r}"
                 )
-            duplicate_keys_by_source[source.source_id] = extra
+        duplicate_keys_by_source = {
+            source.source_id: repeats[source.source_id]
+            for source in sources
+            if check_duplicates or source.allow_duplicate_keys
+        }
+        unresolved_keys_by_source: dict[str, int] = {}
+        overlong_keys: list[dict[str, Any]] = []
+        for source in sources:
+            if source.allow_at_in_free_text_keys:
+                unresolved_keys_by_source[source.source_id], overlong = _unresolved_keys(
+                    source, written, memory_limit=memory_limit, tmp_dir=tmp_dir
+                )
+                overlong_keys += overlong
         filtered_rows_by_source = {
             source.source_id: _filtered_row_count(
                 source, files[source.source_id], memory_limit=memory_limit, tmp_dir=tmp_dir
@@ -725,7 +837,7 @@ def build_collection_pack(
         }
 
     global_stats = accumulator.finalize()
-    global_stats_path = output_dir / "global_bm25_stats.fsbm0003.json"
+    global_stats_path = output_dir / CORPUS_STATS_FILE
     write_json_atomic(global_stats_path, global_stats.to_dict())
 
     filter_cols = [_facet_col_name(f) for f in all_facet_fields]
@@ -736,19 +848,29 @@ def build_collection_pack(
         release_id=release_id,
         has_any_date=any(source.date_column is not None for source in sources),
         filter_cols=filter_cols,
+        sharded=sharded,
     )
     write_json_atomic(dataset_manifest_path, dataset_manifest)
+    collections_manifest_path = output_dir / "collections_manifest.json"
+    packing = {
+        "name": spec.name,
+        "label": spec.label,  # Here the tool would show the name instead of the label in ``dataset.json``.
+        "dataset": dataset_manifest_path.name,
+        "lexical_mode": "fsbm3" if sharded else "fsbm2",
+        "exact_mode": "fsek2",
+    }
+    write_json_atomic(collections_manifest_path, {"collections": [packing]})
 
     plan = spec.to_plan_dict(release_id=release_id)
     plan["generatedAt"] = datetime.now(UTC).replace(microsecond=0).isoformat().replace("+00:00", "Z")
     plan["bm25"] = {
         "format": BM25_FORMAT_MAGIC,
         "scope": "global_additive",
-        "tokenizer": tokenizer,
+        "tokenizer": DEFAULT_TOKENIZER,
         "forbiddenFormats": sorted(FORBIDDEN_BM25_FORMATS),
         "calibrationRule": LEAN4_T4_RULE,
-        "k1": k1,
-        "b": b,
+        "k1": BM25_K1,
+        "b": BM25_B,
         "num_docs": global_stats.doc_count,
         "total_doc_len": global_stats.total_doc_len,
         "avgdl": global_stats.avgdl,
@@ -758,8 +880,11 @@ def build_collection_pack(
     }
     validate_bm25_manifest(plan["bm25"], require_global_scope=True)
     plan["datasetManifestFile"] = dataset_manifest_path.name
+    plan["collectionsManifestFile"] = collections_manifest_path.name
     plan["duplicateKeysBySource"] = duplicate_keys_by_source
     plan["filteredRowsBySource"] = filtered_rows_by_source
+    plan["unresolvedKeysBySource"] = unresolved_keys_by_source
+    plan["overlongKeys"] = overlong_keys
     plan["facets"]["columns"] = filter_cols
     plan["shards"] = [
         {
@@ -771,30 +896,15 @@ def build_collection_pack(
             "statsSha256": s.stats_sha256,
             "num_docs": s.doc_count,
             "total_doc_len": s.total_doc_len,
-            "escapedKeyCount": s.escaped_key_count,
         }
         for s in shard_results
     ]
 
     multi_shard_manifest_path = None
-    if shard_count > 1:
+    if sharded:
         multi_shard_manifest_path = output_dir / "multi_shard_manifest_staging.json"
-        write_json_atomic(
-            multi_shard_manifest_path,
-            {
-                "format": MULTI_SHARD_STAGING_SCHEMA,
-                "targetFile": "multi_shard_manifest.json",
-                "collection": spec.name,
-                "release_id": release_id,
-                "generatedAt": plan["generatedAt"],
-                "datasetManifestFile": dataset_manifest_path.name,
-                "shardCount": shard_count,
-                "assignment": SHARD_ASSIGNMENT,
-                # What every shard scores with: its own avgdl and df would rank its documents on another scale.
-                "corpusStats": plan["bm25"],
-                "shards": plan["shards"],
-            },
-        )
+        write_json_atomic(multi_shard_manifest_path, _multi_shard_manifest(spec, shard_results, release_id=release_id))
+        plan["multiShardManifestFile"] = multi_shard_manifest_path.name
 
     manifest_path = output_dir / "manifest.json"
     write_json_atomic(manifest_path, plan)
@@ -803,11 +913,14 @@ def build_collection_pack(
         output_dir=output_dir,
         manifest_path=manifest_path,
         dataset_manifest_path=dataset_manifest_path,
+        collections_manifest_path=collections_manifest_path,
         global_stats_path=global_stats_path,
         global_stats=global_stats,
         shards=tuple(shard_results),
         duplicate_keys_by_source=duplicate_keys_by_source,
         filtered_rows_by_source=filtered_rows_by_source,
+        unresolved_keys_by_source=unresolved_keys_by_source,
+        overlong_keys=tuple(overlong_keys),
         multi_shard_manifest_path=multi_shard_manifest_path,
     )
 

@@ -14,7 +14,7 @@ derived: :func:`_derive_binding` reads 120 tables from the ``ddk_bridge`` source
 from __future__ import annotations
 
 import re
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Container, Iterable, Mapping
 from dataclasses import dataclass, fields, replace
 from functools import lru_cache
 from types import MappingProxyType
@@ -80,9 +80,12 @@ class SourceExtractionBinding:
     identifiers_columns: tuple[str, ...] = ()
     source_url_field: str | None = None
     nullable_key_fields: frozenset[str] = frozenset()
+    #: Key columns of free text, whose values may hold the ``@`` that joins a composite key.
     allow_at_in_free_text_keys: frozenset[str] = frozenset()
+    #: The publisher repeats records, so rows that share a key become one document. Elsewhere a repeat is an error.
     allow_duplicate_keys: bool = False
-    #: ``search_views`` view filters a row must pass to become a document.
+    #: ``search_views`` view filters a row must pass to become a document. An entry with ``sql`` states what that
+    #: vocabulary cannot, and an ``optional`` one applies only to a file that has its column.
     row_filters: tuple[Mapping[str, Any], ...] = ()
     join_spec: Mapping[str, Any] | None = None
 
@@ -111,6 +114,16 @@ class SourcePackSpec(SourceExtractionBinding):
         join = self.join_spec
         joined = (join["primaryTable"], *(entry["table"] for entry in join["joins"])) if join else ()
         return frozenset({self.table_name, *joined})
+
+    def filter_sql(self, columns: Container[str]) -> str:
+        """Compile the filters for a file that has these columns, or return ``""`` where none applies."""
+        clauses = []
+        for entry in self.row_filters:
+            if "optional" in entry and entry["column"] not in columns:
+                continue
+            shared = {key: value for key, value in entry.items() if key != "optional"}
+            clauses.append(entry["sql"] if "sql" in entry else search_views.compile_view_filters_sql([shared]))
+        return " AND ".join(clauses)
 
     @property
     def text_cleaners(self) -> dict[str, Callable[[str | None], str | None]]:
@@ -158,18 +171,8 @@ class CoreCollectionSpec:
     sources: tuple[SourcePackSpec, ...]
     facet_fields: tuple[str, ...]
     preserved_second_keys: tuple[tuple[str, tuple[str, ...]], ...]
-    #: Archive shards to pack by default. The core five keep 1: the packing matrix never sized them.
+    #: Archive shards to pack by default. A build may ask for one archive whatever this says.
     recommended_shards: int = 1
-
-    @property
-    def dataset_key(self) -> str:
-        """Column that is unique across the collection, for a packer's ``key``.
-
-        ``member_key`` repeats when two sources share a key value and in a log table that repeats its
-        own; ``doc_id`` carries the source and, for log rows, an ordinal.
-        """
-        repeats = len(self.sources) > 1 or any(source.allow_duplicate_keys for source in self.sources)
-        return "doc_id" if repeats else "member_key"
 
     def to_plan_dict(self, *, release_id: str | None = None) -> dict[str, Any]:
         """Render an engine-agnostic collection pack plan without reading Parquet payloads."""
@@ -394,7 +397,7 @@ _PHYSICAL_BINDINGS: dict[str, SourceExtractionBinding] = {
             {"agency_code", "stage", "received_date", "concluded_date", "title", "source_sha256"}
         ),
         allow_at_in_free_text_keys=frozenset({"title"}),
-        allow_duplicate_keys=False,
+        allow_duplicate_keys=True,  # seven of 49,274 rows on 2026-12-27, each a copy but for an unindexed date
     ),
     "oira_meetings": SourceExtractionBinding(
         title_columns=("title",),
@@ -446,30 +449,43 @@ _PHYSICAL_BINDINGS: dict[str, SourceExtractionBinding] = {
 # Derived collections: the eighteen beyond the core five
 # --------------------------------------------------------------------------- #
 
-#: Collections beyond the core five as ``(label, recommended shards)``, largest first. Shard counts follow
-#: the Wave 2 packing matrix: one archive up to about 5M live documents, then 3-4M documents per shard so a
-#: packer's vocabulary and postings stay within its memory.
-_DERIVED_COLLECTIONS: dict[str, tuple[str, int]] = {
-    "fec_campaign_finance": ("FEC Campaign Finance", 16),  # 47.1M documents
-    "courtlistener_bankruptcy": ("Bankruptcy Dockets", 10),  # 34.7M
-    "nonprofit_irs990": ("Nonprofit Tax Returns", 10),  # 34.6M
-    "political_irs527": ("Section 527 Political Organizations", 6),  # 18.9M
-    "lobbying_and_cms_directories": ("Lobbyist & Medicare Provider Directories", 4),  # 12.8M
-    "court_parentheticals": ("Court Parentheticals", 2),  # 6.6M
-    "congress_disbursements": ("Congressional Disbursements", 2),  # 6.2M
-    "spicy_entities": ("People & Organizations", 1),
-    "lobbying": ("Lobbying Activities", 1),
-    "bill_sections": ("Bill Sections", 1),
-    "accountability_disclosures": ("Accountability & Disclosures", 1),
-    "documents_and_attributes": ("Regulations.gov Documents", 1),
-    "legislative_regulatory_spine": ("Legislative & Regulatory Records", 1),
-    "sam_ofac_usaspending_dirs": ("SAM, OFAC & USAspending Directories", 1),
-    "oversight_and_spending": ("Oversight & Spending", 1),
-    "state_comments": ("State Regulatory Public Comments", 1),
-    "fcc_filings": ("FCC ECFS Filings", 1),
-    "federal_register": ("Federal Register Full Text", 1),
+#: Labels of the collections beyond the core five, in the order of the Wave 2 packing matrix.
+_DERIVED_COLLECTIONS: dict[str, str] = {
+    "fec_campaign_finance": "FEC Campaign Finance",
+    "courtlistener_bankruptcy": "Bankruptcy Dockets",
+    "nonprofit_irs990": "Nonprofit Tax Returns",
+    "political_irs527": "Section 527 Political Organizations",
+    "lobbying_and_cms_directories": "Lobbyist & Medicare Provider Directories",
+    "court_parentheticals": "Court Parentheticals",
+    "congress_disbursements": "Congressional Disbursements",
+    "spicy_entities": "People & Organizations",
+    "lobbying": "Lobbying Activities",
+    "bill_sections": "Bill Sections",
+    "accountability_disclosures": "Accountability & Disclosures",
+    "documents_and_attributes": "Regulations.gov Documents",
+    "legislative_regulatory_spine": "Legislative & Regulatory Records",
+    "sam_ofac_usaspending_dirs": "SAM, OFAC & USAspending Directories",
+    "oversight_and_spending": "Oversight & Spending",
+    "state_comments": "State Regulatory Public Comments",
+    "fcc_filings": "FCC ECFS Filings",
+    "federal_register": "Federal Register Full Text",
 }
 ALL_COLLECTION_NAMES: tuple[str, ...] = (*CORE_COLLECTION_NAMES, *_DERIVED_COLLECTIONS)
+
+#: Collections that need more than one archive. One holds up to about 5M live documents; past that, about 3M to
+#: a shard keep a packer's vocabulary and postings within its memory.
+_RECOMMENDED_SHARDS: dict[str, int] = {
+    "fec_campaign_finance": 16,  # 47.1M documents
+    "spicy_entities": 16,  # 46.1M rows in release seed-v73, half of them labels
+    "courtlistener_bankruptcy": 10,  # 34.7M
+    "nonprofit_irs990": 10,  # 34.6M
+    "comments_search": 8,  # 27.3M
+    "political_irs527": 6,  # 18.9M
+    "lobbying_and_cms_directories": 4,  # 12.8M
+    "court_opinions": 4,  # 10.9M
+    "court_parentheticals": 2,  # 6.6M
+    "congress_disbursements": 2,  # 6.2M
+}
 
 #: Tables the bridge leaves out, as ``(collection, search_views manifest, key columns, key encoding)``.
 _MANIFEST_SOURCES: dict[str, tuple[str, str, tuple[str, ...], str]] = {
@@ -518,8 +534,12 @@ _BINDING_OVERRIDES: dict[str, dict[str, Any]] = {
     "entity_labels": {
         "nullable_key_fields": frozenset({"tenure"}),
         "allow_at_in_free_text_keys": frozenset({"label"}),
-        # Internal match tokens, which every reader in ``spicyentities_power_tools`` hides.
-        "row_filters": ({"column": "label_kind", "op": "is_distinct_from", "value": "matching_alias"},),
+        # What every reader in ``spicyentities_power_tools`` hides: rows for internal use, where a release says
+        # which those are, and match tokens, however their kind is spelled.
+        "row_filters": (
+            {**_PUBLISHABLE_ONLY[0], "optional": True},
+            {"column": "label_kind", "sql": "lower(label_kind) IS DISTINCT FROM 'matching_alias'"},
+        ),
     },
     # The manifest names no facet; the first half of the key is the state a reader narrows by.
     "state_comments": {"facet_column_map": {"jurisdiction": ("jurisdiction",)}},
@@ -654,7 +674,6 @@ def _collection(
     sources: tuple[SourcePackSpec, ...],
     *,
     related_tables: Iterable[str] = (),
-    recommended_shards: int = 1,
 ) -> CoreCollectionSpec:
     facets = dict.fromkeys(facet for source in sources for facet in source.facet_fields)
     tables = {table for source in sources for table in source.source_tables} | set(related_tables)
@@ -664,7 +683,7 @@ def _collection(
         sources=sources,
         facet_fields=("source_id", *facets) if len(sources) > 1 else tuple(facets),
         preserved_second_keys=tuple((table, cols) for table, cols in key_index.SECOND_KEYS if table in tables),
-        recommended_shards=recommended_shards,
+        recommended_shards=_RECOMMENDED_SHARDS.get(name, 1),
     )
 
 
@@ -746,14 +765,14 @@ def get_core_collection_spec(name: str) -> CoreCollectionSpec:
 
 @lru_cache(maxsize=1)
 def build_all_collection_specs() -> dict[str, CoreCollectionSpec]:
-    """Build specs for all 23 collections: the core five, then the derived eighteen, largest first."""
+    """Build specs for all 23 collections: the core five, then the derived eighteen."""
     specs = dict(build_core_collection_specs())
-    for name, (label, shards) in _DERIVED_COLLECTIONS.items():
+    for name, label in _DERIVED_COLLECTIONS.items():
         mappings = ddk_bridge.SEARCH_SOURCES_BY_COLLECTION.get(name) or tuple(
             _manifest_mapping(table) for table, (collection, *_) in _MANIFEST_SOURCES.items() if collection == name
         )
         sources = tuple(_pack_source(mapping, _derive_binding(mapping)) for mapping in mappings)
-        specs[name] = _collection(name, label, sources, recommended_shards=shards)
+        specs[name] = _collection(name, label, sources)
     return specs
 
 
