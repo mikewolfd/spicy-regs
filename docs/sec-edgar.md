@@ -12,6 +12,9 @@ figures: `Assets`, `Revenue` or `RevenueFromContractsWithCustomers`, `ProfitLoss
 `ProfitLossAttributableToOwnersOfParent`, and diluted and basic earnings per share. On December 27, 2026,
 before those were read, 754 of the 1,527 companies that filed a 20-F or 40-F had no figure here.
 `unit` holds each amount's currency. Nothing is converted, so never add or rank amounts across units.
+After the first build with them, 102 of the 1,527 still had none. On that day the SEC's file held no `ifrs-full` figure
+from filings made after April 3, 2026, though `us-gaap` ones ran to December 23. Others
+[saw the same gap](https://github.com/cyanheads/secedgar-mcp-server/issues/269). It fills by itself if the SEC adds them.
 Insider trades and other forms are left out; `sec_dera_form345_owners` lists
 insiders. `.github/workflows/refresh-sec-edgar.yml` rebuilds it every Saturday
 from the SEC's two bulk archives with `build-bulk --public-companies`.

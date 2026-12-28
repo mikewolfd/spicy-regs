@@ -703,7 +703,8 @@ _TABLE_SCOPE_GUIDANCE: dict[str, _TableScopeGuidance] = {
         "limitations": (
             "Never add or rank amounts across units: a figure in yen looks far larger than the same value in dollars. "
             "The same figure can appear in several filings. US and international accounting define some figures "
-            "differently. A missing company or figure doesn't mean it reported none."
+            "differently. A missing company or figure doesn't mean it reported none. In December 2026 the SEC's file had "
+            "no ifrs-full figure from filings made after April 3, 2026, so check filed_date before you call one the latest."
         ),
     },
     "cms_part_d_drug_spending": {
