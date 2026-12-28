@@ -2804,6 +2804,12 @@ JOINS = tuple(_measured(_native_join(join), declared_cardinality=True)
 RETIRED_PROCESSING_JOINS = tuple(join for join in SOURCE_JOINS
                                if _processing_join(join) or _native_join(join) != join)
 
+#: The catalog compared whole ZIP Codes until 2026-12-27, so 20001 missed 20001-1234. These links now name a rule.
+REISSUED_JOINS |= {
+    join.name: "The catalog now compares the first five digits of the ZIP Code."
+    for join in JOINS if "zip5" in (*join.child_transforms, *join.parent_transforms)
+}
+
 
 def joins_for(table: str) -> dict[str, list[dict]]:
     """The declared joins where ``table`` is the child (``outgoing``) or the parent (``incoming``)."""
