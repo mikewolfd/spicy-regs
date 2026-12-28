@@ -459,9 +459,9 @@ def test_real_roster_producer_publishes_congress_basis_and_resumes_from_its_nati
     from spicy_docs.sources.congress.committee_rosters import CommitteeRosterError
 
     from spicy_regs.transforms import build_committee_rosters as producer
-    from tests.test_committee_rosters import StubListingReader, StubRosters
+    from tests.test_committee_rosters import StubListingReader, StubRosters, settled_119th
 
-    monkeypatch.setattr(producer, "current_congress", lambda: 119)  # the House fixture states the 119th
+    settled_119th(monkeypatch)
 
     def build(generation, rosters, inputs):
         run = ReceiptEraCongressBuild(generation, inputs=inputs)

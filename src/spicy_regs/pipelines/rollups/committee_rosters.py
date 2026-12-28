@@ -15,7 +15,7 @@ from cyclopts import App, Parameter
 from dotenv import load_dotenv
 
 from spicy_regs.pipelines.rollups.subject_receipts import SubjectTableRollup
-from spicy_regs.transforms.build_committee_rosters import build_committee_rosters
+from spicy_regs.transforms.build_committee_rosters import SenateSeatsUnproved, build_committee_rosters
 
 
 class CommitteeRostersRollup(SubjectTableRollup):
@@ -43,7 +43,15 @@ class CommitteeRostersRollup(SubjectTableRollup):
         return scope
 
     def build(self, output_dir: Path) -> tuple[Path, ...]:
-        return self.build_tables(output_dir, build_committee_rosters, evidence=self.source_evidence,
+        def builder(work, **kwargs):
+            try:
+                return build_committee_rosters(work, **kwargs)
+            except SenateSeatsUnproved as unproved:
+                # Publish the rest before the run reports it.
+                self.deferred_failure = unproved
+                return unproved.outputs
+
+        return self.build_tables(output_dir, builder, evidence=self.source_evidence,
                                  senate_paid_ladder=self.senate_paid_ladder)  # fmt: skip
 
 
