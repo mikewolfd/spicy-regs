@@ -374,7 +374,7 @@
       "logicalType": "object",
       "physicalType": "parquet",
       "businessName": "House members' financial disclosure filings",
-      "description": "A list of financial disclosures filed with the House, of every type. Trades have been read only from selected reports. The rest are listed so you can find the original.",
+      "description": "A list of financial disclosures filed with the House, of every type. Trades are read only from trade reports. The rest are listed so you can find the original.",
       "properties": [
         {
           "name": "filing_id",
@@ -571,7 +571,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "SHA-256 of the exact original index ZIP."
+          "description": "SHA-256 of the exact original index ZIP this row was read from. An entry keeps its row while later versions of the list repeat it, so the rows of one year can name several versions."
         },
         {
           "name": "observed_at",
@@ -636,7 +636,7 @@
               }
             }
           ],
-          "description": "One-based physical line in the original yearFD.txt ZIP member."
+          "description": "One-based physical line in the yearFD.txt member of the index ZIP that index_sha256 names."
         },
         {
           "name": "filing_date",
@@ -697,7 +697,7 @@
       "logicalType": "object",
       "physicalType": "parquet",
       "businessName": "Pages of House members' trade reports",
-      "description": "The text of each page read from selected House trade reports, with pages that couldn't be read marked.",
+      "description": "The text of each page read from House trade reports, with pages that couldn't be read marked.",
       "properties": [
         {
           "name": "page_id",
@@ -909,7 +909,7 @@
       "logicalType": "object",
       "physicalType": "parquet",
       "businessName": "House members' trade reports",
-      "description": "Selected reports of stock and other trades filed with the House, and whether each could be read. Scanned forms often can't be.",
+      "description": "Reports of stock and other trades filed with the House, and whether each could be read. Scanned forms often can't be.",
       "properties": [
         {
           "name": "report_id",
@@ -1242,7 +1242,7 @@
         {
           "vendor": "spicy-regs",
           "property": "technicalNotes",
-          "value": "One explicitly selected P filing PDF reading, including refusals and the exact source/backend version."
+          "value": "One P filing PDF reading, including refusals and the exact source/backend version."
         },
         {
           "vendor": "ddk",
@@ -1260,7 +1260,7 @@
       "logicalType": "object",
       "physicalType": "parquet",
       "businessName": "Trades reported by House members",
-      "description": "Stock and other trades listed in selected reports filed with the House. Amounts are given as ranges. Reports that were scanned or not selected are missing, so no trade here doesn't mean none was made.",
+      "description": "Stock and other trades listed in reports filed with the House. Amounts are given as ranges. Trades on scanned reports, and on any report filed before April 2022, are missing, so no trade here doesn't mean none was made.",
       "properties": [
         {
           "name": "transaction_id",
@@ -1818,12 +1818,12 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "c19ebf826266f1d9157aeff4d4d245be3786ff6d18a3eeb744c0a2fc3851137f"
+      "value": "e2e2bb492e7a87207fc31382d9975900119ca8abdd4c338ec29ee733281f9b73"
     },
     {
       "vendor": "spicy-regs",
       "property": "tableJoinsSha256",
-      "value": "eeb8a80685a151bb685b079ca038e8dd5f6c39864439c9485cb5d0d6c5f94aa8"
+      "value": "95d2cc8290c982b54bbacbe7ab44863bb14f7325fc5cb5bf35aa93a93981a22a"
     }
   ]
 }

@@ -26,7 +26,7 @@
       "logicalType": "object",
       "physicalType": "parquet",
       "businessName": "Who sits on each committee",
-      "description": "Members' seats on House and Senate committees. Current seats come from the chambers. Those for the 113th to 118th Congresses come from one printed directory each, so mid-term changes may be missing.",
+      "description": "Members' seats on House and Senate committees and subcommittees. Current seats come from the chambers. Those for the 113th to 118th Congresses come from one printed directory each, so mid-term changes may be missing.",
       "properties": [
         {
           "name": "congress",
@@ -115,7 +115,7 @@
           ],
           "primaryKey": true,
           "primaryKeyPosition": 2,
-          "description": "Derived join code: House native standing/select type selects hs/hl; the Senate code is lowercased. Verified 119th Congress House joint codes use their Congress.gov counterparts; unresolved House joint codes keep their legacy spelling."
+          "description": "Derived join code: House native standing/select type selects hs/hl; the Senate code is lowercased. Verified top-level House joint codes (EC00, JL00, JP00, IT00) use their Congress.gov counterparts (jsec00, jslc00, jspr00, jstx00) in any Congress when native type='joint' and committee name match verbatim; unresolved House joint codes keep their legacy spelling."
         },
         {
           "name": "committee_code",
@@ -557,7 +557,7 @@
             {
               "vendor": "spicy-regs",
               "property": "reason",
-              "value": "28 seats have no Congress.gov code to join and are never matched by name: 25 House seats on the Clerk's joint committees EC00, IT00, JL00 and JP00 (typed joint with no Congress.gov code, so they keep the legacy hs spelling; the Joint Economic Committee has three Congress.gov codes) and 3 Senate seats on JSIK00, the 2024 inaugural committee, which Congress.gov lists in no Congress. Receipt join-gaps-2026-09-26/e/."
+              "value": "Seats on a body with no Congress.gov code join nothing and are never matched by name: jsik00, the 2024 inaugural committee, and hsba00-tf-terrorism-financing, a House task force of the 114th Congress. The 2026-09-26 baseline predates the task force's rows and counts the Clerk's joint committees EC00, IT00, JL00 and JP00, which now have their Congress.gov codes. Receipt join-gaps-2026-09-26/e/."
             }
           ]
         },
@@ -619,7 +619,7 @@
         {
           "vendor": "spicy-regs",
           "property": "technicalNotes",
-          "value": "One row per member per committee or subcommittee seat: today's from the House Clerk's MemberData.xml and the Senate's cvc_member_data.xml, the 113th-118th Congresses' from one Congressional Directory edition each (the 118th beside archived chamber files)."
+          "value": "One row per member per committee or subcommittee seat: today's from the House Clerk's MemberData.xml and the Senate's cvc_member_data.xml and committee_memberships files, the 113th-118th Congresses' from one Congressional Directory edition each (the 118th beside archived chamber files)."
         },
         {
           "vendor": "ddk",
@@ -1372,12 +1372,12 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "c19ebf826266f1d9157aeff4d4d245be3786ff6d18a3eeb744c0a2fc3851137f"
+      "value": "e2e2bb492e7a87207fc31382d9975900119ca8abdd4c338ec29ee733281f9b73"
     },
     {
       "vendor": "spicy-regs",
       "property": "tableJoinsSha256",
-      "value": "eeb8a80685a151bb685b079ca038e8dd5f6c39864439c9485cb5d0d6c5f94aa8"
+      "value": "95d2cc8290c982b54bbacbe7ab44863bb14f7325fc5cb5bf35aa93a93981a22a"
     }
   ]
 }
