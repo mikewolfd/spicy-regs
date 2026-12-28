@@ -1,4 +1,4 @@
-"""Stock trades that company insiders reported, from the SEC's quarterly Form 3/4/5 files."""
+"""Stock trades that company insiders reported, from the SEC's quarterly Form 3/4/5 files and its newest reports."""
 
 from __future__ import annotations
 
@@ -54,10 +54,10 @@ SCHEMA = pa.schema(
 SCHEMAS = {TABLE: SCHEMA}
 
 #: The members read, and the columns each must have. The owner's street address is never read.
-_MEMBERS = {
+MEMBERS = {
     "SUBMISSION": (
         "ACCESSION_NUMBER", "FILING_DATE", "DATE_OF_ORIG_SUB", "DOCUMENT_TYPE", "ISSUERCIK", "ISSUERNAME",
-        "ISSUERTRADINGSYMBOL", "AFF10B5ONE",
+        "ISSUERTRADINGSYMBOL", "AFF10B5ONE", "SOURCE_URL", "SOURCE_SHA256",
     ),
     "REPORTINGOWNER": (
         "ACCESSION_NUMBER", "RPTOWNERCIK", "RPTOWNERNAME", "RPTOWNER_RELATIONSHIP", "RPTOWNER_TITLE", "RPTOWNER_TXT",
@@ -69,22 +69,27 @@ _MEMBERS = {
     ),
     "FOOTNOTES": ("ACCESSION_NUMBER", "FOOTNOTE_ID", "FOOTNOTE_TXT"),
 }  # fmt: skip
-#: The SEC added this field in 2023, so earlier files lack it. Nothing else may be missing.
-_OPTIONAL = frozenset({"AFF10B5ONE"})
+#: The SEC added the first field in 2023, so earlier files lack it. Only the files of single days, which
+#: sec_insider_daily writes, have the others. Nothing else may be missing.
+_OPTIONAL = frozenset({"AFF10B5ONE", "SOURCE_URL", "SOURCE_SHA256"})
+#: The files are not quoted as a whole, but a text with a quotation mark in it comes quoted: "Class ""A"" Stock".
+_PLAIN = """nullif(trim(CASE WHEN regexp_full_match("{0}", '".*"') AND length("{0}") > 1
+    THEN replace("{0}"[2:-2], '""', '"') ELSE "{0}" END), '')"""
 #: EDGAR's own test submissions are numbered from here (see build_sec_edgar).
-_TEST_SEQUENCE = 700_000
+TEST_SEQUENCE = 700_000
 #: A foreign company's shares often trade here as depositary shares (ADSs), each worth several or thousands of shares.
 _DEPOSITARY = r"(?i)depositary|depository|\bAD[SR]s?\b"
 
 
 @dataclass(frozen=True)
-class QuarterFile:
-    """One downloaded quarterly ZIP and where it came from."""
+class TradeFile:
+    """One ZIP, of a whole quarter or of a single day in it, and where it came from."""
 
     quarter: str
     path: Path
     sha256: str
     url: str
+    is_whole_quarter: bool = True
 
 
 def _count(con, query: str, parameters: Sequence[object] = ()) -> int:
@@ -92,34 +97,34 @@ def _count(con, query: str, parameters: Sequence[object] = ()) -> int:
     return count
 
 
-def _load(con, item: QuarterFile, scratch: Path) -> None:
+def _load(con, item: TradeFile, scratch: Path) -> None:
     with ZipFile(item.path) as archive:
         names = set(archive.namelist())
-        for table, columns in _MEMBERS.items():
+        for table, columns in MEMBERS.items():
             member = f"{table}.tsv"
             if member not in names:
-                raise ValueError(f"SEC insider file {item.quarter} has no {member}")
+                raise ValueError(f"SEC insider file {item.path.name} has no {member}")
             path = Path(archive.extract(member, scratch))
             with path.open("rb") as stream:
                 header = stream.readline().decode("utf-8-sig").rstrip("\r\n").split("\t")
                 lines = sum(1 for line in stream if line.strip())
             missing = set(columns) - set(header) - _OPTIONAL
             if missing:
-                raise ValueError(f"SEC insider file {item.quarter} {member} lacks {sorted(missing)}")
+                raise ValueError(f"SEC insider file {item.path.name} {member} lacks {sorted(missing)}")
             picked = ", ".join(
-                f'nullif(trim("{name}"), \'\') AS "{name}"' if name in header else f'NULL::VARCHAR AS "{name}"'
+                f'{_PLAIN.format(name)} AS "{name}"' if name in header else f'NULL::VARCHAR AS "{name}"'
                 for name in columns
             )
             before = _count(con, f"SELECT count(*) FROM {table}")
             con.execute(
                 f"""INSERT INTO {table} SELECT ?, {picked} FROM read_csv(?, delim='\t', header=true, all_varchar=true,
                     quote='', escape='', null_padding=true, max_line_size=10000000)""",
-                [item.quarter, str(path)],
+                [item.path.name, str(path)],
             )
             loaded = _count(con, f"SELECT count(*) FROM {table}") - before
             path.unlink()
             if loaded != lines:
-                raise ValueError(f"SEC insider file {item.quarter} {member}: read {loaded} of {lines} rows")
+                raise ValueError(f"SEC insider file {item.path.name} {member}: read {loaded} of {lines} rows")
 
 
 # Dates come as 21-SEP-2026. A trade can't come after its own report, and electronic reports start in 1993.
@@ -140,7 +145,7 @@ WITH owners AS (
     FROM NONDERIV_TRANS t JOIN depositary_notes n ON n.ACCESSION_NUMBER = t.ACCESSION_NUMBER
         AND list_contains(regexp_extract_all(t.TRANS_PRICEPERSHARE_FN, 'F[0-9]+'), n.FOOTNOTE_ID)
     WHERE t.TRANS_PRICEPERSHARE IS NOT NULL AND NOT regexp_matches(coalesce(t.SECURITY_TITLE, ''), '{_DEPOSITARY}')
-), rows AS (
+), found AS (
     SELECT lpad(ltrim(s.ISSUERCIK, '0'), 10, '0') AS issuer_cik, s.ISSUERNAME AS issuer_name,
         s.ISSUERTRADINGSYMBOL AS issuer_trading_symbol, ACCESSION_NUMBER AS accession,
         CAST(t.NONDERIV_TRANS_SK AS BIGINT) AS trade_number,
@@ -162,54 +167,77 @@ WITH owners AS (
         o.* EXCLUDE (ACCESSION_NUMBER),
         'https://www.sec.gov/Archives/edgar/data/' || ltrim(s.ISSUERCIK, '0') || '/' || replace(ACCESSION_NUMBER, '-', '')
             || '/' || ACCESSION_NUMBER || '-index.htm' AS filing_url,
-        s.quarter, f.sha256 AS source_sha256, f.url AS source_url, f.observed_at
+        f.quarter, coalesce(s.SOURCE_SHA256, f.sha256) AS source_sha256, coalesce(s.SOURCE_URL, f.url) AS source_url,
+        f.observed_at
     FROM NONDERIV_TRANS t JOIN SUBMISSION s USING (ACCESSION_NUMBER) JOIN owners o USING (ACCESSION_NUMBER)
-        JOIN files f ON f.quarter = s.quarter
-    WHERE CAST(ACCESSION_NUMBER[15:] AS INTEGER) < {_TEST_SEQUENCE}
-), amended AS (
+        JOIN files f ON f.file = s.file
+    WHERE CAST(ACCESSION_NUMBER[15:] AS INTEGER) < {TEST_SEQUENCE}
+)
+SELECT * EXCLUDE (traded) FROM found
+"""
+_RESTATED = """
+WITH amended AS (
     SELECT DISTINCT issuer_cik, owner_cik, trade_date, trade_code, shares, price_per_share, filing_date, accession
     FROM rows WHERE is_amendment
 )
-SELECT * EXCLUDE (traded),
-    -- A corrected report repeats the trade with the same share count or the same price.
+SELECT *,
+    -- A corrected report repeats the trade with the same share count or the same price. The quarterly files round both.
     EXISTS (FROM amended a WHERE a.issuer_cik = rows.issuer_cik AND a.owner_cik = rows.owner_cik
         AND a.trade_date = rows.trade_date AND a.trade_code = rows.trade_code
         AND (a.filing_date, a.accession) > (rows.filing_date, rows.accession)
-        AND (a.shares = rows.shares OR a.price_per_share = rows.price_per_share)) AS is_restated
+        AND (round(a.shares, 2) = round(rows.shares, 2)
+            OR round(a.price_per_share, 2) = round(rows.price_per_share, 2))) AS is_restated
 FROM rows
 """
 
 
-def build_table(files: Sequence[QuarterFile], output_dir: Path, *, observed_at: str) -> tuple[Path, int]:
-    """Write every share trade in the quarterly files, one row each, as the insider reported it.
+def build_table(
+    files: Sequence[TradeFile], output_dir: Path, *, observed_at: str, published: Path | None = None
+) -> tuple[Path, int]:
+    """Write every share trade in the files, one row each, as the insider reported it.
+
+    ``published`` is the table now in use. Its rows of quarters that are not in ``files`` as a whole were read day by
+    day before, so they are kept. Once the SEC releases such a quarter, its file replaces them.
 
     Only trades in the company's shares are read, not options and other derivatives. A trade in a report that was
     later corrected stays, marked ``is_restated``.
     """
     import duckdb
 
-    if not files or len({item.quarter for item in files}) != len(files):
-        raise ValueError("Give each SEC insider quarter once")
+    if not files or len({item.path.name for item in files}) != len(files):
+        raise ValueError("Give each SEC insider file once")
     output_dir.mkdir(parents=True, exist_ok=False)
     destination = output_dir / f"{TABLE}.parquet"
     with TemporaryDirectory(dir=output_dir) as scratch, duckdb.connect(str(Path(scratch) / "build.duckdb")) as con:
         con.execute("SET memory_limit = '4GB'")
         con.execute("SET temp_directory = ?", [str(Path(scratch) / "spill")])
-        for table, columns in _MEMBERS.items():
-            con.execute(f"CREATE TABLE {table} (quarter VARCHAR, {', '.join(f'"{name}" VARCHAR' for name in columns)})")
-        con.execute("CREATE TABLE files (quarter VARCHAR, sha256 VARCHAR, url VARCHAR, observed_at VARCHAR)")
+        for table, columns in MEMBERS.items():
+            con.execute(f"CREATE TABLE {table} (file VARCHAR, {', '.join(f'"{name}" VARCHAR' for name in columns)})")
+        con.execute("CREATE TABLE files (file VARCHAR, quarter VARCHAR, sha256 VARCHAR, url VARCHAR, observed_at VARCHAR)")
         for item in files:
-            con.execute("INSERT INTO files VALUES (?, ?, ?, ?)", [item.quarter, item.sha256, item.url, observed_at])
+            con.execute(
+                "INSERT INTO files VALUES (?, ?, ?, ?, ?)",
+                [item.path.name, item.quarter, item.sha256, item.url, observed_at],
+            )
             _load(con, item, Path(scratch))
-        con.execute(f"CREATE TABLE trades AS {_ROWS}")
+        con.execute(f"CREATE TABLE rows AS {_ROWS}")
         total = _count(
             con,
             "SELECT count(*) FROM NONDERIV_TRANS WHERE CAST(ACCESSION_NUMBER[15:] AS INTEGER) < ?",
-            [_TEST_SEQUENCE],
+            [TEST_SEQUENCE],
         )
-        count = _count(con, "SELECT count(*) FROM trades")
+        count = _count(con, "SELECT count(*) FROM rows")
         if count != total:
             raise ValueError(f"SEC insider files: {total - count} of {total} trades have no report or no owner")
+        if published is not None:
+            whole = max(item.quarter for item in files if item.is_whole_quarter)
+            con.execute(
+                """INSERT INTO rows BY NAME SELECT * EXCLUDE (is_restated) FROM read_parquet(?)
+                    WHERE quarter > ? AND accession NOT IN (SELECT ACCESSION_NUMBER FROM SUBMISSION)""",
+                [str(published), whole],
+            )
+            count = _count(con, "SELECT count(*) FROM rows")
+        con.execute(f"CREATE TABLE trades AS {_RESTATED}")
         names = ", ".join(SCHEMA.names)
         reader = con.execute(f"SELECT {names} FROM trades ORDER BY {SORT_KEY}").to_arrow_reader(50_000)
         with BufferedParquetWriter(destination, SCHEMA, compression="zstd", layout=table_layout(TABLE)) as writer:

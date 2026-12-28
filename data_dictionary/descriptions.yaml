@@ -16931,12 +16931,12 @@ tables:
       bought, sold, received or gave away, as they reported them to the
       Securities and Exchange Commission since 2023.
     technical_notes: >-
-      From the SEC's quarterly Insider Transactions Data Sets (Forms 3, 4 and 5 and their amendments), non-derivative
-      transactions only. Options and other derivatives, holdings without a trade, footnotes and home addresses are left
+      From the SEC's quarterly Insider Transactions Data Sets (Forms 3, 4 and 5 and their amendments) and, for the days
+      after the last of them, from each Form 4 and 5 in the SEC's daily lists. Non-derivative transactions only. Options and other derivatives, holdings without a trade, footnotes and home addresses are left
       out. Trades reported jointly in separate filings appear once per filing.
     coverage: >-
-      Window. Reports filed since 2023-01-01, through the last quarter the SEC has published. The SEC publishes a
-      quarter after it ends, so the newest trades can be about three months old.
+      Window. Reports filed since 2023-01-01, through the last business day the update read. It runs Tuesday to Saturday
+      mornings, so a trade appears the day after its report. Insiders have two business days to report a trade.
     measured_on: '2026-12-27'
     grain: One trade in one report.
     columns:
@@ -16944,7 +16944,8 @@ tables:
       issuer_name: Company name in the report.
       issuer_trading_symbol: Ticker as typed in the report. Not a stable identifier.
       accession: SEC accession number of the report.
-      trade_number: The SEC's number for this trade line, unique within the report.
+      trade_number: Number of this trade line, unique within the report. The SEC's own number in rows from its quarterly
+        files, and the line's place in the report in newer rows, so it changes when a quarterly file replaces them.
       form: Report type, 4 for most trades, 5 for a yearly summary, with /A for a correction.
       is_amendment: Whether the report corrects an earlier one.
       original_filing_date: For a correction, the filing date of the report it corrects.
@@ -16963,7 +16964,8 @@ tables:
         counts ordinary shares. One depositary share can stand for thousands of shares, so don't multiply the two.
       shares_owned_after: Shares of this kind the insider held after the trade, in the same form of ownership.
       ownership: D for shares held directly, I for shares held through someone or something else, such as a trust.
-      nature_of_ownership: How the shares are held when not directly, as typed in the report.
+      nature_of_ownership: How the shares are held when not directly, as typed in the report. In some reports with
+        several trades, the SEC's quarterly files put it on the wrong one.
       is_planned_10b5_1: Whether the report says a trade in it followed a plan set up in advance (Rule 10b5-1). The box
         covers the whole report. Empty for reports without the box, mostly before April 2023.
       owner_cik: SEC Central Index Key of the insider named first, zero-padded to ten digits.
@@ -16973,10 +16975,10 @@ tables:
       owner_count: Number of insiders who filed the report together.
       other_owner_names: Names of the other insiders on the report, separated by semicolons.
       filing_url: The report's page on SEC.gov.
-      quarter: The SEC quarterly file the row comes from (YYYYqN).
-      source_sha256: SHA-256 of that file.
-      source_url: Address of that file.
-      observed_at: When the file was downloaded.
+      quarter: Quarter in which the report was filed (YYYYqN).
+      source_sha256: SHA-256 of the file the row was read from.
+      source_url: Address of that file, which is the SEC's ZIP for the quarter or, for newer days, the report itself.
+      observed_at: When the file was read.
   sec_filings:
     label: "Reports by public companies"
     subject: reference
