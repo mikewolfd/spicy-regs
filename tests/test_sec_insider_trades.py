@@ -44,7 +44,7 @@ def trade(
     shares="100.0",
     price="5.5",
     note="",
-    title='Common "A" Stock',
+    title='"Common ""A"" Stock"',
 ):
     return (accession, number, title, date, code, shares, price, note, "D", "900.0", "D", "")
 

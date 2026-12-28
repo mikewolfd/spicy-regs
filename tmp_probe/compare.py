@@ -25,16 +25,10 @@ for d in [date(2026,7,15), date(2026,8,12), date(2026,9,30)]:
         print(m, con.sql(f"select (select count(*) from a_{m}), (select count(*) from b_{m})").fetchall())
     print("only quarter", con.sql("select ACCESSION_NUMBER, DOCUMENT_TYPE, ISSUERNAME from a_SUBMISSION anti join b_SUBMISSION using (ACCESSION_NUMBER)").fetchall()[:10])
     print("only daily", con.sql("select ACCESSION_NUMBER, DOCUMENT_TYPE, ISSUERNAME, FILING_DATE from b_SUBMISSION anti join a_SUBMISSION using (ACCESSION_NUMBER)").fetchall()[:10])
-    key = {"SUBMISSION":None,"REPORTINGOWNER":"RPTOWNERCIK","NONDERIV_TRANS":"N","FOOTNOTES":"FOOTNOTE_ID"}
-    for m, k in key.items():
-        a, b = f"a_{m}", f"b_{m}"
-        if m == "NONDERIV_TRANS":
-            for x in (a,b): con.sql(f"create or replace table {x} as select *, row_number() over (partition by ACCESSION_NUMBER order by NONDERIV_TRANS_SK::BIGINT)::varchar N from {x}")
-        on = "a.ACCESSION_NUMBER=b.ACCESSION_NUMBER" + (f" and a.{k}=b.{k}" if k and k!="RPTOWNERCIK" else " and ltrim(a.RPTOWNERCIK,'0')=ltrim(b.RPTOWNERCIK,'0')" if k else "")
-        for col in MEMBERS[m]:
-            if col in ("ACCESSION_NUMBER","NONDERIV_TRANS_SK","SOURCE_URL","SOURCE_SHA256"): continue
-            num = col in ("TRANS_SHARES","TRANS_PRICEPERSHARE","SHRS_OWND_FOLWNG_TRANS")
-            x, y = (f"try_cast(a.{col} as double)", f"try_cast(b.{col} as double)") if num else (f"nullif(trim(a.{col}),'')", f"nullif(trim(b.{col}),'')")
-            r = con.sql(f"select a.ACCESSION_NUMBER, {x}, {y} from {a} a join {b} b on {on} where {x} is distinct from {y}").fetchall()
-            if r: print("  DIFF", m, col, len(r), [(z[0], str(z[1])[:70], str(z[2])[:70]) for z in r[:3]])
+    cols = "ACCESSION_NUMBER, TRANS_DATE, TRANS_CODE, TRANS_ACQUIRED_DISP_CD, round(TRANS_SHARES::double,1) sh, round(SHRS_OWND_FOLWNG_TRANS::double,0) le, nullif(DIRECT_INDIRECT_OWNERSHIP,'') di, lower(regexp_replace(coalesce(NATURE_OF_OWNERSHIP,''),'[ \"]+','','g')) nat"
+    for x, y in (("a","b"),("b","a")):
+        r = con.sql(f"select {cols} from {x}_NONDERIV_TRANS except all select {cols} from {y}_NONDERIV_TRANS").fetchall(); print("  SET", x, "not", y, len(r), r[:6])
+    r = con.sql("select ACCESSION_NUMBER from a_NONDERIV_TRANS where NATURE_OF_OWNERSHIP<>'' limit 1")
+    print(con.sql("select NONDERIV_TRANS_SK, SECURITY_TITLE[:20], TRANS_SHARES, TRANS_PRICEPERSHARE, SHRS_OWND_FOLWNG_TRANS, NATURE_OF_OWNERSHIP from a_NONDERIV_TRANS where ACCESSION_NUMBER in ('0001193125-26-304922','0000081061-26-000091','0002088549-26-000012') order by 1::bigint").fetchall())
+    print(con.sql("select NONDERIV_TRANS_SK, SECURITY_TITLE[:20], TRANS_SHARES, TRANS_PRICEPERSHARE, SHRS_OWND_FOLWNG_TRANS, NATURE_OF_OWNERSHIP from b_NONDERIV_TRANS where ACCESSION_NUMBER in ('0001193125-26-304922','0000081061-26-000091','0002088549-26-000012') order by 1::bigint").fetchall())
     sys.stdout.flush()

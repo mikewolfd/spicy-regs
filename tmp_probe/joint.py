@@ -4,5 +4,5 @@ con.sql("""create table g as select issuer_cik, accession, trade_date, trade_cod
  from read_parquet('live/**/sec_insider_trades.parquet', union_by_name=true) where trade_code in ('P','S') and not is_restated and filing_date>='2025-10-01' group by 1,2,3,4""")
 con.sql("""create table d as select *, count(*) over w m, count(*) filter (r like '%TenPercent%') over w tp, count(distinct fl) over w fls from g window w as (partition by issuer_cik, trade_date, c, sh)""")
 con.sql("delete from d where m=1 or v is null or sh<1000")
-print(con.sql("select tp>0 has_owner, fls>1 left_differs, count(distinct (issuer_cik,trade_date,c,sh)) groups, sum(v) from d group by all"))
+print(con.sql("select tp>0 has_owner, fls>1 left_differs, count(distinct (issuer_cik,trade_date,c,sh)) grps, sum(v) total from d group by all"))
 for q in con.sql("select issuer, trade_date, c, sh, v, k, r, o, n, left(oth,60), fl, left(nat,50), f, form, accession from d where v>1e6 and not (tp>0 and fls=1) order by v desc, issuer, trade_date, sh limit 190").fetchall(): print("|".join(map(str,q)))

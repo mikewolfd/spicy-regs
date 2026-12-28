@@ -72,6 +72,9 @@ MEMBERS = {
 #: The SEC added the first field in 2023, so earlier files lack it. Only the files of single days, which
 #: sec_insider_daily writes, have the others. Nothing else may be missing.
 _OPTIONAL = frozenset({"AFF10B5ONE", "SOURCE_URL", "SOURCE_SHA256"})
+#: The files are not quoted as a whole, but a text with a quotation mark in it comes quoted: "Class ""A"" Stock".
+_PLAIN = """nullif(trim(CASE WHEN regexp_full_match("{0}", '".*"') AND length("{0}") > 1
+    THEN replace("{0}"[2:-2], '""', '"') ELSE "{0}" END), '')"""
 #: EDGAR's own test submissions are numbered from here (see build_sec_edgar).
 TEST_SEQUENCE = 700_000
 #: A foreign company's shares often trade here as depositary shares (ADSs), each worth several or thousands of shares.
@@ -109,7 +112,7 @@ def _load(con, item: TradeFile, scratch: Path) -> None:
             if missing:
                 raise ValueError(f"SEC insider file {item.path.name} {member} lacks {sorted(missing)}")
             picked = ", ".join(
-                f'nullif(trim("{name}"), \'\') AS "{name}"' if name in header else f'NULL::VARCHAR AS "{name}"'
+                f'{_PLAIN.format(name)} AS "{name}"' if name in header else f'NULL::VARCHAR AS "{name}"'
                 for name in columns
             )
             before = _count(con, f"SELECT count(*) FROM {table}")
