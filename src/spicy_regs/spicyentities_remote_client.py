@@ -29,8 +29,11 @@ Privacy & runtime boundary:
 
 from __future__ import annotations
 
+from collections import OrderedDict
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
+from concurrent.futures import Future, ThreadPoolExecutor, as_completed
 from contextlib import contextmanager
+import contextvars
 from dataclasses import dataclass, field
 from datetime import date, datetime
 from decimal import Decimal
@@ -637,9 +640,22 @@ class SpicyEntitiesPublication:
         }
 
 
+MAX_RANGE_PREFLIGHT_CACHE_ENTRIES = 4096
+MAX_RANGE_PREFLIGHT_WORKERS = 8
+
+
+@dataclass
+class _PooledRangeHeadClient:
+    client: httpx.Client
+    active: int = 0
+    retired: bool = False
+
+
 _cache_lock = threading.Lock()
 _publication_cache: dict[str, SpicyEntitiesPublication] = {}
 _verified_parquet_audience: set[tuple[str, str]] = set()
+_range_head_preflight_cache: OrderedDict[tuple[str, str, int], None] = OrderedDict()
+_range_head_clients: dict[bool, _PooledRangeHeadClient] = {}
 _cache_clear_hooks: list[Callable[[], None]] = []
 
 
@@ -651,11 +667,20 @@ def register_cache_clear_hook(hook: Callable[[], None]) -> None:
 
 
 def clear_spicyentities_remote_cache() -> None:
-    """Clear in-process publication pointer and verified-Parquet caches."""
+    """Clear in-process publication pointer, verified-Parquet, and Range HEAD caches."""
+    clients_to_close: list[httpx.Client] = []
     with _cache_lock:
         _publication_cache.clear()
         _verified_parquet_audience.clear()
+        _range_head_preflight_cache.clear()
+        for entry in _range_head_clients.values():
+            entry.retired = True
+            if entry.active == 0:
+                clients_to_close.append(entry.client)
+        _range_head_clients.clear()
         hooks = tuple(_cache_clear_hooks)
+    for client in clients_to_close:
+        client.close()
     for hook in hooks:
         hook()
 
@@ -2148,6 +2173,7 @@ class HostedResolver:
         self.seal_sha256 = _validate_hex64(seal_sha256, "resolver seal digest")
         self._storage: tempfile.TemporaryDirectory[str] | None = None
         self._state = (None, "Preparing the approved public resolver pack")
+        self._ready_event = threading.Event()
         self._worker = threading.Thread(target=self._prepare, name="spicyentities-resolver", daemon=True)
         self._worker.start()
 
@@ -2156,20 +2182,52 @@ class HostedResolver:
         reader, _ = self._state
         return reader is not None
 
+    @property
+    def is_preparing(self) -> bool:
+        return not self._ready_event.is_set() and self._worker.is_alive()
+
+    def wait_ready(
+        self,
+        timeout_seconds: float,
+        *,
+        cancel: threading.Event | None = None,
+    ) -> bool:
+        """Wait briefly for active background preparation to finish; never blocks if finished or failed."""
+        if self.is_ready:
+            return True
+        if self._ready_event.is_set() or timeout_seconds <= 0:
+            return self.is_ready
+        end = monotonic() + timeout_seconds
+        while not self._ready_event.is_set() and self._worker.is_alive():
+            if cancel is not None and cancel.is_set():
+                return self.is_ready
+            checkpoint()
+            left = end - monotonic()
+            if left <= 0:
+                break
+            self._ready_event.wait(timeout=min(0.025, left))
+        if cancel is not None and cancel.is_set():
+            return self.is_ready
+        checkpoint()
+        return self.is_ready
+
     def _prepare(self):
         # This process also serves qualified FEC views. A failed pack must disable
         # candidate lookups without blocking port readiness or those unrelated tools.
         try:
-            with RequestBound(120, "Resolver preparation deadline").scope():
-                self._storage = tempfile.TemporaryDirectory(prefix="spicyentities-resolver-")
-                reader = _install_resolver(Path(self._storage.name), self.publication_sha256, self.seal_sha256)
-        except Exception as exc:
-            self._state = (None, "Public resolver pack verification failed")
-            logger.warning("Public resolver unavailable (%s)", type(exc).__name__)
-            if self._storage is not None:
-                self._storage.cleanup()
-            return
-        self._state = (reader, None)
+            try:
+                with RequestBound(120, "Resolver preparation deadline").scope():
+                    self._storage = tempfile.TemporaryDirectory(prefix="spicyentities-resolver-")
+                    reader = _install_resolver(Path(self._storage.name), self.publication_sha256, self.seal_sha256)
+            except Exception as exc:
+                self._state = (None, "Public resolver pack verification failed")
+                logger.warning("Public resolver unavailable (%s)", type(exc).__name__)
+                if self._storage is not None:
+                    self._storage.cleanup()
+                return
+            self._state = (reader, None)
+        finally:
+            self._ready_event.set()
 
     def resolve(self, **kwargs):
         reader, reason = self._state
@@ -2362,27 +2420,94 @@ def _validate_range_parquet_url(url: str, *, allow_loopback_http: bool | None = 
     return cleaned
 
 
+@contextmanager
+def _borrow_range_head_client(url: str) -> Iterator[httpx.Client]:
+    """Borrow a reusable thread-safe ``httpx.Client`` keyed by ``trust_env``."""
+    trust_env = _client_trust_env(url)
+    with _cache_lock:
+        entry = _range_head_clients.get(trust_env)
+        if entry is None:
+            entry = _PooledRangeHeadClient(
+                client=httpx.Client(
+                    headers={"User-Agent": USER_AGENT, "Accept-Encoding": "identity"},
+                    follow_redirects=False,
+                    trust_env=trust_env,
+                    limits=httpx.Limits(
+                        max_keepalive_connections=32,
+                        max_connections=64,
+                        keepalive_expiry=30.0,
+                    ),
+                )
+            )
+            _range_head_clients[trust_env] = entry
+        entry.active += 1
+    try:
+        yield entry.client
+    finally:
+        close_now = False
+        with _cache_lock:
+            entry.active -= 1
+            if entry.retired and entry.active == 0:
+                close_now = True
+        if close_now:
+            entry.client.close()
+
+
+def _range_preflight_cache_key(
+    url: str,
+    *,
+    expected_size: int | None,
+    lock_sha256: str | None,
+) -> tuple[str, str, int] | None:
+    """Return a cache key strictly for immutable ``/releases/.../*.parquet`` pins."""
+    if not isinstance(lock_sha256, str):
+        return None
+    cleaned_lock = lock_sha256.strip()
+    if not cleaned_lock or cleaned_lock != lock_sha256:
+        return None
+    if (
+        expected_size is None
+        or isinstance(expected_size, bool)
+        or not isinstance(expected_size, int)
+        or expected_size < 0
+    ):
+        return None
+    if not isinstance(url, str):
+        return None
+    parsed = urlsplit(url)
+    if parsed.query or parsed.fragment or "%" in parsed.path:
+        return None
+    if any(seg in (".", "..") for seg in parsed.path.split("/")):
+        return None
+    if "/releases/" not in parsed.path or not parsed.path.endswith(".parquet"):
+        return None
+    return (cleaned_lock, url, expected_size)
+
+
 def _preflight_range_url(
     url: str,
     *,
     expected_size: int | None = None,
     timeout_seconds: float = 10.0,
+    lock_sha256: str | None = None,
 ) -> None:
     """HEAD-preflight a Range Parquet URL with ``follow_redirects=False``.
 
     Fails closed on redirects (closing initial 302 origin escape in DuckDB 1.5.5 ``httpfs``),
-    missing byte-range support, and declared ``Content-Length`` mismatches.
+    missing byte-range support, and declared ``Content-Length`` mismatches. Reuses a pooled
+    thread-safe ``httpx.Client`` and memoizes verified immutable ``/releases/.../*.parquet``
+    pins keyed by ``(lock_sha256, url, expected_size)``.
     """
     checkpoint()
-    headers = {"User-Agent": USER_AGENT, "Accept-Encoding": "identity"}
+    cache_key = _range_preflight_cache_key(url, expected_size=expected_size, lock_sha256=lock_sha256)
+    if cache_key is not None:
+        with _cache_lock:
+            if cache_key in _range_head_preflight_cache:
+                _range_head_preflight_cache.move_to_end(cache_key)
+                return
     try:
-        with httpx.Client(
-            headers=headers,
-            timeout=_http_timeout(timeout_seconds),
-            follow_redirects=False,
-            trust_env=_client_trust_env(url),
-        ) as client:
-            resp = client.head(url)
+        with _borrow_range_head_client(url) as client:
+            resp = client.head(url, timeout=_http_timeout(timeout_seconds))
     except TimeoutError:
         raise
     except (httpx.HTTPError, httpx.InvalidURL, OSError) as exc:
@@ -2412,6 +2537,82 @@ def _preflight_range_url(
             raise SpicyEntitiesIntegrityError(
                 f"Content-Length mismatch for Parquet Range URL {url}: expected {expected_size}, got {actual_len}."
             )
+    if cache_key is not None:
+        with _cache_lock:
+            _range_head_preflight_cache[cache_key] = None
+            _range_head_preflight_cache.move_to_end(cache_key)
+            while len(_range_head_preflight_cache) > MAX_RANGE_PREFLIGHT_CACHE_ENTRIES:
+                _range_head_preflight_cache.popitem(last=False)
+
+
+def _preflight_range_urls_parallel(
+    urls: Sequence[str],
+    *,
+    expected_sizes: Mapping[str, int] | None,
+    lock_sha256: str | None,
+    timeout_seconds: float,
+) -> None:
+    """HEAD-preflight uncached Range Parquet URLs concurrently with contextvars propagation."""
+    uncached: list[str] = []
+    for url in urls:
+        checkpoint()
+        expected_size = expected_sizes.get(url) if expected_sizes is not None else None
+        cache_key = _range_preflight_cache_key(url, expected_size=expected_size, lock_sha256=lock_sha256)
+        if cache_key is not None:
+            with _cache_lock:
+                if cache_key in _range_head_preflight_cache:
+                    _range_head_preflight_cache.move_to_end(cache_key)
+                    continue
+        uncached.append(url)
+    if not uncached:
+        return
+    if len(uncached) == 1:
+        only = uncached[0]
+        _preflight_range_url(
+            only,
+            expected_size=expected_sizes.get(only) if expected_sizes is not None else None,
+            timeout_seconds=timeout_seconds,
+            lock_sha256=lock_sha256,
+        )
+        return
+    max_workers = min(MAX_RANGE_PREFLIGHT_WORKERS, len(uncached))
+    with ThreadPoolExecutor(max_workers=max_workers) as pool:
+        futures: list[Future[None]] = []
+        for url in uncached:
+            ctx = contextvars.copy_context()
+            exp = expected_sizes.get(url) if expected_sizes is not None else None
+
+            def _run(
+                target_url: str = url,
+                target_size: int | None = exp,
+                target_ctx: contextvars.Context = ctx,
+            ) -> None:
+                target_ctx.run(
+                    _preflight_range_url,
+                    target_url,
+                    expected_size=target_size,
+                    timeout_seconds=timeout_seconds,
+                    lock_sha256=lock_sha256,
+                )
+
+            futures.append(pool.submit(_run))
+        errors: list[BaseException] = []
+        for fut in as_completed(futures):
+            try:
+                fut.result()
+            except BaseException as exc:
+                if not errors:
+                    for pending in futures:
+                        pending.cancel()
+                errors.append(exc)
+        if errors:
+            for err in errors:
+                if isinstance(err, SpicyEntitiesIntegrityError):
+                    raise err
+            for err in errors:
+                if isinstance(err, TimeoutError):
+                    raise err
+            raise errors[0]
 
 
 def _is_safe_existing_private_dir(path: Path) -> bool:
@@ -2460,6 +2661,7 @@ def _open_range_duckdb(
     allowed_urls: Sequence[str],
     *,
     expected_sizes: Mapping[str, int] | None = None,
+    lock_sha256: str | None = None,
     allow_loopback_http: bool | None = None,
     memory_limit: str = DEFAULT_DUCKDB_MEMORY_LIMIT,
     threads: int = 1,
@@ -2480,12 +2682,12 @@ def _open_range_duckdb(
     if isinstance(threads, bool) or not isinstance(threads, int) or threads < 1:
         raise ValueError(f"Invalid threads {threads!r}; expected positive integer.")
     http_timeout_f = max(1.0, remaining_timeout(30.0))
-    for url in validated_urls:
-        _preflight_range_url(
-            url,
-            expected_size=expected_sizes.get(url) if expected_sizes is not None else None,
-            timeout_seconds=min(10.0, http_timeout_f),
-        )
+    _preflight_range_urls_parallel(
+        validated_urls,
+        expected_sizes=expected_sizes,
+        lock_sha256=lock_sha256,
+        timeout_seconds=min(10.0, http_timeout_f),
+    )
     allowed_list = list(
         dict.fromkeys(entry for url in validated_urls for entry in (url, _escape_duckdb_glob(url)))
     )

@@ -599,3 +599,63 @@ def test_real_zstandard_bounded_decode_and_bomb_refusal():
             max_compressed_bytes=len(bomb_compressed),
         )
 
+
+def test_hosted_resolver_wait_ready_lifecycle_and_cancellation(monkeypatch):
+    """Verify wait_ready blocks briefly only while preparing, honors cancel/RequestBound, and never blocks after exit."""
+    import time
+    from spicy_regs.runtime_bounds import RequestBound
+
+    pub_sha, seal_sha, _urls = configure(monkeypatch, None)
+    real_install = remote._install_resolver
+    started, proceed = threading.Event(), threading.Event()
+
+    def gated_install(*args):
+        started.set()
+        assert proceed.wait(5)
+        return real_install(*args)
+
+    monkeypatch.setattr(remote, "_install_resolver", gated_install)
+    hr = remote.HostedResolver(pub_sha, seal_sha)
+    try:
+        assert started.wait(3)
+        assert hr.is_preparing is True
+        assert hr.is_ready is False
+
+        t0 = time.monotonic()
+        assert hr.wait_ready(0.06) is False
+        assert time.monotonic() - t0 < 0.5
+
+        cancel = threading.Event()
+        cancel.set()
+        t0 = time.monotonic()
+        assert hr.wait_ready(5.0, cancel=cancel) is False
+        assert time.monotonic() - t0 < 0.2
+
+        bound = RequestBound(5.0, "cancelled")
+        with pytest.raises(TimeoutError), bound.scope():
+            bound.cancel()
+            hr.wait_ready(5.0)
+    finally:
+        proceed.set()
+        hr._worker.join(5)
+    try:
+        assert hr.is_preparing is False
+        assert hr.is_ready is True
+        t0 = time.monotonic()
+        assert hr.wait_ready(5.0) is True
+        assert time.monotonic() - t0 < 0.1
+    finally:
+        if hr._storage is not None:
+            hr._storage.cleanup()
+
+    # Failed admission sets ready_event and never blocks subsequent wait_ready() calls
+    bad_pub, bad_seal, _ = configure(monkeypatch, "seal")
+    failed = remote.HostedResolver(bad_pub, bad_seal)
+    failed._worker.join(5)
+    assert failed.is_preparing is False
+    assert failed.is_ready is False
+    t0 = time.monotonic()
+    assert failed.wait_ready(5.0) is False
+    assert time.monotonic() - t0 < 0.1
+
+

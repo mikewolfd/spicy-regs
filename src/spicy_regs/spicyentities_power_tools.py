@@ -40,7 +40,10 @@ from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from concurrent.futures import Future, ThreadPoolExecutor
 import contextvars
 from datetime import date, datetime
+import inspect
 import json
+import math
+import os
 from pathlib import Path
 import re
 import threading
@@ -1339,6 +1342,7 @@ def _infer_kind_for_id(entity_id: str) -> str:
 
 
 _MAX_RESOLVER_ORG_KIND_PROBES = 200
+DEFAULT_RESOLVER_COLD_WAIT_SECONDS = 2.0
 
 
 _RANGE_WORKER_MEMORY_LIMIT = "128MB"
@@ -1346,6 +1350,58 @@ _RANGE_WORKER_MEMORY_LIMIT = "128MB"
 
 def _resolver_timeout(default: float = 1.0) -> float:
     return remaining_timeout(default)
+
+
+def _resolver_cold_wait_seconds() -> float:
+    raw = os.environ.get("SPICYENTITIES_RESOLVER_COLD_WAIT_SECONDS", "").strip()
+    if not raw:
+        return DEFAULT_RESOLVER_COLD_WAIT_SECONDS
+    try:
+        val = float(raw)
+    except ValueError:
+        return 0.0
+    if not math.isfinite(val) or val <= 0:
+        return 0.0
+    return val
+
+
+def _resolver_is_preparing(resolver: Any) -> bool:
+    if resolver is None or not callable(getattr(resolver, "wait_ready", None)):
+        return False
+    is_prep = getattr(resolver, "is_preparing", None)
+    if is_prep is not None:
+        return bool(is_prep)
+    return not bool(getattr(resolver, "is_ready", True))
+
+
+def _wait_for_resolver_if_preparing(
+    resolver: Any,
+    timeout_seconds: float,
+    *,
+    cancel: threading.Event | None = None,
+) -> bool:
+    """Wait briefly for active background resolver hydration; never blocks when idle, failed, or disabled."""
+    if timeout_seconds <= 0 or not _resolver_is_preparing(resolver):
+        return bool(getattr(resolver, "is_ready", False))
+    wait_fn = getattr(resolver, "wait_ready", None)
+    if not callable(wait_fn):
+        return False
+    budget = remaining_timeout(timeout_seconds)
+    try:
+        sig = inspect.signature(wait_fn)
+        accepts_cancel = "cancel" in sig.parameters or any(
+            p.kind == inspect.Parameter.VAR_KEYWORD for p in sig.parameters.values()
+        )
+    except (TypeError, ValueError):
+        accepts_cancel = False
+    try:
+        if accepts_cancel:
+            return bool(wait_fn(budget, cancel=cancel))
+        return bool(wait_fn(budget))
+    except (SpicyEntitiesAudienceError, TimeoutError):
+        raise
+    except Exception:
+        return False
 
 
 def _is_resolver_unavailable_reply(reply: Any) -> bool:
@@ -1490,6 +1546,7 @@ def _read_table_with_strategy(
         with _open_range_duckdb(
             urls,
             expected_sizes=expected_sizes,
+            lock_sha256=pub.lock_sha256,
             allow_loopback_http=allow_loopback_http,
             memory_limit=_RANGE_WORKER_MEMORY_LIMIT,
             threads=1,
@@ -1576,6 +1633,7 @@ def _read_derived_uc_with_strategy(
         with _open_range_duckdb(
             (pin.url,),
             expected_sizes={pin.url: pin.size},
+            lock_sha256=pub.lock_sha256,
             allow_loopback_http=allow_loopback_http,
             memory_limit=_RANGE_WORKER_MEMORY_LIMIT,
             threads=1,
@@ -1742,6 +1800,7 @@ def _discover_rel_types_via_graph(
         with _open_range_duckdb(
             (nodes_url, topo_url),
             expected_sizes={nodes_url: ga.nodes.size, topo_url: ga.topology.size},
+            lock_sha256=pub.lock_sha256,
             allow_loopback_http=allow_loopback_http,
             memory_limit=_RANGE_WORKER_MEMORY_LIMIT,
             threads=1,
@@ -1930,9 +1989,14 @@ def _query_entity_dossier_impl(
         return verified
 
     def _fetch_summaries(needed: Mapping[str, set[str]]) -> dict[str, dict[str, Any]]:
-        out: dict[str, dict[str, Any]] = {}
         org_ids = sorted(needed.get("organization", set()))
-        if org_ids and "organizations" in pub.tables:
+        person_ids = sorted(needed.get("person", set()))
+        gov_ids = sorted(needed.get("gov_unit", set()))
+
+        def _load_org_summaries() -> dict[str, dict[str, Any]]:
+            part: dict[str, dict[str, Any]] = {}
+            if not (org_ids and "organizations" in pub.tables):
+                return part
             orgs_pin = pub.tables["organizations"]
             org_filter: dict[str, str | Iterable[str]] | None = None
             if "org_kind" in orgs_pin.partition_keys and resolver is not None:
@@ -1951,7 +2015,7 @@ def _query_entity_dossier_impl(
             )
             for org_id, cname, okind, status in orows or ():
                 eid = str(org_id)
-                out[eid] = {
+                part[eid] = {
                     "entity_id": eid,
                     "entity_kind": "organization",
                     "identity_tier": _identity_tier(eid),
@@ -1960,7 +2024,7 @@ def _query_entity_dossier_impl(
                     "status": status,
                 }
             if org_filter is not None:
-                missing_orgs = [oid for oid in org_ids if oid not in out]
+                missing_orgs = [oid for oid in org_ids if oid not in part]
                 if missing_orgs:
                     m_ph = ", ".join("?" for _ in missing_orgs)
                     extra_orows = _read_table(
@@ -1974,7 +2038,7 @@ def _query_entity_dossier_impl(
                     )
                     for org_id, cname, okind, status in extra_orows or ():
                         eid = str(org_id)
-                        out[eid] = {
+                        part[eid] = {
                             "entity_id": eid,
                             "entity_kind": "organization",
                             "identity_tier": _identity_tier(eid),
@@ -1982,9 +2046,12 @@ def _query_entity_dossier_impl(
                             "role_or_kind": okind,
                             "status": status,
                         }
+            return part
 
-        person_ids = sorted(needed.get("person", set()))
-        if person_ids and "people" in pub.tables:
+        def _load_person_summaries() -> dict[str, dict[str, Any]]:
+            part: dict[str, dict[str, Any]] = {}
+            if not (person_ids and "people" in pub.tables):
+                return part
             p_ph = ", ".join("?" for _ in person_ids)
             prows = _read_table(
                 "people",
@@ -1996,7 +2063,7 @@ def _query_entity_dossier_impl(
             )
             for pid, cname, prole, status in prows or ():
                 eid = str(pid)
-                out[eid] = {
+                part[eid] = {
                     "entity_id": eid,
                     "entity_kind": "person",
                     "identity_tier": _identity_tier(eid),
@@ -2004,9 +2071,12 @@ def _query_entity_dossier_impl(
                     "role_or_kind": prole,
                     "status": status,
                 }
+            return part
 
-        gov_ids = sorted(needed.get("gov_unit", set()))
-        if gov_ids and "government_units" in pub.tables:
+        def _load_gov_summaries() -> dict[str, dict[str, Any]]:
+            part: dict[str, dict[str, Any]] = {}
+            if not (gov_ids and "government_units" in pub.tables):
+                return part
             g_ph = ", ".join("?" for _ in gov_ids)
             grows = _read_table(
                 "government_units",
@@ -2018,7 +2088,7 @@ def _query_entity_dossier_impl(
             )
             for gid, cname, ukind in grows or ():
                 eid = str(gid)
-                out[eid] = {
+                part[eid] = {
                     "entity_id": eid,
                     "entity_kind": "gov_unit",
                     "identity_tier": _identity_tier(eid),
@@ -2026,11 +2096,32 @@ def _query_entity_dossier_impl(
                     "role_or_kind": ukind,
                     "status": "active",
                 }
+            return part
+
+        loaders: list[Callable[[], dict[str, dict[str, Any]]]] = []
+        if org_ids and "organizations" in pub.tables:
+            loaders.append(_load_org_summaries)
+        if person_ids and "people" in pub.tables:
+            loaders.append(_load_person_summaries)
+        if gov_ids and "government_units" in pub.tables:
+            loaders.append(_load_gov_summaries)
+        if not loaders:
+            return {}
+        out: dict[str, dict[str, Any]] = {}
+        if use_range and len(loaders) > 1:
+            with ThreadPoolExecutor(max_workers=len(loaders)) as pool:
+                futs = [_submit_in_context(pool, fn) for fn in loaders]
+                for fut in futs:
+                    out.update(fut.result())
+            return out
+        for fn in loaders:
+            out.update(fn())
         return out
 
     # Use ``enable_http_range=False`` inside test fixtures or when disabled; on live HTTPS,
     # HTTP Range reads only the relevant row groups without caching whole multi-hundred-MiB shards.
     req_kind = _infer_kind_for_id(requested_id)
+    initial_resolver_ready = bool(getattr(resolver, "is_ready", False)) if resolver is not None else False
     hint_kind, hint_org_kind, _hint_curr_id = _probe_resolver_entity_hint(resolver, requested_id, pub)
     initial_res_kinds: set[str] = {req_kind}
     if hint_kind:
@@ -2056,74 +2147,116 @@ def _query_entity_dossier_impl(
             [requested_id],
         ).fetchone()
 
-    er_pin = pub.tables.get("entity_resolution")
-    er_initial_filter = (
-        {"entity_kind": initial_res_kinds}
-        if er_pin is not None and "entity_kind" in er_pin.partition_keys
+    cold_wait = _resolver_cold_wait_seconds()
+    waited_for_resolver = False
+    resolver_became_ready = False
+    should_overlap_wait = (
+        use_range
+        and req_kind == "organization"
+        and hint_org_kind is None
+        and cold_wait > 0
+        and _resolver_is_preparing(resolver)
+    )
+    wait_cancel = threading.Event() if should_overlap_wait else None
+    wait_pool: ThreadPoolExecutor | None = ThreadPoolExecutor(max_workers=1) if should_overlap_wait else None
+    wait_future: Future[bool] | None = (
+        _submit_in_context(
+            wait_pool,
+            lambda: _wait_for_resolver_if_preparing(resolver, cold_wait, cancel=wait_cancel),
+        )
+        if wait_pool is not None
         else None
     )
-    res_row = _read_table("entity_resolution", partition_filter=er_initial_filter, query_fn=_query_res_row)
-    if res_row is None and er_initial_filter is not None and len(initial_res_kinds) < 3:
-        res_row = _read_table("entity_resolution", partition_filter=None, query_fn=_query_res_row)
-
-    if res_row is not None:
-        entity_kind = str(res_row[1])
-        resolution_status = str(res_row[3] or "current")
-        curr_eid = str(res_row[4]) if res_row[4] is not None else None
-        release_as_of = _parse_date_opt(res_row[7])
-        raw_succ = res_row[6] if res_row[6] is not None else res_row[5]
-
-        if resolution_status == "redirected" and curr_eid and curr_eid != requested_id:
-            if curr_eid not in _filter_publishable_ids([curr_eid]):
-                return _empty_dossier(
-                    requested_entity_id=requested_id,
-                    pub=pub,
-                    as_of_iso=_to_iso_date(explicit_as_of or release_as_of),
-                )
-            resolved_id = curr_eid
-            redirected_from.add(requested_id)
-            target_kind = _infer_kind_for_id(curr_eid)
-            if target_kind != entity_kind:
-                entity_kind = target_kind
-        elif resolution_status == "split":
-            resolved_id = requested_id
-            cand_succ = _parse_split_ids(raw_succ)
-            if cand_succ:
-                pub_succ = _filter_publishable_ids(cand_succ)
-                split_successors = sorted(s for s in cand_succ if s in pub_succ)
-        else:
-            resolved_id = curr_eid or requested_id
-    elif "entity_redirects" in pub.tables:
-        def _query_redir_target(con: duckdb.DuckDBPyConnection, scan: str) -> tuple[Any, ...] | None:
-            redir_cols = _table_columns(con, scan)
-            if "audience" not in redir_cols:
-                return None
-            return con.execute(
-                f"SELECT entity_kind, current_id FROM {scan} "
-                "WHERE superseded_id = ? AND audience = 'publishable' LIMIT 1",
-                [requested_id],
-            ).fetchone()
-
-        rrow = _read_table("entity_redirects", query_fn=_query_redir_target)
-        if rrow is not None and rrow[1]:
-            target_id = str(rrow[1])
-            if target_id in _filter_publishable_ids([target_id]):
-                entity_kind = str(rrow[0])
-                resolved_id = target_id
-                resolution_status = "redirected"
-                redirected_from.add(requested_id)
-
-    if resolved_id is None or entity_kind is None:
-        fallback_as_of = _to_iso_date(explicit_as_of or release_as_of) or (
-            pub.published_at[:10] if pub.published_at else None
+    try:
+        er_pin = pub.tables.get("entity_resolution")
+        er_initial_filter = (
+            {"entity_kind": initial_res_kinds}
+            if er_pin is not None and "entity_kind" in er_pin.partition_keys
+            else None
         )
-        return _empty_dossier(requested_entity_id=requested_id, pub=pub, as_of_iso=fallback_as_of)
+        res_row = _read_table("entity_resolution", partition_filter=er_initial_filter, query_fn=_query_res_row)
+        if res_row is None and er_initial_filter is not None and len(initial_res_kinds) < 3:
+            res_row = _read_table("entity_resolution", partition_filter=None, query_fn=_query_res_row)
+
+        if res_row is not None:
+            entity_kind = str(res_row[1])
+            resolution_status = str(res_row[3] or "current")
+            curr_eid = str(res_row[4]) if res_row[4] is not None else None
+            release_as_of = _parse_date_opt(res_row[7])
+            raw_succ = res_row[6] if res_row[6] is not None else res_row[5]
+
+            if resolution_status == "redirected" and curr_eid and curr_eid != requested_id:
+                if curr_eid not in _filter_publishable_ids([curr_eid]):
+                    return _empty_dossier(
+                        requested_entity_id=requested_id,
+                        pub=pub,
+                        as_of_iso=_to_iso_date(explicit_as_of or release_as_of),
+                    )
+                resolved_id = curr_eid
+                redirected_from.add(requested_id)
+                target_kind = _infer_kind_for_id(curr_eid)
+                if target_kind != entity_kind:
+                    entity_kind = target_kind
+            elif resolution_status == "split":
+                resolved_id = requested_id
+                cand_succ = _parse_split_ids(raw_succ)
+                if cand_succ:
+                    pub_succ = _filter_publishable_ids(cand_succ)
+                    split_successors = sorted(s for s in cand_succ if s in pub_succ)
+            else:
+                resolved_id = curr_eid or requested_id
+        elif "entity_redirects" in pub.tables:
+            def _query_redir_target(con: duckdb.DuckDBPyConnection, scan: str) -> tuple[Any, ...] | None:
+                redir_cols = _table_columns(con, scan)
+                if "audience" not in redir_cols:
+                    return None
+                return con.execute(
+                    f"SELECT entity_kind, current_id FROM {scan} "
+                    "WHERE superseded_id = ? AND audience = 'publishable' LIMIT 1",
+                    [requested_id],
+                ).fetchone()
+
+            rrow = _read_table("entity_redirects", query_fn=_query_redir_target)
+            if rrow is not None and rrow[1]:
+                target_id = str(rrow[1])
+                if target_id in _filter_publishable_ids([target_id]):
+                    entity_kind = str(rrow[0])
+                    resolved_id = target_id
+                    resolution_status = "redirected"
+                    redirected_from.add(requested_id)
+
+        if resolved_id is None or entity_kind is None:
+            fallback_as_of = _to_iso_date(explicit_as_of or release_as_of) or (
+                pub.published_at[:10] if pub.published_at else None
+            )
+            return _empty_dossier(requested_entity_id=requested_id, pub=pub, as_of_iso=fallback_as_of)
+
+        if entity_kind == "organization" and "organizations" in pub.tables and hint_org_kind is None:
+            if wait_future is not None:
+                waited_for_resolver = True
+                resolver_became_ready = wait_future.result()
+            elif not waited_for_resolver and cold_wait > 0 and _resolver_is_preparing(resolver):
+                waited_for_resolver = True
+                resolver_became_ready = _wait_for_resolver_if_preparing(resolver, cold_wait)
+    finally:
+        if wait_cancel is not None:
+            wait_cancel.set()
+        if wait_pool is not None:
+            wait_pool.shutdown(wait=True)
 
     # Load ONLY the target entity's own kind table (pruned by org_kind when HostedResolver knows it).
     if entity_kind == "organization" and "organizations" in pub.tables:
         org_pin = pub.tables["organizations"]
         target_org_kind = hint_org_kind
-        if target_org_kind is None and resolver is not None and resolved_id != requested_id:
+        if (
+            target_org_kind is None
+            and resolver is not None
+            and (
+                resolver_became_ready
+                or resolved_id != requested_id
+                or (not initial_resolver_ready and bool(getattr(resolver, "is_ready", False)))
+            )
+        ):
             _, target_org_kind, _ = _probe_resolver_entity_hint(resolver, resolved_id, pub)
         org_filter = (
             {"org_kind": target_org_kind}
