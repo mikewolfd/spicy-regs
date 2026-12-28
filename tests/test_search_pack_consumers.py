@@ -16,7 +16,7 @@ import re
 import sys
 import threading
 import zipimport
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Container, Iterator, Mapping
 from contextlib import ExitStack
 from datetime import date
 from functools import cache
@@ -50,6 +50,7 @@ _BOOKKEEPING = {
     *("doc_id", "source_id", "member_key", "table_name", "exact_key", "key_encoding"),
     *("doc_len", "term_count_unique", "text_sha256", "shard"),
 }
+_SOURCE_MAP = ddk_bridge.SEARCH_SOURCE_MAP_EXT
 _Answer = tuple[int, dict[str, str], bytes]
 
 
@@ -111,6 +112,51 @@ def _alias(source: SourcePackSpec) -> str:
     return ddk_bridge._normalize_dataset_alias(source.table_name)
 
 
+def _source_map(collection: str, catalog: Mapping[str, Any]) -> dict[str, Any]:
+    """The map that a collection's spec makes for a catalog. It asks ``ddk`` what is public, which here is the wheel."""
+    package = _ddk().__package__
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setitem(sys.modules, "ddk.catalog_query", sys.modules[f"{package}.catalog_query"])
+        return get_collection_spec(collection).ddk_source_map(catalog)
+
+
+def _catalog(
+    collection: str, withheld: Container[str] = (), source_map: Mapping[str, Any] | None = None
+) -> dict[str, Any]:
+    """The public catalog of every table that feeds a collection, or one with some of them ``withheld``.
+
+    Without another ``source_map`` it has the one that the collection's spec makes for it.
+    """
+    definitions = {}
+    for source in get_collection_spec(collection).sources:
+        definitions[_alias(source)] = _definition(source)
+        for table in sorted(source.source_tables - {source.table_name}):
+            definitions[ddk_bridge._normalize_dataset_alias(table)] = _contracts()[table]
+    keys = {alias: ddk_bridge._odcs_primary_key_columns(definition) for alias, definition in definitions.items()}
+    paths = {alias: [] if alias in withheld else [*_granted(table)] for alias, table in definitions.items()}
+    assembly = {"datasetDefinitions": definitions, "disclosedDefinitionPaths": paths}
+    extensions: dict[str, Any] = {"urn:ddk:catalog:assembly": assembly}
+    catalog = {
+        "audience": "public",
+        "datasets": [
+            {"alias": alias, "disclosure": "withheld"} if alias in withheld else {"alias": alias}
+            for alias in definitions
+        ],
+        "identities": [
+            {
+                "dataset": alias,
+                "kind": "key",
+                "fields": [{"virtual": False, "path": [{"field": column}]} for column in key],
+            }
+            for alias, key in keys.items()
+            if key
+        ],
+        "extensions": extensions,
+    }
+    extensions[_SOURCE_MAP] = _source_map(collection, catalog) if source_map is None else source_map
+    return catalog
+
+
 def _rows_by_id(result: CollectionBuildResult) -> dict[str, dict[str, Any]]:
     return {f"{row['source_id']}:{row['member_key']}": row for row in _docs(result)}
 
@@ -136,6 +182,8 @@ class _StandIn:
         answer: dict[str, Any] = self.metadata
         if body is not None:
             asked = json.loads(body)
+            if asked["query"] and not (asked["search_fields"]["text"] or asked["search_fields"]["include_title"]):
+                return 400, {}, json.dumps({"error": "This dataset has no searchable text"}).encode()
             answer = {"results": [self._shown(name) for name in self.rows if self._matches(name, asked)]}
         elif urlsplit(url).path == "/v1/record":
             [name] = parse_qs(urlsplit(url).query)["id"]
@@ -159,30 +207,11 @@ class _StandIn:
 
 
 class _Reader:
-    """DDK's client, with a pack's tables as the public catalog has them and the pack's own source map."""
+    """DDK's client, with a pack's tables as the public catalog has them and the source map of the pack's manifest."""
 
     def __init__(self, result: CollectionBuildResult, url: str, answers: Callable[..., _Answer]) -> None:
-        definitions = {_alias(source): _definition(source) for source in get_collection_spec(result.collection).sources}
-        keys = {alias: ddk_bridge._odcs_primary_key_columns(definition) for alias, definition in definitions.items()}
         stated = json.loads(result.manifest_path.read_text())["ddkSourceMap"]
-        assembly = {
-            "datasetDefinitions": definitions,
-            "disclosedDefinitionPaths": {alias: [*_granted(table)] for alias, table in definitions.items()},
-        }
-        self.catalog = {
-            "audience": "public",
-            "datasets": [{"alias": alias} for alias in definitions],
-            "identities": [
-                {
-                    "dataset": alias,
-                    "kind": "key",
-                    "fields": [{"virtual": False, "path": [{"field": column}]} for column in key],
-                }
-                for alias, key in keys.items()
-                if key
-            ],
-            "extensions": {"urn:ddk:catalog:assembly": assembly, stated["extension"]: stated["targets"]},
-        }
+        self.catalog = _catalog(result.collection, source_map=stated["targets"])
         self.sent: list[dict[str, Any]] = []
 
         def transport(method: str, url: str, headers: Any, body: bytes | None, timeout: float) -> _Answer:
@@ -190,16 +219,24 @@ class _Reader:
                 self.sent.append(json.loads(body))
             return answers(method, url, headers, body, timeout)
 
-        self._client = _ddk().SereneDbSearchAdapter(url, http_transport=transport)
+        self.client = _ddk().SereneDbSearchAdapter(url, http_transport=transport)
 
     def search(self, alias: str, **asked: Any) -> dict[str, dict[str, Any]]:
         """What a caller who searches one table gets, by record ID."""
-        found = self._client.search({"dataset": alias, "limit": 50, **asked}, catalog=self.catalog)["results"]
+        found = self.client.search({"dataset": alias, "limit": 50, **asked}, catalog=self.catalog)["results"]
         return {hit["id"]: hit for hit in found}
+
+    def finds(self, alias: str, **asked: Any) -> set[str]:
+        """The records that a search finds: none where it is refused, for want of a column that is open to it."""
+        try:
+            return {*self.search(alias, **asked)}
+        except _ddk().CatalogError as refusal:
+            assert re.search("not disclosed|no searchable text", str(refusal))
+            return set()
 
     def record(self, name: str) -> dict[str, Any]:
         """A record as ``project_search_record`` leaves it."""
-        return self._client.record(name, catalog=self.catalog)["record"]
+        return self.client.record(name, catalog=self.catalog)["record"]
 
 
 def _read_stand_in(result: CollectionBuildResult) -> _Reader:
@@ -330,7 +367,13 @@ def test_ddk_searches_and_shows_all_that_a_pack_holds_of_every_source(
     """DDK treats a pack column as withheld if the map does not say where it is from, and searches without it."""
     result = _build_all(tmp_path, collection, shard_count=2)
     reader, rows = read_with_ddk(result), _rows_by_id(result)
-    for source in get_collection_spec(collection).sources:
+    sources, stated = get_collection_spec(collection).sources, reader.catalog["extensions"][_SOURCE_MAP]
+    reader.catalog = _catalog(collection)
+    made = reader.catalog["extensions"][_SOURCE_MAP]
+    assert [name for name in made if made[name] != stated[name]] == [
+        s.default_source_id for s in sources if s.join_spec
+    ]
+    for source in sources:
         alias = _alias(source)
         name = max(name for name, row in rows.items() if row["source_id"] == source.default_source_id)
         row = rows[name]
@@ -410,23 +453,103 @@ def test_ddk_routes_every_hit_to_its_table_and_the_columns_of_its_key(tmp_path: 
 
 @pytest.mark.parametrize("collection", ALL_COLLECTION_NAMES)
 def test_the_source_map_names_every_column_behind_a_document(tmp_path: Path, collection: str) -> None:
-    """One left out would be shown even where it is withheld. Each text in these rows names the column it is from."""
+    """One left out would be shown even where it is withheld. Each text in these rows names the column it is from.
+
+    A column of a joined table goes by both their names, because DDK looks in the source's own and would find none.
+    """
     result = _build_all(tmp_path, collection)
     targets = json.loads(result.manifest_path.read_text())["ddkSourceMap"]["targets"]
     sources = {source.default_source_id: source for source in get_collection_spec(collection).sources}
     for row in _docs(result):
         source, target = sources[row["source_id"]], targets[row["source_id"]]
-        table = {column["name"] for column in _definition(source)["properties"]}
-        joined_by = {key for entry in (source.join_spec or {"joins": ()})["joins"] for key in entry["on"]}
+        called = {
+            column["name"]: f"{ddk_bridge._normalize_dataset_alias(table)}.{column['name']}"
+            for table in source.source_tables - {source.table_name}
+            for column in _contracts()[table]["properties"]
+        }
+        called |= {column["name"]: column["name"] for column in _definition(source)["properties"]}
         named = {column: set(origins) for column, origins in target["snippetSourceFields"].items()}
         named |= {column: set(origins) for column, origins in target["derivedFieldSources"].items()}
         found = {column: set(re.findall(r"(\w+) \d", str(row[column]))) for column in row.keys() - _BOOKKEEPING}
         found["text"] |= found["title"]  # The packer indexes the title of a document that has no text.
         for column, origins in found.items():
-            # DDK knows the columns of one table, so a joined one goes by the keys that joined it.
-            assert joined_by or origins <= table, (source.source_id, column)
-            wanted = (origins & table) | (joined_by if origins - table else set())
-            assert wanted <= named.get(column, set()), (source.source_id, column)
+            assert {called[origin] for origin in origins} <= named.get(column, set()), (source.source_id, column)
+
+
+@pytest.mark.parametrize(
+    "withheld",
+    [("court-opinion-texts",), ("court-opinion-clusters",), ("court-opinion-texts", "court-opinion-clusters")],
+    ids="+".join,
+)
+def test_ddk_gives_away_nothing_that_a_pack_took_from_a_withheld_table(
+    tmp_path: Path, read_with_ddk: Any, withheld: tuple[str, ...]
+) -> None:
+    """DDK checks the columns of ``court_opinions`` alone, and its documents hold those of two more tables.
+
+    The public catalog has an entry of its own for the source, which DDK adds to the pack's, so both ways are tried.
+    """
+    result = _build_all(tmp_path, "court_opinions", shard_count=1)
+    reader, rows = read_with_ddk(result), _rows_by_id(result)
+    stated = reader.catalog["extensions"][_SOURCE_MAP]
+    published = {"court_opinions": ddk_bridge.SEARCH_SOURCES_BY_ID["court_opinions"].to_ddk_target()}
+    [source] = get_collection_spec("court_opinions").sources
+    assert source.join_spec is not None
+    taken = {}
+    for table, columns in (("court_opinion_texts", "bodyColumns"), ("court_opinion_clusters", "clusterColumns")):
+        held = _typed_rows(source, _contracts()[table]).select(source.join_spec[columns]).to_pydict()
+        taken[ddk_bridge._normalize_dataset_alias(table)] = {str(v) for values in held.values() for v in values}
+
+    def given_away() -> dict[str, set[str]]:
+        """The values from each joined table that are anywhere in what DDK returns of the records."""
+        answers = [reader.client.record(name, catalog=reader.catalog) for name in rows]
+        said = repr([*reader.search("court-opinions").values(), *answers])
+        return {alias: {value for value in values if value in said} for alias, values in taken.items()}
+
+    for beside in ({}, published):
+        reader.catalog = _catalog("court_opinions") | {"searchSourceMap": beside}
+        assert reader.finds("court-opinions", query="markdown") == rows.keys()
+        assert given_away() == taken
+
+        for source_map in (stated, None):
+            reader.catalog = _catalog("court_opinions", withheld, source_map) | {"searchSourceMap": beside}
+            assert not reader.finds("court-opinions", query="markdown")
+            assert reader.sent[-1]["search_fields"]["text"] == []
+            # Only a map made for the catalog can tell that the public may see one of the two.
+            clusters = source_map is None and "court-opinion-clusters" not in withheld
+            by_cluster = [{"query": "case_name"}, {"sort": "recency"}, {"identifier": "cl_docket_id 1"}]
+            for asked in [*by_cluster, {"filters": {"court_id": ["court_id 1"]}}]:
+                assert bool(reader.finds("court-opinions", **asked)) == clusters, asked
+            shown = {alias: bool(values) for alias, values in given_away().items()}
+            assert shown == {"court-opinion-texts": False, "court-opinion-clusters": clusters}
+            if not clusters:
+                with pytest.raises(_ddk().CatalogError, match="not disclosed"):
+                    reader.client.facets({"dataset": "court-opinions", "field": "court_id"}, catalog=reader.catalog)
+
+
+def test_a_map_made_for_a_catalog_opens_only_what_it_shows_of_a_joined_table() -> None:
+    """DDK opens a pack column if the source's own table has all that the map names, so it may name nothing else."""
+    public = _catalog("court_opinions")
+    [opinions, clusters, texts] = public["datasets"]
+    assembly = public["extensions"]["urn:ddk:catalog:assembly"]
+    own = {column["name"] for column in _contracts()["court_opinions"]["properties"]}
+
+    def closed(grants: Mapping[str, Any] = assembly["disclosedDefinitionPaths"], **changes: Any) -> set[str]:
+        """The pack columns that stay closed under the map made for the public catalog with these changes."""
+        extensions = {"urn:ddk:catalog:assembly": assembly | {"disclosedDefinitionPaths": grants}}
+        entry = _source_map("court_opinions", public | {"extensions": extensions} | changes)["court_opinions"]
+        named = entry["snippetSourceFields"] | entry["derivedFieldSources"]
+        return {column for column, origins in named.items() if not own.issuperset(origins)}
+
+    assert closed() == set()
+    assert closed(datasets=[opinions, clusters]) == {"text"}
+    assert closed(datasets=[opinions, clusters, texts | {"disclosure": "withheld"}]) == {"text"}
+    assert closed(datasets=[opinions, clusters | {"withheldColumns": ["court_id"]}, texts]) == {"court_id"}
+    grants = assembly["disclosedDefinitionPaths"]
+    undated = [path for path in grants["court-opinion-clusters"] if path != [{"field": "date_filed"}]]
+    assert closed(grants | {"court-opinion-clusters": undated}) == {"date_value"}
+    # A catalog that is still to be narrowed for the public grants it nothing, and shows its own reader everything.
+    joined = {"title", "text", "identifiers", "date_value", "source_url"}
+    assert closed({}, audience="local") == joined | {"court_id", "court_jurisdiction", "precedential_status"}
 
 
 def test_a_pack_and_the_public_catalog_describe_a_source_alike() -> None:

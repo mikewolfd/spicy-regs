@@ -200,10 +200,13 @@ def test_facets_come_only_from_columns_that_hold_them() -> None:
     assert declared - set(FACET_COLUMNS) == NOT_FACETS
 
 
-def test_a_facet_cannot_take_the_name_of_another_column(tmp_path: Path) -> None:
-    titled = replace(get_collection_spec("fcc_filings"), facet_fields=("title",))
-    with pytest.raises(ValueError, match=r"the name of another pack column: \['title'\]"):
-        build_collection_pack(titled, {"fcc_filings": tmp_path / "unread.parquet"}, tmp_path)
+@pytest.mark.parametrize("shard_count", [1, 2])
+@pytest.mark.parametrize("name", ["title", "shard"])
+def test_a_facet_cannot_take_the_name_of_another_column(tmp_path: Path, name: str, shard_count: int) -> None:
+    """Only a split pack has a ``shard`` column, but a facet of that name lost its values in a single archive too."""
+    spec = replace(get_collection_spec("fcc_filings"), facet_fields=(name,))
+    with pytest.raises(ValueError, match=rf"the name of another pack column: \['{name}'\]"):
+        build_collection_pack(spec, {"fcc_filings": tmp_path / "unread.parquet"}, tmp_path, shard_count=shard_count)
 
 
 def test_a_date_is_the_records_own_and_the_registry_decides_it() -> None:

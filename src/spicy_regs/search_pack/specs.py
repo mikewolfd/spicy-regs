@@ -4,7 +4,8 @@ A source's extraction bindings (``text_source_columns``, ``facet_column_map``, `
 ``nullable_key_fields``, ``allow_at_in_free_text_keys``, ``allow_duplicate_keys``) decide what its documents hold,
 and ``to_ddk_source_map_target()`` tells DDK from them which columns each part came from. The ``ddk_bridge`` map
 describes another engine's index: some of its columns are provenance, never to be copied as literal facets or
-dates. ``court_opinions`` joins ``court_opinion_texts`` + ``court_opinion_clusters`` + ``court_opinions``.
+dates. ``court_opinions`` joins ``court_opinion_texts`` + ``court_opinion_clusters`` + ``court_opinions``. DDK checks
+only the last, so it withholds what the other two add unless the map is made for a catalog that shows it.
 
 The five core collections bind their columns by hand (``_PHYSICAL_BINDINGS``). The other eighteen are
 derived: :func:`_derive_binding` reads 120 tables from the ``ddk_bridge`` source map, and
@@ -13,6 +14,7 @@ derived: :func:`_derive_binding` reads 120 tables from the ``ddk_bridge`` source
 
 from __future__ import annotations
 
+import importlib
 import re
 from collections.abc import Callable, Container, Iterable, Mapping
 from dataclasses import dataclass, fields, replace
@@ -147,22 +149,39 @@ class SourcePackSpec(SourceExtractionBinding):
             "composite": len(self.key_fields) > 1,
         }
 
-    def _table_columns(self, columns: Iterable[str | None]) -> tuple[str, ...]:
-        """The columns of the source's own table behind ``columns``: for one that a join adds, the join's keys."""
-        named = dict.fromkeys(filter(None, columns))
+    def _joined_columns(self, catalog: Mapping[str, Any] | None) -> dict[str, tuple[str, ...]]:
+        """What the source's map entry names for each column that a join adds: see ``to_ddk_source_map_target()``."""
         if self.join_spec is None:
-            return tuple(named)
-        keys = dict.fromkeys(key for entry in self.join_spec["joins"] for key in entry["on"])
-        own = {*keys, *self.join_spec["opinionColumns"]}
-        return tuple(dict.fromkeys(column for name in named for column in ([name] if name in own else keys)))
+            return {}
+        keys = tuple(key for entry in self.join_spec["joins"] for key in entry["on"])
+        named: dict[str, tuple[str, ...]] = {}
+        for table, group in (("court_opinion_texts", "bodyColumns"), ("court_opinion_clusters", "clusterColumns")):
+            alias = ddk_bridge._normalize_dataset_alias(table)
+            public = _public_columns(catalog, alias) if catalog else ()
+            named |= {column: keys if column in public else (f"{alias}.{column}",) for column in self.join_spec[group]}
+        return named
 
-    def to_ddk_source_map_target(self, *, lists_source_urls: bool = False) -> dict[str, Any]:
+    def to_ddk_source_map_target(
+        self, *, lists_source_urls: bool = False, catalog: Mapping[str, Any] | None = None
+    ) -> dict[str, Any]:
         """Return the source's ``urn:ddk:search:source-map`` entry: the table columns behind each column of the pack.
 
         DDK searches, filters by, sorts by or shows a pack column only where every column named for it is public. One
         that the entry leaves out it takes for withheld, and the search goes on without it.
+
+        DDK looks in the source's own table alone. So a joined column goes by its table too, as
+        ``court-opinion-texts.markdown``: DDK finds no such column, and withholds whatever holds one. Leaving it out
+        would not do, because DDK adds the bridge's entry for the source to this one, and that cites the join's keys.
+
+        Where ``catalog`` shows the public a joined column in the table it is from, the entry names the join's keys for
+        it instead, which DDK does find. Such an entry is not safe under another catalog that withholds more.
         """
-        url = self._table_columns([self.source_url_field])
+        joined = self._joined_columns(catalog)
+
+        def behind(columns: Iterable[str | None]) -> tuple[str, ...]:
+            return tuple(dict.fromkeys(name for c in columns if c for name in joined.get(c, (c,))))
+
+        url = behind([self.source_url_field])
         snippets = {
             "title": self.title_columns,
             # A packer indexes the title of a document that has no text as its text.
@@ -182,9 +201,21 @@ class SourcePackSpec(SourceExtractionBinding):
             key_fields=self.key_fields,
             key_encoding=self.key_encoding,
             source_url_field=self.source_url_field if self.source_url_field in url else None,
-            snippet_source_fields={name: held for name, c in snippets.items() if (held := self._table_columns(c))},
-            derived_field_sources={name: held for name, c in derived.items() if (held := self._table_columns(c))},
+            snippet_source_fields={name: held for name, c in snippets.items() if (held := behind(c))},
+            derived_field_sources={name: held for name, c in derived.items() if (held := behind(c))},
         ).to_ddk_target()
+
+
+def _public_columns(catalog: Mapping[str, Any], alias: str) -> list[str]:
+    """The columns of a dataset that ``catalog`` shows the public whole, by DDK's own rule."""
+    query = importlib.import_module("ddk.catalog_query")
+    for dataset in catalog["datasets"]:
+        if dataset["alias"] == alias:
+            try:
+                return query.disclosed_dataset_columns({**catalog, "audience": "public"}, dataset)
+            except query.CatalogError:  # DDK's answer for a dataset that is withheld.
+                break
+    return []
 
 
 @dataclass(frozen=True, slots=True)
@@ -203,6 +234,17 @@ class CoreCollectionSpec:
     def lists_source_urls(self) -> bool:
         """Whether a document may stand for several records, each with a page of its own."""
         return any(source.allow_duplicate_keys and source.source_url_field for source in self.sources)
+
+    def ddk_source_map(self, catalog: Mapping[str, Any] | None = None) -> dict[str, dict[str, Any]]:
+        """Return every source's ``to_ddk_source_map_target()``, by the ``source_id`` that its documents publish.
+
+        To publish it in a catalog, make it for that catalog: DDK's publisher refuses a column that goes by its table.
+        """
+        urls = self.lists_source_urls
+        return {
+            src.default_source_id: src.to_ddk_source_map_target(lists_source_urls=urls, catalog=catalog)
+            for src in self.sources
+        }
 
     def to_plan_dict(self, *, release_id: str | None = None, single_archive: bool | None = None) -> dict[str, Any]:
         """Render an engine-agnostic collection pack plan without reading Parquet payloads.
@@ -245,13 +287,8 @@ class CoreCollectionSpec:
                     {"table": table, "columns": list(cols)} for table, cols in self.preserved_second_keys
                 ],
             },
-            "ddkSourceMap": {
-                "extension": ddk_bridge.SEARCH_SOURCE_MAP_EXT,
-                "targets": {
-                    src.default_source_id: src.to_ddk_source_map_target(lists_source_urls=self.lists_source_urls)
-                    for src in self.sources
-                },
-            },
+            # Made for no catalog, so that it is safe under any.
+            "ddkSourceMap": {"extension": ddk_bridge.SEARCH_SOURCE_MAP_EXT, "targets": self.ddk_source_map()},
         }
 
 

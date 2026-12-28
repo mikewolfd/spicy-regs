@@ -163,8 +163,9 @@ def _collection_pack_schema(spec: CoreCollectionSpec, facet_fields: Sequence[str
     lists = [*([SOURCE_URLS_COLUMN] if spec.lists_source_urls else []), *facet_fields]
     listed = [pa.field(name, pa.list_(pa.string()), nullable=False) for name in lists]
     schema = pa.schema([*_BASE_PACK_FIELDS, *shard, *listed])
-    if repeated := [name for name in facet_fields if schema.names.count(name) > 1]:
-        raise ValueError(f"Collection {spec.name!r} gives a facet the name of another pack column: {repeated}")
+    # A row is given its shard in a single archive too, which would overwrite the values of a facet of that name.
+    if taken := [name for name in facet_fields if name == SHARD_COLUMN or schema.names.count(name) > 1]:
+        raise ValueError(f"Collection {spec.name!r} gives a facet the name of another pack column: {taken}")
     return schema
 
 
