@@ -35,6 +35,7 @@ from spicy_regs.transforms.build_cbo_eval_projections import SCHEMAS as CBO_EVAL
 from spicy_regs.identifiers import RIN_PATTERN
 from spicy_regs.native_types import arrow_type as parse_duckdb_arrow_type
 from spicy_regs.schemas.senate_disbursements import TABLES as SENATE_DISBURSEMENT_TABLES
+from spicy_regs.table_joins import NOT_IN_CATALOG
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_TABLE_METADATA_PATH = Path(__file__).with_name("table_metadata.json")
@@ -1932,6 +1933,8 @@ def _build_table_relationships(
         parent_cols = list(join.get("parent_columns") or ())
         if not child_cols or not parent or len(child_cols) != len(parent_cols):
             continue
+        if f"{table_name}.{'+'.join(child_cols)} -> {parent}.{'+'.join(parent_cols)}" in NOT_IN_CATALOG:
+            continue  # DDK turns each foreign key here into a catalog link that compares values as published.
         base_id = _stable_id(f"fk-{table_name}-{'_'.join(child_cols)}-to-{parent}-{'_'.join(parent_cols)}")
         count = seen_ids.get(base_id, 0) + 1
         seen_ids[base_id] = count

@@ -960,7 +960,7 @@
     "fara": {
       "family": "fara",
       "path": "families/fara.odcs.json",
-      "sha256": "5210bc457af4d3805ac52469c34e03601d68320277c52dbf071e0c295a11a89e",
+      "sha256": "7f50b753e74575b3f39292bea1e35f9124c7390183f3a41f94599d2fa9ab1624",
       "contract_id": "urn:spicy-regs:odcs:family:fara",
       "domain": "SpicyEntities",
       "secondary_domains": [
@@ -975,7 +975,7 @@
         "fara_snapshots"
       ],
       "table_count": 5,
-      "relationship_count": 5,
+      "relationship_count": 4,
       "refspec_urn_columns": 0,
       "refspec_mapped_columns": 1
     },
@@ -1068,7 +1068,7 @@
     "fec-election-results": {
       "family": "fec-election-results",
       "path": "families/fec-election-results.odcs.json",
-      "sha256": "04039e7b0c1a6a0dbf0010fc16b016aaa0ae0cc64ae6d12541bfe8a47fcfff20",
+      "sha256": "5e5e1ddf7c6144247a604e1ae604f48e03a855c15c8ed5442c0a346428acc1e2",
       "contract_id": "urn:spicy-regs:odcs:family:fec-election-results",
       "domain": "spicygov",
       "secondary_domains": [
@@ -1080,7 +1080,7 @@
         "fec_election_workbook_rows"
       ],
       "table_count": 2,
-      "relationship_count": 5,
+      "relationship_count": 4,
       "refspec_urn_columns": 0,
       "refspec_mapped_columns": 1
     },
@@ -1459,7 +1459,7 @@
     "gsa-iolp": {
       "family": "gsa-iolp",
       "path": "families/gsa-iolp.odcs.json",
-      "sha256": "516d545f411fd3ddc5cc6cc1f6ec89ac6fbb9620e9daff6b4f60ef218542def9",
+      "sha256": "2437b74abb79567383cfa5e4744ff968a35e2a279f441986660110a27648131c",
       "contract_id": "urn:spicy-regs:odcs:family:gsa-iolp",
       "domain": "spicygov",
       "secondary_domains": [],
@@ -1470,7 +1470,7 @@
         "gsa_iolp_snapshots"
       ],
       "table_count": 3,
-      "relationship_count": 13,
+      "relationship_count": 10,
       "refspec_urn_columns": 0,
       "refspec_mapped_columns": 2
     },
@@ -1612,7 +1612,7 @@
     "house-disclosures": {
       "family": "house-disclosures",
       "path": "families/house-disclosures.odcs.json",
-      "sha256": "aaa674b361d00beaa81fbca286b62e8bb6f9d177945245e1c4adfbc76dc1bf90",
+      "sha256": "19f13a3dd7fbddb24c376a0bbe60a55642aa34a87c2c65207cb6b2ff377b4086",
       "contract_id": "urn:spicy-regs:odcs:family:house-disclosures",
       "domain": "spicycongress",
       "secondary_domains": [
@@ -1627,7 +1627,7 @@
         "house_disclosure_transactions"
       ],
       "table_count": 5,
-      "relationship_count": 8,
+      "relationship_count": 6,
       "refspec_urn_columns": 0,
       "refspec_mapped_columns": 0
     },
@@ -1994,7 +1994,7 @@
     "person-identity-decisions": {
       "family": "person-identity-decisions",
       "path": "families/person-identity-decisions.odcs.json",
-      "sha256": "354b3a7181eb49b7fe51a86af6ca3b56e80612aa5c783dd71ca529d820165865",
+      "sha256": "d1c5957533b089bcd780e34f137cc5ff1e1f562d954913ea0faea8d613764d42",
       "contract_id": "urn:spicy-regs:odcs:family:person-identity-decisions",
       "domain": "SpicyEntities",
       "secondary_domains": [
@@ -2005,7 +2005,7 @@
         "person_identity_decisions"
       ],
       "table_count": 1,
-      "relationship_count": 1,
+      "relationship_count": 0,
       "refspec_urn_columns": 0,
       "refspec_mapped_columns": 2
     },
@@ -2600,7 +2600,7 @@
     "usaspending-awards": {
       "family": "usaspending-awards",
       "path": "families/usaspending-awards.odcs.json",
-      "sha256": "8a18bd7ebb4949b563467e33be41868ac94c28df636e9fee6a4ec8ec7a39a7fb",
+      "sha256": "c0b3d53d592df5fd0b3811f79a73dcd2d73da6bccb5849172910dfe1e84319d5",
       "contract_id": "urn:spicy-regs:odcs:family:usaspending-awards",
       "domain": "spicygov",
       "secondary_domains": [
@@ -2613,7 +2613,7 @@
         "usaspending_transactions"
       ],
       "table_count": 3,
-      "relationship_count": 5,
+      "relationship_count": 4,
       "refspec_urn_columns": 1,
       "refspec_mapped_columns": 2
     },
