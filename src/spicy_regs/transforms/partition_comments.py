@@ -12,10 +12,16 @@ from spicy_regs.transforms.comment_partitions import validate_comment_coordinate
 
 
 def agency_comments(con, files: list[Path]):
-    """Restore agency as a string, including codes that look numeric."""
+    """Read agency files with ``agency_code``, as text, from the nearest folder that names it.
+
+    DuckDB's Hive reading would take a value from every ``name=value`` folder above a file, over the file's own
+    columns. Here those stand, and DuckDB refuses a file that already states its agency.
+    """
     paths = ", ".join("'" + str(path).replace("'", "''") + "'" for path in files)
-    return con.sql(f"SELECT * FROM read_parquet([{paths}], hive_partitioning=true, "
-                   "hive_types={'agency_code': 'VARCHAR'})")
+    return con.sql(f"""
+        SELECT * REPLACE (regexp_extract(agency_code, '^(?:.*/)?agency_code=([^/]*)/', 1) AS agency_code)
+        FROM read_parquet([{paths}], hive_partitioning=false, filename='agency_code')
+    """)
 
 
 def stage_comment_agencies(con, source_sql: str, staging: Path, *, resources: ExportResources) -> None:
@@ -34,6 +40,7 @@ def sort_comment_agencies(staging: Path, output_dir: Path, *, resources: ExportR
     Writers retain whole strings, including values larger than the byte target.
     """
     from spicy_regs.parquet_layout import write_query
+
     destination = output_dir / "comments" / "agency"
     with TemporaryDirectory(prefix="comments-sort-", dir=output_dir) as work:
         work_dir = Path(work)
@@ -61,16 +68,16 @@ def sort_comment_agencies(staging: Path, output_dir: Path, *, resources: ExportR
     return destination
 
 
-def assemble_comments(con, partition_dir: Path, output_dir: Path, columns: list[str], *,
-                      resources: ExportResources) -> Path:
+def assemble_comments(
+    con, partition_dir: Path, output_dir: Path, columns: list[str], *, resources: ExportResources
+) -> Path:
     """Write the compatible public schema without sorting the full corpus."""
     from spicy_regs.parquet_layout import write_query
+
     target = output_dir / "comments.parquet"
     projection = ", ".join('"' + name.replace('"', '""') + '"' for name in columns)
     logger.info("Streaming agency files into {}", target)
-    ordered = agency_comments(con, sorted(partition_dir.glob("agency_code=*/part-0.parquet"))).project(
-        projection
-    )
+    ordered = agency_comments(con, sorted(partition_dir.glob("agency_code=*/part-0.parquet"))).project(projection)
     write_query(ordered, target, row_group_size=resources.row_group_rows, max_bytes=resources.flat_comments_group_bytes)
     return target
 

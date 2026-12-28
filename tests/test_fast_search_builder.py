@@ -272,6 +272,11 @@ def test_fsbm0003_validation_and_p1_8_invariants() -> None:
     for split in ({"singleArchive": False}, {}):
         with pytest.raises(ValueError, match="LEAN4-T4-LOCAL-BM25-FORBIDDEN"):
             validate_bm25_manifest({"format": "FSBM0002", "scope": "global_additive", **split})
+    # To Python 1 and 1.0 equal True, but a manifest that vouches for an archive says so in as many words.
+    for flag in (1, 1.0, 0, "true", None):
+        for bm25_format in ("FSBM0002", BM25_FORMAT_MAGIC):
+            with pytest.raises(ValueError, match="singleArchive as true or false"):
+                validate_bm25_manifest({"format": bm25_format, "scope": "global_additive", "singleArchive": flag})
     with pytest.raises(ValueError, match="LEAN4-T4-LOCAL-BM25-FORBIDDEN"):
         ShardBm25Stats(shard_id="bad", format_magic="FSHI0001")
     with pytest.raises(ValueError, match="out of valid range"):

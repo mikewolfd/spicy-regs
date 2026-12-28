@@ -287,34 +287,38 @@ def build_comment_uniqueness(con: duckdb.DuckDBPyConnection, source_sql: str, ou
 
 
 def _comments_sql(con: duckdb.DuckDBPyConnection, files: Sequence[Path]) -> str:
-    """Return a query over ``files``, with ``agency_code`` from a folder's name only where the file leaves it out.
+    """Return a query over ``files``, reading each schema on its own: export, agency folders and search shards may mix.
 
-    ``partition_comments`` writes ``agency_code=012/part-0.parquet`` without the column. A search shard's folder
-    repeats a column the file has, and DuckDB would read the name over it.
+    DuckDB cannot read a docket that is text in one file and a list in another as one column. A file without
+    ``agency_code``, as ``partition_comments`` writes it, takes that from its folder's name. In any other file the
+    column counts, whatever the folders above it are called.
     """
-    stated: list[Path] = []
-    foldered: list[Path] = []
+    schemas: dict[pa.Schema, list[Path]] = {}
     for path in files:
-        if "agency_code" in pq.read_schema(path).names:
-            stated.append(path)
-        elif any(name.startswith("agency_code=") for name in path.parent.parts):
-            foldered.append(path)
-        else:
+        schema = pq.read_schema(path)
+        if "docket_id" not in schema.names:
+            raise ValueError(f"{path} has no docket_id column")
+        if "agency_code" not in schema.names and not any(name.startswith("agency_code=") for name in path.parent.parts):
             raise ValueError(f"{path} has no agency_code column and is in no agency_code= folder")
+        schemas.setdefault(schema, []).append(path)
     reads = []
-    if stated:
-        listed = ", ".join(sql_literal(str(path)) for path in stated)
-        reads.append(f"SELECT * FROM read_parquet([{listed}], union_by_name=true, hive_partitioning=false)")
-    if foldered:
-        agency_comments(con, foldered).create_view("agency_folders")
-        reads.append("SELECT * FROM agency_folders")
+    for number, (schema, paths) in enumerate(schemas.items()):
+        if "agency_code" in schema.names:
+            comments = con.read_parquet([str(path) for path in paths], hive_partitioning=False)
+        else:
+            comments = agency_comments(con, paths)
+        comments.create_view(f"comments_{number}")
+        reads.append(_single_coordinates(con, f"SELECT * FROM comments_{number}"))
     return " UNION ALL BY NAME ".join(reads)
 
 
 def build_comment_uniqueness_from_parquet(
     input_paths: Path | Sequence[Path], output_dir: Path, *, memory_limit: str = "1GB"
 ) -> tuple[Path, Path]:
-    """Run :func:`build_comment_uniqueness` over Parquet files or folders, spilling at ``memory_limit``."""
+    """Run :func:`build_comment_uniqueness` over Parquet files or folders, spilling at ``memory_limit``.
+
+    A comment counts once for each file that holds it, so the files must not repeat one another.
+    """
     files = expand_parquet_files(input_paths)
     output_dir.mkdir(parents=True, exist_ok=True)
     with (

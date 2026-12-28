@@ -70,6 +70,7 @@ from spicy_regs.search_pack.specs import (
     FACET_BITMAP_FORMAT_MAGIC,
     FACET_PATTERNS,
     PACK_MANIFEST_SCHEMA,
+    SOURCE_URLS_COLUMN,
     CoreCollectionSpec,
     SourcePackSpec,
     build_all_collection_specs,
@@ -89,8 +90,6 @@ MULTI_SHARD_SCHEMA = "fast-search/multi-shard-archive"
 MULTI_SHARD_SCHEMA_VERSION = 1
 #: Column that names a row's shard. Only a pack of several archives has it.
 SHARD_COLUMN = "shard"
-#: Column with every URL of a document. Only a collection that merges repeated records has it.
-SOURCE_URLS_COLUMN = "source_urls"
 #: The name ``migrate_to_fast_search.py`` looks for beside ``dataset.json``.
 CORPUS_STATS_FILE = "fsbm3_corpus_stats.json"
 
@@ -111,9 +110,6 @@ _BASE_PACK_FIELDS: tuple[pa.Field, ...] = (
     pa.field("doc_len", pa.int64(), nullable=False),
     pa.field("term_count_unique", pa.int32(), nullable=False),
     pa.field("text_sha256", pa.string(), nullable=False),
-)
-_RESERVED_BASE_NAMES: frozenset[str] = frozenset(
-    {SHARD_COLUMN, SOURCE_URLS_COLUMN, *(f.name for f in _BASE_PACK_FIELDS)}
 )
 
 
@@ -162,16 +158,14 @@ def _scalar_to_str(value: Any) -> str:
     return str(value)
 
 
-def _facet_col_name(facet: str) -> str:
-    return f"facet_{facet}" if facet in _RESERVED_BASE_NAMES else facet
-
-
 def _collection_pack_schema(spec: CoreCollectionSpec, facet_fields: Sequence[str], *, sharded: bool) -> pa.Schema:
     shard = [pa.field(SHARD_COLUMN, pa.string(), nullable=False)] if sharded else []
-    merges = any(source.allow_duplicate_keys and source.source_url_field for source in spec.sources)
-    lists = [*([SOURCE_URLS_COLUMN] if merges else []), *map(_facet_col_name, facet_fields)]
+    lists = [*([SOURCE_URLS_COLUMN] if spec.lists_source_urls else []), *facet_fields]
     listed = [pa.field(name, pa.list_(pa.string()), nullable=False) for name in lists]
-    return pa.schema([*_BASE_PACK_FIELDS, *shard, *listed])
+    schema = pa.schema([*_BASE_PACK_FIELDS, *shard, *listed])
+    if repeated := [name for name in facet_fields if schema.names.count(name) > 1]:
+        raise ValueError(f"Collection {spec.name!r} gives a facet the name of another pack column: {repeated}")
+    return schema
 
 
 def encode_exact_key_with_mode(
@@ -371,7 +365,7 @@ def _iter_documents(
     )
     columns = [column for column in dict.fromkeys(bound) if column in types]
     cleaners = {column: source.text_cleaners.get(column) for column in (*titles, *texts)}
-    facets = [(_facet_col_name(facet), facet, source.facet_column_map.get(facet, ())) for facet in facet_fields]
+    facets = [(facet, source.facet_column_map.get(facet, ())) for facet in facet_fields]
     where = source.filter_sql(types)
     rows = _iter_rows(
         parquet_path, columns, where=where, batch_size=batch_size, memory_limit=memory_limit, tmp_dir=tmp_dir
@@ -409,7 +403,7 @@ def _iter_documents(
                 "doc_len": len(tokens),
                 "term_count_unique": len(set(tokens)),
                 "text_sha256": hashlib.sha256(text.encode("utf-8")).hexdigest(),
-                **{name: _facet_values(row, facet, bound_columns) for name, facet, bound_columns in facets},
+                **{facet: _facet_values(row, facet, bound_columns) for facet, bound_columns in facets},
             },
             tokens,
         )
@@ -860,14 +854,13 @@ def build_collection_pack(
     global_stats_path = output_dir / CORPUS_STATS_FILE
     write_json_atomic(global_stats_path, global_stats.to_dict())
 
-    filter_cols = [_facet_col_name(f) for f in all_facet_fields]
     dataset_manifest_path = output_dir / "dataset.json"
     dataset_manifest = _build_migrate_dataset_manifest(
         spec,
         output_dir,
         release_id=release_id,
         has_any_date=any(source.date_column is not None for source in sources),
-        filter_cols=filter_cols,
+        filter_cols=all_facet_fields,
         sharded=sharded,
     )
     write_json_atomic(dataset_manifest_path, dataset_manifest)
@@ -900,7 +893,7 @@ def build_collection_pack(
     plan["filteredRowsBySource"] = filtered_rows_by_source
     plan["unresolvedKeysBySource"] = unresolved_keys_by_source
     plan["overlongKeys"] = overlong_keys
-    plan["facets"]["columns"] = filter_cols
+    plan["facets"]["columns"] = list(all_facet_fields)
     plan["shards"] = [
         {
             "shardId": s.shard_id,

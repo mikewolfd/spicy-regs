@@ -1,10 +1,10 @@
 """Declarative ``fast-search`` collection specs derived from existing SpicyRegs registries.
 
-Decouples DDK provenance metadata (``to_ddk_source_map_target()``) from physical extraction bindings
-(``text_source_columns``, ``facet_column_map``, ``date_column``, ``join_spec``,
-``nullable_key_fields``, ``allow_at_in_free_text_keys``, ``allow_duplicate_keys``) so FK/prose
-provenance columns are never copied as literal facets or dates, and ``court_opinions`` joins
-``court_opinion_texts`` + ``court_opinion_clusters`` + ``court_opinions``.
+A source's extraction bindings (``text_source_columns``, ``facet_column_map``, ``date_column``, ``join_spec``,
+``nullable_key_fields``, ``allow_at_in_free_text_keys``, ``allow_duplicate_keys``) decide what its documents hold,
+and ``to_ddk_source_map_target()`` tells DDK from them which columns each part came from. The ``ddk_bridge`` map
+describes another engine's index: some of its columns are provenance, never to be copied as literal facets or
+dates. ``court_opinions`` joins ``court_opinion_texts`` + ``court_opinion_clusters`` + ``court_opinions``.
 
 The five core collections bind their columns by hand (``_PHYSICAL_BINDINGS``). The other eighteen are
 derived: :func:`_derive_binding` reads 120 tables from the ``ddk_bridge`` source map, and
@@ -45,6 +45,9 @@ CORE_COLLECTION_NAMES: tuple[str, ...] = (
     "rulemaking_dockets",
     "court_opinions",
 )
+
+#: Column with every URL of a document. Only a collection that merges repeated records has it.
+SOURCE_URLS_COLUMN = "source_urls"
 
 KEY_INDEX_PRESERVATION_NOTE = (
     "spicy_regs.key_index remains 100% intact for sorted range and ZIP-prefix Parquet scans "
@@ -103,9 +106,6 @@ class SourcePackSpec(SourceExtractionBinding):
     search_collection: str
     key_fields: tuple[str, ...]
     key_encoding: str | None
-    # DDK provenance metadata (verbatim from ddk_bridge / wave sourcemap):
-    snippet_source_fields: Mapping[str, tuple[str, ...]]
-    derived_field_sources: Mapping[str, tuple[str, ...]]
 
     @property
     def facet_fields(self) -> tuple[str, ...]:
@@ -147,22 +147,44 @@ class SourcePackSpec(SourceExtractionBinding):
             "composite": len(self.key_fields) > 1,
         }
 
-    def to_ddk_source_map_target(self) -> dict[str, Any]:
-        """Return an engine-agnostic ``urn:ddk:search:source-map`` entry."""
-        target: dict[str, Any] = {
-            "dataset": self.table_name.replace("_", "-"),
-            "searchCollection": self.search_collection,
+    def _table_columns(self, columns: Iterable[str | None]) -> tuple[str, ...]:
+        """The columns of the source's own table behind ``columns``: for one that a join adds, the join's keys."""
+        named = dict.fromkeys(filter(None, columns))
+        if self.join_spec is None:
+            return tuple(named)
+        keys = dict.fromkeys(key for entry in self.join_spec["joins"] for key in entry["on"])
+        own = {*keys, *self.join_spec["opinionColumns"]}
+        return tuple(dict.fromkeys(column for name in named for column in ([name] if name in own else keys)))
+
+    def to_ddk_source_map_target(self, *, lists_source_urls: bool = False) -> dict[str, Any]:
+        """Return the source's ``urn:ddk:search:source-map`` entry: the table columns behind each column of the pack.
+
+        DDK searches, filters by, sorts by or shows a pack column only where every column named for it is public. One
+        that the entry leaves out it takes for withheld, and the search goes on without it.
+        """
+        url = self._table_columns([self.source_url_field])
+        snippets = {
+            "title": self.title_columns,
+            # A packer indexes the title of a document that has no text as its text.
+            "text": (*self.text_source_columns, *self.title_columns),
         }
-        if self.key_fields:
-            target["keyFields"] = list(self.key_fields)
-            if self.key_encoding is not None:
-                target["keyEncoding"] = self.key_encoding
-        if self.source_url_field is not None:
-            target["sourceUrlField"] = self.source_url_field
-        target["snippetSourceFields"] = {k: list(v) for k, v in self.snippet_source_fields.items()}
-        if self.derived_field_sources:
-            target["derivedFieldSources"] = {k: list(v) for k, v in self.derived_field_sources.items()}
-        return target
+        derived = {
+            "identifiers": self.identifiers_columns,
+            "date_value": (self.date_column,),
+            "source_url": url,
+            SOURCE_URLS_COLUMN: url if lists_source_urls else (),
+            **self.facet_column_map,
+        }
+        return ddk_bridge.SearchSourceMapping(
+            source_id=self.default_source_id,
+            table_name=self.table_name,
+            search_collection=self.search_collection,
+            key_fields=self.key_fields,
+            key_encoding=self.key_encoding,
+            source_url_field=self.source_url_field if self.source_url_field in url else None,
+            snippet_source_fields={name: held for name, c in snippets.items() if (held := self._table_columns(c))},
+            derived_field_sources={name: held for name, c in derived.items() if (held := self._table_columns(c))},
+        ).to_ddk_target()
 
 
 @dataclass(frozen=True, slots=True)
@@ -176,6 +198,11 @@ class CoreCollectionSpec:
     preserved_second_keys: tuple[tuple[str, tuple[str, ...]], ...]
     #: Archive shards to pack by default. A build may ask for one archive whatever this says.
     recommended_shards: int = 1
+
+    @property
+    def lists_source_urls(self) -> bool:
+        """Whether a document may stand for several records, each with a page of its own."""
+        return any(source.allow_duplicate_keys and source.source_url_field for source in self.sources)
 
     def to_plan_dict(self, *, release_id: str | None = None, single_archive: bool | None = None) -> dict[str, Any]:
         """Render an engine-agnostic collection pack plan without reading Parquet payloads.
@@ -220,7 +247,10 @@ class CoreCollectionSpec:
             },
             "ddkSourceMap": {
                 "extension": ddk_bridge.SEARCH_SOURCE_MAP_EXT,
-                "targets": {src.default_source_id: src.to_ddk_source_map_target() for src in self.sources},
+                "targets": {
+                    src.default_source_id: src.to_ddk_source_map_target(lists_source_urls=self.lists_source_urls)
+                    for src in self.sources
+                },
             },
         }
 
@@ -672,8 +702,6 @@ def _pack_source(mapping: ddk_bridge.SearchSourceMapping, binding: SourceExtract
         search_collection=mapping.search_collection,
         key_fields=mapping.key_fields,
         key_encoding=mapping.key_encoding,
-        snippet_source_fields=mapping.snippet_source_fields,
-        derived_field_sources=mapping.derived_field_sources,
     )
 
 
@@ -721,20 +749,6 @@ def _build_comments_search_source_spec() -> SourcePackSpec:
         },
         date_column="posted_date",
         identifiers_columns=("identifiers",),
-        snippet_source_fields={
-            "title": ("title",),
-            "summary": ("organization",),
-            "body": ("comment_text",),
-        },
-        derived_field_sources={
-            "agency_code": ("agency_code",),
-            "docket_id": ("docket_id",),
-            "document_type": ("document_type",),
-            "has_attachments": ("has_attachments",),
-            "posted_date": ("posted_date",),
-            "identifiers": ("identifiers",),
-            "source_url": ("source_url",),
-        },
         source_url_field="source_url",
     )
 

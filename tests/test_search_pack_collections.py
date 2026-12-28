@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from collections import Counter
 from collections.abc import Iterator, Mapping
+from dataclasses import replace
 from datetime import date
 from decimal import Decimal
 from hashlib import sha256
@@ -35,6 +36,7 @@ from spicy_regs.search_pack import (
     shard_index,
     tokenize_text,
 )
+from spicy_regs.search_pack.specs import _manifest_mapping
 from spicy_regs.transforms import search_views
 from tests.test_ofac import Reader, module as ofac
 
@@ -192,8 +194,16 @@ def test_facets_come_only_from_columns_that_hold_them() -> None:
     assert {facet: " ".join(sorted(columns)) for facet, columns in sorted(fed.items())} == FACET_COLUMNS
 
     # A field the source map gains later must be bound or left out on purpose, never dropped unseen.
-    declared = {name for source in _derived_sources() for name in source.derived_field_sources}
+    names = [source.source_id for source in _derived_sources()]
+    mappings = [ddk_bridge.SEARCH_SOURCES_BY_ID.get(name) or _manifest_mapping(name) for name in names]
+    declared = {name for mapping in mappings for name in mapping.derived_field_sources}
     assert declared - set(FACET_COLUMNS) == NOT_FACETS
+
+
+def test_a_facet_cannot_take_the_name_of_another_column(tmp_path: Path) -> None:
+    titled = replace(get_collection_spec("fcc_filings"), facet_fields=("title",))
+    with pytest.raises(ValueError, match=r"the name of another pack column: \['title'\]"):
+        build_collection_pack(titled, {"fcc_filings": tmp_path / "unread.parquet"}, tmp_path)
 
 
 def test_a_date_is_the_records_own_and_the_registry_decides_it() -> None:

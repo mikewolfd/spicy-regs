@@ -1,7 +1,7 @@
-"""Packs as their readers take them: DDK's search policy, SpicyEngine's pack tool and ``fast-search``'s packer.
+"""Packs as their readers take them: DDK's search client, SpicyEngine's pack tool and ``fast-search``'s packer and server.
 
-The policy is the one in the vendored wheel, and its tests always run. The tool and the packer are not dependencies
-of this repository, so their tests run where both checkouts are at hand::
+The client is the one in the vendored wheel, and its tests always run: on a stand-in for the server, and on the server
+itself where it is at hand. It and the tool are not dependencies of this repository, so give both checkouts to run all::
 
     SPICYENGINE_CHECKOUT=<spicyengine> PYTHONPATH=<fast-search>/src \\
         uv run --no-sync pytest tests/test_search_pack_consumers.py
@@ -12,22 +12,26 @@ from __future__ import annotations
 import importlib.util
 import json
 import os
+import re
 import sys
+import threading
 import zipimport
-from collections.abc import Mapping
+from collections.abc import Callable, Iterator, Mapping
+from contextlib import ExitStack
 from datetime import date
 from functools import cache
 from itertools import product
 from pathlib import Path
 from types import ModuleType
 from typing import Any
+from urllib.parse import parse_qs, urlsplit
 
 import duckdb
 import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
-from spicy_regs import data_dictionary, ddk_bridge
+from spicy_regs import ddk_bridge, odcs_contracts
 from spicy_regs.search_pack import (
     ALL_COLLECTION_NAMES,
     CollectionBuildResult,
@@ -39,14 +43,21 @@ from spicy_regs.search_pack import (
     shard_index,
     tokenize_text,
 )
-from spicy_regs.transforms.build_comments_search import COMMENTS_SEARCH_SCHEMA
+from spicy_regs.transforms.build_comments_search import COMMENTS_SEARCH_SCHEMA, _shape_comment_search_row
+
+#: What a row says of itself for the engine, which DDK leaves out of the record that it shows.
+_BOOKKEEPING = {
+    *("doc_id", "source_id", "member_key", "table_name", "exact_key", "key_encoding"),
+    *("doc_len", "term_count_unique", "text_sha256", "shard"),
+}
+_Answer = tuple[int, dict[str, str], bytes]
 
 
 @cache
-def _ddk_policy() -> Any:
-    """``ddk.serenedb_policy`` as the wheel ships it, whether or not ``ddk`` is installed.
+def _ddk() -> Any:
+    """``ddk.serenedb``, DDK's search client, as the wheel ships it, whether or not ``ddk`` is installed.
 
-    CI installs neither ``ddk`` nor ``blake3``, which the module imports and routing never calls. Under a name of its
+    CI installs neither ``ddk`` nor ``blake3``, which the client imports and a search never calls. Under a name of its
     own the package does not pass for ``ddk``, so the tests that skip without one still do.
     """
     [wheel] = (Path(__file__).parents[1] / "vendor").glob("data_design_kit-*.whl")
@@ -61,103 +72,237 @@ def _ddk_policy() -> Any:
             stand_in = ModuleType("blake3")
             stand_in.__dict__["blake3"] = None
             patch.setitem(sys.modules, "blake3", stand_in)
-        return importlib.import_module("vendored_ddk.serenedb_policy")
-
-
-def _column_types(source: SourcePackSpec) -> dict[str, str]:
-    """A source table's columns and types: its contract, or where it has none the columns that its pack binds."""
-    if source.source_id == "comments_search":
-        with duckdb.connect() as con:
-            table = con.from_arrow(COMMENTS_SEARCH_SCHEMA.empty_table())
-            return dict(zip(table.columns, map(str, table.types), strict=True))
-    if contract := _contracts().get(source.table_name):
-        return contract
-    facets = (column for columns in source.facet_column_map.values() for column in columns)
-    filters = (entry["column"] for entry in source.row_filters)
-    bound = (*source.key_fields, *source.title_columns, *source.text_source_columns, *facets, *filters)
-    return {column: "BIGINT" if column == "tenure" else "VARCHAR" for column in bound}
+        return importlib.import_module("vendored_ddk.serenedb")
 
 
 @cache
-def _contracts() -> dict[str, dict[str, str]]:
-    return {table: dict(columns) for table, columns in data_dictionary.expected_schemas().items()}
+def _contracts() -> dict[str, dict[str, Any]]:
+    """Every enrolled contract's definition of its table, which the public catalog repeats."""
+    loaded = map(odcs_contracts.load_enrolled_family_contract, sorted(odcs_contracts.FAMILY_TABLES))
+    return {table["name"]: table for contract in loaded if contract for table in contract[0]["schema"]}
 
 
-def _search_through_ddk(result: CollectionBuildResult) -> dict[str, list[dict[str, Any]]]:
-    """What DDK gives a caller who searches each table of the pack, by its alias in the public catalog.
+def _definition(source: SourcePackSpec) -> dict[str, Any]:
+    """A source table's contract. Five tables have none: theirs is written the same way, for what their packs bind."""
+    if contract := _contracts().get(source.table_name):
+        return contract
+    schema = COMMENTS_SEARCH_SCHEMA
+    if source.source_id != "comments_search":
+        lists = (*source.facet_column_map.values(), source.key_fields, source.title_columns, source.text_source_columns)
+        columns = [*source.identifiers_columns, *(entry["column"] for entry in source.row_filters)]
+        columns += [source.date_column, source.source_url_field, *(column for held in lists for column in held)]
+        named = dict.fromkeys(filter(None, columns))
+        schema = pa.schema([(column, pa.int64() if column == "tenure" else pa.string()) for column in named])
+    write = odcs_contracts.arrow_type_to_odcs_property
+    return {"properties": [write(field.type, name=field.name, nullable=field.nullable) for field in schema]}
 
-    The catalog discloses the tables whole and maps searches to them by the pack's own source map. In place of an
-    engine, every document of the pack is a hit, so DDK has to know its own and drop the rest.
-    """
-    policy = _ddk_policy()
-    definitions, disclosed = {}, {}
-    for source in get_collection_spec(result.collection).sources:
-        types = _column_types(source)
-        alias = ddk_bridge._normalize_dataset_alias(source.table_name)
-        definitions[alias] = {
-            "properties": [
-                {
-                    "name": column,
-                    "logicalType": "integer" if kind in ("BIGINT", "INTEGER") else "string",
-                    "required": column not in source.nullable_key_fields,
-                }
-                for column, kind in types.items()
-            ]
+
+def _granted(node: Mapping[str, Any], path: tuple[dict[str, Any], ...] = ()) -> Iterator[list[dict[str, Any]]]:
+    """Every path into a definition. The bridge publishes its tables whole, so the public catalog grants them all."""
+    if path:
+        yield list(path)
+    if "items" in node:
+        yield from _granted(node["items"], (*path, {"each": True}))
+    for child in node.get("properties", ()):
+        yield from _granted(child, (*path, {"field": child["name"]}))
+
+
+def _alias(source: SourcePackSpec) -> str:
+    return ddk_bridge._normalize_dataset_alias(source.table_name)
+
+
+def _rows_by_id(result: CollectionBuildResult) -> dict[str, dict[str, Any]]:
+    return {f"{row['source_id']}:{row['member_key']}": row for row in _docs(result)}
+
+
+class _StandIn:
+    """Answers DDK's client as ``fast-search`` does for a pack, looking for words only where a request says to look."""
+
+    def __init__(self, result: CollectionBuildResult) -> None:
+        fields = json.loads(result.dataset_manifest_path.read_text())["fields"]
+        prepared = ("key", "title", "text", "url", "identifiers", "date_default")
+        dates = [fields["date_default"]] if "date_default" in fields else []
+        # The server filters by every list that a pack holds, whether or not ``dataset.json`` calls it a filter.
+        lists = [column.name for column in pq.read_schema(result.shards[0].docs_path) if pa.types.is_list(column.type)]
+        filters = sorted({*lists} - {fields["identifiers"]})
+        self.rows = _rows_by_id(result)
+        self.metadata = {
+            "preparedFields": {name: fields.get(name) for name in prepared},
+            "filterFields": [{"name": name, "column": name} for name in filters],
+            "dateFields": [{"name": name, "column": name} for name in dates],
         }
-        lists = [[{"field": column}, {"each": True}] for column, kind in types.items() if kind.endswith("[]")]
-        disclosed[alias] = [*([{"field": column}] for column in types), *lists]
-    catalog = {
-        "audience": "public",
-        "datasets": [{"alias": alias} for alias in definitions],
-        "extensions": {
-            "urn:ddk:catalog:assembly": {"datasetDefinitions": definitions, "disclosedDefinitionPaths": disclosed},
-            ddk_bridge.SEARCH_SOURCE_MAP_EXT: json.loads(result.manifest_path.read_text())["ddkSourceMap"]["targets"],
-        },
-    }
-    meta = {"preparedFields": json.loads(result.dataset_manifest_path.read_text())["fields"]}
-    hits = [{name: row[name] for name in ("source_id", "member_key", "title")} for row in _docs(result)]
-    found = {}
-    for alias in definitions:
-        maps, dataset, asked, _ = policy._resolve_scope_and_allowed(catalog, "public", {"dataset": alias}, "search")
-        found[alias] = policy.sanitize_search_results(hits, asked, dataset, maps, True, meta)
-    return found
+
+    def __call__(self, method: str, url: str, headers: Any, body: bytes | None, timeout: float) -> _Answer:
+        answer: dict[str, Any] = self.metadata
+        if body is not None:
+            asked = json.loads(body)
+            answer = {"results": [self._shown(name) for name in self.rows if self._matches(name, asked)]}
+        elif urlsplit(url).path == "/v1/record":
+            [name] = parse_qs(urlsplit(url).query)["id"]
+            answer = {**self._shown(name), "record": self.rows[name]}
+        return 200, {}, json.dumps({"configVersion": "0" * 64, **answer}).encode()
+
+    def _shown(self, name: str) -> dict[str, Any]:
+        row = self.rows[name]
+        shown = {column: row[column] for column in ("source_id", "member_key", "title", "source_url")}
+        return {"id": name, "publication_date": row["date_value"], **shown}
+
+    def _matches(self, name: str, asked: Mapping[str, Any]) -> bool:
+        row, scope = self.rows[name], asked["search_fields"]
+        texts = [row["text"] or row["title"]] * bool(scope["text"]) + [row["title"]] * scope["include_title"]
+        return (
+            row["source_id"] == asked["source_id"]
+            and set(tokenize_text(asked["query"])) <= {word for text in texts for word in tokenize_text(text or "")}
+            and asked.get("identifier") in (None, *row["identifiers"])
+            and all(set(values) & set(row[facet]) for facet, values in asked["filters"].items())
+        )
 
 
-def _typed_rows(source: SourcePackSpec) -> pa.Table:
-    """Three rows of the source's own columns and types. The first leaves out every key part that may be absent."""
+class _Reader:
+    """DDK's client, with a pack's tables as the public catalog has them and the pack's own source map."""
+
+    def __init__(self, result: CollectionBuildResult, url: str, answers: Callable[..., _Answer]) -> None:
+        definitions = {_alias(source): _definition(source) for source in get_collection_spec(result.collection).sources}
+        keys = {alias: ddk_bridge._odcs_primary_key_columns(definition) for alias, definition in definitions.items()}
+        stated = json.loads(result.manifest_path.read_text())["ddkSourceMap"]
+        assembly = {
+            "datasetDefinitions": definitions,
+            "disclosedDefinitionPaths": {alias: [*_granted(table)] for alias, table in definitions.items()},
+        }
+        self.catalog = {
+            "audience": "public",
+            "datasets": [{"alias": alias} for alias in definitions],
+            "identities": [
+                {
+                    "dataset": alias,
+                    "kind": "key",
+                    "fields": [{"virtual": False, "path": [{"field": column}]} for column in key],
+                }
+                for alias, key in keys.items()
+                if key
+            ],
+            "extensions": {"urn:ddk:catalog:assembly": assembly, stated["extension"]: stated["targets"]},
+        }
+        self.sent: list[dict[str, Any]] = []
+
+        def transport(method: str, url: str, headers: Any, body: bytes | None, timeout: float) -> _Answer:
+            if body is not None:
+                self.sent.append(json.loads(body))
+            return answers(method, url, headers, body, timeout)
+
+        self._client = _ddk().SereneDbSearchAdapter(url, http_transport=transport)
+
+    def search(self, alias: str, **asked: Any) -> dict[str, dict[str, Any]]:
+        """What a caller who searches one table gets, by record ID."""
+        found = self._client.search({"dataset": alias, "limit": 50, **asked}, catalog=self.catalog)["results"]
+        return {hit["id"]: hit for hit in found}
+
+    def record(self, name: str) -> dict[str, Any]:
+        """A record as ``project_search_record`` leaves it."""
+        return self._client.record(name, catalog=self.catalog)["record"]
+
+
+def _read_stand_in(result: CollectionBuildResult) -> _Reader:
+    return _Reader(result, "http://stand-in", _StandIn(result))
+
+
+def _says(real: Any, said: Any) -> bool:
+    """Whether ``real`` holds all that ``said`` does."""
+    if isinstance(said, dict):
+        return all(_says(real.get(key), value) for key, value in said.items())
+    if isinstance(said, list):
+        return len(real) == len(said) and all(map(_says, real, said))
+    return real == said
+
+
+@pytest.fixture(params=["stand-in", "fast-search"])
+def read_with_ddk(request: pytest.FixtureRequest) -> Iterator[Callable[[CollectionBuildResult], _Reader]]:
+    """Put a staged pack behind DDK's client, on the stand-in and then as the archive that ``fast-search`` serves."""
+    if request.param == "stand-in":
+        yield _read_stand_in
+        return
+    tool = request.getfixturevalue("pack_tool")
+    http = pytest.importorskip("fast_search.http_server")
+    with ExitStack() as serving:
+
+        def read(result: CollectionBuildResult) -> _Reader:
+            registry = http.CollectionRegistry([http.CollectionSpec(result.collection, _pack(tool, result))])
+            server = http.SearchArchiveHTTPServer(("127.0.0.1", 0), registry, http_workers=2)
+            thread = threading.Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            for step in (thread.join, server.server_close, server.shutdown):  # An exit stack takes the last one first.
+                serving.callback(step)
+
+            def answers(*asked: Any) -> _Answer:
+                status, headers, raw = _ddk().default_serenedb_http_transport(*asked)
+                if urlsplit(asked[1]).path == "/v1/catalogs":
+                    metadata = json.loads(raw)
+                    assert _says(metadata, _StandIn(result).metadata)
+                    # The server says ``null`` where a filter expands to no other, and DDK refuses metadata with that.
+                    for entry in metadata["filterFields"]:
+                        assert entry.pop("expansionColumn") is None
+                    raw = json.dumps(metadata).encode()
+                return status, headers, raw
+
+            return _Reader(result, f"http://127.0.0.1:{server.server_address[1]}", answers)
+
+        yield read
+
+
+def _typed_rows(source: SourcePackSpec, table: Mapping[str, Any] | None = None) -> pa.Table:
+    """Three rows of the source's table, or of one it joins, in the columns and types of its definition.
+
+    Each text names its column. The first row leaves out every key part that may be absent.
+    """
     fixed = {entry["column"]: entry["value"] for entry in source.row_filters if entry.get("op") == "="}
 
     def value(column: str, kind: str) -> str:
         if column in fixed:
             return f"'{fixed[column]}'"
+        if kind.startswith(("DATE", "TIMESTAMP")) or column == source.date_column:
+            return "DATE '2026-01-01' + i::INTEGER"
+        if column == source.source_url_field:
+            return f"'https://example.gov/{column} ' || i"
         if kind == "VARCHAR":
             text = f"'{column} ' || i"
             return f"""'["' || {text} || '"]'""" if column.endswith("_json") else text
         if kind == "VARCHAR[]":
             return f"['{column} ' || i]"
-        if kind.startswith(("DATE", "TIMESTAMP")):
-            return "DATE '2026-01-01' + i::INTEGER"
         return "NULL" if kind.startswith("STRUCT") or kind.endswith("[]") else "i"
 
-    columns = []
-    for column, kind in _column_types(source).items():
-        present = f"CASE WHEN i > 1 THEN {value(column, kind)} END"
-        columns.append(
-            f'({present if column in source.nullable_key_fields else value(column, kind)})::{kind} AS "{column}"'
-        )
+    empty = odcs_contracts.odcs_schema_to_pyarrow(table or _definition(source)).empty_table()
     with duckdb.connect(config={"TimeZone": "UTC"}) as con:
+        typed = con.from_arrow(empty)
+        columns = []
+        for column, kind in zip(typed.columns, map(str, typed.types), strict=True):
+            always = value(column, kind)
+            present = f"CASE WHEN i > 1 THEN {always} END" if column in source.nullable_key_fields else always
+            columns.append(f'({present})::{kind} AS "{column}"')
         return con.execute(f"SELECT {', '.join(columns)} FROM range(1, 4) rows(i)").to_arrow_table()
 
 
 def _build(
     tmp_path: Path, collection: str, tables: Mapping[str, pa.Table | dict[str, Any]], **options: Any
 ) -> CollectionBuildResult:
-    inputs = {}
-    for source, table in tables.items():
-        inputs[source] = tmp_path / "in" / f"{source}.parquet"
-        inputs[source].parent.mkdir(parents=True, exist_ok=True)
-        pq.write_table(table if isinstance(table, pa.Table) else pa.table(table), inputs[source])
-    return build_collection_pack(get_collection_spec(collection), inputs, tmp_path / "staged", **options)
+    """Build a collection from its sources' tables, with any that a source joins beside them."""
+    spec = get_collection_spec(collection)
+    paths = {}
+    for name, table in tables.items():
+        paths[name] = tmp_path / "in" / f"{name}.parquet"
+        paths[name].parent.mkdir(parents=True, exist_ok=True)
+        pq.write_table(table if isinstance(table, pa.Table) else pa.table(table), paths[name])
+    inputs = {source.source_id: paths.pop(source.source_id) for source in spec.sources if source.source_id in paths}
+    return build_collection_pack(spec, inputs, tmp_path / "staged", companion_tables=paths, **options)
+
+
+def _build_all(tmp_path: Path, collection: str, **options: Any) -> CollectionBuildResult:
+    """Build a whole collection from three rows of every table that feeds it."""
+    tables = {}
+    for source in get_collection_spec(collection).sources:
+        joined = source.source_tables - {source.table_name}
+        tables |= {source.source_id: _typed_rows(source)}
+        tables |= {name: _typed_rows(source, _contracts()[name]) for name in joined}
+    return _build(tmp_path, collection, tables, **options)
 
 
 def _docs(result: CollectionBuildResult) -> list[dict[str, Any]]:
@@ -174,29 +319,153 @@ def _labels(*labels: str) -> dict[str, Any]:
 
 
 # --------------------------------------------------------------------------- #
-# DDK turns a search hit back into its record
+# DDK searches a pack, and turns a hit back into its record
 # --------------------------------------------------------------------------- #
+
+
+@pytest.mark.parametrize("collection", ALL_COLLECTION_NAMES)
+def test_ddk_searches_and_shows_all_that_a_pack_holds_of_every_source(
+    tmp_path: Path, read_with_ddk: Any, collection: str
+) -> None:
+    """DDK treats a pack column as withheld if the map does not say where it is from, and searches without it."""
+    result = _build_all(tmp_path, collection, shard_count=2)
+    reader, rows = read_with_ddk(result), _rows_by_id(result)
+    for source in get_collection_spec(collection).sources:
+        alias = _alias(source)
+        name = max(name for name, row in rows.items() if row["source_id"] == source.default_source_id)
+        row = rows[name]
+
+        words, titled = tokenize_text(row["text"]), tokenize_text(row["title"] or "")
+        hit = reader.search(alias, query=next((word for word in words if word not in titled), words[0]))[name]
+        fields = {"text": ["text"], "include_title": bool(source.title_columns), "include_identifiers": True}
+        assert reader.sent[-1]["search_fields"] == fields, source.source_id
+        shown = {"title": row["title"], "source_url": row["source_url"], "publication_date": row["date_value"]}
+        assert {key: hit.get(key) for key in shown} == shown, source.source_id
+        assert name in reader.search(alias, identifier=row["identifiers"][0]), source.source_id
+        if source.date_column:
+            assert name in reader.search(alias, sort="recency"), source.source_id
+        for facet in source.facet_fields:
+            asked = {facet: row[facet][:1] or ["none"]}
+            assert (name in reader.search(alias, filters=asked)) == bool(row[facet]), (source.source_id, facet)
+
+        # DDK searches a facet named after a plain column of the table, but shows its list as empty.
+        plain = {column["name"] for column in _definition(source)["properties"] if "items" not in column}
+        unseen = _BOOKKEEPING | (plain & set(source.facet_fields))
+        held = {column: value for column, value in row.items() if value and column not in unseen}
+        record = reader.record(name)
+        assert {column: record.get(column) for column in held} == held, source.source_id
+
+
+@pytest.mark.parametrize(
+    ("collection", "source_id", "columns"),
+    [
+        (
+            "comments_search",
+            "comments_search",
+            _shape_comment_search_row(
+                {"comment_id": "EPA-1-2", "title": "Comment from Ana Ruiz", "comment_text": "wetlands license"}, "EPA"
+            ),
+        ),
+        (
+            "legislative_regulatory_spine",
+            "bill_subjects",
+            {"bill_id": "119-hr-1", "subjects": ["Wetlands", "Licenses"]},
+        ),
+        ("fcc_filings", "fcc_filings", {"id_submission": "1", "text_data": "wetlands license"}),
+    ],
+)
+def test_ddk_finds_a_document_by_a_word_of_its_body(
+    tmp_path: Path, read_with_ddk: Any, collection: str, source_id: str, columns: dict[str, Any]
+) -> None:
+    [source] = (source for source in get_collection_spec(collection).sources if source.source_id == source_id)
+    schema = COMMENTS_SEARCH_SCHEMA if source_id == "comments_search" else None
+    result = _build(tmp_path, collection, {source_id: pa.Table.from_pylist([columns], schema=schema)}, shard_count=1)
+    reader = read_with_ddk(result)
+    assert reader.search(_alias(source), query="wetlands").keys() == _rows_by_id(result).keys()
+    assert reader.sent[-1]["search_fields"]["text"] == ["text"]
+    assert not reader.search(_alias(source), query="uplands")
 
 
 @pytest.mark.parametrize("collection", ALL_COLLECTION_NAMES)
 def test_ddk_routes_every_hit_to_its_table_and_the_columns_of_its_key(tmp_path: Path, collection: str) -> None:
     """A hit whose ``source_id`` is not in the source map is dropped without a word."""
-    sources = {ddk_bridge._normalize_dataset_alias(s.table_name): s for s in get_collection_spec(collection).sources}
-    tables = {source.source_id: _typed_rows(source) for source in sources.values()}
-    result = _build(tmp_path, collection, tables, shard_count=2)
-    for alias, hits in _search_through_ddk(result).items():
-        source = sources[alias]
-        rows = tables[source.source_id].select(list(source.key_fields)).to_pylist()
-        wanted = [{c: v.isoformat() if isinstance(v, date) else v for c, v in row.items()} for row in rows]
-        assert sorted((hit["locator"]["primaryKey"] for hit in hits), key=repr) == sorted(wanted, key=repr), alias
-        assert {(hit["source_id"], hit["locator"]["dataset"]) for hit in hits} == {(source.default_source_id, alias)}
+    result = _build_all(tmp_path, collection, shard_count=2)
+    reader, sources = _read_stand_in(result), get_collection_spec(collection).sources
+    for source in sources:
+        hits = reader.search(_alias(source)).values()
+        rows = _typed_rows(source).select(list(source.key_fields)).to_pylist()
+        wanted = [{c: v.isoformat() if isinstance(v, date) else v or "" for c, v in row.items()} for row in rows]
+        assert sorted((hit["locator"]["primaryKey"] for hit in hits), key=repr) == sorted(wanted, key=repr)
+        assert {(hit["source_id"], hit["locator"]["dataset"]) for hit in hits} == {
+            (source.default_source_id, _alias(source))
+        }
     assert not any(result.unresolved_keys_by_source.values())
     assert json.loads(result.manifest_path.read_text())["exactKey"]["sources"].keys() == {
-        source.default_source_id for source in sources.values()
+        source.default_source_id for source in sources
     }
     # The one collection whose rows merge is the one that needs a list of their URLs.
     listing = {"source_urls" in pq.read_schema(shard.docs_path).names for shard in result.shards}
     assert listing == {collection == "rulemaking_dockets"}
+
+
+@pytest.mark.parametrize("collection", ALL_COLLECTION_NAMES)
+def test_the_source_map_names_every_column_behind_a_document(tmp_path: Path, collection: str) -> None:
+    """One left out would be shown even where it is withheld. Each text in these rows names the column it is from."""
+    result = _build_all(tmp_path, collection)
+    targets = json.loads(result.manifest_path.read_text())["ddkSourceMap"]["targets"]
+    sources = {source.default_source_id: source for source in get_collection_spec(collection).sources}
+    for row in _docs(result):
+        source, target = sources[row["source_id"]], targets[row["source_id"]]
+        table = {column["name"] for column in _definition(source)["properties"]}
+        joined_by = {key for entry in (source.join_spec or {"joins": ()})["joins"] for key in entry["on"]}
+        named = {column: set(origins) for column, origins in target["snippetSourceFields"].items()}
+        named |= {column: set(origins) for column, origins in target["derivedFieldSources"].items()}
+        found = {column: set(re.findall(r"(\w+) \d", str(row[column]))) for column in row.keys() - _BOOKKEEPING}
+        found["text"] |= found["title"]  # The packer indexes the title of a document that has no text.
+        for column, origins in found.items():
+            # DDK knows the columns of one table, so a joined one goes by the keys that joined it.
+            assert joined_by or origins <= table, (source.source_id, column)
+            wanted = (origins & table) | (joined_by if origins - table else set())
+            assert wanted <= named.get(column, set()), (source.source_id, column)
+
+
+def test_a_pack_and_the_public_catalog_describe_a_source_alike() -> None:
+    """DDK joins the two maps, and refuses every search of a source that they key, link or file differently."""
+    published = {name: mapping.to_ddk_target() for name, mapping in ddk_bridge.SEARCH_SOURCES_BY_ID.items()}
+    packed: dict[str, dict[str, Any]] = {}
+    for collection in ALL_COLLECTION_NAMES:
+        packed |= get_collection_spec(collection).to_plan_dict()["ddkSourceMap"]["targets"]
+    assert packed.keys() > published.keys()
+    catalog = {
+        "datasets": [{"alias": target["dataset"]} for target in packed.values()],
+        "extensions": {ddk_bridge.SEARCH_SOURCE_MAP_EXT: published},
+        "searchSourceMap": packed,
+    }
+    joined = _ddk()._build_catalog_maps(catalog, "public")["source_targets"]
+    settled = ("dataset", "searchCollection", "keyFields", "keyEncoding", "sourceUrlField")
+    for name, target in published.items():
+        assert {key: joined[name].get(key) for key in settled} == {key: target.get(key) for key in settled}, name
+
+
+def test_a_key_part_that_a_row_lacks_reads_back_as_empty_text(tmp_path: Path, read_with_ddk: Any) -> None:
+    """DDK gives NULL only for a column that its contract calls ``required: false``, and none says so.
+
+    ``odcs_contracts`` states ``required`` where it is true and is silent elsewhere, so a NULL and an empty text read
+    alike. Most SAM entities have no EFT indicator. Their records still open, by the ID of the hit.
+    """
+    assert {column.get("required") for table in _contracts().values() for column in table["properties"]} == {True, None}
+    entities = {
+        "uei": ["ABC123DEF456"] * 2,
+        "entity_eft_indicator": [None, "0002"],
+        "legal_business_name": ["Acme", "Acme Annex"],
+    }
+    reader = read_with_ddk(_build(tmp_path, "sam_ofac_usaspending_dirs", {"sam_entities": entities}))
+    hits = reader.search("sam-entities", query="acme")
+    assert {name: hit["locator"]["primaryKey"] for name, hit in hits.items()} == {
+        "sam_entities:ABC123DEF456@": {"uei": "ABC123DEF456", "entity_eft_indicator": ""},
+        "sam_entities:ABC123DEF456@0002": {"uei": "ABC123DEF456", "entity_eft_indicator": "0002"},
+    }
+    assert {reader.record(name)["title"] for name in hits} == {"Acme", "Acme Annex"}
 
 
 def test_free_text_in_a_key_reads_back_exactly_or_not_at_all() -> None:
@@ -212,8 +481,8 @@ def test_free_text_in_a_key_reads_back_exactly_or_not_at_all() -> None:
             nullable_key_fields=frozenset({"tenure"}),
             allow_at_in_free_text_keys=frozenset({"label"}),
         )
-        whole = {"member_key": key}
-        assert _ddk_policy().decode_member_key(key, fields, encoding, {"tenure"}) == (whole if "@" in label else row)
+        wanted = {"member_key": key} if "@" in label else {**row, "tenure": ""}
+        assert _ddk().decode_member_key(key, fields, encoding) == wanted
         keys.add(key)
     assert len(keys) == 6 + 6**2 + 6**3 + 6**4
 
@@ -228,7 +497,7 @@ def test_two_free_text_parts_never_give_two_records_one_key() -> None:
         key, encoding = encode_exact_key_with_mode(
             row, columns, "at", nullable_key_fields=frozenset(columns), allow_at_in_free_text_keys=frozenset(columns)
         )
-        read = _ddk_policy().decode_member_key(key, [(column, "string") for column in columns], "at")
+        read = _ddk().decode_member_key(key, [(column, "string") for column in columns], "at")
         if "@" in "".join(pair):
             # DDK is told the source's encoding and not the row's, so it has to hand this key back whole.
             assert (encoding, json.loads(key), read) == ("json", list(pair), {"member_key": key})
@@ -241,12 +510,41 @@ def test_two_free_text_parts_never_give_two_records_one_key() -> None:
 def test_keys_that_ddk_cannot_split_are_counted(tmp_path: Path) -> None:
     names = ["100% Pure", "Fee %40 EPA", "Fee %2540 EPA", "Fee @ EPA", "a@b@c", "x" * 1439]
     result = _build(tmp_path, "spicy_entities", {"entity_labels": _labels(*names)})
-    found = {hit["title"]: hit["locator"]["primaryKey"] for hit in _search_through_ddk(result)["entity-labels"]}
+    hits = _read_stand_in(result).search("entity-labels").values()
+    found = {hit["title"]: hit["locator"]["primaryKey"] for hit in hits}
     published = {row["title"]: row["member_key"] for row in _docs(result)}
     for name in names[:3]:
-        assert found.pop(name) == {"entity_id": "org:1", "label_kind": "trade_name", "label": name, "tenure": None}
+        assert found.pop(name) == {"entity_id": "org:1", "label_kind": "trade_name", "label": name, "tenure": ""}
     assert found == {name: {"member_key": published[name]} for name in names[3:]}
     assert result.unresolved_keys_by_source == {"entity_labels": 3}
+
+
+def test_meetings_that_read_alike_stay_apart_and_keep_all_their_pages(tmp_path: Path, read_with_ddk: Any) -> None:
+    """The first two would join to one key. The other two have one key, so they are one document with two pages."""
+    pages = [f"https://example.gov/{i}" for i in range(4)]
+    meetings = {
+        "rin": ["2060-AA01"] * 4,
+        "meeting_date": ["2026-02-01"] * 4,
+        "requestor_organization": ["Acme", "Acme@amy", "Org", "Org"],
+        "requestor_name": ["amy@example.org", "example.org", None, None],
+        "title": ["Air Rule"] * 4,
+        "url": pages,
+    }
+    reader = read_with_ddk(_build(tmp_path, "rulemaking_dockets", {"oira_meetings": meetings}))
+    read = [(hit, reader.record(name)) for name, hit in reader.search("oira-meetings", query="air").items()]
+    key = {"rin": "2060-AA01", "meeting_date": "2026-02-01"}
+    apart = [
+        r"""["2060-AA01","2026-02-01","Acme","amy\u0040example.org"]""",
+        r"""["2060-AA01","2026-02-01","Acme\u0040amy","example.org"]""",
+    ]
+    assert sorted(
+        ((hit["locator"]["primaryKey"], record["source_url"], record["source_urls"]) for hit, record in read),
+        key=lambda meeting: meeting[2],
+    ) == [
+        ({"member_key": apart[0]}, pages[0], pages[:1]),
+        ({"member_key": apart[1]}, pages[1], pages[1:2]),
+        (key | {"requestor_organization": "Org", "requestor_name": ""}, None, pages[2:]),
+    ]
 
 
 # --------------------------------------------------------------------------- #
@@ -297,15 +595,13 @@ def _matches(reader: Any, query: str) -> dict[str, float]:
 
 @pytest.mark.parametrize("collection", ALL_COLLECTION_NAMES)
 def test_the_packer_makes_the_archive_that_a_pack_states(tmp_path: Path, pack_tool: Any, collection: str) -> None:
-    sources = get_collection_spec(collection).sources
-    tables = {source.source_id: _typed_rows(source) for source in sources}
-    result = _build(tmp_path, collection, tables, shard_count=3, release_id="r1")
+    result = _build_all(tmp_path, collection, shard_count=3, release_id="r1")
     archive = _pack(pack_tool, result)
     assert result.multi_shard_manifest_path is not None
     stated = json.loads(result.multi_shard_manifest_path.read_text())
     assert json.loads((archive / "multi_shard_manifest.json").read_text()) == stated
     with _open(archive) as reader:
-        assert (reader.num_docs, reader.has_global_idf) == (3 * len(sources), True)
+        assert (reader.num_docs, reader.has_global_idf) == (3 * len(get_collection_spec(collection).sources), True)
         for row in _docs(result):
             assert len(reader.lookup_record_doc_id(row["source_id"], row["member_key"])) == 1
 
@@ -313,11 +609,10 @@ def test_the_packer_makes_the_archive_that_a_pack_states(tmp_path: Path, pack_to
 @pytest.mark.parametrize("collection", ALL_COLLECTION_NAMES)
 def test_an_archive_has_the_formats_that_a_default_pack_states(tmp_path: Path, pack_tool: Any, collection: str) -> None:
     """``fast-search`` writes ``FSBM0003`` only into the shards of a split collection."""
-    spec = get_collection_spec(collection)
-    result = _build(tmp_path, collection, {source.source_id: _typed_rows(source) for source in spec.sources})
+    result = _build_all(tmp_path, collection)
     archive = _pack(pack_tool, result)
     stated = json.loads(result.manifest_path.read_text())
-    alone = spec.recommended_shards == 1
+    alone = get_collection_spec(collection).recommended_shards == 1
     assert _formats(archive, "lexical.fsbm*.bin") == {"FSBM0002" if alone else "FSBM0003"} == {stated["bm25"]["format"]}
     assert stated["bm25"]["singleArchive"] == alone == (not (archive / "multi_shard_manifest.json").exists())
     assert _formats(archive, "exact_keys_v2.meta.bin") == {stated["exactKey"]["format"]}
@@ -379,33 +674,3 @@ def test_a_label_over_the_key_limit_is_packed_and_found(tmp_path: Path, pack_too
     with _open(_pack(pack_tool, result)) as reader:
         assert list(_matches(reader, "consolidated")) == [f"entity_labels:{overlong['memberKey']}"]
         assert len(reader.lookup_record_doc_id("entity_labels", overlong["memberKey"])) == 1
-
-
-def test_meetings_that_read_alike_are_packed_apart_with_all_their_pages(tmp_path: Path, pack_tool: Any) -> None:
-    """The first two would join to one key. The other two have one key, so they are one document with two pages."""
-    pages = [f"https://example.gov/{i}" for i in range(4)]
-    meetings = {
-        "rin": ["2060-AA01"] * 4,
-        "meeting_date": ["2026-02-01"] * 4,
-        "requestor_organization": ["Acme", "Acme@amy", "Org", "Org"],
-        "requestor_name": ["amy@example.org", "example.org", None, None],
-        "title": ["Air Rule"] * 4,
-        "url": pages,
-    }
-    result = _build(tmp_path, "rulemaking_dockets", {"oira_meetings": meetings})
-    records = []
-    with _open(_pack(pack_tool, result)) as reader:
-        for hit in _search_through_ddk(result)["oira-meetings"]:
-            [document] = reader.lookup_record_doc_id("oira_meetings", hit["member_key"])
-            record = reader.metadata.get_record(int(document))
-            records.append((hit["locator"]["primaryKey"], record["source_url"], record["source_urls"]))
-    key = {"rin": "2060-AA01", "meeting_date": "2026-02-01"}
-    apart = [
-        r"""["2060-AA01","2026-02-01","Acme","amy\u0040example.org"]""",
-        r"""["2060-AA01","2026-02-01","Acme\u0040amy","example.org"]""",
-    ]
-    assert sorted(records, key=lambda record: record[2]) == [
-        ({"member_key": apart[0]}, pages[0], pages[:1]),
-        ({"member_key": apart[1]}, pages[1], pages[1:2]),
-        (key | {"requestor_organization": "Org", "requestor_name": None}, None, pages[2:]),
-    ]

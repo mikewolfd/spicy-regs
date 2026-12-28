@@ -325,7 +325,10 @@ def validate_bm25_manifest(payload: Mapping[str, Any], *, require_global_scope: 
     if not isinstance(payload, Mapping):
         raise ValueError("BM25 manifest payload must be a mapping")
     fmt = payload.get("format") or payload.get("format_magic")
-    if (fmt, payload.get("singleArchive")) != (SINGLE_ARCHIVE_FORMAT_MAGIC, True):
+    single_archive = payload.get("singleArchive", False)
+    if not isinstance(single_archive, bool):
+        raise ValueError(f"BM25 manifest must state singleArchive as true or false, got {single_archive!r}")
+    if not single_archive or fmt != SINGLE_ARCHIVE_FORMAT_MAGIC:
         _validate_format_magic(fmt, context="BM25 manifest")
     for forbidden_key in ("localAvgdl", "local_avgdl", "localIdf", "local_idf", "useLocalStats", "use_local_stats"):
         if payload.get(forbidden_key):

@@ -6,7 +6,7 @@ import random
 from collections.abc import Iterable, Sequence
 from fractions import Fraction
 from hashlib import sha256
-from itertools import pairwise
+from itertools import pairwise, permutations
 from pathlib import Path
 from typing import Any
 
@@ -18,7 +18,7 @@ import pytest
 
 from spicy_regs.search_pack import comment_uniqueness as cu
 from spicy_regs.transforms import build_comments_search as search
-from spicy_regs.transforms.partition_comments import partition_comments
+from spicy_regs.transforms.partition_comments import agency_comments, partition_comments
 
 LETTER = (
     "I am writing to urge the Environmental Protection Agency to finalize the strongest possible limits on methane "
@@ -415,6 +415,54 @@ def test_agency_folders_give_the_figures_of_the_export(tmp_path: Path) -> None:
         assert pq.read_table(alone).to_pylist() == [agency]
 
 
+def test_a_folder_gives_a_file_its_agency_and_nothing_else(tmp_path: Path) -> None:
+    """DuckDB's Hive reading would count these comments under the docket, and the first agency, that a folder names."""
+    path = tmp_path / "agency_code=EPA" / "docket_id=WRONG/comments/agency/agency_code=012/part-0.parquet"
+    path.parent.mkdir(parents=True)
+    table = _table([("A-1", "012", LETTER), ("A-2", "012", "No")])
+    pq.write_table(table.drop_columns("agency_code"), path)
+    with duckdb.connect() as con:
+        read = agency_comments(con, [path])
+        assert read.columns == [name for name in table.column_names if name != "agency_code"] + ["agency_code"]
+        assert read.select("docket_id", "agency_code").fetchall() == [("A-1", "012"), ("A-2", "012")]
+
+    dockets, agencies = cu.build_comment_uniqueness_from_parquet(path, tmp_path / "out")
+    assert [(row["docket_id"], row["agency_code"]) for row in pq.read_table(dockets).to_pylist()] == [
+        ("A-1", "012"),
+        ("A-2", "012"),
+    ]
+    assert [(row["agency_code"], row["docket_comment_hhi"]) for row in pq.read_table(agencies).to_pylist()] == [
+        ("012", 0.5)
+    ]
+    # A file that states its agency has no use for a folder's, and the reader does not choose between the two.
+    pq.write_table(table, path)
+    with duckdb.connect() as con, pytest.raises(duckdb.BinderException, match='"agency_code"'):
+        agency_comments(con, [path])
+
+
+def test_files_of_every_form_mix_in_any_order(tmp_path: Path) -> None:
+    """A docket is text in the export and a list in a search shard, and so is a document type, which this never reads."""
+    shard, folder, flat = _campaign("EPA-1"), [("A-1", "012", LETTER), ("A-1", "012", "No")], [("I-7", "DOI", "Yes")]
+    paths = [tmp_path / name for name in ("shard.parquet", "agency_code=012/part-0.parquet", "flat.parquet")]
+    paths[1].parent.mkdir()
+    # The export has every column read from the shard, by the same name and in another type.
+    export = _table(flat).rename_columns({"comment": "comment_text"})
+    export = export.append_column("document_type", pa.array(["Public Submission"]))
+    assert set(export.column_names) <= set(search.COMMENTS_SEARCH_SCHEMA.names)
+    for path, table in zip(paths, [_shard(shard), _table(folder).drop_columns("agency_code"), export], strict=True):
+        pq.write_table(table, path)
+
+    dockets, agencies = _build(tmp_path / "from_export", _table([*shard, *folder, *flat]))
+    assert [(row["agency_code"], row["comment_count"]) for row in agencies.values()] == [
+        ("012", 2),
+        ("DOI", 1),
+        ("EPA", 48),
+    ]
+    for number, order in enumerate(permutations(paths)):
+        built = cu.build_comment_uniqueness_from_parquet(order, tmp_path / str(number))
+        assert [pq.read_table(path).to_pylist() for path in built] == [list(dockets.values()), list(agencies.values())]
+
+
 @pytest.mark.parametrize("column", ["docket_id", "agency_code"])
 def test_a_comment_that_lists_two_dockets_is_refused(tmp_path: Path, column: str) -> None:
     """Taking the first of several would drop the comment from the others without a word."""
@@ -440,6 +488,9 @@ def test_unusable_inputs_are_refused(tmp_path: Path) -> None:
         _build(tmp_path / "b", _table([("E-1", "", "Yes")]))
     with pytest.raises(ValueError, match="0.parquet has no agency_code column and is in no agency_code= folder"):
         _build(tmp_path / "c", good.drop_columns("agency_code"))
+    # Beside a file that has the column, its comments would pass for ones that state no docket.
+    with pytest.raises(ValueError, match="1.parquet has no docket_id column"):
+        _build(tmp_path / "d", good, good.drop_columns("docket_id"))
     with pytest.raises(FileNotFoundError):
         cu.build_comment_uniqueness_from_parquet(tmp_path / "absent", tmp_path / "out")
 
