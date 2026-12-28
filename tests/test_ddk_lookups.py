@@ -117,7 +117,6 @@ def page():
         "columns": ["day"],
         "rows": [{"day": {"type": "date", "days": {"$number": "1"}}}],
         "returned": 1,
-        "total": 2,  # The viewer reports just one extra row when more are available.
         "hasMore": True,
         "continuation": "more",
         "nextCursor": "cursor",
@@ -127,10 +126,11 @@ def page():
     return body, request
 
 
-def test_page_accepts_one_extra_row_and_enforces_time_limit(page):
+def test_page_with_more_to_come_may_leave_out_the_total_but_not_state_a_wrong_one(page):
     body, request = page
     assert survey.check_page(body, request, count=30, indexed=True, seconds=8.0) == []
     assert survey.check_page(body, request, count=30, indexed=True, seconds=8.001)
+    assert survey.check_page({**body, "total": 30}, request, count=30, indexed=True, seconds=1.0) == []
 
 
 def test_last_page_confirms_the_full_count_including_offset(page):
@@ -150,7 +150,7 @@ def test_last_page_confirms_the_full_count_including_offset(page):
         {"rows": [{"day": {"type": "date", "days": {"$number": "2"}}}]},
         {"rows": []},
         {"returned": 0},
-        {"total": 30},
+        {"total": 2},
         {"hasMore": False},
         {"continuation": "complete"},
         {"nextCursor": None},
@@ -381,7 +381,8 @@ def _mock_viewer(specs, access_paths, *, rg_totals=None, page_reqs=5, last_statu
             "columns": [col],
             "rows": [{col: filt} for _ in range(size)],
             "returned": size,
-            "total": min(total_matches, offset + size + 1),
+            # As the live viewer: a scan that stops early has no total to give.
+            **({} if more else {"total": total_matches}),
             "hasMore": more,
             "continuation": "more" if more else "complete",
             "outcome": "more" if more else ("complete" if size else "exhausted_empty"),
@@ -439,7 +440,7 @@ def test_survey_full_fixture_with_indexed_and_scan_pagination(monkeypatch, tmp_p
     assert by_req[("indexed-table", ("item_id",), "last")]["totalKind"] == "exact"
     assert by_req[("court-opinion-clusters", ("court_id",), "real")]["errors"] == []
     assert by_req[("court-opinion-clusters", ("court_id",), "real")]["accessPath"] == "scan"
-    assert by_req[("court-opinion-clusters", ("court_id",), "real")]["totalKind"] == "lower_bound"
+    assert by_req[("court-opinion-clusters", ("court_id",), "real")]["totalKind"] is None
     assert ("court-opinion-clusters", ("court_id",), "last") not in by_req
 
     by_key = {k["dataset"]: k for k in report["keyResults"]}
@@ -449,12 +450,10 @@ def test_survey_full_fixture_with_indexed_and_scan_pagination(monkeypatch, tmp_p
     assert by_key["indexed-table"]["countVerification"] == "exact_terminal"
     assert by_key["indexed-table"]["exactCountVerified"] is True
     assert by_key["indexed-table"]["verifiedTotal"] == 8
-    assert by_key["indexed-table"]["pageTotalLowerBound"] == 6
     court = by_key["court-opinion-clusters"]
     assert court["countVerification"] == "page_only"
     assert court["exactCountVerified"] is False
     assert court["verifiedTotal"] is None
-    assert court["pageTotalLowerBound"] == 6
     assert court["terminalCheck"]["status"] == "skipped_budget"
     assert court["terminalCheck"]["rowGroupsTotal"] == 541
     assert court["terminalCheck"]["estimatedRangeRequests"] == 1625
@@ -470,6 +469,33 @@ def test_survey_full_fixture_with_indexed_and_scan_pagination(monkeypatch, tmp_p
         "terminalBudgetExceeded": 0,
     }
     assert "2 exact counts verified (1 single-page, 1 terminal), 1 page-only" in survey.format_summary(report)
+
+
+def test_survey_does_not_ask_an_index_for_a_page_beyond_the_viewers_depth(monkeypatch, tmp_path):
+    snapshot, nodes, specs = _make_survey_fixture(
+        extensions={
+            survey.INDEX_EXTENSION_KEY: {
+                "indexes": [
+                    {"dataset": "cms-open-payments-summaries", "columns": ["npi"]},
+                    {"dataset": "indexed-table", "columns": ["item_id"]},
+                ]
+            }
+        }
+    )
+    _patch_survey_fixture(monkeypatch, nodes, specs)
+    paths = dict.fromkeys(("cms-open-payments-summaries", "indexed-table"), "key-index")
+    transport = _mock_viewer(specs, paths | {"court-opinion-clusters": "scan"})
+    checks = {}
+    for limit in (7, 8):  # indexed-table's key has 8 matches
+        monkeypatch.setattr(survey, "MAX_INDEX_TERMINAL_MATCHES", limit)
+        report: dict[str, Any] = {"requests": [], "errors": []}
+        with httpx.Client(transport=transport, base_url=survey.VIEWER) as client:
+            survey.survey(client, None, tmp_path, snapshot, report)
+        assert report["errors"] == []
+        key = next(k for k in report["keyResults"] if k["dataset"] == "indexed-table")
+        asked = any(r["dataset"] == "indexed-table" and r["kind"] == "last" for r in report["requests"])
+        checks[limit] = (asked, key["countVerification"], key["terminalCheck"]["status"])
+    assert checks == {7: (False, "page_only", "skipped_budget"), 8: (True, "exact_terminal", "verified")}
 
 
 def test_survey_verifies_terminal_count_for_bounded_scan_and_respects_footer_overhead(monkeypatch, tmp_path):
@@ -680,7 +706,7 @@ def test_review_hardening_guards_and_budget_degradation(monkeypatch, tmp_path):
         assert not slow_wrong.get("budgetExceeded")
         assert "row count or continuation differs from DuckDB" in slow_wrong["errors"]
 
-    # Absent failure marks keyResults failed and pageTotalLowerBound is gated on clean real_result.
+    # Absent failure marks keyResults failed.
     extensions = {
         survey.INDEX_EXTENSION_KEY: {
             "indexes": [
@@ -732,7 +758,6 @@ def test_review_hardening_guards_and_budget_degradation(monkeypatch, tmp_path):
     assert by_key["indexed-table"]["absentErrors"] == ["lookup did not succeed"]
     assert by_key["indexed-table"]["countVerification"] == "failed"
     assert by_key["indexed-table"]["exactCountVerified"] is False
-    assert by_key["court-opinion-clusters"]["pageTotalLowerBound"] is None
     assert by_key["court-opinion-clusters"]["countVerification"] == "failed"
     assert report["counts"]["failed"] == 2
 

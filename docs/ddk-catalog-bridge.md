@@ -214,12 +214,13 @@ A non-OK read, a request over eight seconds, wrong rows or pagination, missing o
 `urn:ddk:catalog:key-indexes` metadata, an eligible `key_index.SECOND_KEYS` entry absent from
 the catalog extension, or an unexpected scan fails the job while still checking unaffected keys.
 For each checked response, `check_page()` validates continuation metadata (`hasMore`, `continuation`,
-`nextCursor`, and `total == min(count, offset + size + 1)`) against the full DuckDB count rather
-than following `nextCursor` on scan paths. The receipt separates exact counts from page-only
-lower bounds (`totalKind`, `countVerification`, `exactCountVerified`, `keyResults`, and `counts`).
-The survey requests the last match (`offset = count - 1`) on paged indexed reads and on paged
-scans whose `rowGroupsTotal` and column-scaled estimated Range requests fit within the viewer's
-256-request cap (currently up to 48 row groups and 240 estimated requests). Larger scans record
+`nextCursor`, and `total`) against the full DuckDB count rather than following `nextCursor` on scan
+paths. A `total` must equal that count; a page with more to come may leave it out, because the viewer
+gives one only when it counted every match. The receipt separates exact counts from page-only checks
+(`totalKind`, `countVerification`, `exactCountVerified`, `keyResults`, and `counts`).
+The survey requests the last match (`offset = count - 1`) on paged indexed reads of up to 1,000,000
+matches (the viewer cannot walk its index much deeper within its read budget) and on paged scans whose `rowGroupsTotal` and column-scaled estimated Range requests fit within the viewer's
+256-request cap (currently up to 48 row groups and 240 estimated requests). Larger reads record
 `skipped_budget` (or `budget_exceeded` if a bounded attempt hits `remote_budget`, times out, or
 exceeds eight seconds with otherwise valid evidence) with their measured limits and remain
 `page_only`. A prefix of a composite key can legitimately scan above the viewer's
