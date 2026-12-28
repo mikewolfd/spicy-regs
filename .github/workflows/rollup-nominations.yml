@@ -11,9 +11,9 @@ on:
         default: false
         type: boolean
       congresses:
-        description: 'Comma-separated Congress numbers or range (e.g. 93-119); scheduled runs use 118-119'
+        description: 'Comma-separated Congress numbers or range (e.g. 93-119); blank uses the current Congress and the one before it'
         required: false
-        default: '93-119'
+        default: ''
         type: string
 permissions:
   contents: read
@@ -26,6 +26,5 @@ jobs:
     with:
       command: run-rollup-nominations
       skip_upload: ${{ github.event_name == 'workflow_dispatch' && inputs.skip_upload || false }}
-      bill_family_congresses: ${{ inputs.congresses || '118-119' }}
-      spicy_regs_congresses: ${{ inputs.congresses || '118-119' }}
+      bill_family_congresses: ${{ inputs.congresses || '' }}
       timeout_minutes: 30

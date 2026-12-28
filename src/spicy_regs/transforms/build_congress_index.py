@@ -338,6 +338,8 @@ INDEX_SPECS: Mapping[str, IndexSpec] = {
         detail_route=LIST_ROUTES["nomination-detail"],
         detail_marker="committees_json",
         detail_query=_nomination_query,
+        # Congress.gov was still changing the 118th's nominations in October 2026.
+        trailing_congresses=1,
         shape_version="lists=nomination-relationships-001",
         related_routes=(("nomination-committees", "committee_records"), ("nomination-hearings", "hearing_records")),
         rederive=_rederive_civilian,

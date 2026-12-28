@@ -234,3 +234,21 @@ def test_the_120th_joins_once_whole_and_may_not_stay_missing(tmp_path, monkeypat
     world.requests.clear()
     world.run("eve")
     assert not any("/120/" in path for path in world.requests)
+
+
+@pytest.mark.parametrize(("new", "refused"), [(1, False), (2, True)])
+def test_120th_rows_that_amendments_lacks_refuse_only_past_one_percent(tmp_path, monkeypatch, new, refused):
+    """The cosponsors run hours after ``amendments``, so a few brand-new amendments may not link yet and publish.
+
+    An ``amendments`` that never read the 120th would cross the limit and stop every later refresh.
+    """
+    monkeypatch.setenv("SPICYGOV_RAW_ROOT", str(tmp_path / "runner-raw"))
+    monkeypatch.delenv("SPICY_REGS_CONGRESSES", raising=False)
+    world = World(tmp_path, monkeypatch, today=date(2027, 1, 5))
+    world.live |= folders(119, [f"A{n:06}" for n in range(100)])
+    world.govinfo = world.live | folders(120, [f"A{n:06}" for n in range(new)])
+    world.unlinked = {"120-samdt-1"}
+    if refused:
+        world.refuses("name no row of amendments")
+    else:
+        assert len(rows(world.run())) == 141

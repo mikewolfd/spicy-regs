@@ -196,7 +196,7 @@
       "name": "Mirrulations",
       "url": "https://mirrulations.org/",
       "kind": "community",
-      "note": "Mirror of public Regulations.gov comments."
+      "note": "Mirror of public Regulations.gov dockets, documents and comments."
     },
     "register": {
       "id": "register",
@@ -520,12 +520,54 @@
       "kind": "government",
       "note": "Occupied political-appointee executive positions (PAS, PA, NA, SC; career CA and vacant seats excluded)."
     },
-    "state-charters": {
-      "id": "state-charters",
-      "name": "U.S. State Secretary of State Business Charters (CT Canary + 10 Free Bulk States)",
-      "url": "https://data.ct.gov/Business/Business-Registry/n7gp-d28j",
+    "state-charters-ct": {
+      "id": "state-charters-ct",
+      "name": "Connecticut Business Registry",
+      "url": "https://data.ct.gov/d/n7gp-d28j",
       "kind": "government",
-      "note": "Leading-zero-preserving composite state charter filings (US-<STATE>|<charter_number>), corporate-only managers (natural persons stripped at ingest), and dynamic >20-fanout statutory-agent / mail-drop stoplist."
+      "note": "Also reads files ka36-64k6 and qh2m-n44y of the same registry."
+    },
+    "state-charters-co": {
+      "id": "state-charters-co",
+      "name": "Colorado Secretary of State business entities",
+      "url": "https://data.colorado.gov/d/4ykn-tg5h",
+      "kind": "government",
+      "note": ""
+    },
+    "state-charters-or": {
+      "id": "state-charters-or",
+      "name": "Oregon Secretary of State active businesses",
+      "url": "https://data.oregon.gov/d/tckn-sxa6",
+      "kind": "government",
+      "note": ""
+    },
+    "state-charters-tx": {
+      "id": "state-charters-tx",
+      "name": "Texas Comptroller active franchise tax permit holders",
+      "url": "https://data.texas.gov/d/9cir-efmm",
+      "kind": "government",
+      "note": ""
+    },
+    "state-charters-pa": {
+      "id": "state-charters-pa",
+      "name": "Pennsylvania open data portal, business registrations",
+      "url": "https://data.pa.gov/d/3urc-uaba",
+      "kind": "government",
+      "note": "Also reads file xvd7-5r2c."
+    },
+    "state-charters-ny": {
+      "id": "state-charters-ny",
+      "name": "New York Department of State active corporations",
+      "url": "https://data.ny.gov/d/n9v6-gdp6",
+      "kind": "government",
+      "note": ""
+    },
+    "state-charters-va": {
+      "id": "state-charters-va",
+      "name": "Virginia open data portal, business entities",
+      "url": "https://data.virginia.gov/",
+      "kind": "government",
+      "note": "Data file 6d55efe1-1784-414a-a38e-ce1f6b4be5fe."
     },
     "hud-usps-crosswalks": {
       "id": "hud-usps-crosswalks",
@@ -547,6 +589,41 @@
       "url": "https://www.census.gov/geographies/mapping-files/2025/dec/rdo/119-congressional-district-befs.html",
       "kind": "government",
       "note": "The district of every 2020 Census block in each Congress, weighted by 2020 housing units from the redistricting files and matched to ZIP areas with the 2020 ZCTA-to-block file."
+    },
+    "michigan-oil-gas": {
+      "id": "michigan-oil-gas",
+      "name": "Michigan Oil and Gas Association membership page",
+      "url": "https://www.michiganoilandgas.org/membership.html",
+      "kind": "publisher",
+      "note": "Evidence for one industry assignment."
+    },
+    "atrium-health": {
+      "id": "atrium-health",
+      "name": "Atrium Health community benefit release",
+      "url": "https://atriumhealth.org/about-us/newsroom/news/2026/07/atrium-health-invests-238-billion-in-community-benefit",
+      "kind": "publisher",
+      "note": "Evidence for one industry assignment."
+    },
+    "scorecard-groups": {
+      "id": "scorecard-groups",
+      "name": "Groups that rate members of Congress (each is named, with its address, in scorecard_publishers)",
+      "url": "https://github.com/mikewolfd/spicy-regs/blob/main/docs/tables/scorecard_publishers.md",
+      "kind": "publisher",
+      "note": ""
+    },
+    "sec-enforcement": {
+      "id": "sec-enforcement",
+      "name": "SEC enforcement and litigation releases",
+      "url": "https://www.sec.gov/enforcement-litigation",
+      "kind": "government",
+      "note": ""
+    },
+    "person-identity-reviews": {
+      "id": "person-identity-reviews",
+      "name": "Spicy Regs match reviews",
+      "url": "https://github.com/mikewolfd/spicy-regs/blob/main/docs/tables/person_identity_decisions.md",
+      "kind": "community",
+      "note": "Closed log of reviewed matches between hearing witnesses and lobbyists."
     }
   },
   "families": {
@@ -684,22 +761,26 @@
     },
     "dockets": {
       "sources": [
-        "regulations"
+        "regulations",
+        "mirrulations"
       ]
     },
     "documents": {
       "sources": [
-        "regulations"
+        "regulations",
+        "mirrulations"
       ]
     },
     "docket-attributes": {
       "sources": [
-        "regulations"
+        "regulations",
+        "mirrulations"
       ]
     },
     "document-attributes": {
       "sources": [
-        "regulations"
+        "regulations",
+        "mirrulations"
       ]
     },
     "comment-attributes": {
@@ -1034,10 +1115,18 @@
       ]
     },
     "scorecards": {
-      "sources": []
+      "sources": [
+        "scorecard-groups"
+      ]
     },
     "scorecard-analysis": {
-      "sources": []
+      "sources": [
+        "scorecard-groups",
+        "congress",
+        "house-votes",
+        "senate-votes",
+        "members"
+      ]
     },
     "comments": {
       "sources": [
@@ -1048,6 +1137,7 @@
     "rulemaking": {
       "sources": [
         "regulations",
+        "mirrulations",
         "register",
         "agenda"
       ]
@@ -1149,7 +1239,9 @@
     "sector-comparisons": {
       "sources": [
         "fec",
-        "lobbying"
+        "lobbying",
+        "michigan-oil-gas",
+        "atrium-health"
       ],
       "transformation": "Keeps selected FEC period flows, LDA quarterly income and expenses separate. Industry assignments require business evidence; unresolved identities never join money. Issue views retain unallocated whole-filing amounts.",
       "evidence": "src/spicy_regs/pipelines/sector_comparisons.py"
@@ -1249,7 +1341,13 @@
     },
     "state-charters": {
       "sources": [
-        "state-charters"
+        "state-charters-ct",
+        "state-charters-co",
+        "state-charters-or",
+        "state-charters-tx",
+        "state-charters-pa",
+        "state-charters-ny",
+        "state-charters-va"
       ]
     },
     "geo-crosswalks": {
@@ -1257,6 +1355,18 @@
         "hud-usps-crosswalks",
         "census-rel2020-cd119"
       ]
+    },
+    "sec-insider-trades": {
+      "sources": ["sec-dera-bulk"],
+      "evidence": "src/spicy_regs/transforms/build_sec_insider_trades.py"
+    },
+    "sec-enforcement-actions": {
+      "sources": ["sec-enforcement"],
+      "evidence": "src/spicy_regs/transforms/build_sec_enforcement_actions.py"
+    },
+    "person-identity-decisions": {
+      "sources": ["person-identity-reviews", "lobbying"],
+      "evidence": "src/spicy_regs/pipelines/rollups/person_identity_decisions.py"
     }
   },
   "tables": {
@@ -1443,7 +1553,8 @@
       "transformation": "Monthly counts of non-removed documents by agency and document type; unusable dates are excluded.",
       "evidence": "src/spicy_regs/transforms/build_agency_monthly_volume.py",
       "sources": [
-        "regulations"
+        "regulations",
+        "mirrulations"
       ]
     },
     "discovery_signals": {
@@ -1453,7 +1564,8 @@
       "transformation": "Compares recent agency document volume with the prior-year monthly baseline at the run time.",
       "evidence": "src/spicy_regs/transforms/build_discovery_signals.py",
       "sources": [
-        "regulations"
+        "regulations",
+        "mirrulations"
       ]
     },
     "fr_docket_links": {
@@ -1582,7 +1694,8 @@
     },
     "document_attributes": {
       "sources": [
-        "regulations"
+        "regulations",
+        "mirrulations"
       ],
       "inputs": [],
       "transformation": "Copies typed attributes directly from the original Regulations.gov API payload; the companion thin table is not the input.",
@@ -1591,7 +1704,8 @@
     },
     "docket_attributes": {
       "sources": [
-        "regulations"
+        "regulations",
+        "mirrulations"
       ],
       "inputs": [],
       "transformation": "Copies typed attributes directly from the original Regulations.gov API payload; the companion thin table is not the input.",
@@ -1856,7 +1970,9 @@
     "sector_financial_comparisons": {
       "sources": [
         "fec",
-        "lobbying"
+        "lobbying",
+        "michigan-oil-gas",
+        "atrium-health"
       ],
       "inputs": [
         "fec_financial_profiles",
@@ -1866,7 +1982,9 @@
     "sector_classification_evidence": {
       "sources": [
         "fec",
-        "lobbying"
+        "lobbying",
+        "michigan-oil-gas",
+        "atrium-health"
       ],
       "inputs": [
         "fec_financial_profiles",
@@ -2219,17 +2337,35 @@
     },
     "state_business_charters": {
       "sources": [
-        "state-charters"
+        "state-charters-ct",
+        "state-charters-co",
+        "state-charters-or",
+        "state-charters-tx",
+        "state-charters-pa",
+        "state-charters-ny",
+        "state-charters-va"
       ]
     },
     "state_corporate_managers": {
       "sources": [
-        "state-charters"
+        "state-charters-ct",
+        "state-charters-co",
+        "state-charters-or",
+        "state-charters-tx",
+        "state-charters-pa",
+        "state-charters-ny",
+        "state-charters-va"
       ]
     },
     "state_statutory_agent_stoplist": {
       "sources": [
-        "state-charters"
+        "state-charters-ct",
+        "state-charters-co",
+        "state-charters-or",
+        "state-charters-tx",
+        "state-charters-pa",
+        "state-charters-ny",
+        "state-charters-va"
       ]
     },
     "geo_zip_cd119": {
