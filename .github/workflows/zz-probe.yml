@@ -15,4 +15,5 @@ jobs:
       - run: |
           SPICY_REGS_R2_URL=https://data.spicygov.ai uv run --frozen spicy-regs mirror live --family sec-insider-trades
           uv run --frozen python tmp_probe/joint.py
-      - run: uv run --frozen python tmp_probe/compare.py
+      - if: always()
+        run: uv run --frozen python tmp_probe/compare.py
