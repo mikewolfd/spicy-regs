@@ -12,7 +12,7 @@ Shows whether each requested figure was found for each selected company. It lets
 
 **Coverage.** Window. Every company with an annual or quarterly report (10-K, 10-Q, 20-F or 40-F) filed since 2023-01-01, and selected forms, dates and concepts only. SEC submissions continuation inventories are checked for the filing-date window. Companyfacts covers standard-taxonomy whole-entity facts; custom taxonomies, original XBRL contextRef and dimensional detail are outside this API scope. Comparative reports and amendments remain separate observations. The generation evidence records the selection; no publisher-wide completeness is inferred. *(measured 2026-12-27)*
 
-**Data quality.** Figures under international accounting rules are missing. Only US accounting (`us-gaap`) concepts are read, so about 750 companies that file 20-F or 40-F, such as Toyota, Shell, SAP and TSMC, have no figures here. A missing company does not mean it reported nothing.
+**Data quality.** Most companies use US accounting (`us-gaap`). Many foreign ones use international rules (`ifrs-full`), with other concept names and often another currency. The two define some figures differently, so revenue or profit under one is not always comparable with the other. A bank or insurer can report revenue under a concept that isn't read here, so a missing figure does not mean it reported none.
 
 - **Parquet file:** `sec_fact_scopes.parquet`
 - **MCP `query_sql` support:** Configured; requires an available artifact.
