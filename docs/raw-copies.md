@@ -44,6 +44,5 @@ every byte.
 
 ## Keys
 
-`RAW_R2_ACCESS_KEY_ID` and `RAW_R2_SECRET_ACCESS_KEY` belong to a Cloudflare
-token that can read and write only this bucket. They are GitHub secrets, and
-`R2_ENDPOINT` is shared with publishing.
+The publishing key (`R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_ENDPOINT`) can also
+read and write this bucket: its Cloudflare token, `spicy-regs-for`, names both.

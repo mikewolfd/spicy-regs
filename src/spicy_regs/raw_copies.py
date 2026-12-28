@@ -72,18 +72,18 @@ class LocalStore:
 
 
 class R2Store:
-    """The private bucket, reached with a key that is limited to it."""
+    """The private bucket, reached with the publishing key."""
 
     def __init__(self):
         import boto3
 
-        missing = [name for name in ("RAW_R2_ACCESS_KEY_ID", "RAW_R2_SECRET_ACCESS_KEY", "R2_ENDPOINT") if not os.environ.get(name)]
+        missing = [name for name in ("R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY", "R2_ENDPOINT") if not os.environ.get(name)]
         if missing:
             raise RawCopyError(f"Not set: {', '.join(missing)}")
         self.client = boto3.client(
             "s3", endpoint_url=os.environ["R2_ENDPOINT"], region_name="auto",
-            aws_access_key_id=os.environ["RAW_R2_ACCESS_KEY_ID"],
-            aws_secret_access_key=os.environ["RAW_R2_SECRET_ACCESS_KEY"],
+            aws_access_key_id=os.environ["R2_ACCESS_KEY_ID"],
+            aws_secret_access_key=os.environ["R2_SECRET_ACCESS_KEY"],
         )
 
     def keys(self, prefix: str) -> list[str]:
