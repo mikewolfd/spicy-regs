@@ -625,6 +625,11 @@ def test_hosted_resolver_wait_ready_lifecycle_and_cancellation(monkeypatch):
         assert hr.wait_ready(0.06) is False
         assert time.monotonic() - t0 < 0.5
 
+        for bad_timeout in (float("nan"), float("inf"), float("-inf"), -1.0, 0.0, True):
+            t0 = time.monotonic()
+            assert hr.wait_ready(bad_timeout) is False  # type: ignore[arg-type]
+            assert time.monotonic() - t0 < 0.2
+
         cancel = threading.Event()
         cancel.set()
         t0 = time.monotonic()

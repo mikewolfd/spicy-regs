@@ -39,6 +39,7 @@ from datetime import date, datetime
 from decimal import Decimal
 import fnmatch
 import hashlib
+import http.cookiejar
 import json
 import logging
 import math
@@ -655,8 +656,19 @@ _cache_lock = threading.Lock()
 _publication_cache: dict[str, SpicyEntitiesPublication] = {}
 _verified_parquet_audience: set[tuple[str, str]] = set()
 _range_head_preflight_cache: OrderedDict[tuple[str, str, int], None] = OrderedDict()
+_range_preflight_cache_generation = 0
 _range_head_clients: dict[bool, _PooledRangeHeadClient] = {}
 _cache_clear_hooks: list[Callable[[], None]] = []
+
+
+class _RejectAllCookiePolicy(http.cookiejar.DefaultCookiePolicy):
+    """Refuse to retain or replay cookies on pooled stateless HEAD clients."""
+
+    def set_ok(self, cookie: Any, request: Any) -> bool:
+        return False
+
+    def return_ok(self, cookie: Any, request: Any) -> bool:
+        return False
 
 
 def register_cache_clear_hook(hook: Callable[[], None]) -> None:
@@ -668,11 +680,13 @@ def register_cache_clear_hook(hook: Callable[[], None]) -> None:
 
 def clear_spicyentities_remote_cache() -> None:
     """Clear in-process publication pointer, verified-Parquet, and Range HEAD caches."""
+    global _range_preflight_cache_generation
     clients_to_close: list[httpx.Client] = []
     with _cache_lock:
         _publication_cache.clear()
         _verified_parquet_audience.clear()
         _range_head_preflight_cache.clear()
+        _range_preflight_cache_generation += 1
         for entry in _range_head_clients.values():
             entry.retired = True
             if entry.active == 0:
@@ -680,7 +694,10 @@ def clear_spicyentities_remote_cache() -> None:
         _range_head_clients.clear()
         hooks = tuple(_cache_clear_hooks)
     for client in clients_to_close:
-        client.close()
+        try:
+            client.close()
+        except Exception as exc:
+            logger.debug("Error closing pooled Range HEAD client (%s)", type(exc).__name__)
     for hook in hooks:
         hook()
 
@@ -2195,7 +2212,13 @@ class HostedResolver:
         """Wait briefly for active background preparation to finish; never blocks if finished or failed."""
         if self.is_ready:
             return True
-        if self._ready_event.is_set() or timeout_seconds <= 0:
+        if (
+            self._ready_event.is_set()
+            or isinstance(timeout_seconds, bool)
+            or not isinstance(timeout_seconds, (int, float))
+            or not math.isfinite(timeout_seconds)
+            or timeout_seconds <= 0
+        ):
             return self.is_ready
         end = monotonic() + timeout_seconds
         while not self._ready_event.is_set() and self._worker.is_alive():
@@ -2422,7 +2445,7 @@ def _validate_range_parquet_url(url: str, *, allow_loopback_http: bool | None = 
 
 @contextmanager
 def _borrow_range_head_client(url: str) -> Iterator[httpx.Client]:
-    """Borrow a reusable thread-safe ``httpx.Client`` keyed by ``trust_env``."""
+    """Borrow a reusable stateless thread-safe ``httpx.Client`` keyed by ``trust_env``."""
     trust_env = _client_trust_env(url)
     with _cache_lock:
         entry = _range_head_clients.get(trust_env)
@@ -2430,6 +2453,7 @@ def _borrow_range_head_client(url: str) -> Iterator[httpx.Client]:
             entry = _PooledRangeHeadClient(
                 client=httpx.Client(
                     headers={"User-Agent": USER_AGENT, "Accept-Encoding": "identity"},
+                    cookies=http.cookiejar.CookieJar(policy=_RejectAllCookiePolicy()),
                     follow_redirects=False,
                     trust_env=trust_env,
                     limits=httpx.Limits(
@@ -2450,7 +2474,10 @@ def _borrow_range_head_client(url: str) -> Iterator[httpx.Client]:
             if entry.retired and entry.active == 0:
                 close_now = True
         if close_now:
-            entry.client.close()
+            try:
+                entry.client.close()
+            except Exception as exc:
+                logger.debug("Error closing retired Range HEAD client (%s)", type(exc).__name__)
 
 
 def _range_preflight_cache_key(
@@ -2472,14 +2499,36 @@ def _range_preflight_cache_key(
         or expected_size < 0
     ):
         return None
-    if not isinstance(url, str):
+    if not isinstance(url, str) or not url or url != url.strip():
+        return None
+    if any(ord(ch) < 32 or ord(ch) == 127 or ch in ("?", "#", "%", "\\", " ") for ch in url):
         return None
     parsed = urlsplit(url)
-    if parsed.query or parsed.fragment or "%" in parsed.path:
+    if (
+        parsed.scheme not in ("https", "http")
+        or not parsed.hostname
+        or parsed.username is not None
+        or parsed.password is not None
+        or "@" in parsed.netloc
+        or parsed.query
+        or parsed.fragment
+    ):
         return None
-    if any(seg in (".", "..") for seg in parsed.path.split("/")):
+    if not parsed.path.startswith("/"):
         return None
-    if "/releases/" not in parsed.path or not parsed.path.endswith(".parquet"):
+    rel_path = parsed.path[1:]
+    if not rel_path or not _REMOTE_PATH_RE.fullmatch(rel_path):
+        return None
+    segments = rel_path.split("/")
+    if any(seg in ("", ".", "..") for seg in segments):
+        return None
+    filename = segments[-1]
+    if not filename.endswith(".parquet") or len(filename) <= len(".parquet"):
+        return None
+    has_release_root = (len(segments) >= 3 and segments[0] == "releases") or (
+        len(segments) >= 4 and segments[0] in ("spicyentities", "spicyentities-v2") and segments[1] == "releases"
+    )
+    if not has_release_root:
         return None
     return (cleaned_lock, url, expected_size)
 
@@ -2495,16 +2544,17 @@ def _preflight_range_url(
 
     Fails closed on redirects (closing initial 302 origin escape in DuckDB 1.5.5 ``httpfs``),
     missing byte-range support, and declared ``Content-Length`` mismatches. Reuses a pooled
-    thread-safe ``httpx.Client`` and memoizes verified immutable ``/releases/.../*.parquet``
-    pins keyed by ``(lock_sha256, url, expected_size)``.
+    stateless thread-safe ``httpx.Client`` and memoizes verified immutable
+    ``/releases/.../*.parquet`` pins keyed by ``(lock_sha256, url, expected_size)`` only when
+    ``Content-Length`` was returned and matched.
     """
     checkpoint()
     cache_key = _range_preflight_cache_key(url, expected_size=expected_size, lock_sha256=lock_sha256)
-    if cache_key is not None:
-        with _cache_lock:
-            if cache_key in _range_head_preflight_cache:
-                _range_head_preflight_cache.move_to_end(cache_key)
-                return
+    with _cache_lock:
+        cache_gen = _range_preflight_cache_generation
+        if cache_key is not None and cache_key in _range_head_preflight_cache:
+            _range_head_preflight_cache.move_to_end(cache_key)
+            return
     try:
         with _borrow_range_head_client(url) as client:
             resp = client.head(url, timeout=_http_timeout(timeout_seconds))
@@ -2537,12 +2587,13 @@ def _preflight_range_url(
             raise SpicyEntitiesIntegrityError(
                 f"Content-Length mismatch for Parquet Range URL {url}: expected {expected_size}, got {actual_len}."
             )
-    if cache_key is not None:
+    if cache_key is not None and raw_len is not None:
         with _cache_lock:
-            _range_head_preflight_cache[cache_key] = None
-            _range_head_preflight_cache.move_to_end(cache_key)
-            while len(_range_head_preflight_cache) > MAX_RANGE_PREFLIGHT_CACHE_ENTRIES:
-                _range_head_preflight_cache.popitem(last=False)
+            if _range_preflight_cache_generation == cache_gen:
+                _range_head_preflight_cache[cache_key] = None
+                _range_head_preflight_cache.move_to_end(cache_key)
+                while len(_range_head_preflight_cache) > MAX_RANGE_PREFLIGHT_CACHE_ENTRIES:
+                    _range_head_preflight_cache.popitem(last=False)
 
 
 def _preflight_range_urls_parallel(

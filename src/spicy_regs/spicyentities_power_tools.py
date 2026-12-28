@@ -1381,7 +1381,15 @@ def _wait_for_resolver_if_preparing(
     cancel: threading.Event | None = None,
 ) -> bool:
     """Wait briefly for active background resolver hydration; never blocks when idle, failed, or disabled."""
-    if timeout_seconds <= 0 or not _resolver_is_preparing(resolver):
+    if cancel is not None and cancel.is_set():
+        return bool(getattr(resolver, "is_ready", False))
+    if (
+        isinstance(timeout_seconds, bool)
+        or not isinstance(timeout_seconds, (int, float))
+        or not math.isfinite(timeout_seconds)
+        or timeout_seconds <= 0
+        or not _resolver_is_preparing(resolver)
+    ):
         return bool(getattr(resolver, "is_ready", False))
     wait_fn = getattr(resolver, "wait_ready", None)
     if not callable(wait_fn):
@@ -1866,6 +1874,7 @@ def query_entity_dossier(
         enable_http_range=enable_http_range,
         allow_loopback_http=allow_loopback_http,
     )
+    wait_state: dict[str, bool] = {"waited": False}
     try:
         return _query_entity_dossier_impl(
             pub=pub,
@@ -1879,6 +1888,7 @@ def query_entity_dossier(
             allow_loopback_http=allow_loopback_http,
             resolver=resolver,
             use_range=use_range,
+            _wait_state=wait_state,
         )
     except SpicyEntitiesUnavailableError:
         if not use_range:
@@ -1895,6 +1905,7 @@ def query_entity_dossier(
             allow_loopback_http=allow_loopback_http,
             resolver=resolver,
             use_range=False,
+            _wait_state=wait_state,
         )
 
 
@@ -1911,6 +1922,7 @@ def _query_entity_dossier_impl(
     allow_loopback_http: bool | None,
     resolver: Any | None,
     use_range: bool,
+    _wait_state: dict[str, bool] | None = None,
 ) -> dict[str, Any]:
     used_tables: list[str] = []
     used_tables_lock = threading.Lock()
@@ -2109,10 +2121,24 @@ def _query_entity_dossier_impl(
             return {}
         out: dict[str, dict[str, Any]] = {}
         if use_range and len(loaders) > 1:
+            results: list[dict[str, dict[str, Any]] | None] = [None] * len(loaders)
+            errors: list[BaseException] = []
             with ThreadPoolExecutor(max_workers=len(loaders)) as pool:
                 futs = [_submit_in_context(pool, fn) for fn in loaders]
-                for fut in futs:
-                    out.update(fut.result())
+                for idx, fut in enumerate(futs):
+                    try:
+                        results[idx] = fut.result()
+                    except BaseException as exc:
+                        errors.append(exc)
+            if errors:
+                for exc_cls in (SpicyEntitiesAudienceError, SpicyEntitiesIntegrityError, TimeoutError):
+                    for err in errors:
+                        if isinstance(err, exc_cls):
+                            raise err
+                raise errors[0]
+            for partial in results:
+                if partial is not None:
+                    out.update(partial)
             return out
         for fn in loaders:
             out.update(fn())
@@ -2148,12 +2174,18 @@ def _query_entity_dossier_impl(
         ).fetchone()
 
     cold_wait = _resolver_cold_wait_seconds()
+    wait_state = _wait_state if _wait_state is not None else {"waited": False}
     waited_for_resolver = False
     resolver_became_ready = False
+    orgs_partitioned_by_kind = (
+        "organizations" in pub.tables and "org_kind" in pub.tables["organizations"].partition_keys
+    )
     should_overlap_wait = (
         use_range
         and req_kind == "organization"
+        and orgs_partitioned_by_kind
         and hint_org_kind is None
+        and not wait_state["waited"]
         and cold_wait > 0
         and _resolver_is_preparing(resolver)
     )
@@ -2167,6 +2199,7 @@ def _query_entity_dossier_impl(
         if wait_pool is not None
         else None
     )
+    body_exc: BaseException | None = None
     try:
         er_pin = pub.tables.get("entity_resolution")
         er_initial_filter = (
@@ -2231,18 +2264,32 @@ def _query_entity_dossier_impl(
             )
             return _empty_dossier(requested_entity_id=requested_id, pub=pub, as_of_iso=fallback_as_of)
 
-        if entity_kind == "organization" and "organizations" in pub.tables and hint_org_kind is None:
+        if entity_kind == "organization" and orgs_partitioned_by_kind and hint_org_kind is None:
             if wait_future is not None:
                 waited_for_resolver = True
+                wait_state["waited"] = True
                 resolver_became_ready = wait_future.result()
-            elif not waited_for_resolver and cold_wait > 0 and _resolver_is_preparing(resolver):
+            elif not wait_state["waited"] and cold_wait > 0 and _resolver_is_preparing(resolver):
                 waited_for_resolver = True
+                wait_state["waited"] = True
                 resolver_became_ready = _wait_for_resolver_if_preparing(resolver, cold_wait)
+    except BaseException as exc:
+        body_exc = exc
+        raise
     finally:
         if wait_cancel is not None:
             wait_cancel.set()
         if wait_pool is not None:
             wait_pool.shutdown(wait=True)
+        if wait_future is not None and not waited_for_resolver:
+            wait_exc = wait_future.exception()
+            if isinstance(wait_exc, SpicyEntitiesAudienceError):
+                raise wait_exc
+            if isinstance(wait_exc, TimeoutError) and not isinstance(
+                body_exc,
+                (SpicyEntitiesAudienceError, SpicyEntitiesIntegrityError, TimeoutError),
+            ):
+                raise wait_exc
 
     # Load ONLY the target entity's own kind table (pruned by org_kind when HostedResolver knows it).
     if entity_kind == "organization" and "organizations" in pub.tables:
