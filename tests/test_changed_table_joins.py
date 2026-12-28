@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 import threading
 from types import SimpleNamespace
+from typing import Any
 
 import duckdb
 import pyarrow as pa
@@ -319,8 +320,7 @@ def test_a_join_that_rewrites_its_key_is_left_out_of_the_catalog():
 
 def test_ddk_finds_no_left_out_join_in_the_table_contracts():
     """DDK adds a link for each contract foreign key the catalog doesn't list, which would bring these back."""
-    pytest.importorskip("ddk")
-    from ddk.publication import _extract_odcs_foreign_key_relationships
+    publication = pytest.importorskip("ddk.publication")
 
     from spicy_regs import ddk_bridge, odcs_contracts
 
@@ -330,9 +330,9 @@ def test_ddk_finds_no_left_out_join_in_the_table_contracts():
                for table in json.loads(path.read_text())["schema"]}
 
     def links():
-        tables = [SimpleNamespace(table_name=name, schema_obj=schema, withheld_columns=())
+        tables: list[Any] = [SimpleNamespace(table_name=name, schema_obj=schema, withheld_columns=())
                   for name, schema in schemas.items()]
-        return {link["id"] for link in _extract_odcs_foreign_key_relationships(
+        return {link["id"] for link in publication._extract_odcs_foreign_key_relationships(
             tables, {name: (schema, None) for name, schema in schemas.items()},
             {name: ddk_bridge._normalize_dataset_alias(name) for name in schemas},
             ddk_bridge._extract_ddk_relationships(tables), ddk_bridge.DEFAULT_CATALOG_ID)}
