@@ -99,6 +99,8 @@ ARCHIVE_S3_PINS = "s3://congressional-tech-raw/viewer-publications/pins/spicy-ge
 DOCSPEC_PINS_FORMAT = "docspec-fork-generation-pins"
 DDK_BRIDGE_POINTER = "ddk-catalogs/spicy-regs/current.json"
 DDK_BRIDGE_RELEASES_PREFIX = "ddk-catalogs/spicy-regs/releases"
+#: A release manifest names every table's files, so it outgrew the 1 MiB index limit (1,373,499 bytes on 2026-12-28).
+DDK_DOCUMENT_LIMIT = 16 * 1024 * 1024
 DDK_BRIDGE_CATALOG_ID = "urn:spicy-regs:catalog:public"
 DDK_LOCK_PINS_FORMAT = "ddk-release-lock-pins"
 _HEX64 = re.compile(r"[0-9a-f]{64}\Z")
@@ -701,7 +703,7 @@ def _read_ddk_release_manifest_refs(
     expected_lock_sha256: str | None = None,
 ) -> tuple[dict[str, str], dict[str, str]]:
     """Read, verify, and extract kept generation + snapshot refs from one DDK ``release.manifest.json``."""
-    stored = publication._get_bounded(client, bucket, manifest_key)
+    stored = publication._get_bounded(client, bucket, manifest_key, limit=DDK_DOCUMENT_LIMIT)
     if stored is None:
         raise publication.PublicationError(
             f"DDK catalog release {release_id[:12]} names a missing manifest: {manifest_key}"
@@ -737,7 +739,7 @@ def _read_ddk_release_manifest_refs(
         lock_key = lock_entry.get("remote_key")
         if not isinstance(lock_key, str) or not lock_key:
             raise publication.PublicationError(f"DDK release manifest {manifest_key} lock entry lacks remote_key")
-        stored_lock = publication._get_bounded(client, bucket, lock_key)
+        stored_lock = publication._get_bounded(client, bucket, lock_key, limit=DDK_DOCUMENT_LIMIT)
         if stored_lock is None:
             raise publication.PublicationError(f"DDK release lock object is missing: {lock_key}")
         actual_lock_sha = hashlib.sha256(stored_lock[0]).hexdigest()

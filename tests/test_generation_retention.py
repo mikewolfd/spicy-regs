@@ -522,6 +522,20 @@ def test_ddk_bridge_current_pointer_keeps_referenced_generation_past_keep_last(t
     assert not any(key.startswith("ddk-catalogs/") for key in record["delete"])
 
 
+def test_ddk_release_manifest_may_outgrow_the_index_limit(tmp_path, remote):
+    digests = _publish(_Base, tmp_path, remote, 5)
+    seeded = _seed_ddk_release(remote, release_id="1" * 64, family="base", digest=digests[0], write_pointer=False)
+    # Spaces keep it valid JSON; the live one passed 1 MiB with the 2026-12-06 catalog.
+    raw = remote.objects[seeded["manifest_key"]] + b" " * retention.publication.INDEX_LIMIT
+    remote.objects[seeded["manifest_key"]] = raw
+    remote.objects[retention.DDK_BRIDGE_POINTER] = json.dumps({
+        "release_id": "1" * 64,
+        "release_manifest": {"remote_key": seeded["manifest_key"], "sha256": hashlib.sha256(raw).hexdigest(),
+                             "size": len(raw)},
+    }).encode()
+    assert digests[0] in _kept(_plan(remote), "base")
+
+
 def test_ddk_bridge_missing_or_tampered_manifest_fails_closed(tmp_path, remote):
     digests = _publish(_Base, tmp_path, remote, 5)
     release_id = "2" * 64

@@ -35,6 +35,9 @@ VIEWER_RANGE_REQUEST_CAP = 256
 SCAN_RANGE_REQUEST_BUDGET = 240
 MAX_SCAN_TERMINAL_ROW_GROUPS = 48
 RANGE_REQUESTS_PER_ROW_GROUP = 3
+# The viewer walks the index to reach an offset, within a fixed read budget, then falls back to a scan.
+# On 2026-12-28 offset 1,000,000 of a 7,449,540-match key took 2.2 s; 2,000,000 fell back and timed out.
+MAX_INDEX_TERMINAL_MATCHES = 1_000_000
 READ_DETAIL_KEYS = (
     "accessPath",
     "rangeRequests",
@@ -197,14 +200,15 @@ def check_page(body, request, count, indexed, seconds):
     offset = request.get("offset", 0)
     size = min(count - offset, request["limit"])
     more = offset + size < count
-    # A non-final page reports a lower bound of one row beyond the page.
+    # The viewer gives a total only when it counted every match, which a page with more to come seldom needs.
+    total = body.get("total")
     if (
         body.get("returned") != size
         or len(body["rows"]) != size
         or body.get("hasMore") != more
         or body.get("continuation") != ("more" if more else "complete")
         or bool(body.get("nextCursor")) != more
-        or body.get("total") != min(count, offset + size + 1)
+        or (total != count and not (more and total is None))
     ):
         errors.append("row count or continuation differs from DuckDB")
     if any(normal(row[f["column"]]) != normal(f["value"]) for row in body["rows"] for f in request["filters"]):
@@ -250,7 +254,7 @@ def probe(client, node, cols, values, count, indexed, kind, offset=0, *, allow_b
         details = _read_details(body)
         if status == "ok" and has_more is not None:
             count_scope = "page" if has_more else "full"
-            total_kind = "lower_bound" if has_more else "exact"
+            total_kind = "exact" if body.get("total") is not None else None
         else:
             count_scope = None
             total_kind = None
@@ -496,7 +500,6 @@ def survey(client, db, cache_dir, snapshot, report):
                         "countVerification": "failed",
                         "exactCountVerified": False,
                         "verifiedTotal": None,
-                        "pageTotalLowerBound": None,
                         "terminalCheck": {"status": "failed", "reason": str(exc)},
                     }
                 )
@@ -522,11 +525,6 @@ def survey(client, db, cache_dir, snapshot, report):
             required = indexed or (prefixed and count <= 10_000)
             real_result = probe(client, node, cols, real, count, required, "real")
             results.append(real_result)
-            page_lower_bound = (
-                real_result.get("total")
-                if not real_result["errors"] and real_result.get("totalKind") == "lower_bound"
-                else None
-            )
             if real_result["errors"]:
                 count_verification = "failed"
                 exact_verified = False
@@ -537,6 +535,15 @@ def survey(client, db, cache_dir, snapshot, report):
                 exact_verified = True
                 verified_total = real_result.get("total")
                 terminal_check = {"status": "not_needed", "reason": "all matches fit on page 1"}
+            elif real_result["accessPath"] == "key-index" and count > MAX_INDEX_TERMINAL_MATCHES:
+                count_verification = "page_only"
+                exact_verified = False
+                verified_total = None
+                terminal_check = {
+                    "status": "skipped_budget",
+                    "reason": f"{count} matches exceed the index depth limit ({MAX_INDEX_TERMINAL_MATCHES})",
+                    "matchesLimit": MAX_INDEX_TERMINAL_MATCHES,
+                }
             elif real_result["accessPath"] == "key-index":
                 last_result = probe(client, node, cols, real, count, True, "last", count - 1)
                 results.append(last_result)
@@ -592,7 +599,6 @@ def survey(client, db, cache_dir, snapshot, report):
                 "countVerification": count_verification,
                 "exactCountVerified": exact_verified,
                 "verifiedTotal": verified_total,
-                "pageTotalLowerBound": page_lower_bound,
                 "terminalCheck": terminal_check,
             }
             if not absent_ok:
