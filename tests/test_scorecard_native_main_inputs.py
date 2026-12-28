@@ -137,3 +137,47 @@ def test_alias_omission_and_explicit_null_stay_receipt_checked(tmp_path):
     returned = json.loads(pq.ParquetFile(restored).read(columns=['other_names_json']).to_pylist()[0]['other_names_json'])
     assert returned == aliases
     assert 'first' not in returned[0] and returned[1]['first'] is None
+
+
+def test_published_congress_bills_accepts_bill_source_pointer_and_rejects_drift(tmp_path):
+    from spicy_regs.bill_source_pointers import write_pointers
+
+    records = [{'bill_id': '118-hr-42', 'subjects_json': '["energy"]', 'subject_count': '1'}]
+    raw = tmp_path / 'source.parquet'
+    columns = tuple(dict.fromkeys((*OFFICIAL_COLUMNS['congress_bills'], *records[0])))
+    pq.write_table(pa.Table.from_pylist(records, schema=pa.schema([(c, pa.string()) for c in columns])), raw)
+    base_subject = tmp_path / 'congress_bills_base.parquet'
+    to_public('congress_bills', raw, base_subject)
+    pointed = tmp_path / 'congress_bills.parquet'
+    write_pointers('congress_bills', base_subject, pointed)
+    assert pq.read_schema(pointed).names[-1] == 'source_sha256'
+
+    gen_dir = tmp_path / 'generation'
+    build_generation(gen_dir, family='official', files=[pointed], expected_keys=[pointed.name])
+    index = publication.publish_generation(gen_dir, client=Store(), bucket='test', prior_index=publication.empty_index())
+
+    expected = pq.ParquetFile(base_subject).read(columns=list(OFFICIAL_COLUMNS['congress_bills'])).to_pylist()
+    assert read_published_native_resolver_rows(index, 'congress_bills', [pointed]) == expected
+
+    # Negative control 1: wrong source_sha256 type must refuse.
+    wrong_type = tmp_path / 'congress_bills_wrong_type.parquet'
+    bad_tbl = pq.read_table(base_subject).append_column('source_sha256', pa.array([123], type=pa.int64()))
+    pq.write_table(bad_tbl, wrong_type)
+    with pytest.raises(ValueError, match='no supported receipt policy'):
+        read_published_native_resolver_rows(index, 'congress_bills', [wrong_type])
+
+    # Negative control 2: unexpected extra column must refuse.
+    extra_col = tmp_path / 'congress_bills_extra.parquet'
+    pq.write_table(pq.read_table(pointed).append_column('unexpected_col', pa.array(['x'])), extra_col)
+    with pytest.raises(ValueError, match='no supported receipt policy'):
+        read_published_native_resolver_rows(index, 'congress_bills', [extra_col])
+
+    # Negative control 3: mixed multi-member table (one base, one base+source_sha256) must refuse.
+    with pytest.raises(ValueError, match='no supported receipt policy'):
+        read_published_native_resolver_rows(index, 'congress_bills', [base_subject, pointed])
+
+    # Negative control 4: receipt-backed congress_bills (in etlReceipts.datasets) must reject trailing source_sha256.
+    receipt_index = deepcopy(index)
+    receipt_index['families']['official']['etlReceipts'] = {'datasets': ['congress_bills']}
+    with pytest.raises(ValueError, match='no supported receipt policy'):
+        read_published_native_resolver_rows(receipt_index, 'congress_bills', [pointed])

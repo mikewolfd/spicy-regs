@@ -46,17 +46,41 @@ def read_published_native_resolver_rows(
     This path admits exact native schemas, bytes and populations, and does not
     claim to revalidate source receipts or reconstruct the original source row.
     """
-    from spicy_regs.congress_receipts import input_policy
+    from spicy_regs.bill_source_pointers import DESCRIPTIONS as BILL_SOURCE_POINTERS, POINTER as BILL_SOURCE_POINTER
+    from spicy_regs.congress_receipts import input_policy, policy
+    from spicy_regs.etl_receipts import receipt_policies
     from spicy_regs.local_data import file_signature, file_state_from_stat
+    from spicy_regs.policy_migrations import earlier_policies
+    from spicy_regs.subject_catalog import policies
     if name not in PROJECTED_NATIVE_OFFICIAL_TABLES:
         raise ValueError("Resolver main-field reads are not qualified for: " + name)
     owner = publication.table_owner(snapshot, name + ".parquet")
+    is_published_input = owner is not None and published_input(owner[1], name)
     if owner is None or (name not in owner[1].get("etlReceipts", {}).get("datasets", ())
-                         and not published_input(owner[1], name)):
+                         and not is_published_input):
         raise ValueError("Resolver main-field reads require a selected native publication")
     # The installed schema or an earlier one the ledger records: a table that promoted columns still reads its
-    # generations from before (policy_migrations).
-    schema = input_policy(name, tuple(path.resolve(strict=True) for path in paths)).subject_schema
+    # generations from before (policy_migrations). Receipt-retired native bill tables may also carry the trailing
+    # source_sha256 pointer appended by bill_source_pointers.retain_pointers, uniformly across every member.
+    resolved_paths = tuple(path.resolve(strict=True) for path in paths)
+    if is_published_input:
+        selected = policy(name)
+        schema = None
+        for candidate in (*receipt_policies(selected), *earlier_policies(policies()[name])):
+            base = candidate.subject_schema
+            targets = (base, base.append(BILL_SOURCE_POINTER)) if name in BILL_SOURCE_POINTERS else (base,)
+            for target in targets:
+                if not resolved_paths or all(
+                    pq.read_schema(path).equals(target, check_metadata=False) for path in resolved_paths
+                ):
+                    schema = target
+                    break
+            if schema is not None:
+                break
+        if schema is None:
+            raise ValueError(f"{name}: subject schema has no supported receipt policy")
+    else:
+        schema = input_policy(name, resolved_paths).subject_schema
     members = publication.table_members(
         snapshot,
         name + ".parquet",
