@@ -109,7 +109,8 @@ RAW_ROOT_ENV = "SPICYGOV_RAW_ROOT"
 SHRINK_OVERRIDES = ("R2_ALLOW_SHRINK", "R2_MIN_SIZE_RATIO")
 #: Free space that ``publish-local-generation --dry-run`` must leave on the target volume (40 GiB).
 DRY_RUN_FREE_FLOOR_BYTES = 40 * 1024**3
-#: Maximum evidence blob size (50 MiB) admitted into R2 ``source-evidence/blobs/`` without explicit override.
+#: Maximum evidence blob size (50 MiB) published in ``source-evidence/blobs/`` without explicit override. Larger
+#: files belong in the private bucket (``raw_copies``).
 BULK_EVIDENCE_BLOB_LIMIT_BYTES = BULK_ARCHIVE_HASH_ONLY_BYTES
 
 

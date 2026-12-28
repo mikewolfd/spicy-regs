@@ -68,6 +68,10 @@ jobs:
       - name: Install pinned dependencies
         run: uv sync --frozen
 
+      - name: Set large source files aside
+        if: ${{ !inputs.skip_upload }}
+        run: echo "RAW_COPY_DIR=$RUNNER_TEMP/raw-copies" >> "$GITHUB_ENV"
+
       - name: Retain invocation scope
         env:
           WORKFLOW_INPUTS: ${{ toJSON(inputs) }}
@@ -481,3 +485,14 @@ jobs:
             output/publish-receipt/
           if-no-files-found: ignore
           retention-days: 30
+
+      - name: Keep the large source files privately
+        # Published evidence leaves these files out. A failure here never undoes or stops the refresh.
+        if: ${{ !cancelled() && env.RAW_COPY_DIR != '' }}
+        continue-on-error: true
+        timeout-minutes: 90
+        env:
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+        run: TMPDIR="$RUNNER_TEMP" uv run --frozen raw-copies upload "$RAW_COPY_DIR"

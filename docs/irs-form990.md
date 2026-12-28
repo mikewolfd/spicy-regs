@@ -70,7 +70,8 @@ reviewed CSV digest and preserves its membership in both legacy-year searches.
      sequentially (`max_workers=1`) under `policy="hash_only"` into one private temporary file at a
      time, parsed via single-pass Expat `scan_form990_return()`, and unlinked immediately before the
      next ZIP. Already-retained local ZIPs (such as `2023_TEOS_XML_01A.zip`) are also reused in
-     place under `policy="hash_only"` so bulk ZIPs are never uploaded to R2 evidence.
+     place under `policy="hash_only"` so bulk ZIPs are never published as evidence.
+     The scheduled run keeps [private copies](raw-copies.md).
    - **Checkpoints & year-level resume:** `checkpoints/<year>.json` records per-ZIP progress audit
      state (`completed_zips`, `pending_zips`, dispositions, and peak RSS) for operational tracking.
      Legacy checkpoints and year summaries include the `index_matching` version and fingerprints

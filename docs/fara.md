@@ -6,7 +6,7 @@ bulk exports (`Registrants`, `ForeignPrincipals`, `RegistrantDocs`, and
 `run-rollup-fara`. Bulk index publication is decoupled from per-URL PDF downloads,
 reads each DOJ ZIP once in a single pass, publishes receipts-free with
 `policy="hash_only"` source evidence (so raw bulk ZIPs are never duplicated into
-R2 `source-evidence/blobs/`), and exits unchanged when all four export SHA-256
+published `source-evidence/blobs/`; [private copies](raw-copies.md) are kept), and exits unchanged when all four export SHA-256
 digests match the live generation.
 
 DOJ's production XML bulk exports (`FARA_All_{Registrants,ForeignPrincipals,RegistrantDocs,ShortForms}.xml.zip`)
