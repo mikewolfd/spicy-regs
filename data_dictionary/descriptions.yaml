@@ -17042,6 +17042,11 @@ tables:
       profit under one is not always comparable with the other. A bank or insurer
       can report revenue under a concept that isn't read here, so a missing
       figure does not mean it reported none.
+      The SEC's own file holds no `ifrs-full` figure from filings made after
+      April 3, 2026, seen on December 27, 2026, while US ones run to that week.
+      So the newest annual report of companies such as Toyota and TSMC is
+      missing here. Some companies, such as TSMC, report one figure in two
+      currencies.
     measured_on: '2026-12-27'
     grain: >-
       One figure in one filing.
