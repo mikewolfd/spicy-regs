@@ -403,8 +403,9 @@ def test_the_scheduled_rollup_reads_details_and_reports_a_failed_page(tmp_path, 
     {"topics": "Health"},
     {"formats": [{"format": 123, "url": "https://example.test/r2.pdf"}]},
     {"relatedMaterials": [{"url": "https://a.test", "URL": "https://b.test"}]},
+    {"relatedMaterials": [{"url": "https://example.test", "congress": 10**30, "number": "1", "title": None, "type": "PUB"}]},
     {"summary": {"unexpected": "object"}},
-], ids=["author-string-item", "authors-string", "topics-string", "format-int", "conflicting-url-case", "summary-dict"])
+], ids=["author-string-item", "authors-string", "topics-string", "format-int", "conflicting-url-case", "congress-overflow", "summary-dict"])
 def test_malformed_detail_page_preserves_prior_and_publishes_healthy_reports(scheduled, malformed):
     """One malformed CRS detail page must fail only that row inside the scheduled guard (#609)."""
     refresh, add, pages, asked, listed = scheduled
@@ -414,11 +415,9 @@ def test_malformed_detail_page_preserves_prior_and_publishes_healthy_reports(sch
     prior_r2 = rows["R2", "2026-10-01"]
     assert prior_r2["detail_state"] == "ok" and coverage["detail_failed"] == 0
 
-    # New report R4 arrives healthy alongside a malformed retry on R2 (and a malformed new report R5).
+    # New healthy report R4 arrives alongside malformed new report R5.
     add("R4", "2026-10-02", summary="Healthy report R4")
     add("R5", "2026-10-02", **malformed)
-    # Use a fresh updateDate? No — retry R2 at the same coordinate by clearing its prior attempt?
-    # Trigger R2's direct _apply_detail guard AND R5's scheduled-pass guard in the same build.
     rows, coverage = refresh()
     assert rows["R4", "2026-10-02"]["detail_state"] == "ok"
     assert rows["R4", "2026-10-02"]["summary"] == "Healthy report R4"

@@ -56,7 +56,7 @@ class World:
         monkeypatch.setattr(pipeline, "bulk_status_budget",
                             lambda: type(budget)(max_requests=1, max_bytes=10**7, timeout_seconds=5,
                                                  min_request_interval_seconds=0))
-        monkeypatch.setattr(congress_scope.time, "sleep", lambda _: None)
+        monkeypatch.setattr(congress_scope, "_sleep", lambda _: None)
         monkeypatch.setattr(rollups.AmendmentCosponsorsRollup, "transport", httpx.MockTransport(self.serve))
         monkeypatch.setattr(rollups.AmendmentCosponsorsRollup, "today", today)
         monkeypatch.setattr(CaptureEvidence, "inherited_event", lambda _, event, **match: self.inherited(event, **match))
@@ -278,7 +278,7 @@ def _publish_real_prior(tmp_path, monkeypatch, *, govinfo, hash_only=False):
         "bulk_status_budget",
         lambda: type(budget)(max_requests=1, max_bytes=10**7, timeout_seconds=5, min_request_interval_seconds=0),
     )
-    monkeypatch.setattr(congress_scope.time, "sleep", lambda _: None)
+    monkeypatch.setattr(congress_scope, "_sleep", lambda _: None)
     monkeypatch.setattr(rollups.AmendmentCosponsorsRollup, "today", MIDTERM)
     if hash_only:
         # Senate fixture ZIPs are ~9 KB while the 14 empty folders and rollup metadata blob are <5 KB,
@@ -402,14 +402,41 @@ def _publish_real_prior(tmp_path, monkeypatch, *, govinfo, hash_only=False):
     return store, index, requested_paths, cos_ev.artifact_dir
 
 
+def _publish_amendments(tmp_path, store, index, amendment_ids, *, subdir="fam-amendments-v2"):
+    """Publish a new ``amendments`` generation into ``store`` and return the updated index."""
+    from spicy_regs import generations as gen_mod
+    from spicy_regs.contract_types import described_schema
+    from spicy_regs.sources import publication
+
+    fam_dir = tmp_path / subdir
+    fam_dir.mkdir()
+    pq.write_table(pa.table({"amendment_id": sorted(amendment_ids)}), fam_dir / "amendments.parquet")
+    fam_ev = CaptureEvidence(fam_dir / "ev", "amendments")
+    fam_ev.event("seed", note="amendments-update")
+    fam_ev.seal(outcome="build-complete")
+    fam_ev.finish()
+    gen_mod.build_generation(
+        fam_dir / "generation",
+        family="amendments",
+        files=[fam_dir / "amendments.parquet"],
+        expected_keys=("amendments.parquet",),
+        schemas={"amendments": described_schema(pa.schema([("amendment_id", pa.string())]))},
+        inputs=fam_ev.inputs(),
+    )
+    return publication.publish_generation(
+        fam_dir / "generation", client=store, bucket="fixture", prior_index=index,
+        evidence_directories=(fam_ev.artifact_dir,),
+    )
+
+
 def test_unchanged_rerun_against_real_prior_generation_does_not_republish(tmp_path, monkeypatch):
-    """Recording join parents in _prime prevents a spurious republish the night after a change (#608)."""
+    """Verification-only join reads keep spec.parents empty so unchanged nights never republish (#608)."""
     from spicy_regs.sources import publication
 
     govinfo = folders(118, [f"A{n:06}" for n in range(40)]) | folders(119, [f"A{n:06}" for n in range(40)])
     store, index, requested_paths, _ = _publish_real_prior(tmp_path, monkeypatch, govinfo=govinfo)
 
-    # Night 1: real rollup run with one changed ZIP publishes with real _SELECTION_EVENT and join parents.
+    # Night 1: real rollup run with one changed ZIP checks joins without recording members/amendments as parents.
     govinfo[119, "s"] = senate(119, [f"A{n:06}" for n in range(40)] + ["NEW0001"])
     run1_dir = tmp_path / "change-run"
     rollups.AmendmentCosponsorsRollup(output_dir=run1_dir, skip_upload=False).run()
@@ -417,12 +444,18 @@ def test_unchanged_rerun_against_real_prior_generation_does_not_republish(tmp_pa
     index = publication.parse_index(store.objects[publication.INDEX_V2_KEY])
     prefix = index["families"][pipeline.FAMILY]["prefix"].rstrip("/")
     prior_root = json.loads(store.objects[f"{prefix}/artifact.json"])
-    assert set(prior_root["spec"]["parents"]) == {"members.parquet", "amendments.parquet"}
+    assert prior_root["spec"].get("parents", {}) == {}
+
+    # Advance amendments.parquet overnight (matching rollup-amendments.yml running before cosponsors).
+    _publish_amendments(
+        tmp_path, store, index,
+        {"118-samdt-1", "119-samdt-1", "119-samdt-2"},
+    )
     store.writes.clear()
     requested_paths.clear()
     before_objects = dict(store.objects)
 
-    # Night 2: no ZIP changed; must skip publishing completely instead of republishing with parents={}.
+    # Night 2: no ZIP changed even though amendments.parquet moved; must build 0 generations and write nothing.
     run2_dir = tmp_path / "unchanged-run"
     rollups.AmendmentCosponsorsRollup(output_dir=run2_dir, skip_upload=False).run()
     assert generations(run2_dir) == []

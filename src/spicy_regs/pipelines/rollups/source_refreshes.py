@@ -258,7 +258,6 @@ class AmendmentCosponsorsRollup(SourceRefreshRollup):
     """
 
     name = amendment_cosponsors.FAMILY
-    inputs = ("members.parquet", "amendments.parquet")
     output = f"{amendment_cosponsors.TABLE}.parquet"
     #: The day the run takes as today; ``None`` reads the clock.
     today: date | None = None
@@ -306,10 +305,14 @@ class AmendmentCosponsorsRollup(SourceRefreshRollup):
         archives = amendment_cosponsors.selected_archives({"archives": list((held | changed).values())})
         (published,) = self.published_tables(output_dir / "published")
         table, _ = amendment_cosponsors.retain_and_build(archives, output_dir, evidence, evidence.store)
-        joined = {name: output_dir / f"{name}.parquet" for name in ("members", "amendments")}
-        for path in joined.values():
-            if not path.exists() and not r2.download(path.name, path):
-                raise RuntimeError(f"{self.name}: published {path.name} is required to check the refresh")
+        # members and amendments only validate joins on changed ZIPs; reading them outside
+        # recorded_reads keeps spec.parents consistently empty so unchanged-ZIP nights never
+        # republish or stamp unverified parent pins when amendments advances daily.
+        joined = {name: output_dir / "published" / f"{name}.parquet" for name in ("members", "amendments")}
+        with r2.unrecorded_reads():
+            for path in joined.values():
+                if not r2.download(path.name, path):
+                    raise RuntimeError(f"{self.name}: published {path.name} is required to check the refresh")
         replaced = {folder: (held[folder]["sha256"], archive["sha256"])
                     for folder, archive in changed.items() if folder in held}
         added = [archive["sha256"] for folder, archive in changed.items() if folder not in held]

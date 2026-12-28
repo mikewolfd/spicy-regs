@@ -58,6 +58,16 @@ def recorded_reads() -> Iterator[dict[str, dict]]:
         _reads.reset(token)
 
 
+@contextmanager
+def unrecorded_reads() -> Iterator[None]:
+    """Pause :func:`recorded_reads` for verification-only downloads that are not build parents."""
+    token = _reads.set(None)
+    try:
+        yield
+    finally:
+        _reads.reset(token)
+
+
 def note_read(key: str, *, sha256: str, byte_size: int) -> None:
     """Note a read of ``key`` at the bytes ``sha256`` and ``byte_size`` name, while :func:`recorded_reads` is active.
 

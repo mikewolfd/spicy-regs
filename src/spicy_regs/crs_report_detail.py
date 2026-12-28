@@ -152,6 +152,8 @@ def detail_array(name: str, value: Any) -> list | None:
             valid = raw is None or (type(raw) is int if pa.types.is_integer(dtype) else isinstance(raw, str))
             if not valid:
                 raise GovernmentShapeError(f"CRS {name}.{field}: unsupported value type")
+            if raw is not None and pa.types.is_integer(dtype) and not -(2**63) <= raw < 2**63:
+                raise GovernmentShapeError(f"CRS {name}.{field}: integer exceeds BIGINT")
             shaped[field] = raw
         result.append(shaped)
     return result

@@ -32,6 +32,8 @@ _T = TypeVar("_T")
 GOVINFO_TRANSIENT_RETRY_DELAYS_SECONDS: tuple[float, ...] = (60.0, 120.0)
 #: Single wait before re-requesting a GovInfo bulk ZIP that failed ZIP parsing.
 MALFORMED_ARCHIVE_WAIT_SECONDS = 60.0
+#: Module-local sleep seam so tests can stub delays without mutating stdlib ``time.sleep``.
+_sleep: Callable[[float], None] = time.sleep
 
 #: Congress 1 convened in 1789 and each runs two calendar years, session 1 in
 #: the odd year. This is the inverse of the rule ``spicy_docs.sources.congress
@@ -123,7 +125,7 @@ def retry_govinfo_archive(
     """
     from spicy_docs.sources.congress.bill_status import BillSourceError
 
-    wait = time.sleep if sleep is None else sleep
+    wait = _sleep if sleep is None else sleep
     transport_attempt = 0
     malformed_retried = False
     while True:
