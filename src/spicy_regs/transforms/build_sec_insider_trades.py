@@ -181,11 +181,12 @@ WITH amended AS (
     FROM rows WHERE is_amendment
 )
 SELECT *,
-    -- A corrected report repeats the trade with the same share count or the same price.
+    -- A corrected report repeats the trade with the same share count or the same price. The quarterly files round both.
     EXISTS (FROM amended a WHERE a.issuer_cik = rows.issuer_cik AND a.owner_cik = rows.owner_cik
         AND a.trade_date = rows.trade_date AND a.trade_code = rows.trade_code
         AND (a.filing_date, a.accession) > (rows.filing_date, rows.accession)
-        AND (a.shares = rows.shares OR a.price_per_share = rows.price_per_share)) AS is_restated
+        AND (round(a.shares, 2) = round(rows.shares, 2)
+            OR round(a.price_per_share, 2) = round(rows.price_per_share, 2))) AS is_restated
 FROM rows
 """
 

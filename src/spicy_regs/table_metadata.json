@@ -29446,8 +29446,8 @@
     "label": "Stock trades by company insiders",
     "summary": "Shares that directors, officers and owners of more than 10% of a company bought, sold, received or gave away, as they reported them to the Securities and Exchange Commission since 2023.",
     "grain": "One trade in one report.",
-    "technical_notes": "From the SEC's quarterly Insider Transactions Data Sets (Forms 3, 4 and 5 and their amendments), non-derivative transactions only. Options and other derivatives, holdings without a trade, footnotes and home addresses are left out. Trades reported jointly in separate filings appear once per filing.",
-    "coverage": "Window. Reports filed since 2023-01-01, through the last quarter the SEC has published. The SEC publishes a quarter after it ends, so the newest trades can be about three months old.",
+    "technical_notes": "From the SEC's quarterly Insider Transactions Data Sets (Forms 3, 4 and 5 and their amendments) and, for the days after the last of them, from each Form 4 and 5 in the SEC's daily lists. Non-derivative transactions only. Options and other derivatives, holdings without a trade, footnotes and home addresses are left out. Trades reported jointly in separate filings appear once per filing.",
+    "coverage": "Window. Reports filed since 2023-01-01, through the last business day the update read. It runs Tuesday to Saturday mornings, so a trade appears the day after its report. Insiders have two business days to report a trade.",
     "kind": "window",
     "measured_on": "2026-12-27",
     "data_quality": null,
@@ -29475,7 +29475,7 @@
       {
         "column_name": "trade_number",
         "column_type": "BIGINT",
-        "description": "The SEC's number for this trade line, unique within the report."
+        "description": "Number of this trade line, unique within the report. The SEC's own number in rows from its quarterly files, and the line's place in the report in newer rows, so it changes when a quarterly file replaces them."
       },
       {
         "column_name": "form",
@@ -29550,7 +29550,7 @@
       {
         "column_name": "nature_of_ownership",
         "column_type": "VARCHAR",
-        "description": "How the shares are held when not directly, as typed in the report."
+        "description": "How the shares are held when not directly, as typed in the report. In some reports with several trades, the SEC's quarterly files put it on the wrong one."
       },
       {
         "column_name": "is_planned_10b5_1",
@@ -29595,22 +29595,22 @@
       {
         "column_name": "quarter",
         "column_type": "VARCHAR",
-        "description": "The SEC quarterly file the row comes from (YYYYqN)."
+        "description": "Quarter in which the report was filed (YYYYqN)."
       },
       {
         "column_name": "source_sha256",
         "column_type": "VARCHAR",
-        "description": "SHA-256 of that file."
+        "description": "SHA-256 of the file the row was read from."
       },
       {
         "column_name": "source_url",
         "column_type": "VARCHAR",
-        "description": "Address of that file."
+        "description": "Address of that file, which is the SEC's ZIP for the quarter or, for newer days, the report itself."
       },
       {
         "column_name": "observed_at",
         "column_type": "VARCHAR",
-        "description": "When the file was downloaded."
+        "description": "When the file was read."
       }
     ],
     "subject": "reference",

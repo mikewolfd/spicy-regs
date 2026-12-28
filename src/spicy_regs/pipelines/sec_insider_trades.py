@@ -84,7 +84,10 @@ def build(
                 parser_version="sec-insider-trades-v2:sha256:" + code,
                 policy_decision_id="sec-insider-trades-hash-only",
             )
-            receipt = owner.retain_file(path, stage=stage, raw_source=True, original_location=url, observed_at=stamp)
+            # A day's file holds only what sec_insider_daily read from the reports, so it is not an original.
+            receipt = owner.retain_file(
+                path, stage=stage, raw_source=quarter <= newest, original_location=url, observed_at=stamp
+            )
             files.append(transform.TradeFile(quarter, path, receipt["sha256"], url, is_whole_quarter=quarter <= newest))
         table, count = transform.build_table(files, output_dir / "candidate", observed_at=stamp, published=published)
         evidence.retain_bytes(
