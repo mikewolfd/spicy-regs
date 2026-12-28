@@ -493,11 +493,10 @@ JOINS: tuple[Join, ...] = (
     _join("committee_assignments", "bioguide_id", "members", "bioguide_id", 532, 0),
     _join("member_votes", "vote_id", "roll_call_votes", "vote_id", 23_358, 0),
     _join("committee_assignments", "system_code", "committees", "system_code", 163, 5, "design",
-          "28 seats have no Congress.gov code to join and are never matched by name: 25 House seats on the "
-          "Clerk's joint committees EC00, IT00, JL00 and JP00 (typed joint with no Congress.gov code, so they keep "
-          "the legacy hs spelling; the Joint Economic Committee has three Congress.gov codes) and 3 Senate seats on "
-          "JSIK00, the 2024 inaugural committee, which Congress.gov lists in no Congress. Receipt "
-          "join-gaps-2026-09-26/e/."),
+          "Seats on a body with no Congress.gov code join nothing and are never matched by name: jsik00, the 2024 "
+          "inaugural committee, and hsba00-tf-terrorism-financing, a House task force of the 114th Congress. The "
+          "2026-09-26 baseline predates the task force's rows and counts the Clerk's joint committees EC00, IT00, "
+          "JL00 and JP00, which now have their Congress.gov codes. Receipt join-gaps-2026-09-26/e/."),
     _join("bill_committees", "system_code", "committees", "system_code", 255, 0,
           reason="Complete once committees lists every Congress: the 108th-117th backfill named 78 codes on no 119th "
                  "list. Measured on a local committee-rosters run over the live children (receipt "

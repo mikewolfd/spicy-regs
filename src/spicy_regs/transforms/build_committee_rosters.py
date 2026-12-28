@@ -506,12 +506,6 @@ def _directory_rows(
     return rows, entries
 
 
-#: The House file's joint committees, which the shaper spells with the standing prefix for a Congress other than
-#: the 119th, under the joint codes the directory rows and congressional-tech use (JEC is ``jsec00``, owner decision
-#: 2026-11-08; the others are the shaper's own verified 119th Congress mapping). ``committee_code`` keeps the literal.
-ARCHIVED_JOINT_CODES = {"hsec00": "jsec00", "hsit00": "jstx00", "hsjl00": "jslc00", "hsjp00": "jspr00"}
-
-
 def _archived_chamber_rows(rosters: RosterSource, congress: int, evidence) -> list[dict]:
     """Both chamber files as the Internet Archive captured them during ``congress``, retained like any source."""
     stamps = ARCHIVED_CHAMBER_FILES[congress]
@@ -526,8 +520,7 @@ def _archived_chamber_rows(rosters: RosterSource, congress: int, evidence) -> li
             continue
         for assignment in member.assignments:
             row = shape_house_assignment(member, assignment, roster=house.roster, observed_at=house.capture.observed_at)
-            code = ARCHIVED_JOINT_CODES.get(str(row["system_code"]), row["system_code"])
-            rows.append(row | {"system_code": code, "source_granule": house.capture.resolved_url})
+            rows.append(row | {"source_granule": house.capture.resolved_url})
     for senator in senate.roster.senators:
         for assignment in senator.committees:
             row = shape_senate_assignment(

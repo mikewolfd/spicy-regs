@@ -12,6 +12,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any, cast
 
 import pyarrow.parquet as pq
 import pytest
@@ -307,6 +308,23 @@ def test_a_capture_replaces_its_chambers_seats_and_leaves_earlier_congresses(tmp
     assert [r["congress"] for r in rows if r["bioguide_id"] == "X000003"] == ["118"], (
         "an earlier Congress keeps its last capture"
     )
+
+
+def test_an_archived_house_files_joint_seats_have_the_directorys_codes():
+    """A seat the 118th's directory lists too is then one row, not a second under ``hsec00`` (decided 2026-11-08)."""
+    body = HOUSE_XML.replace(b"<congress-num>119<", b"<congress-num>118<")
+    for standing, joint in ((b"II00", b"EC00"), (b"PW00", b"IT00"), (b"AG00", b"JL00"), (b"AS00", b"JP00")):
+        body = body.replace(b'<committee comcode="%s" rank' % standing, b'<committee comcode="%s" rank' % joint)
+    archived = SimpleNamespace(
+        roster=parse_house_member_data(body, congress=118), capture=SimpleNamespace(observed_at="", resolved_url="")
+    )
+    senate = SimpleNamespace(roster=SimpleNamespace(senators=()), capture=archived.capture)
+    rosters = SimpleNamespace(acquire_house=lambda **_: archived, acquire_senate=lambda **_: senate)
+    rows = bcr._archived_chamber_rows(cast(Any, rosters), 118, None)
+    assert {(row["committee_code"], row["system_code"]) for row in rows if row["committee_code"] in
+            ("EC00", "IT00", "JL00", "JP00")} == {
+        ("EC00", "jsec00"), ("IT00", "jstx00"), ("JL00", "jslc00"), ("JP00", "jspr00"),
+    }  # fmt: skip
 
 
 def test_a_file_not_established_keeps_its_chambers_prior_seats(tmp_path):
