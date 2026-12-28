@@ -5,6 +5,7 @@ from hashlib import file_digest, sha256
 from itertools import zip_longest
 from pathlib import Path
 
+import pyarrow as pa
 import pyarrow.parquet as pq
 
 from spicy_regs.congress_receipts import CongressInput, write_congress_dataset
@@ -27,6 +28,42 @@ def published_input(entry: Mapping, name: str) -> bool:
     return name in retired_receipt_datasets() and name not in entry.get("etlReceipts", {}).get("datasets", ())
 
 
+def published_native_schema_targets(
+    name: str,
+    bases: Sequence[pa.Schema],
+    *,
+    allow_bill_pointer: bool,
+) -> tuple[pa.Schema, ...]:
+    """Return concrete native schemas permitted for ``name`` (one must match uniformly across every member).
+
+    Receipt-retired native bill tables may carry the trailing ``source_sha256`` column appended by
+    ``bill_source_pointers.retain_pointers``, never mixed across members of the same table.
+    """
+    from spicy_regs.bill_source_pointers import DESCRIPTIONS as BILL_SOURCE_POINTERS, POINTER as BILL_SOURCE_POINTER
+
+    targets: list[pa.Schema] = []
+    include_pointer = allow_bill_pointer and name in BILL_SOURCE_POINTERS
+    for base in bases:
+        targets.append(base)
+        if include_pointer:
+            targets.append(base.append(BILL_SOURCE_POINTER))
+    return tuple(targets)
+
+
+def match_published_native_schema(
+    name: str,
+    bases: Sequence[pa.Schema],
+    paths: Sequence[Path],
+    *,
+    allow_bill_pointer: bool,
+) -> pa.Schema | None:
+    """Return one concrete native schema matching every member uniformly, or ``None``."""
+    for target in published_native_schema_targets(name, bases, allow_bill_pointer=allow_bill_pointer):
+        if not paths or all(pq.read_schema(path).equals(target, check_metadata=False) for path in paths):
+            return target
+    return None
+
+
 def read_published_native_resolver_rows(
     snapshot,
     name,
@@ -46,7 +83,6 @@ def read_published_native_resolver_rows(
     This path admits exact native schemas, bytes and populations, and does not
     claim to revalidate source receipts or reconstruct the original source row.
     """
-    from spicy_regs.bill_source_pointers import DESCRIPTIONS as BILL_SOURCE_POINTERS, POINTER as BILL_SOURCE_POINTER
     from spicy_regs.congress_receipts import input_policy, policy
     from spicy_regs.etl_receipts import receipt_policies
     from spicy_regs.local_data import file_signature, file_state_from_stat
@@ -65,18 +101,10 @@ def read_published_native_resolver_rows(
     resolved_paths = tuple(path.resolve(strict=True) for path in paths)
     if is_published_input:
         selected = policy(name)
-        schema = None
-        for candidate in (*receipt_policies(selected), *earlier_policies(policies()[name])):
-            base = candidate.subject_schema
-            targets = (base, base.append(BILL_SOURCE_POINTER)) if name in BILL_SOURCE_POINTERS else (base,)
-            for target in targets:
-                if not resolved_paths or all(
-                    pq.read_schema(path).equals(target, check_metadata=False) for path in resolved_paths
-                ):
-                    schema = target
-                    break
-            if schema is not None:
-                break
+        candidates = (*receipt_policies(selected), *earlier_policies(policies()[name]))
+        schema = match_published_native_schema(
+            name, [c.subject_schema for c in candidates], resolved_paths, allow_bill_pointer=True
+        )
         if schema is None:
             raise ValueError(f"{name}: subject schema has no supported receipt policy")
     else:

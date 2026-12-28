@@ -167,7 +167,7 @@ def selected_native_rows(
     """
     from spicy_regs.congress_receipts import policy as congress_policy
     from spicy_regs.local_data import file_signature, file_state_from_stat
-    from spicy_regs.scorecards.analysis_inputs import published_input
+    from spicy_regs.scorecards.analysis_inputs import published_input, published_native_schema_targets
     from spicy_regs.scorecards.etl import POLICIES
     from spicy_regs.sources import publication
 
@@ -175,8 +175,9 @@ def selected_native_rows(
                     "scorecard_methodologies", "bill_cosponsors"}:
         raise ValueError("Unsupported action-comparison native input")
     owner = publication.table_owner(snapshot, name + ".parquet")
+    is_published_input = owner is not None and published_input(owner[1], name)
     if owner is None or (name not in owner[1].get("etlReceipts", {}).get("datasets", ())
-                         and not published_input(owner[1], name)):  # member_votes publishes none (ss-vse3)
+                         and not is_published_input):  # member_votes publishes none (ss-vse3)
         raise ValueError("Action comparison requires selected native inputs")
     members = publication.table_members(
         snapshot,
@@ -191,6 +192,10 @@ def selected_native_rows(
     if not paths or len(paths) != len(members):
         raise ValueError("Action comparison requires every selected native member")
     policy = POLICIES[name] if name in POLICIES else congress_policy(name)
+    allowed_schemas = published_native_schema_targets(
+        name, (policy.subject_schema,), allow_bill_pointer=is_published_input
+    )
+    schema = None
     rows, population = [], 0
     selected = pa.array(sorted(values), type=pa.string())
     for path, member in zip(paths, members, strict=True):
@@ -202,7 +207,12 @@ def selected_native_rows(
         if digest != member.sha256 or retained.stat().st_size != member.byte_size:
             raise ValueError("Action-comparison input differs from its immutable pin")
         with pq.ParquetFile(retained) as source:
-            if not source.schema_arrow.equals(policy.subject_schema, check_metadata=False):
+            if schema is None:
+                schema = next(
+                    (target for target in allowed_schemas if source.schema_arrow.equals(target, check_metadata=False)),
+                    None,
+                )
+            if schema is None or not source.schema_arrow.equals(schema, check_metadata=False):
                 raise ValueError("Action-comparison input differs from its native schema")
             for batch in source.iter_batches(batch_size=2000, columns=list(columns)):
                 population += batch.num_rows
