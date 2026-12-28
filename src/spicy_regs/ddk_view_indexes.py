@@ -104,16 +104,40 @@ def publish_index(view: str, folder: Path, client: Any, bucket: str, fetch: Call
         raise ValueError(f"The public index of {view} differs from the one selected")
 
 
+def _from_trial(folder: Path, fetch: Callable[..., bytes]) -> Callable[..., bytes]:
+    """Read the federation from a trial refresh's output, and everything else from the public site."""
+    base = FEDERATION_URL.removesuffix("current.json")
+    if not (folder / "current.json").is_file():
+        raise ValueError(f"No federation in {folder}")
+
+    def read(url: str, *limit: int) -> bytes:
+        name = url.removeprefix(base)
+        if name != url and (folder / name).is_file():
+            return (folder / name).read_bytes()
+        return fetch(url, *limit)
+
+    return read
+
+
 def refresh_indexes(
     output: Path,
     *,
     publish: bool = False,
+    trial: Path | None = None,
     fetch: Callable[..., bytes] = read_public,
     files: Any = None,
     client: Any = None,
     bucket: str = r2.VERIFIED_BUCKET,
 ) -> list[dict[str, Any]]:
-    """Bring the index of every combined view in the published federation up to date."""
+    """Bring the index of every combined view in the published federation up to date.
+
+    ``trial`` is the output of a refresh that selected nothing. The live federation still names the catalogs from
+    before it, so a check against that one would fail as soon as a catalog had published.
+    """
+    if trial is not None:
+        if publish:
+            raise ValueError("An index is published only for the published federation")
+        fetch = _from_trial(trial, fetch)
     profile = federation_refresh.load_published_profile(FEDERATION_URL, fetch=fetch)
     # The manifest, unlike the profile, leaves out a view whose tables are gone.
     manifest, _ = federation_refresh._previous(
@@ -161,8 +185,9 @@ def main(argv: Sequence[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", required=True, type=Path)
     parser.add_argument("--publish", action="store_true", help="Upload and select each index that changed")
+    parser.add_argument("--trial", type=Path, help="Check against this unpublished federation refresh's output")
     args = parser.parse_args(argv)
-    print(json.dumps(refresh_indexes(args.output, publish=args.publish), sort_keys=True))
+    print(json.dumps(refresh_indexes(args.output, publish=args.publish, trial=args.trial), sort_keys=True))
 
 
 if __name__ == "__main__":

@@ -118,3 +118,33 @@ def test_a_catalog_newer_than_the_federation_stops_the_build(tmp_path, store, fe
     with pytest.raises(ValueError, match="Refresh the federation first"):
         indexes.refresh_indexes(tmp_path, fetch=public(store))
     assert store.put_log == []
+
+
+def test_a_trial_checks_the_federation_it_built_instead_of_the_live_one(tmp_path, store, federation, monkeypatch):
+    """The live federation names the catalogs from before the trial, so a catalog that has published since failed it."""
+    locks, _ = federation
+    locks["two"] = "3"
+    base = indexes.FEDERATION_URL.removesuffix("current.json")
+
+    def previous(_, pointer, fetch):
+        name = json.loads(pointer).get("manifest")
+        return (json.loads(fetch(base + name)) if name else live), {}
+
+    live = {"combinedViews": [VIEW], "catalogs": {"one": {"lockSha256": "1"}, "two": {"lockSha256": "2"}}}
+    monkeypatch.setattr(indexes.federation_refresh, "_previous", previous)
+    trial = tmp_path / "trial"
+    (trial / "releases").mkdir(parents=True)
+    with pytest.raises(ValueError, match="No federation"):
+        indexes.refresh_indexes(tmp_path / "none", trial=trial, fetch=public(store))
+    (trial / "current.json").write_text(json.dumps({"manifest": "releases/new.json"}))
+    (trial / "releases/new.json").write_text(
+        json.dumps({**live, "catalogs": {"one": {"lockSha256": "1"}, "two": {"lockSha256": "3"}}})
+    )
+
+    with pytest.raises(ValueError, match="Refresh the federation first"):
+        indexes.refresh_indexes(tmp_path / "live", fetch=public(store))
+    (receipt,) = indexes.refresh_indexes(tmp_path / "new", trial=trial, fetch=public(store))
+    assert receipt["status"] == "checked"
+    with pytest.raises(ValueError, match="only for the published federation"):
+        indexes.refresh_indexes(tmp_path / "publish", trial=trial, publish=True, fetch=public(store), client=store)
+    assert store.put_log == []
