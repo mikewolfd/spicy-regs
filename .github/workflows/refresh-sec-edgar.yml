@@ -187,3 +187,33 @@ jobs:
             uv run --frozen raw-copies keep "$RUNNER_TEMP/sec/$file" --family sec-edgar || failed=1
           done
           exit "$failed"
+
+      - name: Keep the SEC files of tables built by hand
+        # The builds of sec-dera-bulk and sec-foia-adv on 2026-12-24 recorded only a fingerprint of these. Each is
+        # downloaded until it is kept once, and refused if the SEC has replaced it.
+        if: ${{ !cancelled() && env.SKIP_UPLOAD != 'true' }}
+        continue-on-error: true
+        timeout-minutes: 30
+        env:
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+          USER_AGENT: 'SpicyGov/1.0 (https://spicygov.ai; contact@spicygov.ai)'
+        run: |
+          export TMPDIR="$RUNNER_TEMP"
+          failed=0
+          while read -r family sha256 url; do
+            name=$(basename "$url")
+            if uv run --frozen raw-copies stored "$family" "$name" "$sha256" < /dev/null; then continue; fi
+            sleep 1
+            curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --retry 3 \
+              --connect-timeout 30 -H "User-Agent: $USER_AGENT" --output "$TMPDIR/$name" "$url" < /dev/null \
+              && uv run --frozen raw-copies keep "$TMPDIR/$name" --family "$family" --url "$url" \
+                --expect-sha256 "$sha256" < /dev/null || failed=1
+            rm -f "$TMPDIR/$name"
+          done <<'FILES'
+          sec-dera-bulk 4db97d5652e262de51617971104e06313211de4d092e6bcb5d7bf34ee7efe054 https://www.sec.gov/files/datastandardsinnovation/data/form-13f-data-sets/01jun2026-31aug2026_form13f.zip
+          sec-dera-bulk 868ed5ea0a7d18a0077ed0402e3d4ec33ed46a022b1bfa19dad7e6931adbcffc https://www.sec.gov/files/datastandardsinnovation/data/form-13f-data-sets/01sep2026-30nov2026_form13f.zip
+          sec-foia-adv 2bd4630011aa4b1d9bbe0658999467f0e3b5b088eea4520f0450cebe56dcf968 https://www.sec.gov/files/adv-filing-data-20111105-20241231-part1.zip
+          FILES
+          exit "$failed"

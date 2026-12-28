@@ -54,6 +54,15 @@ def test_the_same_file_is_stored_once(tmp_path):
     assert keep(store, path, family="f", name="a.zip") == first and store.keys("") == before
 
 
+def test_a_job_can_ask_whether_a_file_is_kept(tmp_path):
+    store = LocalStore(tmp_path / "bucket")
+    path = _zip(tmp_path / "a.zip", _filings())
+    assert not raw_copies.stored(store, "sec", "a.zip", hashlib.sha256(path.read_bytes()).hexdigest())
+    kept = keep(store, path, family="sec", name="a.zip")
+    assert raw_copies.stored(store, "sec", "a.zip", kept["sha256"])
+    assert not raw_copies.stored(store, "sec", "a.zip", "0" * 64)
+
+
 @pytest.mark.parametrize(("content", "suffix"), [
     (b"name,amount\n" * 1_500_000, ".zst"),  # Longer than one compressed block.
     (random.Random(1).randbytes(20000), ""),
