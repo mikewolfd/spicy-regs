@@ -29,3 +29,8 @@ Offline tests establish behavior for these shapes; they do not establish
 continuing live availability. Replace these only by re-copying from the
 spicy-docs release this repository pins, so the two do not drift into
 different bytes under the same name.
+
+The Senate file is from before the committee's site moved in December 2026. The
+transform now reads `https://www.appropriations.senate.gov/rss/news/`, so
+`feed_body()` in `tests/test_press_releases.py` gives this file the new feed's
+channel title in memory. The committed bytes are unchanged.

@@ -96131,7 +96131,7 @@
         {
           "source_id": "press-releases:rss",
           "publisher": "House and Senate Appropriations Committees",
-          "locator": "https://appropriations.house.gov/rss.xml ; https://www.appropriations.senate.gov/rss/feeds/?type=press",
+          "locator": "https://appropriations.house.gov/rss.xml ; https://www.appropriations.senate.gov/rss/news/",
           "code_refs": [
             {
               "path": "repo:spicy-regs/src/spicy_regs/transforms/build_press_releases.py",
@@ -124131,7 +124131,7 @@
         {
           "source_id": "press-releases:rss",
           "publisher": "House and Senate Appropriations Committees",
-          "locator": "https://appropriations.house.gov/rss.xml ; https://www.appropriations.senate.gov/rss/feeds/?type=press",
+          "locator": "https://appropriations.house.gov/rss.xml ; https://www.appropriations.senate.gov/rss/news/",
           "code_refs": [
             {
               "path": "repo:spicy-regs/src/spicy_regs/transforms/build_press_releases.py",
