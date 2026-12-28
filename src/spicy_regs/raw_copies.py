@@ -41,6 +41,10 @@ MIN_FREE_BYTES = 5 << 30
 _CHUNK = 1 << 20
 #: Members that are compressed already gain nothing from Parquet.
 _COMPRESSED = re.compile(r"\.(pdf|zip|gz|7z|jpe?g|png|gif|docx|xlsx|pptx|parquet)$", re.IGNORECASE)
+#: The ways of compressing a zip's records that Python can open. The IRS uses another (Deflate64) in some archives.
+_READABLE = {zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED, zipfile.ZIP_BZIP2, zipfile.ZIP_LZMA}
+#: File names that say nothing about the file, such as ``export.csv`` of several state registers.
+_VAGUE = re.compile(r"(export|rows|download|data|file|index|query|records|results)(\.\w+)*", re.IGNORECASE)
 _NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
 
 
@@ -118,6 +122,8 @@ def _records(path: Path) -> list[zipfile.ZipInfo] | None:
     names = {info.filename for info in records}
     if len(records) < MIN_RECORDS or len(names) != len(records) or max(info.file_size for info in records) > MAX_RECORD_BYTES:
         return None
+    if any(info.compress_type not in _READABLE or info.flag_bits & 1 for info in records):
+        return None  # Python can't open these records, or they need a password, so the zip is kept whole.
     return None if sum(bool(_COMPRESSED.search(name)) for name in names) * 2 > len(names) else records
 
 
@@ -309,7 +315,10 @@ def restore(store: Store, family: str, name: str, sha256: str, target: Path) -> 
 def plain_name(name: str | None, url: str | None) -> str:
     """A name for the file that stays the same from one version to the next: its own, or the end of its address."""
     parts = urlsplit(url or "")
-    text = name or "-".join(filter(None, (parts.path.rstrip("/").rpartition("/")[2], parts.query))) or parts.netloc
+    folder, _, last = parts.path.rstrip("/").rpartition("/")
+    if _VAGUE.fullmatch(last):
+        last = "-".join(filter(None, (parts.netloc, folder.rpartition("/")[2], last)))
+    text = name or "-".join(filter(None, (last, parts.query))) or parts.netloc
     return re.sub(r"[^A-Za-z0-9._-]+", "-", text).strip("-._")[-120:].lstrip("-._") or "file"
 
 

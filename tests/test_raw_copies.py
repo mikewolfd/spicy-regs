@@ -73,6 +73,29 @@ def test_a_zip_of_pdfs_stays_a_zip(tmp_path):
     assert keep(LocalStore(tmp_path / "bucket"), _zip(tmp_path / "p.zip", pdfs), family="f", name="p.zip")["kind"] == "file"
 
 
+def test_a_zip_that_python_cannot_open_is_kept_whole(tmp_path):
+    """The IRS packs some Form 990 archives with Deflate64, which Python can list but not read."""
+    path = _zip(tmp_path / "2020_TEOS_XML_CT1.zip", _filings())
+    body = path.read_bytes()
+    with zipfile.ZipFile(path) as archive:
+        starts = [info.header_offset + 8 for info in archive.infolist()]
+        entry = archive.start_dir
+    changed = bytearray(body)
+    while body[entry:entry + 4] == b"PK\x01\x02":
+        starts.append(entry + 10)
+        entry += 46 + sum(int.from_bytes(body[entry + at:entry + at + 2], "little") for at in (28, 30, 32))
+    for start in starts:
+        changed[start:start + 2] = (9).to_bytes(2, "little")
+    path.write_bytes(changed)
+    with zipfile.ZipFile(path) as archive, pytest.raises(NotImplementedError):
+        archive.read(archive.namelist()[0])
+    store = LocalStore(tmp_path / "bucket")
+    kept = keep(store, path, family="irs", name=path.name)
+    assert kept["kind"] == "file"
+    restore(store, "irs", path.name, kept["sha256"], tmp_path / "back.zip")
+    assert (tmp_path / "back.zip").read_bytes() == bytes(changed)
+
+
 def test_a_file_other_than_the_recorded_one_is_refused(tmp_path):
     store = LocalStore(tmp_path / "bucket")
     path = tmp_path / "x.csv"
@@ -130,7 +153,9 @@ def test_one_failed_upload_leaves_its_file_and_goes_on(tmp_path, monkeypatch, ca
 @pytest.mark.parametrize(("name", "url", "expected"), [
     ("FARA All.csv", None, "FARA-All.csv"),
     (None, "https://a.gov/files/2024q1_form345.zip", "2024q1_form345.zip"),
-    (None, "https://a.gov/export/?kind=all&fmt=csv", "export-kind-all-fmt-csv"),
+    (None, "https://a.gov/export/?kind=all&fmt=csv", "a.gov-export-kind-all-fmt-csv"),
+    (None, "https://data.oregon.gov/api/v3/views/tckn-sxa6/export.csv", "data.oregon.gov-tckn-sxa6-export.csv"),
+    (None, "https://data.texas.gov/api/v3/views/9cir-efmm/export.csv", "data.texas.gov-9cir-efmm-export.csv"),
     (None, "https://a.gov/", "a.gov"),
 ])
 def test_a_file_keeps_one_name_from_version_to_version(name, url, expected):
