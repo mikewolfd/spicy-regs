@@ -14,7 +14,9 @@ from pathlib import Path
 
 from spicy_regs.contract_types import described_schema
 from spicy_regs.generations import build_generation
-from spicy_regs.pipelines.raw_releases import READ_INDEX_HELP, download_original, inherit_read_index, raw_original
+from spicy_regs.pipelines.raw_releases import (
+    READ_INDEX_HELP, download_original, inherit_read_index, published_table, raw_original,
+)
 from spicy_regs.source_evidence import CaptureEvidence, acquisition_evidence
 from spicy_regs.sources import publication
 from spicy_regs.transforms.build_fec_financial_profiles import (
@@ -125,8 +127,7 @@ def build(captures: list[dict], output_dir: Path, *, read_index: Path | None = N
     evidence = CaptureEvidence(output_dir, FAMILY)
     try:
         read_snapshot = inherit_read_index(evidence, read_index)
-        live = (read_snapshot or {"families": {}})["families"].get(FAMILY)
-        published = read_index.parent.parent / live["prefix"] / OUTPUT if read_index and live else None
+        published = published_table(read_index, FAMILY, OUTPUT)
         table = profiles_table(evidence, captures, output_dir, published=published, accept_shrink=accept_shrink)
         artifact = build_generation(
             output_dir / "generation",

@@ -212,6 +212,16 @@ def inherit_read_index(evidence, read_index: Path | None) -> dict | None:
     return index
 
 
+def published_table(read_index: Path | None, family: str, table: str) -> Path | None:
+    """``family``'s ``table`` in the ``spicy-regs mirror`` beside ``read_index``, or ``None`` when it is unpublished."""
+    from spicy_regs.sources import publication
+
+    if read_index is None:
+        return None
+    prior = publication.parse_index(read_index.read_bytes())["families"].get(family)
+    return None if prior is None else read_index.parent.parent / prior["prefix"] / table
+
+
 def selected_readers(profile, selection: dict):
     """Readers over releases admitted earlier and kept on disk, each held to its selected pin."""
     from spicy_docs.source_native import SourceNativeReleaseReader

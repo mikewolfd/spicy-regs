@@ -26,7 +26,7 @@ from tempfile import TemporaryDirectory
 from spicy_regs.contract_types import described_schema
 from spicy_regs.generations import build_generation
 from spicy_regs.pipelines.raw_releases import (
-    READ_INDEX_HELP, ReleaseBlobs, admit_release, inherit_read_index, restore_originals,
+    READ_INDEX_HELP, ReleaseBlobs, admit_release, inherit_read_index, published_table, restore_originals,
 )
 from spicy_regs.source_evidence import CaptureEvidence, acquisition_evidence
 from spicy_regs.transforms.build_executive_orders import (
@@ -91,16 +91,6 @@ def listing_release(listing: dict, destination: Path, *, store):
     if any(queued.values()):
         raise ValueError("Executive-order listing selection holds pages its traversal never requested")
     return reader
-
-
-def published_table(read_index: Path | None) -> Path | None:
-    """The family's table in the ``spicy-regs mirror`` beside ``read_index``, or ``None`` when it is unpublished."""
-    if read_index is None:
-        return None
-    from spicy_regs.sources import publication
-
-    prior = publication.parse_index(read_index.read_bytes())["families"].get(FAMILY)
-    return None if prior is None else read_index.parent.parent / prior["prefix"] / OUTPUT
 
 
 def prior_rows(table: Path | None) -> dict[str, dict]:
@@ -229,7 +219,7 @@ def build(selection: dict, output_dir: Path, *, read_index: Path | None = None):
     evidence = CaptureEvidence(output_dir, FAMILY)
     try:
         read_snapshot = inherit_read_index(evidence, read_index)
-        table = retain_and_build(selection, output_dir, evidence, prior=prior_rows(published_table(read_index)))
+        table = retain_and_build(selection, output_dir, evidence, prior=prior_rows(published_table(read_index, FAMILY, OUTPUT)))
         artifact = build_generation(
             output_dir / "generation",
             family=FAMILY,
@@ -262,7 +252,7 @@ def main():
     generation.add_argument("--read-index", type=Path, help=READ_INDEX_HELP)
     args = parser.parse_args()
     if args.command == "acquire":
-        selection = acquire(args.output_dir, prior=prior_rows(published_table(args.read_index)))
+        selection = acquire(args.output_dir, prior=prior_rows(published_table(args.read_index, FAMILY, OUTPUT)))
         args.captures_out.write_text(json.dumps(selection, indent=2, sort_keys=True) + "\n")
         print(json.dumps({"captures": str(args.captures_out), "nothingNew": "bodies" not in selection,
                           "listingRequests": len(selection["listing"]["pages"]),
