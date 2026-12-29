@@ -1174,6 +1174,34 @@ def contract_column_prose(table: str) -> dict[str, str]:
             "record_entry_text": "The entry's printed text, retained beside the original Congress.gov fields. "
                 "An API row keeps its original abstract, report nature and source route when this field is filled.",
         })
+    if table == "committee_assignments":
+        # SpicyDocs describes the two chamber files. This builder also reads each Senate committee's own list of its
+        # subcommittees, which gives names and no date or ID (transforms/senate_subcommittees.py).
+        descriptions.update({
+            "congress_basis": "`file` when the file states that Congress itself (the House file does), `caller` when "
+                "it states none and the caller supplied it (the Senate's files state none), `directory` when the row "
+                "is from a Congressional Directory edition, whose package MODS states the Congress, "
+                "`directory-manual` when it is from a reviewed one-off reading of an edition's PDF.",
+            "chamber": "Which chamber's file the seat came from: house or senate; for a directory row, the member's "
+                "chamber.",
+            "is_subcommittee": "true for a subcommittee seat, false for a seat on the full committee, in both "
+                "chambers. The current Senate's subcommittee seats come from each committee's own list, its other "
+                "seats from the Senate file.",
+            "bioguide_id": "The member's bioguide id; the key's target is members.bioguide_id. The House and Senate "
+                "files state it. A Senate committee's own list does not: on a current Senate subcommittee seat it is "
+                "the id of the one senator in office with the listed name, state and party. A directory row's is from "
+                "the edition's member record, else from member terms.",
+            "lis_id": "The Senate file's own LIS id for the senator, also on a subcommittee seat, whose own list gives "
+                "none; empty on House and directory rows. The crosswalk table stays the LIS crosswalk.",
+            "party": "The member's party as the file states it. On a current Senate subcommittee seat an Independent "
+                "has the party they sit with (`D`), as their committee's own list prints it, not `I`.",
+            "position": "The seat's stated role, verbatim: the House leadership attribute or the Senate position "
+                "attribute; empty for a plain member. A directory row's role is normalized (Chairman becomes Chair); "
+                "see position_basis.",
+            "file_date": "The date the file states for itself: the House publish-date or the Senate lastUpdate date; "
+                "for a directory row, the edition's dateIssued. Empty on a current Senate subcommittee seat, whose own "
+                "list states no date.",
+        })
     return descriptions
 
 

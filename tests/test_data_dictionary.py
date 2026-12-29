@@ -714,15 +714,19 @@ def test_hosted_prose_is_the_contract_prose_not_a_copy():
     """Wheel prose remains authoritative except explicitly enriched values and native count types."""
     from spicy_docs.schemas import TABLE_CONTRACTS
 
+    enriched_fields = {
+        "house_communications": {"record_package_id", "record_granule_id", "record_entry_text"},
+        "native_legal_reference_reads": {"source_bytes", "occurrence_count"},
+        "committee_assignments": {"congress_basis", "chamber", "is_subcommittee", "bioguide_id", "lis_id", "party",
+                                  "position", "file_date"},
+    }
     descriptions = dd.load_descriptions()
     for table in set(dd.CONTRACT_TABLES) & set(dd.TABLES):
         source = dict(TABLE_CONTRACTS[table].descriptions)
-        if table in {"house_communications", "native_legal_reference_reads"}:
-            enriched = dd.contract_column_prose(table)
-            fields = ({"record_package_id", "record_granule_id", "record_entry_text"}
-                      if table == "house_communications" else {"source_bytes", "occurrence_count"})
-            assert {field for field in source if source[field] != enriched[field]} == fields
-            source.update({field: enriched[field] for field in fields})
+        enriched = dd.contract_column_prose(table)
+        fields = enriched_fields.get(table, set())
+        assert {field for field in source if source[field] != enriched[field]} == fields, table
+        source.update({field: enriched[field] for field in fields})
         policy = dd.subject_policies().get(table)
         for field, prose in descriptions[table]["columns"].items():
             if field in source and (policy is None or str(policy.subject_schema.field(field).type) in {"string", "bool", "int64", "int32"}):
