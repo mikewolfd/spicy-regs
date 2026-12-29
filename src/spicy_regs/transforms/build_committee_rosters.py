@@ -340,22 +340,29 @@ def _serving(terms: list[dict], congress: int) -> set[str]:
     }
 
 
+def _term_missing(terms: list[dict]) -> set[str]:
+    """Who has a term missing from ``member_terms``, which numbers each person's from 0.
+
+    They may have served it in the last Congress, so one who looks new may not be. A seat of theirs is no proof of a new
+    file, and their being without one still counts against it.
+    """
+    count = Counter(term["bioguide_id"] for term in terms)
+    return {term["bioguide_id"] for term in terms if int(term["term_index"]) >= count[term["bioguide_id"]]}
+
+
 def _new_senators(terms: list[dict], congress: int, today: date) -> dict[str, set[str]]:
-    """The senators in office who came in with the Congress and were not in the last one, by party.
+    """The senators in office who came in with the Congress and, by these terms, were not in the last one, by party.
 
     An Independent sits through one of the two parties. A senator who joins after the first weeks says nothing: Mark
     Kelly waited weeks for a committee in December 2020. One appointed in the first weeks and since elected is still
-    new, on a second term: Ashley Moody in the 119th. Someone with a term missing from ``member_terms``, which numbers
-    each person's from 0, may have served it in the last Congress, and is left out.
+    new, on a second term: Ashley Moody in the 119th.
     """
     first, _ = congress_dates(congress)
     opens, now = first.isoformat(), today.isoformat()
     joined_by = (first + timedelta(days=CONGRESS_BOUNDARY_OVERLAP_DAYS)).isoformat()
-    count = Counter(term["bioguide_id"] for term in terms)
-    incomplete = {term["bioguide_id"] for term in terms if int(term["term_index"]) >= count[term["bioguide_id"]]}
     senate = [term for term in terms if term["term_type"] == "sen"]
     in_office = {term["bioguide_id"] for term in senate if term["term_start"] <= now < term["term_end"]}
-    new = in_office - incomplete - _serving(terms, congress - 1)
+    new = in_office - _serving(terms, congress - 1)
     parties: dict[str, set[str]] = {}
     for term in senate:
         if term["bioguide_id"] in new and opens <= term["term_start"] <= joined_by:
@@ -386,8 +393,10 @@ def _senate_seats_unproved(senators: Any, terms: list[dict], congress: int, toda
     new = _new_senators(terms, congress, today)
     if not new:
         return None if held else "member_terms names no new senator to tell by"
-    counts = new_seats_unproved(new, seated, held)
-    return None if counts is None else f"new senators with a committee: {counts}"
+    unsure = _term_missing(terms) & set().union(*new.values())
+    counts = new_seats_unproved(new, seated - unsure, held)
+    lacking = f"; member_terms lacks a term of {', '.join(sorted(unsure))}" if unsure else ""
+    return None if counts is None else f"new senators with a committee: {counts}{lacking}"
 
 
 def _assignment_rows(
@@ -643,7 +652,7 @@ def build_committee_rosters(
         subcommittees = subcommittee_seats(
             committee_files, senate, congress=congress, members=members, committees=committees.values(),
             prior_file=priors[ASSIGNMENTS], evidence=evidence,
-            new_senators={who for party in _new_senators(terms, congress, today).values() for who in party},
+            new_senators=set().union(*_new_senators(terms, congress, today).values()) - _term_missing(terms),
         )  # fmt: skip
         assignment_rows += subcommittees.rows
         replaced = subcommittees.replaced

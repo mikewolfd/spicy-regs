@@ -75,8 +75,9 @@ def run(tmp_path, day, seats, *, prior=PRIOR, terms=TERMS):
         if key != "member_terms.parquet" or terms is None:
             return no_download(key, path)
         pq.write_table(pa.Table.from_pylist(numbered([
-            {"bioguide_id": who, "term_type": "sen", "term_party": party, "term_start": start, "term_end": end}
-            for who, party, start, end in terms
+            {"bioguide_id": who, "term_type": "sen", "term_party": party, "term_start": start, "term_end": end,
+             **({"term_index": number[0]} if number else {})}
+            for who, party, start, end, *number in terms
         ])), path)  # fmt: skip
         return True
 
@@ -106,6 +107,15 @@ def test_the_old_congress_is_refreshed_to_its_last_day(tmp_path):
 
 #: What ``member_terms`` holds until someone adds the new senators.
 NOT_YET = [term for term in TERMS if term[2] < "2027"]
+
+
+
+def lacking(*people):
+    """``TERMS`` without an earlier term of these senators': the one they have begins in 2027 and is numbered 1."""
+    return [(*term, "1") if term[0] in people else term
+            for term in TERMS if term[0] not in people or term[2] > "2027"]  # fmt: skip
+
+
 #: One senator's terms on either side of the 119th.
 AWAY, BACK = ("AWAY", "Republican", "2019-01-03", "2025-01-03"), ("AWAY", "Republican", *NEW)
 
@@ -138,6 +148,12 @@ def test_a_senator_back_after_skipping_a_congress_has_a_seat_in_the_next(tmp_pat
 def test_a_file_dated_today_with_old_seats_is_not_the_new_congress(tmp_path, capsys, day, seats):
     assert senate(run(tmp_path, day, seats)) == {"119": HELD_119}
     assert "is not shown to hold Congress 120's seats" in capsys.readouterr().out
+
+
+def test_a_new_senator_with_a_term_missing_still_counts_against_a_file_that_seats_one_party(tmp_path, capsys):
+    """NEWD, the Democrats' only new senator, may have served the missing term in the 119th, or not."""
+    assert senate(run(tmp_path, date(2027, 1, 20), ONE_PARTY, terms=lacking("NEWD"))) == {"119": HELD_119}
+    assert "Democrat 0 of 1, Republican 2 of 3; member_terms lacks a term of NEWD)" in capsys.readouterr().out
 
 
 def test_the_new_seats_are_published_once_new_senators_have_them_and_the_old_ones_stay(tmp_path):
@@ -174,8 +190,10 @@ PUBLISHED = [*PRIOR, *(held("120", person, code) for person, code in NEW_FILE.it
 @pytest.mark.parametrize(
     ("seats", "terms"),
     [(NEW_FILE | {"APPT": None}, [*TERMS, ("APPT", "Democrat", "2027-05-20", "2029-01-03")]),
-     (NEW_FILE | {"APPT": None}, TERMS), (NEW_FILE | {"NEWD": None}, TERMS), (NEW_FILE, None)],
-    ids=["appointee-without-a-committee", "or-a-term-yet", "a-partys-only-new-senator-unassigned", "no-terms"],
+     (NEW_FILE | {"APPT": None}, TERMS), (NEW_FILE | {"NEWD": None}, TERMS), (NEW_FILE, lacking("NEWD")),
+     (NEW_FILE, None)],
+    ids=["appointee-without-a-committee", "or-a-term-yet", "a-partys-only-new-senator-unassigned",
+         "or-with-a-term-missing", "no-terms"],
 )  # fmt: skip
 def test_once_published_the_new_seats_keep_updating(tmp_path, seats, terms):
     updated = seats | {"STAYR": "SSBU00"}
@@ -191,6 +209,17 @@ def test_a_file_gone_back_to_the_old_seats_leaves_the_published_new_ones(tmp_pat
     prior = [row | {"observed_at": "2027-06-01T04:00:00Z"} if row["congress"] == "120" else row for row in PUBLISHED]
     assert senate(run(tmp_path, date(2027, 6, 2), seats, prior=prior)) == before
     assert "is not shown to hold Congress 120's seats" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    "people", [("NEWD", "NEWR1", "NEWR2", "LATER"), ("BACKR",)], ids=["every-new-senator", "one-re-elected"]
+)
+def test_old_seats_replace_no_new_ones_when_terms_are_missing(tmp_path, capsys, people):
+    """The new senators, none of them seated, still count. BACKR, seated in both Congresses, now looks new."""
+    after = senate(run(tmp_path, date(2027, 6, 2), MEMBERS_ONLY, prior=PUBLISHED, terms=lacking(*people)))
+    assert after["120"] == {person: (code, "2026-12-31") for person, code in NEW_FILE.items() if code}
+    assert len(after["120"]) == 7 and after["119"] == HELD_119
+    assert f"member_terms lacks a term of {', '.join(sorted(people))})" in capsys.readouterr().out
 
 
 def test_the_rollup_publishes_the_rest_before_it_fails(tmp_path, monkeypatch):
