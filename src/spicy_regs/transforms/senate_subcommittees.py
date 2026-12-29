@@ -255,8 +255,7 @@ def subcommittee_seats(
     prior_file: Path | None,
     evidence: Any = None,
 ) -> SubcommitteeSeats:
-    """Read every committee's file once; ``roster`` is the member file, already shown to hold ``congress``'s seats, with
-    only the senators in office.
+    """Read every committee's file once; ``roster`` is the member file, already shown to hold ``congress``'s seats.
 
     A refusal stops the asking, as do :data:`MAX_UNANSWERED` files without an answer; any other failed read is that
     committee's alone. None of them raises.

@@ -237,6 +237,9 @@ TERMS = [
 ]  # fmt: skip
 #: What ``member_terms`` holds until someone adds the new senators: on December 28, 2026 it had none of them.
 NOT_YET = [one for one in TERMS if not one["bioguide_id"].startswith("NEW")]
+#: An earlier term of the same two, who would then be back after skipping the 119th.
+BEFORE = [term(who, PARTIES[party], state, "2019-01-03", "2025-01-03")
+          for who, state, party in (("NEWR1", "FL", "R"), ("NEWD1", "GA", "D"))]  # fmt: skip
 MEMBERS = [named(who, *person.split(",")[0].split(" ")) for who, person in PEOPLE.items()]
 
 
@@ -438,10 +441,14 @@ def test_the_last_congresss_lists_are_never_the_new_ones(night, known):
     assert "SSAF (its own list has Cy Move (R-AK), Di Gone (D-CO) and lacks Ed New (R-FL), Flo New (D-GA))" in warning
 
 
-@pytest.mark.parametrize("terms", [TERMS, NOT_YET], ids=["terms-known", "new-senators-terms-missing"])
+@pytest.mark.parametrize(
+    "terms",
+    [TERMS, NOT_YET, [*TERMS, *BEFORE], [*NOT_YET, *BEFORE]],
+    ids=["terms-known", "new-terms-missing", "senators-until-2025", "senators-until-2025-new-terms-missing"],
+)
 @pytest.mark.parametrize("arrived", ["committee-files", "member-file-too"])
 def test_the_new_congresss_files_never_replace_the_old_ones_seats(night, arrived, terms):
-    """January 2: the 120th's Agriculture file names two senators whose terms aren't there yet and two who stay."""
+    """January 2: the 120th's Agriculture file names two who stay and two who join, new or back from before the 119th."""
     seats = OLD_SEATS if arrived == "committee-files" else NEW_SEATS
     done = night(date(2027, 1, 2), seats=seats, files=NEW_FILES, prior=HELD_119, terms=terms)
     assert done.subcommittees("119") == seated(OLD_FILES) and done.subcommittees("120") == {}
@@ -452,7 +459,7 @@ def test_the_new_congresss_files_never_replace_the_old_ones_seats(night, arrived
     if arrived == "committee-files":
         assert "SSAF (its own list has Ed New (R-FL), Flo New (D-GA) and lacks Cy Move (R-AK), Di Gone (D-CO))" in warning
     else:
-        assert done.asked == [] and "it seats NEWD1, NEWR1, without a Senate term in member_terms" in warning
+        assert done.asked == [] and "it seats NEWD1, NEWR1, without a Senate term in member_terms during it" in warning
 
 
 @pytest.mark.parametrize(

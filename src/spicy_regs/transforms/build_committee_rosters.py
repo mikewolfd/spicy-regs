@@ -65,7 +65,6 @@ import json
 import os
 from collections import Counter
 from collections.abc import Callable, Mapping
-from dataclasses import replace
 from datetime import date, timedelta
 from pathlib import Path
 from typing import Any, NamedTuple, Protocol
@@ -340,15 +339,17 @@ def _senate_seats_unproved(senators: Any, terms: list[dict], congress: int, toda
     Once this Congress's seats are published (``held``), one seated new senator is enough: a file gone back to the
     last Congress's has none, and a senator waiting for a committee no longer stops the others' updates.
 
-    And nobody the file seats may lack a Senate term that began before the Congress closed. That is a senator of the
-    next one, whose term ``member_terms`` may not have yet: on December 28, 2026 it had none that begins in 2027.
+    And everyone the file seats must have one Senate term that overlaps the Congress, as all did in 13 copies of the
+    file from 2012 to 2026. Two terms on either side of it are not enough: Dan Coats, out of the Senate from 1999 to
+    2011, was of the 112th and not the 111th. Such a seat belongs to another Congress, and so may the rest of the file.
+    ``member_terms`` can lack the next Congress's terms: on December 28, 2026 it had none that begins in 2027.
     """
     first, last = congress_dates(congress)
-    opens = first.isoformat()
+    opens, closes = first.isoformat(), last.isoformat()
     seated = {senator.bioguide_id for senator in senators if senator.committees}
-    begun = {term["bioguide_id"] for term in terms if term["term_start"] < last.isoformat()}
-    if terms and (early := sorted(seated - begun)):
-        return f"it seats {', '.join(early)}, without a Senate term in member_terms that began before it closed"
+    serving = {term["bioguide_id"] for term in terms if term["term_start"] < closes and term["term_end"] > opens}
+    if terms and (others := sorted(seated - serving)):
+        return f"it seats {', '.join(others)}, without a Senate term in member_terms during it"
     joined_by = min(today, first + timedelta(days=CONGRESS_BOUNDARY_OVERLAP_DAYS)).isoformat()
     outgoing = {term["bioguide_id"] for term in terms if term["term_start"] < opens <= term["term_end"]}
     parties: dict[str, set[str]] = {}
@@ -370,8 +371,8 @@ def _assignment_rows(
     """Today's seats from both chamber files; a file not established (or a refused Senate read with prior Senate rows)
     leaves its chamber's prior rows, and so does a Senate file whose seats are not shown to be this Congress's.
 
-    The Senate file comes back too once its seats are shown to be, with the senators in office: it is what its
-    committees' own files are read against.
+    The Senate file comes back too once its seats are shown to be: it is what its committees' own files are read
+    against.
     """
     rows: list[dict] = []
     try:
@@ -433,13 +434,6 @@ def _assignment_rows(
                 evidence.event("senate-seats-unproved", congress=str(congress), file_date=roster.last_update_date,
                                reason=unproved)
             return rows, None
-        opens = congress_dates(congress)[0].isoformat()
-        left = {term["bioguide_id"] for term in terms} - {
-            term["bioguide_id"] for term in terms if term["term_end"] > opens
-        }
-        for who in sorted(left & {senator.bioguide_id for senator in roster.senators}):
-            logger.warning("Committee assignments: {} left the Senate before Congress {}", who, congress)
-        roster = replace(roster, senators=tuple(s for s in roster.senators if s.bioguide_id not in left))
         for senator in roster.senators:
             for assignment in senator.committees:
                 rows.append(

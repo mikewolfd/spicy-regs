@@ -95,6 +95,8 @@ def test_the_old_congress_is_refreshed_to_its_last_day(tmp_path):
 
 #: What ``member_terms`` holds until someone adds the new senators.
 NOT_YET = [term for term in TERMS if term[2] < "2027"]
+#: One senator's terms on either side of the 119th.
+AWAY, BACK = ("AWAY", "Republican", "2019-01-03", "2025-01-03"), ("AWAY", "Republican", *NEW)
 
 
 @pytest.mark.parametrize("terms", [TERMS, NOT_YET], ids=["terms-known", "new-senators-terms-missing"])
@@ -103,11 +105,24 @@ def test_the_next_congresss_seats_do_not_replace_the_old_ones_early(tmp_path, ca
     assert "Congress 119's seats (it seats NEWD, NEWR1, NEWR2, without a Senate term" in capsys.readouterr().out
 
 
+@pytest.mark.parametrize("terms", [[AWAY, BACK], [AWAY]], ids=["terms-known", "new-term-missing"])
+def test_a_senator_back_after_skipping_a_congress_has_no_seat_in_it(tmp_path, capsys, terms):
+    """In office until 2025 and again from 2027. The file that seats them is the 120th's, whoever else it seats."""
+    back = OLD_FILE | {"AWAY": "SSJU00"}
+    assert senate(run(tmp_path, date(2027, 1, 2), back, terms=[*TERMS, *terms])) == {"119": HELD_119}
+    assert "seats (it seats AWAY, without a Senate term in member_terms during it)" in capsys.readouterr().out
+
+
+def test_a_senator_back_after_skipping_a_congress_has_a_seat_in_the_next(tmp_path):
+    seats = senate(run(tmp_path, date(2027, 1, 20), NEW_FILE | {"AWAY": "SSJU00"}, terms=[*TERMS, AWAY, BACK]))
+    assert seats["120"]["AWAY"] == ("SSJU00", "2027-01-20") and seats["119"] == HELD_119
+
+
 @pytest.mark.parametrize(
     ("day", "seats"),
     [(date(2027, 1, 3), OLD_FILE), (date(2027, 1, 4), OLD_FILE), (date(2027, 1, 17), MEMBERS_ONLY),
-     (date(2027, 1, 20), ONE_PARTY)],
-    ids=["january-3", "january-4", "members-before-seats", "one-party-seated"],
+     (date(2027, 1, 20), ONE_PARTY), (date(2027, 1, 20), NEW_FILE | {"GONED": "SSJU00"})],
+    ids=["january-3", "january-4", "members-before-seats", "one-party-seated", "someone-who-left-still-seated"],
 )  # fmt: skip
 def test_a_file_dated_today_with_old_seats_is_not_the_new_congress(tmp_path, capsys, day, seats):
     assert senate(run(tmp_path, day, seats)) == {"119": HELD_119}
@@ -115,8 +130,8 @@ def test_a_file_dated_today_with_old_seats_is_not_the_new_congress(tmp_path, cap
 
 
 def test_the_new_seats_are_published_once_new_senators_have_them_and_the_old_ones_stay(tmp_path):
-    """A senator sworn in late, still without a committee, does not hold the file back; one who left has no new seat."""
-    seats = senate(run(tmp_path, date(2027, 1, 20), NEW_FILE | {"GONED": "SSJU00"}))
+    """A senator sworn in late, still without a committee, does not hold the file back."""
+    seats = senate(run(tmp_path, date(2027, 1, 20), NEW_FILE))
     assert seats["119"] == HELD_119
     assert seats["120"] == {person: (code, "2027-01-20") for person, code in NEW_FILE.items() if code}
 
