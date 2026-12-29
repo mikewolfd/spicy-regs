@@ -39,6 +39,7 @@ def policy(dataset: str) -> DatasetPolicy:
         # committee_reports/2 moves per-letter columns to committee_report_cbo_letters (ss-uep5).
         # Summary /3 retains both source clocks and schema context. Earlier readers dropped
         # the legacy summary clock, so only a replay of retained originals can qualify it.
+        # bill_summaries and diff_summaries /2 add source_type: who wrote each text.
         # GovInfo /3 defines dated keys for fresh builds; no implicit prior-key migration.
         # Senate /2 preserves funding designations as source strings, including X and 0509.
         # native_legal_references/3 adds release-point usc_title/usc_section_key
@@ -53,7 +54,8 @@ def policy(dataset: str) -> DatasetPolicy:
             if dataset in DATED_TABLES
             or dataset in {"bill_publisher_summaries", "native_legal_reference_reads"}
             else "legislative-documents/2"
-            if dataset in {"document_citations", "bill_versions", "senate_expenditures"}
+            if dataset in {"document_citations", "bill_versions", "senate_expenditures",
+                           "bill_summaries", "diff_summaries"}
             else "legislative-documents/1"
         ),
         receipt_only=spec["processing_only"],

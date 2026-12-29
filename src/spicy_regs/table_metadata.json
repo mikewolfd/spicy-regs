@@ -50369,13 +50369,13 @@
   },
   "bill_summaries": {
     "table": "bill_summaries",
-    "label": "Bill summaries written by a computer model",
-    "summary": "Meant to hold plain summaries of bills written by a language model. It is empty because the model isn't being run. For summaries written for Congress, use Official bill summaries.",
+    "label": "Bill summaries by printing",
+    "summary": "Plain summaries of bills, each matched to the printing it describes. The text is the Congressional Research Service's own unless its row says a computer model wrote it.",
     "grain": "One summary of one printing of a bill.",
-    "technical_notes": "One row per plain-language summary of one printing of a bill. `frame` is stored because without it the summary is not reproducible from the row.",
-    "coverage": "Empty by owner decision 34: written only by a language model during bill-family runs, which no scheduled run enables, so no row is produced.",
-    "kind": "empty",
-    "measured_on": "2026-10-03",
+    "technical_notes": "One row per summary of one printing of a bill, rebuilt on every bill-family run from the latest revision in bill_publisher_summaries, which keeps every revision and its exact HTML. `source_type` states who wrote each row. Official text always replaces a model's for the same printing.",
+    "coverage": "Sampled: printings that a summary in bill_publisher_summaries names by its stage (introduced, reported, passed its own chamber, or became public law). A summary of any other stage, or of a printing the bill family does not list, stays in that table alone. No scheduled run asks a language model for a summary.",
+    "kind": "sampled",
+    "measured_on": "2026-12-28",
     "data_quality": null,
     "columns": [
       {
@@ -50386,7 +50386,7 @@
       {
         "column_name": "version_code",
         "column_type": "VARCHAR",
-        "description": "The printing this summary was written from."
+        "description": "The printing this summary describes."
       },
       {
         "column_name": "printing_id",
@@ -50396,22 +50396,27 @@
       {
         "column_name": "summary",
         "column_type": "VARCHAR",
-        "description": "The plain-language paragraph, length-checked before it was stored."
+        "description": "The summary text. An official_crs row holds the CRS summary with its HTML markup removed; bill_publisher_summaries holds the exact original."
       },
       {
         "column_name": "audience",
         "column_type": "VARCHAR",
-        "description": "The short phrase naming the most-affected audience."
+        "description": "The short phrase a model gave for the most-affected audience; NULL on official_crs rows, because CRS states none."
       },
       {
         "column_name": "top_provisions",
         "column_type": "VARCHAR[]",
-        "description": "Up to three notable provisions, as a Native list in the model's order. Stored as native nested values; list order, repeated values, null and empty collections remain distinct."
+        "description": "Up to three notable provisions, as a Native list in the model's order; NULL on official_crs rows. Stored as native nested values; list order, repeated values, null and empty collections remain distinct."
       },
       {
         "column_name": "money_bill_kind",
         "column_type": "VARCHAR",
-        "description": "The money-bill kind that selected the framing sentence."
+        "description": "The money-bill kind that framed a model's prompt; NULL on official_crs rows."
+      },
+      {
+        "column_name": "source_type",
+        "column_type": "VARCHAR",
+        "description": "Who wrote the summary: official_crs is the Congressional Research Service's own text, and ai_generated is a language model's."
       }
     ],
     "subject": "congress",
@@ -50419,17 +50424,20 @@
       "bill_id",
       "version_code",
       "printing_id"
+    ],
+    "later_policy_columns": [
+      "source_type"
     ]
   },
   "diff_summaries": {
     "table": "diff_summaries",
-    "label": "Summaries of bill changes, written by a computer model",
-    "summary": "Meant to hold summaries, written by a language model, of what changed between two versions of a bill. It is empty because the model isn't being run.",
+    "label": "Summaries of what changed between two versions of a bill",
+    "summary": "What changed between two versions of a bill: the sections added, removed, modified and moved, and the dollar amounts that differ. Each is counted from the two texts unless its row says a computer model wrote it.",
     "grain": "One summary of one change.",
-    "technical_notes": "One row per model-written summary of the change between two printings of a bill.",
-    "coverage": "Empty by owner decision 34: written only by a language model during bill-family runs, which no scheduled run enables, so no row is produced.",
-    "kind": "empty",
-    "measured_on": "2026-10-03",
+    "technical_notes": "One row per compared pair of printings, rebuilt on every bill-family run from section_diff_items. A difference in the heading block alone, such as the session number, is not a change. `source_type` states how each row was made.",
+    "coverage": "Sampled: comparisons in section_diffs that changed at least one section and stand between two printings of bill text. A comparison with an amendment document has no row, because its sections are editing instructions. No scheduled run asks a language model for a summary.",
+    "kind": "sampled",
+    "measured_on": "2026-12-28",
     "data_quality": null,
     "columns": [
       {
@@ -50460,12 +50468,12 @@
       {
         "column_name": "headline",
         "column_type": "VARCHAR",
-        "description": "One sentence naming the most important change."
+        "description": "One sentence: on a structural_diff row, how many sections were added, removed, modified and moved; on an ai_generated row, the change the model thought most important."
       },
       {
         "column_name": "key_changes",
         "column_type": "VARCHAR[]",
-        "description": "The bullet points describing the most significant changes, as a Native list in the model's order. The prompt asks for at most five and nothing enforces it -- unlike bill_summaries.top_provisions, whose cap is checked before the row is stored -- because the ported answer schema states no maximum either, so a longer list is the model's answer and not a defect to hide. Stored as native nested values; list order, repeated values, null and empty collections remain distinct."
+        "description": "On a structural_diff row, every modified section and then every moved one, in the later printing's order. On an ai_generated row, the model's bullet points; its prompt asks for at most five and nothing enforces it. Stored as native nested values; list order, repeated values, null and empty collections remain distinct."
       },
       {
         "column_name": "sections_added",
@@ -50480,7 +50488,12 @@
       {
         "column_name": "dollar_changes",
         "column_type": "VARCHAR[]",
-        "description": "Notable dollar-amount changes in prose, as a Native list. Stored as native nested values; list order, repeated values, null and empty collections remain distinct."
+        "description": "On a structural_diff row, each modified section whose dollar amounts differ, with all its amounts before and after. On an ai_generated row, the changes in the model's prose. Stored as native nested values; list order, repeated values, null and empty collections remain distinct."
+      },
+      {
+        "column_name": "source_type",
+        "column_type": "VARCHAR",
+        "description": "How the summary was made: structural_diff is counted from section_diff_items, and ai_generated is a language model's."
       }
     ],
     "subject": "congress",
@@ -50490,6 +50503,9 @@
       "from_printing_id",
       "to_version_code",
       "to_printing_id"
+    ],
+    "later_policy_columns": [
+      "source_type"
     ]
   },
   "public_activity_events": {

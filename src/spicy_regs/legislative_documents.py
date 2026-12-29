@@ -15,9 +15,10 @@ from functools import cache
 from importlib.resources import files
 from typing import TYPE_CHECKING, Any, Mapping
 
+from spicy_regs.summary_provenance import summary_source_type
+
 if TYPE_CHECKING:
     import pyarrow as pa
-
 
 class LegislativeShapeError(ValueError):
     """An input cannot be represented without losing its stated meaning."""
@@ -425,6 +426,11 @@ def map_subject(dataset: str, row: Mapping[str, Any]) -> dict[str, Any] | None:
                 raise LegislativeShapeError("native attributes must be an object")
             value = None if obj is None else obj.get(derived["property"])
             subject[name] = _typed(value, _arrow_types()["string"], name)
+        elif name == "source_type":
+            try:
+                subject[name] = summary_source_type(value)
+            except ValueError as error:
+                raise LegislativeShapeError(f"{dataset}: {error}") from error
         else:
             subject[name] = body_version_id(value)
     for key in spec["identity_fields"]:

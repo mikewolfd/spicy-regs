@@ -1726,7 +1726,7 @@ def test_e2e_loopback_pilot_subset_dry_run_publish_full_and_range_readback() -> 
         assert ds_by_alias["agency-lifecycle-stats"]["origin"] == "rule"
         assert ds_by_alias["agency-lifecycle-stats"]["layer"] == "answers"
         assert ds_by_alias["bill-summaries"]["role"] == "application"
-        assert ds_by_alias["bill-summaries"]["origin"] == "model"
+        assert ds_by_alias["bill-summaries"]["origin"] == "rule"
         assert ds_by_alias["bill-summaries"]["layer"] == "answers"
 
         for snap in manifest_doc["iceberg_snapshots"]:

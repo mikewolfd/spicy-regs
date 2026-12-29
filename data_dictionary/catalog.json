@@ -12838,13 +12838,13 @@
     },
     {
       "table": "bill_summaries",
-      "label": "Bill summaries written by a computer model",
-      "summary": "Meant to hold plain summaries of bills written by a language model. It is empty because the model isn't being run. For summaries written for Congress, use Official bill summaries.",
+      "label": "Bill summaries by printing",
+      "summary": "Plain summaries of bills, each matched to the printing it describes. The text is the Congressional Research Service's own unless its row says a computer model wrote it.",
       "grain": "One summary of one printing of a bill.",
-      "technical_notes": "One row per plain-language summary of one printing of a bill. `frame` is stored because without it the summary is not reproducible from the row.",
-      "coverage": "Empty by owner decision 34: written only by a language model during bill-family runs, which no scheduled run enables, so no row is produced.",
-      "kind": "empty",
-      "measured_on": "2026-10-03",
+      "technical_notes": "One row per summary of one printing of a bill, rebuilt on every bill-family run from the latest revision in bill_publisher_summaries, which keeps every revision and its exact HTML. `source_type` states who wrote each row. Official text always replaces a model's for the same printing.",
+      "coverage": "Sampled: printings that a summary in bill_publisher_summaries names by its stage (introduced, reported, passed its own chamber, or became public law). A summary of any other stage, or of a printing the bill family does not list, stays in that table alone. No scheduled run asks a language model for a summary.",
+      "kind": "sampled",
+      "measured_on": "2026-12-28",
       "data_quality": null,
       "columns": [
         "bill_id",
@@ -12853,18 +12853,19 @@
         "summary",
         "audience",
         "top_provisions",
-        "money_bill_kind"
+        "money_bill_kind",
+        "source_type"
       ]
     },
     {
       "table": "diff_summaries",
-      "label": "Summaries of bill changes, written by a computer model",
-      "summary": "Meant to hold summaries, written by a language model, of what changed between two versions of a bill. It is empty because the model isn't being run.",
+      "label": "Summaries of what changed between two versions of a bill",
+      "summary": "What changed between two versions of a bill: the sections added, removed, modified and moved, and the dollar amounts that differ. Each is counted from the two texts unless its row says a computer model wrote it.",
       "grain": "One summary of one change.",
-      "technical_notes": "One row per model-written summary of the change between two printings of a bill.",
-      "coverage": "Empty by owner decision 34: written only by a language model during bill-family runs, which no scheduled run enables, so no row is produced.",
-      "kind": "empty",
-      "measured_on": "2026-10-03",
+      "technical_notes": "One row per compared pair of printings, rebuilt on every bill-family run from section_diff_items. A difference in the heading block alone, such as the session number, is not a change. `source_type` states how each row was made.",
+      "coverage": "Sampled: comparisons in section_diffs that changed at least one section and stand between two printings of bill text. A comparison with an amendment document has no row, because its sections are editing instructions. No scheduled run asks a language model for a summary.",
+      "kind": "sampled",
+      "measured_on": "2026-12-28",
       "data_quality": null,
       "columns": [
         "bill_id",
@@ -12876,7 +12877,8 @@
         "key_changes",
         "sections_added",
         "sections_removed",
-        "dollar_changes"
+        "dollar_changes",
+        "source_type"
       ]
     },
     {

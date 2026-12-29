@@ -31,11 +31,12 @@ cron fires before this one's.
 import os
 from collections.abc import Mapping
 from pathlib import Path
-from typing import ClassVar
+from typing import Any, ClassVar
 
 from spicy_regs.bill_source_pointers import DESCRIPTIONS as SOURCE_POINTER_DESCRIPTIONS
 from spicy_regs.pipelines.rollups.base import file_scope_digest, make_rollup_app
 from spicy_regs.pipelines.rollups.subject_receipts import LegislativeTableRollup as RollupPipeline
+from spicy_regs.transforms.bill_family_summaries import complete_summaries
 from spicy_regs.transforms.build_bill_family import (
     ARCHIVES_TABLE,
     BACKFILLS_TABLE,
@@ -45,11 +46,28 @@ from spicy_regs.transforms.build_bill_family import (
     PARTITIONED,
     VOTE_REFERENCES_TABLE,
     build_bill_family,
+    download_prior_members,
 )
 
 
+def build_with_summaries(
+    output_dir: Path, *, download_members: Any = download_prior_members, evidence: Any = None, **scope: Any
+) -> tuple[Path, ...]:
+    """Build the family, then place CRS text and counted changes in its two summary tables.
+
+    ``download_members`` is named because the rollup hands a builder only the prior readers its signature asks for.
+    """
+    paths = build_bill_family(
+        output_dir, download_members=download_members, evidence=evidence, official_first=True, **scope
+    )
+    completed = complete_summaries({path.stem: path for path in paths})
+    if evidence is not None:
+        evidence.event("summaries-completed", **completed)
+    return paths
+
+
 class BillFamilyRollup(RollupPipeline):
-    """Bills, actions, committees, printings, sections, diffs and model tables (BILLSTATUS + GovInfo)."""
+    """Bills, actions, committees, printings, sections, diffs, summaries and model labels (BILLSTATUS + GovInfo)."""
 
     name: ClassVar[str] = "bill-family"
     congress_outputs: ClassVar[bool] = True
@@ -92,7 +110,7 @@ class BillFamilyRollup(RollupPipeline):
         directory = os.environ.get("BILL_FAMILY_CHILD_CHECKPOINT_DIR")
         child_scope = {"child_bill_ids": ids, "child_checkpoint_dir": Path(directory) if directory else None}
         return self.build_tables(
-            output_dir, build_bill_family, max_version_fetches=budget, evidence=self.source_evidence,
+            output_dir, build_with_summaries, max_version_fetches=budget, evidence=self.source_evidence,
             **(child_scope if ids or directory else {}),
         )
 

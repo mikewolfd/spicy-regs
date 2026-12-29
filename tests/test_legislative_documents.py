@@ -218,12 +218,12 @@ def test_repeated_object_properties_refuse_with_raw_input_retained():
     ("section_classifications", {"seq": "0", "label": "funding", "confidence": "0.9", "match_path": "a\x1fb"}),
 ])
 def test_empty_held_model_tables_have_explicit_nonempty_conversion_controls(dataset, values):
-    subject = required_subject(dataset, printing(dataset, **values))
+    subject = required_subject(dataset, printing(dataset, model="gemini-3.8-flash", **values))
     assert subject and "model" not in subject and "confidence" not in subject
 
 
 def test_diff_summary_lists_are_independent_and_ordered():
-    subject = required_subject("diff_summaries", pair("diff_summaries", headline="Changed",
+    subject = required_subject("diff_summaries", pair("diff_summaries", headline="Changed", model="gemini-3.8-flash",
                 key_changes_json='["a","a"]', sections_added_json='[]', sections_removed_json=None,
                 dollar_changes_json='["Increased by $0.01"]'))
     assert subject["key_changes"] == ["a", "a"]

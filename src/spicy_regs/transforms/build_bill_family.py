@@ -96,6 +96,18 @@ from spicy_regs.sources.congress_bills import (
     bill_detail,
     listing_reader,
 )
+from spicy_regs.transforms.bill_family_summaries import (
+    held_model_rows,
+    held_official_printings,
+    official_printings,
+)
+from spicy_regs.transforms.bill_summary_enrichment import (
+    ENABLE_ENV,
+    BudgetedClient,
+    CheckedSummaries,
+    model_budget_from_env,
+    no_model,
+)
 from spicy_regs.transforms.bill_family_billsum import (
     BILLSUM_ARCHIVES_KEY,
     BillSumOutcome,
@@ -651,6 +663,7 @@ def _download_prior(
         "bill_actions",
         "section_diffs",
         "section_diff_items",
+        "diff_summaries",
         "cbo_cost_estimates",
         "bill_cosponsors",
         REPLAYED_FROM_STATUS,
@@ -2278,10 +2291,14 @@ def build_bill_family(
     child_bill_ids: tuple[str, ...] = (),
     child_checkpoint_dir: Path | None = None,
     child_source: OlderBillChildSource | None = None,
+    official_first: bool = False,
 ) -> tuple[Path, ...]:
     """Build bill-family outputs, with a directory for each partitioned table.
 
     ``download_prior`` fetches a single-file prior; ``download_members`` fetches every partitioned member.
+    ``official_first`` keeps the model step from paying for a printing CRS has summarized. The rollup sets it,
+    then places the CRS text itself (``bill_family_summaries.complete_summaries``); this builder writes only model
+    rows to ``bill_summaries`` and ``diff_summaries``.
     """
     if isinstance(max_version_fetches, bool) or not isinstance(max_version_fetches, int) or max_version_fetches < 0:
         raise ValueError("max_version_fetches must be a nonnegative integer; zero disables acquisition")
@@ -2362,25 +2379,27 @@ def build_bill_family(
                 ", ".join(API_KEY_ENV_VARS),
             )
 
-    # The model seams, wired only when a key is present. Nothing wraps them:
-    # since spicy-docs 0.22.0 `build_bill_family` runs all three inside its own
-    # guard and files a `FamilyRefusal` naming the reader's message, while a
-    # credential refusal and a transport failure still abort. A wrapper here
-    # could only re-file one of those as the other, which is what the 0.21.3
-    # one had to do.
+    # The model seams, wired only when a key is present and a capped budget is
+    # switched on (`bill_summary_enrichment`): a key alone spends nothing. What
+    # wraps them raises only `ModelCallError`, which spicy-docs' own guard files
+    # as a `FamilyRefusal`; a credential refusal and a transport failure still
+    # abort.
     gemini_key = None if selected_children else resolve_gemini_key()
-    classify = summarize = summarize_diff_call = None
-    if gemini_key:
+    budget = None if selected_children else model_budget_from_env(os.environ)
+    model = os.environ.get("GEMINI_MODEL", DEFAULT_MODEL)
+    call = None
+    if gemini_key and budget is not None:
         from spicy_docs.extraction.gemini import GeminiClient
 
-        model = os.environ.get("GEMINI_MODEL", DEFAULT_MODEL)
-        call = model_call(GeminiClient(api_key=gemini_key))
-        classify = functools.partial(classify_sections, call=call, model=model)
-        summarize = functools.partial(summarize_bill, call=call, model=model)
-        summarize_diff_call = functools.partial(summarize_diff, call=call, model=model)
-        logger.info("Bill family: model seams wired ({})", model)
+        call = model_call(BudgetedClient(GeminiClient(api_key=gemini_key), budget))
+        logger.info("Bill family: model seams wired ({}), at most ${} in {:,} requests",
+                    model, budget.max_budget_usd, budget.max_items)
     else:
-        logger.info("Bill family: no Gemini key — section_classifications, bill_summaries, diff_summaries stay empty")
+        logger.info(
+            "Bill family: model step off ({}) — section_classifications, bill_summaries and diff_summaries get no "
+            "model row",
+            f"{ENABLE_ENV} is not 1" if budget is None else "no Gemini key",
+        )
 
     stamp = engine_stamp()
     logger.info("Bill family: engine {} {} @ {}", stamp.name, stamp.version, stamp.revision or "(unknown)")
@@ -2414,9 +2433,27 @@ def build_bill_family(
     )
     invalid_targets = set() if selected_children else set(index.invalid_targets)
     if invalid_targets:
-        for name in ("financial_changes", "diff_summaries"):
-            prior_paths[name] = published_table(output_dir, name, download_prior)
+        prior_paths["financial_changes"] = published_table(output_dir, "financial_changes", download_prior)
     invalid_pairs = _incident_pairs(prior_paths, invalid_targets)
+    classify = summarize = summarize_diff_call = None
+    official: set[tuple[str, str]] = set()
+    # Read whether or not a model runs: a text this run reads again withdraws the model row written from it, unless
+    # the seam finds the row still fits and restates it (the replacement scopes below).
+    held_answers = {name: held_model_rows(prior_paths.get(name)) for name in ("bill_summaries", "diff_summaries")}
+    if call is not None or any(held_answers.values()):
+        if official_first:
+            official = held_official_printings(prior_paths.get(REPLAYED_FROM_STATUS))
+        checked = CheckedSummaries(
+            summarize=functools.partial(summarize_bill, call=call or no_model, model=model),
+            summarize_diff=functools.partial(summarize_diff, call=call or no_model, model=model),
+            model=model,
+            official=official,
+            held_bills=held_answers["bill_summaries"],
+            held_diffs=held_answers["diff_summaries"],
+        )
+        summarize, summarize_diff_call = checked.bill, checked.diff
+    if call is not None:
+        classify = functools.partial(classify_sections, call=call, model=model)
     # The published ``laws`` table names each public law's bill, best-effort, for the CBO titles led by a law.
     law_bills = law_bills_from(published_table(output_dir, "laws", download_prior))
     # Every bill's reader, carried forward, and this run's code for each status it shapes.
@@ -2591,6 +2628,54 @@ def build_bill_family(
                 archive_rows.append(retained)
                 completed_archives.add(scope)
 
+    # 2a. The BILLSUM supplement: the CRS summaries GovInfo's BILLSUM collection states and no BILLSTATUS row
+    # does, for an ended Congress whose BILLSTATUS files are not regenerated (``bill_family_billsum``). Keyless, and
+    # read before any body so that no model is paid for a printing one of these summarizes. The backfill (2c) covers
+    # only Congresses older than BILLSUM's first, so this step needs nothing from it.
+    held_billsum = held_billsum_archives(prior_paths.get(ARCHIVES_TABLE))
+    # An explicit older-bill child selection reads only the named bills, so it reads no BILLSUM folder.
+    billsum_scope = () if selected_children else billsum_congresses(bulk_congresses, replay=replay is not None)
+    billsum = BillSumOutcome(held=dict(held_billsum))
+    if billsum_scope:
+        summary_source = summary_acquirer or BillSumAcquirer(
+            budget=bulk_budget,
+            transport=None
+            if evidence is None
+            else evidence.transport(stage="bill-summary-bulk", max_bytes=bulk_budget.max_bytes),
+        )
+        prior_status, prior_billsum = prior_summary_pairs(prior_paths.get(REPLAYED_FROM_STATUS), billsum_scope)
+        fresh_status: set[tuple[str, str]] = set()
+        for tables in families:
+            for row in tables.bill_publisher_summaries:
+                bill_id, version_code = row["bill_id"], row["summary_version_code"]
+                if row.get("source_schema_version") == BILLSUM_SCHEMA_CONTEXT:
+                    continue
+                if bill_id is not None and version_code is not None:
+                    fresh_status.add((bill_id, version_code))
+        billsum = run_billsum_supplement(
+            summary_source,
+            billsum_scope,
+            bill_types,
+            held=held_billsum,
+            status_pairs=prior_status | fresh_status,
+            prior_billsum=prior_billsum,
+            bills=known_bills(bills_prior, [row for tables in families for row in tables.bills], billsum_scope),
+            zip_cap=max_zips(),
+            replay=replay is not None,
+        )
+        families.append(BillFamilyTables(bill_publisher_summaries=tuple(billsum.rows)))
+        log_outcome(billsum, billsum_scope)
+        if evidence is not None:
+            evidence.event(
+                "billsum-supplement",
+                congresses=list(billsum_scope),
+                listings=billsum.listings,
+                zips=billsum.zips,
+                rows=len(billsum.rows),
+                retired=len(billsum.superseded),
+                refused_folders=billsum.refused_folders,
+            )
+
     # 2b. Bodies, sections and comparisons, by each printing's own state:
     # the printings this run listed and every earlier run's still pending.
     fresh_versions = [row for tables in families for row in tables.bill_versions]
@@ -2598,6 +2683,8 @@ def build_bill_family(
         repairs = _target_repair_rows(index, fresh_versions, stamp)
         families.append(repairs)
         fresh_versions.extend(repairs.bill_versions)
+    if official_first:
+        official |= official_printings(row for tables in families for row in tables.bill_publisher_summaries)
     body = _run_body_pass(
         prior_paths,
         index,
@@ -2657,52 +2744,6 @@ def build_bill_family(
                 "publishing no backfill rows",
                 backfill_congresses,
                 ", ".join(API_KEY_ENV_VARS),
-            )
-
-    # 2c'. The BILLSUM supplement: the CRS summaries GovInfo's BILLSUM collection states and no BILLSTATUS row
-    # does, for an ended Congress whose BILLSTATUS files are not regenerated (``bill_family_billsum``). Keyless.
-    held_billsum = held_billsum_archives(prior_paths.get(ARCHIVES_TABLE))
-    # An explicit older-bill child selection reads only the named bills, so it reads no BILLSUM folder.
-    billsum_scope = () if selected_children else billsum_congresses(bulk_congresses, replay=replay is not None)
-    billsum = BillSumOutcome(held=dict(held_billsum))
-    if billsum_scope:
-        summary_source = summary_acquirer or BillSumAcquirer(
-            budget=bulk_budget,
-            transport=None
-            if evidence is None
-            else evidence.transport(stage="bill-summary-bulk", max_bytes=bulk_budget.max_bytes),
-        )
-        prior_status, prior_billsum = prior_summary_pairs(prior_paths.get(REPLAYED_FROM_STATUS), billsum_scope)
-        fresh_status: set[tuple[str, str]] = set()
-        for tables in families:
-            for row in tables.bill_publisher_summaries:
-                bill_id, version_code = row["bill_id"], row["summary_version_code"]
-                if row.get("source_schema_version") == BILLSUM_SCHEMA_CONTEXT:
-                    continue
-                if bill_id is not None and version_code is not None:
-                    fresh_status.add((bill_id, version_code))
-        billsum = run_billsum_supplement(
-            summary_source,
-            billsum_scope,
-            bill_types,
-            held=held_billsum,
-            status_pairs=prior_status | fresh_status,
-            prior_billsum=prior_billsum,
-            bills=known_bills(bills_prior, [row for tables in families for row in tables.bills], billsum_scope),
-            zip_cap=max_zips(),
-            replay=replay is not None,
-        )
-        families.append(BillFamilyTables(bill_publisher_summaries=tuple(billsum.rows)))
-        log_outcome(billsum, billsum_scope)
-        if evidence is not None:
-            evidence.event(
-                "billsum-supplement",
-                congresses=list(billsum_scope),
-                listings=billsum.listings,
-                zips=billsum.zips,
-                rows=len(billsum.rows),
-                retired=len(billsum.superseded),
-                refused_folders=billsum.refused_folders,
             )
 
     # 2d. CBO's own feed for each scoped Congress, once, for the estimates BILLSTATUS does not state.
@@ -2807,6 +2848,7 @@ def build_bill_family(
     item_scopes = _complete_child_scopes("section_diffs", folded.section_diffs, folded.section_diff_items, "item_count")
 
     pair_identity = TABLE_CONTRACTS["section_diffs"].identity
+    compared = {TABLE_CONTRACTS["section_diffs"].key(row) for row in folded.section_diffs}
     retired_pairs = body.retired_pairs | invalid_pairs
     if retired_pairs:
         logger.warning("Bill family: retiring {:,} published comparisons of non-neighbours", len(retired_pairs))
@@ -2819,6 +2861,9 @@ def build_bill_family(
     if body.unread:
         logger.info("Bill family: withdrawing {:,} body rows a refused read left without a tree", len(body.unread))
     version_identity = TABLE_CONTRACTS["bill_versions"].identity
+    captured = {
+        TABLE_CONTRACTS["bill_versions"].key(row) for row in folded.bill_versions if row["source"] == ACQUIRED_SOURCE
+    }
     # A bill whose cosponsor rows were refused keeps its prior rows. One set, so the
     # scope below costs O(bills + refusals) rather than a refusal scan per bill.
     refused_cosponsors = {ref.identity[0] for ref in folded.refusals if ref.table == "bill_cosponsors"}
@@ -2871,13 +2916,20 @@ def build_bill_family(
         "cbo_feed_items": ("congress", {str(congress) for congress in feed.congresses}),
         "bill_versions": (version_identity, retired_versions | superseded | body.unread),
         "bill_sections": (version_identity, section_scopes | retired_versions | body.unread),
-        "bill_summaries": (version_identity, invalid_targets),
+        "bill_summaries": (version_identity, captured | retired_versions),
         "section_classifications": (version_identity, invalid_targets),
         "section_diffs": (pair_identity, retired_pairs),
         "section_diff_items": (pair_identity, item_scopes | retired_pairs),
         "financial_changes": (pair_identity, retired_pairs),
-        "diff_summaries": (pair_identity, retired_pairs),
+        "diff_summaries": (pair_identity, compared | retired_pairs),
     }
+    for name, rows in held_answers.items():
+        key = TABLE_CONTRACTS[name].key
+        if withdrawn := {key(row) for row in rows} & set(replaced[name][1]) - {key(row) for row in getattr(folded, name)}:
+            logger.warning(
+                "Bill family: withdrawing {:,} {} rows a model wrote; their text was read again and no longer bears them",
+                len(withdrawn), name,
+            )
     if billsum.superseded:
         # A pair BILLSTATUS now states retires its BILLSUM rows; BILLSTATUS rows are never in this scope.
         replaced["bill_publisher_summaries"] = (
@@ -2950,6 +3002,9 @@ def build_bill_family(
                 section_diffs=cleaned_diffs,
                 bill_cosponsors=cleaned_cosponsors,
             )
+    if budget is not None:
+        logger.info("Bill family: model step spent ${:.4f} of ${} in {:,} requests{}", budget.spent_usd,
+                    budget.max_budget_usd, budget.requests, ", then stopped at its cap" if budget.stopped else "")
     paths.append(publish("public_activity_events", events))
     # The last two outputs are this repository's own tables, not contracts, so
     # they go through the same merge helper one level down.

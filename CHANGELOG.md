@@ -9,6 +9,11 @@ Entries link to the pull request that introduced the change.
 
 ### Added
 
+- **Summaries of bills and of what changed between their versions.** `bill_summaries` and
+  `diff_summaries` were empty. The next bill-family run fills the first with the Congressional
+  Research Service's own summaries, matched to the printing each describes, and the second with
+  the sections and dollar amounts that changed between two printings. A new `source_type` column
+  says who wrote each row. No language model is used, and a Gemini key alone no longer starts one.
 - **Who sits on each Senate subcommittee.** For the current Congress, `committee_assignments`
   had subcommittee seats for the House only. It now has the Senate's too, from each
   committee's own list. The Senate clears those lists when a Congress begins, so seats in the

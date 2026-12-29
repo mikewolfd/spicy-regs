@@ -120,9 +120,9 @@ def test_the_committed_dictionary_passes_the_widened_lint():
 def test_the_kind_is_held_to_the_index_where_the_index_is_read():
     """Zero published rows means Empty and Empty means zero rows; the prose prefix is only the offline fallback."""
     descriptions = dd.load_descriptions()
-    rows = {"financial_changes": 0, "bill_summaries": 7, "dockets": 279_406, "not_a_dictionary_table": 0}
+    rows = {"financial_changes": 0, "section_classifications": 7, "dockets": 279_406, "not_a_dictionary_table": 0}
     errors = dd.kind_index_errors(descriptions, rows)
-    assert len(errors) == 1 and errors[0].startswith("[bill_summaries]") and "7 rows" in errors[0], errors
+    assert len(errors) == 1 and errors[0].startswith("[section_classifications]") and "7 rows" in errors[0], errors
     assert dd.kind_index_errors(descriptions, {"financial_changes": 0, "dockets": 1}) == []
 
 
@@ -166,7 +166,7 @@ def test_join_reasons_carry_no_operator_detail():
 
 
 def test_an_empty_join_names_the_decision_that_keeps_it_empty():
-    """The four model/pairing tables are empty by owner decision 34, not for want of a key."""
-    for child in ("bill_summaries", "diff_summaries", "section_classifications", "financial_changes"):
+    """The model-label and pairing tables are empty by owner decision 34, not for want of a key."""
+    for child in ("section_classifications", "financial_changes"):
         (join,) = [join for join in table_joins.JOINS if join.child == child]
         assert join.kind == "empty" and "decision 34" in join.reason and "no rows" in join.reason, join.name

@@ -2,15 +2,15 @@
 
 # `bill_summaries`
 
-**Bill summaries written by a computer model**
+**Bill summaries by printing**
 
-Meant to hold plain summaries of bills written by a language model. It is empty because the model isn't being run. For summaries written for Congress, use Official bill summaries.
+Plain summaries of bills, each matched to the printing it describes. The text is the Congressional Research Service's own unless its row says a computer model wrote it.
 
 **One row.** One summary of one printing of a bill.
 
-**Technical notes.** One row per plain-language summary of one printing of a bill. `frame` is stored because without it the summary is not reproducible from the row.
+**Technical notes.** One row per summary of one printing of a bill, rebuilt on every bill-family run from the latest revision in bill_publisher_summaries, which keeps every revision and its exact HTML. `source_type` states who wrote each row. Official text always replaces a model's for the same printing.
 
-**Coverage.** Empty by owner decision 34: written only by a language model during bill-family runs, which no scheduled run enables, so no row is produced. *(measured 2026-10-03)*
+**Coverage.** Sampled: printings that a summary in bill_publisher_summaries names by its stage (introduced, reported, passed its own chamber, or became public law). A summary of any other stage, or of a printing the bill family does not list, stays in that table alone. No scheduled run asks a language model for a summary. *(measured 2026-12-28)*
 
 - **Parquet file:** `bill_summaries.parquet`
 - **MCP `query_sql` support:** Configured; requires an available artifact.
@@ -20,9 +20,10 @@ Meant to hold plain summaries of bills written by a language model. It is empty 
 | Column | Type | Description |
 | --- | --- | --- |
 | `bill_id` | `VARCHAR` | The bill this summary describes. |
-| `version_code` | `VARCHAR` | The printing this summary was written from. |
+| `version_code` | `VARCHAR` | The printing this summary describes. |
 | `printing_id` | `VARCHAR` | Which acquisition path supplied that printing. |
-| `summary` | `VARCHAR` | The plain-language paragraph, length-checked before it was stored. |
-| `audience` | `VARCHAR` | The short phrase naming the most-affected audience. |
-| `top_provisions` | `VARCHAR[]` | Up to three notable provisions, as a Native list in the model's order. Stored as native nested values; list order, repeated values, null and empty collections remain distinct. |
-| `money_bill_kind` | `VARCHAR` | The money-bill kind that selected the framing sentence. |
+| `summary` | `VARCHAR` | The summary text. An official_crs row holds the CRS summary with its HTML markup removed; bill_publisher_summaries holds the exact original. |
+| `audience` | `VARCHAR` | The short phrase a model gave for the most-affected audience; NULL on official_crs rows, because CRS states none. |
+| `top_provisions` | `VARCHAR[]` | Up to three notable provisions, as a Native list in the model's order; NULL on official_crs rows. Stored as native nested values; list order, repeated values, null and empty collections remain distinct. |
+| `money_bill_kind` | `VARCHAR` | The money-bill kind that framed a model's prompt; NULL on official_crs rows. |
+| `source_type` | `VARCHAR` | Who wrote the summary: official_crs is the Congressional Research Service's own text, and ai_generated is a language model's. |

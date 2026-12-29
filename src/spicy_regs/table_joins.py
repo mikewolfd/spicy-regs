@@ -317,6 +317,7 @@ def _join(child: str, child_columns: str | tuple[str, ...], parent: str, parent_
 #: its own reason below. Neither names a deployment setting: a join reason is public metadata.
 _MODEL_OUTPUT = ("Kept empty by owner decision 34 (fork-delivery-decisions-2026-09-22): the model output that would fill "
                  "it is not produced; publishes no rows")
+_DERIVED_SUMMARY = "Filled from the bill family's own tables on its next run; published empty until then."
 _AMOUNT_PAIRING = "Disabled by design in spicy-docs (pair_amounts=False), owner decision 34; publishes no rows"
 _BILL = "congress_bills"
 #: Where the rulemaking dataset's joins were measured, twice independently (the pointer's snapshot, not a table pin).
@@ -452,7 +453,7 @@ JOINS: tuple[Join, ...] = (
     _join("bill_publisher_summaries", "bill_id", _BILL, "bill_id", 17_839, 0),
     _join("bill_sections", "bill_id", _BILL, "bill_id", 1_849, 0),
     _join("bill_subjects", "bill_id", _BILL, "bill_id", 149_261, 0),
-    _join("bill_summaries", "bill_id", _BILL, "bill_id", 0, 0, "empty", _MODEL_OUTPUT),
+    _join("bill_summaries", "bill_id", _BILL, "bill_id", 0, 0, "unmeasured", _DERIVED_SUMMARY),
     _join("bill_versions", "bill_id", _BILL, "bill_id", 38_230, 0),
     _join("bill_vote_references", "bill_id", _BILL, "bill_id", 7_513, 0),
     _join("cbo_cost_estimates", "bill_id", _BILL, "bill_id", 2_488, 0),
@@ -465,7 +466,7 @@ JOINS: tuple[Join, ...] = (
           "Senate committee reconciliation legislation and has an empty bill_number.",
           expected_cardinality="many"),
     _join("committee_reports", "bill_id", _BILL, "bill_id", 137, 0),
-    _join("diff_summaries", "bill_id", _BILL, "bill_id", 0, 0, "empty", _MODEL_OUTPUT),
+    _join("diff_summaries", "bill_id", _BILL, "bill_id", 0, 0, "unmeasured", _DERIVED_SUMMARY),
     _join("financial_changes", "bill_id", _BILL, "bill_id", 0, 0, "empty", _AMOUNT_PAIRING),
     _join("hearing_bill_links", "bill_id", _BILL, "bill_id", 85, 0),
     _join("hearing_transcripts", "bill_id", _BILL, "bill_id", 0, 0, "design",

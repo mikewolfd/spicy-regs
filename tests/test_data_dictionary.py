@@ -719,6 +719,8 @@ def test_hosted_prose_is_the_contract_prose_not_a_copy():
         "native_legal_reference_reads": {"source_bytes", "occurrence_count"},
         "committee_assignments": {"congress_basis", "chamber", "is_subcommittee", "bioguide_id", "lis_id", "party",
                                   "position", "file_date"},
+        "bill_summaries": {"version_code", "summary", "audience", "money_bill_kind"},
+        "diff_summaries": {"headline"},
     }
     descriptions = dd.load_descriptions()
     for table in set(dd.CONTRACT_TABLES) & set(dd.TABLES):

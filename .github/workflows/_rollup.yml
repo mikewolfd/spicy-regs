@@ -732,8 +732,10 @@ jobs:
           # Gemini API key for the bill-family rollup's model-backed tables
           # (section_classifications, bill_summaries, diff_summaries —
           # spicy_docs.interpretation's classify_sections/summarize_bill/
-          # summarize_diff). A keyless run skips those three rather than
-          # failing; the other declared family outputs still build.
+          # summarize_diff). The key alone starts no model call: that also takes
+          # BILL_FAMILY_MODEL_ENRICHMENT=1 with a dollar cap, a request cap and
+          # the model's prices (transforms/bill_summary_enrichment.py), and no
+          # workflow sets them. The other declared family outputs still build.
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           COMMITTEE_REPORTS_SINCE: ${{ inputs.committee_reports_since }}
           PRINT_CITATIONS_SINCE: ${{ inputs.print_citations_since }}

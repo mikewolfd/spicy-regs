@@ -706,7 +706,13 @@
         "target_type": "receipt exact typed value",
         "reason": "Processing, source locator, acquisition, quality, or diagnostic evidence; retain the exact original value in the matching shared ETL receipt."
       }
-    ]
+    ],
+    "derived_fields": {
+      "source_type": {
+        "type": "string",
+        "from": "model"
+      }
+    }
   },
   "bill_versions": {
     "identity_fields": [
@@ -2204,7 +2210,13 @@
         "target_type": "receipt exact typed value",
         "reason": "Processing, source locator, acquisition, quality, or diagnostic evidence; retain the exact original value in the matching shared ETL receipt."
       }
-    ]
+    ],
+    "derived_fields": {
+      "source_type": {
+        "type": "string",
+        "from": "model"
+      }
+    }
   },
   "document_citations": {
     "identity_fields": [

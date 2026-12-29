@@ -2630,8 +2630,8 @@
       "physicalName": "bill_summaries.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "Bill summaries written by a computer model",
-      "description": "Meant to hold plain summaries of bills written by a language model. It is empty because the model isn't being run. For summaries written for Congress, use Official bill summaries.",
+      "businessName": "Bill summaries by printing",
+      "description": "Plain summaries of bills, each matched to the printing it describes. The text is the Congressional Research Service's own unless its row says a computer model wrote it.",
       "properties": [
         {
           "name": "bill_id",
@@ -2684,7 +2684,7 @@
           ],
           "primaryKey": true,
           "primaryKeyPosition": 2,
-          "description": "The printing this summary was written from."
+          "description": "The printing this summary describes."
         },
         {
           "name": "printing_id",
@@ -2712,7 +2712,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "The plain-language paragraph, length-checked before it was stored."
+          "description": "The summary text. An official_crs row holds the CRS summary with its HTML markup removed; bill_publisher_summaries holds the exact original."
         },
         {
           "name": "audience",
@@ -2725,7 +2725,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "The short phrase naming the most-affected audience."
+          "description": "The short phrase a model gave for the most-affected audience; NULL on official_crs rows, because CRS states none."
         },
         {
           "name": "top_provisions",
@@ -2741,7 +2741,7 @@
               "value": "VARCHAR[]"
             }
           ],
-          "description": "Up to three notable provisions, as a Native list in the model's order. Stored as native nested values; list order, repeated values, null and empty collections remain distinct."
+          "description": "Up to three notable provisions, as a Native list in the model's order; NULL on official_crs rows. Stored as native nested values; list order, repeated values, null and empty collections remain distinct."
         },
         {
           "name": "money_bill_kind",
@@ -2754,13 +2754,26 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "The money-bill kind that selected the framing sentence."
+          "description": "The money-bill kind that framed a model's prompt; NULL on official_crs rows."
+        },
+        {
+          "name": "source_type",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Who wrote the summary: official_crs is the Congressional Research Service's own text, and ai_generated is a language model's."
         }
       ],
       "dataGranularityDescription": "One summary of one printing of a bill.",
       "tags": [
         "subject:congress",
-        "coverage:empty"
+        "coverage:sampled"
       ],
       "relationships": [
         {
@@ -2772,7 +2785,7 @@
             {
               "vendor": "spicy-regs",
               "property": "joinKind",
-              "value": "empty"
+              "value": "unmeasured"
             },
             {
               "vendor": "spicy-regs",
@@ -2797,7 +2810,7 @@
             {
               "vendor": "spicy-regs",
               "property": "reason",
-              "value": "Kept empty by owner decision 34 (fork-delivery-decisions-2026-09-22): the model output that would fill it is not produced; publishes no rows"
+              "value": "Filled from the bill family's own tables on its next run; published empty until then."
             }
           ]
         }
@@ -2811,7 +2824,7 @@
         {
           "vendor": "spicy-regs",
           "property": "arrowSchemaSha256",
-          "value": "48fe1011346f89920ccfca6360d6765e69bdab645e83bc7e1856ebb301188408"
+          "value": "316579f246af8dd20913cf7b23163b25552d4dc4058de0a33610102d9a00c7be"
         },
         {
           "vendor": "spicy-regs",
@@ -2821,7 +2834,7 @@
         {
           "vendor": "spicy-regs",
           "property": "technicalNotes",
-          "value": "One row per plain-language summary of one printing of a bill. `frame` is stored because without it the summary is not reproducible from the row."
+          "value": "One row per summary of one printing of a bill, rebuilt on every bill-family run from the latest revision in bill_publisher_summaries, which keeps every revision and its exact HTML. `source_type` states who wrote each row. Official text always replaces a model's for the same printing."
         },
         {
           "vendor": "ddk",
@@ -6074,8 +6087,8 @@
       "physicalName": "diff_summaries.parquet",
       "logicalType": "object",
       "physicalType": "parquet",
-      "businessName": "Summaries of bill changes, written by a computer model",
-      "description": "Meant to hold summaries, written by a language model, of what changed between two versions of a bill. It is empty because the model isn't being run.",
+      "businessName": "Summaries of what changed between two versions of a bill",
+      "description": "What changed between two versions of a bill: the sections added, removed, modified and moved, and the dollar amounts that differ. Each is counted from the two texts unless its row says a computer model wrote it.",
       "properties": [
         {
           "name": "bill_id",
@@ -6186,7 +6199,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "One sentence naming the most important change."
+          "description": "One sentence: on a structural_diff row, how many sections were added, removed, modified and moved; on an ai_generated row, the change the model thought most important."
         },
         {
           "name": "key_changes",
@@ -6202,7 +6215,7 @@
               "value": "VARCHAR[]"
             }
           ],
-          "description": "The bullet points describing the most significant changes, as a Native list in the model's order. The prompt asks for at most five and nothing enforces it -- unlike bill_summaries.top_provisions, whose cap is checked before the row is stored -- because the ported answer schema states no maximum either, so a longer list is the model's answer and not a defect to hide. Stored as native nested values; list order, repeated values, null and empty collections remain distinct."
+          "description": "On a structural_diff row, every modified section and then every moved one, in the later printing's order. On an ai_generated row, the model's bullet points; its prompt asks for at most five and nothing enforces it. Stored as native nested values; list order, repeated values, null and empty collections remain distinct."
         },
         {
           "name": "sections_added",
@@ -6250,13 +6263,26 @@
               "value": "VARCHAR[]"
             }
           ],
-          "description": "Notable dollar-amount changes in prose, as a Native list. Stored as native nested values; list order, repeated values, null and empty collections remain distinct."
+          "description": "On a structural_diff row, each modified section whose dollar amounts differ, with all its amounts before and after. On an ai_generated row, the changes in the model's prose. Stored as native nested values; list order, repeated values, null and empty collections remain distinct."
+        },
+        {
+          "name": "source_type",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "How the summary was made: structural_diff is counted from section_diff_items, and ai_generated is a language model's."
         }
       ],
       "dataGranularityDescription": "One summary of one change.",
       "tags": [
         "subject:congress",
-        "coverage:empty"
+        "coverage:sampled"
       ],
       "relationships": [
         {
@@ -6268,7 +6294,7 @@
             {
               "vendor": "spicy-regs",
               "property": "joinKind",
-              "value": "empty"
+              "value": "unmeasured"
             },
             {
               "vendor": "spicy-regs",
@@ -6293,7 +6319,7 @@
             {
               "vendor": "spicy-regs",
               "property": "reason",
-              "value": "Kept empty by owner decision 34 (fork-delivery-decisions-2026-09-22): the model output that would fill it is not produced; publishes no rows"
+              "value": "Filled from the bill family's own tables on its next run; published empty until then."
             }
           ]
         }
@@ -6307,7 +6333,7 @@
         {
           "vendor": "spicy-regs",
           "property": "arrowSchemaSha256",
-          "value": "f60c07f373c5b9aa7bb9a2ce1c7a8b6bb68732a9baabdbd821ff6535876ab2ee"
+          "value": "610e55cf7a9988ed94f5b9b0041b66838e6ed8dba02522f69f055b2e103091b2"
         },
         {
           "vendor": "spicy-regs",
@@ -6317,7 +6343,7 @@
         {
           "vendor": "spicy-regs",
           "property": "technicalNotes",
-          "value": "One row per model-written summary of the change between two printings of a bill."
+          "value": "One row per compared pair of printings, rebuilt on every bill-family run from section_diff_items. A difference in the heading block alone, such as the session number, is not a change. `source_type` states how each row was made."
         },
         {
           "vendor": "ddk",
@@ -8049,12 +8075,12 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "31dcb60949a2bcb03691892d11f1d0620354d43eb3b2af57a87687946012b2e1"
+      "value": "4a996213b752c21c7c85dc4c2a618d061efc4164c66a6e5f0a72c55dfee3c0c1"
     },
     {
       "vendor": "spicy-regs",
       "property": "tableJoinsSha256",
-      "value": "95d2cc8290c982b54bbacbe7ab44863bb14f7325fc5cb5bf35aa93a93981a22a"
+      "value": "cc8dfeccdd8645a983b446a9e13b347ba558bc25dc52e268837b44f9ba383c0d"
     }
   ]
 }

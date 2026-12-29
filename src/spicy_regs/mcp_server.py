@@ -642,8 +642,9 @@ UNASSIGNED_SUBJECT = "unassigned"
 #: Keep the preview bounded so unavailable names cannot crowd out the loaded table names.
 UNAVAILABLE_TABLES_LISTED = 8
 #: Owner choice 2026-11-05 (ss-kj95/ss-qm55) and ss-i1dy keep rationale
-#: (docs/greenfield-audit-closeout.md): omit these four 0-row Decision 34
-#: bill-family tables from the default page. The small retained families it also
+#: (docs/greenfield-audit-closeout.md): omit these four Decision 34
+#: bill-family tables from the default page. Two are filled without a model since
+#: 2026-12-28 and stay omitted until the owner revisits this. The small retained families it also
 #: omitted were unpublished on 2026-11-11 (ss-i1dy). This is presentation only.
 #: Keep registration, explicit pages, R2 bill-family parity, and queries. Generic
 #: coverage kind ``sampled`` includes many other useful populations.

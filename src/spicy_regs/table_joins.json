@@ -1101,8 +1101,8 @@
       "parent_columns": [
         "bill_id"
       ],
-      "kind": "empty",
-      "reason": "Kept empty by owner decision 34 (fork-delivery-decisions-2026-09-22): the model output that would fill it is not produced; publishes no rows",
+      "kind": "unmeasured",
+      "reason": "Filled from the bill family's own tables on its next run; published empty until then.",
       "measured_via": null,
       "baseline_keys": 0,
       "baseline_missing": 0,
@@ -1255,8 +1255,8 @@
       "parent_columns": [
         "bill_id"
       ],
-      "kind": "empty",
-      "reason": "Kept empty by owner decision 34 (fork-delivery-decisions-2026-09-22): the model output that would fill it is not produced; publishes no rows",
+      "kind": "unmeasured",
+      "reason": "Filled from the bill family's own tables on its next run; published empty until then.",
       "measured_via": null,
       "baseline_keys": 0,
       "baseline_missing": 0,

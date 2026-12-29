@@ -1202,6 +1202,22 @@ def contract_column_prose(table: str) -> dict[str, str]:
                 "for a directory row, the edition's dateIssued. Empty on a current Senate subcommittee seat, whose own "
                 "list states no date.",
         })
+    if table == "bill_summaries":
+        # This repository also fills the table from CRS text, which no model framed or length-checked.
+        descriptions.update({
+            "version_code": "The printing this summary describes.",
+            "summary": "The summary text. An official_crs row holds the CRS summary with its HTML markup "
+                "removed; bill_publisher_summaries holds the exact original.",
+            "audience": "The short phrase a model gave for the most-affected audience; NULL on official_crs rows, "
+                "because CRS states none.",
+            "money_bill_kind": "The money-bill kind that framed a model's prompt; NULL on official_crs rows.",
+        })
+    if table == "diff_summaries":
+        # This repository also fills the table by counting section_diff_items.
+        descriptions.update({
+            "headline": "One sentence: on a structural_diff row, how many sections were added, removed, modified "
+                "and moved; on an ai_generated row, the change the model thought most important.",
+        })
     return descriptions
 
 

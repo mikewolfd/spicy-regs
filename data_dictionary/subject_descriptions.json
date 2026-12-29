@@ -187,12 +187,13 @@
   "bill_summaries": {
     "columns": {
       "bill_id": "The bill this summary describes.",
-      "version_code": "The printing this summary was written from.",
+      "version_code": "The printing this summary describes.",
       "printing_id": "Which acquisition path supplied that printing.",
-      "summary": "The plain-language paragraph, length-checked before it was stored.",
-      "audience": "The short phrase naming the most-affected audience.",
-      "top_provisions": "Up to three notable provisions, as a Native list in the model's order. Stored as native nested values; list order, repeated values, null and empty collections remain distinct.",
-      "money_bill_kind": "The money-bill kind that selected the framing sentence."
+      "summary": "The summary text. An official_crs row holds the CRS summary with its HTML markup removed; bill_publisher_summaries holds the exact original.",
+      "audience": "The short phrase a model gave for the most-affected audience; NULL on official_crs rows, because CRS states none.",
+      "top_provisions": "Up to three notable provisions, as a Native list in the model's order; NULL on official_crs rows. Stored as native nested values; list order, repeated values, null and empty collections remain distinct.",
+      "money_bill_kind": "The money-bill kind that framed a model's prompt; NULL on official_crs rows.",
+      "source_type": "Who wrote the summary: official_crs is the Congressional Research Service's own text, and ai_generated is a language model's."
     }
   },
   "bill_versions": {
@@ -721,11 +722,12 @@
       "from_printing_id": "Which acquisition path supplied the earlier printing.",
       "to_version_code": "The later printing's version code.",
       "to_printing_id": "Which acquisition path supplied the later printing.",
-      "headline": "One sentence naming the most important change.",
-      "key_changes": "The bullet points describing the most significant changes, as a Native list in the model's order. The prompt asks for at most five and nothing enforces it -- unlike bill_summaries.top_provisions, whose cap is checked before the row is stored -- because the ported answer schema states no maximum either, so a longer list is the model's answer and not a defect to hide. Stored as native nested values; list order, repeated values, null and empty collections remain distinct.",
+      "headline": "One sentence: on a structural_diff row, how many sections were added, removed, modified and moved; on an ai_generated row, the change the model thought most important.",
+      "key_changes": "On a structural_diff row, every modified section and then every moved one, in the later printing's order. On an ai_generated row, the model's bullet points; its prompt asks for at most five and nothing enforces it. Stored as native nested values; list order, repeated values, null and empty collections remain distinct.",
       "sections_added": "Section headings that were added, as a Native list. Stored as native nested values; list order, repeated values, null and empty collections remain distinct.",
       "sections_removed": "Section headings that were removed, as a Native list. Stored as native nested values; list order, repeated values, null and empty collections remain distinct.",
-      "dollar_changes": "Notable dollar-amount changes in prose, as a Native list. Stored as native nested values; list order, repeated values, null and empty collections remain distinct."
+      "dollar_changes": "On a structural_diff row, each modified section whose dollar amounts differ, with all its amounts before and after. On an ai_generated row, the changes in the model's prose. Stored as native nested values; list order, repeated values, null and empty collections remain distinct.",
+      "source_type": "How the summary was made: structural_diff is counted from section_diff_items, and ai_generated is a language model's."
     }
   },
   "discovery_signals": {

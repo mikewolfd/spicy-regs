@@ -20,11 +20,14 @@ _ISOLATED_PREFIXES = (
     "CLOUDFLARE_",
     "AWS_",
     "FEC_",
+    "BILL_FAMILY_MODEL_",
 )
 _ISOLATED_NAMES = frozenset({"AGENCIES", "API_GOV", "DATA_GOV_API_KEY", "SAM_API_KEY", "LDA_API_KEY", "COURTLISTENER_API_TOKEN",
                              "SPICYGOV_PUBLICATION_MIRROR",
                              # Paid proxies: a walled-fetch ladder must never spend a developer's credits in a test.
-                             "ZYTE_TOKEN", "FIRECRAWL_API_KEY"})
+                             "ZYTE_TOKEN", "FIRECRAWL_API_KEY",
+                             # Paid model calls, likewise (``model_call.GEMINI_KEY_ENV_VARS``).
+                             "GEMINI_API_KEY", "GOOGLE_API_KEY"})
 
 
 @pytest.fixture(autouse=True)
@@ -36,6 +39,37 @@ def isolate_env(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch,
         if name.startswith(_ISOLATED_PREFIXES) or name in _ISOLATED_NAMES:
             monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("SPICYGOV_RAW_ROOT", str(tmp_path / "central-raw"))
+
+
+class _NoGemini:
+    """The model provider's client, off the network: building one fails the test that reached it."""
+
+    def __init__(self, **_arguments) -> None:
+        raise AssertionError("no model client in a hermetic test; replace GeminiClient with a stub")
+
+
+@pytest.fixture(autouse=True)
+def no_model_provider(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep every model request off the network, and give ``test_bill_family.py`` a budget only behind its stub.
+
+    Its model-seam tests replace ``GeminiClient`` and set only a key, which alone starts no model step
+    (``bill_summary_enrichment``). The budget is decided when the build asks for it, so a test there that installs
+    no stub has none.
+    """
+    if "integration" in request.keywords:
+        return
+    from spicy_docs.extraction import gemini
+
+    monkeypatch.setattr(gemini, "GeminiClient", _NoGemini)
+    if request.path.name == "test_bill_family.py":
+        from decimal import Decimal
+
+        from spicy_regs.transforms.bill_summary_enrichment import ModelBudget
+
+        monkeypatch.setattr(
+            "spicy_regs.transforms.build_bill_family.model_budget_from_env",
+            lambda _env: None if gemini.GeminiClient is _NoGemini else ModelBudget(Decimal(1), 50, Decimal(1), Decimal(1)),
+        )
 
 
 class _NoBulkBillText:

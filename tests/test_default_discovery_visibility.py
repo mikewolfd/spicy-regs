@@ -7,7 +7,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 
 from spicy_regs import mcp_server
 
-# Independently pinned owner scope: four intentional-empty tables. Generic
+# Independently pinned owner scope: the four tables of owner decision 34. Generic
 # sampled coverage is not this policy.
 HIDDEN = ("financial_changes", "section_classifications", "bill_summaries", "diff_summaries")
 
@@ -76,9 +76,12 @@ def test_keep_rationale_descriptors_stay_aligned_with_managed_only_and_closeout_
 
     assert mcp_server.DEFAULT_DISCOVERY_EXCLUDED_TABLES == frozenset(HIDDEN)
     metadata = mcp_server._table_metadata()
-    for name in HIDDEN:
+    for name in ("financial_changes", "section_classifications"):
         assert metadata[name]["kind"] == "empty"
         assert any(join.child == name and "decision 34" in join.reason for join in table_joins.JOINS)
+    # Filled without a model since 2026-12-28; still hidden until the owner revisits the 2026-11-05 choice.
+    for name in ("bill_summaries", "diff_summaries"):
+        assert metadata[name]["kind"] == "sampled"
 
     repo_root = Path(__file__).resolve().parents[1]
     tree = ast.parse((repo_root / "src/spicy_regs/mcp_server.py").read_text(encoding="utf-8"))

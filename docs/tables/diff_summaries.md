@@ -2,15 +2,15 @@
 
 # `diff_summaries`
 
-**Summaries of bill changes, written by a computer model**
+**Summaries of what changed between two versions of a bill**
 
-Meant to hold summaries, written by a language model, of what changed between two versions of a bill. It is empty because the model isn't being run.
+What changed between two versions of a bill: the sections added, removed, modified and moved, and the dollar amounts that differ. Each is counted from the two texts unless its row says a computer model wrote it.
 
 **One row.** One summary of one change.
 
-**Technical notes.** One row per model-written summary of the change between two printings of a bill.
+**Technical notes.** One row per compared pair of printings, rebuilt on every bill-family run from section_diff_items. A difference in the heading block alone, such as the session number, is not a change. `source_type` states how each row was made.
 
-**Coverage.** Empty by owner decision 34: written only by a language model during bill-family runs, which no scheduled run enables, so no row is produced. *(measured 2026-10-03)*
+**Coverage.** Sampled: comparisons in section_diffs that changed at least one section and stand between two printings of bill text. A comparison with an amendment document has no row, because its sections are editing instructions. No scheduled run asks a language model for a summary. *(measured 2026-12-28)*
 
 - **Parquet file:** `diff_summaries.parquet`
 - **MCP `query_sql` support:** Configured; requires an available artifact.
@@ -24,8 +24,9 @@ Meant to hold summaries, written by a language model, of what changed between tw
 | `from_printing_id` | `VARCHAR` | Which acquisition path supplied the earlier printing. |
 | `to_version_code` | `VARCHAR` | The later printing's version code. |
 | `to_printing_id` | `VARCHAR` | Which acquisition path supplied the later printing. |
-| `headline` | `VARCHAR` | One sentence naming the most important change. |
-| `key_changes` | `VARCHAR[]` | The bullet points describing the most significant changes, as a Native list in the model's order. The prompt asks for at most five and nothing enforces it -- unlike bill_summaries.top_provisions, whose cap is checked before the row is stored -- because the ported answer schema states no maximum either, so a longer list is the model's answer and not a defect to hide. Stored as native nested values; list order, repeated values, null and empty collections remain distinct. |
+| `headline` | `VARCHAR` | One sentence: on a structural_diff row, how many sections were added, removed, modified and moved; on an ai_generated row, the change the model thought most important. |
+| `key_changes` | `VARCHAR[]` | On a structural_diff row, every modified section and then every moved one, in the later printing's order. On an ai_generated row, the model's bullet points; its prompt asks for at most five and nothing enforces it. Stored as native nested values; list order, repeated values, null and empty collections remain distinct. |
 | `sections_added` | `VARCHAR[]` | Section headings that were added, as a Native list. Stored as native nested values; list order, repeated values, null and empty collections remain distinct. |
 | `sections_removed` | `VARCHAR[]` | Section headings that were removed, as a Native list. Stored as native nested values; list order, repeated values, null and empty collections remain distinct. |
-| `dollar_changes` | `VARCHAR[]` | Notable dollar-amount changes in prose, as a Native list. Stored as native nested values; list order, repeated values, null and empty collections remain distinct. |
+| `dollar_changes` | `VARCHAR[]` | On a structural_diff row, each modified section whose dollar amounts differ, with all its amounts before and after. On an ai_generated row, the changes in the model's prose. Stored as native nested values; list order, repeated values, null and empty collections remain distinct. |
+| `source_type` | `VARCHAR` | How the summary was made: structural_diff is counted from section_diff_items, and ai_generated is a language model's. |

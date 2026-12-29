@@ -157,9 +157,14 @@ def test_bill_family_receipt_cutover(tmp_path, monkeypatch):
     assert (tmp_path / "etl_receipts.parquet").read_bytes() == old.joinpath("etl_receipts.parquet").read_bytes()
     assert "legislative_document_file_states" not in SelectedPriors(tmp_path / "probe", root=tmp_path).selected.local
     without_file_outcomes = set(bill_family.BillFamilyRollup.outputs) - {"bill_family_document_file_outcomes.parquet"}
+    # The earlier builder left these two empty. The rollup now fills them, from tables it carried without a re-read.
+    filled = {"bill_summaries.parquet", "diff_summaries.parquet"}
+    assert pq.read_metadata(old / "bill_summaries.parquet").num_rows == 0
+    assert {row["source_type"] for row in pq.read_table(first / "bill_summaries.parquet").to_pylist()} == {"official_crs"}
+    _assert_same_tables(first, second, filled)
     for generation, (bulk, bodies, older) in zip((first, second), builds[1:], strict=True):
         _assert_no_receipts(generation)
-        _assert_same_tables(old, generation, without_file_outcomes)
+        _assert_same_tables(old, generation, without_file_outcomes - filled)
         assert bulk.zip_downloads == []
         assert bodies.requested == []
         assert older.requested == []

@@ -10,6 +10,11 @@ owner-approved exceptions for epic `ss-i1dy`.
 
 Tables: `bill_summaries`, `diff_summaries`, `financial_changes`, `section_classifications`.
 
+> Amended 2026-12-28: `bill_summaries` and `diff_summaries` are no longer placeholders. The bill family
+> fills them from CRS summaries and `section_diff_items`, with no model, so they leave the `empty` kind.
+> They stay out of default MCP discovery until a filled generation is published and the owner revisits that
+> 2026-11-05 choice. The rest of this section still describes the other two tables.
+
 **Disposition:** **Keep registered with explicit `empty` semantics (do not delete without a coordinated `bill-family` live migration).**
 
 1. **Governed by Owner Decision 34 (`docs/decisions/fork-delivery-decisions-2026-09-22.md`):**

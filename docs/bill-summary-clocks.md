@@ -15,6 +15,21 @@ Unknown schemas, absent fields, empty leaves and malformed timestamps remain
 separate outcomes. A minimum update timestamp cannot establish first posting
 or recover uncaptured earlier revisions.
 
+`bill_summaries` holds one summary per printing, chosen in this order
+(`_official_rows` in `transforms/bill_family_summaries.py`):
+
+1. The CRS summary dated the printing's own day, when a printing has several. A
+   bill reported twice has two summaries under two `summary_version_code` values,
+   and they describe different texts. For 108-H.R.2122, reported unamended on
+   June 10, 2003 and amended on July 8, the July 8 printing takes the July
+   summary, though CRS updated the June one last. A revision that changes its
+   own action date is still a revision of the same summary.
+2. The latest revision by this same clock, compared as an instant, so
+   `09:00:00-05:00` is later than `12:00:00Z`. A BILLSUM day counts from its
+   first instant.
+3. A summary whose clock is absent, empty, malformed or of an unknown schema
+   ranks last, whatever its action date, and its `completed_at` is NULL.
+
 `update_date` is also part of the existing row key. A source item without that
 clock cannot qualify a subject row; an empty key is likewise refused by the
 native writer, which retains the original row in its refusal receipt. That

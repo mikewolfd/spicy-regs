@@ -150,8 +150,9 @@ _LAYER_TABLES = {
     TableLayerClassification("answers", "application", "rule"): (
         "agency_lifecycle_stats", "comments_index", "docket_daily_comment_volume", "public_activity_events",
         "scorecard_action_comparisons",
+        # Placed or counted by rule; a row a model wrote says so in its own source_type.
+        "bill_summaries", "diff_summaries",
     ),
-    TableLayerClassification("answers", "application", "model"): ("bill_summaries", "diff_summaries"),
 }
 _SOURCE_LAYER = TableLayerClassification("source", "source_record", "publisher")
 _FAMILY_LAYERS = {family: cls for cls, families in _LAYER_FAMILIES.items() for family in families}
@@ -167,12 +168,10 @@ PILOT_TABLE_LAYERS: Mapping[str, TableLayerClassification] = {
     for family in odcs_contracts.PILOT_FAMILIES for table in odcs_contracts.FAMILY_TABLES[family]
 }
 
-# These empty pilot tables declare the producer's default Gemini method. The hashes
-# cover the UTF-8 prompt templates in the pinned spicy-docs reader wheel.
+# An empty pilot table declares the producer's default Gemini method. The hash
+# covers the UTF-8 prompt template in the pinned spicy-docs reader wheel.
 _EMPTY_MODEL_PROMPT_HASHES = {
     "section_classifications": "1a805b2e4693c1d389f1315ae5638819ecc66fd61978a9827d90def386514a0f",
-    "bill_summaries": "6aed1d4b98cc89d634fe8b545f78e05f1181d1cd3d565ffab4453fe32ff262fe",
-    "diff_summaries": "c78d4d4d589e2547971a2897389e30c0cf08a098fd2cc37fd1c587c0df3b6b2d",
 }
 
 _DERIVATIONS = (

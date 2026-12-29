@@ -241,8 +241,8 @@ def test_http_failure_is_attributed_per_join_and_does_not_abort(
         ("court_opinion_texts", 404, 403, "parent", "parent", "UNREACHABLE", False),
         ("court_opinion_texts", 404, 404, "parent", "parent", "NOT_PUBLISHED", False),
         ("court_opinion_texts", 403, 404, "child", "child", "UNREACHABLE", False),
-        ("bill_summaries", None, 404, "child", "parent", "NOT_PUBLISHED", False),
-        ("bill_summaries", 404, 404, None, "parent", "NOT_PUBLISHED", False),
+        ("section_classifications", None, 404, "child", "parent", "NOT_PUBLISHED", False),
+        ("section_classifications", 404, 404, None, "parent", "NOT_PUBLISHED", False),
         ("court_opinion_texts", None, 404, "child", "parent", "NOT_PUBLISHED", True),
     ],
 )
@@ -250,13 +250,13 @@ def test_join_checks_both_sides_before_deferring_qualification(
     monkeypatch, tmp_path, parquet_server, child_table, child_http, parent_http,
     selected_side, failed_side, expected_status, pending,
 ):
-    parent_table = {"bill_summaries": "congress_bills",
+    parent_table = {"section_classifications": "congress_bills",
                     "court_opinion_texts": "court_opinions"}[child_table]
     (declared,) = [j for j in table_joins.JOINS if (j.child, j.parent) == (child_table, parent_table)]
-    if child_table != "bill_summaries":
+    if child_table != "section_classifications":
         # A new declaration has no baseline yet, whatever this one has recorded since.
         declared = replace(declared, kind="unmeasured", baseline_keys=0, baseline_missing=0, measurement=None)
-    assert declared.kind == ("empty" if child_table == "bill_summaries" else "unmeasured")
+    assert declared.kind == ("empty" if child_table == "section_classifications" else "unmeasured")
     assert declared.baseline_keys == declared.baseline_missing == 0
     base, errors, requested = parquet_server
     selection = {}
