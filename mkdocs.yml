@@ -164,6 +164,10 @@ nav:
       - irs_eo_bmf: tables/irs_eo_bmf.md
       - irs_eo_bmf_region_files: tables/irs_eo_bmf_region_files.md
       - usaspending_recipients: tables/usaspending_recipients.md
+      - usaspending_transactions: tables/usaspending_transactions.md
+      - usaspending_awards: tables/usaspending_awards.md
+      - usaspending_subawards: tables/usaspending_subawards.md
+      - usaspending_archive_members: tables/usaspending_archive_members.md
       - fcc_proceedings: tables/fcc_proceedings.md
       - fcc_filings: tables/fcc_filings.md
       - bill_actions: tables/bill_actions.md

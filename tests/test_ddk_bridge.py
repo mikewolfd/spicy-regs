@@ -1019,6 +1019,7 @@ def test_e2e_scope_guidance_and_lookup_keys_published_into_catalog() -> None:
         assert ("oira-reviews", ("rin",), "one-to-many") in lk_pairs
         assert ("grants-opportunity-observations", ("opportunity_number",), "one-to-many") in lk_pairs
         assert ("usaspending-awards", ("award_key",), "one-to-many") in lk_pairs
+        assert ("usaspending-subawards", ("parent_award_key",), "one-to-many") in lk_pairs
         assert ("usaspending-recipients", ("uei",), "partial") in lk_pairs
         assert ("nominations", ("nomination_id",), "one-to-many") in lk_pairs
         assert ("press-releases", ("bill_id",), "partial") in lk_pairs

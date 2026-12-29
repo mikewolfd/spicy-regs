@@ -376,6 +376,7 @@ TABLES = (
     "usaspending_recipients",
     "usaspending_transactions",
     "usaspending_awards",
+    "usaspending_subawards",
     "usaspending_archive_members",
     "fcc_proceedings",
     "fcc_filings",
@@ -1550,7 +1551,7 @@ def _build_connection_inputs(con, publication):
     # generation or explicit local/rulemaking selection, never a bare legacy key.
     managed_only = {
         "docket_daily_comment_volume",
-        "usaspending_transactions", "usaspending_awards", "usaspending_archive_members",
+        "usaspending_transactions", "usaspending_awards", "usaspending_subawards", "usaspending_archive_members",
         "cms_part_d_drug_spending",
         "cms_medicaid_drug_spending",
         "cms_part_b_drug_spending",

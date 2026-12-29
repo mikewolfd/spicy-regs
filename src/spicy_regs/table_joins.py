@@ -60,6 +60,8 @@ BASELINE_RECEIPTS = (
 #: has published until its removal is reviewed; this list is that review. Removing or renaming a declared join
 #: without an entry fails the changed-joins check, which would otherwise surface only as a stalled refresh.
 REMOVED_JOINS = {
+    "usaspending_transactions.award_key -> usaspending_awards.award_key":
+        "An award can recur across fiscal years. Match the archive digest and the award key together.",
     "state_program_approvals.document_number+publication_date -> "
     "federal_register_document_bodies.document_number+publication_date":
         "Matched 0 of 17,714 approvals: the bodies table holds significant rules since 2021, and no approval is one.",
@@ -1988,14 +1990,19 @@ JOINS += (
           f"distinct lobbyist IDs (100%) without mutating raw columns. {_SS1Z3L}",
           expected_cardinality="many", child_filter=(("decision", "accepted"),),
           child_transforms="lda_lobbyist_id", parent_transforms="nonempty"),
-    _join("usaspending_transactions", "award_key", "usaspending_awards", "award_key",
-          227, 0, "complete",
-          f"Every USAspending transaction resolves 100% to its parent award summary (227 of 227, 1:1). {_SS1Z3L}",
+    _join("usaspending_transactions", ("archive_sha256", "award_key"),
+          "usaspending_awards", ("archive_sha256", "award_key"), 0, 0, "unmeasured",
+          "Each prime action belongs to one award summary in the same fiscal-year archive.",
+          expected_cardinality="one"),
+    _join("usaspending_subawards", ("parent_award_key", "awarding_agency_code", "fiscal_year"),
+          "usaspending_awards", ("award_key", "awarding_agency_code", "fiscal_year"), 0, 0, "unmeasured",
+          "A first-tier report can link to a prime with activity in the same fiscal year. "
+          "The prime may have activity only in other years. Never sum prime amounts after a detail join.",
           expected_cardinality="one"),
     _join("usaspending_awards", "archive_sha256", "usaspending_archive_members", "archive_sha256",
           1, 0, "complete",
-          f"Every USAspending award links to its bulk archive member record (1 of 1, 1:1). {_SS1Z3L}",
-          expected_cardinality="one"),
+          f"The first selected archive had one CSV member. An archive can contain several members. {_SS1Z3L}",
+          expected_cardinality="many"),
     _join("usaspending_transactions", "recipient_uei", "sam_entities", "uei",
           130, 3, "scope",
           "USAspending award transactions matched to active SAM entity registrations by recipient_uei "

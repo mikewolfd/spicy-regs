@@ -2,15 +2,15 @@
 
 # `usaspending_awards`
 
-**Denali Commission awards**
+**Federal awards by fiscal year**
 
-Awards made by the Denali Commission, a small federal agency for Alaska, in fiscal year 2025. From USAspending. No other agency is covered yet. The year's amount and the award's lifetime total are separate, so don't add them.
+Compare how much agencies committed to each contract or assistance award in a fiscal year. The same award can appear in several years.
 
-**One row.** One award.
+**One row.** One native award key in one fiscal-year archive.
 
-**Technical notes.** One selected archive and native award, with selected-year transaction obligations and separately stated lifetime award totals. Grain: One archive and native award key.
+**Technical notes.** Sum signed prime actions within each selected full archive. Lifetime obligations and outlays can repeat across years. A join field stays null when actions disagree.
 
-**Coverage.** Sampled. Explicit selected full agency/year/family snapshots only. Local qualification and publication are separate. Never combine full snapshots or append an all-year delta. Contracts, funding rows, subawards and unselected agencies/years are outside the first qualified Denali FY2025 assistance cohort. See docs/usaspending-awards.md. *(measured 2026-11-13)*
+**Coverage.** Sampled. Only the selected full agency, fiscal year and award family files contribute. Check the archive members for coverage. All-year deltas require separate reconciliation. *(measured 2026-12-29)*
 
 - **Parquet file:** `usaspending_awards.parquet`
 - **MCP `query_sql` support:** Configured; requires an available artifact.
@@ -19,16 +19,25 @@ Awards made by the Denali Commission, a small federal agency for Alaska, in fisc
 
 | Column | Type | Description |
 | --- | --- | --- |
-| `archive_sha256` | `VARCHAR` | SHA-256 of the retained original ZIP; join and filter on this snapshot identity before comparing revisions. |
-| `archive_url` | `VARCHAR` | Publisher-advertised URL for the exact retained archive. A live URL alone does not establish unchanged bytes. |
-| `archive_version` | `VARCHAR` | Literal publisher updated_date from the retained monthly inventory; separate from member spelling and capture time. |
-| `award_family` | `VARCHAR` | Explicitly selected assistance or contracts; these families remain separate. |
+| `archive_sha256` | `VARCHAR` | SHA-256 of the original ZIP. Match this and the native key when comparing rows from one snapshot. |
+| `archive_url` | `VARCHAR` | Exact download URL from the monthly inventory or a finished custom export. |
+| `archive_version` | `VARCHAR` | Publisher update date for a monthly file or the time the reader observed a finished custom export. |
+| `award_family` | `VARCHAR` | Selected contracts, assistance, sub_contracts or sub_assistance download. |
 | `fiscal_year` | `INTEGER` | Selected action-date fiscal year, beginning October 1 of the preceding calendar year. |
-| `awarding_agency_code` | `VARCHAR` | Native Treasury agency code, checked on every transaction; differs from the inventory database ID. |
-| `award_key` | `VARCHAR` | Native award unique key; one award can have several transactions. |
-| `selected_transaction_count` | `BIGINT` | Transactions belonging to this award in the selected fiscal-year archive; not the lifetime transaction count. |
-| `selected_fy_obligations` | `DECIMAL(38,2)` | Sum of contributing selected transaction obligations in exact USD. Includes signed adjustments; separate from lifetime award totals and outlays. |
-| `publisher_overall_award_obligated_amount` | `DECIMAL(38,2)` | Publisher overall-award obligation, in exact USD, spanning the award lifetime. Repeated on transaction rows; sum only once per archive and award in usaspending_awards. Blank is unknown. |
-| `publisher_overall_award_outlayed_amount` | `DECIMAL(38,2)` | Publisher overall-award outlay, in exact USD, spanning the award lifetime. Repeated on transaction rows; sum only once per archive and award in usaspending_awards. It is not a fiscal-year or transaction outlay. Blank is unknown. |
-| `first_selected_action_date` | `DATE` | Earliest contributing selected transaction action date; not necessarily award inception. |
-| `last_selected_action_date` | `DATE` | Latest contributing selected transaction action date; not necessarily the lifetime latest action. |
+| `awarding_agency_code` | `VARCHAR` | Treasury code of the awarding agency. Preserve leading zeros. The download API uses a separate database ID. |
+| `award_key` | `VARCHAR` | Native prime award key. Use archive_sha256 as well to join actions to one summary. |
+| `selected_transaction_count` | `BIGINT` | Number of actions for this award in the selected fiscal-year archive. |
+| `selected_fy_obligations` | `DECIMAL(38,2)` | Signed sum of prime action obligations in this fiscal year, in exact USD. |
+| `publisher_overall_award_obligated_amount` | `DECIMAL(38,2)` | Lifetime obligation in USD. The value can recur across actions and fiscal years. Blank means unknown. |
+| `publisher_overall_award_outlayed_amount` | `DECIMAL(38,2)` | Lifetime outlay in USD. The value can recur across actions and fiscal years. Blank means unknown. |
+| `award_id_piid` | `VARCHAR` | Procurement Instrument Identifier (PIID) of the prime contract, with leading zeros intact. |
+| `award_id_fain` | `VARCHAR` | Federal Award Identification Number (FAIN) of an individual assistance award. |
+| `award_id_uri` | `VARCHAR` | Publisher identifier for an aggregate assistance record when it has no FAIN. |
+| `record_type_code` | `VARCHAR` | Assistance record type. Code 1 identifies an aggregate, 2 an individual award and 3 a redacted individual award. |
+| `recipient_uei` | `VARCHAR` | Prime recipient Unique Entity Identifier (UEI). Check recipient_level before joining to usaspending_recipients.uei. |
+| `funding_agency_code` | `VARCHAR` | Agency providing the funds, which may differ from the awarding agency. |
+| `naics_code` | `VARCHAR` | North American Industry Classification System code on the contract. |
+| `recipient_zip` | `VARCHAR` | Recipient ZIP from recipient_zip_code for assistance or recipient_zip_4_code for contracts. Keep leading zeros. |
+| `place_of_performance_cd` | `VARCHAR` | Current congressional district where the work takes place. The recipient can be in a different district. |
+| `first_selected_action_date` | `DATE` | Earliest action in this selection. The award may have started earlier. |
+| `last_selected_action_date` | `DATE` | Latest action in this selection. Later actions may exist outside this selection. |

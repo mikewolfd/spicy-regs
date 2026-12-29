@@ -2,15 +2,15 @@
 
 # `usaspending_transactions`
 
-**Changes to Denali Commission awards**
+**Federal contract and assistance actions**
 
-Each award, increase or cut to awards made by the Denali Commission, a small federal agency for Alaska, in fiscal year 2025. From USAspending. No other agency is covered yet. The amounts are money promised, not money paid out.
+See what a federal agency committed to a recipient, including cuts and zero-dollar changes. Check the recipient ZIP and the district where the work takes place separately.
 
-**One row.** One change to one award.
+**One row.** One prime action in a selected fiscal-year archive.
 
-**Technical notes.** Native transactions for one declared agency, fiscal year and award family, retaining exact obligations and original row coordinates. Grain: One archive and native transaction key.
+**Technical notes.** Use archive_sha256 and award_key together to find the matching award summary. Only federal_action_obligation measures this action.
 
-**Coverage.** Sampled. Explicit selected full agency/year/family snapshots only. Local qualification and publication are separate. Never combine full snapshots or append an all-year delta. Contracts, funding rows, subawards and unselected agencies/years are outside the first qualified Denali FY2025 assistance cohort. See docs/usaspending-awards.md. *(measured 2026-11-13)*
+**Coverage.** Sampled. Only the selected full agency, fiscal year and award family files contribute. Check the archive members for coverage. All-year deltas require separate reconciliation. *(measured 2026-12-29)*
 
 - **Parquet file:** `usaspending_transactions.parquet`
 - **MCP `query_sql` support:** Configured; requires an available artifact.
@@ -19,30 +19,37 @@ Each award, increase or cut to awards made by the Denali Commission, a small fed
 
 | Column | Type | Description |
 | --- | --- | --- |
-| `archive_sha256` | `VARCHAR` | SHA-256 of the retained original ZIP; join and filter on this snapshot identity before comparing revisions. |
-| `archive_url` | `VARCHAR` | Publisher-advertised URL for the exact retained archive. A live URL alone does not establish unchanged bytes. |
-| `archive_version` | `VARCHAR` | Literal publisher updated_date from the retained monthly inventory; separate from member spelling and capture time. |
-| `award_family` | `VARCHAR` | Explicitly selected assistance or contracts; these families remain separate. |
+| `archive_sha256` | `VARCHAR` | SHA-256 of the original ZIP. Match this and the native key when comparing rows from one snapshot. |
+| `archive_url` | `VARCHAR` | Exact download URL from the monthly inventory or a finished custom export. |
+| `archive_version` | `VARCHAR` | Publisher update date for a monthly file or the time the reader observed a finished custom export. |
+| `award_family` | `VARCHAR` | Selected contracts, assistance, sub_contracts or sub_assistance download. |
 | `fiscal_year` | `INTEGER` | Selected action-date fiscal year, beginning October 1 of the preceding calendar year. |
-| `awarding_agency_code` | `VARCHAR` | Native Treasury agency code, checked on every transaction; differs from the inventory database ID. |
-| `transaction_key` | `VARCHAR` | Native transaction unique key, unique within this selected archive. Duplicate revisions refuse. |
-| `award_key` | `VARCHAR` | Native award unique key; one award can have several transactions. |
+| `awarding_agency_code` | `VARCHAR` | Treasury code of the awarding agency. Preserve leading zeros. The download API uses a separate database ID. |
+| `transaction_key` | `VARCHAR` | Native action key. A repeated key in the same archive stops the build. |
+| `award_key` | `VARCHAR` | Native prime award key. Use archive_sha256 as well to join actions to one summary. |
 | `action_date` | `DATE` | Publisher action date, checked against the declared fiscal year. |
-| `federal_action_obligation` | `DECIMAL(38,2)` | Exact signed federal obligation for this transaction, in USD. Add only within one selected snapshot. Negative adjustments remain negative. |
-| `publisher_overall_award_obligated_amount` | `DECIMAL(38,2)` | Publisher overall-award obligation, in exact USD, spanning the award lifetime. Repeated on transaction rows; sum only once per archive and award in usaspending_awards. Blank is unknown. |
-| `publisher_overall_award_outlayed_amount` | `DECIMAL(38,2)` | Publisher overall-award outlay, in exact USD, spanning the award lifetime. Repeated on transaction rows; sum only once per archive and award in usaspending_awards. It is not a fiscal-year or transaction outlay. Blank is unknown. |
-| `recipient_uei` | `VARCHAR` | Literal recipient Unique Entity Identifier; blank remains blank. A join requires checking the other table scope and key uniqueness. |
-| `recipient_name` | `VARCHAR` | Literal recipient name at this transaction; names are not identity keys. |
+| `federal_action_obligation` | `DECIMAL(38,2)` | Signed USD committed by this action. A reduction is negative and a zero-dollar action is still an action. |
+| `publisher_overall_award_obligated_amount` | `DECIMAL(38,2)` | Lifetime obligation in USD. The value can recur across actions and fiscal years. Blank means unknown. |
+| `publisher_overall_award_outlayed_amount` | `DECIMAL(38,2)` | Lifetime outlay in USD. The value can recur across actions and fiscal years. Blank means unknown. |
+| `award_id_piid` | `VARCHAR` | Procurement Instrument Identifier (PIID) of the prime contract, with leading zeros intact. |
+| `award_id_fain` | `VARCHAR` | Federal Award Identification Number (FAIN) of an individual assistance award. |
+| `award_id_uri` | `VARCHAR` | Publisher identifier for an aggregate assistance record when it has no FAIN. |
+| `record_type_code` | `VARCHAR` | Assistance record type. Code 1 identifies an aggregate, 2 an individual award and 3 a redacted individual award. |
+| `recipient_uei` | `VARCHAR` | Prime recipient Unique Entity Identifier (UEI). Check recipient_level before joining to usaspending_recipients.uei. |
+| `funding_agency_code` | `VARCHAR` | Agency providing the funds, which may differ from the awarding agency. |
+| `naics_code` | `VARCHAR` | North American Industry Classification System code on the contract. |
+| `recipient_zip` | `VARCHAR` | Recipient ZIP from recipient_zip_code for assistance or recipient_zip_4_code for contracts. Keep leading zeros. |
+| `place_of_performance_cd` | `VARCHAR` | Current congressional district where the work takes place. The recipient can be in a different district. |
+| `recipient_name` | `VARCHAR` | Recipient name reported on this action. Names alone cannot establish identity. |
 | `recipient_state_code` | `VARCHAR` | Recipient location, separate from the place where the work occurs. |
-| `place_of_performance_state_name` | `VARCHAR` | Literal project/place-of-performance state; never substituted for recipient location. |
-| `funding_agency_code` | `VARCHAR` | Native funding agency code, separate from awarding agency; no allocation of obligations across funding lists. |
+| `place_of_performance_state_name` | `VARCHAR` | State where the work occurs. This can differ from the recipient state. |
 | `award_type_code` | `VARCHAR` | Native assistance or contract type code, validated against the selected family. |
-| `modification_number` | `VARCHAR` | Literal transaction modification number, preserving leading zeroes. |
-| `last_modified_date` | `VARCHAR` | Literal publisher revision timestamp; never used to silently choose among duplicate keys. |
-| `correction_delete_indicator_code` | `VARCHAR` | Literal correction/delete code. Deleted rows refuse financial use; no code is inferred for blanks. |
+| `modification_number` | `VARCHAR` | Transaction modification number, including any leading zeros. |
+| `last_modified_date` | `VARCHAR` | Source revision timestamp. Duplicate transaction keys stop the build. |
+| `correction_delete_indicator_code` | `VARCHAR` | Assistance correction flag. Deleted records require reconciliation before a full build. |
 | `source_member` | `VARCHAR` | Exact original ZIP member name, independent of archive filename and updated_date. |
 | `source_member_sha256` | `VARCHAR` | SHA-256 of the original decoded CSV member. |
 | `record_number` | `BIGINT` | One-based data record number, excluding the CSV header. |
 | `line_start` | `BIGINT` | One-based starting physical line in the original CSV, including its header. |
-| `line_end` | `BIGINT` | One-based ending physical line; quoted multiline records can span several lines. |
-| `raw_cells_json` | `VARCHAR` | All literal source cells keyed by native headers. Empty strings stay empty; unknown fields survive. An absent column remains absent. |
+| `line_end` | `BIGINT` | One-based ending physical line. A quoted record can span several lines. |
+| `raw_cells_json` | `VARCHAR` | Source cells allowed by the reader's pii_filtered_fields, including cfda_number when present. Use the retained original for other cells. |

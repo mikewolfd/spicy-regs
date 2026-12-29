@@ -18722,150 +18722,200 @@ tables:
       source_byte_length: Exact original record byte length including source line endings.
 
   usaspending_transactions:
-    label: "Changes to Denali Commission awards"
+    label: "Federal contract and assistance actions"
     summary: >-
-      Each award, increase or cut to awards made by the Denali Commission,
-      a small federal agency for Alaska, in fiscal year 2025. From
-      USAspending. No other agency is covered yet. The amounts are money
-      promised, not money paid out.
+      See what a federal agency committed to a recipient, including cuts and zero-dollar changes. Check the
+      recipient ZIP and the district where the work takes place separately.
     technical_notes: >-
-      Native transactions for one declared agency, fiscal year and award
-      family, retaining exact obligations and original row coordinates.
-      Grain: One archive and native transaction key.
-    coverage: Sampled. Explicit selected full agency/year/family snapshots only. Local qualification and publication
-      are separate. Never combine full snapshots or append an all-year delta. Contracts, funding rows, subawards and
-      unselected agencies/years are outside the first qualified Denali FY2025 assistance cohort. See docs/usaspending-awards.md.
-    measured_on: '2026-11-13'
+      Use archive_sha256 and award_key together to find the matching award summary. Only
+      federal_action_obligation measures this action.
+    coverage: Sampled. Only the selected full agency, fiscal year and award family files contribute.
+      Check the archive members for coverage. All-year deltas require separate reconciliation.
+    measured_on: '2026-12-29'
     subject: spending
-    grain: >-
-      One change to one award.
+    grain: One prime action in a selected fiscal-year archive.
     identity_columns:
     - archive_sha256
     - transaction_key
     columns:
-      archive_sha256: SHA-256 of the retained original ZIP; join and filter on this snapshot identity before comparing
-        revisions.
-      archive_url: Publisher-advertised URL for the exact retained archive. A live URL alone does not establish unchanged
-        bytes.
-      archive_version: Literal publisher updated_date from the retained monthly inventory; separate from member spelling
-        and capture time.
-      award_family: Explicitly selected assistance or contracts; these families remain separate.
+      archive_sha256: SHA-256 of the original ZIP. Match this and the native key when comparing rows from one
+        snapshot.
+      archive_url: Exact download URL from the monthly inventory or a finished custom export.
+      archive_version: Publisher update date for a monthly file or the time the reader observed a finished custom
+        export.
+      award_family: Selected contracts, assistance, sub_contracts or sub_assistance download.
       fiscal_year: Selected action-date fiscal year, beginning October 1 of the preceding calendar year.
-      awarding_agency_code: Native Treasury agency code, checked on every transaction; differs from the inventory
-        database ID.
-      transaction_key: Native transaction unique key, unique within this selected archive. Duplicate revisions refuse.
-      award_key: Native award unique key; one award can have several transactions.
+      awarding_agency_code: Treasury code of the awarding agency. Preserve leading zeros. The download API uses a
+        separate database ID.
+      transaction_key: Native action key. A repeated key in the same archive stops the build.
+      award_key: Native prime award key. Use archive_sha256 as well to join actions to one summary.
       action_date: Publisher action date, checked against the declared fiscal year.
-      federal_action_obligation: Exact signed federal obligation for this transaction, in USD. Add only within one
-        selected snapshot. Negative adjustments remain negative.
-      publisher_overall_award_obligated_amount: Publisher overall-award obligation, in exact USD, spanning the award
-        lifetime. Repeated on transaction rows; sum only once per archive and award in usaspending_awards. Blank is
-        unknown.
-      publisher_overall_award_outlayed_amount: Publisher overall-award outlay, in exact USD, spanning the award lifetime.
-        Repeated on transaction rows; sum only once per archive and award in usaspending_awards. It is not a fiscal-year
-        or transaction outlay. Blank is unknown.
-      recipient_uei: Literal recipient Unique Entity Identifier; blank remains blank. A join requires checking the
-        other table scope and key uniqueness.
-      recipient_name: Literal recipient name at this transaction; names are not identity keys.
+      federal_action_obligation: Signed USD committed by this action. A reduction is negative and a zero-dollar
+        action is still an action.
+      publisher_overall_award_obligated_amount: Lifetime obligation in USD. The value can recur across actions and
+        fiscal years. Blank means unknown.
+      publisher_overall_award_outlayed_amount: Lifetime outlay in USD. The value can recur across actions and
+        fiscal years. Blank means unknown.
+      award_id_piid: Procurement Instrument Identifier (PIID) of the prime contract, with leading zeros intact.
+      award_id_fain: Federal Award Identification Number (FAIN) of an individual assistance award.
+      award_id_uri: Publisher identifier for an aggregate assistance record when it has no FAIN.
+      record_type_code: Assistance record type. Code 1 identifies an aggregate, 2 an individual award and 3 a
+        redacted individual award.
+      recipient_uei: Prime recipient Unique Entity Identifier (UEI). Check recipient_level before joining to
+        usaspending_recipients.uei.
+      funding_agency_code: Agency providing the funds, which may differ from the awarding agency.
+      naics_code: North American Industry Classification System code on the contract.
+      recipient_zip: Recipient ZIP from recipient_zip_code for assistance or recipient_zip_4_code for contracts.
+        Keep leading zeros.
+      place_of_performance_cd: Current congressional district where the work takes place. The recipient can be in a
+        different district.
+      recipient_name: Recipient name reported on this action. Names alone cannot establish identity.
       recipient_state_code: Recipient location, separate from the place where the work occurs.
-      place_of_performance_state_name: Literal project/place-of-performance state; never substituted for recipient
-        location.
-      funding_agency_code: Native funding agency code, separate from awarding agency; no allocation of obligations
-        across funding lists.
+      place_of_performance_state_name: State where the work occurs. This can differ from the recipient state.
       award_type_code: Native assistance or contract type code, validated against the selected family.
-      modification_number: Literal transaction modification number, preserving leading zeroes.
-      last_modified_date: Literal publisher revision timestamp; never used to silently choose among duplicate keys.
-      correction_delete_indicator_code: Literal correction/delete code. Deleted rows refuse financial use; no code
-        is inferred for blanks.
+      modification_number: Transaction modification number, including any leading zeros.
+      last_modified_date: Source revision timestamp. Duplicate transaction keys stop the build.
+      correction_delete_indicator_code: Assistance correction flag. Deleted records require reconciliation before a
+        full build.
       source_member: Exact original ZIP member name, independent of archive filename and updated_date.
       source_member_sha256: SHA-256 of the original decoded CSV member.
       record_number: One-based data record number, excluding the CSV header.
       line_start: One-based starting physical line in the original CSV, including its header.
-      line_end: One-based ending physical line; quoted multiline records can span several lines.
-      raw_cells_json: All literal source cells keyed by native headers. Empty strings stay empty; unknown fields survive.
-        An absent column remains absent.
+      line_end: One-based ending physical line. A quoted record can span several lines.
+      raw_cells_json: Source cells allowed by the reader's pii_filtered_fields, including cfda_number when present.
+        Use the retained original for other cells.
+
   usaspending_awards:
-    label: "Denali Commission awards"
+    label: "Federal awards by fiscal year"
     summary: >-
-      Awards made by the Denali Commission, a small federal agency for
-      Alaska, in fiscal year 2025. From USAspending. No other agency is
-      covered yet. The year's amount and the award's lifetime total are
-      separate, so don't add them.
+      Compare how much agencies committed to each contract or assistance award in a fiscal year. The same
+      award can appear in several years.
     technical_notes: >-
-      One selected archive and native award, with selected-year
-      transaction obligations and separately stated lifetime award totals.
-      Grain: One archive and native award key.
-    coverage: Sampled. Explicit selected full agency/year/family snapshots only. Local qualification and publication
-      are separate. Never combine full snapshots or append an all-year delta. Contracts, funding rows, subawards and
-      unselected agencies/years are outside the first qualified Denali FY2025 assistance cohort. See docs/usaspending-awards.md.
-    measured_on: '2026-11-13'
+      Sum signed prime actions within each selected full archive. Lifetime obligations and outlays can repeat
+      across years. A join field stays null when actions disagree.
+    coverage: Sampled. Only the selected full agency, fiscal year and award family files contribute.
+      Check the archive members for coverage. All-year deltas require separate reconciliation.
+    measured_on: '2026-12-29'
     subject: spending
-    grain: >-
-      One award.
+    grain: One native award key in one fiscal-year archive.
     identity_columns:
     - archive_sha256
     - award_key
     columns:
-      archive_sha256: SHA-256 of the retained original ZIP; join and filter on this snapshot identity before comparing
-        revisions.
-      archive_url: Publisher-advertised URL for the exact retained archive. A live URL alone does not establish unchanged
-        bytes.
-      archive_version: Literal publisher updated_date from the retained monthly inventory; separate from member spelling
-        and capture time.
-      award_family: Explicitly selected assistance or contracts; these families remain separate.
+      archive_sha256: SHA-256 of the original ZIP. Match this and the native key when comparing rows from one
+        snapshot.
+      archive_url: Exact download URL from the monthly inventory or a finished custom export.
+      archive_version: Publisher update date for a monthly file or the time the reader observed a finished custom
+        export.
+      award_family: Selected contracts, assistance, sub_contracts or sub_assistance download.
       fiscal_year: Selected action-date fiscal year, beginning October 1 of the preceding calendar year.
-      awarding_agency_code: Native Treasury agency code, checked on every transaction; differs from the inventory
-        database ID.
-      award_key: Native award unique key; one award can have several transactions.
-      selected_transaction_count: Transactions belonging to this award in the selected fiscal-year archive; not the
-        lifetime transaction count.
-      selected_fy_obligations: Sum of contributing selected transaction obligations in exact USD. Includes signed
-        adjustments; separate from lifetime award totals and outlays.
-      publisher_overall_award_obligated_amount: Publisher overall-award obligation, in exact USD, spanning the award
-        lifetime. Repeated on transaction rows; sum only once per archive and award in usaspending_awards. Blank is
-        unknown.
-      publisher_overall_award_outlayed_amount: Publisher overall-award outlay, in exact USD, spanning the award lifetime.
-        Repeated on transaction rows; sum only once per archive and award in usaspending_awards. It is not a fiscal-year
-        or transaction outlay. Blank is unknown.
-      first_selected_action_date: Earliest contributing selected transaction action date; not necessarily award inception.
-      last_selected_action_date: Latest contributing selected transaction action date; not necessarily the lifetime
-        latest action.
-  usaspending_archive_members:
-    label: "Files behind the Denali Commission awards"
+      awarding_agency_code: Treasury code of the awarding agency. Preserve leading zeros. The download API uses a
+        separate database ID.
+      award_key: Native prime award key. Use archive_sha256 as well to join actions to one summary.
+      selected_transaction_count: Number of actions for this award in the selected fiscal-year archive.
+      selected_fy_obligations: Signed sum of prime action obligations in this fiscal year, in exact USD.
+      publisher_overall_award_obligated_amount: Lifetime obligation in USD. The value can recur across actions and
+        fiscal years. Blank means unknown.
+      publisher_overall_award_outlayed_amount: Lifetime outlay in USD. The value can recur across actions and
+        fiscal years. Blank means unknown.
+      award_id_piid: Procurement Instrument Identifier (PIID) of the prime contract, with leading zeros intact.
+      award_id_fain: Federal Award Identification Number (FAIN) of an individual assistance award.
+      award_id_uri: Publisher identifier for an aggregate assistance record when it has no FAIN.
+      record_type_code: Assistance record type. Code 1 identifies an aggregate, 2 an individual award and 3 a
+        redacted individual award.
+      recipient_uei: Prime recipient Unique Entity Identifier (UEI). Check recipient_level before joining to
+        usaspending_recipients.uei.
+      funding_agency_code: Agency providing the funds, which may differ from the awarding agency.
+      naics_code: North American Industry Classification System code on the contract.
+      recipient_zip: Recipient ZIP from recipient_zip_code for assistance or recipient_zip_4_code for contracts.
+        Keep leading zeros.
+      place_of_performance_cd: Current congressional district where the work takes place. The recipient can be in a
+        different district.
+      first_selected_action_date: Earliest action in this selection. The award may have started earlier.
+      last_selected_action_date: Latest action in this selection. Later actions may exist outside this selection.
+
+  usaspending_subawards:
+    label: "First-tier federal subawards"
     summary: >-
-      A maintenance log of the USAspending files used for the Denali
-      Commission datasets, with the number of records in each.
+      Trace a reported subaward from the prime recipient to the subrecipient. Keep the
+      reported amount separate from federal obligations and outlays.
     technical_notes: >-
-      Original CSV member identities, literal headers, drift and observed
-      transaction counts. Grain: One archive and native CSV member.
-    coverage: Sampled. Explicit selected full agency/year/family snapshots only. Local qualification and publication
-      are separate. Never combine full snapshots or append an all-year delta. Contracts, funding rows, subawards and
-      unselected agencies/years are outside the first qualified Denali FY2025 assistance cohort. See docs/usaspending-awards.md.
-    measured_on: '2026-11-13'
+      The action date belongs to the subaward. The prime can have no action in that year. Report numbers alone
+      do not identify a unique row.
+    coverage: Sampled. Only the selected full agency, fiscal year and award family files contribute.
+      Check the archive members for coverage. All-year deltas require separate reconciliation.
+    measured_on: '2026-12-29'
     subject: spending
-    grain: >-
-      One file.
+    grain: One source report in a selected first-tier file.
+    identity_columns:
+    - archive_sha256
+    - source_member
+    - record_number
+    columns:
+      archive_sha256: SHA-256 of the original ZIP. Match this and the native key when comparing rows from one
+        snapshot.
+      archive_url: Exact download URL from the monthly inventory or a finished custom export.
+      archive_version: Publisher update date for a monthly file or the time the reader observed a finished custom
+        export.
+      award_family: Selected contracts, assistance, sub_contracts or sub_assistance download.
+      fiscal_year: Selected action-date fiscal year, beginning October 1 of the preceding calendar year.
+      awarding_agency_code: Treasury code of the awarding agency. Preserve leading zeros. The download API uses a
+        separate database ID.
+      parent_award_key: Native prime_award_unique_key. Look up the prime by award_key and awarding agency, allowing
+        activity in other years.
+      prime_award_piid: Procurement Instrument Identifier of the parent contract.
+      prime_award_fain: Federal Award Identification Number of the parent assistance award.
+      prime_awardee_uei: Unique Entity Identifier of the prime recipient that reported the subaward.
+      funding_agency_code: Agency providing the funds, which may differ from the awarding agency.
+      prime_award_naics_code: Industry code of the parent contract.
+      subaward_sam_report_id: Publisher report identifier from the System for Award Management. A blank stays
+        blank.
+      subaward_number: Subaward number as reported. Numbers may repeat across reports or prime awards.
+      subaward_action_date: Date of the first-tier action, which determines its fiscal-year partition.
+      subaward_amount: Reported first-tier amount in exact USD. Never add it to prime obligations or outlays. Blank
+        means unknown.
+      subawardee_uei: Unique Entity Identifier of the first-tier subrecipient.
+      subawardee_zip: ZIP of the first-tier subrecipient, which may differ from the location of the work.
+      place_of_performance_cd: Current congressional district where the work takes place. The recipient can be in a
+        different district.
+      source_member: Exact original ZIP member name, independent of archive filename and updated_date.
+      source_member_sha256: SHA-256 of the original decoded CSV member.
+      record_number: One-based data record number, excluding the CSV header.
+      line_start: One-based starting physical line in the original CSV, including its header.
+      line_end: One-based ending physical line. A quoted record can span several lines.
+
+  usaspending_archive_members:
+    label: "Files behind federal awards and subawards"
+    summary: >-
+      Check which agencies, fiscal years and files a build covers, including files that contain only a header.
+    technical_notes: >-
+      Each file records its ordered header, changes relative to the reader mapping and count of data records.
+    coverage: Sampled. Only the selected full agency, fiscal year and award family files contribute.
+      Check the archive members for coverage. All-year deltas require separate reconciliation.
+    measured_on: '2026-12-29'
+    subject: spending
+    grain: One CSV member of a selected ZIP.
     identity_columns:
     - archive_sha256
     - source_member
     columns:
-      archive_sha256: SHA-256 of the retained original ZIP; join and filter on this snapshot identity before comparing
-        revisions.
-      archive_url: Publisher-advertised URL for the exact retained archive. A live URL alone does not establish unchanged
-        bytes.
-      archive_version: Literal publisher updated_date from the retained monthly inventory; separate from member spelling
-        and capture time.
-      award_family: Explicitly selected assistance or contracts; these families remain separate.
+      archive_sha256: SHA-256 of the original ZIP. Match this and the native key when comparing rows from one
+        snapshot.
+      archive_url: Exact download URL from the monthly inventory or a finished custom export.
+      archive_version: Publisher update date for a monthly file or the time the reader observed a finished custom
+        export.
+      award_family: Selected contracts, assistance, sub_contracts or sub_assistance download.
       fiscal_year: Selected action-date fiscal year, beginning October 1 of the preceding calendar year.
-      awarding_agency_code: Native Treasury agency code, checked on every transaction; differs from the inventory
-        database ID.
+      awarding_agency_code: Treasury code of the awarding agency. Preserve leading zeros. The download API uses a
+        separate database ID.
       source_member: Exact original ZIP member name, independent of archive filename and updated_date.
       source_member_sha256: SHA-256 of the original decoded CSV member.
       row_count: Data records in this CSV member, excluding its header. Not awards or archive inventory items.
       header_json: Ordered literal header cells. Header changes remain explicit.
-      added_columns_json: Columns not in the adopted pinned publisher mapping; their values survive in raw_cells_json.
-      missing_columns_json: Pinned mapping fields absent from this member. Required source or financial fields refuse
-        the build.
+      added_columns_json: Fields outside the pinned reader mapping. Their original values remain in the retained
+        ZIP.
+      missing_columns_json: Pinned mapping fields absent from this member. Required source or financial fields
+        refuse the build.
 
   lobbying_quarterly_profiles:
     label: "Lobbying income and spending by quarter"

@@ -2,15 +2,15 @@
 
 # `usaspending_archive_members`
 
-**Files behind the Denali Commission awards**
+**Files behind federal awards and subawards**
 
-A maintenance log of the USAspending files used for the Denali Commission datasets, with the number of records in each.
+Check which agencies, fiscal years and files a build covers, including files that contain only a header.
 
-**One row.** One file.
+**One row.** One CSV member of a selected ZIP.
 
-**Technical notes.** Original CSV member identities, literal headers, drift and observed transaction counts. Grain: One archive and native CSV member.
+**Technical notes.** Each file records its ordered header, changes relative to the reader mapping and count of data records.
 
-**Coverage.** Sampled. Explicit selected full agency/year/family snapshots only. Local qualification and publication are separate. Never combine full snapshots or append an all-year delta. Contracts, funding rows, subawards and unselected agencies/years are outside the first qualified Denali FY2025 assistance cohort. See docs/usaspending-awards.md. *(measured 2026-11-13)*
+**Coverage.** Sampled. Only the selected full agency, fiscal year and award family files contribute. Check the archive members for coverage. All-year deltas require separate reconciliation. *(measured 2026-12-29)*
 
 - **Parquet file:** `usaspending_archive_members.parquet`
 - **MCP `query_sql` support:** Configured; requires an available artifact.
@@ -19,15 +19,15 @@ A maintenance log of the USAspending files used for the Denali Commission datase
 
 | Column | Type | Description |
 | --- | --- | --- |
-| `archive_sha256` | `VARCHAR` | SHA-256 of the retained original ZIP; join and filter on this snapshot identity before comparing revisions. |
-| `archive_url` | `VARCHAR` | Publisher-advertised URL for the exact retained archive. A live URL alone does not establish unchanged bytes. |
-| `archive_version` | `VARCHAR` | Literal publisher updated_date from the retained monthly inventory; separate from member spelling and capture time. |
-| `award_family` | `VARCHAR` | Explicitly selected assistance or contracts; these families remain separate. |
+| `archive_sha256` | `VARCHAR` | SHA-256 of the original ZIP. Match this and the native key when comparing rows from one snapshot. |
+| `archive_url` | `VARCHAR` | Exact download URL from the monthly inventory or a finished custom export. |
+| `archive_version` | `VARCHAR` | Publisher update date for a monthly file or the time the reader observed a finished custom export. |
+| `award_family` | `VARCHAR` | Selected contracts, assistance, sub_contracts or sub_assistance download. |
 | `fiscal_year` | `INTEGER` | Selected action-date fiscal year, beginning October 1 of the preceding calendar year. |
-| `awarding_agency_code` | `VARCHAR` | Native Treasury agency code, checked on every transaction; differs from the inventory database ID. |
+| `awarding_agency_code` | `VARCHAR` | Treasury code of the awarding agency. Preserve leading zeros. The download API uses a separate database ID. |
 | `source_member` | `VARCHAR` | Exact original ZIP member name, independent of archive filename and updated_date. |
 | `source_member_sha256` | `VARCHAR` | SHA-256 of the original decoded CSV member. |
 | `row_count` | `BIGINT` | Data records in this CSV member, excluding its header. Not awards or archive inventory items. |
 | `header_json` | `VARCHAR` | Ordered literal header cells. Header changes remain explicit. |
-| `added_columns_json` | `VARCHAR` | Columns not in the adopted pinned publisher mapping; their values survive in raw_cells_json. |
+| `added_columns_json` | `VARCHAR` | Fields outside the pinned reader mapping. Their original values remain in the retained ZIP. |
 | `missing_columns_json` | `VARCHAR` | Pinned mapping fields absent from this member. Required source or financial fields refuse the build. |

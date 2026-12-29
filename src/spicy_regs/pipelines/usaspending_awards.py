@@ -1,43 +1,116 @@
-"""Capture or replay one explicitly selected full USAspending award-transaction archive."""
+"""Discover USAspending downloads or replay pinned full archives without mixing monthly revisions."""
 
 from __future__ import annotations
 
 import argparse
 import json
-from dataclasses import asdict
+from collections import Counter
+from contextlib import contextmanager
+from dataclasses import asdict, dataclass
+from functools import partial
+from itertools import groupby
+from operator import itemgetter
 from pathlib import Path
-from urllib.parse import urlsplit
+from tempfile import TemporaryDirectory
 
+import httpx
 import pyarrow.parquet as pq
+from spicy_docs.sources.usaspending import (
+    MONTHLY_AWARD_TYPES,
+    MONTHLY_FILES_MAX_BYTES,
+    monthly_files_request,
+    validate_monthly_files_capture,
+)
+from spicy_docs.sources.usaspending_awards import MAX_ARCHIVE_BYTES, digest
+from spicy_docs.sources.usaspending_bulk import (
+    AgencyDirectory,
+    ArchiveDescriptor,
+    AwardAgency,
+    MonthlyPlan,
+    SubawardJob,
+    UsaspendingBulkReader,
+    subaward_download_request,
+)
+from spicy_docs.transport.captured import CapturedBodyResponse
 
 from spicy_regs.contract_types import described_schema
 from spicy_regs.generations import build_generation
 from spicy_regs.source_evidence import CaptureEvidence
-from spicy_regs.transforms.build_usaspending_awards import SCHEMAS, build_tables
+from spicy_regs.transforms.build_usaspending_awards import (
+    MEMBERS,
+    SCHEMAS,
+    SUBAWARDS,
+    TRANSACTIONS,
+    ArchiveStream,
+    build_tables,
+    build_year,
+)
 
 FAMILY = "usaspending-awards"
 DATASET = "declared:usaspending-award-downloads"
 SELECTION = "usaspending-full-transactions/1"
-MAX_BYTES = 8 * 1024 * 1024
+CUSTOM = "usaspending-custom-subawards/1"
+DEFAULT_YEARS = tuple(range(2021, 2027))
 
 
-def _archive_item(item, fiscal_year):
-    if item["fiscal_year"] != fiscal_year or "_Full_" not in item["file_name"]:
-        raise ValueError("Select the explicitly reviewed fiscal-year full archive; all-year/delta inputs refuse")
-    url = urlsplit(item["url"])
-    if (
-        url.scheme != "https"
-        or url.netloc != "files.usaspending.gov"
-        or url.query
-        or url.fragment
-        or url.path != "/award_data_archive/" + item["file_name"]
-    ):
-        raise ValueError("Archive URL differs from the public monthly full-archive route")
+@dataclass(frozen=True)
+class Inventory:
+    agency: AwardAgency
+    fiscal_year: int
+    award_family: str
+    plan: MonthlyPlan
+
+    def manifest(self):
+        result = {
+            "agency": asdict(self.agency),
+            "fiscal_year": self.fiscal_year,
+            "award_family": self.award_family,
+            "status": self.plan.status,
+            "inventory_sha256": self.plan.capture.sha256,
+            "archives": [asdict(item) for item in self.plan.archives],
+        }
+        if self.award_family.startswith("sub_") and not any(a.full_or_delta == "full" for a in self.plan.archives):
+            # A separate, potentially expensive job. Discovery never submits one.
+            url, body = subaward_download_request(
+                fiscal_year=self.fiscal_year, award_type=self.award_family, agency=self.agency
+            )
+            result["custom_export_request"] = {"url": url, "body": body}
+        return result
+
+
+def discover(
+    reader, *, agency_codes=None, fiscal_years=DEFAULT_YEARS, award_families=MONTHLY_AWARD_TYPES, evidence=None
+):
+    """Walk the directory once. Preserve requested-empty cells and the literal all-year scope of deltas."""
+    years, families = tuple(fiscal_years), tuple(award_families)
+    if not years or any(type(y) is not int or not 2017 <= y <= 2026 for y in years):
+        raise ValueError("Select fiscal years from 2017 through 2026")
+    if not families or not set(families) <= set(MONTHLY_AWARD_TYPES):
+        raise ValueError("Select a supported USAspending award family")
+    directory = reader.agencies()
+    if evidence is not None:
+        evidence.capture(directory.capture, stage="usaspending-agencies", dataset_id=DATASET)
+    agencies = directory.agencies if agency_codes is None else tuple(directory.by_code(c) for c in agency_codes)
+    if not agencies or any(len(set(group)) != len(group) for group in (agencies, years, families)):
+        raise ValueError("Select nonempty, distinct agencies, years and families")
+    for agency in agencies:
+        for year in years:
+            for family in families:
+                plan = reader.discover(agency=agency, fiscal_year=year, award_type=family)
+                if evidence is not None:
+                    evidence.capture(plan.capture, stage="usaspending-inventory", dataset_id=DATASET)
+                yield Inventory(agency, year, family, plan)
+
+
+def probe_and_hash(reader, archive):
+    """Check one explicit selection without a file sink. The wheel retries a rejected Range as a plain GET."""
+    probe = reader.probe(archive, try_range=True)
+    receipt = reader.acquire(archive, policy="hash_only")
+    return {"policy": "hash_only", "probe": asdict(probe), "receipt": asdict(receipt)}
 
 
 def _read(store, pin, limit):
-    from spicy_docs.sources.usaspending_awards import digest
-
+    """Only small POST requests and JSON responses may be materialized."""
     if type(pin["bytes"]) is not int or not 0 <= pin["bytes"] <= limit:
         raise ValueError("Retained USAspending input exceeds its byte budget")
     with store.open(pin["sha256"]) as stream:
@@ -47,77 +120,22 @@ def _read(store, pin, limit):
     return body
 
 
-def capture(evidence, *, agency_id, agency_code, fiscal_year, award_family, file_name, transport=None):
-    """Resolve a caller-selected full filename in one exact inventory response.
-
-    No archive pagination, all-year delta, or automatic newest-version choice.
-    Reuse a retained selection instead when its exact version is already held.
-    """
-    import httpx
-    from spicy_docs.reading.paged_json import PagedJsonBudget
-    from spicy_docs.sources.usaspending import UsaspendingMonthlyFilesReader, monthly_files_request
-    from spicy_docs.sources.usaspending_awards import digest, read_transaction_archive
-
-    body = monthly_files_request(agency=agency_id, fiscal_year=fiscal_year, type=award_family)[1]
-    observed = evidence.transport(transport, stage="usaspending-inventory", max_bytes=256 * 1024)
-    with UsaspendingMonthlyFilesReader(budget=PagedJsonBudget(1, 256 * 1024, 30, 0), transport=observed) as reader:
-        inventory = reader.monthly_files(body)
-    (item,) = [r for r in json.loads(inventory.body)["monthly_files"] if r["file_name"] == file_name]
-    _archive_item(item, fiscal_year)
-    observed = evidence.transport(transport, stage="usaspending-full-archive", max_bytes=MAX_BYTES)
-    with httpx.Client(transport=observed, timeout=30, headers={"Accept-Encoding": "identity"}) as client:
-        response = client.get(item["url"])
-        response.raise_for_status()
-        if response.headers.get("content-encoding", "identity") != "identity":
-            raise ValueError("USAspending full archive requires identity encoding")
-        completed = response.extensions["spicy_docs.completed_capture"]
-        pin = {**item, "sha256": completed.sha256, "bytes": completed.byte_size}
-        read_transaction_archive(response.content, sha256=pin["sha256"], award_family=award_family)
-    if inventory.request_body is None:
-        raise ValueError("USAspending inventory lacks its retained request body")
-    metadata = asdict(inventory)
-    metadata.pop("body")
-    metadata.pop("_digest")
-    metadata.pop("request_body")
-    selection = {
-        "schema": SELECTION,
-        "snapshot_kind": "full",
-        "agency_id": agency_id,
-        "agency_code": agency_code,
-        "fiscal_year": fiscal_year,
-        "award_family": award_family,
-        "archive": pin,
-        "inventory": {
-            **metadata,
-            "sha256": inventory.sha256,
-            "bytes": inventory.byte_size,
-            "request": body,
-            "request_body": {"sha256": digest(inventory.request_body), "bytes": len(inventory.request_body)},
-        },
+def _metadata(inventory):
+    request = inventory.request_body
+    return {
+        **{k: v for k, v in asdict(inventory).items() if k not in {"body", "_digest", "request_body"}},
+        "sha256": inventory.sha256,
+        "bytes": inventory.byte_size,
+        "request": json.loads(request) if request else None,
+        "request_body": {"sha256": digest(request), "bytes": len(request)} if request else None,
     }
-    evidence.event("usaspending-selection", selection=selection)
-    return selection
 
 
-def selected_archive(selection, store):
-    """Renew the inventory request and exact archive identities before interpreting rows."""
-    from spicy_docs.sources.usaspending import validate_monthly_files_capture
-    from spicy_docs.sources.usaspending_awards import read_transaction_archive
-    from spicy_docs.transport.captured import CapturedBodyResponse
-
-    if selection["schema"] != SELECTION or selection["snapshot_kind"] != "full":
-        raise ValueError("Expected a full USAspending transaction selection")
-    pin, inv = selection["archive"], selection["inventory"]
-    expected = {
-        "agency": selection["agency_id"],
-        "fiscal_year": selection["fiscal_year"],
-        "type": selection["award_family"],
-    }
-    if inv["request"] != expected:
-        raise ValueError("Retained inventory request differs from the selected population")
-    capture = CapturedBodyResponse(
+def _restore(store, metadata):
+    request = metadata["request_body"]
+    return CapturedBodyResponse(
         **{
-            key: inv[key]
+            key: metadata[key]
             for key in (
                 "requested_url",
                 "resolved_url",
@@ -128,106 +146,275 @@ def selected_archive(selection, store):
                 "method",
             )
         },
-        body=_read(store, inv, 256 * 1024),
-        request_body=_read(store, inv["request_body"], 1024),
+        body=_read(store, metadata, MONTHLY_FILES_MAX_BYTES),
+        request_body=_read(store, request, 4096) if request else None,
     )
+
+
+def _retain_zip(evidence, archive, transport):
+    # Only explicit retention tees the GET into central raw storage. The reader itself never creates a copy.
+    observed = evidence.transport(transport, stage="usaspending-full-archive", max_bytes=MAX_ARCHIVE_BYTES)
+    with UsaspendingBulkReader(transport=observed) as reader:
+        receipt = reader.acquire(archive, policy="hash_only")
+    return {"sha256": receipt.sha256, "bytes": receipt.byte_size}
+
+
+def capture(evidence, *, agency_id, agency_code, fiscal_year, award_family, file_name, transport=None):
+    """Retain one reviewed full ZIP directly in the raw store. No automatic choice among revisions."""
+    observed = evidence.transport(transport, stage="usaspending-inventory", max_bytes=MONTHLY_FILES_MAX_BYTES)
+    with UsaspendingBulkReader(transport=observed) as reader:
+        plan = reader.discover(agency=agency_id, fiscal_year=fiscal_year, award_type=award_family)
+    descriptor = next((a for a in plan.archives if a.file_name == file_name), None)
+    if descriptor is None or descriptor.full_or_delta != "full" or descriptor.agency_code != agency_code:
+        raise ValueError("Select the exact agency and fiscal-year full archive offered by the inventory")
+    item = next(row for row in json.loads(plan.capture.body)["monthly_files"] if row["file_name"] == file_name)
+    selection = {
+        "schema": SELECTION,
+        "snapshot_kind": "full",
+        "agency_id": agency_id,
+        "agency_code": agency_code,
+        "fiscal_year": fiscal_year,
+        "award_family": award_family,
+        "archive": {**item, **_retain_zip(evidence, descriptor, transport)},
+        "inventory": _metadata(plan.capture),
+    }
+    evidence.event("usaspending-selection", selection=selection)
+    return selection
+
+
+class _Replay(httpx.BaseTransport):
+    """Revalidate a custom export with the installed reader, using only its three pinned JSON responses."""
+
+    def __init__(self, captures):
+        self.captures = iter(captures)
+
+    def handle_request(self, request):
+        saved = next(self.captures)
+        if (
+            saved.method != request.method
+            or saved.requested_url != str(request.url)
+            or saved.resolved_url != saved.requested_url
+            or (saved.request_body or b"") != request.read()
+            or saved.content_encoding != "identity"
+            or not saved.observed_at
+        ):
+            raise ValueError("Retained custom export request differs from the selected population")
+        return httpx.Response(
+            saved.status_code, headers={"Content-Type": saved.content_type}, stream=httpx.ByteStream(saved.body)
+        )
+
+
+def _custom_item(selection, captures):
+    # Reuse the owner's checks of the processed agency, date filters, award type and final download URL.
+    with UsaspendingBulkReader(transport=_Replay(captures)) as reader:
+        agency = reader.agencies().by_code(selection["agency_code"])
+        if agency.toptier_agency_id != selection["agency_id"]:
+            raise ValueError("Custom export agency differs from its retained directory")
+        job = reader.request_subawards(
+            agency=agency, fiscal_year=selection["fiscal_year"], award_type=selection["award_family"]
+        )
+        finished = reader.check_subawards(job)
+    return {"file_name": finished.file_name, "url": finished.url, "updated_date": captures[-1].observed_at}
+
+
+def capture_subawards(evidence, *, directory: AgencyDirectory, agency_code: str, job: SubawardJob, transport=None):
+    """Retain a finished agency-specific custom export. The caller owns submission and polling."""
+    if job.status != "finished" or job.last_check is None:
+        raise ValueError("Custom subaward job has not finished")
+    captures = (directory.capture, job.submission, job.last_check)
+    selection = {
+        "schema": CUSTOM,
+        "snapshot_kind": "full",
+        "agency_id": directory.by_code(agency_code).toptier_agency_id,
+        "agency_code": agency_code,
+        "fiscal_year": job.fiscal_year,
+        "award_family": job.award_type,
+        "custom_export": [_metadata(c) for c in captures],
+    }
+    item = _custom_item(selection, captures)
+    if item["url"] != job.url:
+        raise ValueError("Custom subaward job changed its download URL")
+    for capture in captures:
+        evidence.capture(capture, stage="usaspending-custom-export", dataset_id=DATASET)
+    selection["archive"] = {**item, **_retain_zip(evidence, job, transport)}
+    evidence.event("usaspending-selection", selection=selection)
+    return selection
+
+
+def _monthly_capture(selection, store):
+    pin, inv = selection["archive"], selection["inventory"]
+    _, expected = monthly_files_request(
+        agency=selection["agency_id"], fiscal_year=selection["fiscal_year"], type=selection["award_family"]
+    )
+    if inv["request"] != expected:
+        raise ValueError("Retained inventory request differs from the selected population")
+    capture = _restore(store, inv)
     inventory = validate_monthly_files_capture(capture, expected)
-    offered = [{k: v for k, v in pin.items() if k not in {"sha256", "bytes"}}]
-    if offered[0] not in inventory["monthly_files"] or pin["fiscal_year"] != selection["fiscal_year"]:
+    if {k: v for k, v in pin.items() if k not in {"sha256", "bytes"}} not in inventory["monthly_files"]:
         raise ValueError("Selected archive is not the exact fiscal-year inventory item")
-    _archive_item(pin, selection["fiscal_year"])
-    original = _read(store, pin, MAX_BYTES)
-    return (
-        read_transaction_archive(original, sha256=pin["sha256"], award_family=selection["award_family"]),
-        original,
-        capture,
+    ArchiveDescriptor(
+        pin["file_name"],
+        pin["url"],
+        pin["fiscal_year"],
+        selection["agency_id"],
+        pin["type"],
+        "full",
+        pin["updated_date"],
+        selection["fiscal_year"],
+        selection["agency_code"],
+        capture.sha256,
     )
+    return capture
+
+
+def selected_archive(selection, store):
+    """Renew the source request, offered link, agency, family, year and retained size before streaming."""
+    if selection["snapshot_kind"] != "full":
+        raise ValueError("Expected a full USAspending selection")
+    pin = selection["archive"]
+    if selection["schema"] == CUSTOM:
+        if len(selection["custom_export"]) != 3:
+            raise ValueError("Expected a directory, submission and final status")
+        captures = tuple(_restore(store, m) for m in selection["custom_export"])
+        if _custom_item(selection, captures) != {
+            key: value for key, value in pin.items() if key not in {"sha256", "bytes"}
+        }:
+            raise ValueError("Selected archive differs from the finished custom export")
+    elif selection["schema"] == SELECTION:
+        captures = (_monthly_capture(selection, store),)
+    else:
+        raise ValueError("Unknown USAspending selection schema")
+    if type(pin["bytes"]) is not int or not 0 < pin["bytes"] <= MAX_ARCHIVE_BYTES:
+        raise ValueError("Invalid retained ZIP size")
+    blob = store.describe_blob(pin["sha256"], pin["bytes"], verify=False)
+    if blob["encoding"] != "raw":
+        raise ValueError("Select an unwrapped seekable original ZIP")
+    return captures, store.root / blob["object"]
+
+
+@contextmanager
+def _open_archive(selection, *, evidence, expected, used):
+    captures, original = selected_archive(selection, evidence.store)
+    pin = selection["archive"]
+    for capture in captures:
+        evidence.capture(capture, stage="usaspending-retained-inventory", dataset_id=DATASET)
+    evidence.event("usaspending-selection", selection=selection)
+    with evidence.store.open(pin["sha256"]) as stream:
+        archive = ArchiveStream(stream, pin["sha256"], selection["award_family"])
+        yield archive
+    if not archive.complete:
+        raise ValueError("Full cohort build must exhaust each selected archive")
+    detail = SUBAWARDS if archive.award_family.startswith("sub_") else TRANSACTIONS
+    expected[detail] += archive.rows
+    expected[MEMBERS] += archive.members
+    # The parser verified the retained object twice. Journal its pin without embedding the ZIP in evidence.
+    bulk = evidence.for_bulk_archive(
+        DATASET, policy="hash_only", parser_version=SELECTION, policy_decision_id="usaspending-retained-zip"
+    )
+    retained = bulk.retain_file(
+        original, stage="usaspending-retained-full-archive", raw_source=True, source_url=pin["url"]
+    )
+    if (retained["sha256"], retained["byte_size"]) != (pin["sha256"], pin["bytes"]):
+        raise ValueError("Retained ZIP changed after parsing")
+    used.append({"location": pin["url"], "sha256": pin["sha256"], "bytes": pin["bytes"], "asset_kind": "zip"})
+    used.extend(
+        {"location": c.requested_url, "sha256": c.sha256, "bytes": c.byte_size, "asset_kind": "json"} for c in captures
+    )
+
+
+def _scope(selection):
+    return {
+        "awarding_agency_database_id": selection["agency_id"],
+        "awarding_agency_code": selection["agency_code"],
+        "fiscal_year": selection["fiscal_year"],
+        "award_family": selection["award_family"],
+        "geographic_filter": None,
+        "archive_sha256": selection["archive"]["sha256"],
+        "archive_version": selection["archive"]["updated_date"],
+    }
+
+
+def _cohort(selections):
+    if not selections:
+        raise ValueError("Select at least one full archive")
+    seen, codes, ids = set(), {}, {}
+    for selected in selections:
+        code, agency_id = selected["agency_code"], selected["agency_id"]
+        key = (selected["fiscal_year"], code, selected["award_family"])
+        if key in seen:
+            raise ValueError("Repeated agency/year/family. Select only one full revision")
+        if (
+            agency_id == "all"
+            or codes.setdefault(code, agency_id) != agency_id
+            or ids.setdefault(agency_id, code) != code
+        ):
+            raise ValueError("Select distinct top-tier agencies by directory ID and agency code")
+        seen.add(key)
+    return sorted(selections, key=lambda s: (s["fiscal_year"], s["agency_code"], s["award_family"]))
+
+
+def _build_cohort(selections, root, evidence, *, split):
+    counts, used = Counter(), []
+    scopes = [_scope(item) for item in selections]
+    scope = {"archives": scopes} if split else scopes[0].copy()
+    scope.update(id=f"{FAMILY}:full:{digest(json.dumps(scopes, sort_keys=True).encode())}", finite=True)
+    for year, group in groupby(selections, itemgetter("fiscal_year")):
+        selected = list(group)
+        expected = Counter()
+        open_archive = partial(_open_archive, evidence=evidence, expected=expected, used=used)
+        if split:
+            tables = build_year(selected, root, open_archive=open_archive)
+        else:
+            with open_archive(selected[0]) as archive:
+                tables = build_tables(archive, root, selection=selected[0])
+        rows = {path.stem: pq.read_metadata(path).num_rows for path in tables}
+        if any(rows[name] != expected[name] for name in (TRANSACTIONS, SUBAWARDS, MEMBERS)):
+            raise ValueError("Full cohort build must retain every original record and CSV member")
+        counts.update(rows)
+        if split:
+            for path in tables:
+                directory = root / path.stem / f"fiscal_year={year}"
+                directory.mkdir(parents=True)
+                path.rename(directory / "part-000000.parquet")
+    requested = Counter((s["archive"]["url"], s["archive"]["sha256"]) for s in selections)
+    observed = Counter((item["location"], item["sha256"]) for item in used if item["asset_kind"] == "zip")
+    if requested != observed:
+        raise ValueError("Full cohort build must process every selected archive exactly once")
+    evidence.event(
+        "usaspending-cohort",
+        scope=scope,
+        complete=True,
+        table_rows=dict(counts),
+        completeness_basis="All members and records of the selected full archives only",
+        outlay_scope="Lifetime amounts. Blanks remain unknown and no annual outlay total is inferred.",
+    )
+    evidence.declare_used_inputs(used, scope_id=scope["id"], complete=True)
+    return tuple(root / name for name in SCHEMAS) if split else tables
 
 
 def build(selection, output_dir: Path, *, archive_root: Path | None = None):
-    """Build all declared tables for one finite, inventory-bound full cohort.
-
-    Complete-family describes this build's declared tables and selected archive,
-    not all USAspending agencies/years or known values for every monetary field.
-    A refreshed full snapshot replaces the same cohort in a new generation;
-    an unchanged replay performs no HTTP. Incomplete input or a dropped source
-    record refuses before a complete selected-input declaration can be sealed.
-    """
+    """Replay a list as fiscal-year partitions. Preserve flat filenames for a single legacy selection object."""
     output_dir = Path(output_dir)
     if (output_dir / "generation").exists():
         raise ValueError("Use a fresh candidate directory")
+    split = not isinstance(selection, dict)
+    selections = _cohort(list(selection) if split else [selection])
     evidence = CaptureEvidence(output_dir, FAMILY, archive_root=archive_root)
     try:
-        archive, original, inventory_capture = selected_archive(selection, evidence.store)
-        evidence.capture(inventory_capture, stage="usaspending-retained-inventory", dataset_id=DATASET)
-        pin = selection["archive"]
-        evidence.retain_bytes(
-            original,
-            stage="usaspending-retained-full-archive",
-            raw_source=True,
-            source_url=pin["url"],
-            original_location=pin["url"],
-            dataset_id=DATASET,
-            native_id=pin["file_name"],
-            source_version=pin["updated_date"],
-            covered_period={
-                "kind": "fiscal-year",
-                "label": str(selection["fiscal_year"]),
-                "basis": "retained fiscal-year inventory and complete native action-date validation",
-            },
-        )
-        evidence.event("usaspending-selection", selection=selection)
-        tables = build_tables(archive, output_dir, selection=selection)
-        counts = {path.stem: pq.read_metadata(path).num_rows for path in tables}
-        if counts["usaspending_transactions"] != len(archive.rows) or counts["usaspending_archive_members"] != len(
-            archive.members
-        ):
-            raise ValueError("Full cohort build must retain every original transaction and CSV member")
-        scope = {
-            "id": (
-                f"{FAMILY}:awarding-agency:{selection['agency_code']}:FY{selection['fiscal_year']}:"
-                f"{selection['award_family']}:full:{archive.sha256}"
-            ),
-            "finite": True,
-            "awarding_agency_database_id": selection["agency_id"],
-            "awarding_agency_code": selection["agency_code"],
-            "fiscal_year": selection["fiscal_year"],
-            "award_family": selection["award_family"],
-            "geographic_filter": None,
-            "archive_sha256": archive.sha256,
-            "archive_version": pin["updated_date"],
-        }
-        evidence.event(
-            "usaspending-cohort",
-            scope=scope,
-            complete=True,
-            completeness_basis="Every member and record in the selected full archive, with no row filtering or skipping",
-            table_rows=counts,
-            outlay_scope="Publisher lifetime amounts; blanks remain unknown, not a complete fiscal-year outlay total",
-        )
-        evidence.declare_used_inputs(
-            [
-                {"location": pin["url"], "sha256": pin["sha256"], "bytes": pin["bytes"], "asset_kind": "zip"},
-                {
-                    "location": inventory_capture.requested_url,
-                    "sha256": inventory_capture.sha256,
-                    "bytes": inventory_capture.byte_size,
-                    "asset_kind": "json",
-                },
-            ],
-            scope_id=scope["id"],
-            complete=True,
-        )
-        artifact = build_generation(
-            output_dir / "generation",
-            family=FAMILY,
-            files=tables,
-            expected_keys=tuple(f"{name}.parquet" for name in SCHEMAS),
-            schemas={name: described_schema(schema) for name, schema in SCHEMAS.items()},
-            inputs=evidence.inputs(),
-            publication_status="complete-family",
-            owned_output_root=output_dir,
-        )
+        with TemporaryDirectory(dir=output_dir) as scratch:
+            files = _build_cohort(selections, Path(scratch), evidence, split=split)
+            keys = tuple(f"{name}.parquet" for name in SCHEMAS)
+            artifact = build_generation(
+                output_dir / "generation",
+                family=FAMILY,
+                files=files,
+                expected_keys=keys,
+                partitioned={key: ["fiscal_year"] for key in keys} if split else None,
+                schemas={name: described_schema(schema) for name, schema in SCHEMAS.items()},
+                inputs=evidence.inputs(),
+                publication_status="complete-family",
+                owned_output_root=output_dir,
+            )
     except BaseException as error:
         evidence.finish(error)
         raise
@@ -237,11 +424,45 @@ def build(selection, output_dir: Path, *, archive_root: Path | None = None):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--selection", type=Path, required=True)
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--selection", type=Path, help="Retained selection object or list for fiscal-year partitions")
+    mode.add_argument("--discover", action="store_true", help="List monthly offers without downloading ZIPs")
+    mode.add_argument("--hash", type=Path, help="Probe and hash one explicitly selected archive descriptor JSON")
+    parser.add_argument("--agency-code", action="append")
+    parser.add_argument("--fiscal-year", type=int, action="append")
+    parser.add_argument("--award-family", choices=MONTHLY_AWARD_TYPES, action="append")
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
-    artifact, evidence = build(json.loads(args.selection.read_text()), args.output)
-    print(json.dumps({"generation": artifact.pin.as_dict(), "evidence": str(evidence)}, indent=2))
+    if not args.discover and (args.agency_code or args.fiscal_year or args.award_family):
+        parser.error("Filters apply only to --discover. A retained selection already fixes the population.")
+    if args.selection:
+        artifact, _ = build(json.loads(args.selection.read_text()), args.output)
+        print(json.dumps({"generation": artifact.pin.as_dict()}, indent=2))
+        return
+    args.output.mkdir(parents=True, exist_ok=True)
+    if args.hash:
+        if (args.output / "hash.json").exists():
+            parser.error("Use a fresh hash output directory")
+        with UsaspendingBulkReader() as reader:
+            result = probe_and_hash(reader, ArchiveDescriptor(**json.loads(args.hash.read_text())))
+        with (args.output / "hash.json").open("x") as out:
+            json.dump(result, out, indent=2)
+        return
+    evidence = CaptureEvidence(args.output, FAMILY)
+    try:
+        with UsaspendingBulkReader() as reader, (args.output / "inventory.jsonl").open("x") as out:
+            for cell in discover(
+                reader,
+                agency_codes=args.agency_code,
+                fiscal_years=args.fiscal_year or DEFAULT_YEARS,
+                award_families=args.award_family or MONTHLY_AWARD_TYPES,
+                evidence=evidence,
+            ):
+                print(json.dumps(cell.manifest()), file=out, flush=True)
+    except BaseException as error:
+        evidence.finish(error)
+        raise
+    evidence.finish()
 
 
 if __name__ == "__main__":
