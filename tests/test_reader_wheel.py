@@ -15,9 +15,9 @@ from spicy_docs.storage.raw_archive import CentralRawArchiveStore
 
 
 def _assert_receipt_is_for(wheel: Path, package: str, version: str) -> None:
-    """The receipt names these exact wheel bytes and every packaged source file, and nothing else."""
-    receipt = json.loads(wheel.with_name(f"{package}-{version}.json").read_text())
-    assert (receipt["filename"], receipt["version"]) == (wheel.name, version)
+    """The receipt names this package, these exact wheel bytes and every packaged source file, and nothing else."""
+    receipt = json.loads(wheel.with_name(f"{package.replace('-', '_')}-{version}.json").read_text())
+    assert (receipt["package"], receipt["filename"], receipt["version"]) == (package, wheel.name, version)
     assert receipt["byte_size"] == wheel.stat().st_size
     assert receipt["sha256"] == hashlib.sha256(wheel.read_bytes()).hexdigest()
     with zipfile.ZipFile(wheel) as archive:
@@ -38,7 +38,7 @@ def test_pinned_reader_wheel_matches_its_receipt():
     # The reviewed Word build joins the existing reader and House feed build families.
     pattern = r"\d+\.\d+\.\d+(?:\+(?:readers\.\d{8}\.\d+(?:\.housefeed\.\d+)?|word\.\d{8}\.\d+))?"
     assert re.fullmatch(pattern, version), version
-    _assert_receipt_is_for(wheel, "spicy_docs", version)
+    _assert_receipt_is_for(wheel, "spicy-docs", version)
     with zipfile.ZipFile(wheel) as archive:
         assert {"spicy_docs/storage/raw_archive.py", "spicy_docs/reading/refusals.py"} <= set(archive.namelist())
         metadata = BytesParser().parsebytes(archive.read(f"spicy_docs-{version}.dist-info/METADATA"))
@@ -100,7 +100,7 @@ def test_pinned_citations_wheel_is_zero_dep_and_matches_reader_dependency():
     cit_version = cit_wheel.name.removeprefix("spicy_docs_citations-").removesuffix("-py3-none-any.whl")
     assert re.fullmatch(r"1\.2\.3(?:\+ss\.kew8\.\d{8}\.\d+)?", cit_version), cit_version
     if "+" in cit_version:
-        _assert_receipt_is_for(cit_wheel, "spicy_docs_citations", cit_version)
+        _assert_receipt_is_for(cit_wheel, "spicy-docs-citations", cit_version)
     with zipfile.ZipFile(cit_wheel) as archive:
         cit_meta = BytesParser().parsebytes(
             archive.read(f"spicy_docs_citations-{cit_version}.dist-info/METADATA")
