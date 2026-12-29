@@ -286,9 +286,7 @@ def held(congress: str, who: str, code: str, **other) -> dict:
 
 def seated(files: Mapping[str, Mapping[str, list[str]]]) -> dict[str, set[str]]:
     """Every subcommittee's seats, without the committees' own lists."""
-    return {
-        sub: set(listed) for lists in files.values() for sub, listed in lists.items() if listed and sub[4:] != "00"
-    }
+    return {sub: set(listed) for lists in files.values() for sub, listed in lists.items() if listed and sub[4:] != "00"}
 
 
 def published(
@@ -459,7 +457,9 @@ def test_the_new_congresss_files_never_replace_the_old_ones_seats(night, arrived
     assert full == {(f"{code}00".lower(), who) for code, listed in OLD_SEATS.items() for who in listed}
     [warning] = done.warnings
     if arrived == "committee-files":
-        assert "SSAF (its own list has Ed New (R-FL), Flo New (D-GA) and lacks Cy Move (R-AK), Di Gone (D-CO))" in warning
+        assert (
+            "SSAF (its own list has Ed New (R-FL), Flo New (D-GA) and lacks Cy Move (R-AK), Di Gone (D-CO))" in warning
+        )
     else:
         assert done.asked == [] and "it seats NEWD1, NEWR1, without a Senate term in member_terms during it" in warning
 
@@ -563,8 +563,11 @@ def test_an_unchanged_committees_old_file_is_never_the_new_ones(night, kept, rea
 def test_a_member_whose_last_seats_are_missing_vouches_for_no_old_list(night, missing, of, held_120, lists, outcome):
     """Most of the last members must be published, or those who stayed would pass for new and vouch for the old lists
     under a new one of the committee. A subcommittee row is enough to know someone by."""
-    prior = [row for row in HELD_119
-             if (row["congress"], row["system_code"][:len(of)]) != ("119", of) or row["bioguide_id"] not in missing]
+    prior = [
+        row
+        for row in HELD_119
+        if (row["congress"], row["system_code"][: len(of)]) != ("119", of) or row["bioguide_id"] not in missing
+    ]
     done = night(NEW_DAY, seats=NEW_SEATS, files=NEW_FILES | {"SSAF": NEW_FILES["SSAF"] | lists},
                  prior=[*prior, *published("120", NEW_SEATS, held_120)])  # fmt: skip
     assert done.outcomes["SSAF"] == outcome

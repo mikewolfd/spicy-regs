@@ -144,7 +144,8 @@ class _Senators:
     def __init__(self, senators: Iterable[Senator], members: Mapping[str, Mapping[str, Any]]) -> None:
         self.known: dict[str | None, list[_Known]] = defaultdict(list)
         for senator in senators:
-            spellings = _spellings(members.get(senator.bioguide_id, {})) | {_name_key(f"{senator.first} {senator.last}")}
+            listed = _name_key(f"{senator.first} {senator.last}")
+            spellings = _spellings(members.get(senator.bioguide_id, {})) | {listed}
             self.known[senator.state].append(_Known(senator, spellings))
 
     def find(self, listed: ListedSenator) -> tuple[Senator | None, str | None]:
