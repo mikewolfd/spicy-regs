@@ -98,7 +98,7 @@ def _schema(names: str, *typed: tuple[str, pa.DataType]) -> pa.Schema:
             pa.field("source_member", pa.string(), nullable=False),
             pa.field("record_number", pa.int64(), nullable=False),
             pa.field("tier", pa.string(), nullable=False),
-            *((name, pa.string()) for name in names.split()),
+            *(pa.field(name, pa.string(), nullable=name != "source_sheet") for name in names.split()),
             *typed,
         ]
     )

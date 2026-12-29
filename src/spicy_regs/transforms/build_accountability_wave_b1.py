@@ -17,6 +17,7 @@ from collections.abc import Iterator
 from dataclasses import replace
 from decimal import Decimal
 from functools import partial
+from itertools import batched
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import BinaryIO
@@ -25,7 +26,9 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 from spicy_docs.sources import census_gov_units, college_scorecard, fjc_idb, house_earmarks, openfema
 
-from spicy_regs.parquet_rows import str_or_none, write_rows
+from spicy_regs.native_types import extra_field_checker
+from spicy_regs.parquet_layout import BufferedParquetWriter
+from spicy_regs.parquet_rows import str_or_none
 from spicy_regs.schemas.accountability_wave_b1 import (
     FJC_FIELDS,
     IRS_MEASURES,
@@ -308,6 +311,16 @@ def _table_rows(table: str, files: dict[str, dict], fetch: wave_b1.Fetch) -> Ite
                 raise ValueError(f"Empty source for {table}")
 
 
+def _write_staged_table(records: Iterator[dict], path: Path, schema: pa.Schema) -> None:
+    """Keep Python batches small while buffering Arrow rows up to the shared row and byte limits."""
+    check_fields = extra_field_checker(schema)
+    with BufferedParquetWriter(path, schema, compression="zstd") as writer:
+        for batch in batched(records, 2_000):
+            for row in batch:
+                check_fields(row)
+            writer.write_table(pa.Table.from_pylist(batch, schema=schema))
+
+
 def build_accountability_wave_b1(fetch: wave_b1.Fetch, output_dir: Path) -> list[Path]:
     """Install a fresh directory only after all 11 originals and all eight Parquet footers pass."""
     output_dir = Path(output_dir)
@@ -318,7 +331,7 @@ def build_accountability_wave_b1(fetch: wave_b1.Fetch, output_dir: Path) -> list
     with TemporaryDirectory(dir=output_dir.parent) as staging:
         directory = Path(staging)
         for name, schema in SCHEMAS.items():
-            write_rows(_table_rows(name, files, fetch), directory / f"{name}.parquet", schema)
+            _write_staged_table(_table_rows(name, files, fetch), directory / f"{name}.parquet", schema)
         write_contract(directory)
         directory.rename(output_dir)
     return [output_dir / f"{name}.parquet" for name in SCHEMAS]

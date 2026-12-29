@@ -7,6 +7,7 @@ import json
 import zipfile
 from decimal import Decimal
 
+import duckdb
 import openpyxl
 import pyarrow as pa
 import pyarrow.parquet as pq
@@ -16,6 +17,7 @@ from spicy_docs.sources import census_gov_units, college_scorecard, fjc_idb, hou
 from spicy_regs import odcs_contracts as odcs
 from spicy_regs.schemas.accountability_wave_b1 import CONTRACT, IRS_MEASURES, SCHEMAS
 from spicy_regs.sources import wave_b1 as archive
+from spicy_regs.transforms import build_accountability_wave_b1 as builder
 from spicy_regs.transforms.build_accountability_wave_b1 import _clean_rows, build_accountability_wave_b1
 
 PERSON = "Jane Q. Citizen"
@@ -436,6 +438,12 @@ def test_eleven_sources_to_eight_deterministic_tables_and_odcs(generation, tmp_p
     assert contract["domain"] == "spicygov" and contract["status"] == "draft"
     assert odcs.validate_odcs_v320_contract(contract) == []
     assert odcs.contract_declared_schemas(contract) == SCHEMAS
+    for table in contract["schema"]:
+        keys = {p["name"]: p for p in table["properties"] if p.get("primaryKey")}
+        assert {"source_sha256", "source_member", "record_number"} <= keys.keys()
+        assert all(prop.get("required") is True for prop in keys.values())
+        if table["name"] in {"house_cpf_earmarks", "census_gov_units"}:
+            assert keys["source_sheet"]["primaryKeyPosition"] == 3
     concepts = {
         prop["name"]: item["value"]
         for table in contract["schema"]
@@ -467,6 +475,111 @@ def test_eleven_sources_to_eight_deterministic_tables_and_odcs(generation, tmp_p
     second = tmp_path / "second"
     build_accountability_wave_b1(bucket.pin(monkeypatch, reverse=True), second)
     assert {p.name: p.read_bytes() for p in out.iterdir()} == {p.name: p.read_bytes() for p in second.iterdir()}
+
+
+def test_duckdb_joins_on_parquet_keys_exclude_summary_and_unlinked_rows(generation):
+    with duckdb.connect() as con:
+        for path in generation[2]:
+            con.read_parquet(str(path)).create_view(path.stem)
+        projects = con.execute("""
+            SELECT applicant_id, designated_area
+            FROM openfema_public_assistance
+            JOIN openfema_disasters USING (disaster_number, county_fips)
+        """).fetchall()
+        institutions = con.execute("""
+            SELECT ipeds_unitid, agi_stub
+            FROM college_scorecard_institutions
+            JOIN irs_soi_zip_agi USING (state_abbr, zip5)
+        """).fetchall()
+    assert projects == [("00123", "Barnstable")]
+    assert institutions == [("123456", "1")]
+
+
+def test_small_transformation_batches_share_a_row_group_and_keep_dictionary_defaults(tmp_path, monkeypatch):
+    civil = "CIRCUIT\tPLT\n" + "01\tUnited States\n" * 4001
+    bucket = Bucket({"cv88on_0.zip": _zip({"cv88on.txt": civil})})
+    out = tmp_path / "tables"
+    build_accountability_wave_b1(bucket.pin(monkeypatch), out)
+    with pq.ParquetFile(out / "fjc_idb_cases.parquet") as cases:
+        assert cases.metadata.num_row_groups == 1
+        group = cases.metadata.row_group(0)
+        assert group.num_rows == 4003
+        assert group.column(cases.schema_arrow.get_field_index("circuit")).has_dictionary_page
+        assert not group.column(cases.schema_arrow.get_field_index("source_sha256")).has_dictionary_page
+        assert cases.read(columns=["record_number"])["record_number"].to_pylist() == [*range(2, 4003), 2, 2]
+
+
+def test_unclassified_field_after_buffering_aborts_the_generation(tmp_path, monkeypatch):
+    def rows(table, files, fetch):
+        row = dict(
+            source_member=REQUEST,
+            source_url="fixture",
+            source_sha256="a" * 64,
+            tier=archive.CLEAN,
+            source_sheet="FY27",
+            record_number=2,
+        )
+        for number in range(2, 2002):
+            yield dict(row, record_number=number)
+        yield dict(row, unreviewed=PERSON)
+
+    monkeypatch.setattr(builder, "_table_rows", rows)
+    with pytest.raises(ValueError, match="unclassified fields"):
+        build_accountability_wave_b1(Bucket().pin(monkeypatch), tmp_path / "new")
+    assert not list(tmp_path.iterdir())
+
+
+# Exact require_exact_header sequences from the pinned J2 court_filter. No live case data.
+_J2_HEADERS = {
+    "cv88on_0.zip": """
+        CIRCUIT DISTRICT OFFICE DOCKET ORIGIN FILEDATE FDATEUSE JURIS NOS TITL SECTION SUBSECT RESIDENC JURY
+        CLASSACT DEMANDED FILEJUDG FILEMAG COUNTY ARBIT MDLDOCK PLT DEF TRANSDAT TRANSOFF TRANSDOC TRANSORG TERMDATE
+        TDATEUSE TRCLACT TERMJUDG TERMMAG PROCPROG DISP NOJ AMTREC JUDGMENT DJOINED PRETRIAL TRIBEGAN TRIALEND
+        TRMARB PROSE IFP STATUSCD TAPEYEAR
+    """.split(),
+    "cr96on_0.zip": """
+        FISCALYR CIRCUIT DISTRICT OFFICE DOCKET DEFNO CTDEF NAME REOPSEQ TYPEREG TYPETRN TYPEMAG DEFLGKY CASLGKY
+        MAGDOCK MAGDEF STATUSCD FUGSTAT FGSTRTDATE FGENDDATE FILEDATE PROCDATE PROCCD APPDATE APPCD FJUDGE FCOUNSEL
+        FTITLE1 FOFFLVL1 FOFFCD1 D2FOFFCD1 FSEV1 FTITLE2 FOFFLVL2 FOFFCD2 D2FOFFCD2 FSEV2 FTITLE3 FOFFLVL3 FOFFCD3
+        D2FOFFCD3 FSEV3 FTITLE4 FOFFLVL4 FOFFCD4 D2FOFFCD4 FSEV4 FTITLE5 FOFFLVL5 FOFFCD5 D2FOFFCD5 FSEV5 COUNTY
+        TRANDIST TRANOFF TRANDOCK TRANDEF UPDATE DISPDATE SENTDATE TERMDATE INT1 INT2 INT3 TERMOFF TJUDGE TCOUNSEL
+        TTITLE1 TOFFLVL1 TOFFCD1 D2TOFFCD1 TSEV1 DISP1 PRISTIM1 PRISCD1 PROBMON1 PROBCD1 SUPVREL1 FINEAMT1 TTITLE2
+        TOFFLVL2 TOFFCD2 D2TOFFCD2 TSEV2 DISP2 PRISTIM2 PRISCD2 PROBMON2 PROBCD2 SUPVREL2 FINEAMT2 TTITLE3 TOFFLVL3
+        TOFFCD3 D2TOFFCD3 TSEV3 DISP3 PRISTIM3 PRISCD3 PROBMON3 PROBCD3 SUPVREL3 FINEAMT3 TTITLE4 TOFFLVL4 TOFFCD4
+        D2TOFFCD4 TSEV4 DISP4 PRISTIM4 PRISCD4 PROBMON4 PROBCD4 SUPVREL4 FINEAMT4 TTITLE5 TOFFLVL5 TOFFCD5 D2TOFFCD5
+        TSEV5 DISP5 PRISTIM5 PRISCD5 PROBMON5 PROBCD5 SUPVREL5 FINEAMT5 PRISTOT PROBTOT FINETOT CTFILTRN CTFIL
+        CTFILWOR CTFILR CTTRTRN CTTR CTTRWOR CTTRR CTPN CTPNWOF SOURCE VER LOADDATE TAPEYEAR
+    """.split(),
+    "ap08on.zip": """
+        CIRCUIT DOCKET REOPEN DKTDATE USAPT APPELLAN USAPE APPELLEE APPTYPE ORGPROC AGENCY JURIS NOS OFFENSE DCIRC
+        DDIST DOFFICE DDOCKET DDEFNUM FEDCAP DDKTDATE APPDATE TRANSDATE TRANSCODE DJUDGE FILEFEE DISP OUTCOME
+        PROCTERM METHOD PUBSTAT OPDISP JOINAPP CONSDKT CRECDATE BRFILED SUBDATE HEARDATE JUDGDATE OPINION JDGCODE1
+        JDG1INV JDGCODE2 JDG2INV JDGCODE3 JDG3INV TAPEYEAR PROSEFLE PROSETRM STATUSCD ENBANC TRMTYPE TORPROCSUB
+        TRMFEE
+    """.split(),
+}
+
+
+def test_every_non_circuit_cell_in_the_full_j2_court_layouts_is_filtered(tmp_path, monkeypatch):
+    assert [len(columns) for columns in _J2_HEADERS.values()] == [46, 144, 54]
+    originals = {}
+    placements = 0
+    for member, name in fjc_idb.ARCHIVES.items():
+        header = _J2_HEADERS[name]
+        cells = ["01" if field == "CIRCUIT" else PERSON for field in header]
+        placements += cells.count(PERSON)
+        text = "\t".join(header) + "\n" + "\t".join(cells) + "\n"
+        originals[name] = _criminal_zip(text) if member == "cr96on.txt" else _zip({member: text})
+    assert placements == 241
+    out = tmp_path / "tables"
+    build_accountability_wave_b1(Bucket(originals).pin(monkeypatch), out)
+    path = out / "fjc_idb_cases.parquet"
+    rows = pq.read_table(path).to_pylist()
+    assert [(r["case_type"], r["circuit"]) for r in rows] == [("civil", "01"), ("criminal", "01"), ("appellate", "01")]
+    assert PERSON not in str(rows) and PERSON.encode() not in path.read_bytes()
+    assert rows[0]["plaintiff_name"] == rows[0]["defendant_name"] == REDACTED
+    assert rows[1]["defendant_name"] is None
+    assert rows[2]["appellant_name"] == rows[2]["appellee_name"] == REDACTED
 
 
 def test_requests_and_awards_preserve_worksheet_positions_and_withholding(tables):
