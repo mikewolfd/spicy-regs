@@ -262,8 +262,9 @@ def acquire(selection: dict, doc_ids, output_dir: Path, *, newest: int | None = 
     A caller checks the source catalog before this operation. Existing entries
     must have the exact expected URL, DocID, year and verified bytes to be reused.
     Source refusal aborts the operation and leaves its ordinary failed evidence.
-    One of the newest whose own file is missing or broken, or that contradicts
-    its index line, is left out with its reason, so it never holds up the rest.
+    One of the newest whose own file is missing, broken or another filing's, or
+    that contradicts its index line, is left out with its reason. It never holds
+    up the rest, and stays unsaved so that a later run asks for it again.
     """
     from spicy_docs.reading.house_ptr import read_ptr_pdf
     from spicy_docs.sources.house_disclosures import (
@@ -310,9 +311,7 @@ def acquire(selection: dict, doc_ids, output_dir: Path, *, newest: int | None = 
                         raise
                     problem = str(error)
                 if problem:
-                    left_out.append({"year": year, "doc_id": doc, "reason": problem})
-                    evidence.event("house-ptr-left-out", **left_out[-1])
-                    annotate("warning", FAMILY, f"Trade report {year}:{doc} was left out. {problem}")
+                    left_out.append(_leave_out(evidence, year, doc, problem))
                     continue
                 held[(year, doc)] = {
                     "year": year,
@@ -332,6 +331,13 @@ def acquire(selection: dict, doc_ids, output_dir: Path, *, newest: int | None = 
     evidence.finish()
     outcome = {} if newest is None else {"left_out": left_out, "waiting": len(unsaved) - len(lines)}
     return {**selection, "reports": [held[key] for key in sorted(held, key=lambda item: (item[1], item[0]))], **outcome}
+
+
+def _leave_out(evidence, year, doc_id, reason):
+    """Say on the run and in its evidence why a trade report isn't used, and return that for the summary."""
+    evidence.event("house-ptr-left-out", year=year, doc_id=doc_id, reason=reason)
+    annotate("warning", FAMILY, f"Trade report {year}:{doc_id} was left out. {reason}")
+    return {"year": year, "doc_id": doc_id, "reason": reason}
 
 
 def published_rows(read_index):
@@ -372,12 +378,18 @@ def _filing_rows(loaded, filings, published):
 
 
 def _contradiction(reading, filing):
-    """How a readable report contradicts its index line, or ``None``.
+    """How a report contradicts its index line, or ``None``.
+
+    A PDF that states only another filing's ID is the wrong file, whether or not it can be read. Of the 8,358 reports
+    published by 2026-12-28, 5,657 state their own ID, 2,701 state none and none states another's.
 
     The qualified originals spell the native name as these literal
     index components in this order. Only whitespace is folded; no
     aliases, omitted honorifics, initials or fuzzy names are inferred.
     """
+    stated = {found for page in reading["pages"] for found in re.findall(r"Filing ID #([0-9]+)", page["native_text"])}
+    if stated and filing["doc_id"] not in stated:
+        return f"The House's file is for filing {', '.join(sorted(stated))}, not {filing['doc_id']}"
     if reading["status"] != "native_layout":
         return None
     listed = " ".join(" ".join(filing[field].split()) for field in ("prefix", "first", "last", "suffix")
@@ -430,7 +442,9 @@ def candidate(selection, output_dir, evidence, *, store, published=None):
     for row in tables[INDEX]:
         indexed.setdefault(_filing_key(row), []).append(row)
     indexed = {key: group[0] for key, group in indexed.items() if len(group) == 1}
-    reports, reports_by_doc, seen = {}, {}, set()
+    readable = {_filing_key(row) for row in published[REPORTS] if row["extraction_status"] == "native_layout"}
+    left_out = list(selection.get("left_out", []))
+    reports_by_doc, seen = {}, set()
     for source in sorted(selection.get("reports", []), key=lambda item: (item["year"], item["doc_id"])):
         key = (source["year"], source["doc_id"])
         doc = source["doc_id"]
@@ -445,6 +459,10 @@ def candidate(selection, output_dir, evidence, *, store, published=None):
         reading = read_ptr_pdf(body, doc_id=doc)
         if problem := _contradiction(reading, indexed[key]):
             raise ValueError(problem)
+        if reading["status"] != "native_layout" and key in readable:
+            left_out.append(_leave_out(evidence, *key, f"The House's file can't be read ({reading['reason']}), so the "
+                                                       "published reading and its trades stay"))
+            continue
         report_id = _id(indexed[key]["filing_id"], source["sha256"])
         report = {"report_id": report_id, "filing_id": indexed[key]["filing_id"], "doc_id": doc,
                   "index_year": source["year"], "source_uri": source["url"], "source_sha256": source["sha256"],
@@ -453,7 +471,6 @@ def candidate(selection, output_dir, evidence, *, store, published=None):
                   "page_count": reading["page_count"], "transaction_count": len(reading["transactions"]),
                   **{name: reading.get(name) for name in ("parser_version", "backend", "backend_version", "model",
                                                          "filer_name_raw", "state_district_raw", "signed_date_raw")}}
-        reports[key] = report
         reports_by_doc.setdefault(doc, []).append(report)
         tables[REPORTS].append(report)
         for page in reading["pages"]:
@@ -496,10 +513,8 @@ def candidate(selection, output_dir, evidence, *, store, published=None):
         link_ids = set()
         for link in links:
             def _resolve_report(prefix):
-                doc_id = link[prefix + "_doc_id"]
-                if (year := link.get(prefix + "_year")) is not None:
-                    return reports[(year, doc_id)]
-                matches = reports_by_doc.get(doc_id, [])
+                doc_id, year = link[prefix + "_doc_id"], link.get(prefix + "_year")
+                matches = [found for found in reports_by_doc.get(doc_id, ()) if year is None or found["index_year"] == year]
                 if len(matches) != 1:
                     raise ValueError(f"House amendment link {prefix} doc_id {doc_id} is missing or ambiguous")
                 return matches[0]
@@ -555,13 +570,13 @@ def candidate(selection, output_dir, evidence, *, store, published=None):
                                        for row in tables[INDEX]),
                "reports": [{key: report[key] for key in ("doc_id", "extraction_status", "refusal_reason", "transaction_count")}
                            for report in read],
-               "left_out": selection.get("left_out", []), "waiting": selection.get("waiting", 0)}
+               "left_out": left_out, "waiting": selection.get("waiting", 0)}
     evidence.event("house-declared-population", **summary)
     return summary
 
 
 def check_tables(directory, read_index=None):
-    """Refuse written tables that lost a published filing or report, repeat an ID or disagree with their own counts.
+    """Refuse written tables that lost a published filing, report or reading, repeat an ID or disagree with their counts.
 
     This reads the files back with SQL and shares no code with the merge, so it sees the merge's own mistakes.
     """
@@ -577,12 +592,13 @@ def check_tables(directory, read_index=None):
             repeated = con.sql(f"SELECT count(*) - count(DISTINCT {key}) FROM {scans[name]}").fetchall()[0][0]
             if repeated:
                 problems.append(f"{repeated} repeated IDs in {name}")
-        for name in (INDEX, REPORTS):
+        for name, only, what in ((INDEX, "true", "filings"), (REPORTS, "true", "filings"),
+                                 (REPORTS, "extraction_status = 'native_layout'", "readings")):
             if (path := published_table(read_index, FAMILY, name + ".parquet")) is not None:
-                lost = con.sql(f"""SELECT index_year, doc_id FROM {parquet_scan([str(path)])}
-                    EXCEPT SELECT index_year, doc_id FROM {scans[name]} ORDER BY ALL""").fetchall()
+                lost = con.sql(f"""SELECT index_year, doc_id FROM {parquet_scan([str(path)])} WHERE {only}
+                    EXCEPT SELECT index_year, doc_id FROM {scans[name]} WHERE {only} ORDER BY ALL""").fetchall()
                 if lost:
-                    problems.append(f"{len(lost)} published filings lost from {name}, such as {lost[0]}")
+                    problems.append(f"{len(lost)} published {what} lost from {name}, such as {lost[0]}")
         # A PDF that is encrypted or over the page limit is counted but not read page by page.
         uneven = con.sql(f"""SELECT count(*) FROM {scans[REPORTS]} r
             LEFT JOIN {scans[INDEX]} f USING (filing_id)

@@ -9,6 +9,7 @@ from pathlib import Path
 import shutil
 
 import httpx
+import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 from spicy_docs.sources.house_disclosures import HouseDisclosureError
@@ -454,6 +455,56 @@ def test_a_corrected_entry_replaces_the_old_one_and_a_withdrawn_one_stays(refres
     assert [row["report_id"] for row in rows(build, house.TRANSACTIONS)] == [reports["20030591"]["report_id"]]
 
 
+@pytest.mark.parametrize("served,reason", [(LATER, "is for filing 20030594, not 20030591"),
+                                           (SCANNED, "can't be read (image_page:1;")], ids=["another-filing", "scan"])
+def test_a_wrong_or_unreadable_file_never_replaces_a_published_reading(refresh, served, reason):
+    """The House corrects 20030591's entry, but its server answers with 20030594.pdf, or with a file nobody can read."""
+    published = house.published_rows(refresh.read_index)
+    assert [row["doc_id"] for row in published[house.TRANSACTIONS]] == ["20030591"]
+    indexes = {2026: _synthetic_index_zip(2026, [("Ada", "Annual", "C", "NY01", "3/3/2026", "10000001"),
+                                                 (*SCHNEIDER, "7/2/2026", "20030591"),
+                                                 ("Zed", "Paper", "P", "CA01", "6/1/2026", "8220747")]),
+               2027: _synthetic_index_zip(2027, [])}
+    for _week in range(2):
+        clerk = Clerk(indexes, {(2026, "20030591"): served})
+        build, summary = refresh(clerk)
+        assert clerk.asked == ["2026FD.zip", "2027FD.zip", "20030591.pdf"]
+        ((left_out, why),) = [(item["doc_id"], item["reason"]) for item in summary["left_out"]]
+        assert left_out == "20030591" and reason in why
+        for name in (house.REPORTS, house.PAGES, house.TRANSACTIONS):
+            assert rows(build, name) == published[name]
+        dates = [row["filing_date_raw"] for row in rows(build, house.INDEX) if row["doc_id"] == "20030591"]
+        assert sorted(dates) == ["7/1/2026", "7/2/2026"]
+        refresh.publish(build)
+
+    build, summary = refresh(Clerk(indexes, {(2026, "20030591"): READABLE}))
+    (entry,) = [row for row in rows(build, house.INDEX) if row["doc_id"] == "20030591"]
+    (trade,) = rows(build, house.TRANSACTIONS)
+    assert summary["left_out"] == [] and entry["filing_date_raw"] == "7/2/2026" and trade["filing_id"] == entry["filing_id"]
+
+
+def test_reading_a_report_again_by_name_cannot_lose_its_reading_either(refresh):
+    published = house.published_rows(refresh.read_index)
+    indexes = {2026: _synthetic_index_zip(2026, [(*SCHNEIDER, "7/1/2026", "20030591")]), 2027: _synthetic_index_zip(2027, [])}
+    build, summary = refresh(Clerk(indexes, {(2026, "20030591"): SCANNED}), doc_ids=[(2026, "20030591")])
+    assert [item["doc_id"] for item in summary["left_out"]] == ["20030591"] and summary["reports"] == []
+    for name in house.SCHEMAS:  # An entry the list no longer has comes after the ones it has.
+        assert sorted(rows(build, name), key=str) == sorted(published[name], key=str)
+    # Someone asked for this one, so another filing's file stops the run instead.
+    with pytest.raises(ValueError, match="is for filing 20030594, not 20030591"):
+        refresh(Clerk(indexes, {(2026, "20030591"): LATER}), doc_ids=[(2026, "20030591")])
+
+
+def test_a_new_report_is_not_saved_from_another_filings_file(refresh):
+    indexes = {2026: _synthetic_index_zip(2026, []), 2027: _synthetic_index_zip(2027, [(*SCHNEIDER, "1/4/2027", "20030594")])}
+    build, summary = refresh(Clerk(indexes, {(2027, "20030594"): READABLE}))
+    assert [item["doc_id"] for item in summary["left_out"]] == ["20030594"]
+    assert "20030594" not in {row["doc_id"] for row in rows(build, house.REPORTS)}
+    refresh.publish(build)
+    build, summary = refresh(Clerk(indexes, {(2027, "20030594"): LATER}))
+    assert [(item["doc_id"], item["extraction_status"]) for item in summary["reports"]] == [("20030594", "native_layout")]
+
+
 def test_a_named_report_is_read_again_and_a_reviewed_link_holds_it_to_its_version(refresh, monkeypatch):
     """Naming a saved report replaces its rows, and its IDs change only if the House replaced the file."""
     published = house.published_rows(refresh.read_index)
@@ -532,7 +583,13 @@ def test_a_build_that_lost_published_rows_is_refused(refresh, monkeypatch):
                                              "filings lost from house_disclosure_reports"):
             refresh(clerk)
     build, _ = refresh(clerk)
-    trades = build / "candidate" / f"{house.TRANSACTIONS}.parquet"
+    trades, reports = (build / "candidate" / f"{name}.parquet" for name in (house.TRANSACTIONS, house.REPORTS))
     pq.write_table(pq.read_table(trades).slice(1), trades)
     with pytest.raises(ValueError, match="1 reports without their filing, pages or transactions"):
+        house.check_tables(build / "candidate", refresh.read_index)
+    # The same loss with the report's own count to match: a refused reading in place of a readable one.
+    refused = [{**row, "extraction_status": "refused", "transaction_count": 0} for row in pq.read_table(reports).to_pylist()]
+    pq.write_table(pa.Table.from_pylist(refused, house.SCHEMAS[house.REPORTS]), reports)
+    with pytest.raises(ValueError, match=r"publish: 1 published readings lost from house_disclosure_reports, "
+                                         r"such as \(2026, '20030591'\)$"):
         house.check_tables(build / "candidate", refresh.read_index)

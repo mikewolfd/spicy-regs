@@ -21,9 +21,11 @@ What a refresh does with what is already published:
 | Corrects an entry | Read the report again; the old entry and report stay until that works |
 | Drops an entry | Keep the entry and its report |
 
-A PTR is left out, with a warning on the run, when its file is missing or broken
-or when it names the filer or district differently than the list does. The next
-run tries it again.
+A PTR is left out, with a warning on the run, when its file is missing, broken or
+another filing's, or when it names the filer or district differently than the
+list does. The next run tries it again. A file that can't be read, such as a
+scan, never replaces a published reading: the reading and its trades stay, and
+the run warns.
 
 The run stops and the published tables stay as they are when:
 
@@ -31,13 +33,14 @@ The run stops and the published tables stay as they are when:
 - a list is missing, except this year's list during January;
 - fewer than a quarter of ten or more new reports can be read, which means the
   House changed its form;
-- the new tables lack a published filing or report, repeat an ID, or disagree
-  with their own counts;
+- the new tables lack a published filing, report or reading, repeat an ID, or
+  disagree with their own counts;
 - another build was published in the meantime.
 
 A manual run does the same without publishing, unless `skip_upload` is turned
 off. It can name other `years`, or name reports in `doc_ids` to read them again
-even though they are already saved, for example after a reader fix. If the House
+even though they are already saved, for example after a reader fix. The run stops
+if a named report's file is missing, broken or another filing's. If the House
 has replaced a report that a reviewed amendment link names, the build stops
 until its selection includes a new review.
 
