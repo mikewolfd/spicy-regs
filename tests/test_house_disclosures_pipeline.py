@@ -221,24 +221,14 @@ def test_index_refresh_retains_all_categories_in_the_requested_archive(tmp_path)
 
 
 def test_reviewed_reference_is_bound_to_source_versions_and_review_bytes(selected, tmp_path):
-    changed = deepcopy(selected)
-    review = tmp_path / "review.md"
-    review.write_text("Independent original review of an explicit previous filing date.\n")
-    changed["review"] = {"path": str(review), "sha256": "sha256:" + hashlib.sha256(review.read_bytes()).hexdigest()}
-    original, amended = changed["reports"][:2]
-    changed["reviewed_amendment_links"] = [{
-        "original_doc_id": original["doc_id"], "amended_doc_id": amended["doc_id"],
-        "original_source_sha256": original["sha256"], "amended_source_sha256": amended["sha256"],
-        "original_page_number": 1, "amended_page_number": 1, "prior_filing_date_raw": "07/01/2025",
-        "link_status": "reviewed_date_reference", "source_statement": "Fixture reviewed reference",
-        "basis": "Fixture only; no live relationship assertion.", "uncertainty": "Fixture relationship control."}]
+    changed = _reviewed(deepcopy(selected), tmp_path)
     house.build(changed, tmp_path / "reviewed")
     link = rows(tmp_path / "reviewed", house.LINKS)[0]
     assert link["original_doc_id"] == "20030591" and link["review_sha256"] == changed["review"]["sha256"]
-    changed["reviewed_amendment_links"][0]["amended_source_sha256"] = original["sha256"]
+    changed["reviewed_amendment_links"][0]["amended_source_sha256"] = changed["reports"][0]["sha256"]
     with pytest.raises(ValueError, match="different original version"):
         house.build(changed, tmp_path / "changed-source")
-    review.write_text("changed")
+    Path(changed["review"]["path"]).write_text("changed")
     with pytest.raises(ValueError, match="review differs"):
         house.build(changed, tmp_path / "changed-review")
 
@@ -575,6 +565,41 @@ def test_a_report_that_moves_to_a_corrected_entry_takes_no_repeated_entry_with_i
     pq.write_table(pa.Table.from_pylist(left, house.SCHEMAS[house.INDEX]), filings)
     with pytest.raises(ValueError, match=r"publish: 1 published filings lost, such as \(2026, '20030591'\)$"):
         house.check_tables(build / "candidate", refresh.read_index)
+
+
+def _reviewed(selection, folder, *, original="20030591", amended="20030594", filed="07/01/2025"):
+    """The selection with a review that ties two of its reports together."""
+    review, reports = folder / "review.md", {report["doc_id"]: report for report in selection["reports"]}
+    review.write_text(f"Independent original review of an explicit previous filing date in {folder.name}.\n")
+    return {**selection, "review": {"path": str(review),
+                                    "sha256": "sha256:" + hashlib.sha256(review.read_bytes()).hexdigest()},
+            "reviewed_amendment_links": [{
+                "original_doc_id": original, "amended_doc_id": amended,
+                "original_source_sha256": reports[original]["sha256"], "amended_source_sha256": reports[amended]["sha256"],
+                "original_page_number": 1, "amended_page_number": 1, "prior_filing_date_raw": filed,
+                "link_status": "reviewed_date_reference", "source_statement": "Fixture reviewed reference",
+                "basis": "Fixture only; no live relationship assertion.", "uncertainty": "Fixture relationship control."}]}
+
+
+def test_a_new_review_replaces_the_one_of_a_report_that_the_house_replaced(tmp_path):
+    refresh, both = Refresh(tmp_path), [(2026, "20030591"), (2026, "20030594")]
+    indexes = {2026: _synthetic_index_zip(2026, [(*SCHNEIDER, "7/1/2026", "20030591"), (*SCHNEIDER, "8/1/2026", "20030594")]),
+               2027: _synthetic_index_zip(2027, [])}
+
+    def build(original, *, reviewed=True):
+        run, captures = refresh.capture(Clerk(indexes, dict(zip(both, (original, LATER)))), doc_ids=both)
+        selection = _reviewed(captures, run, filed="07/01/2026") if reviewed else captures
+        house.build(selection, run / "build", archive_root=refresh.raw, read_index=refresh.read_index)
+        return run / "build"
+
+    first = build(READABLE)
+    refresh.publish(first)
+    with pytest.raises(ValueError, match="names a report the House has replaced; select a new review"):
+        build(READABLE + b"\n", reviewed=False)
+    again = build(READABLE + b"\n")
+    ((old,), (new,)) = rows(first, house.LINKS), rows(again, house.LINKS)
+    assert new["original_report_id"] in {row["report_id"] for row in rows(again, house.REPORTS)}
+    assert new["original_report_id"] != old["original_report_id"] and new["review_sha256"] != old["review_sha256"]
 
 
 def test_a_named_report_is_read_again_and_a_reviewed_link_holds_it_to_its_version(refresh, monkeypatch):
