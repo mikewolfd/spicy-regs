@@ -157,10 +157,14 @@ NAMES = {
         named("T000001", "John", "Smith", name_middle="Q."),
         named("T000002", "Sam", "Jones"),
         named("T000003", "Samuel", "Jones", name_nickname="Sam"),
+        named("T000004", "Pat", "Lone"),
+        named("T000005", "Kim", "Blank"),
     )
 }
+#: Pat Lone is an Independent who is not in ``CAUCUS``, and the member file gives Kim Blank no party.
 IN_OFFICE = [("G000608", "SC", "R"), ("K000383", "ME", "I"), ("S000033", "VT", "I"), ("L000570", "NM", "D"),
-             ("T000001", "OH", "D"), ("T000002", "TX", "R"), ("T000003", "TX", "R")]  # fmt: skip
+             ("T000001", "OH", "D"), ("T000002", "TX", "R"), ("T000003", "TX", "R"), ("T000004", "AK", "I"),
+             ("T000005", "HI", None)]  # fmt: skip
 
 
 @pytest.mark.parametrize(
@@ -171,6 +175,16 @@ IN_OFFICE = [("G000608", "SC", "R"), ("K000383", "ME", "I"), ("S000033", "VT", "
         ("Angus S. King,ME,D", "K000383", None),
         ("Bernie Sanders,VT,D", "S000033", None),
         ("BERNARD SANDERS,VT,I", "S000033", None),
+        ("Angus S. King,ME,I", "K000383", None),
+        ("Angus S. King,ME,R", None, ss.NOBODY),
+        ("Angus S. King,ME,unknown", None, ss.NOBODY),
+        ("Angus S. King,ME,", None, ss.NOBODY),
+        ("Bernie Sanders,VT,R", None, ss.NOBODY),
+        ("Pat Lone,AK,I", "T000004", None),
+        ("Pat Lone,AK,D", None, ss.NOBODY),
+        ("Pat Lone,AK,R", None, ss.NOBODY),
+        ("Kim Blank,HI,D", None, ss.NOBODY),
+        ("Kim Blank,HI,", None, ss.NOBODY),
         ("Ben Ray Lujan,NM,D", "L000570", None),
         ("John Q. Smith,OH,D", "T000001", None),
         ("John Smith,OH,D", "T000001", None),
@@ -189,8 +203,8 @@ def test_a_name_seats_only_the_senator_it_spells(printed, bioguide, reason):
     senators = [Senator(f"L{who}", who, None, None, None, None, party, state, None, None, None, None, ())
                 for who, state, party in IN_OFFICE]  # fmt: skip
     name, state, party = printed.split(",")
-    first, _, last = name.rpartition(" ") if " " not in name[name.rfind(" ") + 1 :] else ("", "", name)
-    senator, why = ss._Senators(senators, NAMES).find(ListedSenator(first or None, last, state, party, None))
+    first, _, last = name.rpartition(" ")
+    senator, why = ss._Senators(senators, NAMES).find(ListedSenator(first or None, last, state, party or None, None))
     assert (senator and senator.bioguide_id, why) == (bioguide, reason)
 
 

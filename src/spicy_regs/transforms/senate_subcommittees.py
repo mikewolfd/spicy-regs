@@ -63,6 +63,11 @@ REFUSED, UNANSWERED, NOT_ASKED = "refused", "unanswered", "not asked"
 NOBODY, SEVERAL = "matches no senator in office", "matches more than one senator in office"
 OFF_COMMITTEE, TWICE = "is not on the committee", "is listed twice on one subcommittee"
 
+#: Independents by the party they sit with: Angus King and Bernie Sanders. The member file calls them ``I`` and the
+#: committee files ``D``. One who is not here matches only ``I``, so if the committee files print a party instead,
+#: their committees keep what is published, with a warning, until they are added.
+CAUCUS = {"K000383": "D", "S000033": "D"}
+
 #: Unanswered files (three attempts each) after which the server is taken to be down.
 MAX_UNANSWERED = 2
 
@@ -111,12 +116,12 @@ class _Known(NamedTuple):
     spellings: set[tuple[str, str]]
 
     def fits(self, name: str, initials: str, party: str | None) -> bool:
-        """Whether a printed name and party are this senator's.
+        """Whether a printed name and party are this senator's; a line without a party is nobody's.
 
-        A middle initial may be missing on one side, never different. An Independent is printed under the party
-        they sit with (Angus King and Bernie Sanders as ``D``).
+        A middle initial may be missing on one side, never different.
         """
-        return (party == self.senator.party or self.senator.party not in ("D", "R")) and any(
+        parties = {self.senator.party, CAUCUS.get(self.senator.bioguide_id)} - {None}
+        return party in parties and any(
             name == known and (not initials or not theirs or initials == theirs) for known, theirs in self.spellings
         )
 
