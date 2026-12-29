@@ -4,6 +4,7 @@ import csv
 import io
 import json
 import zipfile
+from decimal import Decimal
 
 import duckdb
 import httpx
@@ -98,11 +99,39 @@ def test_obligations_award_totals_outlays_and_locations_have_distinct_grains(tmp
     assert json.loads(raw["raw_cells_json"])["total_outlayed_amount_for_overall_award"] == ""
 
 
+@pytest.mark.parametrize("loan_type", ["07", "08"])
+def test_loan_obligations_distinguish_unreported_from_zero(tmp_path, loan_type):
+    loan = {
+        **ROW,
+        "assistance_type_code": loan_type,
+        "federal_action_obligation": "",
+        "face_value_of_loan": "5000.00",
+        "original_loan_subsidy_cost": "100.00",
+        "total_obligated_amount": "",
+    }
+    other = {**loan, "assistance_award_unique_key": "A2", "award_id_fain": "LOAN-02"}
+    actions, awards, *_ = tables(
+        [
+            loan,
+            {**other, "assistance_transaction_unique_key": "T2"},
+            {**other, "assistance_transaction_unique_key": "T3", "federal_action_obligation": "0.00"},
+        ],
+        tmp_path,
+    )
+    assert pq.read_table(actions)["federal_action_obligation"].to_pylist() == [None, None, Decimal("0.00")]
+    assert {
+        a["award_key"]: (a["selected_transaction_count"], a["selected_fy_obligations"])
+        for a in pq.read_table(awards).to_pylist()
+    } == {"A1": (1, None), "A2": (2, Decimal("0.00"))}
+
+
 @pytest.mark.parametrize(
     "changed,reason",
     [
         ({"federal_action_obligation": "1.001"}, "decimal"),
         ({"federal_action_obligation": ""}, "decimal"),
+        ({"assistance_type_code": "07", "federal_action_obligation": " "}, "decimal"),
+        ({"assistance_type_code": "08", "federal_action_obligation": "1.001"}, "decimal"),
         ({"action_date_fiscal_year": "2024"}, "outside"),
         ({"action_date": "2024-09-30"}, "outside"),
         ({"awarding_agency_code": "012"}, "outside"),
@@ -410,7 +439,9 @@ def _contract(**changes):
         "prime_award_transaction_place_of_performance_cd_current": "VA-03",
         "naics_code": "541330",
         "modification_number": "000",
+        "award_or_idv_flag": "AWARD",
         "award_type_code": "C",
+        "idv_type_code": "",
         "unknown_extension": "private detail",
         **changes,
     }
@@ -457,9 +488,76 @@ def _retain(evidence, rows, family, year, code):
     )
 
 
-def test_partitioned_replay_preserves_financial_grains_and_join_keys(tmp_path):
-    from decimal import Decimal
+def test_contract_partition_distinguishes_idvs_from_orders(tmp_path):
+    raw = tmp_path / "raw"
+    evidence = CaptureEvidence(tmp_path / "capture", "usaspending-awards", archive_root=raw)
+    rows = [_contract(award_type_code="B")]
+    for code, amount in zip("ABCDE", ("", "0", "-3.25", "1.00", ""), strict=True):
+        rows.append(
+            _contract(
+                contract_transaction_unique_key=f"V-{code}",
+                contract_award_unique_key=f"CONT_IDV_{code}",
+                award_or_idv_flag="IDV",
+                award_type_code="",
+                idv_type_code=code,
+                federal_action_obligation=amount,
+            )
+        )
+    selected = _retain(evidence, rows, "contracts", 2026, "097")
+    evidence.finish()
+    artifact, _ = build([selected], tmp_path / "candidate", archive_root=raw)
+    root = tmp_path / "candidate/generation"
+    verify_generation(root, expected_pin=artifact.pin, verify_pages=True)
+    part = "fiscal_year=2026/part-000000.parquet"
+    actions = pq.ParquetFile(root / "usaspending_transactions" / part).read().to_pylist()
+    assert [row["award_type_code"] for row in actions] == ["B", "IDV_A", "IDV_B", "IDV_C", "IDV_D", "IDV_E"]
+    # The vehicle and order can share a PIID. Keep their native award keys and obligations separate.
+    awards = pq.ParquetFile(root / "usaspending_awards" / part).read().to_pylist()
+    assert {row["award_key"]: row["selected_fy_obligations"] for row in awards} == {
+        "CONT_AWD_01": Decimal("101.02"),
+        "CONT_IDV_A": None,
+        "CONT_IDV_B": Decimal("0.00"),
+        "CONT_IDV_C": Decimal("-3.25"),
+        "CONT_IDV_D": Decimal("1.00"),
+        "CONT_IDV_E": None,
+    }
 
+
+@pytest.mark.parametrize(
+    "flag,award_type,idv_type,amount,reason",
+    [
+        ("IDV", "B", "B", "0", "contract"),
+        ("AWARD", "B", "B", "0", "contract"),
+        ("IDV", "B", "", "0", "contract"),
+        ("AWARD", "", "B", "0", "contract"),
+        ("IDV", "", "", "0", "contract"),
+        ("IDV", "", "F", "0", "contract"),
+        ("AWARD", "E", "", "0", "contract"),
+        ("", "B", "", "0", "contract"),
+        ("AWARD", "B", "", "", "decimal"),
+        ("IDV", "", "B", "1.001", "decimal"),
+    ],
+)
+def test_invalid_contract_or_idv_refuses_whole_archive(tmp_path, flag, award_type, idv_type, amount, reason):
+    invalid = _contract(
+        contract_transaction_unique_key="T-B",
+        award_or_idv_flag=flag,
+        award_type_code=award_type,
+        idv_type_code=idv_type,
+        federal_action_obligation=amount,
+    )
+    raw = tmp_path / "raw"
+    evidence = CaptureEvidence(tmp_path / "capture", "usaspending-awards", archive_root=raw)
+    selected = _retain(evidence, [_contract(), invalid], "contracts", 2026, "097")
+    evidence.finish()
+    candidate = tmp_path / "candidate"
+    with pytest.raises(ValueError, match=reason):
+        build([selected], candidate, archive_root=raw)
+    assert not (candidate / "generation").exists()
+    assert not list(candidate.rglob("*.parquet"))
+
+
+def test_partitioned_replay_preserves_financial_grains_and_join_keys(tmp_path):
     from spicy_regs.local_publication import _verify_family_schemas
     from spicy_regs.pipelines.usaspending_awards import FAMILY
 

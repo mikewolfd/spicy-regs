@@ -195,7 +195,8 @@ _REQUIRED = {
         "assistance_type_code",
         "record_type_code",
     },
-    "contracts": _PRIME_REQUIRED | {"award_id_piid", "total_dollars_obligated", "award_type_code"},
+    "contracts": _PRIME_REQUIRED
+    | {"award_id_piid", "total_dollars_obligated", "award_or_idv_flag", "award_type_code", "idv_type_code"},
     "sub_contracts": {"prime_award_awarding_agency_code"},
     "sub_assistance": {"prime_award_awarding_agency_code"},
 }
@@ -215,6 +216,16 @@ def _action(raw, base, *, sub):
     return action
 
 
+def _contract_type(raw):
+    # Orders and their indefinite delivery vehicles share letters but use different source columns.
+    flag, award, vehicle = raw["award_or_idv_flag"], raw["award_type_code"], raw["idv_type_code"]
+    if flag == "AWARD" and award in {"A", "B", "C", "D"} and vehicle == "":
+        return award
+    if flag == "IDV" and award == "" and vehicle in {"A", "B", "C", "D", "E"}:
+        return f"IDV_{vehicle}"
+    raise ValueError("Inconsistent contract flag, award type or IDV type")
+
+
 def _transaction(raw, base):
     from spicy_docs.sources.usaspending_awards import pii_filtered_fields
 
@@ -223,9 +234,15 @@ def _transaction(raw, base):
     key, award = raw[f"{prefix}_transaction_unique_key"], raw[f"{prefix}_award_unique_key"]
     if not key.strip() or not award.strip():
         raise ValueError("Missing transaction/award identity")
-    code = raw["assistance_type_code" if assistance else "award_type_code"]
-    if code not in (_ASSISTANCE_TYPES if assistance else {"A", "B", "C", "D"}):
-        raise ValueError("Transaction type differs from the selected award family")
+    if assistance:
+        code = raw["assistance_type_code"]
+        if code not in _ASSISTANCE_TYPES:
+            raise ValueError("Transaction type differs from the selected award family")
+        # A loan's face value and subsidy cost are separate measures, never fallback obligations.
+        obligation_required = code not in {"07", "08"}
+    else:
+        code = _contract_type(raw)
+        obligation_required = raw["award_or_idv_flag"] == "AWARD"
     if raw.get("correction_delete_indicator_code", "") not in {"", "C"}:
         raise ValueError("A deleted or unknown correction code requires reconciliation before full-snapshot use")
     if assistance and raw["record_type_code"] == "1":
@@ -241,7 +258,7 @@ def _transaction(raw, base):
         "transaction_key": key,
         "award_key": award,
         "action_date": _action(raw, base, sub=False),
-        "federal_action_obligation": money(raw["federal_action_obligation"], required=True),
+        "federal_action_obligation": money(raw["federal_action_obligation"], required=obligation_required),
         "publisher_overall_award_obligated_amount": money(
             raw["total_obligated_amount" if assistance else "total_dollars_obligated"]
         ),
@@ -344,6 +361,7 @@ def _summarize(transactions: Path, awards: Path):
             f"CASE WHEN count({c}) = count(*) AND min({c}) = max({c}) THEN min({c}) END AS {c}" for c, _ in JOINS
         )
         constants = ", ".join(f"min({c}) AS {c}" for c, _ in COMMON + TOTALS + PRIME_IDS)
+        # Count every action. SUM includes reported zeros and stays NULL when no action reports an amount.
         query = f"""
             SELECT {constants}, award_key, count(*) AS selected_transaction_count,
                    sum(federal_action_obligation) AS selected_fy_obligations, {stable},
