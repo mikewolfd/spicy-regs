@@ -94,10 +94,15 @@ ORDER BY fiscal_year, net_obligations DESC;
 - Prime actions keep signed decimal obligations, including zero-dollar actions. Join to
   their summary on **both** `archive_sha256` and `award_key`. Lifetime obligations and
   outlays can repeat across actions and fiscal years. A blank outlay remains unknown.
+  In FPDS contract CSVs, `total_dollars_obligated` is a per-modification cumulative
+  snapshot (and large amounts can appear in scientific notation); when modifications on
+  one contract report different snapshots, `usaspending_awards.publisher_overall_award_obligated_amount`
+  stays `NULL` while every transaction retains its reported value in `usaspending_transactions`.
 - In contract transactions, `award_type_code` uses `A` through `D` for awards and
   `IDV_A` through `IDV_E` for indefinite delivery vehicles. The prefix distinguishes
   the vehicle's `idv_type_code` from an order with the same letter.
-- Loan actions (assistance codes `07` and `08`) and vehicles can have a blank obligation.
+- Loan actions (legacy assistance codes `07` and `08`, and FY2026+ GSDM codes `F003` and
+  `F004`) and vehicles can have a blank obligation.
   It stays `NULL`. The summary counts every action and sums only reported obligations.
   If all are blank, the sum stays `NULL`. A reported zero counts as zero. Loan face
   values and subsidy costs never enter this sum.
