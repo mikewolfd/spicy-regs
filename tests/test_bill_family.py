@@ -2608,8 +2608,9 @@ def test_acquire_archive_never_retries_terminal_http_refusals(status):
     from spicy_regs.transforms import build_bill_family as module
 
     url = f"{BULKDATA}/119/hr/BILLSTATUS-119-hr.zip"
-    candidates = [httpx.HTTPStatusError(str(status), request=httpx.Request("GET", url),
-                                        response=httpx.Response(status))]
+    candidates: list[Exception] = [
+        httpx.HTTPStatusError(str(status), request=httpx.Request("GET", url), response=httpx.Response(status))
+    ]
     if status in (401, 403):
         candidates.append(CredentialRefusedError(f"HTTP {status}"))
         candidates.append(BillSourceError(url))

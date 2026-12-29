@@ -1,9 +1,12 @@
 """The scheduled ``amendment_cosponsors`` refresh: what it downloads, what it keeps, and what it refuses to publish."""
 
-from datetime import date
 import hashlib
 import json
 import re
+from collections.abc import Mapping
+from datetime import date
+from pathlib import Path
+from typing import TypedDict
 
 import httpx
 import pyarrow as pa
@@ -24,6 +27,15 @@ TYPES = ("hr", "s", "hjres", "sjres", "hconres", "sconres", "hres", "sres")
 MIDTERM = date(2026, 12, 26)
 
 
+class _SeedArchive(TypedDict):
+    congress: int
+    bill_type: str
+    sha256: str
+    byte_size: int
+    path: Path
+    url: str
+
+
 def senate(congress, names, *, number=1):
     """One Senate ZIP: a bill whose single amendment lists ``names``."""
     people = [person(name, "2025-07-11", "True") for name in names]
@@ -41,7 +53,7 @@ def answer(status, body, media_type):
     return httpx.Response(status, stream=httpx.ByteStream(body), headers={"content-type": media_type})
 
 
-def digest(body):
+def digest(body: bytes) -> str:
     return "sha256:" + hashlib.sha256(body).hexdigest()
 
 
@@ -257,7 +269,13 @@ def test_120th_rows_that_amendments_lacks_refuse_only_past_one_percent(tmp_path,
         assert len(rows(world.run())) == 141
 
 
-def _publish_real_prior(tmp_path, monkeypatch, *, govinfo, hash_only=False):
+def _publish_real_prior(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    govinfo: Mapping[tuple[int, str], bytes],
+    hash_only: bool = False,
+):
     """Build and publish a real prior ``amendment-cosponsors`` generation plus ``members`` and ``amendments``."""
     from spicy_regs import generations as gen_mod, source_evidence
     from spicy_regs.contract_types import described_schema
@@ -330,7 +348,7 @@ def _publish_real_prior(tmp_path, monkeypatch, *, govinfo, hash_only=False):
     # Build seed ZIPs and table, then publish members, amendments, and prior amendment-cosponsors.
     seed_dir = tmp_path / "seed"
     seed_dir.mkdir()
-    seed_archives = []
+    seed_archives: list[_SeedArchive] = []
     for (congress, kind), body in sorted(govinfo.items()):
         zip_path = seed_dir / f"{congress}{kind}.zip"
         zip_path.write_bytes(body)
@@ -340,7 +358,7 @@ def _publish_real_prior(tmp_path, monkeypatch, *, govinfo, hash_only=False):
     seed_table, _ = build_amendment_cosponsors(seed_archives, seed_dir)
     seed_rows = pq.read_table(seed_table).to_pylist()
     index = publication.empty_index()
-    parent_pins = {}
+    parent_pins: dict[str, dict[str, str | int]] = {}
     for family, col, values in (
         ("members", "bioguide_id", sorted({r["bioguide_id"] for r in seed_rows} | {"NEW0001"})),
         ("amendments", "amendment_id", sorted({r["amendment_id"] for r in seed_rows})),
