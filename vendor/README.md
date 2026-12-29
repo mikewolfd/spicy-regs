@@ -82,15 +82,18 @@ name, so their digests are recorded here, hashed from the bytes at `000770ea`:
 - **Prior reader provider** `spicy_docs-0.85.0+readers.20261203.5` (paired with `spicy_docs_citations-1.2.3-py3-none-any.whl`, `sha256:c43bff00...`, unchanged from `.4`) is built offline (`sha256:f8521e9b...`) from `spicy-docs` `fork/main` commit `223f0999`. It adds spicy-docs#103 (GPO `BGsddV01` bold minus mapped to hyphen-minus; body-text derivation `007`, with htm/xml/uslm/txt reading as `006`) atop `.4` (`28d74f90`: `spicy-docs-citations==1.2.3` `ss-h2fh`, `ss-paxv`, `ss-balb`, `ss-3u95`). CRPT/CHRG rule versions carry `text=007`, so PDF bodies re-read on their next rollup. Paired RefSpec wheel `refspec-0.1.0.dev31` (`sha256:56d1cf48...`) is built from RefSpec `60983de0`.
 
 - **Optional DDK catalog bridge wheel** `data_design_kit-0.3.4-py3-none-any.whl` was built
-  from `data-design-kit` commit `ada2d3d8806bf00242e620eb1ccb8820c2f78868` with
+  from `data-design-kit` commit `a941c7ddb907722aec943ff47b6cd76f12a80612` with
   `SOURCE_DATE_EPOCH=1700000000`
-  (`sha256:ee053b73e803aa9bf41b5307bda98419c1b3fc7c8eb74e82241bf59c8a98e6ad`, 1,046,820 bytes,
+  (`sha256:5756357eea9e7ff31f44e6dcfb912971bcd335b643dc7a1c6858eb81587c9178`, 1,047,076 bytes,
   the same from two clean `git archive` builds).
-  It accepts and keeps a federation profile's `picks.lead`, `picks.questions`, and `tryLabel`
-  (data-design-kit PR #230 / Issue #231), plus `rowSearch`, `exactKeyIndex`, `graphIndex`,
-  and `browserGraph`. Earlier builds that know `picks` but not `questions`, `lead`, or `tryLabel`
-  refuse the whole profile when refreshing the federation.
-  It supersedes the build with the same name and version from `c996904239152c5862b2ddd4051a999c8d414a86`
+  It accepts and keeps a federation profile's `picks.rowsToFollow`, `row`, `mark`, and `note`
+  (data-design-kit PR #252 / Issue #257), plus `picks.lead`, `picks.questions`, `tryLabel`,
+  `rowSearch`, `exactKeyIndex`, `graphIndex`, and `browserGraph`. Earlier builds refuse the new
+  #252 keys when refreshing the federation.
+  It supersedes the build with the same name and version from `ada2d3d8806bf00242e620eb1ccb8820c2f78868`
+  (`sha256:ee053b73e803aa9bf41b5307bda98419c1b3fc7c8eb74e82241bf59c8a98e6ad`, 1,046,820 bytes),
+  which accepts `picks.lead`, `picks.questions`, and `tryLabel` (DDK #230 / #231).
+  That build superseded the build with the same name and version from `c996904239152c5862b2ddd4051a999c8d414a86`
   (`sha256:8d55e99a36bd762db3d206a2680d771af9861cc25569980b7df7cfe2f88eef83`, 1,023,469 bytes),
   which keeps a federation profile's `rowSearch`, `exactKeyIndex`, `graphIndex` and `browserGraph`.
   That build superseded the build with the same name and version from `8fdff2f130d1491791884f7d42ff2b7006f96483`
