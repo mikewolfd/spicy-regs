@@ -164,6 +164,31 @@ def test_a_rebuild_keeps_the_ids_of_the_published_table(tmp_path: Path) -> None:
         build_opm_plumbook([*records, extra], tmp_path / "extra", keep_ids=ids)
 
 
+def _printed_book(year: int) -> bytes:
+    """Lay out real columns so only the printed-table reader can recover these rows."""
+    import pymupdf
+
+    lines = [
+        ("Location", "Position", "Name of Incumbent", "Appt"),
+        ("DC", "Secretary", "Sam Secretary", "PAS"),
+        ("Do.", "Counsel", "Pat Counsel", "PA"),
+        ("DC", "Director", "Dana Director", "NA"),
+        ("DC", "Assistant", "Alex Assistant", "SC"),
+        ("DC", "Deputy", "Pat Career", "CA"),
+        ("DC", "Advisor", "Do.", "PA"),  # A ditto cannot turn the career deputy into an appointee.
+        ("DC", "Acting Secretary", "Career Incumbent (acting)", "PAS"),
+        ("DC", "Vacant Post", "Vacant", "SC"),
+    ]
+    with pymupdf.open() as book:
+        page = book.new_page()
+        page.insert_text((57, 45), f"Policy and Supporting Positions {year}", fontsize=12)
+        page.insert_text((57, 70), "Department of Energy", fontsize=7)
+        for i, fields in enumerate(lines):
+            for x, field in zip((57, 134, 302, 390), fields, strict=True):
+                page.insert_text((x, 90 + 12 * i), field, fontsize=6)
+        return book.tobytes(no_new_id=True)
+
+
 def test_six_printed_editions_keep_their_dates_sources_and_distinct_positions(tmp_path: Path) -> None:
     import hashlib
 
@@ -181,19 +206,7 @@ def test_six_printed_editions_keep_their_dates_sources_and_distinct_positions(tm
     books.mkdir()
     originals = {}
     for year in reversed(dates):
-        body = _minimal_pdf(
-            [
-                f"Policy and Supporting Positions {year}",
-                "AGENCY: Department of Energy",
-                "Secretary | Sam Secretary | PAS",
-                "Counsel | Pat Counsel | PA",
-                "Director | Dana Director | NA",
-                "Assistant | Alex Assistant | SC",
-                "Career Deputy | Pat Career | CA",
-                "Acting Secretary | Career Incumbent (acting) | PAS",
-                "Vacant Post | Vacant | PA",
-            ]
-        )
+        body = _printed_book(year)
         (books / f"GPO-PLUMBOOK-{year}.pdf").write_bytes(body)
         originals[year] = "sha256:" + hashlib.sha256(body).hexdigest()
 
@@ -232,8 +245,14 @@ def test_six_printed_editions_keep_their_dates_sources_and_distinct_positions(tm
         assert locator["request_url"] == f"https://www.govinfo.gov/content/pkg/{package}/pdf/{package}.pdf"
         assert locator["response_sha256"] == originals[year]
         assert locator["edition_year"] == year and locator["page"] == 1
-        assert locator["line"] > 0
+        assert locator["end_line"] == locator["line"] and row["location"] == "DC"
+        if row["appointment_type"] == "PA":
+            assert row["incumbent_name"] == "Pat Counsel"
+            assert locator["location_from"] == {"page": 1, "line": 4}
 
+    (books / "GPO-PLUMBOOK-2024.pdf").write_bytes((books / "GPO-PLUMBOOK-2020.pdf").read_bytes())
+    with pytest.raises(ValueError, match="title page and edition disagree"):
+        generate("wrong-book")
     (books / "GPO-PLUMBOOK-2024.pdf").unlink()
     with pytest.raises(FileNotFoundError, match="GPO-PLUMBOOK-2024"):
         generate("incomplete")

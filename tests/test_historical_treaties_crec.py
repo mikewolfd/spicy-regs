@@ -246,7 +246,7 @@ def test_keyless_daily_plan_preserves_same_day_issues_and_only_advertised_format
     replay = Replay(pages)
     paths = build_crec_sitemap_plan(tmp_path, first=DAY, last=DAY, max_requests=4, transport=replay)
     assert set(replay.urls) == set(pages)
-    assert {path.name for path in tmp_path.iterdir()} == {"crec_issues.json", "crec_granules.jsonl"}
+    assert set(tmp_path.iterdir()) == set(paths)
     main(
         [
             "record-plan",
@@ -263,6 +263,7 @@ def test_keyless_daily_plan_preserves_same_day_issues_and_only_advertised_format
     )
     assert all(path.read_bytes() == (tmp_path / "again" / path.name).read_bytes() for path in paths)
     plan = json.loads(paths[0].read_bytes())
+    assert paths[0].name == "crec_issues.json" and paths[1].name == plan["granules_file"]
     assert plan["record_speeches_parser_pin"] == PARSER_PIN
     assert plan["index_sha256"] == _sha(pages[f"{GPO}/sitemap/CREC_sitemap_index.xml"])
     annual = f"{GPO}/sitemap/CREC_2025_sitemap.xml"
@@ -324,14 +325,40 @@ def test_empty_day_keeps_discovery_evidence(tmp_path: Path):
 def test_failed_record_walk_preserves_previous_plan(tmp_path: Path, url: str, failure: int | bytes, reason: str):
     pages = _daily_pages()
     pages[url] = failure
-    previous = tmp_path / "crec_granules.jsonl"
-    previous.write_bytes(b"previous\n")
+    previous = build_crec_sitemap_plan(
+        tmp_path, first=DAY, last=DAY, max_requests=2, transport=Replay(_maps("CREC", 2025, []))
+    )
+    expected = {path: path.read_bytes() for path in previous}
     with pytest.raises(SitemapError, match=reason):
         build_crec_sitemap_plan(tmp_path, first=DAY, last=DAY, max_requests=4, transport=Replay(pages))
-    assert list(tmp_path.iterdir()) == [previous] and previous.read_bytes() == b"previous\n"
+    assert {path: path.read_bytes() for path in tmp_path.iterdir()} == expected
 
 
 def test_record_budget_exhaustion_cannot_publish_a_partial_issue_list(tmp_path: Path):
     with pytest.raises(SitemapError, match="budget"):
         build_crec_sitemap_plan(tmp_path, first=DAY, last=DAY, max_requests=3, transport=Replay(_daily_pages()))
     assert not list(tmp_path.iterdir())
+
+
+def test_failed_final_rename_keeps_the_previous_plan_and_exposes_no_half_treaty_pair(tmp_path: Path, monkeypatch):
+    issues, granules = build_crec_sitemap_plan(
+        tmp_path, first=DAY, last=DAY, max_requests=4, transport=Replay(_daily_pages())
+    )
+    prior = issues.read_bytes()
+    snapshot = tmp_path / "snapshot"
+    replace = Path.replace
+
+    def fail_install(path, target):
+        if target in (issues, snapshot):
+            raise OSError("interrupted install")
+        return replace(path, target)
+
+    monkeypatch.setattr(Path, "replace", fail_install)
+    with pytest.raises(OSError, match="interrupted install"):
+        build_crec_sitemap_plan(
+            tmp_path, first=DAY, last=DAY, max_requests=2, transport=Replay(_maps("CREC", 2025, []))
+        )
+    assert issues.read_bytes() == prior and _sha(granules.read_bytes()) == json.loads(prior)["granules_sha256"]
+    with pytest.raises(OSError, match="interrupted install"):
+        _build_treaties(snapshot, _treaty_pages())
+    assert not snapshot.exists()

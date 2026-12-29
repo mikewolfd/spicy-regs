@@ -121,10 +121,10 @@ def build_congress_treaties(
     Use a fresh directory for this snapshot. Pass retain to archive each exact
     response. The wheel reads CONGRESS_API_KEY when no credential is supplied.
     """
-    output_dir.mkdir(parents=True, exist_ok=True)
+    output_dir.parent.mkdir(parents=True, exist_ok=True)
     treaties = output_dir / f"{TREATIES}.parquet"
     actions = output_dir / f"{ACTIONS}.parquet"
-    if treaties.exists() or actions.exists():
+    if output_dir.exists() and any(output_dir.iterdir()):
         raise FileExistsError("Use a fresh directory for the treaty history snapshot")
     histories = sorted(
         iter_treaties(
@@ -132,10 +132,10 @@ def build_congress_treaties(
         ),
         key=lambda h: (h.treaty.congress_received, h.treaty.number, h.treaty.suffix),
     )
-    with TemporaryDirectory(dir=output_dir) as scratch:
+    # Install both files with one same-filesystem rename. A failed write exposes neither table.
+    with TemporaryDirectory(dir=output_dir.parent) as scratch:
         staged = Path(scratch)
         write_rows(map(_treaty_row, histories), staged / treaties.name, SCHEMAS[TREATIES])
         write_rows(_action_rows(histories), staged / actions.name, SCHEMAS[ACTIONS])
-        (staged / treaties.name).replace(treaties)
-        (staged / actions.name).replace(actions)
+        staged.replace(output_dir)
     return treaties, actions

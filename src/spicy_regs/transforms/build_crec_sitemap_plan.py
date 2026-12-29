@@ -2,7 +2,7 @@
 
 For each daily issue, pass the verified package MODS to record_speeches.read_record_issue
 once. For each candidate, fetch only its advertised HTML and pass the bytes and
-granule_id to RecordIssue.speeches. A candidate is not a claim that a speech exists.
+granule_id to RecordIssue.speeches. Candidates may contain material other than speeches.
 """
 
 from __future__ import annotations
@@ -40,7 +40,6 @@ def build_crec_sitemap_plan(
         raise SitemapError("Expected CREC or CRECB")
     output_dir.mkdir(parents=True, exist_ok=True)
     issues_path = output_dir / f"{collection.lower()}_issues.json"
-    granules_path = output_dir / f"{collection.lower()}_granules.jsonl"
     index_url = sitemap_index_url(collection)
     digests: dict[str, str] = {}
 
@@ -55,7 +54,7 @@ def build_crec_sitemap_plan(
         staged = Path(scratch)
         with (
             GovInfoSitemapReader(max_requests=max_requests, retain=capture, transport=transport) as reader,
-            (staged / granules_path.name).open("wb") as stream,
+            (staged / "granules.jsonl").open("wb") as stream,
         ):
             packages = sorted(
                 reader.packages(collection, first=first, last=last),
@@ -101,6 +100,8 @@ def build_crec_sitemap_plan(
                     }
                 )
 
+        # Switch the issue manifest last. Even a failed switch leaves the prior granule file usable.
+        granules_path = output_dir / f"{collection.lower()}_granules-{granules_digest.hexdigest()}.jsonl"
         manifest = {
             "collection": collection,
             "first": first.isoformat(),
@@ -114,6 +115,6 @@ def build_crec_sitemap_plan(
             "record_speeches_parser_pin": PARSER_PIN,
         }
         (staged / issues_path.name).write_text(json_column(manifest) + "\n", encoding="utf-8")
-        (staged / granules_path.name).replace(granules_path)
+        (staged / "granules.jsonl").replace(granules_path)
         (staged / issues_path.name).replace(issues_path)
     return issues_path, granules_path
