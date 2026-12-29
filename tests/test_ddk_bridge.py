@@ -3446,6 +3446,24 @@ def test_e2e_cross_catalog_imports_and_relationships_ss_k8lf(tmp_path: Path) -> 
                 )
 
 
+def test_each_federal_register_refresh_rebuilds_the_approvals_that_read_it() -> None:
+    """The catalog refuses approvals built from older inputs, so an input that moves alone blocks every publish."""
+    import yaml
+
+    from spicy_regs.pipelines.rollups.state_program_approvals import StateProgramApprovalsRollup as Approvals
+
+    writers = {"federal_register.parquet": "rollup-federal-register",
+               "federal_register_document_bodies.parquet": "rollup-federal-register-bodies"}
+    assert writers.keys() == {*Approvals.inputs, *Approvals.remote_inputs}
+    workflows = Path(__file__).resolve().parents[1] / ".github/workflows"
+    for name in writers.values():
+        job = yaml.safe_load((workflows / f"{name}.yml").read_text())["jobs"]["approvals"]
+        assert job["needs"] == "run" and job["if"] == "${{ !inputs.skip_upload }}"
+        assert job["uses"] == "./.github/workflows/_rollup.yml"
+        assert job["with"]["command"] == "run-rollup-state-program-approvals"
+        assert job["with"]["approvals_if_changed"] is True and job["with"]["resume_mode"] == "off"
+
+
 def test_scheduled_ddk_waits_for_successful_consumer_refresh() -> None:
     import yaml
 
