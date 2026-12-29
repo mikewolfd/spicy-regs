@@ -25,7 +25,7 @@
       "logicalType": "object",
       "physicalType": "parquet",
       "businessName": "OPM Plum Book political appointees",
-      "description": "Named political appointees (PAS, PA, NA, SC; excluding career CA and vacant seats) from OPM Plum SPA CSV/JSON and GovInfo GPO-PLUMBOOK-2024.pdf. 3,024 of the 6,813 had already left the position. Those rows have the date they left. The newest date in OPM's file is June 15, 2026, so it can't show later changes.",
+      "description": "Named political appointees (PAS, PA, NA, SC) from OPM exports or the 2004 through 2024 GovInfo Plum Books. Each printed edition records who held a position at that time. In the measured OPM export, 3,024 of 6,813 appointees had already left their positions. The latest date in that file is June 15, 2026.",
       "properties": [
         {
           "name": "position_record_id",
@@ -238,6 +238,35 @@
           "description": "Plum Book or SPA snapshot publication date."
         },
         {
+          "name": "edition_year",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i32"
+          },
+          "physicalType": "Int32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "INTEGER"
+            }
+          ],
+          "description": "Year of the selected Plum Book edition. Empty for rolling OPM exports without a specified edition."
+        },
+        {
+          "name": "source_edition",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "GovInfo package identifier for a printed edition or the official URL of the OPM export."
+        },
+        {
           "name": "source_format",
           "logicalType": "string",
           "physicalType": "Utf8",
@@ -278,7 +307,7 @@
         {
           "vendor": "spicy-regs",
           "property": "arrowSchemaSha256",
-          "value": "649c0af6df441767fbed2729d55325635a14c2e4502814626797605a6712aeae"
+          "value": "e5a7c206d016ddf3b3022b8e8fcac48e8fc5b73eae7f6149f40e9a6d14504223"
         },
         {
           "vendor": "spicy-regs",
@@ -326,7 +355,7 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "12e20ebc1c80f8d24b3b96ac71ea6fb8b587788f187a0d5bc5a7ee0388782fb7"
+      "value": "d1306edfceb0cea7d70ce3d45c4641083d56e1086e8b8a9c4164be7622b0d77b"
     },
     {
       "vendor": "spicy-regs",

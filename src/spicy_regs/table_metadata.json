@@ -30495,7 +30495,7 @@
   "opm_plum_positions": {
     "table": "opm_plum_positions",
     "label": "OPM Plum Book political appointees",
-    "summary": "Named political appointees (PAS, PA, NA, SC; excluding career CA and vacant seats) from OPM Plum SPA CSV/JSON and GovInfo GPO-PLUMBOOK-2024.pdf. 3,024 of the 6,813 had already left the position. Those rows have the date they left. The newest date in OPM's file is June 15, 2026, so it can't show later changes.",
+    "summary": "Named political appointees (PAS, PA, NA, SC) from OPM exports or the 2004 through 2024 GovInfo Plum Books. Each printed edition records who held a position at that time. In the measured OPM export, 3,024 of 6,813 appointees had already left their positions. The latest date in that file is June 15, 2026.",
     "grain": "One political appointee in one executive position, current or past, keyed by position_record_id.",
     "technical_notes": null,
     "coverage": "Not a range. Pinned snapshot of occupied statutory political-appointee executive positions (PAS, PA, NA, SC; career CA and vacant seats excluded) from OPM Plum Reporting and GovInfo GPO-PLUMBOOK-2024.",
@@ -30582,6 +30582,16 @@
         "column_name": "publication_date",
         "column_type": "VARCHAR",
         "description": "Plum Book or SPA snapshot publication date."
+      },
+      {
+        "column_name": "edition_year",
+        "column_type": "INTEGER",
+        "description": "Year of the selected Plum Book edition. Empty for rolling OPM exports without a specified edition."
+      },
+      {
+        "column_name": "source_edition",
+        "column_type": "VARCHAR",
+        "description": "GovInfo package identifier for a printed edition or the official URL of the OPM export."
       },
       {
         "column_name": "source_format",

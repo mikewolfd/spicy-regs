@@ -12,15 +12,18 @@ import hashlib
 import io
 import json
 import re
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Iterator, Mapping
 from datetime import datetime
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import pyarrow as pa
 import pyarrow.parquet as pq
 
 from spicy_regs.parquet_rows import write_rows
+
+if TYPE_CHECKING:
+    from spicy_docs.sources.opm_plumbook import PlumResult
 
 TABLE = "opm_plum_positions"
 OUTPUT = f"{TABLE}.parquet"
@@ -43,6 +46,8 @@ SCHEMA = pa.schema(
         ("position_status", pa.string()),
         ("vacate_date", pa.string()),
         ("publication_date", pa.string()),
+        ("edition_year", pa.int32()),
+        ("source_edition", pa.string()),
         ("source_format", pa.string()),
         ("source_locator_json", pa.string()),
     ]
@@ -52,6 +57,54 @@ SCHEMAS = {TABLE: SCHEMA}
 
 def _json_str(value: Any) -> str:
     return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False)
+
+
+def read_plum_file(path: Path) -> bytes:
+    """Bound local inputs before handing them to the reader."""
+    from spicy_docs.sources.opm_plumbook import MAX_PAYLOAD_BYTES
+
+    with path.open("rb") as source:
+        body = source.read(MAX_PAYLOAD_BYTES + 1)
+    if len(body) > MAX_PAYLOAD_BYTES:
+        raise ValueError("Plum Book file exceeds the reader's byte limit")
+    return body
+
+
+def read_plumbook_editions(source_dir: Path, *, observed_at: str) -> Iterator[tuple[Path, PlumResult]]:
+    """Read the six retained GPO-PLUMBOOK-YYYY.pdf files one at a time, using each book's own issue date."""
+    from spicy_docs.sources.opm_plumbook import PLUMBOOK_EDITIONS, parse_plumbook_pdf
+
+    for year, edition in PLUMBOOK_EDITIONS.items():
+        path = source_dir / f"{edition.package_id}.pdf"
+        yield (
+            path,
+            parse_plumbook_pdf(
+                read_plum_file(path), source_url=edition.pdf_url, edition_year=year, observed_at=observed_at
+            ),
+        )
+
+
+def _edition(record: Mapping[str, Any], publication_date: str) -> tuple[int | None, str | None]:
+    """Keep rolling OPM snapshots separate from printed editions, even in a publication year."""
+    from spicy_docs.sources.opm_plumbook import official_url, plumbook_edition
+
+    locator = record.get("source_locator") or {}
+    year = record.get("edition_year", locator.get("edition_year"))
+    package = locator.get("govinfo_package_id")
+    if year != locator.get("edition_year", year):
+        raise ValueError("Plum Book edition differs from the source locator")
+    if year is not None:
+        edition = plumbook_edition(year)
+        if not publication_date.startswith(f"{year}-") or package not in (None, edition.package_id):
+            raise ValueError("Plum Book publication date or package differs from its edition")
+    elif package is not None:
+        raise ValueError("Plum Book package has no edition year")
+    url = locator.get("request_url")
+    if url is not None:
+        official_url(url)
+    if year is not None and not (package or url):
+        raise ValueError("Plum Book edition has no source locator")
+    return year, package or url
 
 
 def with_departures(records: Iterable[Mapping[str, Any]], body: bytes, source_format: str) -> list[dict[str, Any]]:
@@ -116,11 +169,17 @@ def build_opm_plumbook(
         if appt not in POLITICAL_APPOINTMENT_TYPES:
             raise ValueError(f"OPM Plum transform refuses non-political appointment_type: {appt!r}")
         incumbent = rec.get("incumbent_name")
-        if is_vacant_incumbent(incumbent):
+        status = rec.get("position_status")
+        if not isinstance(incumbent, str) or is_vacant_incumbent(incumbent) or (status and is_vacant_incumbent(status)):
             raise ValueError(f"OPM Plum transform refuses vacant incumbent: {incumbent!r}")
-        agency = str(rec["agency_name"]).strip()
-        title = str(rec["position_title"]).strip()
-        pub_date = str(rec["publication_date"]).strip()
+        if re.match(r"career\s+incumbent\b", incumbent.strip(), re.IGNORECASE):
+            raise ValueError("OPM Plum transform refuses a career incumbent in a political position")
+        agency = str(rec.get("agency_name") or "").strip()
+        title = str(rec.get("position_title") or "").strip()
+        pub_date = str(rec.get("publication_date") or "").strip()
+        if not (agency and title and pub_date):
+            raise ValueError("OPM Plum row requires agency, position title and publication date")
+        year, source_edition = _edition(rec, pub_date)
         locator_json = _json_str(rec.get("source_locator") or {})
 
         rec_id = (
@@ -146,7 +205,7 @@ def build_opm_plumbook(
                 "agency_name": agency,
                 "organization_name": rec.get("organization_name"),
                 "position_title": title,
-                "incumbent_name": str(incumbent).strip(),
+                "incumbent_name": incumbent.strip(),
                 "appointment_type": appt,
                 "is_senior_publishable": appt in SENIOR_PUBLISHABLE_APPOINTMENT_TYPES,
                 "pay_plan": rec.get("pay_plan"),
@@ -155,9 +214,11 @@ def build_opm_plumbook(
                 "location": rec.get("location"),
                 "incumbent_start_date": rec.get("incumbent_start_date"),
                 "expiration_date": rec.get("expiration_date"),
-                "position_status": rec.get("position_status"),
+                "position_status": status,
                 "vacate_date": rec.get("vacate_date"),
                 "publication_date": pub_date,
+                "edition_year": year,
+                "source_edition": source_edition,
                 "source_format": str(rec.get("source_format") or "opm_spa_csv"),
                 "source_locator_json": locator_json,
             }
