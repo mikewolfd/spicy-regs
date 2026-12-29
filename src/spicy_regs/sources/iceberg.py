@@ -169,9 +169,13 @@ _TRANSIENT_HTTP_STATUS = re.compile(r"\bHTTP (?:code )?(?:5\d\d|429)\b")
 
 
 def _is_transient_catalog_error(exc: BaseException) -> bool:
-    """Retry HTTP 5xx/429 responses and timed-out reads, never ambiguous write timeouts."""
+    """Retry HTTP 5xx/429 responses, timed-out reads and refused commits, never ambiguous write timeouts."""
     import duckdb
 
+    # Another commit, such as R2's own compaction, moved the table after this transaction read it, so the catalog
+    # applied nothing. The retry reads the table again and recomputes what to write.
+    if isinstance(exc, duckdb.TransactionException) and "CatalogCommitConflicts" in str(exc):
+        return True
     if isinstance(exc, duckdb.HTTPException) and _TRANSIENT_HTTP_STATUS.search(str(exc)):
         return True
     # httpfs surfaces a request timeout without a response status as IOException.
