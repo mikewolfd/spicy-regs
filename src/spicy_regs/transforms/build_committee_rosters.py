@@ -326,6 +326,44 @@ def _has_prior_chamber_rows(prior_file: Path | None, chamber: str, congress: int
         ).fetchone() is not None
 
 
+def _serving(terms: list[dict], congress: int) -> set[str]:
+    """Who has one Senate term that overlaps the Congress.
+
+    Two terms on either side of it are not enough: Dan Coats, out of the Senate from 1999 to 2011, was of the 112th and
+    not the 111th.
+    """
+    opens, closes = (day.isoformat() for day in congress_dates(congress))
+    return {
+        term["bioguide_id"]
+        for term in terms
+        if term["term_type"] == "sen" and term["term_start"] < closes and term["term_end"] > opens
+    }
+
+
+def _new_senators(terms: list[dict], congress: int, today: date) -> dict[str, set[str]]:
+    """The senators in office who came in with the Congress and were not in the last one, by party.
+
+    An Independent sits through one of the two parties. A senator who joins after the first weeks says nothing: Mark
+    Kelly waited weeks for a committee in December 2020. One appointed in the first weeks and since elected is still
+    new, on a second term: Ashley Moody in the 119th. Someone with a term missing from ``member_terms``, which numbers
+    each person's from 0, may have served it in the last Congress, and is left out.
+    """
+    first, _ = congress_dates(congress)
+    opens, now = first.isoformat(), today.isoformat()
+    joined_by = (first + timedelta(days=CONGRESS_BOUNDARY_OVERLAP_DAYS)).isoformat()
+    count = Counter(term["bioguide_id"] for term in terms)
+    incomplete = {term["bioguide_id"] for term in terms if int(term["term_index"]) >= count[term["bioguide_id"]]}
+    senate = [term for term in terms if term["term_type"] == "sen"]
+    in_office = {term["bioguide_id"] for term in senate if term["term_start"] <= now < term["term_end"]}
+    new = in_office - incomplete - _serving(terms, congress - 1)
+    parties: dict[str, set[str]] = {}
+    for term in senate:
+        if term["bioguide_id"] in new and opens <= term["term_start"] <= joined_by:
+            parties.setdefault(term["term_party"], set()).add(term["bioguide_id"])
+    parties.pop("Independent", None)
+    return parties
+
+
 def _senate_seats_unproved(senators: Any, terms: list[dict], congress: int, today: date, held: bool) -> str | None:
     """Why the Senate file's seats are not shown to be ``congress``'s, or ``None`` when they are.
 
@@ -333,34 +371,22 @@ def _senate_seats_unproved(senators: Any, terms: list[dict], congress: int, toda
     members change before its seats do: on January 16, 2013 it listed all 13 new senators, none with a committee,
     beside the 112th's 391 seats of the other senators, unchanged. So the proof is the new senators' own seats, which
     only this Congress can have given them: more than half of each party's, since each party fills its seats in a
-    resolution of its own and a senator sworn in late waits for one. An Independent sits through one of the two, and
-    a senator who joins after the first weeks says nothing: Mark Kelly had no committee for his first in 2020.
+    resolution of its own and a senator sworn in late waits for one.
 
     Once this Congress's seats are published (``held``), one seated new senator is enough: a file gone back to the
     last Congress's has none, and a senator waiting for a committee no longer stops the others' updates.
 
-    And everyone the file seats must have one Senate term that overlaps the Congress, as all did in 13 copies of the
-    file from 2012 to 2026. Two terms on either side of it are not enough: Dan Coats, out of the Senate from 1999 to
-    2011, was of the 112th and not the 111th. Such a seat belongs to another Congress, and so may the rest of the file.
-    ``member_terms`` can lack the next Congress's terms: on December 28, 2026 it had none that begins in 2027.
+    And everyone the file seats must have served in the Congress, as all did in 13 copies of the file from 2012 to
+    2026. Anyone else's seat belongs to another Congress, and so may the rest of the file. ``member_terms`` can lack the
+    next Congress's terms: on December 28, 2026 it had none that begins in 2027.
     """
-    first, last = congress_dates(congress)
-    opens, closes = first.isoformat(), last.isoformat()
     seated = {senator.bioguide_id for senator in senators if senator.committees}
-    serving = {term["bioguide_id"] for term in terms if term["term_start"] < closes and term["term_end"] > opens}
-    if terms and (others := sorted(seated - serving)):
+    if terms and (others := sorted(seated - _serving(terms, congress))):
         return f"it seats {', '.join(others)}, without a Senate term in member_terms during it"
-    joined_by = min(today, first + timedelta(days=CONGRESS_BOUNDARY_OVERLAP_DAYS)).isoformat()
-    outgoing = {term["bioguide_id"] for term in terms if term["term_start"] < opens <= term["term_end"]}
-    parties: dict[str, set[str]] = {}
-    for term in terms:
-        joined = opens <= term["term_start"] <= joined_by and term["term_end"] > today.isoformat()
-        if joined and term["bioguide_id"] not in outgoing:
-            parties.setdefault(term["term_party"], set()).add(term["bioguide_id"])
-    parties.pop("Independent", None)
-    if not parties:
+    new = _new_senators(terms, congress, today)
+    if not new:
         return None if held else "member_terms names no new senator to tell by"
-    counts = new_seats_unproved(parties, seated, held)
+    counts = new_seats_unproved(new, seated, held)
     return None if counts is None else f"new senators with a committee: {counts}"
 
 
@@ -425,7 +451,6 @@ def _assignment_rows(
         roster = senate.roster
         observed_at = senate.capture.observed_at
         before = len(rows)
-        terms = [term for term in terms if term["term_type"] == "sen"]
         held = _has_prior_chamber_rows(prior_file, "senate", congress)
         if unproved := _senate_seats_unproved(roster.senators, terms, congress, today, held):
             message = f"Senate file updated {roster.last_update_date} is not shown to hold Congress {congress}'s seats"
@@ -618,6 +643,7 @@ def build_committee_rosters(
         subcommittees = subcommittee_seats(
             committee_files, senate, congress=congress, members=members, committees=committees.values(),
             prior_file=priors[ASSIGNMENTS], evidence=evidence,
+            new_senators={who for party in _new_senators(terms, congress, today).values() for who in party},
         )  # fmt: skip
         assignment_rows += subcommittees.rows
         replaced = subcommittees.replaced

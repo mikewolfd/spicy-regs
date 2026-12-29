@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+from collections import Counter
 from datetime import date
+from operator import itemgetter
 from types import SimpleNamespace
 
 import pyarrow as pa
@@ -40,6 +42,15 @@ def senate_file(seats, stamp):
     return f"<senators><lastUpdate><date>{stamp:%A, %B %d, %Y}</date></lastUpdate>{senators}</senators>".encode()
 
 
+def numbered(terms):
+    """Each person's terms numbered from 0 in order, as ``member_terms`` has them; one with a number keeps it."""
+    rows, count = [], Counter()
+    for term in sorted(terms, key=itemgetter("term_start")):
+        rows.append({"term_index": str(count[term["bioguide_id"]])} | term)
+        count[term["bioguide_id"]] += 1
+    return rows
+
+
 def held(congress, person, code):
     return {"congress": congress, "congress_basis": "caller", "chamber": "senate", "system_code": code.lower(),
             "is_subcommittee": "false", "bioguide_id": person, "observed_at": "2026-12-31T00:00:00Z"}  # fmt: skip
@@ -63,10 +74,10 @@ def run(tmp_path, day, seats, *, prior=PRIOR, terms=TERMS):
     def download(key, path):
         if key != "member_terms.parquet" or terms is None:
             return no_download(key, path)
-        pq.write_table(pa.Table.from_pylist([
+        pq.write_table(pa.Table.from_pylist(numbered([
             {"bioguide_id": who, "term_type": "sen", "term_party": party, "term_start": start, "term_end": end}
             for who, party, start, end in terms
-        ]), path)  # fmt: skip
+        ])), path)  # fmt: skip
         return True
 
     seed(tmp_path, "committee_assignments", prior)
@@ -149,7 +160,9 @@ def test_a_congress_still_without_senate_seats_after_its_first_weeks_fails_with_
 
 
 def test_a_senator_who_joins_or_leaves_later_does_not_hold_the_file_back(tmp_path):
-    joined = [(f"JOIN{n}", "Democrat", "2027-05-20", "2033-01-03") for n in range(3)]
+    """JOIN0 is back in the Senate after some years."""
+    joined = [("JOIN0", "Democrat", "2019-01-03", "2025-01-03"),
+              *((f"JOIN{n}", "Democrat", "2027-05-20", "2033-01-03") for n in range(3))]  # fmt: skip
     left = [(f"LEFT{n}", "Republican", "2027-01-03", "2027-05-01") for n in range(3)]
     seats = senate(run(tmp_path, date(2027, 6, 1), NEW_FILE | {"JOIN0": None}, terms=[*TERMS, *joined, *left]))
     assert seats["120"]["NEWD"] == ("SSJU00", "2027-06-01")
