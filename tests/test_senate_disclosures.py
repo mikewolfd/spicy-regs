@@ -4,10 +4,13 @@ import json
 
 import duckdb
 import httpx
+import pyarrow as pa
+import pyarrow.parquet as pq
 import pytest
 
 from spicy_docs.sources.senate_disclosures import ORIGIN, HEADERS, SenateDisclosureError, SenateEfdReader
 from spicy_regs.generations import verify_generation
+from spicy_regs.pipelines import senate_disclosures
 from spicy_regs.pipelines.senate_disclosures import amount_range, build, capture_year
 
 IDS = [
@@ -238,3 +241,58 @@ def test_explicit_partial_retains_declared_population_and_cannot_publish(tmp_pat
             index={"families": {}},
         )
     assert not uploads
+
+
+def test_build_joins_filing_years_and_links_an_amendment_to_last_years_report(tmp_path):
+    archive = tmp_path / "raw"
+    later = [r for r in rows() if "Amendment" in r[3]]
+    later = [[*r[:4], "01/05/2026"] for r in later]
+    captures = []
+    for year, listing in ((2025, [r for r in rows() if "Amendment" not in r[3]]), (2026, later)):
+
+        def respond(request, listing=listing, year=year):
+            is_search = request.url.path == "/search/report/data/"
+            body = report(year == 2026).replace(b"06/02/2025", b"01/05/2026")
+            if is_search:
+                count = len(listing)
+                body = json.dumps(
+                    {"result": "ok", "recordsTotal": count, "recordsFiltered": count, "data": listing}
+                ).encode()
+            return httpx.Response(
+                200,
+                stream=httpx.ByteStream(body),
+                headers={"Content-Type": "application/json" if is_search else "text/html"},
+            )
+
+        r = SenateEfdReader(
+            cookie="sessionid=private", csrf="csrf-private", transport=httpx.MockTransport(respond), interval=0
+        )
+        try:
+            captures.append(capture_year(tmp_path / str(year), year=year, reader=r, archive_root=archive))
+        finally:
+            r.close()
+    # Order given doesn't matter: the oldest year comes first.
+    build(captures[::-1], tmp_path / "built", archive_root=archive)
+    with duckdb.connect() as con:
+        path = str(tmp_path / "built/generation/senate_disclosure_{}.parquet")
+        assert con.execute(
+            "SELECT filing_year, count(*) FROM read_parquet(?) GROUP BY 1 ORDER BY 1", [path.format("reports")]
+        ).fetchall() == [(2025, 2), (2026, 1)]
+        assert con.execute(
+            "SELECT filing_year FROM read_parquet(?) ORDER BY 1", [path.format("transactions")]
+        ).fetchall() == [(2025,), (2026,)]
+        assert con.execute(
+            "SELECT original_candidate_ids, amendment_link_status FROM read_parquet(?) WHERE filing_year = 2026",
+            [path.format("reports")],
+        ).fetchone() == ([IDS[0]], "unique_candidate")
+    with pytest.raises(SenateDisclosureError, match="same filing year"):
+        build([captures[0], captures[0]], tmp_path / "repeated", archive_root=archive)
+
+
+def test_build_refuses_to_drop_a_published_year(tmp_path, monkeypatch):
+    published = tmp_path / "published.parquet"
+    pq.write_table(pa.table({"filing_year": pa.array([2025, 2025, 2026], pa.int32())}), published)
+    monkeypatch.setattr(senate_disclosures, "published_table", lambda *_: published)
+    senate_disclosures.require_published_years(tmp_path / "index.json", [2025, 2026, 2027])
+    with pytest.raises(SenateDisclosureError, match=r"drop published filing years \[2025\]"):
+        senate_disclosures.require_published_years(tmp_path / "index.json", [2026])

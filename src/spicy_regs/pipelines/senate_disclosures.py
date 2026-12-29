@@ -22,7 +22,7 @@ from spicy_docs.sources.senate_disclosures import (
 )
 from spicy_regs.contract_types import described_schema
 from spicy_regs.generations import build_generation
-from spicy_regs.pipelines.raw_releases import inherit_read_index
+from spicy_regs.pipelines.raw_releases import inherit_read_index, published_table
 from spicy_regs.schemas.senate_disclosures import FAMILY, SCHEMAS, TABLES
 from spicy_regs.source_evidence import CaptureEvidence
 
@@ -211,28 +211,64 @@ def amount_range(value):
     return None, None, None, "unresolved"
 
 
+def read_manifests(captures, *, local_partial):
+    """One capture manifest per filing year, oldest year first."""
+    manifests = [(Path(path), json.loads(Path(path).read_text())) for path in captures]
+    if not manifests or any(
+        manifest.get("format") != "senate-ptr-captures"
+        or manifest.get("version") != 1
+        or type(manifest.get("complete")) is not bool
+        or (manifest["complete"] is not True and not local_partial)
+        for _, manifest in manifests
+    ):
+        raise SenateDisclosureError("Only complete declared Senate capture selections can build tables")
+    manifests.sort(key=lambda item: item[1]["filing_year"])
+    years = [manifest["filing_year"] for _, manifest in manifests]
+    if len(set(years)) != len(years):
+        raise SenateDisclosureError("Two Senate captures select the same filing year")
+    return manifests
+
+
+def require_published_years(read_index, years):
+    """A build replaces the whole family, so every filing year already published must be in it."""
+    import pyarrow.parquet as pq
+
+    published = published_table(read_index, FAMILY, TABLES[0] + ".parquet")
+    if published is None:
+        return
+    held = set(pq.read_table(published, columns=["filing_year"])["filing_year"].to_pylist())
+    if missing := sorted(held - set(years)):
+        raise SenateDisclosureError(f"Senate build would drop published filing years {missing}; add their captures")
+
+
 def build(captures, output, *, archive_root=None, read_index=None, local_partial=False):
-    """Offline replay; explicit local partial candidates remain unpublishable."""
+    """Offline replay of one or more filing years; explicit local partial candidates remain unpublishable."""
     import pyarrow as pa
     from spicy_regs.parquet_layout import write_table
 
     output = Path(output)
     output.mkdir(parents=True, exist_ok=False)
-    manifest = json.loads(Path(captures).read_text())
-    if (
-        manifest.get("format") != "senate-ptr-captures"
-        or manifest.get("version") != 1
-        or type(manifest.get("complete")) is not bool
-        or (manifest["complete"] is not True and not local_partial)
-    ):
-        raise SenateDisclosureError("Only complete declared Senate capture selections can build tables")
+    manifests = read_manifests(
+        [captures] if isinstance(captures, (str, Path)) else captures, local_partial=local_partial
+    )
+    years = [manifest["filing_year"] for _, manifest in manifests]
+    require_published_years(read_index, years)
     evidence = CaptureEvidence(output, FAMILY, archive_root=archive_root)
     try:
         read_snapshot = inherit_read_index(evidence, read_index)
-        evidence.retain_control(Path(captures), stage="senate-capture-selection")
-        rows, counts = listings(manifest, evidence.store, evidence=evidence)
+        rows, held, source_counts = [], {}, {}
+        for path, manifest in manifests:
+            evidence.retain_control(path, stage="senate-capture-selection")
+            year_rows, counts = listings(manifest, evidence.store, evidence=evidence)
+            rows.extend(year_rows)
+            if held.keys() & manifest["reports"].keys():
+                raise SenateDisclosureError("Senate captures repeat a report across filing years")
+            held.update(manifest["reports"])
+            source_counts[str(manifest["filing_year"])] = list(counts)
+        if len({r["report_id"] for r in rows}) != len(rows):
+            raise SenateDisclosureError("Senate captures repeat a report across filing years")
         electronic_ids = {r["report_id"] for r in rows if r["report_kind"] == "electronic"}
-        held_ids = set(manifest["reports"])
+        held_ids = set(held)
         missing_ids = electronic_ids - held_ids
         if held_ids - electronic_ids or (missing_ids and not local_partial):
             raise SenateDisclosureError("Senate electronic report population differs from its complete listing")
@@ -240,7 +276,11 @@ def build(captures, output, *, archive_root=None, read_index=None, local_partial
             evidence.event(
                 "senate-local-source-gaps",
                 unresolved_report_ids=sorted(missing_ids),
-                source_refusal=manifest.get("source_refusal"),
+                source_refusals={
+                    str(manifest["filing_year"]): manifest["source_refusal"]
+                    for _, manifest in manifests
+                    if manifest.get("source_refusal")
+                },
                 qualification="Local partial candidate; unacquired bodies are not empty reports.",
             )
         originals = {}
@@ -250,7 +290,7 @@ def build(captures, output, *, archive_root=None, read_index=None, local_partial
                 originals.setdefault(key, []).append(filing["report_id"])
         reports, transactions = [], []
         for filing in rows:
-            item = manifest["reports"].get(filing["report_id"])
+            item = held.get(filing["report_id"])
             common = {k: filing[k] for k in ("filing_year", "report_id", "source_url")}
             common["report_sha256"] = item["sha256"] if item else None
             report = {
@@ -299,7 +339,7 @@ def build(captures, output, *, archive_root=None, read_index=None, local_partial
                     raise SenateDisclosureError("Senate report capture locator differs from its listing")
                 body = original(evidence.store, item)
                 parsed = parse_electronic_ptr(body, filing)
-                retain(evidence, body, item, native_id=filing["report_id"], period=manifest["filing_year"])
+                retain(evidence, body, item, native_id=filing["report_id"], period=filing["filing_year"])
                 report.update({k: parsed[k] for k in ("filer_heading", "filed_at_raw", "transaction_count")})
                 for transaction in parsed["transactions"]:
                     lower, upper, inclusive, status = amount_range(transaction["amount_raw"])
@@ -317,15 +357,17 @@ def build(captures, output, *, archive_root=None, read_index=None, local_partial
                     )
             reports.append(report)
         selected = [
-            (f"ptr-search:{manifest['filing_year']}:{d['start']}", d, "json-body") for d in manifest["search_pages"]
+            (f"ptr-search:{manifest['filing_year']}:{d['start']}", d, "json-body")
+            for _, manifest in manifests
+            for d in manifest["search_pages"]
         ]
-        selected += [(identity, d, "html-body") for identity, d in manifest["reports"].items()]
+        selected += [(identity, d, "html-body") for identity, d in held.items()]
         evidence.declare_used_inputs(
             [
                 {"location": d["url"], "sha256": d["sha256"], "bytes": d["bytes"], "asset_kind": kind}
                 for identity, d, kind in selected
             ],
-            scope_id=f"senate-ptr-filing-year:{manifest['filing_year']}",
+            scope_id="senate-ptr-filing-year:" + ",".join(map(str, years)),
             complete=not local_partial,
         )
         paths = []
@@ -335,14 +377,14 @@ def build(captures, output, *, archive_root=None, read_index=None, local_partial
             paths.append(path)
         evidence.event(
             "senate-population",
-            filing_year=manifest["filing_year"],
+            filing_years=years,
             listed_reports=len(reports),
             electronic_reports=len(electronic_ids),
             parsed_electronic_reports=len(held_ids),
             unrequested_electronic_reports=len(missing_ids),
             paper_reports=len(reports) - len(electronic_ids),
             transactions=len(transactions),
-            source_counts=list(counts),
+            source_counts=source_counts,
             amendment_policy="All observations retained; parent candidates are derived by literal name/report date.",
         )
         artifact = build_generation(
@@ -384,7 +426,9 @@ def main():
     capture.add_argument("--accept-use-restrictions", action="store_true")
     capture.add_argument("--prior-captures", type=Path)
     replay = sub.add_parser("build")
-    replay.add_argument("--captures", type=Path, required=True)
+    replay.add_argument(
+        "--captures", type=Path, action="append", required=True, help="One year's captures.json; repeat for each year"
+    )
     replay.add_argument("--read-index", type=Path)
     replay.add_argument(
         "--local-partial",
