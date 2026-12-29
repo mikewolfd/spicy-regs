@@ -45,3 +45,18 @@ jobs:
       fr_bodies_since: ${{ inputs.since || '' }}
       fr_bodies_retry_failed: ${{ inputs.retry_failed || false }}
       timeout_minutes: 45
+
+  # The DDK catalog refuses to publish while state_program_approvals was built from an older copy of this table, so
+  # rebuild it now instead of at the next daily sweep. It does nothing when both of its inputs are unchanged.
+  approvals:
+    needs: run
+    if: ${{ !inputs.skip_upload }}
+    uses: ./.github/workflows/_rollup.yml
+    secrets: inherit
+    with:
+      command: run-rollup-state-program-approvals
+      producer_ref: main
+      approvals_if_changed: true
+      # A failed attempt may have saved a build of older inputs.
+      resume_mode: 'off'
+      timeout_minutes: 30

@@ -67,3 +67,18 @@ jobs:
       producer_ref: main
       # Streams immutable 31-field R2 source-evidence blobs (zero external FR API calls), no receipts.
       timeout_minutes: 60
+
+  # The DDK catalog refuses to publish while state_program_approvals was built from an older copy of this table, so
+  # rebuild it now instead of at the next daily sweep. It does nothing when both of its inputs are unchanged.
+  approvals:
+    needs: run
+    if: ${{ !inputs.skip_upload }}
+    uses: ./.github/workflows/_rollup.yml
+    secrets: inherit
+    with:
+      command: run-rollup-state-program-approvals
+      producer_ref: main
+      approvals_if_changed: true
+      # A failed attempt may have saved a build of older inputs.
+      resume_mode: 'off'
+      timeout_minutes: 30
