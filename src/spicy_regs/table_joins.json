@@ -10614,12 +10614,12 @@
         "archive_sha256",
         "award_key"
       ],
-      "kind": "unmeasured",
-      "reason": "Each prime action belongs to one award summary in the same fiscal-year archive.",
+      "kind": "complete",
+      "reason": "Each prime action belongs to one award summary in the same fiscal-year archive (227 of 227 = 100%). Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json.",
       "measured_via": null,
-      "baseline_keys": 0,
+      "baseline_keys": 227,
       "baseline_missing": 0,
-      "floor_pct": null,
+      "floor_pct": 100.0,
       "expected_cardinality": "one",
       "measurement": null
     },

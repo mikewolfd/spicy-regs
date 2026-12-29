@@ -12,6 +12,7 @@ from itertools import groupby
 from operator import itemgetter
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from typing import Any
 
 import httpx
 import pyarrow.parquet as pq
@@ -168,7 +169,7 @@ def capture(evidence, *, agency_id, agency_code, fiscal_year, award_family, file
     if descriptor is None or descriptor.full_or_delta != "full" or descriptor.agency_code != agency_code:
         raise ValueError("Select the exact agency and fiscal-year full archive offered by the inventory")
     item = next(row for row in json.loads(plan.capture.body)["monthly_files"] if row["file_name"] == file_name)
-    selection = {
+    selection: dict[str, Any] = {
         "schema": SELECTION,
         "snapshot_kind": "full",
         "agency_id": agency_id,
@@ -222,7 +223,7 @@ def capture_subawards(evidence, *, directory: AgencyDirectory, agency_code: str,
     if job.status != "finished" or job.last_check is None:
         raise ValueError("Custom subaward job has not finished")
     captures = (directory.capture, job.submission, job.last_check)
-    selection = {
+    selection: dict[str, Any] = {
         "schema": CUSTOM,
         "snapshot_kind": "full",
         "agency_id": directory.by_code(agency_code).toptier_agency_id,
@@ -356,7 +357,7 @@ def _cohort(selections):
 def _build_cohort(selections, root, evidence, *, split):
     counts, used = Counter(), []
     scopes = [_scope(item) for item in selections]
-    scope = {"archives": scopes} if split else scopes[0].copy()
+    scope: dict[str, Any] = {"archives": scopes} if split else scopes[0].copy()
     scope.update(id=f"{FAMILY}:full:{digest(json.dumps(scopes, sort_keys=True).encode())}", finite=True)
     for year, group in groupby(selections, itemgetter("fiscal_year")):
         selected = list(group)

@@ -1991,8 +1991,9 @@ JOINS += (
           expected_cardinality="many", child_filter=(("decision", "accepted"),),
           child_transforms="lda_lobbyist_id", parent_transforms="nonempty"),
     _join("usaspending_transactions", ("archive_sha256", "award_key"),
-          "usaspending_awards", ("archive_sha256", "award_key"), 0, 0, "unmeasured",
-          "Each prime action belongs to one award summary in the same fiscal-year archive.",
+          "usaspending_awards", ("archive_sha256", "award_key"), 227, 0, "complete",
+          "Each prime action belongs to one award summary in the same fiscal-year archive "
+          f"(227 of 227 = 100%). {_SS1Z3L}",
           expected_cardinality="one"),
     _join("usaspending_subawards", ("parent_award_key", "awarding_agency_code", "fiscal_year"),
           "usaspending_awards", ("award_key", "awarding_agency_code", "fiscal_year"), 0, 0, "unmeasured",

@@ -414,12 +414,17 @@ def build_year(selections, output: Path, *, open_archive) -> tuple[Path, ...]:
         with BufferedParquetWriter(staged[MEMBERS], SCHEMAS[MEMBERS], compression="zstd") as member_writer:
             for detail in (TRANSACTIONS, SUBAWARDS):
                 group = [s for s in selections if s["award_family"].startswith("sub_") == (detail == SUBAWARDS)]
+                layout = (
+                    TableLayoutPolicy(32_768, ("raw_cells_json", "transaction_key", "award_key"))
+                    if detail == TRANSACTIONS
+                    else None
+                )
                 write_rows(
                     _detail_rows(group, open_archive, member_writer),
                     staged[detail],
                     SCHEMAS[detail],
                     batch_size=512,
-                    layout=TableLayoutPolicy(32_768, ("raw_cells_json", "transaction_key", "award_key")),
+                    layout=layout,
                 )
         _summarize(staged[TRANSACTIONS], staged[AWARDS])
         for path in paths:
