@@ -32,7 +32,7 @@ import re
 import sys
 import tempfile
 from types import MappingProxyType
-from typing import Any, NotRequired, TypedDict, TypeGuard, TypeVar
+from typing import Any, NotRequired, Protocol, TypedDict, TypeGuard, TypeVar
 import urllib.error
 from urllib.parse import urlsplit
 import urllib.request
@@ -40,7 +40,7 @@ import urllib.request
 import pyarrow as pa
 import pyarrow.parquet as pq
 
-from spicy_regs import key_index, odcs_contracts, table_joins
+from spicy_regs import key_index, odcs_contracts, publisher_terms, table_joins
 from spicy_regs.sources import cloudflare, publication as pub, r2
 
 BRIDGE_PREFIX = "ddk-catalogs/spicy-regs"
@@ -563,23 +563,29 @@ def _all_derivations() -> tuple[dict[str, str], ...]:
     return tuple(merged)
 
 
-def _publisher_discovery(tables: Iterable[CollectedTable]) -> dict[str, Any]:
+class _TableIdentity(Protocol):
+    @property
+    def family(self) -> str: ...
+    @property
+    def table_name(self) -> str: ...
+
+
+def _publisher_discovery(tables: Iterable[_TableIdentity]) -> dict[str, Any]:
     """Name the original sources ``explorer_sources.json`` states for each table.
 
     A table's own entry replaces its family's, as in ``explorer_metadata.build_bundle``.
-    A table with no stated source gets no record, so readers are told that it is blank.
+    A reviewed table must still name the sources covered by its notices.
     """
     registry = json.loads(Path(__file__).with_name("explorer_sources.json").read_text(encoding="utf-8"))
     records: list[dict[str, Any]] = []
     for table in tables:
         origin = {**registry["families"].get(table.family, {}), **registry["tables"].get(table.table_name, {})}
         sources = [registry["sources"][key] for key in origin.get("sources", ())]
-        if sources:
-            records.append({
-                "target": {"kind": "dataset", "dataset": _normalize_dataset_alias(table.table_name)},
-                "publishers": [{"name": source["name"], "url": source["url"]} for source in sources],
-            })
-    return {"schemaVersion": 1, "records": records}
+        records.append({
+            "target": {"kind": "dataset", "dataset": _normalize_dataset_alias(table.table_name)},
+            "publishers": [{"name": source["name"], "url": source["url"]} for source in sources],
+        })
+    return publisher_terms.apply_terms(records)
 
 
 class _ReadPreset(TypedDict):
@@ -607,7 +613,7 @@ class _TableScopeGuidance(TypedDict, total=False):
 _LOOKUP_KEYS_EXT = "urn:ddk:catalog:lookup-keys"
 SEARCH_SOURCE_MAP_EXT = "urn:ddk:search:source-map"
 KEY_INDEXES_EXT = "urn:ddk:catalog:key-indexes"
-PUBLISHER_DISCOVERY_EXT = "urn:ddk:publisher:discovery"
+PUBLISHER_DISCOVERY_EXT = publisher_terms.DISCOVERY
 #: A reader scans a smaller dataset quickly enough that naming its identity index is not worth the catalog bytes.
 KEY_INDEX_IDENTITY_MIN_BYTES = 16_000_000
 #: The extension's limit on key columns. One longer entry would make DDK refuse every index.
@@ -4850,9 +4856,7 @@ def build_pilot_bridge_bundle(
     if key_indexes:
         extensions_dict[KEY_INDEXES_EXT] = key_indexes
     discovery = _publisher_discovery(collection.tables)
-    if discovery["records"]:
-        extensions_dict[PUBLISHER_DISCOVERY_EXT] = discovery
-    extensions = extensions_dict or None
+    extensions_dict.update(publisher_terms.granted_extensions(discovery, project_id, version))
     cross_rels = _extract_cross_catalog_relationships(
         table_names,
         imports=imports,
@@ -4868,7 +4872,7 @@ def build_pilot_bridge_bundle(
         and collection.public_base_url.rstrip("/") == DEFAULT_PUBLIC_BASE_URL
         and collection.bridge_prefix == BRIDGE_PREFIX
     )
-    return dp.build_external_generation_bundle(
+    bundle = dp.build_external_generation_bundle(
         federation_url=FEDERATION_URL if advertise else None,
         tables=ddk_tables,
         destination=destination,
@@ -4892,7 +4896,7 @@ def build_pilot_bridge_bundle(
             if edge["upstream"] in table_names and edge["downstream"] in table_names
         ],
         read_presets=[preset for preset in _READ_PRESETS if preset["dataset"] in table_names],
-        extensions=extensions,
+        extensions=extensions_dict,
         product=collection.product,
         exports=("dcat", "graph"),
         verify_schema_parity=verify_schema_parity,
@@ -4906,6 +4910,9 @@ def build_pilot_bridge_bundle(
         allow_insecure_http=allow_insecure_http,
         user_agent=user_agent,
     )
+    if audience == "public":
+        publisher_terms.check_disclosure(bundle.catalog_dir)
+    return bundle
 
 
 def _build_bundle_with_key_indexes(
