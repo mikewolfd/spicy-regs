@@ -12,13 +12,17 @@ in ``members`` or the member file, that spelling of the name (:func:`_name_key`)
 
 1. The file's own list of the committee is exactly who the member file seats there. Of the 12 committees with
    subcommittees, every pair of a committee file and a member file from either side of January 3, 2025 differs (70 of
-   70), and 35 of 36 pairs within three weeks of each other in one Congress agree; in the other, Adam Schiff took Laphonza
-   Butler's seat between the two (Internet Archive captures of 2024-25 and the Senate's files of 2026-12-28).
+   70), and 35 of 36 pairs within three weeks of each other in one Congress agree; in the other, Adam Schiff took
+   Laphonza Butler's seat between the two (Internet Archive captures of 2024-25 and the Senate's files of 2026-12-28).
 2. Everyone on its subcommittees is on the committee, as in all 2,523 entries of those files. A name that fits nobody
    counts against the file too: it can be another Congress's senator, and without it the list would be one short.
 3. The committee's new members hold subcommittee seats, which only this Congress can have given them: the proof the
-   member file itself gives (:func:`new_seats_unproved`). Nobody with a published seat on the committee or one of its
-   subcommittees in the last Congress is new, so the last Congress's lists have nobody new on them.
+   member file itself gives (:func:`new_seats_unproved`). New are those without a published seat on the committee or one
+   of its subcommittees in the last Congress. Where such a row is missing, an old member looks new. So the published
+   members of the last Congress must number at least three quarters of today's, and one of them must have left, which no
+   missing row can feign. In the six changes of Congress since the 113th they numbered at least seven eighths, and none
+   of the 12 committees gained a member without losing one. Appropriations had the same 31 members in the 115th's
+   directory and the 116th's: such a committee's lists could be either Congress's, and are not used.
 
 **A file that is not accepted removes nothing.** In January 2025 the Senate emptied every subcommittee list within
 days and filled each committee's again when it organized, in February to April. Only an accepted file replaces its
@@ -150,10 +154,18 @@ class _Senators:
         return (found[0], None) if len(found) == 1 else (None, SEVERAL if found else NOBODY)
 
 
-def _published(prior_file: Path | None, congress: int) -> tuple[dict[str, set[str]], dict[str, set[str]]]:
-    """By committee, this Congress's published subcommittees, and who sat on it or on one of them in the last one."""
-    subcommittees: dict[str, set[str]] = defaultdict(set)
-    last: dict[str, set[str]] = defaultdict(set)
+class _Published(NamedTuple):
+    """What is published, by committee."""
+
+    #: This Congress's subcommittees.
+    subcommittees: dict[str, set[str]]
+    #: Who sat on the committee in the last Congress, and who sat on it or on one of its subcommittees.
+    members: dict[str, set[str]]
+    known: dict[str, set[str]]
+
+
+def _published(prior_file: Path | None, congress: int) -> _Published:
+    found = _Published(defaultdict(set), defaultdict(set), defaultdict(set))
     if prior_file is not None:
         import duckdb
 
@@ -164,11 +176,14 @@ def _published(prior_file: Path | None, congress: int) -> tuple[dict[str, set[st
                 [str(prior_file), str(congress), str(congress - 1)],
             ).fetchall()
         for of, code, parent, who in seats:
-            if of != str(congress):
-                last[parent or code].add(who)
-            elif parent:
-                subcommittees[parent].add(code)
-    return subcommittees, last
+            if of == str(congress):
+                if parent:
+                    found.subcommittees[parent].add(code)
+                continue
+            found.known[parent or code].add(who)
+            if not parent:
+                found.members[code].add(who)
+    return found
 
 
 def _row(sub: ListedSubcommittee, listed: ListedSenator, senator: Senator, *, roster: SenateCvc, congress: int,
@@ -220,18 +235,21 @@ def _strangers(withheld: Iterable[Mapping[str, str]], entries: int) -> str | Non
 
 
 def _new_members_unseated(
-    sitting: Mapping[str, Senator], last: Collection[str], seated: Collection[str], held: bool
+    committee: str, sitting: Mapping[str, Senator], seated: Collection[str], published: _Published
 ) -> str | None:
     """Why the committee's new members do not show its subcommittees to be this Congress's, or ``None``."""
-    if not last:
-        return "no seat on it in the last Congress is published, so nothing shows who is new"
+    before, known = published.members[committee], published.known[committee]
+    if 4 * len(before) < 3 * len(sitting):
+        return f"only {len(before)} of its members in the last Congress are published, against {len(sitting)} now"
+    if before <= sitting.keys():
+        return "nobody has left it since the last Congress"
     new = {
-        party: [who for who, senator in sitting.items() if senator.party == party and who not in last]
+        party: [who for who, senator in sitting.items() if senator.party == party and who not in known]
         for party in ("D", "R")
     }
     if not any(new.values()):
         return "nobody on it is new since the last Congress"
-    counts = new_seats_unproved(new, seated, held)
+    counts = new_seats_unproved(new, seated, committee in published.subcommittees)
     return f"new members with a subcommittee seat: {counts}" if counts else None
 
 
@@ -261,19 +279,19 @@ def subcommittee_seats(
     committee's alone. None of them raises.
     """
     senators = _Senators(roster.senators, members)
-    held, last = _published(prior_file, congress)
+    published = _published(prior_file, congress)
     sitting: dict[str, dict[str, Senator]] = defaultdict(dict)
     for senator in roster.senators:
         for assignment in senator.committees:
             sitting[assignment.system_code][senator.bioguide_id] = senator
-    expected = {code: set(subs) for code, subs in held.items()}
+    expected = {code: set(subs) for code, subs in published.subcommittees.items()}
     for row in committees:
         if row["parent_system_code"] and row["is_current"] == "true":
             expected.setdefault(str(row["parent_system_code"]), set()).add(str(row["system_code"]))
 
     found = SubcommitteeSeats()
     unanswered, stopped = 0, False
-    for parent in sorted({*sitting, *held}):
+    for parent in sorted({*sitting, *published.subcommittees}):
         code = parent.removesuffix("00").upper()
         if stopped:
             found.files[code] = {"outcome": NOT_ASKED}
@@ -295,12 +313,12 @@ def subcommittee_seats(
         if not entries:
             outcome, reason = ALL_EMPTY if file.subcommittees else NO_SUBCOMMITTEES, None
         else:
+            seated = {senator.bioguide_id for _, _, senator in seats}
             reason = (
                 _own_list_differs(file, senators, sitting[parent])
                 or _strangers(withheld, entries)
-                or _new_members_unseated(sitting[parent], last[parent], {senator.bioguide_id for _, _, senator in seats},
-                                         bool(held.get(parent)))
-            )  # fmt: skip
+                or _new_members_unseated(parent, sitting[parent], seated, published)
+            )
             outcome = UNPROVED if reason else ACCEPTED
         if outcome == ACCEPTED:
             found.replaced.add((str(congress), parent))

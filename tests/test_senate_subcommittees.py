@@ -211,12 +211,12 @@ def test_a_name_seats_only_the_senator_it_spells(printed, bioguide, reason):
 # --------------------------------------------------------------------------- a night
 
 #: Agriculture and Judiciary in two Congresses. Two senators stay on Agriculture, one leaves it for Judiciary, one
-#: leaves the Senate; one of each party joins it.
+#: leaves both and the Senate; one of each party joins Agriculture.
 PEOPLE = {
     "STAYR": "Ada Stay,AL,R", "STAYD": "Ben Stay,CA,D", "MOVED": "Cy Move,AK,R", "GONED": "Di Gone,CO,D",
     "NEWR1": "Ed New,FL,R", "NEWD1": "Flo New,GA,D", "JUDGE": "Gus Judge,IA,R",
 }  # fmt: skip
-OLD_SEATS = {"SSAF": ["STAYR", "STAYD", "MOVED", "GONED"], "SSJU": ["JUDGE"], "SSVA": ["STAYR"]}
+OLD_SEATS = {"SSAF": ["STAYR", "STAYD", "MOVED", "GONED"], "SSJU": ["JUDGE", "GONED"], "SSVA": ["STAYR"]}
 NEW_SEATS = {"SSAF": ["STAYR", "STAYD", "NEWR1", "NEWD1"], "SSJU": ["JUDGE", "MOVED"], "SSVA": ["STAYR"]}
 OLD_FILES = {
     "SSAF": {"SSAF00": OLD_SEATS["SSAF"], "SSAF13": ["STAYR", "GONED", "MOVED"], "SSAF14": ["STAYD"]},
@@ -301,7 +301,9 @@ def published(
 #: Every earlier Congress's directory rows, so no edition is asked for, with the subcommittees the files name too.
 EARLIER = [held(str(c), "STAYR", code, congress_basis="directory-manual" if c == 118 else "directory")
            for c in range(113, 119) for code in ("ssaf00", "ssaf13")]  # fmt: skip
-LAST = published("118", {"SSAF": ["MOVED"], "SSJU": ["GONED"], "SSVA": ["STAYR"]}, {"SSAF": {"SSAF13": ["MOVED"]}})
+#: The rest of the 118th's. Agriculture and Judiciary have each lost someone since, and gained someone.
+LAST = published("118", {"SSAF": ["MOVED", "JUDGE"], "SSJU": ["GONED", "STAYD"], "SSVA": ["STAYR"]},
+                 {"SSAF": {"SSAF13": ["MOVED"]}})  # fmt: skip
 
 
 class Night:
@@ -519,19 +521,54 @@ def test_a_new_list_of_the_committee_does_not_vouch_for_its_subcommittees(night,
     assert "SSAF13" not in done.subcommittees("120")
 
 
+#: Judiciary with the same four members in both Congresses, and so the same file.
+SAME = ["JUDGE", "STAYR", "STAYD", "MOVED"]
+UNCHANGED = {"SSJU": {"SSJU00": SAME, "SSJU01": SAME}}
+
+
 @pytest.mark.parametrize("known", [False, True], ids=["first-files", "seats-already-published"])
-@pytest.mark.parametrize("missing", ["the-committees", "both"])
-def test_without_the_last_congresss_seats_its_list_is_not_the_new_ones(night, missing, known):
-    """January 3 and after: Judiciary has the same one member in both Congresses, and her last seats aren't published."""
-    gone = ("ssju00", "ssju01") if missing == "both" else ("ssju00",)
-    prior = [row for row in HELD_119 if row["congress"] != "119" or row["system_code"] not in gone]
-    seats, held_120 = NEW_SEATS | {"SSJU": ["JUDGE"]}, {"SSJU": {"SSJU02": ["JUDGE"]}} if known else {}
-    done = night(NEW_DAY, seats=seats, files=NEW_FILES | {"SSJU": OLD_FILES["SSJU"]},
-                 prior=[*prior, *published("120", seats, held_120)])  # fmt: skip
+@pytest.mark.parametrize(
+    ("kept", "reason"),
+    [
+        ([], "only 0 of its members in the last Congress are published, against 4 now"),
+        ([held("119", "JUDGE", "ssju01")], "only 0 of its members in the last Congress are published, against 4 now"),
+        ([held("119", "JUDGE", "ssju00")], "only 1 of its members in the last Congress are published, against 4 now"),
+        ([held("119", who, "ssju00") for who in SAME[:3]], "nobody has left it since the last Congress"),
+        (published("119", {"SSJU": SAME}, UNCHANGED), "nobody has left it since the last Congress"),
+    ],
+    ids=["no-row", "one-subcommittee-row", "one-committee-row", "one-member-missing", "every-row"],
+)
+def test_an_unchanged_committees_old_file_is_never_the_new_ones(night, kept, reason, known):
+    """January 3 and after: Judiciary's file is still the 119th's. The fewer of its 119th rows are published, the more
+    of the members who stayed look new."""
+    seats, held_120 = NEW_SEATS | {"SSJU": SAME}, {"SSJU": {"SSJU02": ["JUDGE"]}} if known else {}
+    others = [row for row in HELD_119 if (row["congress"], row["system_code"][:4]) != ("119", "ssju")]
+    done = night(NEW_DAY, seats=seats, files=NEW_FILES | UNCHANGED,
+                 prior=[*others, *kept, *published("120", seats, held_120)])  # fmt: skip
     assert done.subcommittees("120") == seated({"SSAF": NEW_FILES["SSAF"]} | held_120)
     assert done.outcomes == {"SSAF": ss.ACCEPTED, "SSJU": ss.UNPROVED, "SSVA": ss.NO_SUBCOMMITTEES}
     [warning] = done.warnings
-    assert ("no seat on it in the last Congress is published" if missing == "both" else "nobody on it is new") in warning
+    assert f"SSJU ({reason})" in warning
+
+
+@pytest.mark.parametrize(
+    ("missing", "of", "held_120", "lists", "outcome"),
+    [
+        (["STAYD"], "ssaf", {}, {}, ss.ACCEPTED),
+        (["STAYR", "STAYD"], "ssaf", NEW_FILES, {"SSAF13": ["STAYR"], "SSAF14": ["STAYD"]}, ss.UNPROVED),
+        (["STAYR"], "ssaf00", NEW_FILES, {"SSAF13": ["STAYR"], "SSAF14": ["STAYD"]}, ss.UNPROVED),
+    ],
+    ids=["one-of-four", "two-of-four-and-the-old-lists", "ones-committee-row-and-the-old-lists"],
+)
+def test_a_member_whose_last_seats_are_missing_vouches_for_no_old_list(night, missing, of, held_120, lists, outcome):
+    """Most of the last members must be published, or those who stayed would pass for new and vouch for the old lists
+    under a new one of the committee. A subcommittee row is enough to know someone by."""
+    prior = [row for row in HELD_119
+             if (row["congress"], row["system_code"][:len(of)]) != ("119", of) or row["bioguide_id"] not in missing]
+    done = night(NEW_DAY, seats=NEW_SEATS, files=NEW_FILES | {"SSAF": NEW_FILES["SSAF"] | lists},
+                 prior=[*prior, *published("120", NEW_SEATS, held_120)])  # fmt: skip
+    assert done.outcomes["SSAF"] == outcome
+    assert done.subcommittees("120") == seated(NEW_FILES)
 
 
 def test_once_published_one_seated_new_member_is_enough(night):
