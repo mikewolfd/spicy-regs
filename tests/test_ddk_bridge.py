@@ -3951,6 +3951,45 @@ def test_refresh_drops_only_the_reviewed_links_that_ddk_names(monkeypatch, tmp_p
     assert attempts == [set()]
 
 
+def test_refresh_drops_reviewed_derived_eavs_irs990_joins_and_still_blocks_unreviewed(
+    monkeypatch, tmp_path: Path
+) -> None:
+    from importlib import import_module
+
+    from spicy_regs import ddk_federation
+
+    pytest.importorskip("ddk")
+    coded = import_module("ddk.documents").CodedError
+    reviewed = {
+        "urn:ddk:federation:derived:ec40fe78944fe4e2",
+        "urn:ddk:federation:derived:99003da5cf133172",
+    }
+    assert set(ddk_federation.REVIEWED_DERIVED_JOINS) == reviewed
+    published, attempts = set(reviewed), []
+
+    def refresh(federation_url, output, *, storage, allowed_origins, allow_removed_joins=frozenset()):
+        attempts.append(set(allow_removed_joins))
+        if unreviewed := sorted(published - set(allow_removed_joins)):
+            raise coded("CATALOG-FEDERATION", f"Removed or changed joins need review: {unreviewed}")
+        return {"status": "checked"}
+
+    monkeypatch.setattr(import_module("ddk.federation_refresh"), "refresh_published_federation", refresh)
+    ddk_federation.main(["--output", str(tmp_path)])
+    assert attempts == [set(), reviewed]
+
+    # An unreviewed derived join still stops the refresh, alone or alongside the reviewed joins.
+    unreviewed = "urn:ddk:federation:derived:0000000000000000"
+    for links in ({unreviewed}, {*reviewed, unreviewed}):
+        published = links
+        with pytest.raises(coded, match="need review"):
+            ddk_federation.main(["--output", str(tmp_path)])
+
+    # Once both links are gone, no removal permission is sent.
+    published, attempts[:] = set(), []
+    ddk_federation.main(["--output", str(tmp_path)])
+    assert attempts == [set()]
+
+
 def test_ddk_federation_main_discovers_published_profile_without_wheel_rebuild(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
