@@ -99,7 +99,7 @@ def test_obligations_award_totals_outlays_and_locations_have_distinct_grains(tmp
     assert json.loads(raw["raw_cells_json"])["total_outlayed_amount_for_overall_award"] == ""
 
 
-@pytest.mark.parametrize("loan_type", ["07", "08"])
+@pytest.mark.parametrize("loan_type", ["07", "08", "F003", "F004"])
 def test_loan_obligations_distinguish_unreported_from_zero(tmp_path, loan_type):
     loan = {
         **ROW,
@@ -262,9 +262,93 @@ def test_full_capture_replay_generation_empty_and_tamper_controls(tmp_path, monk
 
 def test_exact_large_decimal_is_not_a_float():
     assert str(money("9007199254740993.01")) == "9007199254740993.01"
+    assert str(money("1.167218176E7")) == "11672181.76"
+    assert str(money("-7.8668959119E8")) == "-786689591.19"
+    assert str(money("2E7")) == "20000000"
+    assert str(money("1E-2")) == "0.01"
     assert money("") is None
-    with pytest.raises(ValueError):
-        money("NaN")
+    for bad in ("NaN", "Infinity", "1.2345E1", "1E-3", "1E36", "1E999999999", "1.0000000000000000000000000000000000000001E2"):
+        with pytest.raises(ValueError):
+            money(bad)
+
+
+def test_gsdm_fy2026_assistance_codes_and_contract_mod_snapshots(tmp_path):
+    # Build FY2026 GSDM assistance (F001 grant + F003 direct loan) and multi-mod FPDS contracts.
+    raw = tmp_path / "raw"
+    evidence = CaptureEvidence(tmp_path / "acquire", "usaspending-awards", archive_root=raw)
+    gsdm_rows = [
+        {**ROW, "action_date": "2025-10-15", "action_date_fiscal_year": "2026", "assistance_type_code": "F001"},
+        {
+            **ROW,
+            "assistance_transaction_unique_key": "T-LOAN",
+            "assistance_award_unique_key": "A-LOAN",
+            "award_id_fain": "DENALI-LOAN",
+            "action_date": "2025-10-16",
+            "action_date_fiscal_year": "2026",
+            "assistance_type_code": "F003",
+            "federal_action_obligation": "",
+            "total_obligated_amount": "",
+        },
+    ]
+    # Multi-modification FPDS contract where total_dollars_obligated advances per modification
+    # (and includes scientific notation >= $10M): transactions keep reported values, summary leaves
+    # conflicting award-wide obligated amount NULL rather than guessing while keeping exact FY sum.
+    contract_rows = [
+        _contract(
+            contract_transaction_unique_key="M0",
+            modification_number="0",
+            federal_action_obligation="10000000.00",
+            total_dollars_obligated="1.0E7",
+        ),
+        _contract(
+            contract_transaction_unique_key="M1",
+            modification_number="P00001",
+            federal_action_obligation="1672181.76",
+            total_dollars_obligated="1.167218176E7",
+        ),
+    ]
+    selections = [
+        _retain(evidence, gsdm_rows, "assistance", 2026, "513"),
+        _retain(evidence, contract_rows, "contracts", 2026, "097"),
+    ]
+    evidence.finish()
+    artifact, _ = build(selections, tmp_path / "candidate", archive_root=raw)
+    root = tmp_path / "candidate/generation"
+    verify_generation(root, expected_pin=artifact.pin, verify_pages=True)
+    awards_rows = {
+        r["award_key"]: r
+        for r in pq.ParquetFile(root / "usaspending_awards/fiscal_year=2026/part-000000.parquet").read().to_pylist()
+    }
+    assert awards_rows["A1"]["selected_fy_obligations"] == Decimal("100.01")
+    assert awards_rows["A-LOAN"]["selected_fy_obligations"] is None
+    assert awards_rows["CONT_AWD_01"]["selected_fy_obligations"] == Decimal("11672181.76")
+    assert awards_rows["CONT_AWD_01"]["publisher_overall_award_obligated_amount"] is None
+    assert awards_rows["CONT_AWD_01"]["publisher_overall_award_outlayed_amount"] == Decimal("37.25")
+    tx_rows = {
+        r["transaction_key"]: r
+        for r in pq.ParquetFile(
+            root / "usaspending_transactions/fiscal_year=2026/part-000000.parquet"
+        ).read().to_pylist()
+    }
+    assert tx_rows["M0"]["publisher_overall_award_obligated_amount"] == Decimal("10000000.00")
+    assert tx_rows["M1"]["publisher_overall_award_obligated_amount"] == Decimal("11672181.76")
+    assert tx_rows["T1"]["award_type_code"] == "F001"
+    assert tx_rows["T-LOAN"]["award_type_code"] == "F003"
+    # Conflicting outlays on a contract award still refuse cleanly.
+    bad_ev = CaptureEvidence(tmp_path / "bad-acquire", "usaspending-awards", archive_root=raw)
+    bad_sel = _retain(
+        bad_ev,
+        [
+            _contract(contract_transaction_unique_key="M0", total_outlayed_amount_for_overall_award="10.00"),
+            _contract(contract_transaction_unique_key="M1", total_outlayed_amount_for_overall_award="20.00"),
+        ],
+        "contracts",
+        2026,
+        "097",
+    )
+    bad_ev.finish()
+    with pytest.raises(ValueError, match="disagree"):
+        build([bad_sel], tmp_path / "bad-candidate", archive_root=raw)
 
 
 def test_refreshed_full_version_replaces_cohort_instead_of_appending(tmp_path):

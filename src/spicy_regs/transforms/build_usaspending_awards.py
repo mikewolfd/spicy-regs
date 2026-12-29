@@ -7,7 +7,7 @@ import re
 from contextlib import nullcontext
 from dataclasses import dataclass
 from datetime import date
-from decimal import Decimal
+from decimal import Context, Decimal, DecimalException, Inexact, InvalidOperation, Overflow, Rounded
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import BinaryIO
@@ -124,16 +124,38 @@ SCHEMAS = {
 }
 
 
+_PLAIN_MONEY_RE = re.compile(r"-?[0-9]+(?:\.[0-9]{1,2})?")
+_SCI_MONEY_RE = re.compile(r"-?[0-9]+(?:\.[0-9]+)?[eE][+-]?[0-9]+")
+_MONEY_CONTEXT = Context(prec=40, traps=[Inexact, Rounded, Overflow, InvalidOperation])
+
+
 def money(raw: str, *, required: bool = False) -> Decimal | None:
     """Exact signed USD, retaining blank as unknown without rounding."""
     if raw == "" and not required:
         return None
-    if not re.fullmatch(r"-?[0-9]+(?:\.[0-9]{1,2})?", raw):
-        raise ValueError("USAspending money must be a literal decimal with at most two fractional digits")
-    value = Decimal(raw)
-    if value.copy_abs() >= Decimal("1e36"):
-        raise ValueError("USAspending money exceeds DECIMAL(38,2)")
-    return value
+    if _PLAIN_MONEY_RE.fullmatch(raw):
+        try:
+            value = _MONEY_CONTEXT.create_decimal(raw)
+        except DecimalException:
+            raise ValueError("USAspending money exceeds DECIMAL(38,2)") from None
+        if value.copy_abs() >= Decimal("1e36"):
+            raise ValueError("USAspending money exceeds DECIMAL(38,2)")
+        return value
+    if _SCI_MONEY_RE.fullmatch(raw):
+        try:
+            value = _MONEY_CONTEXT.normalize(_MONEY_CONTEXT.create_decimal(raw))
+        except Overflow:
+            raise ValueError("USAspending money exceeds DECIMAL(38,2)") from None
+        except DecimalException:
+            raise ValueError("USAspending money must be a literal decimal with at most two fractional digits") from None
+        if value.copy_abs() >= Decimal("1e36"):
+            raise ValueError("USAspending money exceeds DECIMAL(38,2)")
+        exponent = value.as_tuple().exponent
+        if not isinstance(exponent, int) or exponent < -2:
+            raise ValueError("USAspending money must be a literal decimal with at most two fractional digits")
+        quantum = Decimal("0.01") if exponent < 0 else Decimal(1)
+        return value.quantize(quantum, context=_MONEY_CONTEXT)
+    raise ValueError("USAspending money must be a literal decimal with at most two fractional digits")
 
 
 @dataclass
@@ -175,7 +197,9 @@ def _events(archive):
         raise ValueError("Transaction has no matching member")
 
 
-_ASSISTANCE_TYPES = {f"{n:02d}" for n in range(2, 12)}
+# Legacy FABS codes (02-11) plus FY2026+ GSDM codes (F001-F010) from fedspendingtransparency/usaspending-api.
+_ASSISTANCE_TYPES = {f"{n:02d}" for n in range(2, 12)} | {f"F{n:03d}" for n in range(1, 11)}
+_LOAN_ASSISTANCE_TYPES = frozenset({"07", "08", "F003", "F004"})
 _PRIME_REQUIRED = {
     "total_outlayed_amount_for_overall_award",
     "recipient_uei",
@@ -239,7 +263,7 @@ def _transaction(raw, base):
         if code not in _ASSISTANCE_TYPES:
             raise ValueError("Transaction type differs from the selected award family")
         # A loan's face value and subsidy cost are separate measures, never fallback obligations.
-        obligation_required = code not in {"07", "08"}
+        obligation_required = code not in _LOAN_ASSISTANCE_TYPES
     else:
         code = _contract_type(raw)
         obligation_required = raw["award_or_idv_flag"] == "AWARD"
@@ -349,18 +373,31 @@ def _summarize(transactions: Path, awards: Path):
         ).fetchone():
             raise ValueError("Repeated transaction identity. Do not combine archive revisions")
         # A blank and a known value disagree, including blank versus known zero.
-        conflicts = " OR ".join(
-            f"min({c}) <> max({c}) OR count({c}) NOT IN (0, count(*))" for c, _ in TOTALS + PRIME_IDS
+        # In FPDS contract CSVs, total_dollars_obligated is a per-modification cumulative snapshot that
+        # legitimately changes across modifications; keep strict award-wide constancy for assistance totals,
+        # overall outlays, and prime award identifiers, and leave conflicting contract snapshots NULL on the
+        # award summary while preserving every reported value on usaspending_transactions.
+        strict_columns = [("publisher_overall_award_outlayed_amount", MONEY)] + PRIME_IDS
+        strict_checks = [
+            f"min({c}) <> max({c}) OR count({c}) NOT IN (0, count(*))" for c, _ in strict_columns
+        ]
+        strict_checks.append(
+            "(min(award_family) = 'assistance' AND ("
+            "min(publisher_overall_award_obligated_amount) <> max(publisher_overall_award_obligated_amount) "
+            "OR count(publisher_overall_award_obligated_amount) NOT IN (0, count(*))))"
         )
+        conflicts = " OR ".join(strict_checks)
         if db.execute(
             f"SELECT 1 FROM actions GROUP BY archive_sha256, award_key HAVING {conflicts} LIMIT 1"
         ).fetchone():
             raise ValueError("Award-wide totals or identifiers disagree across transactions")
-        # Never attribute the whole award to one of several funding agencies or performance districts.
+        # Never attribute the whole award to one of several funding agencies, districts, or contract snapshots.
+        stable_columns = [("publisher_overall_award_obligated_amount", MONEY)] + JOINS
         stable = ", ".join(
-            f"CASE WHEN count({c}) = count(*) AND min({c}) = max({c}) THEN min({c}) END AS {c}" for c, _ in JOINS
+            f"CASE WHEN count({c}) = count(*) AND min({c}) = max({c}) THEN min({c}) END AS {c}"
+            for c, _ in stable_columns
         )
-        constants = ", ".join(f"min({c}) AS {c}" for c, _ in COMMON + TOTALS + PRIME_IDS)
+        constants = ", ".join(f"min({c}) AS {c}" for c, _ in COMMON + strict_columns)
         # Count every action. SUM includes reported zeros and stays NULL when no action reports an amount.
         query = f"""
             SELECT {constants}, award_key, count(*) AS selected_transaction_count,
