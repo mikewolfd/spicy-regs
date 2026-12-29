@@ -9,6 +9,7 @@ import pyarrow.parquet as pq
 import pytest
 
 from spicy_regs.pipelines.opm_plumbook import build as build_plum_pipeline
+from spicy_regs.pipelines.opm_plumbook import main as plum_main
 from spicy_regs.transforms.build_opm_plumbook import TABLE, build_opm_plumbook, published_ids, with_departures
 
 SPA_URL = "https://www.opm.gov/about-us/open-government/plum-reporting/plum-data-2024.csv"
@@ -80,6 +81,7 @@ def test_opm_plumbook_pipeline_with_pdf_crosscheck(tmp_path: Path, monkeypatch: 
 
     rows = pq.read_table(out_dir / "generation" / f"{TABLE}.parquet").to_pylist()
     assert len(rows) == 2
+    assert all(row["edition_year"] is None and row["source_edition"] == SPA_URL for row in rows)
     by_type = {r["appointment_type"]: r for r in rows}
     assert set(by_type) == {"PAS", "SC"}
     assert by_type["PAS"]["is_senior_publishable"] is True
@@ -160,3 +162,105 @@ def test_a_rebuild_keeps_the_ids_of_the_published_table(tmp_path: Path) -> None:
     extra = {**records[0], "source_locator": {**records[0]["source_locator"], "ordinal": 9}}
     with pytest.raises(ValueError, match="row 9 is not in the published table"):
         build_opm_plumbook([*records, extra], tmp_path / "extra", keep_ids=ids)
+
+
+def test_six_printed_editions_keep_their_dates_sources_and_distinct_positions(tmp_path: Path) -> None:
+    import hashlib
+
+    from spicy_regs.transforms.build_opm_plumbook import SCHEMA
+
+    dates = {
+        2004: "2004-11-22",
+        2008: "2008-11-12",
+        2012: "2012-12-01",
+        2016: "2016-12-01",
+        2020: "2020-12-01",
+        2024: "2024-11-12",
+    }
+    books = tmp_path / "books"
+    books.mkdir()
+    originals = {}
+    for year in reversed(dates):
+        body = _minimal_pdf(
+            [
+                f"Policy and Supporting Positions {year}",
+                "AGENCY: Department of Energy",
+                "Secretary | Sam Secretary | PAS",
+                "Counsel | Pat Counsel | PA",
+                "Director | Dana Director | NA",
+                "Assistant | Alex Assistant | SC",
+                "Career Deputy | Pat Career | CA",
+                "Acting Secretary | Career Incumbent (acting) | PAS",
+                "Vacant Post | Vacant | PA",
+            ]
+        )
+        (books / f"GPO-PLUMBOOK-{year}.pdf").write_bytes(body)
+        originals[year] = "sha256:" + hashlib.sha256(body).hexdigest()
+
+    def generate(name: str) -> Path:
+        build_plum_pipeline(books, tmp_path / name, source_format="govinfo_editions", observed_at=OBSERVED_AT)
+        return tmp_path / name / "generation" / f"{TABLE}.parquet"
+
+    first = generate("first")
+    plum_main(
+        [
+            "--source",
+            str(books),
+            "--source-format",
+            "govinfo_editions",
+            "--observed-at",
+            OBSERVED_AT,
+            "--output-dir",
+            str(tmp_path / "second"),
+        ]
+    )
+    assert first.read_bytes() == (tmp_path / "second" / "generation" / first.name).read_bytes()
+    table = pq.read_table(first)
+    assert table.schema == SCHEMA
+    rows = table.to_pylist()
+    assert len(rows) == len({row["position_record_id"] for row in rows}) == 24
+    assert {(row["edition_year"], row["appointment_type"]) for row in rows} == {
+        (year, code) for year in dates for code in ("PAS", "PA", "NA", "SC")
+    }
+    for row in rows:
+        year = row["edition_year"]
+        package = f"GPO-PLUMBOOK-{year}"
+        assert row["source_edition"] == package
+        assert row["publication_date"] == dates[year]
+        assert row["is_senior_publishable"] == (row["appointment_type"] != "SC")
+        locator = json.loads(row["source_locator_json"])
+        assert locator["request_url"] == f"https://www.govinfo.gov/content/pkg/{package}/pdf/{package}.pdf"
+        assert locator["response_sha256"] == originals[year]
+        assert locator["edition_year"] == year and locator["page"] == 1
+        assert locator["line"] > 0
+
+    (books / "GPO-PLUMBOOK-2024.pdf").unlink()
+    with pytest.raises(FileNotFoundError, match="GPO-PLUMBOOK-2024"):
+        generate("incomplete")
+    assert not (tmp_path / "incomplete" / f"{TABLE}.parquet").exists()
+    (books / "GPO-PLUMBOOK-2024.pdf").write_bytes(_minimal_pdf(["AGENCY: Energy", "Career Deputy | Pat Career | CA"]))
+    with pytest.raises(ValueError, match="2024 yielded no occupied political positions"):
+        generate("empty-edition")
+
+
+@pytest.mark.parametrize(
+    ("change", "reason"),
+    [
+        ({"incumbent_name": "Career Incumbent (acting)"}, "career"),
+        ({"position_status": "Vacant"}, "vacant"),
+        ({"edition_year": 2016}, "edition"),
+        ({"publication_date": "2024-11-12"}, "edition"),
+    ],
+)
+def test_planted_political_row_must_agree_with_its_status_and_edition(tmp_path: Path, change: dict, reason: str):
+    from spicy_docs.sources.opm_plumbook import parse_plum_csv
+
+    _, [row], _ = parse_plum_csv(
+        b"Agency,Title,Name,Appt\nEnergy,Secretary,Sam Secretary,PAS\n",
+        source_url="https://www.opm.gov/plum-2020.csv",
+        observed_at=OBSERVED_AT,
+        edition_year=2020,
+    )
+    with pytest.raises(ValueError, match=reason):
+        build_opm_plumbook([row, {**row, **change}], tmp_path)
+    assert not (tmp_path / f"{TABLE}.parquet").exists()
