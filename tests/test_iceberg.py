@@ -743,6 +743,19 @@ def test_is_transient_catalog_error_ignores_non_http_errors() -> None:
     assert not iceberg._is_transient_catalog_error(duckdb.CatalogException("HTTP 500 in a table name"))
 
 
+class _Uncloseable:
+    """The shared local catalog behind a connection that a retry may close."""
+
+    def __init__(self, con) -> None:
+        self._con, self.seen = con, []
+
+    def execute(self, sql, *args):
+        return self._con.execute(sql, *args)
+
+    def close(self) -> None:
+        pass
+
+
 class _FailFirstCatalogMerges:
     """Hand out local-catalog connections whose first ``n`` uses fail like R2's 500 mid-MERGE."""
 
@@ -779,6 +792,46 @@ def test_merge_comments_retries_transient_catalog_error(tmp_path, local_catalog,
     assert changed == 1
     assert flaky.connects == 3
     assert local_catalog.execute(f"SELECT count(*) FROM {iceberg._qualified(COMMENT)}").fetchone()[0] == 1
+
+
+CONFLICT = (
+    "TransactionContext Error: Failed to commit: Failed to commit Iceberg transaction: Request to 'commit' returned a "
+    "non-200 status code (Conflict_409).\n message: CatalogCommitConflicts, context: { expected: 1, found: 2 } => "
+    "Requirement failed: Branch or tag `main`'s snapshot has changed"
+)
+
+
+def test_merge_comments_rereads_the_table_after_a_commit_conflict(tmp_path, local_catalog, monkeypatch) -> None:
+    """The 2026-12-29 sweep stopped here: another commit landed between the merge's read and its commit."""
+    monkeypatch.setattr(iceberg.time, "sleep", lambda _s: None)
+    table = iceberg._qualified(COMMENT)
+    seed, staging = tmp_path / "seed", tmp_path / "staging"
+    monkeypatch.setattr(iceberg, "_connect", lambda: _Uncloseable(local_catalog))
+    _write_comment_staging(seed, "EPA", [_comment("EPA-1-0001", "EPA-1", "EPA", "2025-01-01")])
+    iceberg.merge_comments(seed, COMMENT)
+    _write_comment_staging(staging, "EPA", [
+        _comment("EPA-1-0001", "EPA-1", "EPA", "2025-02-01"), _comment("EPA-1-0002", "EPA-1", "EPA", "2025-02-01"),
+    ])
+    commits = []
+
+    class ConflictOnce(_Uncloseable):
+        def execute(self, sql, *args):
+            if sql == "COMMIT" and any("MERGE INTO" in s for s in self.seen):
+                commits.append(sql)
+                if len(commits) == 1:
+                    raise duckdb.TransactionException(CONFLICT)
+            self.seen.append(sql)
+            return super().execute(sql, *args)
+
+    monkeypatch.setattr(iceberg, "_connect", lambda: ConflictOnce(local_catalog))
+    assert iceberg.merge_comments(staging, COMMENT) == 2
+    assert len(commits) == 2
+    rows = local_catalog.execute(f"SELECT comment_id, modify_date FROM {table} ORDER BY 1").fetchall()
+    assert rows == [("EPA-1-0001", "2025-02-01"), ("EPA-1-0002", "2025-02-01")]
+
+
+def test_other_transaction_errors_are_not_retried() -> None:
+    assert not iceberg._is_transient_catalog_error(duckdb.TransactionException("Current transaction is aborted"))
 
 
 def test_merge_comments_gives_up_after_max_attempts(tmp_path, local_catalog, monkeypatch) -> None:
