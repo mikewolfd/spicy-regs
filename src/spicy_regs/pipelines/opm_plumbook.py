@@ -86,7 +86,6 @@ def build(
                     read_plum_file(crosscheck_pdf_path),
                     source_url=crosscheck_pdf_url,
                     observed_at=observed_at,
-                    publication_date=scope["publication_date"],
                 )
                 retain(crosscheck_pdf_path, pdf_scope, "opm-plum-govinfo-pdf-crosscheck")
                 crosscheck_report = crosscheck_spa_against_pdf(rows, pdf_rows)

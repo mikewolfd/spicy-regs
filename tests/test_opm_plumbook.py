@@ -44,7 +44,22 @@ def _minimal_pdf(lines: list[str]) -> bytes:
     return bytes(out)
 
 
-def test_opm_plumbook_pipeline_with_pdf_crosscheck(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("snapshot_date", ["2024-12-01", "2025-12-01", "2026-06-15"])
+def test_opm_plumbook_pipeline_with_pdf_crosscheck(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, snapshot_date: str
+) -> None:
+    from spicy_docs.sources import opm_plumbook
+
+    compare = opm_plumbook.crosscheck_spa_against_pdf
+    matched_counts = []
+
+    def check_pdf_date(spa_rows, pdf_rows):
+        assert {row["publication_date"] for row in pdf_rows} == {"2024-11-12"}
+        report = compare(spa_rows, pdf_rows)
+        matched_counts.append(report["matched_count"])
+        return report
+
+    monkeypatch.setattr(opm_plumbook, "crosscheck_spa_against_pdf", check_pdf_date)
     monkeypatch.setenv("SPICYGOV_RAW_ROOT", str(tmp_path / "raw"))
     csv_path = tmp_path / "plum-2024.csv"
     csv_path.write_bytes(
@@ -73,14 +88,16 @@ def test_opm_plumbook_pipeline_with_pdf_crosscheck(tmp_path: Path, monkeypatch: 
         source_url=SPA_URL,
         source_format="opm_spa_csv",
         observed_at=OBSERVED_AT,
-        publication_date="2024-12-01",
+        publication_date=snapshot_date,
         crosscheck_pdf_path=pdf_path,
         crosscheck_pdf_url=PDF_URL,
     )
     assert artifact.pin.artifact_digest
+    assert matched_counts == [2]
 
     rows = pq.read_table(out_dir / "generation" / f"{TABLE}.parquet").to_pylist()
     assert len(rows) == 2
+    assert {row["publication_date"] for row in rows} == {snapshot_date}
     assert all(row["edition_year"] is None and row["source_edition"] == SPA_URL for row in rows)
     by_type = {r["appointment_type"]: r for r in rows}
     assert set(by_type) == {"PAS", "SC"}
