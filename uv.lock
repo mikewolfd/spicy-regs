@@ -347,6 +347,15 @@ requires-dist = [
 provides-extras = ["all", "conformance", "dev", "federation", "mcp", "quality-cli", "rdf", "s3"]
 
 [[package]]
+name = "defusedxml"
+version = "0.7.1"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/0f/d5/c66da9b79e5bdb124974bfe172b4daf3c984ebd9c2a06e2b8a4dc7331c72/defusedxml-0.7.1.tar.gz", hash = "sha256:1bb3032db185915b62d7c6209c5a8792be6a32ab2fedacc84e01b52c51aa3e69", size = 75520 }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/07/6c/aa3f2f849e01cb6a001cd8554a88d4c77c5c1a31c95bdf1cf9301e6d9ef4/defusedxml-0.7.1-py2.py3-none-any.whl", hash = "sha256:a352e7e428770286cc899e2542b6cdaedb2b4953ff269a210103ec58f6198a61", size = 25604 },
+]
+
+[[package]]
 name = "deltatrack"
 version = "0.1.0"
 source = { path = "vendor/deltatrack-0.1.0-py3-none-any.whl" }
@@ -400,6 +409,15 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/4f/98/6549769f158126fa64fd6c1ac2eb59a18282146c939867a3eb31b7c1db07/duckdb-1.5.5-cp312-cp312-manylinux_2_26_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:7a6d2d11859d82a936ebdcb30ce3d8a1cbb3e990bff05c12abb9b54c44fa7bd1", size = 21510909 },
     { url = "https://files.pythonhosted.org/packages/af/b7/5753b41d3124838f868f9f523362812d9fc45409e9e4dd70dcbb0a25826e/duckdb-1.5.5-cp312-cp312-win_amd64.whl", hash = "sha256:ddfbdb096c11d51ee22492397d342c90a82e62c5d09961477895934d0a25372f", size = 13168544 },
     { url = "https://files.pythonhosted.org/packages/5c/28/44b679c7d46245f8398feae7edac959d1b83d4eb143e25b3fce0630b78bd/duckdb-1.5.5-cp312-cp312-win_arm64.whl", hash = "sha256:2725d2b9ace3a4e75d72fc5a239f6a44b502c580edadb8fb2676db772c5f9282", size = 13988684 },
+]
+
+[[package]]
+name = "et-xmlfile"
+version = "2.0.0"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/d3/38/af70d7ab1ae9d4da450eeec1fa3918940a5fafb9055e934af8d6eb0c2313/et_xmlfile-2.0.0.tar.gz", hash = "sha256:dab3f4764309081ce75662649be815c4c9081e88f0837825f90fd28317d4da54", size = 17234 }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/c1/8b/5fe2cc11fee489817272089c4203e679c63b570a5aaeb18d852ae3cbba6a/et_xmlfile-2.0.0-py3-none-any.whl", hash = "sha256:7a91720bc756843502c3b7504c77b8fe44217c85c537d85037f0f536151b2caa", size = 18059 },
 ]
 
 [[package]]
@@ -1096,6 +1114,18 @@ source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/69/1b/077b508e3e500e1629d366249c3ccb32f95e50258b231705c09e3c7a4366/olefile-0.47.zip", hash = "sha256:599383381a0bf3dfbd932ca0ca6515acd174ed48870cbf7fee123d698c192c1c", size = 112240 }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/17/d3/b64c356a907242d719fc668b71befd73324e47ab46c8ebbbede252c154b2/olefile-0.47-py2.py3-none-any.whl", hash = "sha256:543c7da2a7adadf21214938bb79c83ea12b473a4b6ee4ad4bf854e7715e13d1f", size = 114565 },
+]
+
+[[package]]
+name = "openpyxl"
+version = "3.1.5"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "et-xmlfile" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/3d/f9/88d94a75de065ea32619465d2f77b29a0469500e99012523b91cc4141cd1/openpyxl-3.1.5.tar.gz", hash = "sha256:cf0e3cf56142039133628b5acffe8ef0c12bc902d2aadd3e0fe5878dc08d1050", size = 186464 }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/c0/da/977ded879c29cbd04de313843e76868e6e13408a94ed6b987245dc7c8506/openpyxl-3.1.5-py2.py3-none-any.whl", hash = "sha256:5282c12b107bffeef825f4617dc029afaf41d0ea60823bbb665ef3079dc79de2", size = 250910 },
 ]
 
 [[package]]
@@ -1863,8 +1893,8 @@ wheels = [
 
 [[package]]
 name = "spicy-docs"
-version = "0.85.0+readers.20261228.2"
-source = { path = "vendor/spicy_docs-0.85.0+readers.20261228.2-py3-none-any.whl" }
+version = "0.85.0+readers.20261229.1"
+source = { path = "vendor/spicy_docs-0.85.0+readers.20261229.1-py3-none-any.whl" }
 dependencies = [
     { name = "inflate64" },
     { name = "jsonschema" },
@@ -1872,7 +1902,7 @@ dependencies = [
     { name = "spicy-docs-citations" },
 ]
 wheels = [
-    { filename = "spicy_docs-0.85.0+readers.20261228.2-py3-none-any.whl", hash = "sha256:c0b0a26957911a3a996f39f8072f2a190acb96de069583cbddd30758f56891a2" },
+    { filename = "spicy_docs-0.85.0+readers.20261229.1-py3-none-any.whl", hash = "sha256:cf4b362bb23d8b58dc0ad44e136117de105dfe470ef2475ebe868118ef0de9d2" },
 ]
 
 [package.optional-dependencies]
@@ -1907,6 +1937,14 @@ word = [
     { name = "olefile" },
     { name = "striprtf" },
 ]
+workbooks = [
+    { name = "defusedxml" },
+    { name = "openpyxl" },
+]
+xlsx = [
+    { name = "defusedxml" },
+    { name = "openpyxl" },
+]
 yaml = [
     { name = "pyyaml" },
 ]
@@ -1917,6 +1955,8 @@ requires-dist = [
     { name = "beautifulsoup4", marker = "extra == 'record-speeches'", specifier = "==4.14.3" },
     { name = "boto3", marker = "extra == 'acquisition'" },
     { name = "congressionalrecord", marker = "extra == 'record-speeches'", specifier = "==2.3.0" },
+    { name = "defusedxml", marker = "extra == 'workbooks'", specifier = ">=0.7,<1" },
+    { name = "defusedxml", marker = "extra == 'xlsx'", specifier = ">=0.7,<1" },
     { name = "deltatrack", marker = "extra == 'bill-diff'", specifier = "==0.1.0" },
     { name = "docling", extras = ["ocrmac", "rapidocr"], marker = "extra == 'pdf-docling'", specifier = "==2.131.0" },
     { name = "duckdb", marker = "extra == 'courtlistener-local'", specifier = ">=1.5.5,<2" },
@@ -1933,6 +1973,8 @@ requires-dist = [
     { name = "mlx-vlm", marker = "platform_machine == 'arm64' and sys_platform == 'darwin' and extra == 'pdf-mlx'", specifier = "==0.7.0" },
     { name = "ocrmac", marker = "sys_platform == 'darwin' and extra == 'pdf-apple'", specifier = ">=1.0.1,<2" },
     { name = "olefile", marker = "extra == 'word'", specifier = "==0.47" },
+    { name = "openpyxl", marker = "extra == 'workbooks'", specifier = "==3.1.5" },
+    { name = "openpyxl", marker = "extra == 'xlsx'", specifier = "==3.1.5" },
     { name = "pillow", marker = "extra == 'pdf'", specifier = ">=12,<13" },
     { name = "polars", marker = "extra == 'public-table'" },
     { name = "pyarrow", marker = "extra == 'courtlistener-local'" },
@@ -1947,7 +1989,7 @@ requires-dist = [
     { name = "tqdm", marker = "extra == 'acquisition'" },
     { name = "warcio", marker = "extra == 'acquisition'", specifier = "==1.7.5" },
 ]
-provides-extras = ["acquisition", "bill-diff", "courtlistener-local", "html", "pdf", "pdf-apple", "pdf-docling", "pdf-gemini", "pdf-mlx", "pdf-openai", "pdf-pypdf", "pdf-rapidocr", "public-table", "reconstruct", "record-speeches", "word", "yaml"]
+provides-extras = ["acquisition", "bill-diff", "courtlistener-local", "html", "pdf", "pdf-apple", "pdf-docling", "pdf-gemini", "pdf-mlx", "pdf-openai", "pdf-pypdf", "pdf-rapidocr", "public-table", "reconstruct", "record-speeches", "word", "workbooks", "xlsx", "yaml"]
 
 [[package]]
 name = "spicy-docs-citations"
@@ -2007,7 +2049,7 @@ source-readers = [
     { name = "pypdf" },
     { name = "rulespec-artifacts" },
     { name = "smart-open", extra = ["s3"] },
-    { name = "spicy-docs", extra = ["acquisition", "bill-diff", "courtlistener-local", "html", "pdf", "pdf-pypdf", "word", "yaml"] },
+    { name = "spicy-docs", extra = ["acquisition", "bill-diff", "courtlistener-local", "html", "pdf", "pdf-pypdf", "word", "workbooks", "xlsx", "yaml"] },
 ]
 
 [package.dev-dependencies]
@@ -2033,7 +2075,7 @@ source-readers = [
     { name = "pypdf" },
     { name = "rulespec-artifacts" },
     { name = "smart-open", extra = ["s3"] },
-    { name = "spicy-docs", extra = ["acquisition", "bill-diff", "courtlistener-local", "html", "pdf", "pdf-pypdf", "word", "yaml"] },
+    { name = "spicy-docs", extra = ["acquisition", "bill-diff", "courtlistener-local", "html", "pdf", "pdf-pypdf", "word", "workbooks", "xlsx", "yaml"] },
 ]
 
 [package.metadata]
@@ -2060,7 +2102,7 @@ requires-dist = [
     { name = "rulespec-artifacts", marker = "extra == 'source-readers'", path = "vendor/rulespec_artifacts-1.1.4-py3-none-any.whl" },
     { name = "sentence-transformers", marker = "extra == 'embed'" },
     { name = "smart-open", extras = ["s3"], marker = "extra == 'source-readers'", specifier = "==8.0.1" },
-    { name = "spicy-docs", extras = ["acquisition", "html", "pdf", "pdf-pypdf", "bill-diff", "courtlistener-local", "word", "yaml"], marker = "extra == 'source-readers'", path = "vendor/spicy_docs-0.85.0+readers.20261228.2-py3-none-any.whl" },
+    { name = "spicy-docs", extras = ["acquisition", "html", "pdf", "pdf-pypdf", "bill-diff", "courtlistener-local", "word", "workbooks", "xlsx", "yaml"], marker = "extra == 'source-readers'", path = "vendor/spicy_docs-0.85.0+readers.20261229.1-py3-none-any.whl" },
     { name = "spicy-docs-citations", path = "vendor/spicy_docs_citations-1.2.3+ss.kew8.20261228.2-py3-none-any.whl" },
     { name = "torch", marker = "extra == 'embed'" },
     { name = "tqdm" },
@@ -2084,7 +2126,7 @@ source-readers = [
     { name = "pypdf", specifier = "==6.14.2" },
     { name = "rulespec-artifacts", path = "vendor/rulespec_artifacts-1.1.4-py3-none-any.whl" },
     { name = "smart-open", extras = ["s3"], specifier = "==8.0.1" },
-    { name = "spicy-docs", extras = ["acquisition", "html", "pdf", "pdf-pypdf", "bill-diff", "courtlistener-local", "word", "yaml"], path = "vendor/spicy_docs-0.85.0+readers.20261228.2-py3-none-any.whl" },
+    { name = "spicy-docs", extras = ["acquisition", "html", "pdf", "pdf-pypdf", "bill-diff", "courtlistener-local", "word", "workbooks", "xlsx", "yaml"], path = "vendor/spicy_docs-0.85.0+readers.20261229.1-py3-none-any.whl" },
 ]
 
 [[package]]
