@@ -7,6 +7,7 @@ from io import BytesIO
 import json
 from pathlib import Path
 import shutil
+from zipfile import ZIP_DEFLATED, ZipFile
 
 import httpx
 import pyarrow as pa
@@ -242,18 +243,20 @@ def test_reviewed_reference_is_bound_to_source_versions_and_review_bytes(selecte
         house.build(changed, tmp_path / "changed-review")
 
 
-def _synthetic_index_zip(year: int, entries: list[tuple[str, str, str, str, str, str]]) -> bytes:
-    from zipfile import ZIP_DEFLATED, ZipFile
+def _index_zip(year: int, body: bytes) -> bytes:
+    buf = BytesIO()
+    with ZipFile(buf, "w", compression=ZIP_DEFLATED) as zf:
+        zf.writestr(f"{year}FD.txt", body)
+    return buf.getvalue()
 
+
+def _synthetic_index_zip(year: int, entries: list[tuple[str, str, str, str, str, str]]) -> bytes:
     header = "Prefix\tLast\tFirst\tSuffix\tFilingType\tStateDst\tYear\tFilingDate\tDocID\n"
     body_lines = [
         f"Hon.\t{last}\t{first}\t\t{ftype}\t{sd}\t{year}\t{fdate}\t{doc_id}"
         for first, last, ftype, sd, fdate, doc_id in entries
     ]
-    buf = BytesIO()
-    with ZipFile(buf, "w", compression=ZIP_DEFLATED) as zf:
-        zf.writestr(f"{year}FD.txt", (header + "\n".join(body_lines) + "\n").encode("utf-8"))
-    return buf.getvalue()
+    return _index_zip(year, (header + "\n".join(body_lines) + "\n").encode("utf-8"))
 
 
 def test_multi_year_indexes_and_configurable_ptr_batch_preserve_guards(tmp_path, monkeypatch):
@@ -505,6 +508,75 @@ def test_a_new_report_is_not_saved_from_another_filings_file(refresh):
     assert [(item["doc_id"], item["extraction_status"]) for item in summary["reports"]] == [("20030594", "native_layout")]
 
 
+def test_a_repeated_docid_keeps_every_filing_when_the_house_drops_one(tmp_path):
+    """The House's 2025 list names 10078188 twice, word for word. Then it names it once, then not at all."""
+    with ZipFile(FIXTURES / "2025FD.zip") as archive:
+        lines = archive.read("2025FD.txt").splitlines(keepends=True)
+    repeated = [number for number, line in enumerate(lines) if b"10078188" in line]
+    assert len(repeated) == 2 and lines[repeated[0]] == lines[repeated[1]]
+    refresh, lists_only = Refresh(tmp_path), {"today": date(2026, 1, 3), "newest": 0}
+    after = _synthetic_index_zip(2026, [])
+    build, _ = refresh(Clerk({2025: (FIXTURES / "2025FD.zip").read_bytes(), 2026: after}), **lists_only)
+    published = rows(build, house.INDEX)
+    for dropped in (1, 2):
+        refresh.publish(build)
+        gone = set(repeated[:dropped])
+        body = b"".join(line for number, line in enumerate(lines) if number not in gone)
+        build, summary = refresh(Clerk({2025: _index_zip(2025, body), 2026: after}), **lists_only)
+        kept = rows(build, house.INDEX)
+        assert len(kept) == 2935 and [row["doc_id"] for row in kept].count("10078188") == 2
+        assert sorted(kept, key=str) == sorted(published, key=str)
+        assert (summary["new_filings"], summary["unlisted_filings"]) == (0, dropped)
+
+    # The written tables are refused if one of the two goes missing in some other way.
+    filings = build / "candidate" / f"{house.INDEX}.parquet"
+    one = next(number for number, row in enumerate(kept) if row["doc_id"] == "10078188")
+    pq.write_table(pa.Table.from_pylist(kept[:one] + kept[one + 1:], house.SCHEMAS[house.INDEX]), filings)
+    with pytest.raises(ValueError, match=r"publish: 1 published filings lost, such as \(2025, '10078188'\)$"):
+        house.check_tables(build / "candidate", refresh.read_index)
+
+
+@pytest.mark.parametrize("before,now,after", [
+    # One of the two is corrected, or both are.
+    (["NY01", "NY01"], ["NY01", "NY02"], ["NY01", "NY02"]), (["NY01", "NY02"], ["NY03", "NY04"], ["NY03", "NY04"]),
+    # Two are gone and one is new, so one was withdrawn, but nothing says which.
+    (["NY01", "NY02"], ["NY03"], ["NY01", "NY02", "NY03"]), (["NY01", "NY01"], ["NY03"], ["NY01", "NY01", "NY03"]),
+    # One is corrected and the House lists it once more.
+    (["NY01"], ["NY02", "NY02"], ["NY02", "NY02"])])
+def test_an_entry_gives_way_only_to_a_new_one_for_the_same_docid(tmp_path, before, now, after):
+    def clerk(districts):
+        entries = [("Ada", "Annual", "C", district, "3/3/2026", "10000001") for district in districts]
+        return Clerk({2026: _synthetic_index_zip(2026, entries), 2027: _synthetic_index_zip(2027, [])})
+
+    refresh = Refresh(tmp_path)
+    build, _ = refresh(clerk(before))
+    refresh.publish(build)
+    build, _ = refresh(clerk(now))
+    assert sorted(row["state_district"] for row in rows(build, house.INDEX)) == after
+
+
+@pytest.mark.parametrize("held", [False, True], ids=["corrected-now", "corrected-earlier"])
+def test_a_report_that_moves_to_a_corrected_entry_takes_no_repeated_entry_with_it(refresh, held):
+    """The House lists 20030591 a second time, then corrects one of the two entries and drops the other."""
+    def clerk(*dates, reports=()):
+        entries = [(*SCHNEIDER, date, "20030591") for date in dates]
+        return Clerk({2026: _synthetic_index_zip(2026, entries), 2027: _synthetic_index_zip(2027, [])}, reports)
+
+    dates = ["7/1/2026", "7/9/2026", *(["7/2/2026"] if held else [])]
+    build, _ = refresh(clerk(*dates))
+    refresh.publish(build)
+    build, _ = refresh(clerk("7/2/2026", reports={(2026, "20030591"): READABLE}))
+    entries = {row["filing_date_raw"]: row["filing_id"] for row in rows(build, house.INDEX) if row["doc_id"] == "20030591"}
+    assert sorted(entries) == ["7/2/2026", "7/9/2026"]
+    assert [row["filing_id"] for row in rows(build, house.TRANSACTIONS)] == [entries["7/2/2026"]]
+
+    filings = build / "candidate" / f"{house.INDEX}.parquet"
+    left = [row for row in pq.read_table(filings).to_pylist() if row["filing_id"] != entries["7/9/2026"]]
+    pq.write_table(pa.Table.from_pylist(left, house.SCHEMAS[house.INDEX]), filings)
+    with pytest.raises(ValueError, match=r"publish: 1 published filings lost, such as \(2026, '20030591'\)$"):
+        house.check_tables(build / "candidate", refresh.read_index)
+
+
 def test_a_named_report_is_read_again_and_a_reviewed_link_holds_it_to_its_version(refresh, monkeypatch):
     """Naming a saved report replaces its rows, and its IDs change only if the House replaced the file."""
     published = house.published_rows(refresh.read_index)
@@ -579,8 +651,7 @@ def test_a_build_that_lost_published_rows_is_refused(refresh, monkeypatch):
                    2027: _synthetic_index_zip(2027, [])})
     with monkeypatch.context() as patched:
         patched.setattr(house, "_keep_published", lambda *tables: None)
-        with pytest.raises(ValueError, match="2 published filings lost from house_disclosure_filings.*2 published "
-                                             "filings lost from house_disclosure_reports"):
+        with pytest.raises(ValueError, match="2 published filings lost.*2 published reports lost.*1 published readings lost"):
             refresh(clerk)
     build, _ = refresh(clerk)
     trades, reports = (build / "candidate" / f"{name}.parquet" for name in (house.TRANSACTIONS, house.REPORTS))
@@ -590,6 +661,5 @@ def test_a_build_that_lost_published_rows_is_refused(refresh, monkeypatch):
     # The same loss with the report's own count to match: a refused reading in place of a readable one.
     refused = [{**row, "extraction_status": "refused", "transaction_count": 0} for row in pq.read_table(reports).to_pylist()]
     pq.write_table(pa.Table.from_pylist(refused, house.SCHEMAS[house.REPORTS]), reports)
-    with pytest.raises(ValueError, match=r"publish: 1 published readings lost from house_disclosure_reports, "
-                                         r"such as \(2026, '20030591'\)$"):
+    with pytest.raises(ValueError, match=r"publish: 1 published readings lost, such as \(2026, '20030591'\)$"):
         house.check_tables(build / "candidate", refresh.read_index)

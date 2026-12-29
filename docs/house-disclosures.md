@@ -16,10 +16,14 @@ What a refresh does with what is already published:
 
 | The House's list | The published tables |
 | --- | --- |
-| Repeats an entry | Keep the row and its IDs, even when the entry moved to another line |
+| Still has an entry | Keep the row and its IDs, even when the entry moved to another line |
 | Adds an entry | Gain a row and, for a PTR, its report |
 | Corrects an entry | Read the report again; the old entry and report stay until that works |
 | Drops an entry | Keep the entry and its report |
+
+Some lists have the same DocID on several lines, and each line is its own row. An
+old line is taken as corrected only when a new one for its DocID replaces it. If
+more lines are gone than are new, the old ones all stay.
 
 A PTR is left out, with a warning on the run, when its file is missing, broken or
 another filing's, or when it names the filer or district differently than the
