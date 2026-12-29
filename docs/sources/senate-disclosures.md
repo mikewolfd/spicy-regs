@@ -24,6 +24,35 @@ uv run python -m spicy_regs.pipelines.senate_disclosures build \
   --captures /new/run/capture/captures.json --output /new/run/tables
 ```
 
+### Add a filing year
+
+A build replaces both tables, so give it every year they should hold. Capture
+each year on its own, then repeat `--captures`:
+
+```sh
+uv run python -m spicy_regs.pipelines.senate_disclosures build \
+  --captures /run/2025/captures.json --captures /run/2026/captures.json \
+  --read-index /mirror/publication.v2/<sha>.json --output /new/run/tables
+```
+
+With `--read-index`, a build that leaves out a published year stops. Without it
+nothing checks, so always pass it when replacing the published tables. An
+amendment filed in a later year is matched to its original when both years are
+in the build. For a year still in progress, capture it again after December 31
+with `--prior-captures` to pick up the last filings.
+
+### Why this isn't scheduled
+
+Before the Senate shows any report, a person has to tick "I understand the
+prohibitions on obtaining and use of financial disclosure reports." Those rules
+([5 U.S.C. 13107(c)](https://www.law.cornell.edu/uscode/text/5/13107)) forbid
+using a report for an unlawful purpose, for a commercial purpose (news media
+informing the public excepted), to set a credit rating, or to ask for money.
+The notice doesn't mention automated collection either way (read 2026-12-29).
+`--accept-use-restrictions` ticks that box, so the person who answers for the
+use should pass it, each time. Don't put it in a workflow or a script that runs
+unattended.
+
 The capture retains exact originals through `CaptureEvidence` and the central raw
 archive. Each response is bounded, protected reads use the shared transport,
 and a run has request, byte and wall limits. A failure retains
