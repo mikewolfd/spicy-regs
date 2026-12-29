@@ -212,7 +212,7 @@ def _public_columns(catalog: Mapping[str, Any], alias: str) -> list[str]:
     for dataset in catalog["datasets"]:
         if dataset["alias"] == alias:
             try:
-                return query.disclosed_dataset_columns({**catalog, "audience": "public"}, dataset)
+                return query.disclosed_dataset_columns({**catalog, "audience": "public"}, dataset) or []
             except query.CatalogError:  # DDK's answer for a dataset that is withheld.
                 break
     return []
