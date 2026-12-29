@@ -409,7 +409,8 @@ def _keep_published(tables, published, unmatched):
     A report stays until its filing is read again, and a filing stays when the House no longer lists it. A filing whose
     line the House corrected gives way to the corrected line, but not before its report has been read under that line.
     The House lists some DocIDs more than once. When more of a DocID's lines are gone than are new, some were withdrawn
-    and nothing says which, so they all stay. A new review of the same two filings replaces the earlier one.
+    and nothing says which, so they all stay. A new review of the same two filings replaces the earlier one. A link
+    names their DocIDs but not their years, and the House has listed one DocID, 9110829, under each of 2008 to 2012.
     """
     read = set(map(_filing_key, tables[REPORTS]))
     reports = [row for row in published[REPORTS] if _filing_key(row) not in read]
@@ -423,8 +424,10 @@ def _keep_published(tables, published, unmatched):
         key = _filing_key(row)
         return row["filing_id"] in held or (row["filing_id"] not in moved and gone[key] > new[key])
 
+    filing = {row["report_id"]: _filing_key(row) for row in (*published[REPORTS], *tables[REPORTS])}
+
     def pair(link):
-        return link["original_doc_id"], link["amended_doc_id"]
+        return filing.get(link["original_report_id"]), filing.get(link["amended_report_id"])
 
     reviewed = set(map(pair, tables[LINKS]))
     tables[INDEX] += filter(stays, unmatched)
@@ -590,7 +593,8 @@ def candidate(selection, output_dir, evidence, *, store, published=None):
 
 
 def check_tables(directory, read_index=None):
-    """Refuse written tables that lost a published filing, report or reading, repeat an ID or disagree with their counts.
+    """Refuse written tables that lost a published filing, report, reading or amendment link, repeat an ID or disagree
+    with their counts.
 
     This reads the files back with SQL and shares no code with the merge, so it sees the merge's own mistakes. It
     counts a DocID as often as the House listed it.
@@ -600,7 +604,7 @@ def check_tables(directory, read_index=None):
     from spicy_regs.sources.publication import parquet_scan
 
     scans = {name: parquet_scan([str(Path(directory) / (name + ".parquet"))]) for name in SCHEMAS}
-    was = {name: parquet_scan([str(path)]) for name in (INDEX, REPORTS)
+    was = {name: parquet_scan([str(path)]) for name in (INDEX, REPORTS, LINKS)
            if (path := published_table(read_index, FAMILY, name + ".parquet")) is not None}
     problems = []
     with duckdb.connect() as con:
@@ -616,10 +620,19 @@ def check_tables(directory, read_index=None):
             moved = f"""{key} {was[REPORTS]} o JOIN {scans[REPORTS]} r USING (index_year, doc_id)
                 WHERE o.filing_id NOT IN (SELECT filing_id FROM {scans[INDEX]})
                     AND r.filing_id IN (SELECT filing_id FROM {was[INDEX]})"""
-            for what, before, after in (("filings", was[INDEX], f"{scans[INDEX]} UNION ALL {moved}"),
-                                        ("reports", was[REPORTS], scans[REPORTS]),
-                                        ("readings", f"{was[REPORTS]} {readable}", f"{scans[REPORTS]} {readable}")):
-                lost = con.sql(f"{key} {before} EXCEPT ALL ({key} {after}) ORDER BY ALL").fetchall()
+
+            def linked(tables):
+                return f"""SELECT DISTINCT o.index_year, o.doc_id, a.index_year, a.doc_id FROM {tables[LINKS]}
+                    JOIN {tables[REPORTS]} o ON o.report_id = original_report_id
+                    JOIN {tables[REPORTS]} a ON a.report_id = amended_report_id"""
+
+            for what, before, after in (
+                ("filings", f"{key} {was[INDEX]}", f"{key} {scans[INDEX]} UNION ALL {moved}"),
+                ("reports", f"{key} {was[REPORTS]}", f"{key} {scans[REPORTS]}"),
+                ("readings", f"{key} {was[REPORTS]} {readable}", f"{key} {scans[REPORTS]} {readable}"),
+                ("amendment links", linked(was), linked(scans)),
+            ):
+                lost = con.sql(f"{before} EXCEPT ALL ({after}) ORDER BY ALL").fetchall()
                 if lost:
                     problems.append(f"{len(lost)} published {what} lost, such as {lost[0]}")
         # A PDF that is encrypted or over the page limit is counted but not read page by page.

@@ -37,8 +37,8 @@ The run stops and the published tables stay as they are when:
 - a list is missing, except this year's list during January;
 - fewer than a quarter of ten or more new reports can be read, which means the
   House changed its form;
-- the new tables lack a published filing, report or reading, repeat an ID, or
-  disagree with their own counts;
+- the new tables lack a published filing, report, reading or amendment link,
+  repeat an ID, or disagree with their own counts;
 - another build was published in the meantime.
 
 A manual run does the same without publishing, unless `skip_upload` is turned

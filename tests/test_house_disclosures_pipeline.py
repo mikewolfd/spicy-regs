@@ -602,6 +602,45 @@ def test_a_new_review_replaces_the_one_of_a_report_that_the_house_replaced(tmp_p
     assert new["original_report_id"] != old["original_report_id"] and new["review_sha256"] != old["review_sha256"]
 
 
+@pytest.mark.parametrize("years", [(2026, 2026), (2026, 2025), (2025, 2026)], ids=["both", "original", "amendment"])
+def test_a_review_of_reused_docids_leaves_the_other_years_link(tmp_path, years):
+    """The House lists two DocIDs in 2025 and again in 2026. The link between 2025's two filings is published. A new
+    review links 2026's two, or one of them and the other DocID's filing of 2025."""
+    refresh, documents = Refresh(tmp_path), {"20030591": READABLE, "20030594": LATER}
+    filed = {2025: ("7/1/2025", "8/1/2025"), 2026: ("1/2/2026", "1/3/2026")}
+    clerk = Clerk({year: _synthetic_index_zip(year, [(*SCHNEIDER, *line) for line in zip(dates, documents)])
+                   for year, dates in filed.items()},
+                  {(year, doc): body for year in filed for doc, body in documents.items()})
+
+    def review(*years):
+        run, captures = refresh.capture(clerk, today=date(2026, 1, 5), doc_ids=[*zip(years, documents)])
+        house.build(_reviewed(captures, run, filed=filed[years[0]][0]), run / "build", archive_root=refresh.raw,
+                    read_index=refresh.read_index)  # fmt: skip
+        return run / "build"
+
+    def links(build):
+        of, found = {report["report_id"]: report["index_year"] for report in rows(build, house.REPORTS)}, rows(build, house.LINKS)
+        by_years = {(of[link["original_report_id"]], of[link["amended_report_id"]]): link for link in found}
+        assert len(by_years) == len(found)
+        return by_years
+
+    first = review(2025, 2025)
+    refresh.publish(first)
+    second = review(*years)
+    old, both = links(first)[2025, 2025], links(second)
+    assert both.keys() == {(2025, 2025), years} and both[2025, 2025] == old
+
+    refresh.publish(second)
+    third = review(2025, 2025)
+    again = links(third)
+    assert again.keys() == both.keys() and again[years] == both[years]
+    assert again[2025, 2025]["review_sha256"] != old["review_sha256"]
+
+    pq.write_table(pa.Table.from_pylist([again[years]], house.SCHEMAS[house.LINKS]), third / "candidate" / f"{house.LINKS}.parquet")
+    with pytest.raises(ValueError, match=r"publish: 1 published amendment links lost, such as \(2025, '20030591', 2025, '20030594'\)$"):
+        house.check_tables(third / "candidate", refresh.read_index)
+
+
 def test_a_named_report_is_read_again_and_a_reviewed_link_holds_it_to_its_version(refresh, monkeypatch):
     """Naming a saved report replaces its rows, and its IDs change only if the House replaced the file."""
     published = house.published_rows(refresh.read_index)
