@@ -5823,15 +5823,16 @@ tables:
       either (nine placeholders on 2026-09-19). Only a file captured this run
       replaces its chamber's rows; a chamber whose file was not established
       keeps its prior rows. A Senate committee's list of its subcommittees
-      states no Congress, date or member ID. It is used only when everyone on
-      it sits on the committee and the committee's new members have
-      subcommittee seats, so last Congress's list is not taken for this one's.
-      The Senate empties these lists when a Congress begins and fills each
-      again when its committee organizes. Until then the committee has no
-      subcommittee rows for that Congress, or keeps older ones than its other
-      rows (`observed_at`). A listed name is matched to the one senator in
-      office with that name, state and party; a name that fits none, or
-      several, has no row. On these rows `is_subcommittee` is `true`,
+      states no Congress, date or member ID. It is used only when it names
+      exactly the senators on the committee, everyone on its subcommittees is
+      one of them, and the committee's new members have subcommittee seats, so
+      last Congress's list is not taken for this one's. A listed name is
+      matched to the one senator in office with that name, state and party. If
+      it fits none, or several, the list is not used. The Senate empties these
+      lists when a Congress begins and fills each again when its committee
+      organizes. Until its list can be used, a committee has no subcommittee
+      rows for that Congress, or keeps older ones than its other rows
+      (`observed_at`). On these rows `is_subcommittee` is `true`,
       `file_date` is empty, `position` is empty for a plain member, and an
       Independent has the party they sit with (`D`), where their committee's
       row says `I`. These lists name a committee's leaders on the subcommittees

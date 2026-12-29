@@ -54,7 +54,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "`file` when the file states that Congress itself (the House file does), `caller` when it states none and the caller supplied it (the Senate file states only its update date), `directory` when the row is from a Congressional Directory edition, whose package MODS states the Congress, `directory-manual` when it is from a reviewed one-off reading of an edition's PDF."
+          "description": "`file` when the file states that Congress itself (the House file does), `caller` when it states none and the caller supplied it (the Senate's files state none), `directory` when the row is from a Congressional Directory edition, whose package MODS states the Congress, `directory-manual` when it is from a reviewed one-off reading of an edition's PDF."
         },
         {
           "name": "session",
@@ -80,7 +80,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Which file the seat came from: house or senate; for a directory row, the member's chamber."
+          "description": "Which chamber's file the seat came from: house or senate; for a directory row, the member's chamber."
         },
         {
           "name": "system_code",
@@ -141,7 +141,7 @@
               "value": "BOOLEAN"
             }
           ],
-          "description": "true for a House subcommittee seat; the Senate file lists full committees only."
+          "description": "true for a subcommittee seat, false for a seat on the full committee, in both chambers. The current Senate's subcommittee seats come from each committee's own list, its other seats from the Senate file."
         },
         {
           "name": "parent_system_code",
@@ -222,7 +222,7 @@
           ],
           "primaryKey": true,
           "primaryKeyPosition": 3,
-          "description": "The member's bioguide id, which both files state; the key's target is members.bioguide_id.",
+          "description": "The member's bioguide id; the key's target is members.bioguide_id. The House and Senate files state it. A Senate committee's own list does not: on a current Senate subcommittee seat it is the id of the one senator in office with the listed name, state and party. A directory row's is from the edition's member record, else from member terms.",
           "logicalTypeOptions": {
             "pattern": "^[A-Z][0-9]{6}$"
           }
@@ -238,7 +238,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "The Senate file's own LIS id for the senator; the crosswalk table stays the LIS crosswalk."
+          "description": "The Senate file's own LIS id for the senator, also on a subcommittee seat, whose own list gives none; empty on House and directory rows. The crosswalk table stays the LIS crosswalk."
         },
         {
           "name": "name_last",
@@ -277,7 +277,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "The member's party as the file states it."
+          "description": "The member's party as the file states it. On a current Senate subcommittee seat an Independent has the party they sit with (`D`), as their committee's own list prints it, not `I`."
         },
         {
           "name": "state",
@@ -362,7 +362,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "The seat's stated role, verbatim: the House leadership attribute or the Senate position attribute. A directory row's role is normalized (Chairman becomes Chair); see position_basis."
+          "description": "The seat's stated role, verbatim: the House leadership attribute or the Senate position attribute; empty for a plain member. A directory row's role is normalized (Chairman becomes Chair); see position_basis."
         },
         {
           "name": "source_granule",
@@ -453,7 +453,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "The date the file states for itself: the House publish-date or the Senate lastUpdate date; for a directory row, the edition's dateIssued."
+          "description": "The date the file states for itself: the House publish-date or the Senate lastUpdate date; for a directory row, the edition's dateIssued. Empty on a current Senate subcommittee seat, whose own list states no date."
         },
         {
           "name": "observed_at",
@@ -1372,7 +1372,7 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "e2e2bb492e7a87207fc31382d9975900119ca8abdd4c338ec29ee733281f9b73"
+      "value": "31dcb60949a2bcb03691892d11f1d0620354d43eb3b2af57a87687946012b2e1"
     },
     {
       "vendor": "spicy-regs",
