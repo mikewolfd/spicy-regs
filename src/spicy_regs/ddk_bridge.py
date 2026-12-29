@@ -32,7 +32,7 @@ import re
 import sys
 import tempfile
 from types import MappingProxyType
-from typing import Any, NotRequired, TypedDict, TypeGuard, TypeVar
+from typing import Any, NotRequired, Protocol, TypedDict, TypeGuard, TypeVar
 import urllib.error
 from urllib.parse import urlsplit
 import urllib.request
@@ -563,7 +563,14 @@ def _all_derivations() -> tuple[dict[str, str], ...]:
     return tuple(merged)
 
 
-def _publisher_discovery(tables: Iterable[CollectedTable]) -> dict[str, Any]:
+class _TableIdentity(Protocol):
+    @property
+    def family(self) -> str: ...
+    @property
+    def table_name(self) -> str: ...
+
+
+def _publisher_discovery(tables: Iterable[_TableIdentity]) -> dict[str, Any]:
     """Name the original sources ``explorer_sources.json`` states for each table.
 
     A table's own entry replaces its family's, as in ``explorer_metadata.build_bundle``.

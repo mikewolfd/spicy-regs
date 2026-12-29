@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import json
 import re
+from dataclasses import dataclass
 from hashlib import sha256
 from pathlib import Path
-from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -20,9 +20,15 @@ _PROJECT = "urn:spicy-regs:project:public"
 _HELD = "fec-reference-source-pages"
 
 
+@dataclass(frozen=True)
+class _TableRef:
+    family: str
+    table_name: str
+
+
 def _discovery() -> dict[str, Any]:
     tables = [
-        SimpleNamespace(family=family, table_name=name)
+        _TableRef(family=family, table_name=name)
         for family, names in odcs_contracts.FAMILY_TABLES.items()
         for name in names
     ]
