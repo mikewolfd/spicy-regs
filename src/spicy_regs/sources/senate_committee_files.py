@@ -3,7 +3,7 @@
 ``cvc_member_data.xml`` seats senators on full committees only. Each committee's own
 ``committee_memberships_<CODE>.xml`` lists the full committee and then every subcommittee, giving each senator's
 printed name, state, party and position. It states no Congress, no date and no member id, so
-:mod:`spicy_regs.transforms.senate_subcommittees` proves those or withholds the seat.
+:mod:`spicy_regs.transforms.senate_subcommittees` proves those or leaves the file out.
 
 A file can show no subcommittee seats in three ways, kept apart because they mean different things:
 
@@ -60,6 +60,7 @@ class ListedSubcommittee:
 
 @dataclass(frozen=True, slots=True)
 class CommitteeFile:
+    members: tuple[ListedSenator, ...]
     subcommittees: tuple[ListedSubcommittee, ...]
     capture: CapturedBodyResponse
 
@@ -90,8 +91,14 @@ def _listed(member: Element, label: str) -> ListedSenator:
     )
 
 
-def parse_committee_file(body: bytes, code: str) -> tuple[ListedSubcommittee, ...]:
-    """Every subcommittee ``code``'s file lists, the empty ones included.
+def _members(element: Element, label: str) -> tuple[ListedSenator, ...]:
+    members = _child(element, "members", label)
+    _only(members, {"member"}, label)
+    return tuple(_listed(member, label) for member in members)
+
+
+def parse_committee_file(body: bytes, code: str) -> tuple[tuple[ListedSenator, ...], tuple[ListedSubcommittee, ...]]:
+    """Who ``code``'s file lists on the committee, and every subcommittee it lists, the empty ones included.
 
     Another committee's file refuses, and so does one that lists a subcommittee twice or another committee's.
     """
@@ -110,10 +117,8 @@ def parse_committee_file(body: bytes, code: str) -> tuple[ListedSubcommittee, ..
         sub, name = _text(element, "committee_code", label), _text(element, "subcommittee_name", label)
         if sub is None or name is None or not re.fullmatch(rf"{code}(?!00)\d\d", sub) or sub in subcommittees:
             raise CommitteeRosterError(f"{label} lists {name!r} under the code {sub}, repeated or not its own")
-        members = _child(element, "members", label)
-        _only(members, {"member"}, label)
-        subcommittees[sub] = ListedSubcommittee(sub, name, tuple(_listed(member, label) for member in members))
-    return tuple(subcommittees.values())
+        subcommittees[sub] = ListedSubcommittee(sub, name, _members(element, label))
+    return _members(committee, label), tuple(subcommittees.values())
 
 
 class SenateCommitteeFileAcquirer(CommitteeRosterAcquirer):
@@ -124,7 +129,7 @@ class SenateCommitteeFileAcquirer(CommitteeRosterAcquirer):
         url = COMMITTEE_FILE_URL.format(code=code)
         with named_challenge(url, error_type=CommitteeRosterRefusedError, context_key=self.context_key):
             try:
-                subcommittees, capture = self.capture_validated(
+                lists, capture = self.capture_validated(
                     url,
                     media_types=MEDIA_TYPES,
                     parse=lambda response, _limit: parse_committee_file(response.body, code),
@@ -137,4 +142,4 @@ class SenateCommitteeFileAcquirer(CommitteeRosterAcquirer):
                 if answer is not None and answer.status_code == 302 and _NOT_FOUND_PAGE in answer.body:
                     raise CommitteeRosterUnavailableError(answer) from error
                 raise
-        return CommitteeFile(subcommittees, capture)
+        return CommitteeFile(*lists, capture)

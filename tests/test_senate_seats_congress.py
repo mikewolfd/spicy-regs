@@ -93,6 +93,16 @@ def test_the_old_congress_is_refreshed_to_its_last_day(tmp_path):
     }
 
 
+#: What ``member_terms`` holds until someone adds the new senators.
+NOT_YET = [term for term in TERMS if term[2] < "2027"]
+
+
+@pytest.mark.parametrize("terms", [TERMS, NOT_YET], ids=["terms-known", "new-senators-terms-missing"])
+def test_the_next_congresss_seats_do_not_replace_the_old_ones_early(tmp_path, capsys, terms):
+    assert senate(run(tmp_path, date(2027, 1, 2), NEW_FILE, terms=terms)) == {"119": HELD_119}
+    assert "Congress 119's seats (it seats NEWD, NEWR1, NEWR2, without a Senate term" in capsys.readouterr().out
+
+
 @pytest.mark.parametrize(
     ("day", "seats"),
     [(date(2027, 1, 3), OLD_FILE), (date(2027, 1, 4), OLD_FILE), (date(2027, 1, 17), MEMBERS_ONLY),
@@ -111,7 +121,7 @@ def test_the_new_seats_are_published_once_new_senators_have_them_and_the_old_one
     assert seats["120"] == {person: (code, "2027-01-20") for person, code in NEW_FILE.items() if code}
 
 
-@pytest.mark.parametrize("terms", [None, [term for term in TERMS if term[2] < "2027"]], ids=["absent", "not-updated"])
+@pytest.mark.parametrize("terms", [None, NOT_YET], ids=["absent", "not-updated"])
 def test_without_the_new_senators_terms_nothing_is_relabelled(tmp_path, terms):
     assert senate(run(tmp_path, date(2027, 1, 20), NEW_FILE, terms=terms)) == {"119": HELD_119}
 
@@ -136,8 +146,8 @@ PUBLISHED = [*PRIOR, *(held("120", person, code) for person, code in NEW_FILE.it
 @pytest.mark.parametrize(
     ("seats", "terms"),
     [(NEW_FILE | {"APPT": None}, [*TERMS, ("APPT", "Democrat", "2027-05-20", "2029-01-03")]),
-     (NEW_FILE | {"NEWD": None}, TERMS), (NEW_FILE, None)],
-    ids=["appointee-without-a-committee", "a-partys-only-new-senator-unassigned", "no-terms"],
+     (NEW_FILE | {"APPT": None}, TERMS), (NEW_FILE | {"NEWD": None}, TERMS), (NEW_FILE, None)],
+    ids=["appointee-without-a-committee", "or-a-term-yet", "a-partys-only-new-senator-unassigned", "no-terms"],
 )  # fmt: skip
 def test_once_published_the_new_seats_keep_updating(tmp_path, seats, terms):
     updated = seats | {"STAYR": "SSBU00"}

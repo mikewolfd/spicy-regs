@@ -65,6 +65,7 @@ import json
 import os
 from collections import Counter
 from collections.abc import Callable, Mapping
+from dataclasses import replace
 from datetime import date, timedelta
 from pathlib import Path
 from typing import Any, NamedTuple, Protocol
@@ -338,9 +339,16 @@ def _senate_seats_unproved(senators: Any, terms: list[dict], congress: int, toda
 
     Once this Congress's seats are published (``held``), one seated new senator is enough: a file gone back to the
     last Congress's has none, and a senator waiting for a committee no longer stops the others' updates.
+
+    And nobody the file seats may lack a Senate term that began before the Congress closed. That is a senator of the
+    next one, whose term ``member_terms`` may not have yet: on December 28, 2026 it had none that begins in 2027.
     """
-    first = congress_dates(congress)[0]
+    first, last = congress_dates(congress)
     opens = first.isoformat()
+    seated = {senator.bioguide_id for senator in senators if senator.committees}
+    begun = {term["bioguide_id"] for term in terms if term["term_start"] < last.isoformat()}
+    if terms and (early := sorted(seated - begun)):
+        return f"it seats {', '.join(early)}, without a Senate term in member_terms that began before it closed"
     joined_by = min(today, first + timedelta(days=CONGRESS_BOUNDARY_OVERLAP_DAYS)).isoformat()
     outgoing = {term["bioguide_id"] for term in terms if term["term_start"] < opens <= term["term_end"]}
     parties: dict[str, set[str]] = {}
@@ -351,7 +359,6 @@ def _senate_seats_unproved(senators: Any, terms: list[dict], congress: int, toda
     parties.pop("Independent", None)
     if not parties:
         return None if held else "member_terms names no new senator to tell by"
-    seated = {senator.bioguide_id for senator in senators if senator.committees}
     counts = new_seats_unproved(parties, seated, held)
     return None if counts is None else f"new senators with a committee: {counts}"
 
@@ -363,7 +370,8 @@ def _assignment_rows(
     """Today's seats from both chamber files; a file not established (or a refused Senate read with prior Senate rows)
     leaves its chamber's prior rows, and so does a Senate file whose seats are not shown to be this Congress's.
 
-    The Senate file comes back too once its seats are shown to be, which is what its committees' own files are read by.
+    The Senate file comes back too once its seats are shown to be, with the senators in office: it is what its
+    committees' own files are read against.
     """
     rows: list[dict] = []
     try:
@@ -429,11 +437,10 @@ def _assignment_rows(
         left = {term["bioguide_id"] for term in terms} - {
             term["bioguide_id"] for term in terms if term["term_end"] > opens
         }
+        for who in sorted(left & {senator.bioguide_id for senator in roster.senators}):
+            logger.warning("Committee assignments: {} left the Senate before Congress {}", who, congress)
+        roster = replace(roster, senators=tuple(s for s in roster.senators if s.bioguide_id not in left))
         for senator in roster.senators:
-            if senator.bioguide_id in left:
-                logger.warning("Committee assignments: {} left the Senate before Congress {}", senator.bioguide_id,
-                               congress)  # fmt: skip
-                continue
             for assignment in senator.committees:
                 rows.append(
                     shape_senate_assignment(
@@ -450,7 +457,11 @@ def _assignment_rows(
             len(roster.senators),
             len(rows) - before,
         )
-        return rows, roster
+        if terms:
+            return rows, roster
+        # Once published, the member file's own seats are updated even then; no other file can be held to it.
+        annotate("warning", "committee_assignments", "member_terms is not available to show whose Congress the Senate "
+                 "committees' own files are; their published subcommittee seats stand")  # fmt: skip
     return rows, None
 
 
@@ -611,7 +622,7 @@ def build_committee_rosters(
     replaced: set[tuple[str, str]] = set()
     if senate is not None and committee_files is not None:
         subcommittees = subcommittee_seats(
-            committee_files, senate, congress=congress, terms=terms, members=members, committees=committees.values(),
+            committee_files, senate, congress=congress, members=members, committees=committees.values(),
             prior_file=priors[ASSIGNMENTS], evidence=evidence,
         )  # fmt: skip
         assignment_rows += subcommittees.rows

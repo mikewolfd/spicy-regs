@@ -6,19 +6,24 @@ or date; nearly all are written again every morning, so ``Last-Modified`` says n
 once the member file is shown to hold this Congress's seats, and then each must answer two questions.
 
 **Who is this?** A printed name seats someone only when exactly one senator in office has its state, its party and,
-in ``members`` or the member file, that spelling of the name (:func:`_name_key`). Nothing nearer is tried: a name
-that fits nobody, or two senators, seats no one and is counted and reported.
+in ``members`` or the member file, that spelling of the name (:func:`_name_key`). Nothing nearer is tried.
 
-**Which Congress is this?** Every file is held to the member file's seats twice. Everyone on a subcommittee must sit
-on the committee: that is so of all 2,523 entries in 59 files of 2024-26, while each of 11 committees' lists either
-side of January 3, 2025 has one to eight people who were not on it in the other Congress. And the committee's new
-members must hold subcommittee seats, which only this Congress can have given them: the proof the member file itself
-gives (:func:`new_seats_unproved`).
+**Which Congress is this?** All three of these must hold, and one that cannot be checked does not:
 
-**A file that seats nobody removes nothing.** In January 2025 the Senate emptied every subcommittee list within days
-and filled each committee's again when it organized, in February to April (Internet Archive captures, read
-2026-12-28). Only an accepted file replaces its committee's rows, and only for this Congress; every other committee
-keeps what is published. Each file, subcommittee and name is accounted for in the ``senate-subcommittee-seats`` event.
+1. The file's own list of the committee is exactly who the member file seats there. Of the 12 committees with
+   subcommittees, every pair of a committee file and a member file from either side of January 3, 2025 differs (70 of
+   70), and 35 of 36 pairs within three weeks of each other in one Congress agree; in the other, Adam Schiff took Laphonza
+   Butler's seat between the two (Internet Archive captures of 2024-25 and the Senate's files of 2026-12-28).
+2. Everyone on its subcommittees is on the committee, as in all 2,523 entries of those files. A name that fits nobody
+   counts against the file too: it can be another Congress's senator, and without it the list would be one short.
+3. The committee's new members hold subcommittee seats, which only this Congress can have given them: the proof the
+   member file itself gives (:func:`new_seats_unproved`). Nobody with a published seat on the committee or one of its
+   subcommittees in the last Congress is new, so the last Congress's lists have nobody new on them.
+
+**A file that is not accepted removes nothing.** In January 2025 the Senate emptied every subcommittee list within
+days and filled each committee's again when it organized, in February to April. Only an accepted file replaces its
+committee's rows, and only for this Congress; every other committee keeps what is published. Each file, subcommittee
+and name is accounted for in the ``senate-subcommittee-seats`` event.
 """
 
 from __future__ import annotations
@@ -45,7 +50,6 @@ from spicy_docs.transport.credentials import scrub_credential
 
 from spicy_regs.phase_log import annotate
 from spicy_regs.sources.senate_committee_files import CommitteeFile, ListedSenator, ListedSubcommittee
-from spicy_regs.transforms.build_geo_crosswalks import congress_dates
 
 STAGE = "senate-committee-file"
 
@@ -55,12 +59,9 @@ ACCEPTED, NO_SUBCOMMITTEES, ALL_EMPTY = "accepted", "no subcommittees", "all sub
 UNPROVED, NO_FILE, UNREADABLE = "not shown to be this Congress's", "no file", "unreadable"
 REFUSED, UNANSWERED, NOT_ASKED = "refused", "unanswered", "not asked"
 
-#: Why a listed name seats no one.
+#: Why a listed name seats no one. Any but the last counts against its whole file.
 NOBODY, SEVERAL = "matches no senator in office", "matches more than one senator in office"
-TWICE, LEFT = "is listed twice on one subcommittee", "is no longer in office"
-OFF_COMMITTEE, ELSEWHEN = "is not on the committee", "held no seat in this Congress"
-#: One such name, and the whole list is another Congress's.
-ANOTHER_CONGRESS = (OFF_COMMITTEE, ELSEWHEN)
+OFF_COMMITTEE, TWICE = "is not on the committee", "is listed twice on one subcommittee"
 
 #: Unanswered files (three attempts each) after which the server is taken to be down.
 MAX_UNANSWERED = 2
@@ -106,8 +107,7 @@ def _name_key(name: str) -> tuple[str, str]:
 
 
 class _Known(NamedTuple):
-    bioguide_id: str
-    party: str | None
+    senator: Senator
     spellings: set[tuple[str, str]]
 
     def fits(self, name: str, initials: str, party: str | None) -> bool:
@@ -116,7 +116,7 @@ class _Known(NamedTuple):
         A middle initial may be missing on one side, never different. An Independent is printed under the party
         they sit with (Angus King and Bernie Sanders as ``D``).
         """
-        return (party == self.party or self.party not in ("D", "R")) and any(
+        return (party == self.senator.party or self.senator.party not in ("D", "R")) and any(
             name == known and (not initials or not theirs or initials == theirs) for known, theirs in self.spellings
         )
 
@@ -130,44 +130,23 @@ def _spellings(member: Mapping[str, Any]) -> set[tuple[str, str]]:
 
 
 class _Senators:
-    """Who a printed line can name: a senator in office, or one of the Congresses around it who seats no one."""
+    """The senators in office, by every spelling of their names."""
 
-    def __init__(self, roster: SenateCvc, terms: Iterable[Mapping[str, Any]],
-                 members: Mapping[str, Mapping[str, Any]], congress: int) -> None:  # fmt: skip
-        opens, closes = (day.isoformat() for day in congress_dates(congress))
-        recent = congress_dates(congress - 1)[0].isoformat()
-        latest: dict[str, Mapping[str, Any]] = {}
-        served: dict[str, bool] = {}
-        for term in terms:
-            if term["term_type"] == "sen" and term["term_end"] > recent:
-                who = term["bioguide_id"]
-                latest[who] = term
-                served[who] = served.get(who, False) or (term["term_start"] < closes and term["term_end"] > opens)
-        # The member file can still list a senator whose last term ended before this Congress.
-        self.in_office = {s.bioguide_id: s for s in roster.senators if served.get(s.bioguide_id, True)}
-        self.known: dict[tuple[str | None, str | None], list[_Known]] = defaultdict(list)
-        for who, senator in self.in_office.items():
-            spellings = _spellings(members.get(who, {})) | {_name_key(f"{senator.first} {senator.last}")}
-            self.known[None, senator.state].append(_Known(who, senator.party, spellings))
-        for who, term in latest.items():
-            if who not in self.in_office:
-                known = _Known(who, (term["term_party"] or "")[:1], _spellings(members.get(who, {})))
-                self.known[LEFT if served[who] else ELSEWHEN, term["term_state"]].append(known)
+    def __init__(self, senators: Iterable[Senator], members: Mapping[str, Mapping[str, Any]]) -> None:
+        self.known: dict[str | None, list[_Known]] = defaultdict(list)
+        for senator in senators:
+            spellings = _spellings(members.get(senator.bioguide_id, {})) | {_name_key(f"{senator.first} {senator.last}")}
+            self.known[senator.state].append(_Known(senator, spellings))
 
     def find(self, listed: ListedSenator) -> tuple[Senator | None, str | None]:
         """The one senator in office this line names, or ``None`` and why it names none."""
         name, initials = _name_key(f"{listed.first or ''} {listed.last or ''}")
-        for reason in (None, LEFT, ELSEWHEN):
-            found = [k.bioguide_id for k in self.known[reason, listed.state] if k.fits(name, initials, listed.party)]
-            if found:
-                if reason is None and len(found) == 1:
-                    return self.in_office[found[0]], None
-                return None, reason or SEVERAL
-        return None, NOBODY
+        found = [known.senator for known in self.known[listed.state] if known.fits(name, initials, listed.party)]
+        return (found[0], None) if len(found) == 1 else (None, SEVERAL if found else NOBODY)
 
 
 def _published(prior_file: Path | None, congress: int) -> tuple[dict[str, set[str]], dict[str, set[str]]]:
-    """This Congress's published subcommittees by committee, and who sat on each full committee in the last one."""
+    """By committee, this Congress's published subcommittees, and who sat on it or on one of them in the last one."""
     subcommittees: dict[str, set[str]] = defaultdict(set)
     last: dict[str, set[str]] = defaultdict(set)
     if prior_file is not None:
@@ -180,10 +159,10 @@ def _published(prior_file: Path | None, congress: int) -> tuple[dict[str, set[st
                 [str(prior_file), str(congress), str(congress - 1)],
             ).fetchall()
         for of, code, parent, who in seats:
-            if of == str(congress) and parent:
+            if of != str(congress):
+                last[parent or code].add(who)
+            elif parent:
                 subcommittees[parent].add(code)
-            elif of != str(congress) and not parent:
-                last[code].add(who)
     return subcommittees, last
 
 
@@ -218,17 +197,37 @@ def _seated(
     return list(seats.values()), withheld
 
 
-def _verdict(file: CommitteeFile, seated: Collection[str], withheld: Iterable[Mapping[str, str]],
-             new: Mapping[str, Collection[str]], held: bool) -> tuple[str, str | None]:  # fmt: skip
-    """What a file that was read is taken for, and why it is not this Congress's if it is not shown to be."""
-    if not any(sub.members for sub in file.subcommittees):
-        return ALL_EMPTY if file.subcommittees else NO_SUBCOMMITTEES, None
-    if strangers := {f"{one['name']} {one['reason']}" for one in withheld if one["reason"] in ANOTHER_CONGRESS}:
-        return UNPROVED, ", ".join(sorted(strangers))
-    if not seated:
-        return UNPROVED, "no listed name is a senator in office"
+def _own_list_differs(file: CommitteeFile, senators: _Senators, sitting: Mapping[str, Senator]) -> str | None:
+    """How the file's own list of the committee differs from who the member file seats there."""
+    found = {listed: senators.find(listed)[0] for listed in file.members}
+    own = {senator.bioguide_id for senator in found.values() if senator is not None}
+    has = [str(listed) for listed, senator in found.items() if senator is None or senator.bioguide_id not in sitting]
+    lacks = [str(ListedSenator(senator.first, senator.last, senator.state, senator.party, None))
+             for who, senator in sitting.items() if who not in own]  # fmt: skip
+    differences = [f"{verb} {', '.join(names)}" for verb, names in (("has", has), ("lacks", lacks)) if names]
+    return f"its own list {' and '.join(differences)}" if differences else None
+
+
+def _strangers(withheld: Iterable[Mapping[str, str]], entries: int) -> str | None:
+    """The names on its subcommittees that are nobody's on the committee, each with its count."""
+    names = Counter(f"{one['name']} {one['reason']}" for one in withheld if one["reason"] != TWICE)
+    return ", ".join(f"{name} ({n} of {entries} entries)" for name, n in names.items()) or None
+
+
+def _new_members_unseated(
+    sitting: Mapping[str, Senator], last: Collection[str], seated: Collection[str], held: bool
+) -> str | None:
+    """Why the committee's new members do not show its subcommittees to be this Congress's, or ``None``."""
+    if not last:
+        return "no seat on it in the last Congress is published, so nothing shows who is new"
+    new = {
+        party: [who for who, senator in sitting.items() if senator.party == party and who not in last]
+        for party in ("D", "R")
+    }
+    if not any(new.values()):
+        return "nobody on it is new since the last Congress"
     counts = new_seats_unproved(new, seated, held)
-    return (ACCEPTED, None) if counts is None else (UNPROVED, f"new members with a subcommittee seat: {counts}")
+    return f"new members with a subcommittee seat: {counts}" if counts else None
 
 
 def _failure(error: Exception) -> str:
@@ -246,23 +245,23 @@ def subcommittee_seats(
     roster: SenateCvc,
     *,
     congress: int,
-    terms: Iterable[Mapping[str, Any]],
     members: Mapping[str, Mapping[str, Any]],
     committees: Iterable[Mapping[str, Any]],
     prior_file: Path | None,
     evidence: Any = None,
 ) -> SubcommitteeSeats:
-    """Read every committee's file once; ``roster`` is the member file, already shown to hold ``congress``'s seats.
+    """Read every committee's file once; ``roster`` is the member file, already shown to hold ``congress``'s seats, with
+    only the senators in office.
 
     A refusal stops the asking, as do :data:`MAX_UNANSWERED` files without an answer; any other failed read is that
     committee's alone. None of them raises.
     """
-    senators = _Senators(roster, terms, members, congress)
+    senators = _Senators(roster.senators, members)
     held, last = _published(prior_file, congress)
-    sitting: dict[str, dict[str, set[str]]] = defaultdict(lambda: defaultdict(set))
+    sitting: dict[str, dict[str, Senator]] = defaultdict(dict)
     for senator in roster.senators:
         for assignment in senator.committees:
-            sitting[assignment.system_code][senator.party or ""].add(senator.bioguide_id)
+            sitting[assignment.system_code][senator.bioguide_id] = senator
     expected = {code: set(subs) for code, subs in held.items()}
     for row in committees:
         if row["parent_system_code"] and row["is_current"] == "true":
@@ -287,12 +286,18 @@ def subcommittee_seats(
             continue
         if evidence is not None:
             evidence.capture(file.capture, stage=STAGE)
-        parties = sitting[parent]
-        seats, withheld = _seated(file, senators, set().union(*parties.values()))
-        # Without the last Congress's seats there is no telling who is new.
-        new = {party: people - last[parent] for party, people in parties.items() if last and party in ("D", "R")}
-        seated = {senator.bioguide_id for _, _, senator in seats}
-        outcome, reason = _verdict(file, seated, withheld, new, bool(held.get(parent)))
+        seats, withheld = _seated(file, senators, sitting[parent])
+        entries = len(seats) + len(withheld)
+        if not entries:
+            outcome, reason = ALL_EMPTY if file.subcommittees else NO_SUBCOMMITTEES, None
+        else:
+            reason = (
+                _own_list_differs(file, senators, sitting[parent])
+                or _strangers(withheld, entries)
+                or _new_members_unseated(sitting[parent], last[parent], {senator.bioguide_id for _, _, senator in seats},
+                                         bool(held.get(parent)))
+            )  # fmt: skip
+            outcome = UNPROVED if reason else ACCEPTED
         if outcome == ACCEPTED:
             found.replaced.add((str(congress), parent))
             found.rows += [_row(*seat, roster=roster, congress=congress, parent=parent,
@@ -303,7 +308,7 @@ def subcommittee_seats(
         found.files[code] = {
             "outcome": outcome,
             "subcommittees": len(file.subcommittees),
-            "entries": sum(len(sub.members) for sub in file.subcommittees),
+            "entries": entries,
             "seats": len(seats) if outcome == ACCEPTED else 0,
             **({"reason": reason} if reason else {}),
         }
@@ -331,9 +336,8 @@ def _report(found: SubcommitteeSeats, congress: int, evidence: Any) -> None:
         for outcome, codes in by_outcome.items()
         if outcome not in (ACCEPTED, NO_SUBCOMMITTEES, ALL_EMPTY)
     ]
-    # A name that condemns its whole file is already in that file's reason.
-    names = Counter((one["name"], one["reason"]) for one in found.withheld if one["reason"] not in ANOTHER_CONGRESS)
-    problems += [f"{name} {reason} ({n} of {totals['entries']} entries)" for (name, reason), n in names.items()]
+    # Any other name that seats no one is in the reason its file was not accepted.
+    problems += [f"{one['name']} {TWICE} ({one['committee_code']})" for one in found.withheld if one["reason"] == TWICE]
     if problems:
         annotate(
             "warning",

@@ -20,7 +20,6 @@ from spicy_docs.sources.congress.committee_rosters import (
     CommitteeRosterError,
     CommitteeRosterRefusedError,
     CommitteeRosterUnavailableError,
-    SenateCvc,
     Senator,
     parse_senate_cvc,
 )
@@ -51,14 +50,22 @@ def member(person: str, position: str = "Member") -> str:
             f"<party>{party}</party><position>{position}</position></member>")  # fmt: skip
 
 
-def committee_file(code: str, subcommittees: Mapping[str, list[str]], *, extra: str = "") -> bytes:
-    listed = "".join(
-        f"<subcommittee><subcommittee_name>Subcommittee {sub}</subcommittee_name><committee_code>{sub}</committee_code>"
-        + (f"<members>{''.join(people)}</members>" if people else "<members/>") + "</subcommittee>"
-        for sub, people in subcommittees.items()
-    )  # fmt: skip
+def listing(people: list[str]) -> str:
+    return f"<members>{''.join(people)}</members>" if people else "<members/>"
+
+
+def subcommittee(code: str, members: str = "<members/>") -> str:
+    return (f"<subcommittee><subcommittee_name>Subcommittee {code}</subcommittee_name><committee_code>{code}"
+            f"</committee_code>{members}</subcommittee>")  # fmt: skip
+
+
+def committee_file(code: str, lists: Mapping[str, list[str]], *, extra: str = "") -> bytes:
+    """A committee's file: who is on the committee, under ``SSAF00``, and on each subcommittee, under its own code."""
+    own = f"{code}00"
+    listed = "".join(subcommittee(sub, listing(people)) for sub, people in lists.items() if sub != own)
     return (f"<committee_membership><committees><majority_party>R</majority_party><committee_name>{code}</committee_name>"
-            f"<committee_code>{code}00</committee_code><members/>{listed}{extra}</committees></committee_membership>").encode()  # fmt: skip
+            f"<committee_code>{own}</committee_code>{listing(lists.get(own, []))}{listed}{extra}</committees>"
+            "</committee_membership>").encode()  # fmt: skip
 
 
 def answer(status: int, body: bytes, media_type: str = "text/xml") -> httpx.Response:
@@ -69,14 +76,16 @@ def answer(status: int, body: bytes, media_type: str = "text/xml") -> httpx.Resp
 
 
 def test_every_subcommittee_is_read_and_an_empty_one_is_not_a_missing_one():
-    seated, empty = parse_committee_file(
-        committee_file("SSAF", {"SSAF13": [member("Ann Lee,AK,R", "Chairman"), member("Bo Ray,AL,D")], "SSAF14": []}),
+    own, (empty, seated) = parse_committee_file(
+        committee_file("SSAF", {"SSAF00": [member("Cy Fox,IA,D")], "SSAF14": [],
+                                "SSAF13": [member("Ann Lee,AK,R", "Chairman"), member("Bo Ray,AL,D")]}),
         "SSAF",
-    )
+    )  # fmt: skip
+    assert own == (ListedSenator("Cy", "Fox", "IA", "D", "Member"),)
     assert (seated.code, seated.name, len(seated.members)) == ("SSAF13", "Subcommittee SSAF13", 2)
     assert seated.members[0] == ListedSenator("Ann", "Lee", "AK", "R", "Chairman")
     assert (empty.code, empty.members) == ("SSAF14", ())
-    assert parse_committee_file(committee_file("SSVA", {}), "SSVA") == ()
+    assert parse_committee_file(committee_file("SSVA", {}), "SSVA") == ((), ())
 
 
 @pytest.mark.parametrize(
@@ -85,15 +94,14 @@ def test_every_subcommittee_is_read_and_an_empty_one_is_not_a_missing_one():
         (b"<html><body>Not found</body></html>", "root must be"),
         (committee_file("SSAP", {}), "states the code SSAP00"),
         (committee_file("SSAF", {"SSAP01": []}), "not its own"),
-        (committee_file("SSAF", {"SSAF00": []}), "not its own"),
-        (committee_file("SSAF", {"SSAF13": []}, extra="<subcommittee><subcommittee_name>Again</subcommittee_name>"
-                        "<committee_code>SSAF13</committee_code><members/></subcommittee>"), "repeated"),
-        (committee_file("SSAF", {}, extra="<subcommittee><subcommittee_name>No list</subcommittee_name>"
-                        "<committee_code>SSAF13</committee_code></subcommittee>"), "without <members>"),
+        (committee_file("SSAF", {}, extra=subcommittee("SSAF00")), "not its own"),
+        (committee_file("SSAF", {"SSAF13": []}, extra=subcommittee("SSAF13")), "repeated"),
+        (committee_file("SSAF", {}, extra=subcommittee("SSAF13", "")), "without <members>"),
+        (committee_file("SSAF", {}).replace(b"<members/>", b""), "without <members>"),
         (committee_file("SSAF", {}, extra="<task_forces/>"), "unknown ['task_forces']"),
     ],
     ids=["a-page", "another-committee", "another-committees-sub", "the-committee-as-a-sub", "listed-twice", "no-list",
-         "unknown-list"],
+         "no-list-of-its-own", "unknown-list"],
 )  # fmt: skip
 def test_a_file_that_could_hide_a_seat_is_refused(body, reason):
     with pytest.raises(CommitteeRosterError) as refused:
@@ -159,7 +167,7 @@ IN_OFFICE = [("G000608", "SC", "R"), ("K000383", "ME", "I"), ("S000033", "VT", "
     ("printed", "bioguide", "reason"),
     [
         ("Darline Graham,SC,R", "G000608", None),
-        ("Lindsey Graham,SC,R", None, ss.LEFT),
+        ("Lindsey Graham,SC,R", None, ss.NOBODY),
         ("Angus S. King,ME,D", "K000383", None),
         ("Bernie Sanders,VT,D", "S000033", None),
         ("BERNARD SANDERS,VT,I", "S000033", None),
@@ -178,14 +186,11 @@ IN_OFFICE = [("G000608", "SC", "R"), ("K000383", "ME", "I"), ("S000033", "VT", "
 )
 def test_a_name_seats_only_the_senator_it_spells(printed, bioguide, reason):
     """Darline Graham took Lindsey Graham's seat in July 2026: the name is hers, not a misprint of his."""
-    roster = SenateCvc(None, None, tuple(
-        Senator(f"L{who}", who, None, None, None, None, party, state, None, None, None, None, ())
-        for who, state, party in IN_OFFICE
-    ))  # fmt: skip
-    terms = [term("G000359", "Republican", "SC", "2021-01-03", "2026-07-11")]
+    senators = [Senator(f"L{who}", who, None, None, None, None, party, state, None, None, None, None, ())
+                for who, state, party in IN_OFFICE]  # fmt: skip
     name, state, party = printed.split(",")
     first, _, last = name.rpartition(" ") if " " not in name[name.rfind(" ") + 1 :] else ("", "", name)
-    senator, why = ss._Senators(roster, terms, NAMES, 119).find(ListedSenator(first or None, last, state, party, None))
+    senator, why = ss._Senators(senators, NAMES).find(ListedSenator(first or None, last, state, party, None))
     assert (senator and senator.bioguide_id, why) == (bioguide, reason)
 
 
@@ -200,25 +205,38 @@ PEOPLE = {
 OLD_SEATS = {"SSAF": ["STAYR", "STAYD", "MOVED", "GONED"], "SSJU": ["JUDGE"], "SSVA": ["STAYR"]}
 NEW_SEATS = {"SSAF": ["STAYR", "STAYD", "NEWR1", "NEWD1"], "SSJU": ["JUDGE", "MOVED"], "SSVA": ["STAYR"]}
 OLD_FILES = {
-    "SSAF": {"SSAF13": ["STAYR", "GONED", "MOVED"], "SSAF14": ["STAYD"]},
-    "SSJU": {"SSJU01": ["JUDGE"]},
-    "SSVA": {},
+    "SSAF": {"SSAF00": OLD_SEATS["SSAF"], "SSAF13": ["STAYR", "GONED", "MOVED"], "SSAF14": ["STAYD"]},
+    "SSJU": {"SSJU00": OLD_SEATS["SSJU"], "SSJU01": ["JUDGE"]},
+    "SSVA": {"SSVA00": OLD_SEATS["SSVA"]},
 }
-NEW_FILES = {"SSAF": {"SSAF13": ["STAYR", "NEWD1"], "SSAF14": ["NEWR1", "STAYD"]}, "SSJU": {"SSJU01": ["JUDGE", "MOVED"]},
-             "SSVA": {}}  # fmt: skip
-EMPTIED = {code: dict.fromkeys(subs, []) for code, subs in OLD_FILES.items()}
+NEW_FILES = {
+    "SSAF": {"SSAF00": NEW_SEATS["SSAF"], "SSAF13": ["STAYR", "NEWD1"], "SSAF14": ["NEWR1", "STAYD"]},
+    "SSJU": {"SSJU00": NEW_SEATS["SSJU"], "SSJU01": ["JUDGE", "MOVED"]},
+    "SSVA": {"SSVA00": NEW_SEATS["SSVA"]},
+}
+EMPTIED = {code: dict.fromkeys(lists, []) for code, lists in OLD_FILES.items()}
 PARTIES = {"R": "Republican", "D": "Democrat"}
 TERMS = [
     term(who, PARTIES[person.split(",")[2]], person.split(",")[1],
          "2027-01-03" if who.startswith("NEW") else "2021-01-03", "2027-01-03" if who == "GONED" else "2033-01-03")
     for who, person in PEOPLE.items()
 ]  # fmt: skip
+#: What ``member_terms`` holds until someone adds the new senators: on December 28, 2026 it had none of them.
+NOT_YET = [one for one in TERMS if not one["bioguide_id"].startswith("NEW")]
+MEMBERS = [named(who, *person.split(",")[0].split(" ")) for who, person in PEOPLE.items()]
 
 
-TABLES = {
-    "member_terms.parquet": TERMS,
-    "members.parquet": [named(who, *person.split(",")[0].split(" ")) for who, person in PEOPLE.items()],
-}
+def tables(terms):
+    """``download_prior`` for a run that finds ``members`` and, unless they are ``None``, these terms."""
+    held = {"members.parquet": MEMBERS, **({} if terms is None else {"member_terms.parquet": terms})}
+
+    def download(key, path):
+        if key not in held:
+            return no_download(key, path)
+        pq.write_table(pa.Table.from_pylist(held[key]), path)
+        return True
+
+    return download
 
 
 def people(*listed: str) -> list[str]:
@@ -249,25 +267,30 @@ def held(congress: str, who: str, code: str, **other) -> dict:
             "observed_at": "2026-12-01T00:00:00Z"} | other  # fmt: skip
 
 
+def seated(files: Mapping[str, Mapping[str, list[str]]]) -> dict[str, set[str]]:
+    """Every subcommittee's seats, without the committees' own lists."""
+    return {
+        sub: set(listed) for lists in files.values() for sub, listed in lists.items() if listed and sub[4:] != "00"
+    }
+
+
 def published(
     congress: str, seats: Mapping[str, list[str]], files: Mapping[str, Mapping[str, list[str]]] = {}
 ) -> list[dict]:
     full = [held(congress, who, f"{code}00".lower()) for code, seated in seats.items() for who in seated]
-    return full + [
-        held(congress, who, sub.lower()) for subs in files.values() for sub, seated in subs.items() for who in seated
-    ]
+    return full + [held(congress, who, sub.lower()) for sub, listed in seated(files).items() for who in sorted(listed)]
 
 
 #: Every earlier Congress's directory rows, so no edition is asked for, with the subcommittees the files name too.
 EARLIER = [held(str(c), "STAYR", code, congress_basis="directory-manual" if c == 118 else "directory")
            for c in range(113, 119) for code in ("ssaf00", "ssaf13")]  # fmt: skip
-LAST = published("118", {"SSAF": ["MOVED"], "SSVA": ["STAYR"]}, {"SSAF": {"SSAF13": ["MOVED"]}})
+LAST = published("118", {"SSAF": ["MOVED"], "SSJU": ["GONED"], "SSVA": ["STAYR"]}, {"SSAF": {"SSAF13": ["MOVED"]}})
 
 
 class Night:
     """One night's build: what was asked for, what was reported, and the Senate seats published after it."""
 
-    def __init__(self, tmp_path, capsys, day, *, seats, files, prior, member_status=200):
+    def __init__(self, tmp_path, capsys, day, *, seats, files, prior, terms=TERMS, member_status=200):
         self.asked: list[str] = []
         self.events: dict[str, dict] = {}
         self.refused: list[tuple[str, str]] = []
@@ -288,12 +311,6 @@ class Night:
                 return answer(got[0], got[1], "text/html")
             return answer(200, committee_file(code, {sub: people(*listed) for sub, listed in got.items()}))
 
-        def download(key, path):
-            if key not in TABLES:
-                return no_download(key, path)
-            pq.write_table(pa.Table.from_pylist(TABLES[key]), path)
-            return True
-
         seed(tmp_path, "committee_assignments", prior)
         seed(tmp_path, "committees", [
             {"system_code": code, "parent_system_code": f"{code[:4]}00", "is_current": current}
@@ -308,7 +325,7 @@ class Night:
         _, assignments, _ = bcr.build_committee_rosters(
             tmp_path, reader=StubListingReader(listed=[]), rosters=CommitteeRosterAcquirer(budget=BUDGET, transport=transport),
             committee_files=SenateCommitteeFileAcquirer(budget=BUDGET, transport=transport), evidence=evidence,
-            download_prior=download, today=day,
+            download_prior=tables(terms), today=day,
         )  # fmt: skip
         self.rows = pq.read_table(assignments).to_pylist()
         self.warnings = [line for line in capsys.readouterr().out.splitlines() if line.startswith("::warning")]
@@ -330,13 +347,9 @@ def night(tmp_path, capsys):
     return lambda day, **options: Night(tmp_path, capsys, day, **options)
 
 
-def seated(files: Mapping[str, Mapping[str, list[str]]]) -> dict[str, set[str]]:
-    return {sub: set(listed) for subs in files.values() for sub, listed in subs.items() if listed}
-
-
 OLD_DAY, NEW_DAY = date(2026, 12, 29), date(2027, 3, 1)
 PRIOR_119 = [*EARLIER, *LAST, *published("119", OLD_SEATS)]
-HELD_119 = [*EARLIER, *published("119", OLD_SEATS, OLD_FILES)]
+HELD_119 = [*EARLIER, *LAST, *published("119", OLD_SEATS, OLD_FILES)]
 
 
 def test_the_seats_are_published_beside_the_full_committees_and_no_earlier_congress_moves(night):
@@ -359,7 +372,7 @@ def test_the_seats_are_published_beside_the_full_committees_and_no_earlier_congr
 
 
 def test_what_is_empty_missing_unlisted_and_without_subcommittees_is_told_apart(night):
-    files = {"SSAF": {"SSAF13": ["STAYR", "GONED", "MOVED"], "SSAF14": []}, "SSVA": {}}
+    files = {"SSAF": OLD_FILES["SSAF"] | {"SSAF14": []}, "SSVA": OLD_FILES["SSVA"]}
     done = night(OLD_DAY, seats=OLD_SEATS, files=files, prior=HELD_119)
     account = done.events["senate-subcommittee-seats"]
     assert done.outcomes == {"SSAF": ss.ACCEPTED, "SSJU": ss.NO_FILE, "SSVA": ss.NO_SUBCOMMITTEES}
@@ -371,22 +384,29 @@ def test_what_is_empty_missing_unlisted_and_without_subcommittees_is_told_apart(
     assert len(done.warnings) == 1 and "no file: SSJU" in done.warnings[0]
 
 
-def test_a_name_that_fits_nobody_is_counted_and_reported_and_seats_no_one(night):
+def test_a_name_that_fits_nobody_is_counted_and_reported_and_its_committees_seats_stand(night):
+    """Without her, two of its lists would be published one short."""
     stranger = "Darlene Graham,SC,R"
-    files = OLD_FILES | {
-        "SSAF": {"SSAF13": ["STAYR", "GONED", "MOVED", stranger], "SSAF14": ["STAYD", stranger, "STAYD"]}
-    }
-    done = night(OLD_DAY, seats=OLD_SEATS, files=files, prior=HELD_119)
+    changed = OLD_FILES["SSAF"] | {"SSAF13": ["STAYR", "MOVED", stranger], "SSAF14": ["STAYD", stranger]}
+    done = night(OLD_DAY, seats=OLD_SEATS, files=OLD_FILES | {"SSAF": changed}, prior=HELD_119)
     assert done.subcommittees("119") == seated(OLD_FILES)
     account = done.events["senate-subcommittee-seats"]
     assert account["withheld"] == [
-        {"committee_code": "SSAF13", "name": "Darlene Graham (R-SC)", "reason": ss.NOBODY},
-        {"committee_code": "SSAF14", "name": "Darlene Graham (R-SC)", "reason": ss.NOBODY},
-        {"committee_code": "SSAF14", "name": "Ben Stay (D-CA)", "reason": ss.TWICE},
+        {"committee_code": sub, "name": "Darlene Graham (R-SC)", "reason": ss.NOBODY} for sub in ("SSAF13", "SSAF14")
     ]
-    assert account["entries"] == account["seats"] + len(account["withheld"]) == 8
+    assert (account["files"]["SSAF"]["entries"], account["files"]["SSAF"]["seats"]) == (5, 0)
     [warning] = done.warnings
-    assert "Darlene Graham (R-SC) matches no senator in office (2 of 8 entries)" in warning
+    assert "SSAF (Darlene Graham (R-SC) matches no senator in office (2 of 5 entries))" in warning
+
+
+def test_a_name_listed_twice_is_reported_and_seated_once(night):
+    files = OLD_FILES | {"SSAF": OLD_FILES["SSAF"] | {"SSAF14": ["STAYD", "STAYD"]}}
+    done = night(OLD_DAY, seats=OLD_SEATS, files=files, prior=PRIOR_119)
+    assert done.subcommittees("119") == seated(OLD_FILES)
+    account = done.events["senate-subcommittee-seats"]
+    assert account["entries"] == account["seats"] + len(account["withheld"]) == 6
+    [warning] = done.warnings
+    assert "Ben Stay (D-CA) is listed twice on one subcommittee (SSAF14)" in warning
 
 
 # --------------------------------------------------------------------------- the Congress
@@ -401,23 +421,59 @@ def test_the_last_congresss_lists_are_never_the_new_ones(night, known):
     assert done.subcommittees("119") == seated(OLD_FILES)
     assert done.outcomes["SSAF"] == ss.UNPROVED
     [warning] = done.warnings
-    assert "Cy Move (R-AK) is not on the committee, Di Gone (D-CO) held no seat in this Congress" in warning
+    assert "SSAF (its own list has Cy Move (R-AK), Di Gone (D-CO) and lacks Ed New (R-FL), Flo New (D-GA))" in warning
 
 
-def test_the_new_congresss_lists_are_never_the_old_ones(night):
-    """No new senator gives this one away: it seats someone who was not on the committee."""
-    files = OLD_FILES | {"SSAF": {"SSAF13": ["STAYR", "JUDGE"]}}
+@pytest.mark.parametrize("terms", [TERMS, NOT_YET], ids=["terms-known", "new-senators-terms-missing"])
+@pytest.mark.parametrize("arrived", ["committee-files", "member-file-too"])
+def test_the_new_congresss_files_never_replace_the_old_ones_seats(night, arrived, terms):
+    """January 2: the 120th's Agriculture file names two senators whose terms aren't there yet and two who stay."""
+    seats = OLD_SEATS if arrived == "committee-files" else NEW_SEATS
+    done = night(date(2027, 1, 2), seats=seats, files=NEW_FILES, prior=HELD_119, terms=terms)
+    assert done.subcommittees("119") == seated(OLD_FILES) and done.subcommittees("120") == {}
+    full = {(row["system_code"], row["bioguide_id"]) for row in done.rows
+            if row["congress"] == "119" and row["is_subcommittee"] == "false"}  # fmt: skip
+    assert full == {(f"{code}00".lower(), who) for code, listed in OLD_SEATS.items() for who in listed}
+    [warning] = done.warnings
+    if arrived == "committee-files":
+        assert "SSAF (its own list has Ed New (R-FL), Flo New (D-GA) and lacks Cy Move (R-AK), Di Gone (D-CO))" in warning
+    else:
+        assert done.asked == [] and "it seats NEWD1, NEWR1, without a Senate term in member_terms" in warning
+
+
+@pytest.mark.parametrize(
+    ("own", "reason"),
+    [(["STAYR", "STAYD", "MOVED"], "lacks Di Gone (D-CO))"), ([*OLD_SEATS["SSAF"], "JUDGE"], "has Gus Judge (R-IA))")],
+    ids=["one-short", "one-over"],
+)
+def test_a_committees_own_list_must_be_exactly_the_member_files(night, own, reason):
+    """December 2024: Judiciary's file had Adam Schiff where the member file still had Laphonza Butler."""
+    files = OLD_FILES | {"SSAF": {"SSAF00": own, "SSAF13": ["STAYR", "MOVED"], "SSAF14": ["STAYD"]}}
     done = night(OLD_DAY, seats=OLD_SEATS, files=files, prior=HELD_119)
     assert done.outcomes["SSAF"] == ss.UNPROVED and done.subcommittees("119") == seated(OLD_FILES)
-    arrived = night(OLD_DAY, seats=OLD_SEATS, files=NEW_FILES, prior=HELD_119)
-    assert arrived.subcommittees("119") == seated(OLD_FILES)
-    assert "Ed New (R-FL) held no seat in this Congress" in arrived.warnings[0]
+    assert f"SSAF (its own list {reason}" in done.warnings[0]
+
+
+def test_someone_who_is_not_on_the_committee_counts_against_the_whole_file(night):
+    files = OLD_FILES | {"SSAF": OLD_FILES["SSAF"] | {"SSAF13": ["STAYR", "JUDGE"]}}
+    done = night(OLD_DAY, seats=OLD_SEATS, files=files, prior=HELD_119)
+    assert done.outcomes["SSAF"] == ss.UNPROVED and done.subcommittees("119") == seated(OLD_FILES)
+    assert "Gus Judge (R-IA) is not on the committee (1 of 3 entries)" in done.warnings[0]
+
+
+@pytest.mark.parametrize("prior", [HELD_119, PRIOR_119], ids=["seats-published", "none-published"])
+def test_without_any_terms_no_committees_file_is_read(night, prior):
+    done = night(OLD_DAY, seats=OLD_SEATS, files=OLD_FILES, prior=prior, terms=None)
+    assert done.asked == [] and done.subcommittees("119") == (seated(OLD_FILES) if prior is HELD_119 else {})
+    [warning] = done.warnings
+    assert "member_terms is not available" in warning
 
 
 def test_each_committees_new_seats_are_published_when_its_new_members_have_them(night):
     """Judiciary has organized and Agriculture has not; the 119th's seats stay beside the 120th's."""
     prior = [*HELD_119, *published("120", NEW_SEATS)]
-    done = night(NEW_DAY, seats=NEW_SEATS, files=EMPTIED | {"SSJU": NEW_FILES["SSJU"]}, prior=prior)
+    emptied = {"SSAF": NEW_FILES["SSAF"] | {"SSAF13": [], "SSAF14": []}}
+    done = night(NEW_DAY, seats=NEW_SEATS, files=NEW_FILES | emptied, prior=prior)
     assert done.subcommittees("120") == {"SSJU01": {"JUDGE", "MOVED"}}
     assert done.subcommittees("119") == seated(OLD_FILES)
     assert done.outcomes == {"SSAF": ss.ALL_EMPTY, "SSJU": ss.ACCEPTED, "SSVA": ss.NO_SUBCOMMITTEES}
@@ -426,24 +482,40 @@ def test_each_committees_new_seats_are_published_when_its_new_members_have_them(
 
 
 @pytest.mark.parametrize(
-    ("files", "last", "reason"),
+    ("lists", "reason"),
     [
-        ({"SSAF": {"SSAF13": ["STAYR", "STAYD", "NEWR1"]}}, True, "D 0 of 1, R 1 of 1"),
-        ({"SSAF": {"SSAF13": ["STAYR", "STAYD"]}}, True, "D 0 of 1, R 0 of 1"),
-        (NEW_FILES, False, "nobody new to tell by"),
+        ({"SSAF13": ["STAYR", "STAYD", "NEWR1"]}, "D 0 of 1, R 1 of 1"),
+        ({"SSAF13": ["STAYR"]}, "D 0 of 1, R 0 of 1"),
+        ({"SSAF13": ["STAYR", "GONED", "MOVED"]}, "Di Gone (D-CO) matches no senator in office (1 of 4 entries)"),
     ],
-    ids=["one-party-seated", "nobody-new-seated", "last-congress-unknown"],
+    ids=["one-party-seated", "nobody-new-seated", "the-last-congresss"],
 )
-def test_without_its_new_members_a_list_proves_nothing(night, files, last, reason):
-    prior = [*(HELD_119 if last else EARLIER), *published("120", NEW_SEATS)]
-    done = night(NEW_DAY, seats=NEW_SEATS, files=NEW_FILES | files, prior=prior)
+def test_a_new_list_of_the_committee_does_not_vouch_for_its_subcommittees(night, lists, reason):
+    prior = [*HELD_119, *published("120", NEW_SEATS)]
+    files = NEW_FILES | {"SSAF": NEW_FILES["SSAF"] | {"SSAF14": ["STAYD"]} | lists}
+    done = night(NEW_DAY, seats=NEW_SEATS, files=files, prior=prior)
     assert done.outcomes["SSAF"] == ss.UNPROVED and reason in done.warnings[0]
     assert "SSAF13" not in done.subcommittees("120")
 
 
+@pytest.mark.parametrize("known", [False, True], ids=["first-files", "seats-already-published"])
+@pytest.mark.parametrize("missing", ["the-committees", "both"])
+def test_without_the_last_congresss_seats_its_list_is_not_the_new_ones(night, missing, known):
+    """January 3 and after: Judiciary has the same one member in both Congresses, and her last seats aren't published."""
+    gone = ("ssju00", "ssju01") if missing == "both" else ("ssju00",)
+    prior = [row for row in HELD_119 if row["congress"] != "119" or row["system_code"] not in gone]
+    seats, held_120 = NEW_SEATS | {"SSJU": ["JUDGE"]}, {"SSJU": {"SSJU02": ["JUDGE"]}} if known else {}
+    done = night(NEW_DAY, seats=seats, files=NEW_FILES | {"SSJU": OLD_FILES["SSJU"]},
+                 prior=[*prior, *published("120", seats, held_120)])  # fmt: skip
+    assert done.subcommittees("120") == seated({"SSAF": NEW_FILES["SSAF"]} | held_120)
+    assert done.outcomes == {"SSAF": ss.ACCEPTED, "SSJU": ss.UNPROVED, "SSVA": ss.NO_SUBCOMMITTEES}
+    [warning] = done.warnings
+    assert ("no seat on it in the last Congress is published" if missing == "both" else "nobody on it is new") in warning
+
+
 def test_once_published_one_seated_new_member_is_enough(night):
     prior = [*HELD_119, *published("120", NEW_SEATS, NEW_FILES)]
-    files = NEW_FILES | {"SSAF": {"SSAF13": ["STAYR", "NEWR1"], "SSAF14": ["STAYD"]}}
+    files = NEW_FILES | {"SSAF": NEW_FILES["SSAF"] | {"SSAF13": ["STAYR", "NEWR1"], "SSAF14": ["STAYD"]}}
     assert night(NEW_DAY, seats=NEW_SEATS, files=files, prior=prior).subcommittees("120") == seated(files)
 
 
@@ -471,7 +543,7 @@ def test_a_403_stops_the_asking_and_the_run_goes_on(night, prior):
 
 
 def test_a_403_part_way_keeps_the_committees_not_reached(night):
-    files = OLD_FILES | {"SSAF": {"SSAF13": ["STAYR", "GONED"], "SSAF14": ["STAYD"]}, "SSJU": (403, b"denied")}
+    files = OLD_FILES | {"SSAF": OLD_FILES["SSAF"] | {"SSAF13": ["STAYR", "GONED"]}, "SSJU": (403, b"denied")}
     done = night(OLD_DAY, seats=OLD_SEATS, files=files, prior=HELD_119)
     assert done.subcommittees("119") == {"SSAF13": {"STAYR", "GONED"}, "SSAF14": {"STAYD"}, "SSJU01": {"JUDGE"}}
 
@@ -485,14 +557,14 @@ def test_a_member_file_refused_or_unproved_leaves_the_committees_unasked(night):
 
 
 def test_a_server_that_stops_answering_is_not_waited_on_for_every_file(night):
-    down = {**dict.fromkeys(OLD_FILES, httpx.ConnectTimeout("no answer")), "SSVA": {}}
+    down = {**dict.fromkeys(OLD_FILES, httpx.ConnectTimeout("no answer")), "SSVA": OLD_FILES["SSVA"]}
     done = night(OLD_DAY, seats=OLD_SEATS, files=down, prior=HELD_119)
     assert done.asked == ["SSAF", "SSJU"] and done.subcommittees("119") == seated(OLD_FILES)
     assert done.outcomes == {"SSAF": ss.UNANSWERED, "SSJU": ss.UNANSWERED, "SSVA": ss.NOT_ASKED}
 
 
 def test_an_unreadable_file_is_its_own_committees_gap(night):
-    files = OLD_FILES | {"SSAF": (200, b"<html></html>"), "SSJU": {"SSJU01": ["JUDGE"], "SSJU02": ["JUDGE"]}}
+    files = OLD_FILES | {"SSAF": (200, b"<html></html>"), "SSJU": OLD_FILES["SSJU"] | {"SSJU02": ["JUDGE"]}}
     done = night(OLD_DAY, seats=OLD_SEATS, files=files, prior=HELD_119)
     assert done.outcomes == {"SSAF": ss.UNREADABLE, "SSJU": ss.ACCEPTED, "SSVA": ss.NO_SUBCOMMITTEES}
     assert done.subcommittees("119") == seated(OLD_FILES) | {"SSJU02": {"JUDGE"}}
@@ -524,6 +596,6 @@ def test_the_committee_files_are_asked_for_directly_even_with_the_paid_ladder_on
     monkeypatch.setattr(bcr, "SenateCommitteeFileAcquirer", Direct)
     monkeypatch.setattr("spicy_regs.sources.senate_roster_ladder.LadderCommitteeRosterAcquirer", Ladder)
     seed(tmp_path, "committee_assignments", PRIOR_119)
-    bcr.build_committee_rosters(tmp_path, reader=StubListingReader(), download_prior=no_download, senate_paid_ladder=True,
+    bcr.build_committee_rosters(tmp_path, reader=StubListingReader(), download_prior=tables(TERMS), senate_paid_ladder=True,
                                 today=OLD_DAY)  # fmt: skip
     assert asked == ["SSAF"]
