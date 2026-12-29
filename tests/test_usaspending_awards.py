@@ -4,6 +4,7 @@ import csv
 import io
 import json
 import zipfile
+from decimal import Decimal
 
 import duckdb
 import httpx
@@ -16,11 +17,12 @@ from spicy_regs.pipelines.usaspending_awards import build, capture, selected_arc
 from spicy_regs.source_evidence import CaptureEvidence
 from spicy_regs.transforms.build_usaspending_awards import build_tables, money
 
-NAME = "FY2025_513_Assistance_Full_test.zip"
+NAME = "FY2025_513_Assistance_Full_20261106.zip"
 URL = "https://files.usaspending.gov/award_data_archive/" + NAME
 ROW = {
     "assistance_transaction_unique_key": "T1",
     "assistance_award_unique_key": "A1",
+    "award_id_fain": "DENALI-01",
     "action_date": "2025-01-01",
     "action_date_fiscal_year": "2025",
     "federal_action_obligation": "100.01",
@@ -86,10 +88,9 @@ def test_obligations_award_totals_outlays_and_locations_have_distinct_grains(tmp
         tx = str(files[0])
         total = db.execute("select sum(federal_action_obligation) from read_parquet(?)", [tx]).fetchone()
         assert total is not None and str(total[0]) == "80.00"
-        assert (
-            db.execute("select count(publisher_overall_award_outlayed_amount) from read_parquet(?)", [tx]).fetchone()
-            == (0,)
-        )
+        assert db.execute(
+            "select count(publisher_overall_award_outlayed_amount) from read_parquet(?)", [tx]
+        ).fetchone() == (0,)
         award = pq.read_table(files[1]).to_pylist()[0]
         assert str(award["publisher_overall_award_obligated_amount"]) == "80.00"
         assert award["selected_transaction_count"] == 2
@@ -98,11 +99,39 @@ def test_obligations_award_totals_outlays_and_locations_have_distinct_grains(tmp
     assert json.loads(raw["raw_cells_json"])["total_outlayed_amount_for_overall_award"] == ""
 
 
+@pytest.mark.parametrize("loan_type", ["07", "08"])
+def test_loan_obligations_distinguish_unreported_from_zero(tmp_path, loan_type):
+    loan = {
+        **ROW,
+        "assistance_type_code": loan_type,
+        "federal_action_obligation": "",
+        "face_value_of_loan": "5000.00",
+        "original_loan_subsidy_cost": "100.00",
+        "total_obligated_amount": "",
+    }
+    other = {**loan, "assistance_award_unique_key": "A2", "award_id_fain": "LOAN-02"}
+    actions, awards, *_ = tables(
+        [
+            loan,
+            {**other, "assistance_transaction_unique_key": "T2"},
+            {**other, "assistance_transaction_unique_key": "T3", "federal_action_obligation": "0.00"},
+        ],
+        tmp_path,
+    )
+    assert pq.read_table(actions)["federal_action_obligation"].to_pylist() == [None, None, Decimal("0.00")]
+    assert {
+        a["award_key"]: (a["selected_transaction_count"], a["selected_fy_obligations"])
+        for a in pq.read_table(awards).to_pylist()
+    } == {"A1": (1, None), "A2": (2, Decimal("0.00"))}
+
+
 @pytest.mark.parametrize(
     "changed,reason",
     [
         ({"federal_action_obligation": "1.001"}, "decimal"),
         ({"federal_action_obligation": ""}, "decimal"),
+        ({"assistance_type_code": "07", "federal_action_obligation": " "}, "decimal"),
+        ({"assistance_type_code": "08", "federal_action_obligation": "1.001"}, "decimal"),
         ({"action_date_fiscal_year": "2024"}, "outside"),
         ({"action_date": "2024-09-30"}, "outside"),
         ({"awarding_agency_code": "012"}, "outside"),
@@ -111,6 +140,8 @@ def test_obligations_award_totals_outlays_and_locations_have_distinct_grains(tmp
         ({"correction_delete_indicator_code": "unknown"}, "unknown correction"),
         ({"record_type_code": "1"}, "Aggregate"),
         ({"assistance_transaction_unique_key": ""}, "identity"),
+        ({"award_id_fain": ""}, "FAIN"),
+        ({"award_id_piid": "P1"}, "mixes PIID"),
     ],
 )
 def test_bad_values_population_or_delete_refuse_without_tables(tmp_path, changed, reason):
@@ -184,7 +215,7 @@ def test_full_capture_replay_generation_empty_and_tamper_controls(tmp_path, monk
     assert cohort["scope"]["archive_sha256"] == digest(original)
     assert cohort["table_rows"] == dict.fromkeys(
         ("usaspending_transactions", "usaspending_awards", "usaspending_archive_members"), 1
-    )
+    ) | {"usaspending_subawards": 0}
     assert declared["scope"] == {"id": cohort["scope"]["id"], "finite": True}
     assert declared["complete"] and len(declared["used"]) == 2
     assert digest(original) in {source["sha256"] for source in declared["used"]}
@@ -243,13 +274,14 @@ def test_refreshed_full_version_replaces_cohort_instead_of_appending(tmp_path):
     calls = []
     for version, amount in (("2026-10-06", "100.01"), ("2026-11-06", "75.00")):
         original = archive([{**ROW, "federal_action_obligation": amount, "total_obligated_amount": amount}])
+        filename = NAME.replace("20261106", version.replace("-", ""))
         item = {
             "agency_name": "Denali Commission",
             "agency_acronym": "DENALI",
             "fiscal_year": 2025,
             "type": "assistance",
-            "file_name": NAME,
-            "url": URL,
+            "file_name": filename,
+            "url": URL.replace(NAME, filename),
             "updated_date": version,
         }
 
@@ -268,7 +300,7 @@ def test_refreshed_full_version_replaces_cohort_instead_of_appending(tmp_path):
             agency_code="513",
             fiscal_year=2025,
             award_family="assistance",
-            file_name=NAME,
+            file_name=filename,
             transport=httpx.MockTransport(response),
         )
         evidence.finish()
@@ -281,3 +313,493 @@ def test_refreshed_full_version_replaces_cohort_instead_of_appending(tmp_path):
     assert str(candidates[0][0]["federal_action_obligation"]) == "100.01"
     assert str(candidates[1][0]["federal_action_obligation"]) == "75.00"
     assert candidates[0][0]["archive_sha256"] != candidates[1][0]["archive_sha256"]
+
+
+def _agency_directory():
+    return {
+        "agencies": {
+            "cfo_agencies": [{"name": "Department of Defense", "toptier_code": "097", "toptier_agency_id": 42}],
+            "other_agencies": [
+                {"name": f"Agency {n}", "toptier_code": str(n), "toptier_agency_id": n + 1000} for n in range(200, 311)
+            ],
+        },
+        "sub_agencies": [],
+    }
+
+
+def _offer(family, year, code, *, delta=False):
+    kind = "Delta" if delta else "Full"
+    date = "(All)" if delta else str(year)
+    name = f"FY{date}_{code}_{family.capitalize()}_{kind}_20261106.zip"
+    return {
+        "agency_name": "Department of Defense" if code == "097" else "Denali Commission",
+        "agency_acronym": None,
+        "fiscal_year": None if delta else year,
+        "type": family,
+        "file_name": name,
+        "url": "https://files.usaspending.gov/award_data_archive/" + name,
+        "updated_date": "2026-11-06",
+    }
+
+
+def _json_response(body):
+    return httpx.Response(
+        200, headers={"Content-Type": "application/json"}, stream=httpx.ByteStream(json.dumps(body).encode())
+    )
+
+
+def test_directory_walk_preserves_all_cells_without_fetching_archives(monkeypatch):
+    from spicy_docs.sources.usaspending_bulk import UsaspendingBulkReader
+    from spicy_regs.pipelines.usaspending_awards import discover
+
+    calls = []
+
+    def handler(request):
+        assert request.method == "POST"
+        calls.append(json.loads(request.content))
+        if request.url.path.endswith("list_agencies/"):
+            return _json_response(_agency_directory())
+        return _json_response({"monthly_files": []})
+
+    # Skip network pacing only in this synthetic directory walk.
+    with UsaspendingBulkReader(transport=httpx.MockTransport(handler)) as reader:
+        monkeypatch.setattr(reader._http, "min_request_interval_seconds", 0)
+        cells = list(discover(reader))
+        assert len(cells) == 112 * 6 * 4 and len(calls) == len(cells) + 1
+        assert {c.fiscal_year for c in cells} == set(range(2021, 2027))
+        assert len({c.agency.toptier_code for c in cells}) == 112
+        assert all(c.plan.status == "requested-empty" for c in cells)
+        assert calls[1] == {"agency": 42, "fiscal_year": 2021, "type": "contracts"}
+        plan = cells[2].manifest()
+        assert plan["agency"]["toptier_code"] == "097"
+        filters = plan["custom_export_request"]["body"]["filters"]
+        assert filters["date_range"] == {"start_date": "2020-10-01", "end_date": "2021-09-30"}
+        assert filters["sub_award_types"] == ["procurement"]
+        assert len(list(discover(reader, agency_codes=["097"], fiscal_years=[2017]))) == 4
+        for year in (2016, 2027):
+            with pytest.raises(ValueError, match="fiscal years"):
+                list(discover(reader, fiscal_years=[year]))
+
+
+def test_full_and_all_year_delta_probe_416_without_disk_or_implicit_download(tmp_path, monkeypatch):
+    from spicy_docs.sources.usaspending_bulk import UsaspendingBulkReader
+    from spicy_regs.pipelines.usaspending_awards import discover, probe_and_hash
+
+    monkeypatch.chdir(tmp_path)
+    offers = [_offer("contracts", 2026, "097", delta=delta) for delta in (True, False)]
+    body = archive([_contract()])
+    gets = []
+
+    def handler(request):
+        if request.method == "POST":
+            return _json_response(
+                _agency_directory() if request.url.path.endswith("list_agencies/") else {"monthly_files": offers}
+            )
+        assert str(request.url) == offers[1]["url"]
+        gets.append((request.method, request.headers.get("range")))
+        if request.method == "HEAD":
+            return httpx.Response(405)
+        if "range" in request.headers:
+            return httpx.Response(416)
+        return httpx.Response(200, stream=httpx.ByteStream(body))
+
+    with UsaspendingBulkReader(transport=httpx.MockTransport(handler)) as reader:
+        (cell,) = discover(reader, agency_codes=["097"], fiscal_years=[2026], award_families=["contracts"])
+        delta, full = cell.plan.archives
+        assert delta.full_or_delta == "delta" and delta.fiscal_year is None and delta.requested_fiscal_year == 2026
+        assert full.full_or_delta == "full" and full.fiscal_year == 2026
+        assert not gets
+        result = probe_and_hash(reader, full)
+    assert gets == [("HEAD", None), ("GET", "bytes=0-127"), ("GET", None), ("GET", None)]
+    assert result["policy"] == "hash_only" and result["probe"]["range_status"] == 416
+    assert result["probe"]["prefix_bytes"] == 128
+    assert result["receipt"]["sha256"] == digest(body) and result["receipt"]["byte_size"] == len(body)
+    assert not list(tmp_path.iterdir())
+
+
+def _contract(**changes):
+    return {
+        "contract_transaction_unique_key": "T-A",
+        "contract_award_unique_key": "CONT_AWD_01",
+        "award_id_piid": "00042",
+        "action_date": "2025-10-01",
+        "action_date_fiscal_year": "2026",
+        "federal_action_obligation": "101.02",
+        "total_dollars_obligated": "91.01",
+        "total_outlayed_amount_for_overall_award": "37.25",
+        "awarding_agency_code": "097",
+        "funding_agency_code": "089",
+        "last_modified_date": "2026-01-02",
+        "recipient_uei": "CONTRACT0001",
+        "recipient_name": "TEST",
+        "recipient_state_code": "MA",
+        "recipient_zip_4_code": "012340123",
+        "primary_place_of_performance_state_name": "VIRGINIA",
+        "prime_award_transaction_recipient_cd_current": "MA-01",
+        "prime_award_transaction_place_of_performance_cd_current": "VA-03",
+        "naics_code": "541330",
+        "modification_number": "000",
+        "award_or_idv_flag": "AWARD",
+        "award_type_code": "C",
+        "idv_type_code": "",
+        "unknown_extension": "private detail",
+        **changes,
+    }
+
+
+def _report(*, assistance=False):
+    return {
+        "prime_award_unique_key": "A1" if assistance else "CONT_AWD_01",
+        ("prime_award_fain" if assistance else "prime_award_piid"): "DENALI-01" if assistance else "00042",
+        "prime_award_awarding_agency_code": "513" if assistance else "097",
+        "prime_award_funding_agency_code": "089",
+        "prime_awardee_uei": "PRIME0000001" if assistance else "CONTRACT0001",
+        "prime_award_amount": "100000.00",
+        "prime_award_total_outlayed_amount": "37.25",
+        "subaward_sam_report_id": "R-1",
+        "subaward_number": "00003",
+        "subaward_action_date": "2025-09-30" if assistance else "2025-10-02",
+        "subaward_action_date_fiscal_year": "2025" if assistance else "2026",
+        "subaward_amount": "9.99",
+        "subawardee_uei": "SUB000000001",
+        "subawardee_zip_code": "00501",
+        "subaward_place_of_performance_cd_current": "AK-00",
+    }
+
+
+def _retain(evidence, rows, family, year, code):
+    offer = _offer(family, year, code)
+    body = archive(rows)
+
+    def handler(request):
+        if request.method == "POST":
+            return _json_response({"monthly_files": [offer]})
+        assert str(request.url) == offer["url"]
+        return httpx.Response(200, stream=httpx.ByteStream(body))
+
+    return capture(
+        evidence,
+        agency_id=42 if code == "097" else 120,
+        agency_code=code,
+        fiscal_year=year,
+        award_family=family,
+        file_name=offer["file_name"],
+        transport=httpx.MockTransport(handler),
+    )
+
+
+def test_contract_partition_distinguishes_idvs_from_orders(tmp_path):
+    raw = tmp_path / "raw"
+    evidence = CaptureEvidence(tmp_path / "capture", "usaspending-awards", archive_root=raw)
+    rows = [_contract(award_type_code="B")]
+    for code, amount in zip("ABCDE", ("", "0", "-3.25", "1.00", ""), strict=True):
+        rows.append(
+            _contract(
+                contract_transaction_unique_key=f"V-{code}",
+                contract_award_unique_key=f"CONT_IDV_{code}",
+                award_or_idv_flag="IDV",
+                award_type_code="",
+                idv_type_code=code,
+                federal_action_obligation=amount,
+            )
+        )
+    selected = _retain(evidence, rows, "contracts", 2026, "097")
+    evidence.finish()
+    artifact, _ = build([selected], tmp_path / "candidate", archive_root=raw)
+    root = tmp_path / "candidate/generation"
+    verify_generation(root, expected_pin=artifact.pin, verify_pages=True)
+    part = "fiscal_year=2026/part-000000.parquet"
+    actions = pq.ParquetFile(root / "usaspending_transactions" / part).read().to_pylist()
+    assert [row["award_type_code"] for row in actions] == ["B", "IDV_A", "IDV_B", "IDV_C", "IDV_D", "IDV_E"]
+    # The vehicle and order can share a PIID. Keep their native award keys and obligations separate.
+    awards = pq.ParquetFile(root / "usaspending_awards" / part).read().to_pylist()
+    assert {row["award_key"]: row["selected_fy_obligations"] for row in awards} == {
+        "CONT_AWD_01": Decimal("101.02"),
+        "CONT_IDV_A": None,
+        "CONT_IDV_B": Decimal("0.00"),
+        "CONT_IDV_C": Decimal("-3.25"),
+        "CONT_IDV_D": Decimal("1.00"),
+        "CONT_IDV_E": None,
+    }
+
+
+@pytest.mark.parametrize(
+    "flag,award_type,idv_type,amount,reason",
+    [
+        ("IDV", "B", "B", "0", "contract"),
+        ("AWARD", "B", "B", "0", "contract"),
+        ("IDV", "B", "", "0", "contract"),
+        ("AWARD", "", "B", "0", "contract"),
+        ("IDV", "", "", "0", "contract"),
+        ("IDV", "", "F", "0", "contract"),
+        ("AWARD", "E", "", "0", "contract"),
+        ("", "B", "", "0", "contract"),
+        ("AWARD", "B", "", "", "decimal"),
+        ("IDV", "", "B", "1.001", "decimal"),
+    ],
+)
+def test_invalid_contract_or_idv_refuses_whole_archive(tmp_path, flag, award_type, idv_type, amount, reason):
+    invalid = _contract(
+        contract_transaction_unique_key="T-B",
+        award_or_idv_flag=flag,
+        award_type_code=award_type,
+        idv_type_code=idv_type,
+        federal_action_obligation=amount,
+    )
+    raw = tmp_path / "raw"
+    evidence = CaptureEvidence(tmp_path / "capture", "usaspending-awards", archive_root=raw)
+    selected = _retain(evidence, [_contract(), invalid], "contracts", 2026, "097")
+    evidence.finish()
+    candidate = tmp_path / "candidate"
+    with pytest.raises(ValueError, match=reason):
+        build([selected], candidate, archive_root=raw)
+    assert not (candidate / "generation").exists()
+    assert not list(candidate.rglob("*.parquet"))
+
+
+def test_partitioned_replay_preserves_financial_grains_and_join_keys(tmp_path):
+    from spicy_regs.local_publication import _verify_family_schemas
+    from spicy_regs.pipelines.usaspending_awards import FAMILY
+
+    raw = tmp_path / "raw"
+    evidence = CaptureEvidence(tmp_path / "acquire", FAMILY, archive_root=raw)
+    prior = _contract(
+        action_date="2025-09-30",
+        action_date_fiscal_year="2025",
+        contract_transaction_unique_key="PRIOR",
+        federal_action_obligation="12.00",
+        total_dollars_obligated="12.00",
+    )
+    actions = [
+        _contract(),
+        _contract(contract_transaction_unique_key="T-B", federal_action_obligation="-10.01", modification_number="001"),
+        _contract(contract_transaction_unique_key="T-C", federal_action_obligation="0", modification_number="002"),
+    ]
+    selections = [
+        _retain(evidence, actions, "contracts", 2026, "097"),
+        _retain(evidence, [prior], "contracts", 2025, "097"),
+        _retain(
+            evidence,
+            [{**ROW, "recipient_uei": "PRIME0000001", "recipient_zip_code": "00501"}],
+            "assistance",
+            2025,
+            "513",
+        ),
+        _retain(evidence, [_report()], "sub_contracts", 2026, "097"),
+        _retain(evidence, [_report(assistance=True)], "sub_assistance", 2025, "513"),
+    ]
+    evidence.finish()
+    artifact, journal = build(selections, tmp_path / "candidate", archive_root=raw)
+    root = tmp_path / "candidate/generation"
+    verify_generation(root, expected_pin=artifact.pin, verify_pages=True)
+    assert _verify_family_schemas(root, FAMILY, artifact.root, require_odcs_contract=True)
+    with duckdb.connect() as db:
+        for key, table in artifact.root["spec"]["tables"].items():
+            assert table["partitionColumns"] == ["fiscal_year"]
+            name = key.removesuffix(".parquet")
+            files = sorted((root / name).glob("fiscal_year=*/part-*.parquet"))
+            assert len(files) == 2
+            assert {p.parent.name for p in files} == {"fiscal_year=2025", "fiscal_year=2026"}
+            db.read_parquet([str(p) for p in files], hive_partitioning=False).create_view(name)
+        assert db.execute("""
+            SELECT count(*), sum(t.federal_action_obligation), countif(t.federal_action_obligation = 0)
+            FROM usaspending_transactions t JOIN usaspending_awards a USING(archive_sha256, award_key)
+            WHERE t.fiscal_year=2026
+        """).fetchone() == (3, Decimal("91.01"), 1)
+        assert db.execute("""
+            SELECT selected_fy_obligations, publisher_overall_award_outlayed_amount, award_id_piid,
+                   recipient_uei, awarding_agency_code, funding_agency_code, naics_code, recipient_zip,
+                   place_of_performance_cd FROM usaspending_awards WHERE fiscal_year=2026
+        """).fetchone() == (
+            Decimal("91.01"),
+            Decimal("37.25"),
+            "00042",
+            "CONTRACT0001",
+            "097",
+            "089",
+            "541330",
+            "012340123",
+            "VA-03",
+        )
+        assert db.execute("""
+            SELECT federal_action_obligation, modification_number, raw_cells_json LIKE '%private detail%'
+            FROM usaspending_transactions WHERE transaction_key='T-B'
+        """).fetchone() == (Decimal("-10.01"), "001", False)
+        assert db.execute("""
+            SELECT a.award_id_fain, a.award_id_piid, s.subaward_number, s.subaward_amount, s.subawardee_uei
+            FROM usaspending_subawards s JOIN usaspending_awards a
+              ON s.parent_award_key = a.award_key AND s.fiscal_year = a.fiscal_year
+            ORDER BY a.fiscal_year
+        """).fetchall() == [
+            ("DENALI-01", None, "00003", Decimal("9.99"), "SUB000000001"),
+            (None, "00042", "00003", Decimal("9.99"), "SUB000000001"),
+        ]
+        assert db.execute("SELECT sum(selected_fy_obligations) FROM usaspending_awards").fetchone() == (
+            Decimal("203.02"),
+        )
+        assert db.execute("SELECT sum(row_count) FROM usaspending_archive_members").fetchone() == (7,)
+    events = [json.loads(line) for line in (journal / "journal.jsonl").read_text().splitlines()]
+    (declared,) = [e["manifest"] for e in events if e["event"] == "selected-inputs"]
+    assert declared["complete"] and len(declared["used"]) == 10
+    retained = [e for e in events if e["event"] == "retained-file"]
+    assert len(retained) == 5 and all(e["evidence_policy"] == "hash_only" and not e["body_retained"] for e in retained)
+    with pytest.raises(ValueError, match="one full revision"):
+        build(selections + [selections[0]], tmp_path / "duplicate", archive_root=raw)
+    with pytest.raises(ValueError, match="full"):
+        build([selections[1], {**selections[0], "snapshot_kind": "delta"}], tmp_path / "delta", archive_root=raw)
+    assert not list((tmp_path / "delta").rglob("*.parquet"))
+
+
+def test_stream_more_than_eight_mib_and_fifty_thousand_rows_without_spooling(tmp_path, monkeypatch):
+    import tempfile
+
+    from spicy_regs.transforms.build_usaspending_awards import ArchiveStream
+
+    class Bounded(io.BytesIO):
+        def read(self, size=-1):
+            # zipfile reads the end record relative to EOF.
+            assert (len(self.getbuffer()) - self.tell() if size < 0 else size) <= 128 * 1024
+            return super().read(size)
+
+    def forbid_spool(*args, **kwargs):
+        pytest.fail("The reader must use the supplied seekable stream directly")
+
+    count = 50_001
+    source = Bounded()
+    with zipfile.ZipFile(source, "w", compression=zipfile.ZIP_STORED) as z, z.open("actions.csv", "w") as member:
+        with io.TextIOWrapper(member, encoding="utf-8", newline="") as text:
+            writer = csv.DictWriter(text, fieldnames=list(ROW) + ["extension"])
+            writer.writeheader()
+            for i in range(count):
+                writer.writerow({**ROW, "assistance_transaction_unique_key": str(i), "extension": "x" * 128})
+    assert len(source.getbuffer()) > 8 * 1024**2
+    selected = selection(source.getbuffer())
+    stream = ArchiveStream(source, selected["archive"]["sha256"], "assistance")
+    for name in ("NamedTemporaryFile", "SpooledTemporaryFile", "TemporaryFile"):
+        monkeypatch.setattr(tempfile, name, forbid_spool)
+    files = build_tables(stream, tmp_path, selection=selected)
+    assert stream.complete and stream.rows == count == pq.read_metadata(files[0]).num_rows
+    assert pq.read_metadata(files[0]).num_row_groups > 1
+    assert pq.read_table(files[1]).to_pylist()[0]["selected_transaction_count"] == count
+    assert set(tmp_path.iterdir()) == set(files)
+
+
+@pytest.mark.parametrize(
+    "fault", ["wrong-family", "missing", "mixed", "duplicate", "late-width", "bad-zip", "bad-hash"]
+)
+def test_corrupt_or_mismatched_stream_never_commits_tables(tmp_path, fault):
+    from spicy_regs.transforms.build_usaspending_awards import ArchiveStream
+
+    row = dict(ROW)
+    if fault == "missing":
+        del row["award_id_fain"]
+    if fault == "mixed":
+        row["subaward_number"] = "1"
+    original = archive([_contract() if fault == "wrong-family" else row])
+    if fault in {"duplicate", "late-width"}:
+        with zipfile.ZipFile(io.BytesIO(original)) as z:
+            good = z.read("records.csv")
+        broken = b"field,field\n1,2\n" if fault == "duplicate" else good + b"short,row\n"
+        source = io.BytesIO()
+        with zipfile.ZipFile(source, "w") as z:
+            z.writestr("records.csv", good)
+            z.writestr("late.csv", broken)
+        original = source.getvalue()
+    if fault == "bad-zip":
+        original = original[:-14]
+    selected = selection(original)
+    stream = ArchiveStream(
+        io.BytesIO(original + (b"!" if fault == "bad-hash" else b"")), digest(original), "assistance"
+    )
+    with pytest.raises(ValueError):
+        build_tables(stream, tmp_path, selection=selected)
+    assert not stream.complete and not list(tmp_path.iterdir())
+
+
+def test_finished_custom_export_replays_without_resubmission(tmp_path):
+    from spicy_docs.sources.usaspending import API
+    from spicy_docs.sources.usaspending_bulk import UsaspendingBulkReader
+    from spicy_regs.pipelines.usaspending_awards import capture_subawards
+
+    report = _report()
+    body = archive([report])
+    file_name = "procurement.zip"
+    file_url = f"https://files.usaspending.gov/generated_downloads/{file_name}"
+    status_url = f"{API}/bulk_download/status/?file_name={file_name}"
+    identity = {"file_name": file_name, "file_url": file_url}
+    requests = []
+
+    def handler(request):
+        requests.append(str(request.url))
+        if request.url.path.endswith("list_agencies/"):
+            return _json_response(_agency_directory())
+        if request.url.path.endswith("awards/"):
+            query = json.loads(request.content)["filters"]
+            data = {
+                "file_format": "csv",
+                "download_types": ["elasticsearch_sub_awards"],
+                "filters": {
+                    "prime_and_sub_award_types": {"elasticsearch_sub_awards": ["procurement"]},
+                    "agencies": query["agencies"],
+                    "time_period": [{**query["date_range"], "date_type": "action_date"}],
+                },
+            }
+            return _json_response({**identity, "status_url": status_url, "download_request": data})
+        if str(request.url) == status_url:
+            return _json_response({**identity, "status": "finished"})
+        assert str(request.url) == file_url
+        return httpx.Response(200, stream=httpx.ByteStream(body))
+
+    raw = tmp_path / "raw"
+    evidence = CaptureEvidence(tmp_path / "capture", "usaspending-awards", archive_root=raw)
+    transport = httpx.MockTransport(handler)
+    with UsaspendingBulkReader(transport=transport) as reader:
+        directory = reader.agencies()
+        job = reader.request_subawards(agency=directory.by_code("097"), fiscal_year=2026, award_type="sub_contracts")
+        with pytest.raises(ValueError, match="finished"):
+            capture_subawards(evidence, directory=directory, agency_code="097", job=job, transport=transport)
+        finished = reader.check_subawards(job)
+    selected = capture_subawards(evidence, directory=directory, agency_code="097", job=finished, transport=transport)
+    evidence.finish()
+    candidate = tmp_path / "candidate"
+    artifact, _ = build([selected], candidate, archive_root=raw)
+    tables = artifact.root["spec"]["tables"]
+    assert tables["usaspending_subawards.parquet"]["rows"] == 1
+    assert tables["usaspending_transactions.parquet"]["rows"] == tables["usaspending_awards.parquet"]["rows"] == 0
+    with pytest.raises(ValueError, match="request"):
+        selected_archive({**selected, "fiscal_year": 2025}, evidence.store)
+    assert len(requests) == 4
+
+
+def test_aggregate_assistance_keeps_uri_separate_from_fain_and_conflicting_joins_stay_on_actions(tmp_path):
+    first = {**ROW, "record_type_code": "1", "award_id_fain": "", "award_id_uri": "AGGREGATE-01"}
+    other = {**first, "assistance_transaction_unique_key": "T2", "funding_agency_code": "097"}
+    tx, awards, *_ = tables([first, other], tmp_path)
+    (award,) = pq.read_table(awards).to_pylist()
+    assert (award["record_type_code"], award["award_id_uri"], award["award_id_fain"]) == ("1", "AGGREGATE-01", "")
+    assert award["funding_agency_code"] is None
+    assert pq.read_table(tx)["funding_agency_code"].to_pylist() == ["513", "097"]
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"prime_award_unique_key": ""},
+        {"prime_award_fain": "wrong-family"},
+        {"subaward_amount": "1.234"},
+        {"subaward_action_date": "2025-09-30"},
+        {"prime_award_awarding_agency_code": "098"},
+        {"federal_action_obligation": "0.00"},
+    ],
+)
+def test_invalid_subaward_cannot_complete_a_generation(tmp_path, change):
+    raw = tmp_path / "raw"
+    evidence = CaptureEvidence(tmp_path / "capture", "usaspending-awards", archive_root=raw)
+    selected = _retain(evidence, [{**_report(), **change}], "sub_contracts", 2026, "097")
+    evidence.finish()
+    dest = tmp_path / "failed"
+    with pytest.raises(ValueError):
+        build([selected], dest, archive_root=raw)
+    assert not (dest / "generation").exists()
+    (journal,) = (dest / "source-evidence").glob("*/artifact/journal.jsonl")
+    assert all(json.loads(line)["event"] != "selected-inputs" for line in journal.read_text().splitlines())

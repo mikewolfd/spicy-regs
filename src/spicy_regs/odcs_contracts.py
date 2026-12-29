@@ -443,7 +443,9 @@ FAMILY_TABLES: dict[str, tuple[str, ...]] = {
     "treaties": ("treaties",),
     "unified-agenda": ("unified_agenda",),
     "usac-erate": ("usac_erate_billed_entities", "usac_erate_service_providers"),
-    "usaspending-awards": ("usaspending_archive_members", "usaspending_awards", "usaspending_transactions"),
+    "usaspending-awards": (
+        "usaspending_archive_members", "usaspending_awards", "usaspending_subawards", "usaspending_transactions",
+    ),
     "usaspending-recipients": ("usaspending_recipients",),
     "uscode-editions": ("uscode_edition_sections", "uscode_edition_structure", "uscode_editions"),
     "white-house-actions": ("white_house_action_versions",),

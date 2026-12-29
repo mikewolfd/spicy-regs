@@ -4,7 +4,7 @@
 
 **OPM Plum Book political appointees**
 
-Named political appointees (PAS, PA, NA, SC; excluding career CA and vacant seats) from OPM Plum SPA CSV/JSON and GovInfo GPO-PLUMBOOK-2024.pdf. 3,024 of the 6,813 had already left the position. Those rows have the date they left. The newest date in OPM's file is June 15, 2026, so it can't show later changes.
+Named political appointees (PAS, PA, NA, SC) from OPM exports or the 2004 through 2024 GovInfo Plum Books. Each printed edition records who held a position at that time. In the measured OPM export, 3,024 of 6,813 appointees had already left their positions. The latest date in that file is June 15, 2026.
 
 **One row.** One political appointee in one executive position, current or past, keyed by position_record_id.
 
@@ -33,5 +33,7 @@ Named political appointees (PAS, PA, NA, SC; excluding career CA and vacant seat
 | `position_status` | `VARCHAR` | OPM's status, as published: Filled, or Historical when the named person has left this position. A person can be Historical here and Filled in another row. Empty for rows from the printed book. |
 | `vacate_date` | `VARCHAR` | Date the named person left the position, from OPM. Someone with a date here no longer held the position; empty means OPM gave no departure date, not that the person is still there today. |
 | `publication_date` | `VARCHAR` | Plum Book or SPA snapshot publication date. |
+| `edition_year` | `INTEGER` | Year of the selected Plum Book edition. Empty for rolling OPM exports without a specified edition. |
+| `source_edition` | `VARCHAR` | GovInfo package identifier for a printed edition or the official URL of the OPM export. |
 | `source_format` | `VARCHAR` | Ingested source format (opm_spa_csv, opm_spa_json, or govinfo_pdf). |
 | `source_locator_json` | `VARCHAR` | JSON provenance locator retaining source URL, SHA-256, page or row index. |

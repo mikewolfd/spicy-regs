@@ -1520,7 +1520,7 @@
       "id": "declared:usaspending-award-downloads",
       "title": "USAspending award download indexes",
       "publisher": "USAspending.gov",
-      "description": "Retained original award download listings, explicitly selected full transaction archives and request failures. Inventory items remain advertised only; archive identity and complete selected-row interpretation are qualified separately.",
+      "description": "USAspending download listings, selected full prime transaction archives, first-tier reports and request failures. A listing shows what the publisher offered. Check the retained files and row counts for actual coverage.",
       "source_names": [],
       "families": [
         "usaspending-awards"
@@ -1528,6 +1528,7 @@
       "tables": [
         "usaspending_transactions",
         "usaspending_awards",
+        "usaspending_subawards",
         "usaspending_archive_members"
       ]
     },

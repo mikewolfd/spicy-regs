@@ -26308,34 +26308,34 @@
   },
   "usaspending_transactions": {
     "table": "usaspending_transactions",
-    "label": "Changes to Denali Commission awards",
-    "summary": "Each award, increase or cut to awards made by the Denali Commission, a small federal agency for Alaska, in fiscal year 2025. From USAspending. No other agency is covered yet. The amounts are money promised, not money paid out.",
-    "grain": "One change to one award.",
-    "technical_notes": "Native transactions for one declared agency, fiscal year and award family, retaining exact obligations and original row coordinates. Grain: One archive and native transaction key.",
-    "coverage": "Sampled. Explicit selected full agency/year/family snapshots only. Local qualification and publication are separate. Never combine full snapshots or append an all-year delta. Contracts, funding rows, subawards and unselected agencies/years are outside the first qualified Denali FY2025 assistance cohort. See docs/usaspending-awards.md.",
+    "label": "Federal contract and assistance actions",
+    "summary": "See what a federal agency committed to a recipient, including cuts and zero-dollar changes. Check the recipient ZIP and the district where the work takes place separately.",
+    "grain": "One prime action in a selected fiscal-year archive.",
+    "technical_notes": "Use archive_sha256 and award_key together to find the matching award summary. Only federal_action_obligation measures this action.",
+    "coverage": "Sampled. Only the selected full agency, fiscal year and award family files contribute. Check the archive members for coverage. All-year deltas require separate reconciliation.",
     "kind": "sampled",
-    "measured_on": "2026-11-13",
+    "measured_on": "2026-12-29",
     "data_quality": null,
     "columns": [
       {
         "column_name": "archive_sha256",
         "column_type": "VARCHAR",
-        "description": "SHA-256 of the retained original ZIP; join and filter on this snapshot identity before comparing revisions."
+        "description": "SHA-256 of the original ZIP. Match this and the native key when comparing rows from one snapshot."
       },
       {
         "column_name": "archive_url",
         "column_type": "VARCHAR",
-        "description": "Publisher-advertised URL for the exact retained archive. A live URL alone does not establish unchanged bytes."
+        "description": "Exact download URL from the monthly inventory or a finished custom export."
       },
       {
         "column_name": "archive_version",
         "column_type": "VARCHAR",
-        "description": "Literal publisher updated_date from the retained monthly inventory; separate from member spelling and capture time."
+        "description": "Publisher update date for a monthly file or the time the reader observed a finished custom export."
       },
       {
         "column_name": "award_family",
         "column_type": "VARCHAR",
-        "description": "Explicitly selected assistance or contracts; these families remain separate."
+        "description": "Selected contracts, assistance, sub_contracts or sub_assistance download."
       },
       {
         "column_name": "fiscal_year",
@@ -26345,17 +26345,17 @@
       {
         "column_name": "awarding_agency_code",
         "column_type": "VARCHAR",
-        "description": "Native Treasury agency code, checked on every transaction; differs from the inventory database ID."
+        "description": "Treasury code of the awarding agency. Preserve leading zeros. The download API uses a separate database ID."
       },
       {
         "column_name": "transaction_key",
         "column_type": "VARCHAR",
-        "description": "Native transaction unique key, unique within this selected archive. Duplicate revisions refuse."
+        "description": "Native action key. A repeated key in the same archive stops the build."
       },
       {
         "column_name": "award_key",
         "column_type": "VARCHAR",
-        "description": "Native award unique key; one award can have several transactions."
+        "description": "Native prime award key. Use archive_sha256 as well to join actions to one summary."
       },
       {
         "column_name": "action_date",
@@ -26365,27 +26365,67 @@
       {
         "column_name": "federal_action_obligation",
         "column_type": "DECIMAL(38,2)",
-        "description": "Exact signed federal obligation for this transaction, in USD. Add only within one selected snapshot. Negative adjustments remain negative."
+        "description": "Signed USD committed by this action. A reduction is negative and a zero-dollar action is still an action."
       },
       {
         "column_name": "publisher_overall_award_obligated_amount",
         "column_type": "DECIMAL(38,2)",
-        "description": "Publisher overall-award obligation, in exact USD, spanning the award lifetime. Repeated on transaction rows; sum only once per archive and award in usaspending_awards. Blank is unknown."
+        "description": "Lifetime obligation in USD. The value can recur across actions and fiscal years. Blank means unknown."
       },
       {
         "column_name": "publisher_overall_award_outlayed_amount",
         "column_type": "DECIMAL(38,2)",
-        "description": "Publisher overall-award outlay, in exact USD, spanning the award lifetime. Repeated on transaction rows; sum only once per archive and award in usaspending_awards. It is not a fiscal-year or transaction outlay. Blank is unknown."
+        "description": "Lifetime outlay in USD. The value can recur across actions and fiscal years. Blank means unknown."
+      },
+      {
+        "column_name": "award_id_piid",
+        "column_type": "VARCHAR",
+        "description": "Procurement Instrument Identifier (PIID) of the prime contract, with leading zeros intact."
+      },
+      {
+        "column_name": "award_id_fain",
+        "column_type": "VARCHAR",
+        "description": "Federal Award Identification Number (FAIN) of an individual assistance award."
+      },
+      {
+        "column_name": "award_id_uri",
+        "column_type": "VARCHAR",
+        "description": "Publisher identifier for an aggregate assistance record when it has no FAIN."
+      },
+      {
+        "column_name": "record_type_code",
+        "column_type": "VARCHAR",
+        "description": "Assistance record type. Code 1 identifies an aggregate, 2 an individual award and 3 a redacted individual award."
       },
       {
         "column_name": "recipient_uei",
         "column_type": "VARCHAR",
-        "description": "Literal recipient Unique Entity Identifier; blank remains blank. A join requires checking the other table scope and key uniqueness."
+        "description": "Prime recipient Unique Entity Identifier (UEI). Check recipient_level before joining to usaspending_recipients.uei."
+      },
+      {
+        "column_name": "funding_agency_code",
+        "column_type": "VARCHAR",
+        "description": "Agency providing the funds, which may differ from the awarding agency."
+      },
+      {
+        "column_name": "naics_code",
+        "column_type": "VARCHAR",
+        "description": "North American Industry Classification System code on the contract."
+      },
+      {
+        "column_name": "recipient_zip",
+        "column_type": "VARCHAR",
+        "description": "Recipient ZIP from recipient_zip_code for assistance or recipient_zip_4_code for contracts. Keep leading zeros."
+      },
+      {
+        "column_name": "place_of_performance_cd",
+        "column_type": "VARCHAR",
+        "description": "Current congressional district where the work takes place. The recipient can be in a different district."
       },
       {
         "column_name": "recipient_name",
         "column_type": "VARCHAR",
-        "description": "Literal recipient name at this transaction; names are not identity keys."
+        "description": "Recipient name reported on this action. Names alone cannot establish identity."
       },
       {
         "column_name": "recipient_state_code",
@@ -26395,12 +26435,7 @@
       {
         "column_name": "place_of_performance_state_name",
         "column_type": "VARCHAR",
-        "description": "Literal project/place-of-performance state; never substituted for recipient location."
-      },
-      {
-        "column_name": "funding_agency_code",
-        "column_type": "VARCHAR",
-        "description": "Native funding agency code, separate from awarding agency; no allocation of obligations across funding lists."
+        "description": "State where the work occurs. This can differ from the recipient state."
       },
       {
         "column_name": "award_type_code",
@@ -26410,17 +26445,17 @@
       {
         "column_name": "modification_number",
         "column_type": "VARCHAR",
-        "description": "Literal transaction modification number, preserving leading zeroes."
+        "description": "Transaction modification number, including any leading zeros."
       },
       {
         "column_name": "last_modified_date",
         "column_type": "VARCHAR",
-        "description": "Literal publisher revision timestamp; never used to silently choose among duplicate keys."
+        "description": "Source revision timestamp. Duplicate transaction keys stop the build."
       },
       {
         "column_name": "correction_delete_indicator_code",
         "column_type": "VARCHAR",
-        "description": "Literal correction/delete code. Deleted rows refuse financial use; no code is inferred for blanks."
+        "description": "Assistance correction flag. Deleted records require reconciliation before a full build."
       },
       {
         "column_name": "source_member",
@@ -26445,12 +26480,12 @@
       {
         "column_name": "line_end",
         "column_type": "BIGINT",
-        "description": "One-based ending physical line; quoted multiline records can span several lines."
+        "description": "One-based ending physical line. A quoted record can span several lines."
       },
       {
         "column_name": "raw_cells_json",
         "column_type": "VARCHAR",
-        "description": "All literal source cells keyed by native headers. Empty strings stay empty; unknown fields survive. An absent column remains absent."
+        "description": "Source cells allowed by the reader's pii_filtered_fields, including cfda_number when present. Use the retained original for other cells."
       }
     ],
     "subject": "spending",
@@ -26461,34 +26496,34 @@
   },
   "usaspending_awards": {
     "table": "usaspending_awards",
-    "label": "Denali Commission awards",
-    "summary": "Awards made by the Denali Commission, a small federal agency for Alaska, in fiscal year 2025. From USAspending. No other agency is covered yet. The year's amount and the award's lifetime total are separate, so don't add them.",
-    "grain": "One award.",
-    "technical_notes": "One selected archive and native award, with selected-year transaction obligations and separately stated lifetime award totals. Grain: One archive and native award key.",
-    "coverage": "Sampled. Explicit selected full agency/year/family snapshots only. Local qualification and publication are separate. Never combine full snapshots or append an all-year delta. Contracts, funding rows, subawards and unselected agencies/years are outside the first qualified Denali FY2025 assistance cohort. See docs/usaspending-awards.md.",
+    "label": "Federal awards by fiscal year",
+    "summary": "Compare how much agencies committed to each contract or assistance award in a fiscal year. The same award can appear in several years.",
+    "grain": "One native award key in one fiscal-year archive.",
+    "technical_notes": "Sum signed prime actions within each selected full archive. Lifetime obligations and outlays can repeat across years. A join field stays null when actions disagree.",
+    "coverage": "Sampled. Only the selected full agency, fiscal year and award family files contribute. Check the archive members for coverage. All-year deltas require separate reconciliation.",
     "kind": "sampled",
-    "measured_on": "2026-11-13",
+    "measured_on": "2026-12-29",
     "data_quality": null,
     "columns": [
       {
         "column_name": "archive_sha256",
         "column_type": "VARCHAR",
-        "description": "SHA-256 of the retained original ZIP; join and filter on this snapshot identity before comparing revisions."
+        "description": "SHA-256 of the original ZIP. Match this and the native key when comparing rows from one snapshot."
       },
       {
         "column_name": "archive_url",
         "column_type": "VARCHAR",
-        "description": "Publisher-advertised URL for the exact retained archive. A live URL alone does not establish unchanged bytes."
+        "description": "Exact download URL from the monthly inventory or a finished custom export."
       },
       {
         "column_name": "archive_version",
         "column_type": "VARCHAR",
-        "description": "Literal publisher updated_date from the retained monthly inventory; separate from member spelling and capture time."
+        "description": "Publisher update date for a monthly file or the time the reader observed a finished custom export."
       },
       {
         "column_name": "award_family",
         "column_type": "VARCHAR",
-        "description": "Explicitly selected assistance or contracts; these families remain separate."
+        "description": "Selected contracts, assistance, sub_contracts or sub_assistance download."
       },
       {
         "column_name": "fiscal_year",
@@ -26498,42 +26533,87 @@
       {
         "column_name": "awarding_agency_code",
         "column_type": "VARCHAR",
-        "description": "Native Treasury agency code, checked on every transaction; differs from the inventory database ID."
+        "description": "Treasury code of the awarding agency. Preserve leading zeros. The download API uses a separate database ID."
       },
       {
         "column_name": "award_key",
         "column_type": "VARCHAR",
-        "description": "Native award unique key; one award can have several transactions."
+        "description": "Native prime award key. Use archive_sha256 as well to join actions to one summary."
       },
       {
         "column_name": "selected_transaction_count",
         "column_type": "BIGINT",
-        "description": "Transactions belonging to this award in the selected fiscal-year archive; not the lifetime transaction count."
+        "description": "Number of actions for this award in the selected fiscal-year archive."
       },
       {
         "column_name": "selected_fy_obligations",
         "column_type": "DECIMAL(38,2)",
-        "description": "Sum of contributing selected transaction obligations in exact USD. Includes signed adjustments; separate from lifetime award totals and outlays."
+        "description": "Signed sum of prime action obligations in this fiscal year, in exact USD."
       },
       {
         "column_name": "publisher_overall_award_obligated_amount",
         "column_type": "DECIMAL(38,2)",
-        "description": "Publisher overall-award obligation, in exact USD, spanning the award lifetime. Repeated on transaction rows; sum only once per archive and award in usaspending_awards. Blank is unknown."
+        "description": "Lifetime obligation in USD. The value can recur across actions and fiscal years. Blank means unknown."
       },
       {
         "column_name": "publisher_overall_award_outlayed_amount",
         "column_type": "DECIMAL(38,2)",
-        "description": "Publisher overall-award outlay, in exact USD, spanning the award lifetime. Repeated on transaction rows; sum only once per archive and award in usaspending_awards. It is not a fiscal-year or transaction outlay. Blank is unknown."
+        "description": "Lifetime outlay in USD. The value can recur across actions and fiscal years. Blank means unknown."
+      },
+      {
+        "column_name": "award_id_piid",
+        "column_type": "VARCHAR",
+        "description": "Procurement Instrument Identifier (PIID) of the prime contract, with leading zeros intact."
+      },
+      {
+        "column_name": "award_id_fain",
+        "column_type": "VARCHAR",
+        "description": "Federal Award Identification Number (FAIN) of an individual assistance award."
+      },
+      {
+        "column_name": "award_id_uri",
+        "column_type": "VARCHAR",
+        "description": "Publisher identifier for an aggregate assistance record when it has no FAIN."
+      },
+      {
+        "column_name": "record_type_code",
+        "column_type": "VARCHAR",
+        "description": "Assistance record type. Code 1 identifies an aggregate, 2 an individual award and 3 a redacted individual award."
+      },
+      {
+        "column_name": "recipient_uei",
+        "column_type": "VARCHAR",
+        "description": "Prime recipient Unique Entity Identifier (UEI). Check recipient_level before joining to usaspending_recipients.uei."
+      },
+      {
+        "column_name": "funding_agency_code",
+        "column_type": "VARCHAR",
+        "description": "Agency providing the funds, which may differ from the awarding agency."
+      },
+      {
+        "column_name": "naics_code",
+        "column_type": "VARCHAR",
+        "description": "North American Industry Classification System code on the contract."
+      },
+      {
+        "column_name": "recipient_zip",
+        "column_type": "VARCHAR",
+        "description": "Recipient ZIP from recipient_zip_code for assistance or recipient_zip_4_code for contracts. Keep leading zeros."
+      },
+      {
+        "column_name": "place_of_performance_cd",
+        "column_type": "VARCHAR",
+        "description": "Current congressional district where the work takes place. The recipient can be in a different district."
       },
       {
         "column_name": "first_selected_action_date",
         "column_type": "DATE",
-        "description": "Earliest contributing selected transaction action date; not necessarily award inception."
+        "description": "Earliest action in this selection. The award may have started earlier."
       },
       {
         "column_name": "last_selected_action_date",
         "column_type": "DATE",
-        "description": "Latest contributing selected transaction action date; not necessarily the lifetime latest action."
+        "description": "Latest action in this selection. Later actions may exist outside this selection."
       }
     ],
     "subject": "spending",
@@ -26542,36 +26622,36 @@
       "award_key"
     ]
   },
-  "usaspending_archive_members": {
-    "table": "usaspending_archive_members",
-    "label": "Files behind the Denali Commission awards",
-    "summary": "A maintenance log of the USAspending files used for the Denali Commission datasets, with the number of records in each.",
-    "grain": "One file.",
-    "technical_notes": "Original CSV member identities, literal headers, drift and observed transaction counts. Grain: One archive and native CSV member.",
-    "coverage": "Sampled. Explicit selected full agency/year/family snapshots only. Local qualification and publication are separate. Never combine full snapshots or append an all-year delta. Contracts, funding rows, subawards and unselected agencies/years are outside the first qualified Denali FY2025 assistance cohort. See docs/usaspending-awards.md.",
+  "usaspending_subawards": {
+    "table": "usaspending_subawards",
+    "label": "First-tier federal subawards",
+    "summary": "Trace a reported subaward from the prime recipient to the subrecipient. Keep the reported amount separate from federal obligations and outlays.",
+    "grain": "One source report in a selected first-tier file.",
+    "technical_notes": "The action date belongs to the subaward. The prime can have no action in that year. Report numbers alone do not identify a unique row.",
+    "coverage": "Sampled. Only the selected full agency, fiscal year and award family files contribute. Check the archive members for coverage. All-year deltas require separate reconciliation.",
     "kind": "sampled",
-    "measured_on": "2026-11-13",
+    "measured_on": "2026-12-29",
     "data_quality": null,
     "columns": [
       {
         "column_name": "archive_sha256",
         "column_type": "VARCHAR",
-        "description": "SHA-256 of the retained original ZIP; join and filter on this snapshot identity before comparing revisions."
+        "description": "SHA-256 of the original ZIP. Match this and the native key when comparing rows from one snapshot."
       },
       {
         "column_name": "archive_url",
         "column_type": "VARCHAR",
-        "description": "Publisher-advertised URL for the exact retained archive. A live URL alone does not establish unchanged bytes."
+        "description": "Exact download URL from the monthly inventory or a finished custom export."
       },
       {
         "column_name": "archive_version",
         "column_type": "VARCHAR",
-        "description": "Literal publisher updated_date from the retained monthly inventory; separate from member spelling and capture time."
+        "description": "Publisher update date for a monthly file or the time the reader observed a finished custom export."
       },
       {
         "column_name": "award_family",
         "column_type": "VARCHAR",
-        "description": "Explicitly selected assistance or contracts; these families remain separate."
+        "description": "Selected contracts, assistance, sub_contracts or sub_assistance download."
       },
       {
         "column_name": "fiscal_year",
@@ -26581,7 +26661,146 @@
       {
         "column_name": "awarding_agency_code",
         "column_type": "VARCHAR",
-        "description": "Native Treasury agency code, checked on every transaction; differs from the inventory database ID."
+        "description": "Treasury code of the awarding agency. Preserve leading zeros. The download API uses a separate database ID."
+      },
+      {
+        "column_name": "parent_award_key",
+        "column_type": "VARCHAR",
+        "description": "Native prime_award_unique_key. Look up the prime by award_key and awarding agency, allowing activity in other years."
+      },
+      {
+        "column_name": "prime_award_piid",
+        "column_type": "VARCHAR",
+        "description": "Procurement Instrument Identifier of the parent contract."
+      },
+      {
+        "column_name": "prime_award_fain",
+        "column_type": "VARCHAR",
+        "description": "Federal Award Identification Number of the parent assistance award."
+      },
+      {
+        "column_name": "prime_awardee_uei",
+        "column_type": "VARCHAR",
+        "description": "Unique Entity Identifier of the prime recipient that reported the subaward."
+      },
+      {
+        "column_name": "funding_agency_code",
+        "column_type": "VARCHAR",
+        "description": "Agency providing the funds, which may differ from the awarding agency."
+      },
+      {
+        "column_name": "prime_award_naics_code",
+        "column_type": "VARCHAR",
+        "description": "Industry code of the parent contract."
+      },
+      {
+        "column_name": "subaward_sam_report_id",
+        "column_type": "VARCHAR",
+        "description": "Publisher report identifier from the System for Award Management. A blank stays blank."
+      },
+      {
+        "column_name": "subaward_number",
+        "column_type": "VARCHAR",
+        "description": "Subaward number as reported. Numbers may repeat across reports or prime awards."
+      },
+      {
+        "column_name": "subaward_action_date",
+        "column_type": "DATE",
+        "description": "Date of the first-tier action, which determines its fiscal-year partition."
+      },
+      {
+        "column_name": "subaward_amount",
+        "column_type": "DECIMAL(38,2)",
+        "description": "Reported first-tier amount in exact USD. Never add it to prime obligations or outlays. Blank means unknown."
+      },
+      {
+        "column_name": "subawardee_uei",
+        "column_type": "VARCHAR",
+        "description": "Unique Entity Identifier of the first-tier subrecipient."
+      },
+      {
+        "column_name": "subawardee_zip",
+        "column_type": "VARCHAR",
+        "description": "ZIP of the first-tier subrecipient, which may differ from the location of the work."
+      },
+      {
+        "column_name": "place_of_performance_cd",
+        "column_type": "VARCHAR",
+        "description": "Current congressional district where the work takes place. The recipient can be in a different district."
+      },
+      {
+        "column_name": "source_member",
+        "column_type": "VARCHAR",
+        "description": "Exact original ZIP member name, independent of archive filename and updated_date."
+      },
+      {
+        "column_name": "source_member_sha256",
+        "column_type": "VARCHAR",
+        "description": "SHA-256 of the original decoded CSV member."
+      },
+      {
+        "column_name": "record_number",
+        "column_type": "BIGINT",
+        "description": "One-based data record number, excluding the CSV header."
+      },
+      {
+        "column_name": "line_start",
+        "column_type": "BIGINT",
+        "description": "One-based starting physical line in the original CSV, including its header."
+      },
+      {
+        "column_name": "line_end",
+        "column_type": "BIGINT",
+        "description": "One-based ending physical line. A quoted record can span several lines."
+      }
+    ],
+    "subject": "spending",
+    "identity_columns": [
+      "archive_sha256",
+      "source_member",
+      "record_number"
+    ]
+  },
+  "usaspending_archive_members": {
+    "table": "usaspending_archive_members",
+    "label": "Files behind federal awards and subawards",
+    "summary": "Check which agencies, fiscal years and files a build covers, including files that contain only a header.",
+    "grain": "One CSV member of a selected ZIP.",
+    "technical_notes": "Each file records its ordered header, changes relative to the reader mapping and count of data records.",
+    "coverage": "Sampled. Only the selected full agency, fiscal year and award family files contribute. Check the archive members for coverage. All-year deltas require separate reconciliation.",
+    "kind": "sampled",
+    "measured_on": "2026-12-29",
+    "data_quality": null,
+    "columns": [
+      {
+        "column_name": "archive_sha256",
+        "column_type": "VARCHAR",
+        "description": "SHA-256 of the original ZIP. Match this and the native key when comparing rows from one snapshot."
+      },
+      {
+        "column_name": "archive_url",
+        "column_type": "VARCHAR",
+        "description": "Exact download URL from the monthly inventory or a finished custom export."
+      },
+      {
+        "column_name": "archive_version",
+        "column_type": "VARCHAR",
+        "description": "Publisher update date for a monthly file or the time the reader observed a finished custom export."
+      },
+      {
+        "column_name": "award_family",
+        "column_type": "VARCHAR",
+        "description": "Selected contracts, assistance, sub_contracts or sub_assistance download."
+      },
+      {
+        "column_name": "fiscal_year",
+        "column_type": "INTEGER",
+        "description": "Selected action-date fiscal year, beginning October 1 of the preceding calendar year."
+      },
+      {
+        "column_name": "awarding_agency_code",
+        "column_type": "VARCHAR",
+        "description": "Treasury code of the awarding agency. Preserve leading zeros. The download API uses a separate database ID."
       },
       {
         "column_name": "source_member",
@@ -26606,7 +26825,7 @@
       {
         "column_name": "added_columns_json",
         "column_type": "VARCHAR",
-        "description": "Columns not in the adopted pinned publisher mapping; their values survive in raw_cells_json."
+        "description": "Fields outside the pinned reader mapping. Their original values remain in the retained ZIP."
       },
       {
         "column_name": "missing_columns_json",
@@ -30276,7 +30495,7 @@
   "opm_plum_positions": {
     "table": "opm_plum_positions",
     "label": "OPM Plum Book political appointees",
-    "summary": "Named political appointees (PAS, PA, NA, SC; excluding career CA and vacant seats) from OPM Plum SPA CSV/JSON and GovInfo GPO-PLUMBOOK-2024.pdf. 3,024 of the 6,813 had already left the position. Those rows have the date they left. The newest date in OPM's file is June 15, 2026, so it can't show later changes.",
+    "summary": "Named political appointees (PAS, PA, NA, SC) from OPM exports or the 2004 through 2024 GovInfo Plum Books. Each printed edition records who held a position at that time. In the measured OPM export, 3,024 of 6,813 appointees had already left their positions. The latest date in that file is June 15, 2026.",
     "grain": "One political appointee in one executive position, current or past, keyed by position_record_id.",
     "technical_notes": null,
     "coverage": "Not a range. Pinned snapshot of occupied statutory political-appointee executive positions (PAS, PA, NA, SC; career CA and vacant seats excluded) from OPM Plum Reporting and GovInfo GPO-PLUMBOOK-2024.",
@@ -30363,6 +30582,16 @@
         "column_name": "publication_date",
         "column_type": "VARCHAR",
         "description": "Plum Book or SPA snapshot publication date."
+      },
+      {
+        "column_name": "edition_year",
+        "column_type": "INTEGER",
+        "description": "Year of the selected Plum Book edition. Empty for rolling OPM exports without a specified edition."
+      },
+      {
+        "column_name": "source_edition",
+        "column_type": "VARCHAR",
+        "description": "GovInfo package identifier for a printed edition or the official URL of the OPM export."
       },
       {
         "column_name": "source_format",

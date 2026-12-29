@@ -1,20 +1,30 @@
-"""Interpret one full USAspending transaction snapshot without adding award totals twice."""
+"""Build one fiscal year at a time, keeping prime actions and first-tier reports separate."""
 
 from __future__ import annotations
 
 import json
 import re
-from collections import defaultdict
+from contextlib import nullcontext
+from dataclasses import dataclass
 from datetime import date
-from decimal import Decimal, localcontext
+from decimal import Decimal
 from pathlib import Path
+from tempfile import TemporaryDirectory
+from typing import BinaryIO
 
+import duckdb
 import pyarrow as pa
 
-from spicy_regs.parquet_layout import write_table
+from spicy_regs.parquet_layout import BufferedParquetWriter, TableLayoutPolicy
+from spicy_regs.parquet_rows import write_rows
+from spicy_regs.transforms.government_source_shapes import write_duckdb_native
 
 MONEY = pa.decimal128(38, 2)
 TEXT = pa.string()
+TRANSACTIONS = "usaspending_transactions"
+AWARDS = "usaspending_awards"
+MEMBERS = "usaspending_archive_members"
+SUBAWARDS = "usaspending_subawards"
 COMMON = [
     ("archive_sha256", TEXT),
     ("archive_url", TEXT),
@@ -23,46 +33,65 @@ COMMON = [
     ("fiscal_year", pa.int32()),
     ("awarding_agency_code", TEXT),
 ]
+LOCATION = [
+    ("source_member", TEXT),
+    ("source_member_sha256", TEXT),
+    ("record_number", pa.int64()),
+    ("line_start", pa.int64()),
+    ("line_end", pa.int64()),
+]
+PRIME_IDS = [("award_id_piid", TEXT), ("award_id_fain", TEXT), ("award_id_uri", TEXT), ("record_type_code", TEXT)]
+JOINS = [
+    ("recipient_uei", TEXT),
+    ("funding_agency_code", TEXT),
+    ("naics_code", TEXT),
+    ("recipient_zip", TEXT),
+    ("place_of_performance_cd", TEXT),
+]
+TOTALS = [
+    ("publisher_overall_award_obligated_amount", MONEY),
+    ("publisher_overall_award_outlayed_amount", MONEY),
+]
 SCHEMAS = {
-    "usaspending_transactions": pa.schema(
+    TRANSACTIONS: pa.schema(
         COMMON
         + [
             ("transaction_key", TEXT),
             ("award_key", TEXT),
             ("action_date", pa.date32()),
             ("federal_action_obligation", MONEY),
-            ("publisher_overall_award_obligated_amount", MONEY),
-            ("publisher_overall_award_outlayed_amount", MONEY),
-            ("recipient_uei", TEXT),
+        ]
+        + TOTALS
+        + PRIME_IDS
+        + JOINS
+        + [
             ("recipient_name", TEXT),
             ("recipient_state_code", TEXT),
             ("place_of_performance_state_name", TEXT),
-            ("funding_agency_code", TEXT),
             ("award_type_code", TEXT),
             ("modification_number", TEXT),
             ("last_modified_date", TEXT),
             ("correction_delete_indicator_code", TEXT),
-            ("source_member", TEXT),
-            ("source_member_sha256", TEXT),
-            ("record_number", pa.int64()),
-            ("line_start", pa.int64()),
-            ("line_end", pa.int64()),
-            ("raw_cells_json", TEXT),
         ]
+        + LOCATION
+        + [("raw_cells_json", TEXT)]
     ),
-    "usaspending_awards": pa.schema(
+    AWARDS: pa.schema(
         COMMON
         + [
             ("award_key", TEXT),
             ("selected_transaction_count", pa.int64()),
             ("selected_fy_obligations", MONEY),
-            ("publisher_overall_award_obligated_amount", MONEY),
-            ("publisher_overall_award_outlayed_amount", MONEY),
+        ]
+        + TOTALS
+        + PRIME_IDS
+        + JOINS
+        + [
             ("first_selected_action_date", pa.date32()),
             ("last_selected_action_date", pa.date32()),
         ]
     ),
-    "usaspending_archive_members": pa.schema(
+    MEMBERS: pa.schema(
         COMMON
         + [
             ("source_member", TEXT),
@@ -73,11 +102,30 @@ SCHEMAS = {
             ("missing_columns_json", TEXT),
         ]
     ),
+    SUBAWARDS: pa.schema(
+        COMMON
+        + [
+            ("parent_award_key", TEXT),
+            ("prime_award_piid", TEXT),
+            ("prime_award_fain", TEXT),
+            ("prime_awardee_uei", TEXT),
+            ("funding_agency_code", TEXT),
+            ("prime_award_naics_code", TEXT),
+            ("subaward_sam_report_id", TEXT),
+            ("subaward_number", TEXT),
+            ("subaward_action_date", pa.date32()),
+            ("subaward_amount", MONEY),
+            ("subawardee_uei", TEXT),
+            ("subawardee_zip", TEXT),
+            ("place_of_performance_cd", TEXT),
+        ]
+        + LOCATION
+    ),
 }
 
 
 def money(raw: str, *, required: bool = False) -> Decimal | None:
-    """Exact signed USD, retaining blank as unknown; no exponent or rounding."""
+    """Exact signed USD, retaining blank as unknown without rounding."""
     if raw == "" and not required:
         return None
     if not re.fullmatch(r"-?[0-9]+(?:\.[0-9]{1,2})?", raw):
@@ -88,24 +136,251 @@ def money(raw: str, *, required: bool = False) -> Decimal | None:
     return value
 
 
-def build_tables(archive, output: Path, *, selection: dict) -> tuple[Path, ...]:
-    """Replace one declared full cohort; never append a delta or select revisions by date.
+@dataclass
+class ArchiveStream:
+    """Count source events independently of the converter. Only EOF verifies the closing ZIP pin."""
 
-    A duplicate transaction key is ambiguous across files/revisions and refuses,
-    even when its cells match. Award-wide totals must agree across contributing
-    rows, including known/blank distinctions. Funding lists remain native cells;
-    no funding/subaward join can multiply the financial rows.
-    """
-    if selection["snapshot_kind"] != "full":
-        raise ValueError(
-            "Only a complete full snapshot can replace this selected cohort; deltas require reconciliation"
+    original: BinaryIO
+    sha256: str
+    award_family: str
+    members: int = 0
+    rows: int = 0
+    complete: bool = False
+
+    def __iter__(self):
+        from spicy_docs.sources.usaspending_awards import AwardMember, iter_award_archive
+
+        for item in iter_award_archive(self.original, sha256=self.sha256, award_family=self.award_family):
+            if isinstance(item, AwardMember):
+                self.members += 1
+            else:
+                self.rows += 1
+            yield item
+        self.complete = True
+
+
+def _events(archive):
+    # Also accept the wheel's already-collected TransactionArchive for small local callers.
+    if isinstance(archive, ArchiveStream):
+        yield from archive
+        return
+    rows = iter(archive.rows)
+    row = next(rows, None)
+    for member in archive.members:
+        yield member
+        while row is not None and row.member == member.name:
+            yield row
+            row = next(rows, None)
+    if row is not None:
+        raise ValueError("Transaction has no matching member")
+
+
+_ASSISTANCE_TYPES = {f"{n:02d}" for n in range(2, 12)}
+_PRIME_REQUIRED = {
+    "total_outlayed_amount_for_overall_award",
+    "recipient_uei",
+    "recipient_name",
+    "recipient_state_code",
+    "primary_place_of_performance_state_name",
+    "funding_agency_code",
+    "modification_number",
+}
+_OPPOSITE_ID = {"contracts": "award_id_fain", "assistance": "award_id_piid"}
+_REQUIRED = {
+    "assistance": _PRIME_REQUIRED
+    | {
+        "award_id_fain",
+        "total_obligated_amount",
+        "correction_delete_indicator_code",
+        "assistance_type_code",
+        "record_type_code",
+    },
+    "contracts": _PRIME_REQUIRED
+    | {"award_id_piid", "total_dollars_obligated", "award_or_idv_flag", "award_type_code", "idv_type_code"},
+    "sub_contracts": {"prime_award_awarding_agency_code"},
+    "sub_assistance": {"prime_award_awarding_agency_code"},
+}
+
+
+def _action(raw, base, *, sub):
+    field = "subaward_action_date" if sub else "action_date"
+    action = date.fromisoformat(raw[field])
+    year = base["fiscal_year"]
+    agency = raw["prime_award_awarding_agency_code" if sub else "awarding_agency_code"]
+    if (
+        action.year + (action.month >= 10) != year
+        or raw.get(field + "_fiscal_year", str(year)) != str(year)
+        or agency != base["awarding_agency_code"]
+    ):
+        raise ValueError("Record lies outside the declared awarding agency/fiscal year")
+    return action
+
+
+def _contract_type(raw):
+    # Orders and their indefinite delivery vehicles share letters but use different source columns.
+    flag, award, vehicle = raw["award_or_idv_flag"], raw["award_type_code"], raw["idv_type_code"]
+    if flag == "AWARD" and award in {"A", "B", "C", "D"} and vehicle == "":
+        return award
+    if flag == "IDV" and award == "" and vehicle in {"A", "B", "C", "D", "E"}:
+        return f"IDV_{vehicle}"
+    raise ValueError("Inconsistent contract flag, award type or IDV type")
+
+
+def _transaction(raw, base):
+    from spicy_docs.sources.usaspending_awards import pii_filtered_fields
+
+    assistance = base["award_family"] == "assistance"
+    prefix = "assistance" if assistance else "contract"
+    key, award = raw[f"{prefix}_transaction_unique_key"], raw[f"{prefix}_award_unique_key"]
+    if not key.strip() or not award.strip():
+        raise ValueError("Missing transaction/award identity")
+    if assistance:
+        code = raw["assistance_type_code"]
+        if code not in _ASSISTANCE_TYPES:
+            raise ValueError("Transaction type differs from the selected award family")
+        # A loan's face value and subsidy cost are separate measures, never fallback obligations.
+        obligation_required = code not in {"07", "08"}
+    else:
+        code = _contract_type(raw)
+        obligation_required = raw["award_or_idv_flag"] == "AWARD"
+    if raw.get("correction_delete_indicator_code", "") not in {"", "C"}:
+        raise ValueError("A deleted or unknown correction code requires reconciliation before full-snapshot use")
+    if assistance and raw["record_type_code"] == "1":
+        # Aggregate assistance has a URI instead of a FAIN. Never present it as an individual award.
+        if not raw.get("award_id_uri", "").strip() or raw["award_id_fain"].strip():
+            raise ValueError("Aggregate assistance requires its own URI and no FAIN")
+    elif assistance and raw["record_type_code"] not in {"2", "3"}:
+        raise ValueError("Unknown assistance record type")
+    elif not raw["award_id_fain" if assistance else "award_id_piid"].strip():
+        raise ValueError("Missing PIID or FAIN identity")
+    return {
+        **base,
+        "transaction_key": key,
+        "award_key": award,
+        "action_date": _action(raw, base, sub=False),
+        "federal_action_obligation": money(raw["federal_action_obligation"], required=obligation_required),
+        "publisher_overall_award_obligated_amount": money(
+            raw["total_obligated_amount" if assistance else "total_dollars_obligated"]
+        ),
+        "publisher_overall_award_outlayed_amount": money(raw["total_outlayed_amount_for_overall_award"]),
+        **{column: raw.get(column) for column, _ in PRIME_IDS},
+        "recipient_uei": raw["recipient_uei"],
+        "recipient_name": raw["recipient_name"],
+        "recipient_state_code": raw["recipient_state_code"],
+        "recipient_zip": raw.get("recipient_zip_code" if assistance else "recipient_zip_4_code"),
+        "place_of_performance_state_name": raw["primary_place_of_performance_state_name"],
+        "place_of_performance_cd": raw.get("prime_award_transaction_place_of_performance_cd_current"),
+        "funding_agency_code": raw["funding_agency_code"],
+        "naics_code": raw.get("naics_code"),
+        "award_type_code": code,
+        "modification_number": raw["modification_number"],
+        "last_modified_date": raw["last_modified_date"],
+        "correction_delete_indicator_code": raw.get("correction_delete_indicator_code"),
+        # Avoid copying unreviewed fields (including personal details) into every query row.
+        "raw_cells_json": json.dumps(pii_filtered_fields(raw), ensure_ascii=False, separators=(",", ":")),
+    }
+
+
+def _subaward(raw, base):
+    if not raw["prime_award_unique_key"].strip():
+        raise ValueError("Missing parent award key")
+    return {
+        **base,
+        "parent_award_key": raw["prime_award_unique_key"],
+        "prime_award_piid": raw.get("prime_award_piid"),
+        "prime_award_fain": raw.get("prime_award_fain"),
+        "prime_awardee_uei": raw.get("prime_awardee_uei"),
+        "funding_agency_code": raw.get("prime_award_funding_agency_code"),
+        "prime_award_naics_code": raw.get("prime_award_naics_code"),
+        "subaward_sam_report_id": raw["subaward_sam_report_id"],
+        "subaward_number": raw["subaward_number"],
+        "subaward_action_date": _action(raw, base, sub=True),
+        "subaward_amount": money(raw["subaward_amount"]),
+        "subawardee_uei": raw.get("subawardee_uei"),
+        "subawardee_zip": raw.get("subawardee_zip_code"),
+        "place_of_performance_cd": raw.get("subaward_place_of_performance_cd_current"),
+    }
+
+
+def _records(archive, base, members):
+    from spicy_docs.sources.usaspending_awards import AwardMember
+
+    family = archive.award_family
+    convert = _subaward if family.startswith("sub_") else _transaction
+    for event in _events(archive):
+        if isinstance(event, AwardMember):
+            member = event
+            if not _REQUIRED[family].issubset(member.header):
+                raise ValueError("Award header lacks a field needed for the financial tables")
+            if _OPPOSITE_ID.get(family) in member.header:
+                raise ValueError("Award header mixes PIID and FAIN families")
+            members.append(
+                {
+                    **base,
+                    "source_member": member.name,
+                    "source_member_sha256": member.sha256,
+                    "row_count": 0,
+                    "header_json": json.dumps(member.header),
+                    "added_columns_json": json.dumps(member.added_columns),
+                    "missing_columns_json": json.dumps(member.missing_columns),
+                }
+            )
+            continue
+        members[-1]["row_count"] += 1
+        yield {
+            **convert(member.fields(event), base),
+            "source_member": member.name,
+            "source_member_sha256": member.sha256,
+            "record_number": event.record_number,
+            "line_start": event.line_start,
+            "line_end": event.line_end,
+        }
+
+
+def _summarize(transactions: Path, awards: Path):
+    """Group only the narrow prime columns. Spill under the system temp directory when needed."""
+    with (
+        TemporaryDirectory() as spill,
+        duckdb.connect(config={"memory_limit": "384MB", "threads": 2, "temp_directory": spill}) as db,
+    ):
+        db.read_parquet(str(transactions), hive_partitioning=False).create_view("actions")
+        if db.execute(
+            "SELECT 1 FROM actions GROUP BY archive_sha256, transaction_key HAVING count(*) > 1 LIMIT 1"
+        ).fetchone():
+            raise ValueError("Repeated transaction identity. Do not combine archive revisions")
+        # A blank and a known value disagree, including blank versus known zero.
+        conflicts = " OR ".join(
+            f"min({c}) <> max({c}) OR count({c}) NOT IN (0, count(*))" for c, _ in TOTALS + PRIME_IDS
         )
+        if db.execute(
+            f"SELECT 1 FROM actions GROUP BY archive_sha256, award_key HAVING {conflicts} LIMIT 1"
+        ).fetchone():
+            raise ValueError("Award-wide totals or identifiers disagree across transactions")
+        # Never attribute the whole award to one of several funding agencies or performance districts.
+        stable = ", ".join(
+            f"CASE WHEN count({c}) = count(*) AND min({c}) = max({c}) THEN min({c}) END AS {c}" for c, _ in JOINS
+        )
+        constants = ", ".join(f"min({c}) AS {c}" for c, _ in COMMON + TOTALS + PRIME_IDS)
+        # Count every action. SUM includes reported zeros and stays NULL when no action reports an amount.
+        query = f"""
+            SELECT {constants}, award_key, count(*) AS selected_transaction_count,
+                   sum(federal_action_obligation) AS selected_fy_obligations, {stable},
+                   min(action_date) AS first_selected_action_date, max(action_date) AS last_selected_action_date
+            FROM actions GROUP BY archive_sha256, award_key ORDER BY archive_sha256, award_key
+        """
+        columns = ", ".join(SCHEMAS[AWARDS].names)
+        write_duckdb_native(db, f"SELECT {columns} FROM ({query})", awards, SCHEMAS[AWARDS])
+
+
+def _base(archive, selection):
+    if selection["snapshot_kind"] != "full":
+        raise ValueError("Only a complete full snapshot can replace this cohort. Deltas require reconciliation")
     if archive.sha256 != selection["archive"]["sha256"] or archive.award_family != selection["award_family"]:
         raise ValueError("Archive differs from the selected identity or award family")
     year = selection["fiscal_year"]
-    if type(year) is not int or not 2001 <= year <= 9999:
-        raise ValueError("Select a supported fiscal year")
-    base = {
+    if type(year) is not int or not 2017 <= year <= 2026:
+        raise ValueError("Select a fiscal year from 2017 through 2026")
+    return {
         "archive_sha256": archive.sha256,
         "archive_url": selection["archive"]["url"],
         "archive_version": selection["archive"]["updated_date"],
@@ -113,124 +388,50 @@ def build_tables(archive, output: Path, *, selection: dict) -> tuple[Path, ...]:
         "fiscal_year": year,
         "awarding_agency_code": selection["agency_code"],
     }
-    members = {m.name: m for m in archive.members}
-    required = {
-        "total_obligated_amount",
-        "total_outlayed_amount_for_overall_award",
-        "recipient_uei",
-        "recipient_name",
-        "recipient_state_code",
-        "primary_place_of_performance_state_name",
-        "funding_agency_code",
-        "modification_number",
-        "correction_delete_indicator_code",
-        "assistance_type_code" if archive.award_family == "assistance" else "award_type_code",
-    }
-    if any(not required <= set(m.header) for m in archive.members):
-        raise ValueError("Transaction header lacks a field needed for the financial tables")
-    if archive.award_family == "assistance" and any("record_type_code" not in m.header for m in archive.members):
-        raise ValueError("Assistance header must state its native aggregation level")
-    transactions, by_award, seen = [], defaultdict(list), set()
-    prefix = "assistance" if archive.award_family == "assistance" else "contract"
-    for row in archive.rows:
-        member = members[row.member]
-        raw = dict(zip(member.header, row.cells, strict=True))
-        key, award = raw[f"{prefix}_transaction_unique_key"], raw[f"{prefix}_award_unique_key"]
-        if not key.strip() or not award.strip() or key in seen:
-            raise ValueError("Missing or repeated transaction/award identity; do not combine archive revisions")
-        seen.add(key)
-        action = date.fromisoformat(raw["action_date"])
-        if (
-            raw["action_date_fiscal_year"] != str(year)
-            or action.year + (action.month >= 10) != year
-            or raw["awarding_agency_code"] != base["awarding_agency_code"]
-        ):
-            raise ValueError("Transaction lies outside the declared awarding agency/fiscal year")
-        code = raw["assistance_type_code"] if prefix == "assistance" else raw["award_type_code"]
-        permitted = {f"{n:02d}" for n in range(2, 12)} if prefix == "assistance" else {"A", "B", "C", "D"}
-        if code not in permitted:
-            raise ValueError("Transaction type differs from the selected award family")
-        if raw["correction_delete_indicator_code"] not in {"", "C"}:
-            raise ValueError("A deleted or unknown correction code requires reconciliation before full-snapshot use")
-        if prefix == "assistance" and raw["record_type_code"] != "2":
-            raise ValueError("Aggregate or unknown assistance record types require separate population interpretation")
-        tx = {
-            **base,
-            "transaction_key": key,
-            "award_key": award,
-            "action_date": action,
-            "federal_action_obligation": money(raw["federal_action_obligation"], required=True),
-            "publisher_overall_award_obligated_amount": money(raw["total_obligated_amount"]),
-            "publisher_overall_award_outlayed_amount": money(raw["total_outlayed_amount_for_overall_award"]),
-            "recipient_uei": raw["recipient_uei"],
-            "recipient_name": raw["recipient_name"],
-            "recipient_state_code": raw["recipient_state_code"],
-            "place_of_performance_state_name": raw["primary_place_of_performance_state_name"],
-            "funding_agency_code": raw["funding_agency_code"],
-            "award_type_code": code,
-            "modification_number": raw["modification_number"],
-            "last_modified_date": raw["last_modified_date"],
-            "correction_delete_indicator_code": raw["correction_delete_indicator_code"],
-            "source_member": row.member,
-            "source_member_sha256": member.sha256,
-            "record_number": row.record_number,
-            "line_start": row.line_start,
-            "line_end": row.line_end,
-            "raw_cells_json": json.dumps(raw, ensure_ascii=False, separators=(",", ":")),
-        }
-        transactions.append(tx)
-        by_award[award].append(tx)
-    awards = []
-    for award, rows in by_award.items():
-        totals = {}
-        for column in ("publisher_overall_award_obligated_amount", "publisher_overall_award_outlayed_amount"):
-            values = {r[column] for r in rows}
-            if len(values) != 1:
-                raise ValueError(
-                    "Award-wide totals disagree across transactions; preserve the conflict before publication"
-                )
-            totals[column] = values.pop()
-        with localcontext() as context:
-            context.prec = 50
-            obligations = sum((r["federal_action_obligation"] for r in rows), Decimal(0))
-        awards.append(
-            {
-                **base,
-                "award_key": award,
-                "selected_transaction_count": len(rows),
-                "selected_fy_obligations": obligations,
-                **totals,
-                "first_selected_action_date": min(r["action_date"] for r in rows),
-                "last_selected_action_date": max(r["action_date"] for r in rows),
-            }
-        )
-    counts = defaultdict(int)
-    for row in transactions:
-        counts[row["source_member"]] += 1
-    member_rows = [
-        {
-            **base,
-            "source_member": m.name,
-            "source_member_sha256": m.sha256,
-            "row_count": counts[m.name],
-            "header_json": json.dumps(m.header),
-            "added_columns_json": json.dumps(m.added_columns),
-            "missing_columns_json": json.dumps(m.missing_columns),
-        }
-        for m in archive.members
-    ]
-    # Validate every value and relationship before creating any table output.
-    tables = [
-        pa.Table.from_pylist(rows, schema=SCHEMAS[name])
-        for name, rows in zip(SCHEMAS, (transactions, awards, member_rows), strict=True)
-    ]
+
+
+def _detail_rows(selections, open_archive, member_writer):
+    for selection in selections:
+        with open_archive(selection) as archive:
+            members = []
+            yield from _records(archive, _base(archive, selection), members)
+            if not members:
+                raise ValueError("Expected at least one CSV member")
+            member_writer.write_table(pa.Table.from_pylist(members, schema=SCHEMAS[MEMBERS]))
+
+
+def build_year(selections, output: Path, *, open_archive) -> tuple[Path, ...]:
+    """Write one part per table for the year, opening one ZIP at a time. Discard all tables on error."""
+    selections = tuple(selections)
+    if len({s["fiscal_year"] for s in selections}) != 1:
+        raise ValueError("A partition needs exactly one fiscal year")
     output.mkdir(parents=True, exist_ok=True)
-    paths = []
-    for name, table in zip(SCHEMAS, tables, strict=True):
-        path = output / f"{name}.parquet"
-        if path.exists():
-            raise ValueError("Use a fresh candidate directory")
-        paths.append(path)
-    for path, table in zip(paths, tables, strict=True):
-        write_table(table, path, compression="zstd")
-    return tuple(paths)
+    paths = tuple(output / f"{name}.parquet" for name in SCHEMAS)
+    if any(path.exists() for path in paths):
+        raise ValueError("Use a fresh candidate directory")
+    with TemporaryDirectory(dir=output) as scratch:
+        staged = {name: Path(scratch) / f"{name}.parquet" for name in SCHEMAS}
+        with BufferedParquetWriter(staged[MEMBERS], SCHEMAS[MEMBERS], compression="zstd") as member_writer:
+            for detail in (TRANSACTIONS, SUBAWARDS):
+                group = [s for s in selections if s["award_family"].startswith("sub_") == (detail == SUBAWARDS)]
+                layout = (
+                    TableLayoutPolicy(32_768, ("raw_cells_json", "transaction_key", "award_key"))
+                    if detail == TRANSACTIONS
+                    else None
+                )
+                write_rows(
+                    _detail_rows(group, open_archive, member_writer),
+                    staged[detail],
+                    SCHEMAS[detail],
+                    batch_size=512,
+                    layout=layout,
+                )
+        _summarize(staged[TRANSACTIONS], staged[AWARDS])
+        for path in paths:
+            staged[path.stem].rename(path)
+    return paths
+
+
+def build_tables(archive, output: Path, *, selection: dict) -> tuple[Path, ...]:
+    """Single-archive adapter for retained streams and the wheel's small TransactionArchive."""
+    return build_year([selection], output, open_archive=lambda _: nullcontext(archive))

@@ -507,6 +507,12 @@ _DERIVATIONS = (
         "label": "USAspending archive members",
         "meaning": "Normalize pinned USAspending ZIP archive CSV members into transaction rows.",
     },
+    {
+        "upstream": "usaspending_archive_members",
+        "downstream": "usaspending_subawards",
+        "label": "USAspending first-tier reports",
+        "meaning": "Trace each reported subaward to its own source file.",
+    },
 )
 
 
@@ -815,24 +821,19 @@ _TABLE_SCOPE_GUIDANCE: dict[str, _TableScopeGuidance] = {
         ),
     },
     "usaspending_awards": {
-        "usage": (
-            "The same award can appear more than once, because each saved copy of the source is kept. "
-            "Count award IDs, not rows."
-        ),
+        "usage": "Sum selected fiscal-year obligations. A lifetime award total can repeat across years.",
         "limitations": (
-            "Only awards from the Denali Commission in fiscal year 2025 are here, not the whole federal "
-            "government. For government-wide recipient totals, use the USAspending recipients dataset."
+            "The first sample covers the Denali Commission in fiscal year 2025. Check the selected files "
+            "for the agencies and years in this release."
         ),
     },
     "usaspending_transactions": {
-        "usage": (
-            "An award can have many transactions, such as later changes to its amount. Use the award ID "
-            "to connect them to the award."
-        ),
-        "limitations": (
-            "Only transactions from the Denali Commission in fiscal year 2025 are here, not other "
-            "agencies or years."
-        ),
+        "usage": "Join actions to awards using both archive_sha256 and award_key. Keep cuts and zero-dollar changes.",
+        "limitations": "Each file covers one awarding agency, fiscal year and prime award family.",
+    },
+    "usaspending_subawards": {
+        "usage": "Use parent_award_key to trace first-tier reports. Keep these amounts separate from prime obligations.",
+        "limitations": "The prime award may have no transaction in the year of the subaward.",
     },
     "usaspending_recipients": {
         "usage": (
@@ -942,7 +943,13 @@ _LOOKUP_KEYS: tuple[_LookupKeySpec, ...] = (
         "dataset": "usaspending_transactions",
         "fields": ["award_key"],
         "cardinality": "one-to-many",
-        "meaning": "Links individual USAspending transactions back to their parent award_key.",
+        "meaning": "Find prime actions across fiscal years. Include archive_sha256 to match a single award summary.",
+    },
+    {
+        "dataset": "usaspending_subawards",
+        "fields": ["parent_award_key"],
+        "cardinality": "one-to-many",
+        "meaning": "Find first-tier reports for a prime award across fiscal years.",
     },
     {
         "dataset": "usaspending_transactions",

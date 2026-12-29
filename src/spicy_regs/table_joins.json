@@ -10606,18 +10606,42 @@
     {
       "child": "usaspending_transactions",
       "child_columns": [
+        "archive_sha256",
         "award_key"
       ],
       "parent": "usaspending_awards",
       "parent_columns": [
+        "archive_sha256",
         "award_key"
       ],
       "kind": "complete",
-      "reason": "Every USAspending transaction resolves 100% to its parent award summary (227 of 227, 1:1). Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json.",
+      "reason": "Each prime action belongs to one award summary in the same fiscal-year archive (227 of 227 = 100%). Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json.",
       "measured_via": null,
       "baseline_keys": 227,
       "baseline_missing": 0,
       "floor_pct": 100.0,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
+      "child": "usaspending_subawards",
+      "child_columns": [
+        "parent_award_key",
+        "awarding_agency_code",
+        "fiscal_year"
+      ],
+      "parent": "usaspending_awards",
+      "parent_columns": [
+        "award_key",
+        "awarding_agency_code",
+        "fiscal_year"
+      ],
+      "kind": "unmeasured",
+      "reason": "A first-tier report can link to a prime with activity in the same fiscal year. The prime may have activity only in other years. Never sum prime amounts after a detail join.",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
       "expected_cardinality": "one",
       "measurement": null
     },
@@ -10631,12 +10655,12 @@
         "archive_sha256"
       ],
       "kind": "complete",
-      "reason": "Every USAspending award links to its bulk archive member record (1 of 1, 1:1). Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json.",
+      "reason": "The first selected archive had one CSV member. An archive can contain several members. Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json.",
       "measured_via": null,
       "baseline_keys": 1,
       "baseline_missing": 0,
       "floor_pct": 100.0,
-      "expected_cardinality": "one",
+      "expected_cardinality": "many",
       "measurement": null
     },
     {
@@ -23782,10 +23806,12 @@
     "usaspending_transactions": [
       {
         "child_columns": [
+          "archive_sha256",
           "award_key"
         ],
         "parent_table": "usaspending_awards",
         "parent_columns": [
+          "archive_sha256",
           "award_key"
         ]
       },
@@ -23805,6 +23831,21 @@
         "parent_table": "usaspending_recipients",
         "parent_columns": [
           "uei"
+        ]
+      }
+    ],
+    "usaspending_subawards": [
+      {
+        "child_columns": [
+          "parent_award_key",
+          "awarding_agency_code",
+          "fiscal_year"
+        ],
+        "parent_table": "usaspending_awards",
+        "parent_columns": [
+          "award_key",
+          "awarding_agency_code",
+          "fiscal_year"
         ]
       }
     ],
