@@ -39,7 +39,9 @@ SENATE_HEARINGS_URL = "https://www.appropriations.senate.gov/hearings"
 
 USER_AGENT = "Mozilla/5.0 (compatible; spicy-regs/1.0; +https://github.com/civictechdc/spicy-regs)"
 
-VALID_STATUSES = frozenset({"closed", "open", "hearing_relative", "uncertain", "absent", "captcha_gated"})
+VALID_STATUSES = frozenset(
+    {"closed", "open", "hearing_relative", "uncertain", "absent", "captcha_gated", "extraction_error"}
+)
 
 CSV_COLUMNS: tuple[str, ...] = (
     "chamber",
@@ -643,18 +645,24 @@ def resolve_document_url(
         )
 
 
+class PdfExtractionError(RuntimeError):
+    """Raised when a PDF stream or page cannot be decoded for text extraction."""
+
+
 def extract_pdf_text(pdf_bytes: bytes) -> str:
-    """Extract text from PDF bytes using pypdf, returning empty text on malformed streams."""
+    """Extract text from PDF bytes using pypdf, failing closed on malformed streams or pages."""
     try:
         reader = pypdf.PdfReader(io.BytesIO(pdf_bytes))
-    except Exception:
-        return ""
+    except Exception as exc:
+        raise PdfExtractionError(f"Failed to open PDF stream: {type(exc).__name__}: {exc}") from exc
     pages: list[str] = []
-    for page in reader.pages:
+    for page_num, page in enumerate(reader.pages, start=1):
         try:
             text = page.extract_text() or ""
-        except Exception:
-            text = ""
+        except Exception as exc:
+            raise PdfExtractionError(
+                f"Failed to extract text from PDF page {page_num}: {type(exc).__name__}: {exc}"
+            ) from exc
         if text:
             pages.append(text)
     return "\n".join(pages)
@@ -1178,19 +1186,38 @@ def parse_house_guidance_records(
                 doc = _cached_resolve_pdf(client, link_url, pdf_cache, probes)
                 resolved_date = deadline_date
                 deadline_snippet = li_text
+                extraction_error: str | None = None
                 if resolved_date is None and doc.pdf_bytes is not None:
-                    pdf_text = extract_pdf_text(doc.pdf_bytes)
-                    milestones = extract_deadline_milestones(pdf_text, default_fiscal_year=fiscal_year)
-                    if milestones:
-                        resolved_date, deadline_snippet = max(milestones, key=lambda item: item[0])
-                status, kind = classify_deadline(
-                    as_of=as_of,
-                    deadline_date=resolved_date,
-                    is_hearing_relative=False,
-                    hearing_matched=False,
-                    is_absent=False,
-                    is_captcha_gated=doc.captcha_marker is not None,
-                )
+                    try:
+                        pdf_text = extract_pdf_text(doc.pdf_bytes)
+                    except PdfExtractionError as exc:
+                        extraction_error = str(exc)
+                        if probes is not None:
+                            probes.append(
+                                PageProbe(
+                                    url=link_url,
+                                    final_url=doc.pdf_url,
+                                    http_status=doc.http_status,
+                                    content_type="application/pdf",
+                                    error=extraction_error,
+                                )
+                            )
+                    else:
+                        milestones = extract_deadline_milestones(pdf_text, default_fiscal_year=fiscal_year)
+                        if milestones:
+                            resolved_date, deadline_snippet = max(milestones, key=lambda item: item[0])
+                if extraction_error is not None:
+                    status, kind = "extraction_error", "extraction_error"
+                    deadline_snippet = extraction_error
+                else:
+                    status, kind = classify_deadline(
+                        as_of=as_of,
+                        deadline_date=resolved_date,
+                        is_hearing_relative=False,
+                        hearing_matched=False,
+                        is_absent=False,
+                        is_captcha_gated=doc.captcha_marker is not None,
+                    )
                 records.append(
                     DeadlineRecord(
                         chamber="house",
@@ -1412,7 +1439,38 @@ def _scrape_subcommittee_page(
             )
             continue
 
-        pdf_text = extract_pdf_text(doc.pdf_bytes)
+        try:
+            pdf_text = extract_pdf_text(doc.pdf_bytes)
+        except PdfExtractionError as exc:
+            err_msg = str(exc)
+            if probes is not None:
+                probes.append(
+                    PageProbe(
+                        url=link_url,
+                        final_url=doc.pdf_url,
+                        http_status=doc.http_status,
+                        content_type="application/pdf",
+                        error=err_msg,
+                    )
+                )
+            records.append(
+                _empty_error_record(
+                    chamber=chamber,
+                    fiscal_year=fiscal_year,
+                    spec=spec,
+                    track=track,
+                    source_url=final_url,
+                    link_url=link_url,
+                    pdf_url=doc.pdf_url,
+                    pdf_sha256=doc.pdf_sha256,
+                    http_status=doc.http_status,
+                    as_of=as_of,
+                    status="extraction_error",
+                    kind="extraction_error",
+                    deadline_text=err_msg,
+                )
+            )
+            continue
         status, kind, deadline_date, deadline_text, hearing_link, hearing_date = _analyze_document_text(
             pdf_text,
             as_of=as_of,
@@ -1631,7 +1689,42 @@ def scrape_senate_guidance_records(
         doc = _cached_resolve_pdf(client, link_url, pdf_cache, probes)
         if doc.pdf_bytes is None:
             continue
-        pdf_text = extract_pdf_text(doc.pdf_bytes)
+        try:
+            pdf_text = extract_pdf_text(doc.pdf_bytes)
+        except PdfExtractionError as exc:
+            err_msg = str(exc)
+            if probes is not None:
+                probes.append(
+                    PageProbe(
+                        url=link_url,
+                        final_url=doc.pdf_url,
+                        http_status=doc.http_status,
+                        content_type="application/pdf",
+                        error=err_msg,
+                    )
+                )
+            records.append(
+                DeadlineRecord(
+                    chamber="senate",
+                    fiscal_year=fiscal_year,
+                    subcommittee="general_guidance",
+                    subcommittee_name="Senate Appropriations Full Committee General Guidance",
+                    track="general_guidance",
+                    source_url=source_url,
+                    link_url=link_url,
+                    pdf_url=doc.pdf_url,
+                    pdf_sha256=doc.pdf_sha256,
+                    http_status=doc.http_status,
+                    as_of=as_of.isoformat(),
+                    status="extraction_error",
+                    deadline_kind="extraction_error",
+                    deadline_date="",
+                    deadline_text=err_msg,
+                    hearing_link="",
+                    hearing_date="",
+                )
+            )
+            continue
         records.extend(
             parse_senate_general_guidance_pdf(
                 pdf_text,
