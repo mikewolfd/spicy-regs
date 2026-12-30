@@ -88,6 +88,8 @@ SECOND_KEYS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("lobbying_filings", ("registrant_zip",)),
     ("sam_entities", ("zip_code",)),
     ("sam_opportunity_observations", ("naics_code_raw",)),
+    ("usaspending_transactions", ("recipient_state_code",)),
+    ("usaspending_transactions", ("recipient_uei",)),
 )
 _SHA256_RE = re.compile(r"^sha256:[a-f0-9]{64}$")
 _SAFE_IDENT_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
