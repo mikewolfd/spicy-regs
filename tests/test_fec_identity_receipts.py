@@ -57,7 +57,7 @@ def test_organization_links_subject_columns_and_candidate_view(tmp_path):
     built = build_org_committee_links(inputs)
     subject_path = write_fec_table(table, built, tmp_path / "links" / (table + ".parquet"))
     expected = {
-        "American Physical Therapy Association": ("prefix", "medium", "differs"),
+        "American Physical Therapy Association": ("prefix", "low", "differs"),
         "National Association of Realtors": ("core", "high", "agrees"),
         "Pipeline Safety Trust": ("exact", "high", "not_stated"),
     }
