@@ -294,17 +294,29 @@ def test_exclusions_normalize_blanks_sentinels_and_far_future_typos_without_touc
             "Name": "Epsilon Example",
             "Termination Date": "2099-12-31",
         },
+        {
+            "SAM Number": " S-NORMAL-DATE ",
+            "Name": "Epsilon Padded Duplicate",
+            "Termination Date": "0000-00-00",
+        },
+        {
+            "SAM Number": "S-US-TYPO-TIME",
+            "Name": "Zeta Example",
+            "Termination Date": "09/01/2227 00:00:00",
+        },
     ])
-    paths, _ = module.build_sam_source(
+    paths, summary = module.build_sam_source(
         csv_records(io.BytesIO(body), kind="exclusions"),
         tmp_path,
         kind="exclusions",
         capture=capture(body),
         selection={"population": "all-rows-in-public-extract"},
     )
-    by_id = {row["native_id"]: row for row in pq.read_table(paths[0]).to_pylist()}
+    rows = pq.read_table(paths[0]).to_pylist()
+    assert summary["selected_rows"] == 7 and summary["distinct_native_ids"] == 6
+    by_id = {row["name_raw"]: row for row in rows}
 
-    s = by_id["S-SENTINEL"]
+    s = by_id["Acme Example"]
     assert s["name_raw"] == "Acme Example"
     assert s["first_name_raw"] is None
     assert s["uei"] is None and s["cage_code"] is None and s["npi"] is None
@@ -314,16 +326,19 @@ def test_exclusions_normalize_blanks_sentinels_and_far_future_typos_without_touc
     assert raw_s["NPI"] == "0000000000" and raw_s["CAGE"] == "00000"
     assert raw_s["Unique Entity ID"] == "000000000000" and raw_s["Termination Date"] == "2227-09-01"
 
-    short = by_id["S-SHORT-UEI"]
+    short = by_id["Beta Example"]
     assert short["uei"] is None and short["cage_code"] is None and short["npi"] is None
     assert short["termination_date_raw"] is None
 
-    typo = by_id["S-US-TYPO"]
+    typo = by_id["Gamma Example"]
     assert typo["uei"] == "ABC123DEF456" and typo["cage_code"] == "1A2B3" and typo["npi"] == "1234567893"
     assert typo["termination_date_raw"] is None
 
-    valid = by_id["S-VALID"]
+    valid = by_id["Delta Example"]
     assert valid["uei"] is None and valid["cage_code"] is None and valid["npi"] == "1234567893"
     assert valid["termination_date_raw"] == "Indefinite"
 
-    assert by_id["S-NORMAL-DATE"]["termination_date_raw"] == "2099-12-31"
+    assert by_id["Epsilon Example"]["termination_date_raw"] == "2099-12-31"
+    assert by_id["Epsilon Padded Duplicate"]["native_id"] == "S-NORMAL-DATE"
+    assert by_id["Epsilon Padded Duplicate"]["termination_date_raw"] is None
+    assert by_id["Zeta Example"]["termination_date_raw"] is None

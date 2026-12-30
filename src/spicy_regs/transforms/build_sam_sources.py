@@ -62,14 +62,15 @@ def _json(value):
 
 
 ALL_PUBLIC_EXTRACT: Mapping[str, str] = MappingProxyType({"population": "all-rows-in-public-extract"})
+_MIN_EXCLUSION_TERM_YEAR = 1900
 _MAX_EXCLUSION_TERM_YEAR = 2099
 _EXCLUSION_SENTINEL_ID_COLUMNS = frozenset({"npi", "cage_code", "uei"})
 _ISO_DATE_YEAR_RE = re.compile(r"^(\d{4})[-/]\d{1,2}[-/]\d{1,2}(?:[T ].*)?$")
-_US_DATE_YEAR_RE = re.compile(r"^\d{1,2}[-/]\d{1,2}[-/](\d{4})$")
+_US_DATE_YEAR_RE = re.compile(r"^\d{1,2}[-/]\d{1,2}[-/](\d{4})(?:[T ].*)?$")
 
 
 def _clean_exclusion_value(column: str, value: str | None) -> str | None:
-    """Normalize blank, whitespace, all-zero ID sentinels, and absurd far-future termination typos to None."""
+    """Normalize blank, whitespace, all-zero ID sentinels, and out-of-range termination date typos to None."""
     if value is None:
         return None
     stripped = value.strip()
@@ -79,8 +80,10 @@ def _clean_exclusion_value(column: str, value: str | None) -> str | None:
         return None
     if column == "termination_date_raw":
         match = _ISO_DATE_YEAR_RE.match(stripped) or _US_DATE_YEAR_RE.match(stripped)
-        if match and int(match.group(1)) > _MAX_EXCLUSION_TERM_YEAR:
-            return None
+        if match:
+            year = int(match.group(1))
+            if year < _MIN_EXCLUSION_TERM_YEAR or year > _MAX_EXCLUSION_TERM_YEAR:
+                return None
     return stripped
 
 
@@ -154,7 +157,8 @@ def build_sam_source(records, output_dir: Path, *, kind, capture, selection, sna
             if kind == "opportunities" and not _selected(fields, selection):
                 continue
             selected_count += 1
-            identities.add(item["native_id"])
+            native_id = _clean_exclusion_value("native_id", item["native_id"]) if kind == "exclusions" else item["native_id"]
+            identities.add(native_id)
             raw = _json(fields)
             uncertain = [name for name, value in fields.items()
                          if text_encoding == "latin-1" and not value.isascii()]
@@ -164,7 +168,6 @@ def build_sam_source(records, output_dir: Path, *, kind, capture, selection, sna
                 if kind == "exclusions"
                 else {column: fields.get(native) for column, native in FIELDS[kind].items()}
             )
-            native_id = _clean_exclusion_value("native_id", item["native_id"]) if kind == "exclusions" else item["native_id"]
             yield {
                 "snapshot_id": snapshot_id, "native_id": native_id,
                 "source_url": capture["request_url"], "source_sha256": capture["response_sha256"],

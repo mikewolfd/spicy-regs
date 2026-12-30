@@ -331,25 +331,54 @@ def _sensitive_sections() -> list[dict[str, Any]]:
             ]),
         ]),
         _el("identityDocuments", [
-            _el("identityDocument", [_el("type", ["US SSN"]), _el("documentNumber", ["000-00-0000"])]),
+            _el("identityDocument", [
+                _el("type", ["US SSN"]),
+                _el("documentNumber", ["000-00-0000"]),
+                _el("comments", ["Synthetic doc note SSN001"]),
+            ]),
             _el("identityDocument", [_el("type", ["Driver's License No."]), _el("documentNumber", ["DL0000000"])]),
-            _el("identityDocument", [_el("type", ["Passport"]), _el("documentNumber", ["P00000000"])]),
-            _el("identityDocument", [_el("type", ["National ID No."]), _el("documentNumber", ["999-00-9999"])]),
+            _el("identityDocument", [
+                _el("type", ["Passport"]),
+                _el("documentNumber", ["P00000000"]),
+                _el("idFeatures", [
+                    _el("idFeature", [
+                        _el("type", ["Issue Date"]),
+                        _el("value", ["1980-03-15"]),
+                        _el("valueDate", [_el("fromDateBegin", ["1980-03-15"])]),
+                        _el("comments", ["Synthetic passport feature note"]),
+                    ]),
+                ]),
+            ]),
+            _el("identityDocument", [_el("type", ["C.U.R.P."]), _el("documentNumber", ["XXXX800315HDFXXX00"])]),
+            _el("identityDocument", [_el("type", ["R.F.C."]), _el("documentNumber", ["XXXX800315XX0"])]),
+            _el("identityDocument", [_el("type", ["D.N.I."]), _el("documentNumber", ["00.000.000"])]),
+            _el("identityDocument", [_el("type", ["VisaNumberID"]), _el("documentNumber", ["V00000000"])]),
+            _el("identityDocument", [_el("type", ["Unknown Future Personal Permit"]), _el("documentNumber", ["UNK-999999"])]),
         ]),
         _el("features", [
             _el("feature", [
                 _el("type", ["Birthdate"], [["featureTypeId", "8"]]),
                 _el("value", ["15 Mar 1980"]),
                 _el("valueDate", [
-                    _el("fromDateBegin", ["1980-03-15"]),
-                    _el("fromDateEnd", ["1980-03-15"]),
-                    _el("toDateBegin", ["1980-03-15"]),
-                    _el("toDateEnd", ["1980-03-15"]),
+                    _el("fromDateBegin", ["1980-03-15T00:00:00"]),
+                    _el("fromDateEnd", ["1980-03-15T00:00:00"]),
+                    _el("toDateBegin", ["1980-03-15T00:00:00"]),
+                    _el("toDateEnd", ["1980-03-15T00:00:00"]),
+                    _el("isApproximate", ["false"]),
                 ]),
+                _el("comments", ["Born March 15 in synthetic comment"]),
             ]),
             _el("feature", [
                 _el("type", ["Passport Details"]),
                 _el("value", ["P00000000"]),
+            ]),
+            _el("feature", [
+                _el("type", ["Email Address"], [["featureTypeId", "21"]]),
+                _el("value", ["person@example.invalid"]),
+            ]),
+            _el("feature", [
+                _el("type", ["Phone Number"], [["featureTypeId", "524"]]),
+                _el("value", ["+1-555-0100"]),
             ]),
             _el("feature", [
                 _el("type", ["Notes"]),
@@ -366,7 +395,7 @@ def test_individual_pii_scrubbed_while_entity_vessel_aircraft_stay_intact(tmp_pa
         ("9001", "19001", "Individual", "600"),
         ("9002", "19002", "Entity", "601"),
         ("9003", "19003", "Vessel", "602"),
-        ("9004", "19004", "Aircraft", "603"),
+        ("9004", "19004", "Aircraft", "91120"),
     ):
         rec = deepcopy(EXCERPTS["sdn"]["records"][-1])
         rec["id"] = f"ofac:sdn:synthetic:{entity_id}"
@@ -377,6 +406,7 @@ def test_individual_pii_scrubbed_while_entity_vessel_aircraft_stay_intact(tmp_pa
             _el("generalInfo", [
                 _el("identityId", [identity_id]),
                 _el("entityType", [kind_label], [["refId", kind_ref]]),
+                _el("remarks", ["Synthetic remark ref 1980-03-15 person@example.invalid"]),
             ]),
             _el("sanctionsPrograms", [_el("sanctionsProgram", ["TEST-PROG"])]),
             _el("names", [
@@ -404,21 +434,48 @@ def test_individual_pii_scrubbed_while_entity_vessel_aircraft_stay_intact(tmp_pa
     assert "Anytown" in indiv["addresses_json"] and "United States" in indiv["addresses_json"]
     for col in ("identifiers_json", "features_json", "addresses_json", "raw_entity_json"):
         text = indiv[col]
-        for secret in ("000-00-0000", "DL0000000", "P00000000", "999-00-9999", "123 Main St Apt 4B", "Floor 2", "1980-03-15", "15 Mar 1980"):
+        for secret in (
+            "000-00-0000",
+            "DL0000000",
+            "P00000000",
+            "XXXX800315HDFXXX00",
+            "XXXX800315XX0",
+            "00.000.000",
+            "V00000000",
+            "UNK-999999",
+            "Synthetic doc note SSN001",
+            "Synthetic passport feature note",
+            "Born March 15 in synthetic comment",
+            "Synthetic remark ref",
+            "person@example.invalid",
+            "+1-555-0100",
+            "123 Main St Apt 4B",
+            "Floor 2",
+            "1980-03-15",
+            "1980-03-15T00:00:00",
+            "15 Mar 1980",
+        ):
             assert secret not in text, f"{secret!r} leaked in {col}"
     assert "1980-01-01" in indiv["features_json"] and "1980-12-31" in indiv["features_json"]
     assert '"1980"' in indiv["features_json"]
+    assert '"false"' in indiv["features_json"]
+    assert "C.U.R.P." in indiv["identifiers_json"] and "Unknown Future Personal Permit" in indiv["identifiers_json"]
     assert module.REDACTED_TEXT in indiv["identifiers_json"]
     assert module.REDACTED_TEXT in indiv["addresses_json"]
+    assert module.REDACTED_TEXT in indiv["raw_entity_json"]
 
     for non_person_id in ("9002", "9003", "9004"):
         row = by_id[non_person_id]
         assert "000-00-0000" in row["identifiers_json"]
         assert "DL0000000" in row["identifiers_json"]
         assert "P00000000" in row["identifiers_json"]
+        assert "XXXX800315HDFXXX00" in row["identifiers_json"]
+        assert "Synthetic passport feature note" in row["identifiers_json"]
+        assert "person@example.invalid" in row["features_json"]
+        assert "+1-555-0100" in row["features_json"]
         assert "123 Main St Apt 4B" in row["addresses_json"]
-        assert "1980-03-15" in row["features_json"]
-        assert "123 Main St Apt 4B" in row["raw_entity_json"]
+        assert "1980-03-15T00:00:00" in row["features_json"]
+        assert "Synthetic remark ref" in row["raw_entity_json"]
 
 
 def export_zip(selected="sdn"):

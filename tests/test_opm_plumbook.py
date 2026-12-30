@@ -354,14 +354,46 @@ def test_escs_post_acquisition_and_parse(tmp_path: Path, monkeypatch: pytest.Mon
 
     for bad_response in (
         httpx.Response(503, content=b"down"),
+        httpx.Response(302, headers={"location": "https://example.invalid/redirect"}),
         httpx.Response(200, headers={"content-type": "text/html"}, content=b"<html>nope</html>"),
-        httpx.Response(200, headers={"content-type": "text/csv"}, content=b"<!doctype html><html></html>"),
+        httpx.Response(200, headers={"content-type": "application/json"}, content=b'{"error":"nope"}'),
+        httpx.Response(200, headers={"content-type": "text/csv"}, content=b"\xef\xbb\xbf<!doctype html><html></html>"),
+        httpx.Response(200, headers={"content-type": "text/csv"}, content=b"\xef\xbb\xbf{\"error\":\"nope\"}"),
         httpx.Response(200, headers={"content-type": "text/csv"}, content=b""),
     ):
         target = tmp_path / "bad.csv"
         with pytest.raises(ValueError, match="OPM ESCS"):
             acquire_escs_csv(target, transport=httpx.MockTransport(lambda _r, resp=bad_response: resp))
         assert not target.exists()
+
+    over = tmp_path / "over.csv"
+    with pytest.raises(ValueError, match="byte limit"):
+        acquire_escs_csv(
+            over,
+            max_bytes=16,
+            transport=httpx.MockTransport(
+                lambda _r: httpx.Response(200, headers={"content-type": "text/csv"}, content=sample_csv)
+            ),
+        )
+    assert not over.exists()
+
+    bad_limits: tuple[object, ...] = (0, -5, True, "100")
+    for bad_limit in bad_limits:
+        with pytest.raises(ValueError, match="positive integer"):
+            acquire_escs_csv(
+                tmp_path / "bad-limit.csv",
+                max_bytes=bad_limit,  # ty: ignore[invalid-argument-type]
+                transport=httpx.MockTransport(lambda _r: pytest.fail("must validate max_bytes before fetch")),
+            )
+
+    existing_out = tmp_path / "existing-out"
+    (existing_out / "generation").mkdir(parents=True)
+    monkeypatch.setattr(
+        "spicy_regs.pipelines.opm_plumbook.acquire_escs_csv",
+        lambda *_a, **_kw: pytest.fail("must refuse existing generation dir before downloading"),
+    )
+    with pytest.raises(ValueError, match="fresh output directory"):
+        plum_main(["--fetch-escs", "--output-dir", str(existing_out)])
 
     with pytest.raises(ValueError, match="allowlist"):
         acquire_escs_csv(tmp_path / "evil.csv", url="https://example.invalid/plum.csv")

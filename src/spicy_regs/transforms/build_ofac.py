@@ -101,14 +101,17 @@ REDACTED_TEXT = "[REDACTED]"
 _SSN_VALUE_RE = re.compile(r"\b\d{3}-\d{2}-\d{4}\b")
 _YEAR_RE = re.compile(r"\b((?:18|19|20)\d{2})\b")
 _ISO_DATE_RE = re.compile(r"^((?:18|19|20)\d{2})-(\d{2})-(\d{2})$")
-_SENSITIVE_ID_TYPE_RE = re.compile(
+_SENSITIVE_FEATURE_TYPE_IDS = frozenset({"21", "524"})
+_SENSITIVE_FEATURE_TYPE_RE = re.compile(
     r"\b(?:"
     r"ssn|social\s+security|social\s+insurance|passport|driver'?s?\s+licen[cs]e|driving\s+licen[cs]e|"
     r"national\s+(?:foreign\s+)?id|personal\s+(?:id|number)|identification\s+(?:no|num|number|card)|"
-    r"identity\s+card|id\s+card|cedula|dni|nie|nif|nit|cpf|curp|rfc|cuit|cuil|inn|pesel|sin|nin|nino|"
+    r"identity\s+card|id\s+card|c\.?u\.?r\.?p\.?|r\.?f\.?c\.?|d\.?n\.?i\.?|cedula|n\.?i\.?e\.?|n\.?i\.?f\.?|"
+    r"n\.?i\.?t\.?|c\.?p\.?f\.?|c\.?u\.?i\.?t\.?|c\.?u\.?i\.?l\.?|inn|pesel|sin|nin|nino|"
     r"tax\s+id|tin|itin|fiscal\s+code|voter|citizen(?:ship)?\s+id|military\s+id|seaman|refugee|"
     r"residence\s+permit|resident\s+card|green\s+card|alien|uscis|visa|birth\s+certificate|"
-    r"pps|hkid|nric|aadhaar|bvn|emirates\s+id|iqama|iquama|medicare"
+    r"pps|hkid|nric|aadhaar|bvn|emirates\s+id|iqama|iquama|medicare|"
+    r"e-?mail|phone|telephone|mobile|fax"
     r")\b",
     re.IGNORECASE,
 )
@@ -118,10 +121,14 @@ _STREET_PART_TYPE_RE = re.compile(
     re.IGNORECASE,
 )
 _DIRECT_STREET_TAGS = frozenset({"address1", "address2", "address3", "street", "street1", "street2", "street3"})
-_SENSITIVE_DOC_VALUE_TAGS = frozenset({"documentNumber", "formattedNumber", "note", "comment", "additionalDetails"})
-_SENSITIVE_FEATURE_VALUE_TAGS = frozenset({"value", "detail", "note", "comment"})
+_SENSITIVE_DOC_VALUE_TAGS = frozenset(
+    {"documentNumber", "formattedNumber", "comments", "comment", "note", "additionalDetails"}
+)
+_SENSITIVE_ID_FEATURE_VALUE_TAGS = frozenset({"value", "comments", "comment", "note", "detail"})
+_SENSITIVE_FEATURE_VALUE_TAGS = frozenset({"value", "detail", "comments", "comment", "note"})
 _VALUE_DATE_START_TAGS = frozenset({"fromDateBegin", "fromDateEnd"})
 _VALUE_DATE_END_TAGS = frozenset({"toDateBegin", "toDateEnd"})
+_VALUE_DATE_META_TAGS = frozenset({"isApproximate", "isDateRange"})
 
 
 def _local_name(node) -> str:
@@ -142,19 +149,71 @@ def _scrub_ssn_in_node(node) -> None:
             _scrub_ssn_in_node(item)
 
 
+def _redact_all_text_leaves(node) -> None:
+    """Replace every non-whitespace text leaf in ``node`` with ``REDACTED_TEXT``."""
+    content = node.get("content")
+    if not isinstance(content, list):
+        return
+    for idx, item in enumerate(content):
+        if isinstance(item, str):
+            if item.strip():
+                content[idx] = REDACTED_TEXT
+        elif isinstance(item, dict):
+            _redact_all_text_leaves(item)
+
+
+def _scrub_id_feature(id_feature) -> None:
+    """Fail closed on ``<identityDocument>/<idFeatures>/<idFeature>`` values while keeping type labels."""
+    for child in id_feature["content"]:
+        if not isinstance(child, dict):
+            continue
+        tag = _local_name(child)
+        if tag in _SENSITIVE_ID_FEATURE_VALUE_TAGS:
+            if _text(child):
+                child["content"] = [REDACTED_TEXT]
+        elif tag == "valueDate":
+            _redact_all_text_leaves(child)
+        elif tag != "type":
+            _scrub_ssn_in_node(child)
+
+
 def _scrub_identity_document(doc) -> None:
-    doc_type = _text(_one(doc, "type")) or ""
-    sensitive_type = bool(_SENSITIVE_ID_TYPE_RE.search(doc_type))
+    """Fail closed on every Individual ``<identityDocument>``, preserving only non-PII descriptor metadata."""
     for child in doc["content"]:
         if not isinstance(child, dict):
             continue
         tag = _local_name(child)
         if tag in _SENSITIVE_DOC_VALUE_TAGS:
-            raw = _text(child) or ""
-            if raw and (sensitive_type or _SSN_VALUE_RE.search(raw)):
+            if _text(child):
                 child["content"] = [REDACTED_TEXT]
+        elif tag == "idFeatures":
+            for id_feature in _children(child, "idFeature"):
+                _scrub_id_feature(id_feature)
         else:
             _scrub_ssn_in_node(child)
+
+
+def _coarsen_value_date_child(child) -> None:
+    tag = _local_name(child)
+    if tag in _VALUE_DATE_META_TAGS:
+        return
+    raw_date = (_text(child) or "").strip()
+    if not raw_date:
+        return
+    strict = _ISO_DATE_RE.match(raw_date)
+    year_match = strict or _YEAR_RE.search(raw_date)
+    if not year_match:
+        child["content"] = [REDACTED_TEXT]
+        return
+    year = year_match.group(1)
+    if tag in _VALUE_DATE_START_TAGS:
+        target = f"{year}-01-01"
+    elif tag in _VALUE_DATE_END_TAGS:
+        target = f"{year}-12-31"
+    else:
+        target = year
+    if raw_date != target:
+        child["content"] = [target]
 
 
 def _scrub_feature(feature) -> None:
@@ -171,20 +230,21 @@ def _scrub_feature(feature) -> None:
                 val_node["content"] = [year_match.group(1) if year_match else REDACTED_TEXT]
         for vdate in _children(feature, "valueDate"):
             for child in vdate["content"]:
-                if not isinstance(child, dict):
-                    continue
-                tag = _local_name(child)
-                raw_date = (_text(child) or "").strip()
-                m = _ISO_DATE_RE.match(raw_date)
-                if not m:
-                    continue
-                year = m.group(1)
-                if tag in _VALUE_DATE_START_TAGS and raw_date != f"{year}-01-01":
-                    child["content"] = [f"{year}-01-01"]
-                elif tag in _VALUE_DATE_END_TAGS and raw_date != f"{year}-12-31":
-                    child["content"] = [f"{year}-12-31"]
+                if isinstance(child, dict):
+                    _coarsen_value_date_child(child)
+        for child in feature["content"]:
+            if not isinstance(child, dict):
+                continue
+            tag = _local_name(child)
+            if tag in {"comments", "comment", "note", "detail"}:
+                if _text(child):
+                    child["content"] = [REDACTED_TEXT]
+            elif tag not in {"type", "value", "valueDate"}:
+                _scrub_ssn_in_node(child)
         return
-    sensitive_type = bool(_SENSITIVE_ID_TYPE_RE.search(feature_type))
+    sensitive_type = feature_type_id in _SENSITIVE_FEATURE_TYPE_IDS or bool(
+        _SENSITIVE_FEATURE_TYPE_RE.search(feature_type)
+    )
     for child in feature["content"]:
         if not isinstance(child, dict):
             continue
@@ -219,6 +279,12 @@ def _scrub_address(address) -> None:
 def _scrub_individual_entity(node):
     """Scrub sensitive natural-person PII while preserving entity structure, names, city, country, and UIDs."""
     scrubbed = copy.deepcopy(node)
+    for remarks in _children(scrubbed, "generalInfo", "remarks"):
+        if _text(remarks):
+            remarks["content"] = [REDACTED_TEXT]
+    for remarks in _children(scrubbed, "remarks"):
+        if _text(remarks):
+            remarks["content"] = [REDACTED_TEXT]
     for doc in _children(scrubbed, "identityDocuments", "identityDocument"):
         _scrub_identity_document(doc)
     for feature in _children(scrubbed, "features", "feature"):

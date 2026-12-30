@@ -29,6 +29,7 @@ FAMILY = "opm-plumbook"
 ESCS_DOWNLOAD_URL = "https://escs.opm.gov/escs-net/api/pbpub/download-data"
 ESCS_REQUEST_BODY = b"{}"
 _HTML_SNIFF_RE = re.compile(rb"^\s*(?:<!doctype\s+html|<html\b)", re.IGNORECASE)
+_JSON_SNIFF_RE = re.compile(rb"^\s*[\[{]")
 
 
 def acquire_escs_csv(
@@ -43,9 +44,12 @@ def acquire_escs_csv(
     from spicy_docs.sources.opm_plumbook import MAX_PAYLOAD_BYTES, USER_AGENT, official_url
 
     official_url(url)
-    limit = MAX_PAYLOAD_BYTES if max_bytes is None else min(max_bytes, MAX_PAYLOAD_BYTES)
-    if isinstance(limit, bool) or not isinstance(limit, int) or limit < 1:
+    if max_bytes is None:
+        limit = MAX_PAYLOAD_BYTES
+    elif isinstance(max_bytes, bool) or not isinstance(max_bytes, int) or max_bytes < 1:
         raise ValueError("OPM ESCS byte limit must be a positive integer")
+    else:
+        limit = min(max_bytes, MAX_PAYLOAD_BYTES)
     output_path = Path(output_path)
     output_path.parent.mkdir(parents=True, exist_ok=True)
     headers = {"Content-Type": "application/json", "Accept": "text/csv", "User-Agent": USER_AGENT}
@@ -59,8 +63,8 @@ def acquire_escs_csv(
         if response.status_code != 200:
             raise ValueError(f"OPM ESCS download returned HTTP {response.status_code}")
         content_type = response.headers.get("content-type", "").lower()
-        if "text/html" in content_type:
-            raise ValueError("OPM ESCS download returned HTML instead of CSV")
+        if "text/html" in content_type or "application/json" in content_type:
+            raise ValueError(f"OPM ESCS download returned unexpected content-type {content_type!r} instead of CSV")
         with TemporaryDirectory(dir=output_path.parent) as scratch:
             staged = Path(scratch) / "escs-plum.csv"
             with staged.open("wb") as handle:
@@ -76,8 +80,11 @@ def acquire_escs_csv(
                     handle.write(chunk)
             if size == 0:
                 raise ValueError("OPM ESCS download returned an empty body")
-            if _HTML_SNIFF_RE.match(bytes(prefix)):
+            sniffed = bytes(prefix).removeprefix(b"\xef\xbb\xbf")
+            if _HTML_SNIFF_RE.match(sniffed):
                 raise ValueError("OPM ESCS download body contains HTML instead of CSV")
+            if _JSON_SNIFF_RE.match(sniffed):
+                raise ValueError("OPM ESCS download body contains JSON instead of CSV")
             staged.replace(output_path)
     return {
         "request_url": url,
@@ -219,6 +226,8 @@ def main(argv: list[str] | None = None) -> None:
             parser.error("--fetch-escs cannot be combined with --source")
         if args.source_format not in (None, "opm_spa_csv"):
             parser.error("--fetch-escs only supports --source-format opm_spa_csv")
+        if (args.output_dir / "generation").exists():
+            raise ValueError("Use a fresh output directory for each OPM Plum Book generation")
         args.output_dir.mkdir(parents=True, exist_ok=True)
         with TemporaryDirectory(dir=args.output_dir) as scratch:
             fetched = Path(scratch) / "escs-plum.csv"

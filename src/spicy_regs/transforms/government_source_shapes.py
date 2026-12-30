@@ -886,8 +886,8 @@ def native_to_legacy_rows(dataset: str, path: Path) -> list[dict[str, Any]]:
         raise ValueError(f"{dataset}: native_to_legacy_rows does not support non-1:1 dataset")
     if not is_native_table(path, dataset):
         return pq.read_table(path).to_pylist()
-    table = pq.read_table(path)
     with pq.ParquetFile(path) as reader:
+        table = reader.read()
         parquet_meta = reader.metadata.metadata or {}
     meta = {**parquet_meta, **(table.schema.metadata or {})}
     readings = decode_kv_json(meta.get(GAO_READINGS_METADATA)) if dataset == "gao_reports" else None
