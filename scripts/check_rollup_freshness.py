@@ -29,6 +29,7 @@ from __future__ import annotations
 
 import argparse
 import calendar
+from contextlib import nullcontext
 import hashlib
 import json
 import os
@@ -140,7 +141,7 @@ ROW_CHANGE_BUDGETS = {"usaspending_recipients": 14}
 SKIPPED = {
     "hearing_bill_links": "derived cover links; recall unmeasured, no daily watermark",
     "cbo_cost_estimates": "sparse publication index; no daily publication guarantee",
-    "committee_report_reads": "processing receipts; integrity checked, no source-date age rule",
+    "committee_report_reads": "processing receipts; no source-date age rule (integrity checked only with --all-tables)",
     "unified_agenda": "semiannual edition, not a daily date watermark",
     "oira_meetings": "reginfo.gov bulk meeting XML covers 2024 only; no daily watermark",
     "sam_entities": "registration_date does not change when an existing entity is refreshed",
@@ -277,17 +278,38 @@ def _pinned_inputs() -> dict[str, str]:
 
 def _query(sources: Mapping[str, list[str]]) -> str:
     branches = []
+    checks_by_table: dict[str, list[DateCheck]] = {}
     for check in DATE_CHECKS:
-        if check.table not in sources:
-            continue
-        label = check.label or check.column
-        target = publication.parquet_scan(sources[check.table])
-        where = "" if check.where is None else f" FILTER (WHERE {check.where})"
-        branches.append(
-            f"""SELECT '{check.table}' AS table_name, '{label}' AS metric,
+        if check.table in sources:
+            checks_by_table.setdefault(check.table, []).append(check)
+    for table, checks in checks_by_table.items():
+        target = publication.parquet_scan(sources[table])
+        if len(checks) == 1:
+            check = checks[0]
+            label = check.label or check.column
+            where = "" if check.where is None else f" FILTER (WHERE {check.where})"
+            branches.append(
+                f"""SELECT '{check.table}' AS table_name, '{label}' AS metric,
                        CAST(MAX(TRY_CAST({check.column} AS TIMESTAMP)){where} AS VARCHAR) AS latest,
                        COUNT(*)::BIGINT AS row_count
                 FROM {target}"""
+            )
+            continue
+        aggs = []
+        cases = []
+        values = []
+        for idx, check in enumerate(checks):
+            label = check.label or check.column
+            where = "" if check.where is None else f" FILTER (WHERE {check.where})"
+            aggs.append(f"CAST(MAX(TRY_CAST({check.column} AS TIMESTAMP)){where} AS VARCHAR) AS m{idx}")
+            cases.append(f"WHEN {idx} THEN _stats.m{idx}")
+            values.append(f"('{check.table}', '{label}', {idx})")
+        branches.append(
+            f"""SELECT _m.table_name, _m.metric,
+                       CASE _m.idx {" ".join(cases)} END AS latest,
+                       _stats.row_count
+                FROM (SELECT COUNT(*)::BIGINT AS row_count, {", ".join(aggs)} FROM {target}) _stats
+                CROSS JOIN (VALUES {", ".join(values)}) AS _m(table_name, metric, idx)"""
         )
     for table in ROW_CHANGE_BUDGETS:
         if table not in sources:
@@ -321,39 +343,99 @@ def _connect_public_duckdb() -> duckdb.DuckDBPyConnection:
     return con
 
 
-def read_freshness_rows(base_url: str, selected_tables: Sequence[str] | None = None) -> list[FreshnessRow]:
-    """Measure selected members; a broken managed target never falls back."""
-    default_tables = [check.table for check in DATE_CHECKS if not check.managed_only] + list(ROW_CHANGE_BUDGETS)
-    tables = dict.fromkeys(selected_tables if selected_tables is not None else default_tables)
+def _json_sha256(value: object) -> str:
+    return hashlib.sha256(json.dumps(value, separators=(",", ":")).encode()).hexdigest()
+
+
+def _select_freshness_tables(
+    index: Mapping,
+    selected_tables: Sequence[str] | None,
+    *,
+    include_unmonitored: bool,
+) -> dict[str, None]:
+    if selected_tables is not None:
+        return dict.fromkeys(selected_tables)
+    published = set(publication.parquet_tables(index))
+    monitored = [
+        *(check.table for check in DATE_CHECKS if not check.managed_only or check.table in published),
+        *ROW_CHANGE_BUDGETS,
+        *(table for table in _pinned_inputs() if table in published),
+    ]
+    tables = dict.fromkeys(monitored)
+    if include_unmonitored:
+        tables.update(dict.fromkeys(sorted(published)))
+    return tables
+
+
+def read_freshness_rows(
+    base_url: str,
+    selected_tables: Sequence[str] | None = None,
+    *,
+    index: Mapping | None = None,
+    include_unmonitored: bool = False,
+    verified_digests: dict[str, dict[str, str]] | None = None,
+) -> list[FreshnessRow]:
+    """Measure selected members; a broken managed target never falls back.
+
+    Default mode scans only tables with declared date checks, row-count budgets, or
+    input-pin checks (skipping unmonitored published tables before any footer read;
+    periodic/finite ``FAMILY_CADENCE`` families still have ``publishedAt`` checked by
+    :func:`evaluate_family_ages`). Pass ``include_unmonitored=True`` (CLI ``--all-tables``)
+    to also scan schema and row counts for every published Parquet table.
+    """
     rows: list[FreshnessRow] = []
-    with publication.snapshot(base_url) as index:
-        if selected_tables is None:
-            tables.update(dict.fromkeys(publication.parquet_tables(index)))
+    next_verified: dict[str, dict[str, str]] = {}
+    ctx = publication.snapshot(base_url) if index is None else nullcontext(index)
+    with ctx as active_index:
+        tables = _select_freshness_tables(active_index, selected_tables, include_unmonitored=include_unmonitored)
+        if not tables:
+            return rows
         con = _connect_public_duckdb()
         try:
+            normalized_base = base_url.rstrip("/")
             for table in tables:
-                descriptor = publication.table_descriptor(index, f"{table}.parquet")
-                keys = [member.path for member in publication.table_members(index, f"{table}.parquet")]
-                target = [f"{base_url.rstrip('/')}/{key}" for key in keys]
+                descriptor = publication.table_descriptor(active_index, f"{table}.parquet")
+                keys = [
+                    member.path
+                    for member in publication.table_members(active_index, f"{table}.parquet", base_url=base_url)
+                ]
+                target = [f"{normalized_base}/{key}" for key in keys]
+                cache_entry: dict[str, str] | None = None
                 if descriptor is not None:
-                    actual = con.execute(f"DESCRIBE SELECT * FROM {publication.parquet_scan(target)}").fetchall()
-                    if [[row[0], row[1]] for row in actual] != descriptor["columns"]:
-                        raise publication.PublicationError(f"Published freshness schema differs from its pin: {table}")
                     family = next(
-                        entry for entry in index["families"].values() if f"{table}.parquet" in entry["tables"]
+                        entry for entry in active_index["families"].values() if f"{table}.parquet" in entry["tables"]
                     )
-                    print(
-                        f"SOURCE: {table} managed artifact={family['artifactDigest']} members={','.join(keys)} "
-                        "(byte digest not rechecked)"
-                    )
+                    cache_entry = {
+                        "baseUrl": normalized_base,
+                        "artifactDigest": family["artifactDigest"],
+                        "columnsSha256": _json_sha256(descriptor["columns"]),
+                        "membersSha256": _json_sha256(keys),
+                    }
+                    if verified_digests is not None and verified_digests.get(table) == cache_entry:
+                        print(
+                            f"SOURCE: {table} managed artifact={family['artifactDigest']} members={','.join(keys)} "
+                            "(schema cached; byte digest not rechecked)"
+                        )
+                    else:
+                        actual = con.execute(f"DESCRIBE SELECT * FROM {publication.parquet_scan(target)}").fetchall()
+                        if [[row[0], row[1]] for row in actual] != descriptor["columns"]:
+                            raise publication.PublicationError(f"Published freshness schema differs from its pin: {table}")
+                        print(
+                            f"SOURCE: {table} managed artifact={family['artifactDigest']} members={','.join(keys)} "
+                            "(byte digest not rechecked)"
+                        )
                 else:
                     print(f"SOURCE: {table} legacy url={target} (no publication pin)")
                 measured = con.execute(_query({table: target})).fetchall()
                 if descriptor is not None and any(row[3] != descriptor["rows"] for row in measured):
                     raise publication.PublicationError(f"Published freshness row count differs from its pin: {table}")
+                if cache_entry is not None:
+                    next_verified[table] = cache_entry
                 rows.extend(measured)
         finally:
             con.close()
+    if verified_digests is not None:
+        verified_digests.update(next_verified)
     return rows
 
 
@@ -627,6 +709,11 @@ def main() -> int:
         choices=sorted({check.table for check in DATE_CHECKS} | set(ROW_CHANGE_BUDGETS)),
         help="Check only this monitored table; repeat to select several. Omits unrelated tables and comment coverage.",
     )
+    parser.add_argument(
+        "--all-tables",
+        action="store_true",
+        help="Also scan schema and row counts for published tables with no declared date, row-count, or input-pin check.",
+    )
     parser.add_argument("--state-file", type=Path, default=Path(".rollup-freshness-state.json"))
     parser.add_argument("--today", type=date.fromisoformat, default=date.today(), help="Testing override (YYYY-MM-DD)")
     parser.add_argument(
@@ -637,17 +724,29 @@ def main() -> int:
     args = parser.parse_args()
     if args.table and args.accept_comment_coverage:
         parser.error("--accept-comment-coverage cannot be combined with --table")
+    if args.table and args.all_tables:
+        parser.error("--all-tables cannot be combined with --table")
     args.base_url = resolve_r2_base_url(args.base_url)
 
     try:
         state = json.loads(args.state_file.read_text()) if args.state_file.exists() else {}
     except (OSError, json.JSONDecodeError):
         state = {}
+    raw_verified = state.get("_verified_digests")
+    verified_digests: dict[str, dict[str, str]] = (
+        dict(raw_verified) if isinstance(raw_verified, dict) else {}
+    )
 
     try:
         # The family ages read the same pointer observation the table measurements are bound to.
         with publication.snapshot(args.base_url) as index:
-            rows = read_freshness_rows(args.base_url, args.table)
+            rows = read_freshness_rows(
+                args.base_url,
+                args.table,
+                index=index,
+                include_unmonitored=args.all_tables,
+                verified_digests=verified_digests,
+            )
             unplaced = read_votes_without_a_term(args.base_url, index, args.today) if args.table is None else []
         comment_counts = read_comment_counts(args.base_url) if args.table is None else None
         check_rulemaking = args.table is None and bool(index["families"])
@@ -661,6 +760,8 @@ def main() -> int:
     failures.extend(evaluate_votes_without_a_term(unplaced))
     if comment_counts is not None:
         failures.extend(evaluate_comment_coverage(comment_counts, state, args.today, args.accept_comment_coverage))
+    if verified_digests:
+        state["_verified_digests"] = verified_digests
     args.state_file.write_text(json.dumps(state, indent=2, sort_keys=True) + "\n")
     if args.table is None:
         failures.extend(evaluate_family_ages(index["families"], rows, args.today))

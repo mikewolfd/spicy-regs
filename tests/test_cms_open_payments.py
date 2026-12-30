@@ -78,8 +78,8 @@ def test_provider_batches_keep_the_final_partial_group(tmp_path):
     records = chain(repeat(rows[0], 8_000), [last])
     path = build_cms_open_payments(records, tmp_path, year=2024, release=RELEASE)
     with pq.ParquetFile(path) as table:
-        assert [table.metadata.row_group(i).num_rows for i in range(table.num_row_groups)] == [8_000, 1]
-        assert table.read_row_group(1, columns=["native_id"]).to_pylist() == [{"native_id": "last-profile"}]
+        assert [table.metadata.row_group(i).num_rows for i in range(table.num_row_groups)] == [8_001]
+        assert table.read(columns=["native_id"]).slice(8_000, 1).to_pylist() == [{"native_id": "last-profile"}]
 
 
 def test_source_failure_does_not_replace_existing_table(tmp_path):

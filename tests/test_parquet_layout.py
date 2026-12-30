@@ -540,7 +540,7 @@ def test_table_layouts_match_published_fields():
     ("hospital_cost_report_cells", "report_id", "value_raw", 16_000),
     ("cms_medicare_provider", "npi", "observation_id", 8_000),
 ])
-def test_write_rows_coalesces_batches_only_with_layout(tmp_path, table, key, plain, rows):
+def test_write_rows_coalesces_batches_with_and_without_layout(tmp_path, table, key, plain, rows):
     from spicy_regs.parquet_rows import write_rows
 
     records = [{key: str(i // 100), plain: str(i)} for i in range(rows + 1)]
@@ -548,7 +548,9 @@ def test_write_rows_coalesces_batches_only_with_layout(tmp_path, table, key, pla
     baseline, target = tmp_path / "before.parquet", tmp_path / "after.parquet"
     write_rows(records, baseline, values.schema)
     write_rows(records, target, values.schema, layout=parquet_layout.table_layout(table))
-    assert pq.read_metadata(baseline).row_group(0).num_rows == 2000
+    with pq.ParquetFile(baseline) as file:
+        assert [file.metadata.row_group(i).num_rows for i in range(file.num_row_groups)] == [rows + 1]
+        assert file.read().equals(values)
     assert _column_meta(baseline)[key].has_offset_index
     with pq.ParquetFile(target) as file:
         assert [file.metadata.row_group(i).num_rows for i in range(file.num_row_groups)] == [rows, 1]
@@ -1182,3 +1184,160 @@ def test_default_dictionary_handles_nested_schemas_and_empty_tables(tmp_path, wr
     assert all(not _has_dict(col) for col in _column_meta(all_plain_path).values())
     _assert_footer_page_indexes(all_plain_path, expect_page_index=True)
     assert pq.read_table(all_plain_path).equals(non_empty_excluded, check_metadata=True)
+
+
+def test_buffered_parquet_writer_write_batch_coalesces_small_batches(tmp_path):
+    schema = pa.schema(
+        [
+            ("record_id", pa.string()),
+            ("source_locator_json", pa.string()),
+            ("agency_code", pa.string()),
+        ]
+    )
+    batches = [
+        pa.record_batch(
+            {
+                "record_id": [f"r-{b * 128 + i:05d}" for i in range(128)],
+                "source_locator_json": [f'{{"b": {b}, "i": {i}}}' for i in range(128)],
+                "agency_code": ["EPA"] * 128,
+            },
+            schema=schema,
+        )
+        for b in range(50)
+    ]
+    empty_batch = pa.record_batch(
+        {"record_id": pa.array([], pa.string()), "source_locator_json": pa.array([], pa.string()), "agency_code": pa.array([], pa.string())},
+        schema=schema,
+    )
+    path = tmp_path / "coalesced_batches.parquet"
+    with parquet_layout.BufferedParquetWriter(path, schema, compression="zstd") as writer:
+        writer.write_batch(empty_batch)
+        for batch in batches:
+            writer.write_batch(batch)
+        with pytest.raises(ValueError, match="row_group_size must be positive"):
+            writer.write_batch(batches[0], row_group_size=0)
+        with pytest.raises(ValueError, match="schema does not match"):
+            writer.write_batch(pa.record_batch({"wrong": [1]}, schema=pa.schema([("wrong", pa.int64())])))
+
+    with pq.ParquetFile(path) as file:
+        assert file.num_row_groups == 1
+        assert file.metadata.num_rows == 50 * 128
+        expected = pa.Table.from_batches(batches, schema=schema)
+        assert file.read().equals(expected, check_metadata=True)
+        rg = file.metadata.row_group(0)
+        cols = {rg.column(i).path_in_schema: rg.column(i) for i in range(rg.num_columns)}
+        assert not cols["source_locator_json"].is_stats_set
+        assert not _has_dict(cols["source_locator_json"])
+        assert cols["record_id"].is_stats_set
+        assert _has_dict(cols["agency_code"])
+
+
+def test_buffered_parquet_writer_and_write_query_emit_uniform_row_groups_without_sawtooth(tmp_path):
+    """Splitting across batch boundaries emits exact target-sized groups instead of alternating sawtooth chunks."""
+    schema = pa.schema([("id", pa.int64()), ("label", pa.string())])
+    policy = parquet_layout.TableLayoutPolicy(row_group_rows=8_000, disable_dictionary=())
+
+    # 8 x 3,000 rows = 24,000 rows -> [8_000, 8_000, 8_000], never [6_000, 6_000, 6_000, 6_000].
+    sawtooth_path = tmp_path / "uniform_batches.parquet"
+    with parquet_layout.BufferedParquetWriter(sawtooth_path, schema, layout=policy, compression="zstd") as writer:
+        for i in range(8):
+            chunk = pa.table(
+                {"id": list(range(i * 3_000, (i + 1) * 3_000)), "label": ["ok"] * 3_000},
+                schema=schema,
+            )
+            writer.write_table(chunk)
+    with pq.ParquetFile(sawtooth_path) as file:
+        assert [file.metadata.row_group(i).num_rows for i in range(file.num_row_groups)] == [8_000, 8_000, 8_000]
+        assert file.read()["id"].to_pylist() == list(range(24_000))
+
+    # Planted sawtooth negative control via write_query (DuckDB yields 1,024-row batches against row_group_rows=8,000).
+    # Previously emitted [7_168, 7_168, 7_168, 3_496]; now emits uniform [8_000, 8_000, 8_000, 1_000].
+    query_path = tmp_path / "uniform_query.parquet"
+    with duckdb.connect() as con:
+        rel = con.sql("SELECT range::BIGINT AS id, 'ok'::VARCHAR AS label FROM range(25000)")
+        parquet_layout.write_query(rel, query_path, layout=policy, metadata={b"query_meta": b"kept"})
+    with pq.ParquetFile(query_path) as file:
+        assert [file.metadata.row_group(i).num_rows for i in range(file.num_row_groups)] == [
+            8_000,
+            8_000,
+            8_000,
+            1_000,
+        ]
+        assert file.read()["id"].to_pylist() == list(range(25_000))
+        assert (file.metadata.metadata or {}).get(b"query_meta") == b"kept"
+
+
+def test_write_query_routes_through_buffered_write_batch_override(tmp_path, monkeypatch):
+    """Verify write_query executes BufferedParquetWriter.write_batch and preserves row order and coalescing."""
+    called = 0
+    original = parquet_layout.BufferedParquetWriter.write_batch
+
+    def spy(self, batch, row_group_size=None):
+        nonlocal called
+        called += 1
+        return original(self, batch, row_group_size=row_group_size)
+
+    monkeypatch.setattr(parquet_layout.BufferedParquetWriter, "write_batch", spy)
+    path = tmp_path / "query_spy.parquet"
+    with duckdb.connect() as con:
+        rel = con.sql("SELECT range::BIGINT AS id, ('v' || (range % 5))::VARCHAR AS kind FROM range(5000)")
+        parquet_layout.write_query(rel, path)
+    assert called >= 5
+    with pq.ParquetFile(path) as file:
+        assert file.num_row_groups == 1
+        assert file.read()["id"].to_pylist() == list(range(5_000))
+
+
+def test_write_rows_default_layout_coalesces_small_batches_and_preserves_metadata_rules(tmp_path):
+    """write_rows(layout=None) packs small batches into 1 coarse RG instead of emitting tiny 2,000-row groups."""
+    from spicy_regs.parquet_rows import write_rows
+
+    schema = pa.schema([("row_id", pa.string()), ("agency_code", pa.string()), ("body_text", pa.string())])
+    records = [
+        {"row_id": f"r-{i:05d}", "agency_code": "EPA" if i % 2 == 0 else "FDA", "body_text": f"text {i}"}
+        for i in range(6_500)
+    ]
+    path = tmp_path / "default_coalesced.parquet"
+    write_rows(records, path, schema, batch_size=500)
+    with pq.ParquetFile(path) as file:
+        assert [file.metadata.row_group(i).num_rows for i in range(file.num_row_groups)] == [6_500]
+        assert file.read().to_pylist() == records
+        cols = _column_meta(path)
+        assert cols["row_id"].is_stats_set and not _has_dict(cols["row_id"])
+        assert _has_dict(cols["agency_code"])
+        assert not cols["body_text"].is_stats_set and not _has_dict(cols["body_text"])
+
+
+def test_buffered_parquet_writer_mid_table_byte_split_and_eager_oversized_flush(tmp_path):
+    """Mid-table max_bytes splitting packs room_bytes cleanly and flushes indivisible oversized rows eagerly."""
+    schema = pa.schema([("id", pa.int64()), ("text_content", pa.string())])
+
+    # Mid-table byte split: 4 rows of 64B buffered, then a 12-row batch arrives pushing past max_bytes.
+    # Head fits room_bytes and flushes without exceeding max_bytes; remainder keeps exact order.
+    split_path = tmp_path / "byte_split.parquet"
+    seed = pa.table({"id": [0, 1, 2, 3], "text_content": ["a" * 64] * 4}, schema=schema)
+    more = pa.table({"id": list(range(4, 16)), "text_content": ["b" * 64] * 12}, schema=schema)
+    cap = seed.nbytes + more.slice(0, 2).nbytes
+    with parquet_layout.BufferedParquetWriter(split_path, schema, max_bytes=cap, compression="zstd") as writer:
+        writer.write_table(seed)
+        writer.write_table(more)
+    with pq.ParquetFile(split_path) as file:
+        counts = [file.metadata.row_group(i).num_rows for i in range(file.num_row_groups)]
+        assert len(counts) >= 3
+        assert counts[0] == 6
+        assert file.read()["id"].to_pylist() == list(range(16))
+
+    # Indivisible oversized single row queued after a small row flushes eagerly once written.
+    oversized_path = tmp_path / "eager_oversized.parquet"
+    small_before = pa.table({"id": [1], "text_content": ["ok"]}, schema=schema)
+    giant = pa.table({"id": [2], "text_content": ["x" * 4096]}, schema=schema)
+    small_after = pa.table({"id": [3], "text_content": ["tail"]}, schema=schema)
+    with parquet_layout.BufferedParquetWriter(oversized_path, schema, max_bytes=512, compression="zstd") as writer:
+        writer.write_table(small_before)
+        writer.write_table(giant)
+        # Eager flush on self._bytes >= self._max_bytes clears giant immediately before small_after arrives.
+        assert writer._parts == []
+        writer.write_table(small_after)
+    with pq.ParquetFile(oversized_path) as file:
+        assert [file.metadata.row_group(i).num_rows for i in range(file.num_row_groups)] == [1, 1, 1]
+        assert file.read()["id"].to_pylist() == [1, 2, 3]

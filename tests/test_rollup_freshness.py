@@ -30,10 +30,15 @@ def test_all_published_tables_receive_integrity_checks(tmp_path, monkeypatch):
                                           'byteSize': member.stat().st_size}}
     }}}
     monkeypatch.setattr(publication, 'snapshot', lambda _: nullcontext(index))
-    assert freshness.read_freshness_rows(str(tmp_path)) == [('new_family', 'publication rows', None, 1)]
+    # Default mode skips published tables with no declared check/budget/input pin before reading any footer.
+    assert freshness.read_freshness_rows(str(tmp_path)) == []
+    # Explicit opt-in still runs full schema + row-count integrity checks across all published tables.
+    assert freshness.read_freshness_rows(str(tmp_path), include_unmonitored=True) == [
+        ('new_family', 'publication rows', None, 1)
+    ]
     index['families']['new_family']['tables']['new_family.parquet']['rows'] = 2
     with pytest.raises(publication.PublicationError, match='row count'):
-        freshness.read_freshness_rows(str(tmp_path))
+        freshness.read_freshness_rows(str(tmp_path), include_unmonitored=True)
 
 
 def test_date_freshness_checks_both_congress_watermarks():
@@ -676,3 +681,167 @@ def test_irs_eo_bmf_freshness_date_checks_and_monthly_weekly_cadence(tmp_path, m
     assert freshness.read_freshness_rows(str(tmp_path)) == [
         ("irs_eo_bmf_region_files", "snapshot date", "2026-12-08 00:00:00", 1)
     ]
+
+
+def test_default_mode_skips_no_cadence_tables_and_caches_unchanged_schema_digest(tmp_path, monkeypatch, capsys):
+    """Default mode reads zero footers for no-cadence tables, coalesces multi-check scans, and caches DESCRIBE."""
+    root = tmp_path / "data"
+    root.mkdir()
+    monkeypatch.setattr(
+        freshness,
+        "DATE_CHECKS",
+        (
+            freshness.DateCheck("congress_bills", "update_date", 7, "update watermark"),
+            freshness.DateCheck("congress_bills", "latest_action_date", 7, "latest action"),
+        ),
+    )
+    monkeypatch.setattr(freshness, "ROW_CHANGE_BUDGETS", {})
+    monkeypatch.setattr(freshness, "FAMILY_CADENCE", {})
+
+    bills_prefix = "generations/bill-family/" + "1" * 64
+    bills_path = root / bills_prefix / "congress_bills.parquet"
+    bills_path.parent.mkdir(parents=True)
+    pq.write_table(
+        pa.table({"update_date": ["2026-12-01"], "latest_action_date": ["2026-11-30"]}),
+        bills_path,
+    )
+    index = publication.empty_index()
+    index["families"]["bill-family"] = {
+        "prefix": bills_prefix,
+        "logicalId": "urn:test:bill-family",
+        "artifactDigest": "sha256:" + "1" * 64,
+        "publishedAt": "2026-12-01T00:00:00Z",
+        "tables": {
+            "congress_bills.parquet": {
+                "sha256": "sha256:" + "b" * 64,
+                "byteSize": bills_path.stat().st_size,
+                "rows": 1,
+                "columns": [["update_date", "VARCHAR"], ["latest_action_date", "VARCHAR"]],
+            }
+        },
+    }
+    # Deliberately omit the file for frozen_archive: any read attempt fails loudly.
+    index["families"]["frozen-family"] = {
+        "prefix": "generations/frozen-family/" + "2" * 64,
+        "logicalId": "urn:test:frozen-family",
+        "artifactDigest": "sha256:" + "2" * 64,
+        "publishedAt": "2024-01-01T00:00:00Z",
+        "tables": {
+            "frozen_archive.parquet": {
+                "sha256": "sha256:" + "d" * 64,
+                "byteSize": 100,
+                "rows": 1,
+                "columns": [["id", "VARCHAR"]],
+            }
+        },
+    }
+
+    snapshots = []
+    monkeypatch.setattr(
+        publication,
+        "load_index",
+        lambda base_url: snapshots.append(base_url) or publication.parse_index(json.dumps(index).encode()),
+    )
+    monkeypatch.setattr(freshness, "resolve_r2_base_url", lambda value: str(root))
+    monkeypatch.setattr(freshness, "read_comment_counts", lambda *a, **k: {"EPA": 10})
+    monkeypatch.setattr(freshness, "read_votes_without_a_term", lambda *a, **k: [])
+    monkeypatch.setattr(
+        freshness,
+        "read_rulemaking_snapshot",
+        lambda *a, **k: {"snapshot_id": "s1", "manifest": {"asserted_at": "2026-12-01T00:00:00Z"}},
+    )
+
+    executed_sql: list[str] = []
+    real_connect = freshness._connect_public_duckdb
+
+    class RecordingConnection:
+        def __init__(self, con):
+            self._con = con
+
+        def execute(self, query, *args, **kwargs):
+            executed_sql.append(query)
+            return self._con.execute(query, *args, **kwargs)
+
+        def close(self):
+            return self._con.close()
+
+    monkeypatch.setattr(freshness, "_connect_public_duckdb", lambda: RecordingConnection(real_connect()))
+
+    state_file = tmp_path / "state.json"
+    # First run: one snapshot fetch, zero reads of frozen_archive, one DESCRIBE + one coalesced SELECT for bills.
+    monkeypatch.setattr(
+        "sys.argv",
+        ["check-freshness", "--today", "2026-12-02", "--state-file", str(state_file)],
+    )
+    assert freshness.main() == 0
+    assert snapshots == [str(root)]
+    assert all("frozen_archive" not in sql for sql in executed_sql)
+    assert sum(1 for sql in executed_sql if sql.lstrip().startswith("DESCRIBE")) == 1
+    select_sql = [sql for sql in executed_sql if sql.lstrip().startswith("SELECT")]
+    assert len(select_sql) == 1 and "UNION ALL" not in select_sql[0]
+    capsys.readouterr()
+
+    # Second run on unchanged artifactDigest: DESCRIBE is skipped while freshness is still evaluated.
+    executed_sql.clear()
+    monkeypatch.setattr(
+        "sys.argv",
+        ["check-freshness", "--today", "2026-12-02", "--state-file", str(state_file)],
+    )
+    assert freshness.main() == 0
+    assert not any(sql.lstrip().startswith("DESCRIBE") for sql in executed_sql)
+    assert "(schema cached; byte digest not rechecked)" in capsys.readouterr().out
+
+    # Planted negative control: stale watermark still fails even when schema is cached.
+    executed_sql.clear()
+    monkeypatch.setattr(
+        "sys.argv",
+        ["check-freshness", "--today", "2026-12-20", "--state-file", str(state_file)],
+    )
+    assert freshness.main() == 1
+    assert "congress_bills (update watermark) is 19d old" in capsys.readouterr().out
+
+    # Changing artifactDigest (and matching prefix) invalidates the cached schema check and runs DESCRIBE again.
+    new_digest = "3" * 64
+    new_prefix = "generations/bill-family/" + new_digest
+    new_bills_path = root / new_prefix / "congress_bills.parquet"
+    new_bills_path.parent.mkdir(parents=True)
+    new_bills_path.write_bytes(bills_path.read_bytes())
+    index["families"]["bill-family"]["prefix"] = new_prefix
+    index["families"]["bill-family"]["artifactDigest"] = "sha256:" + new_digest
+    executed_sql.clear()
+    monkeypatch.setattr(
+        "sys.argv",
+        ["check-freshness", "--today", "2026-12-02", "--state-file", str(state_file)],
+    )
+    assert freshness.main() == 0
+    assert sum(1 for sql in executed_sql if sql.lstrip().startswith("DESCRIBE")) == 1
+
+    # Opt-in --all-tables attempts to inspect frozen_archive and fails closed on the missing file.
+    monkeypatch.setattr(
+        "sys.argv",
+        ["check-freshness", "--all-tables", "--today", "2026-12-02", "--state-file", str(state_file)],
+    )
+    assert freshness.main() == 1
+    assert "frozen_archive.parquet" in capsys.readouterr().err
+
+    # Passing index= directly without an outer snapshot still forwards base_url to table_members.
+    seen_base_urls: list[str | None] = []
+    real_table_members = publication.table_members
+
+    def spy_table_members(idx, key, *, base_url=None, **kwargs):
+        seen_base_urls.append(base_url)
+        return real_table_members(idx, key, base_url=base_url, **kwargs)
+
+    monkeypatch.setattr(publication, "table_members", spy_table_members)
+    cached_state = json.loads(state_file.read_text())["_verified_digests"]
+    assert cached_state["congress_bills"]["baseUrl"] == str(root)
+    assert "membersSha256" in cached_state["congress_bills"]
+    freshness.read_freshness_rows(str(root), ["congress_bills"], index=index, verified_digests=cached_state)
+    assert seen_base_urls == [str(root)]
+
+    # Cross-endpoint cache entry (different baseUrl) invalidates the cached DESCRIBE check.
+    cached_state["congress_bills"]["baseUrl"] = "https://other.example"
+    executed_sql.clear()
+    freshness.read_freshness_rows(str(root), ["congress_bills"], index=index, verified_digests=cached_state)
+    assert sum(1 for sql in executed_sql if sql.lstrip().startswith("DESCRIBE")) == 1
+    assert cached_state["congress_bills"]["baseUrl"] == str(root)

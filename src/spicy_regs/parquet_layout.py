@@ -328,16 +328,50 @@ class BufferedParquetWriter(ParquetWriter):
             self._rows = self._bytes = 0
 
     def write_table(self, table, row_group_size=None):
+        if row_group_size is not None and row_group_size < 1:
+            raise ValueError("row_group_size must be positive")
         limit = min(self._layout_rows if row_group_size is None else row_group_size, ROW_GROUP_ROWS)
         if not table.schema.equals(self.schema):
             raise ValueError("Table schema does not match schema used to create file")
         for part in row_group_slices(table, limit, self._max_bytes):
-            size = _group_bytes(part)
-            if self._bytes + size > self._max_bytes or self._rows + part.num_rows > limit:
-                self._flush()
-            self._parts.append(part)
-            self._rows += part.num_rows
-            self._bytes += size
+            offset = 0
+            while offset < part.num_rows:
+                remaining = part.slice(offset, part.num_rows - offset)
+                size = _group_bytes(remaining)
+                if self._parts and (self._bytes + size > self._max_bytes or self._rows + remaining.num_rows > limit):
+                    room_rows = limit - self._rows
+                    room_bytes = self._max_bytes - self._bytes
+                    if room_rows <= 0 or room_bytes <= 0:
+                        self._flush()
+                        continue
+                    take = min(room_rows, remaining.num_rows)
+                    head = remaining.slice(0, take)
+                    head_bytes = _group_bytes(head)
+                    while take > 1 and head_bytes > room_bytes:
+                        take = max(1, take * room_bytes // head_bytes)
+                        head = remaining.slice(0, take)
+                        head_bytes = _group_bytes(head)
+                    if take == 1 and head_bytes > room_bytes:
+                        self._flush()
+                        continue
+                    self._parts.append(head)
+                    self._rows += head.num_rows
+                    self._bytes += head_bytes
+                    offset += take
+                    self._flush()
+                    continue
+                self._parts.append(remaining)
+                self._rows += remaining.num_rows
+                self._bytes += size
+                offset += remaining.num_rows
+                if self._rows >= limit or self._bytes >= self._max_bytes:
+                    self._flush()
+
+    def write_batch(self, batch: pa.RecordBatch, row_group_size: int | None = None) -> None:
+        """Route RecordBatch writes through ``write_table`` so small batches coalesce into coarse row groups."""
+        if row_group_size is not None and row_group_size < 1:
+            raise ValueError("row_group_size must be positive")
+        self.write_table(pa.Table.from_batches([batch], schema=batch.schema), row_group_size=row_group_size)
 
     def close(self):
         if self.is_open:

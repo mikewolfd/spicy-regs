@@ -133,3 +133,23 @@ def test_large_entity_group_streams_without_materializing_all_witness_dicts(tmp_
     assert len({w["candidate_native_id"] for w in witnesses}) == n
     # Baseline list(group) held ~75+ MiB of witness dicts for 1,000 rows; streaming holds only 1 dict + compact JSON.
     assert peak_bytes < 55 * 1024 * 1024, f"Unexpectedly high Python peak: {peak_bytes / 1024**2:.2f} MiB"
+
+
+def test_profiles_coalesce_128_row_batches_into_coarse_row_groups(tmp_path):
+    """Writing >2x the 128-row Python batch size produces 1 coarse Parquet row group with unchanged string schema."""
+    import pyarrow as pa
+
+    captures, store = captured(
+        tmp_path,
+        candidates=[candidate(Cand_Id=f"H6CA{i:05d}") for i in range(160)],
+        committees=[committee(CMTE_ID=f"C{i:08d}") for i in range(160)],
+    )
+    destination = tmp_path / module.OUTPUT
+    module.build_profiles(module.select(captures), store, destination, selection_sha256=PIN)
+
+    with pq.ParquetFile(destination) as file:
+        assert file.metadata.num_rows == 320
+        assert file.metadata.num_row_groups == 1
+        assert file.schema_arrow == module.SCHEMA
+        for measure in module.MEASURES["candidate"]:
+            assert file.schema_arrow.field(measure).type == pa.string()
