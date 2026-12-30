@@ -569,6 +569,7 @@ def test_sync_build_dual_tier_hash_only_carry_forward_and_mcp_query(tmp_path, mo
         "--dry-run",
         "--odcs-contract", str(_write_stream3c_irs_odcs_contract(tmp_path)),
         "--live-index", str(live_path),
+        *(arg for name in ("irs990_schedule_r", *transform.ADDITIONAL_TABLES) for arg in ("--allow-empty-table", f"{name}.parquet")),
     ])
     receipt1 = json.loads((tmp_path / "dry1/dry-run.json").read_text())
     assert receipt1["status"] == "dry_run_accepted" and receipt1["raw_archive"] == "shared"
@@ -1204,6 +1205,7 @@ def test_all_years_carried_forward_with_read_index_and_dry_run_copies_all_member
         "--dry-run",
         "--odcs-contract", str(_write_stream3c_irs_odcs_contract(tmp_path)),
         "--live-index", str(read_index),
+        *(arg for name in ("irs990_schedule_r", *transform.ADDITIONAL_TABLES) for arg in ("--allow-empty-table", f"{name}.parquet")),
     ])
     receipt = json.loads((tmp_path / "dry-cf/dry-run.json").read_text())
     assert receipt["status"] == "dry_run_accepted"
@@ -1291,6 +1293,7 @@ def test_offline_local_reuse_by_sha256_and_by_etag_and_missing_asset_refusal(tmp
         "--dry-run",
         "--odcs-contract", str(_write_stream3c_irs_odcs_contract(tmp_path)),
         "--live-index", str(live_path),
+        *(arg for name in ("irs990_schedule_r", *transform.ADDITIONAL_TABLES) for arg in ("--allow-empty-table", f"{name}.parquet")),
     ])
     assert json.loads((tmp_path / "dry-offline/dry-run.json").read_text())["status"] == "dry_run_accepted"
 

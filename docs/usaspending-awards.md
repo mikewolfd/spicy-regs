@@ -134,13 +134,18 @@ LEFT JOIN usaspending_awards a
 The original ZIP retains all cells. `raw_cells_json` carries only the reader's
 `pii_filtered_fields` subset, including assistance listing numbers when present.
 In addition, `usaspending_transactions` applies a fail-closed individual-recipient
-screen: assistance rows with `record_type_code = '3'`, a FABS `business_types_code`
-containing code `P`, an exact `INDIVIDUAL` token in `business_types_description`
-(excluding `NON-INDIVIDUAL`), or a `REDACTED DUE TO PII` marker replace `recipient_name`
-with `REDACTED DUE TO PII`, set `recipient_zip` to `NULL` (so `usaspending_awards` also
-stays `NULL`), and strip any name/address/ZIP keys from `raw_cells_json`.
-`usaspending_subawards` likewise sets `subawardee_zip` to `NULL` when
-`subawardee_business_types` contains an exact `INDIVIDUAL` token or `subawardee_name`
+screen: assistance rows with `record_type_code = '3'`, a whitespace/delimiter-separated
+FABS `business_types_code` token (`[A-X]{1,3}`) containing code `P`, an individual
+label (`INDIVIDUAL`, `INDIVIDUALS`, `INDIVIDUAL RECIPIENT`, or optional `(P)` / `P -`
+wrappers, excluding `NON-INDIVIDUAL`) in `business_types_description` (or in contract
+`organizational_type`, distinct from `SOLE PROPRIETORSHIP`), or a `REDACTED DUE TO PII`
+marker in `recipient_name` or `recipient_name_raw` replace `recipient_name` with
+`REDACTED DUE TO PII`, set `recipient_zip` to `NULL` (so `usaspending_awards` also
+stays `NULL`), and strip personal name/address/street/city/ZIP/phone/fax keys (plus
+officer names and place-of-performance city/ZIP-4) from `raw_cells_json` via an explicit
+denylist and token guard while preserving safe `awarding_`/`funding_`/`cfda_`/`program_`/`award_`
+keys. `usaspending_subawards` likewise sets `subawardee_zip` to `NULL` when
+`subawardee_business_types` matches that individual label rule or `subawardee_name`
 contains `REDACTED DUE TO PII`. Corporate, government, tribal, university, and nonprofit
 recipients remain intact. Use the source member hash and line coordinates to investigate
 other fields in the private original. Review the typed recipient and location fields

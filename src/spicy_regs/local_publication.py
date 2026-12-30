@@ -287,19 +287,49 @@ def _parquet_schema_diff(expected, actual, *, check_nullability: bool = False) -
     return parquet_schema_diff(expected, actual, check_order=True, check_nullability=check_nullability)
 
 
-def _normalize_odcs_source(contract_path: Path, *, contracts_dir: Path | None = None) -> str:
+def _normalize_repo_path(path: Path, *, base_dir: Path | None = None) -> str:
     """Return a repo-relative POSIX path when inside the checkout, never leaking absolute host paths."""
     from spicy_regs.odcs_contracts import REPO_ROOT
 
-    resolved = contract_path.resolve()
     repo_root = REPO_ROOT.resolve()
-    if resolved.is_relative_to(repo_root):
-        return resolved.relative_to(repo_root).as_posix()
-    if contracts_dir is not None:
-        resolved_dir = contracts_dir.resolve()
-        if resolved.is_relative_to(resolved_dir):
-            return resolved.relative_to(resolved_dir).as_posix()
-    return contract_path.name
+    candidates = [Path(os.path.abspath(path)), path.resolve(strict=False)]
+    for candidate in candidates:
+        if candidate.is_relative_to(repo_root):
+            rel = candidate.relative_to(repo_root).as_posix()
+            return rel or "."
+    if base_dir is not None:
+        base_candidates = [Path(os.path.abspath(base_dir)), base_dir.resolve(strict=False)]
+        for candidate in candidates:
+            for base in base_candidates:
+                if candidate.is_relative_to(base):
+                    rel = candidate.relative_to(base).as_posix()
+                    return rel or base_dir.name or "."
+    return path.name or "."
+
+
+def _sanitize_path_error(message: str, *paths: Path | None, strip_dirs: tuple[Path | None, ...] = ()) -> str:
+    """Scrub checkout and explicit host path prefixes from exception messages before raising PublicationError."""
+    from spicy_regs.odcs_contracts import REPO_ROOT
+
+    sanitized = message
+    repo_root = REPO_ROOT.resolve()
+    for prefix in dict.fromkeys((str(repo_root), str(REPO_ROOT))):
+        sanitized = sanitized.replace(prefix + os.sep, "").replace(prefix, ".")
+    for directory in strip_dirs:
+        if directory is None:
+            continue
+        dir_label = _normalize_repo_path(directory)
+        for raw_dir in dict.fromkeys((str(directory), os.path.abspath(directory), str(directory.resolve(strict=False)))):
+            if raw_dir:
+                sanitized = sanitized.replace(raw_dir + os.sep, "").replace(raw_dir, dir_label)
+    for path in paths:
+        if path is None:
+            continue
+        replacement = _normalize_repo_path(path)
+        for raw_form in dict.fromkeys((str(path), os.path.abspath(path), str(path.resolve(strict=False)))):
+            if raw_form and raw_form != replacement:
+                sanitized = sanitized.replace(raw_form, replacement)
+    return sanitized
 
 
 def _resolve_family_odcs_contract(
@@ -320,15 +350,16 @@ def _resolve_family_odcs_contract(
     if odcs_contract is not None:
         if isinstance(odcs_contract, (str, Path)):
             contract_path = Path(odcs_contract)
+            source = _normalize_repo_path(contract_path)
             if contract_path.is_symlink():
-                raise PublicationError(f"{family} ODCS contract path must not be a symlink: {contract_path}")
+                raise PublicationError(f"{family} ODCS contract path must not be a symlink: {source}")
             if not contract_path.is_file():
-                raise PublicationError(f"{family} ODCS contract file is missing: {contract_path}")
+                raise PublicationError(f"{family} ODCS contract file is missing: {source}")
             try:
                 contract = json.loads(contract_path.read_bytes())
             except (OSError, ValueError) as exc:
-                raise PublicationError(f"{family} ODCS contract {contract_path} could not be parsed: {exc}") from exc
-            source = _normalize_odcs_source(contract_path)
+                detail = _sanitize_path_error(str(exc), contract_path)
+                raise PublicationError(f"{family} ODCS contract {source} could not be parsed: {detail}") from exc
         elif isinstance(odcs_contract, Mapping):
             contract = dict(odcs_contract)
             source = str(contract.get("id") or "<in-memory>")
@@ -352,29 +383,32 @@ def _resolve_family_odcs_contract(
 
     explicit_dir = odcs_contracts_dir is not None
     contracts_dir = DEFAULT_ODCS_DIR if odcs_contracts_dir is None else Path(odcs_contracts_dir)
+    dir_label = _normalize_repo_path(contracts_dir)
+    manifest_path = contracts_dir / "manifest.json"
+    manifest_label = _normalize_repo_path(manifest_path, base_dir=contracts_dir)
     if explicit_dir:
         if contracts_dir.is_symlink():
-            raise PublicationError(f"{family} ODCS contracts directory must not be a symlink: {contracts_dir}")
+            raise PublicationError(f"{family} ODCS contracts directory must not be a symlink: {dir_label}")
         if not contracts_dir.is_dir():
-            raise PublicationError(f"{family} ODCS contracts directory does not exist: {contracts_dir}")
-        manifest_path = contracts_dir / "manifest.json"
+            raise PublicationError(f"{family} ODCS contracts directory does not exist: {dir_label}")
         if manifest_path.is_symlink():
-            raise PublicationError(f"{family} ODCS manifest must not be a symlink: {manifest_path}")
+            raise PublicationError(f"{family} ODCS manifest must not be a symlink: {manifest_label}")
         if not manifest_path.is_file():
-            raise PublicationError(f"{family} ODCS contracts directory is missing manifest.json: {manifest_path}")
+            raise PublicationError(f"{family} ODCS contracts directory is missing manifest.json: {manifest_label}")
     try:
         loaded = load_enrolled_family_contract(family, contracts_dir=contracts_dir)
     except ODCSContractError as exc:
-        raise PublicationError(f"{family} ODCS contract check failed: {exc}") from exc
+        detail = _sanitize_path_error(str(exc), strip_dirs=(contracts_dir,))
+        raise PublicationError(f"{family} ODCS contract check failed: {detail}") from exc
     if loaded is None:
         if require_odcs_contract or family in _HISTORICAL_DISBURSEMENT_FAMILIES:
             raise PublicationError(
-                f"{family} requires an enrolled ODCS v3.2.0 DataContract in {contracts_dir}. "
+                f"{family} requires an enrolled ODCS v3.2.0 DataContract in {dir_label}. "
                 "Pass --odcs-contract or point --odcs-dir to an export that enrolls this family."
             )
         return None
     contract, contract_path = loaded
-    return contract, _normalize_odcs_source(contract_path, contracts_dir=contracts_dir)
+    return contract, _normalize_repo_path(contract_path, base_dir=contracts_dir)
 
 
 def _candidate_table_files(directory: Path, family: str, root: Mapping) -> dict[str, list[Path]]:
@@ -536,12 +570,22 @@ def _verify_coverage_against_descriptions(
     Reuses ``data_dictionary.kind_index_errors`` so coverage-kind parsing and
     ``TRANSIENT_CHECKPOINT_TABLES`` exemptions stay single-sourced.
     """
-    from spicy_regs.data_dictionary import kind_index_errors, load_curated_descriptions
+    from spicy_regs.data_dictionary import DEFAULT_DESCRIPTIONS, kind_index_errors, load_curated_descriptions
 
     tables = root.get("spec", {}).get("tables") or {}
     if unknown_allow_empty := sorted(set(allow_empty_tables) - set(tables)):
         raise PublicationError(
             f"{family} allow-empty table(s) not declared by generation: " + ", ".join(unknown_allow_empty)
+        )
+    if non_empty_allow_empty := sorted(
+        key
+        for key in allow_empty_tables
+        if isinstance(tables.get(key), Mapping)
+        and type(tables[key].get("rows")) is int
+        and tables[key]["rows"] > 0
+    ):
+        raise PublicationError(
+            f"{family} allow-empty table(s) are not empty: " + ", ".join(non_empty_allow_empty)
         )
     empty_rows = {
         key.removesuffix(".parquet"): 0
@@ -553,7 +597,17 @@ def _verify_coverage_against_descriptions(
     }
     if not empty_rows:
         return
-    loaded = load_curated_descriptions() if descriptions is None else descriptions
+    if descriptions is None:
+        try:
+            loaded = load_curated_descriptions()
+        except OSError as exc:
+            desc_label = _normalize_repo_path(DEFAULT_DESCRIPTIONS)
+            detail = _sanitize_path_error(str(exc), DEFAULT_DESCRIPTIONS)
+            raise PublicationError(
+                f"{family} coverage check could not read {desc_label}: {detail}"
+            ) from exc
+    else:
+        loaded = descriptions
     if errors := kind_index_errors(dict(loaded), empty_rows):
         raise PublicationError(
             f"{family} coverage check failed before publication: "
@@ -1325,8 +1379,8 @@ def dry_run(args, root: dict, *, disk_usage: Callable[[Path], Any] | None = None
         odcs_contracts_dir=getattr(args, "odcs_contracts_dir", None),
         require_odcs_contract=bool(getattr(args, "require_odcs_contract", False)),
     )
-    allow_empty_tables = frozenset(getattr(args, "allow_empty_table", ()))
-    _verify_coverage_against_descriptions(root, args.family, allow_empty_tables=allow_empty_tables)
+    if root.get("spec", {}).get("publicationStatus") != "complete-family":
+        raise PublicationError("A local partial candidate cannot be published")
     if not args.scratch_raw:
         _require_shared_raw(tuple(args.evidence))
     allow_large = bool(getattr(args, "allow_large_evidence_blobs", False))
@@ -1334,6 +1388,8 @@ def dry_run(args, root: dict, *, disk_usage: Callable[[Path], Any] | None = None
         tuple(args.evidence),
         allow_large_evidence_blobs=allow_large,
     )
+    allow_empty_tables = frozenset(getattr(args, "allow_empty_table", ()))
+    _verify_coverage_against_descriptions(root, args.family, allow_empty_tables=allow_empty_tables)
     _require_default_thresholds()
     raw = args.live_index.read_bytes() if args.live_index else publication.load_index_bytes(r2.VERIFIED_PUBLIC_URL)
     if raw is None:
@@ -1460,14 +1516,16 @@ def publish(args, root: dict) -> dict:
         odcs_contracts_dir=getattr(args, "odcs_contracts_dir", None),
         require_odcs_contract=bool(getattr(args, "require_odcs_contract", False)),
     )
-    allow_empty_tables = frozenset(getattr(args, "allow_empty_table", ()))
-    _verify_coverage_against_descriptions(root, args.family, allow_empty_tables=allow_empty_tables)
+    if root.get("spec", {}).get("publicationStatus") != "complete-family":
+        raise PublicationError("A local partial candidate cannot be published")
     _require_shared_raw(tuple(args.evidence))
     allow_large = bool(getattr(args, "allow_large_evidence_blobs", False))
     _require_bulk_evidence_hash_only(
         tuple(args.evidence),
         allow_large_evidence_blobs=allow_large,
     )
+    allow_empty_tables = frozenset(getattr(args, "allow_empty_table", ()))
+    _verify_coverage_against_descriptions(root, args.family, allow_empty_tables=allow_empty_tables)
     load_dotenv(args.env_file)
     _require_default_thresholds()
     r2.require_credentials("Local generation publication")

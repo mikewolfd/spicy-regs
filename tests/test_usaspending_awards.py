@@ -1101,6 +1101,9 @@ def test_subaward_and_contract_individual_pii_screens(tmp_path):
     ind_sub = _subaward(
         {**_report(assistance=True), "subawardee_business_types": "Small Business, Individual"}, sub_base
     )
+    inds_sub = _subaward(
+        {**_report(assistance=True), "subawardee_business_types": "Small Business, Individuals"}, sub_base
+    )
     marker_sub = _subaward(
         {**_report(assistance=True), "subawardee_name": "REDACTED DUE TO PII"}, sub_base
     )
@@ -1108,14 +1111,103 @@ def test_subaward_and_contract_individual_pii_screens(tmp_path):
         {**_report(assistance=True), "subawardee_business_types": "Non-Individual, For-Profit"}, sub_base
     )
     assert ind_sub["subawardee_zip"] is None
+    assert inds_sub["subawardee_zip"] is None
     assert marker_sub["subawardee_zip"] is None
     assert nonind_sub["subawardee_zip"] == "00501"
 
     contract_base = {**sub_base, "award_family": "contracts", "fiscal_year": 2026, "awarding_agency_code": "097"}
     redacted_contract = _transaction(_contract(recipient_name="Redacted Due To PII"), contract_base)
+    raw_marker_contract = _transaction(_contract(recipient_name_raw="REDACTED DUE TO PII"), contract_base)
+    org_ind_contract = _transaction(_contract(organizational_type="INDIVIDUAL"), contract_base)
+    org_sole_prop_contract = _transaction(_contract(organizational_type="SOLE PROPRIETORSHIP"), contract_base)
     normal_contract = _transaction(_contract(), contract_base)
     assert redacted_contract["recipient_name"] == REDACTED_RECIPIENT_NAME
     assert redacted_contract["recipient_zip"] is None
+    assert raw_marker_contract["recipient_name"] == REDACTED_RECIPIENT_NAME
+    assert raw_marker_contract["recipient_zip"] is None
+    assert org_ind_contract["recipient_name"] == REDACTED_RECIPIENT_NAME
+    assert org_ind_contract["recipient_zip"] is None
+    assert org_sole_prop_contract["recipient_name"] == "TEST"
+    assert org_sole_prop_contract["recipient_zip"] == "012340123"
     assert normal_contract["recipient_name"] == "TEST"
     assert normal_contract["recipient_zip"] == "012340123"
     assert not list(tmp_path.iterdir())
+
+
+def test_individual_screen_code_delimiters_label_wrappers_and_raw_key_strip(monkeypatch):
+    """Cover whitespace-delimited FABS codes, label variants, negative controls, and token-based raw strip."""
+    import spicy_docs.sources.usaspending_awards as upstream
+    from spicy_regs.transforms.build_usaspending_awards import (
+        REDACTED_RECIPIENT_NAME,
+        _is_individual_recipient,
+        _transaction,
+    )
+
+    assist_base = {
+        "archive_sha256": "sha256:" + "1" * 64,
+        "archive_url": URL,
+        "archive_version": "2026-11-06",
+        "award_family": "assistance",
+        "fiscal_year": 2025,
+        "awarding_agency_code": "073",
+    }
+
+    # Whitespace-delimited FABS code and expanded description variants trigger redaction.
+    for extra in (
+        {"business_types_code": "P R"},
+        {"business_types_code": "Q / P"},
+        {"business_types_description": "INDIVIDUALS"},
+        {"business_types_description": "INDIVIDUAL RECIPIENT"},
+        {"business_types_description": "INDIVIDUAL (P)"},
+        {"business_types_description": "P - INDIVIDUAL"},
+        {"recipient_name_raw": "Redacted Due To PII"},
+    ):
+        assert _is_individual_recipient({**ROW, **extra}, assistance=True) is True
+
+    # Negative controls remain untouched.
+    for extra in (
+        {"business_types_code": "NONPROFIT"},
+        {"business_types_code": "Q R"},
+        {"business_types_description": "NON-INDIVIDUAL"},
+        {"business_types_description": "OTHER (NON-INDIVIDUAL)"},
+        {"business_types_description": "INDIVIDUAL RIGHTS COALITION"},
+    ):
+        assert _is_individual_recipient({**ROW, **extra}, assistance=True) is False
+
+    # Expanded raw_cells_json defense-in-depth strip drops explicit + token-matched keys while keeping safe keys.
+    leaky_extra = {
+        "recipient_doing_business_as_name": "DBA Person",
+        "recipient_parent_name": "Parent Person",
+        "recipient_parent_name_raw": "Parent Person Raw",
+        "recipient_city_code": "99999",
+        "primary_place_of_performance_city_name": "Hometown",
+        "primary_place_of_performance_zip_4": "981011234",
+        "highly_compensated_officer_1_name": "Officer Name",
+        "contact_phone": "555-0100",
+        "home_street_1": "42 Maple Ln",
+        "awarding_agency_name": "Small Business Administration",
+        "cfda_number": "59.008",
+    }
+    real_filter = upstream.pii_filtered_fields
+    monkeypatch.setattr(upstream, "pii_filtered_fields", lambda raw: {**real_filter(raw), **leaky_extra})
+    redacted = _transaction(
+        {**ROW, "awarding_agency_code": "073", "business_types_code": "P R", "recipient_zip_code": "981011234", **leaky_extra},
+        assist_base,
+    )
+    assert redacted["recipient_name"] == REDACTED_RECIPIENT_NAME
+    assert redacted["recipient_zip"] is None
+    raw_cells = json.loads(redacted["raw_cells_json"])
+    for forbidden in (
+        "recipient_doing_business_as_name",
+        "recipient_parent_name",
+        "recipient_parent_name_raw",
+        "recipient_city_code",
+        "primary_place_of_performance_city_name",
+        "primary_place_of_performance_zip_4",
+        "highly_compensated_officer_1_name",
+        "contact_phone",
+        "home_street_1",
+    ):
+        assert forbidden not in raw_cells
+    assert raw_cells["awarding_agency_name"] == "Small Business Administration"
+    assert raw_cells["cfda_number"] == "59.008"

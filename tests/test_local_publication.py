@@ -1159,3 +1159,128 @@ def test_odcs_schema_parity_source_normalizes_absolute_paths_without_leaks(tmp_p
         )
     assert f"({family}.odcs.json)" in str(refused.value)
     assert str(tmp_path) not in str(refused.value)
+
+    # 4. Missing, corrupt-JSON, and unenrolled default-dir error paths never leak absolute host paths.
+    missing_file = ext_dir / "missing.odcs.json"
+    with pytest.raises(publication.PublicationError) as missing_exc:
+        run(tmp_path, "missing-contract", directory, evidence, *dry, "--odcs-contract", str(missing_file), family=family)
+    assert "missing.odcs.json" in str(missing_exc.value)
+    assert str(tmp_path) not in str(missing_exc.value)
+
+    corrupt_file = ext_dir / "corrupt.odcs.json"
+    corrupt_file.write_text("{not-json", encoding="utf-8")
+    with pytest.raises(publication.PublicationError) as corrupt_exc:
+        run(tmp_path, "corrupt-contract", directory, evidence, *dry, "--odcs-contract", str(corrupt_file), family=family)
+    assert "corrupt.odcs.json" in str(corrupt_exc.value)
+    assert str(tmp_path) not in str(corrupt_exc.value)
+
+    fake_default_dir = odcs_contracts.REPO_ROOT / "data_dictionary" / "odcs" / "__nonexistent_test_dir__"
+    orig_default = odcs_contracts.DEFAULT_ODCS_DIR
+    try:
+        odcs_contracts.DEFAULT_ODCS_DIR = fake_default_dir
+        with pytest.raises(publication.PublicationError) as unenrolled_exc:
+            run(tmp_path, "unenrolled-default", directory, evidence, *dry, "--require-odcs-contract", family=family)
+    finally:
+        odcs_contracts.DEFAULT_ODCS_DIR = orig_default
+    assert "data_dictionary/odcs/__nonexistent_test_dir__" in str(unenrolled_exc.value)
+    assert str(odcs_contracts.REPO_ROOT.resolve()) not in str(unenrolled_exc.value)
+
+
+def test_allow_empty_table_publish_stale_rejection_and_descriptions_oserror(tmp_path, monkeypatch):
+    """publish() supports --allow-empty-table with --added-table, rejects stale non-empty flags, and wraps OSError."""
+    family = "usaspending-awards"
+    first, first_digest, first_ev = generation(
+        tmp_path, "awards-v1", {"usaspending_transactions": ["tx-1"]}, family=family
+    )
+    second, _, second_ev = generation(
+        tmp_path,
+        "awards-v2",
+        {"usaspending_transactions": ["tx-1", "tx-2"], "usaspending_subawards": []},
+        family=family,
+    )
+    live = tmp_path / "private-prior.json"
+    live.write_text(json.dumps(publication.empty_index()))
+    dry = ("--dry-run", "--scratch-raw", "--live-index", str(live))
+
+    # Stale --allow-empty-table on a populated table fails closed.
+    with pytest.raises(publication.PublicationError, match=r"allow-empty table\(s\) are not empty.*usaspending_transactions\.parquet"):
+        run(
+            tmp_path,
+            "stale-dry-run",
+            second,
+            second_ev,
+            *dry,
+            "--allow-empty-table",
+            "usaspending_transactions.parquet",
+            family=family,
+        )
+    assert not (tmp_path / "stale-dry-run").exists()
+
+    # OSError loading descriptions.yaml wraps cleanly into PublicationError without host path leak.
+    import spicy_regs.data_dictionary as data_dict
+
+    def boom():
+        raise OSError(f"cannot read {data_dict.DEFAULT_DESCRIPTIONS}")
+
+    monkeypatch.setattr(data_dict, "load_curated_descriptions", boom)
+    with pytest.raises(publication.PublicationError) as os_exc:
+        run(tmp_path, "desc-oserror", second, second_ev, *dry, family=family)
+    assert "data_dictionary/descriptions.yaml" in str(os_exc.value)
+    assert str(odcs_contracts.REPO_ROOT.resolve()) not in str(os_exc.value)
+    monkeypatch.undo()
+
+    # Real publish() path with mocked R2 store: --added-table + --allow-empty-table succeeds; stale flag refuses.
+    store = Store()
+    endpoint = SimpleNamespace(endpoint_url=r2.VERIFIED_ENDPOINT)
+    monkeypatch.setattr(store, "meta", endpoint, raising=False)
+    monkeypatch.setattr(r2, "get_r2_client", lambda: store)
+    monkeypatch.setattr("dotenv.load_dotenv", lambda path: None)
+    monkeypatch.setattr("spicy_docs.storage.raw_archive.default_raw_archive_root", lambda: tmp_path / "central-raw")
+    monkeypatch.delenv("SPICYGOV_RAW_ROOT", raising=False)
+    monkeypatch.setenv("R2_ACCESS_KEY_ID", "fixture")
+    monkeypatch.setattr(publication, "load_index", lambda base: publication.parse_index(store.objects[publication.INDEX_V2_KEY]))
+    monkeypatch.setattr(
+        publication,
+        "load_family_root",
+        lambda base, entry: publication.family_root(store.objects[entry["prefix"] + "/artifact.json"], entry),
+    )
+    monkeypatch.setattr(
+        publication,
+        "verify_member_head_and_footer",
+        lambda base, member, *, expected_etag=None, **_kwargs: min(
+            len(store.objects[member.path]), publication.PARQUET_FOOTER_TAIL_BYTES
+        ),
+    )
+
+    run(tmp_path, "pub-v1", first, first_ev, family=family)
+    with pytest.raises(publication.PublicationError, match=r"allow-empty table\(s\) are not empty"):
+        run(
+            tmp_path,
+            "pub-stale",
+            second,
+            second_ev,
+            "--expect-prior",
+            first_digest[:12],
+            "--added-table",
+            "usaspending_subawards.parquet",
+            "--allow-empty-table",
+            "usaspending_transactions.parquet",
+            family=family,
+        )
+    out_v2 = run(
+        tmp_path,
+        "pub-v2",
+        second,
+        second_ev,
+        "--expect-prior",
+        first_digest[:12],
+        "--added-table",
+        "usaspending_subawards.parquet",
+        "--allow-empty-table",
+        "usaspending_subawards.parquet",
+        family=family,
+    )
+    receipt = json.loads((out_v2 / "receipt.json").read_text())
+    assert receipt["status"] == "published_public_readback"
+    assert receipt["added_tables"] == ["usaspending_subawards.parquet"]
+    assert receipt["allowed_empty_tables"] == ["usaspending_subawards.parquet"]

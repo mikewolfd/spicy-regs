@@ -367,9 +367,9 @@ jobs:
         env:
           COMMAND: ${{ inputs.command }}
         run: |
-          echo "::warning::DRY RUN (skip_upload=true — zero R2 uploads)"
+          echo "::warning::DRY RUN (skip_upload=true — no dataset/table R2 uploads)"
           if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
-            printf '### DRY RUN (`skip_upload=true` — zero R2 uploads)\n\nCommand: `%s`. No R2 uploads will occur in this run.\n' "$COMMAND" >> "$GITHUB_STEP_SUMMARY"
+            printf '### DRY RUN (`skip_upload=true` — no dataset/table R2 uploads)\n\nCommand: `%s`. No dataset/table R2 uploads will occur in this run.\n' "$COMMAND" >> "$GITHUB_STEP_SUMMARY"
           fi
 
       - name: Resolve retained candidate artifacts for retry
