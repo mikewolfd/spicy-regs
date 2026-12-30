@@ -592,17 +592,17 @@
             {
               "vendor": "spicy-regs",
               "property": "baselineKeys",
-              "value": 1432
+              "value": 1308
             },
             {
               "vendor": "spicy-regs",
               "property": "baselineMissing",
-              "value": 928
+              "value": 804
             },
             {
               "vendor": "spicy-regs",
               "property": "floorPct",
-              "value": 35.1955
+              "value": 38.5321
             },
             {
               "vendor": "spicy-regs",
@@ -620,7 +620,7 @@
             {
               "vendor": "spicy-regs",
               "property": "reason",
-              "value": "Teaching hospital rows in CMS Open Payments (scoped via child_filter aggregation_level='hospitals' and recipient_type='Covered Recipient Teaching Hospital', excluding the 124 state-aggregate rows) carry the 6-digit CMS Certification Number (CCN) in native_id, matching teaching hospitals in the published hospital_cost_reports cohort without colliding with physician Profile IDs or state summaries. Retains the prior pre-filter baseline (504 of 1,432) pending live re-baseline. Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json."
+              "value": "Teaching hospital rows in CMS Open Payments (scoped via child_filter aggregation_level='hospitals' and recipient_type='Covered Recipient Teaching Hospital', excluding the 124 state-aggregate rows) carry the 6-digit CMS Certification Number (CCN) in native_id, matching 504 of 1,308 teaching hospitals (38.5321%) in the published hospital_cost_reports cohort without colliding with physician Profile IDs or state summaries. Measured 2026-12-30; receipt docs/evidence/join-usaspending-open-payments-2026-12-30.json."
             }
           ]
         }
@@ -692,7 +692,7 @@
     {
       "vendor": "spicy-regs",
       "property": "tableJoinsSha256",
-      "value": "dbea434b7da25e98a6e163a0175bebefeb9673076afc69e8c93106fc78ae3ab3"
+      "value": "5e046580bb7208ed3d67da0d19a76534a98dfeffe93348bcdbda97a577d6164e"
     }
   ]
 }

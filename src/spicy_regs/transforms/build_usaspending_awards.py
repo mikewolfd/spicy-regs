@@ -27,6 +27,7 @@ TEXT = pa.string()
 DEFAULT_MAX_PART_BYTES = 300 * 1024**2
 MIN_FISCAL_YEAR = 2008
 _AGENCY_CODE_RE = re.compile(r"[0-9]{3,4}")
+_ASCII_DIGITS_RE = re.compile(r"[0-9]+")
 _US_ZIP_COUNTRIES = frozenset(
     {"USA", "US", "UNITED STATES", "PRI", "PR", "VIR", "VI", "GUM", "GU", "ASM", "AS", "MNP", "MP"}
 )
@@ -127,14 +128,24 @@ def _normalize_postal_code(
         is_us = state_code in _US_ZIP_STATES
     if not is_us:
         return stripped
-    if stripped.isdigit():
-        if 3 <= len(stripped) <= 4:
+    if _ASCII_DIGITS_RE.fullmatch(stripped) and not stripped.startswith("0"):
+        if len(stripped) == 4:
             return stripped.zfill(5)
-        if 7 <= len(stripped) <= 8:
+        if len(stripped) == 3 and 501 <= int(stripped) <= 999:
+            return stripped.zfill(5)
+        if len(stripped) == 8:
+            return stripped.zfill(9)
+        if len(stripped) == 7 and 501 <= int(stripped[:3]) <= 999:
             return stripped.zfill(9)
     elif "-" in stripped:
         left, sep, right = stripped.partition("-")
-        if left.isdigit() and right.isdigit() and 3 <= len(left) <= 4 and len(right) == 4:
+        if (
+            _ASCII_DIGITS_RE.fullmatch(left)
+            and _ASCII_DIGITS_RE.fullmatch(right)
+            and not left.startswith("0")
+            and len(right) == 4
+            and (len(left) == 4 or (len(left) == 3 and 501 <= int(left) <= 999))
+        ):
             return f"{left.zfill(5)}{sep}{right}"
     return stripped
 
@@ -588,7 +599,8 @@ def _transaction(raw, base, *, enclave_writer: EnclaveParquetWriter | None = Non
             if is_individual
             else _normalize_postal_code(
                 raw_zip,
-                country=raw.get("recipient_country_code") or raw.get("recipient_country_name"),
+                country=_blank_to_none(raw.get("recipient_country_code"))
+                or _blank_to_none(raw.get("recipient_country_name")),
                 state=raw.get("recipient_state_code"),
             )
         ),
@@ -655,7 +667,8 @@ def _subaward(raw, base, *, enclave_writer: EnclaveParquetWriter | None = None):
             if is_individual
             else _normalize_postal_code(
                 raw.get("subawardee_zip_code"),
-                country=raw.get("subawardee_country_code") or raw.get("subawardee_country_name"),
+                country=_blank_to_none(raw.get("subawardee_country_code"))
+                or _blank_to_none(raw.get("subawardee_country_name")),
                 state=raw.get("subawardee_state_code"),
             )
         ),

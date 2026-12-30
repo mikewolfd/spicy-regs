@@ -115,6 +115,13 @@ REISSUED_JOINS = {
     )
 }
 
+#: Specific prior DDK relationship IDs retired when a reissued join's ``when`` clause changed.
+#: ``catalog_link_id()`` only names the bare unfiltered ID, so ``ddk_federation`` unions these in.
+REISSUED_LINK_IDS = {
+    "urn:spicy-regs:rel:cms_open_payments_summaries:native_id:to:hospital_cost_reports:ccn:when:recipient_type":
+        "Replaced by :when:aggregation_level.recipient_type to exclude 124 state-aggregate rows.",
+}
+
 
 def catalog_link_id(name: str) -> str:
     """The id the DDK catalog gives the join with this ``Join.name``."""
@@ -1505,12 +1512,12 @@ JOINS += (
           f"recipients stay unjoined). nonempty normalization excludes blank NPIs. {_SS1Z3L}",
           expected_cardinality="one", child_transforms="nonempty", parent_transforms="nonempty"),
     _join("cms_open_payments_summaries", "native_id", "hospital_cost_reports", "ccn",
-          1_432, 928, "scope",
+          1_308, 804, "scope",
           "Teaching hospital rows in CMS Open Payments (scoped via child_filter aggregation_level='hospitals' and "
           "recipient_type='Covered Recipient Teaching Hospital', excluding the 124 state-aggregate rows) carry the "
-          "6-digit CMS Certification Number (CCN) in native_id, matching teaching hospitals in the published "
-          "hospital_cost_reports cohort without colliding with physician Profile IDs or state summaries. "
-          "Retains the prior pre-filter baseline (504 of 1,432) pending live re-baseline. " + _SS1Z3L,
+          "6-digit CMS Certification Number (CCN) in native_id, matching 504 of 1,308 teaching hospitals (38.5321%) "
+          "in the published hospital_cost_reports cohort without colliding with physician Profile IDs or state summaries. "
+          "Measured 2026-12-30; receipt docs/evidence/join-usaspending-open-payments-2026-12-30.json.",
           expected_cardinality="many",
           child_filter=(
               ("aggregation_level", "hospitals"),
@@ -2003,21 +2010,24 @@ JOINS += (
           f"(227 of 227 = 100%). {_SS1Z3L}",
           expected_cardinality="one"),
     _join("usaspending_subawards", ("parent_award_key", "awarding_agency_code"),
-          "usaspending_awards", ("award_key", "awarding_agency_code"), 0, 0, "unmeasured",
+          "usaspending_awards", ("award_key", "awarding_agency_code"), 938, 146, "scope",
           "Link first-tier subawards to prime award summaries across fiscal years on "
           "(parent_award_key, awarding_agency_code) so subawards reach primes whose activity occurred in "
           "an earlier year. A prime award can appear in multiple fiscal-year archives, so this join can "
-          "fan out; never sum prime amounts after a detail join.",
+          "fan out (max multiplicity 2 on 2026-12-30); never sum prime amounts after a detail join. "
+          "Measured 2026-12-30: 792 of 938 (84.4350%); receipt docs/evidence/join-usaspending-open-payments-2026-12-30.json.",
           expected_cardinality="many"),
-    _join("usaspending_awards", "recipient_uei", "sam_entities", "uei", 0, 0, "unmeasured",
+    _join("usaspending_awards", "recipient_uei", "sam_entities", "uei", 52_989, 5_948, "scope",
           "USAspending award summaries matched to active SAM entity registrations by recipient_uei. "
-          "Multiple award or SAM rows can share a UEI, and blank UEIs are treated as missing. "
-          "Unmeasured until recorded against the live published tables.",
+          "Multiple award or SAM rows can share a UEI (max multiplicity 82 on 2026-12-30), and blank UEIs are "
+          "treated as missing. Measured 2026-12-30: 47,041 of 52,989 (88.7750%); receipt "
+          "docs/evidence/join-usaspending-open-payments-2026-12-30.json.",
           expected_cardinality="many", child_transforms="nonempty", parent_transforms="nonempty"),
-    _join("usaspending_subawards", "subawardee_uei", "sam_entities", "uei", 0, 0, "unmeasured",
+    _join("usaspending_subawards", "subawardee_uei", "sam_entities", "uei", 7_120, 895, "scope",
           "USAspending first-tier subawards matched to active SAM entity registrations by subawardee_uei. "
-          "Multiple subaward or SAM rows can share a UEI, and blank UEIs are treated as missing. "
-          "Unmeasured until recorded against the live published tables.",
+          "Multiple subaward or SAM rows can share a UEI (max multiplicity 82 on 2026-12-30), and blank UEIs are "
+          "treated as missing. Measured 2026-12-30: 6,225 of 7,120 (87.4298%); receipt "
+          "docs/evidence/join-usaspending-open-payments-2026-12-30.json.",
           expected_cardinality="many", child_transforms="nonempty", parent_transforms="nonempty"),
     _join("usaspending_awards", "archive_sha256", "usaspending_archive_members", "archive_sha256",
           1, 0, "complete",

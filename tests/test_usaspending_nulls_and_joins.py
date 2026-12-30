@@ -229,6 +229,42 @@ def test_summarize_distinguishes_missing_from_conflict_and_guards_redacted_zip(t
             recipient_zip_code="02048",
             modification_number="1",
         ),
+        # Award A4: blank recipient_name (SQL NULL) + redacted sibling -> fail-closed NULL recipient_zip!
+        _assistance_row(
+            assistance_transaction_unique_key="T7",
+            assistance_award_unique_key="A4",
+            award_id_fain="FAIN-4",
+            recipient_name="",
+            recipient_zip_code="02048",
+        ),
+        _assistance_row(
+            assistance_transaction_unique_key="T8",
+            assistance_award_unique_key="A4",
+            award_id_fain="FAIN-4",
+            recipient_name=REDACTED_RECIPIENT_NAME,
+            recipient_zip_code="02048",
+            modification_number="1",
+        ),
+        # Award A5: business_types_code="P" triggers redaction on one sibling -> fail-closed NULL recipient_zip!
+        _assistance_row(
+            assistance_transaction_unique_key="T9",
+            assistance_award_unique_key="A5",
+            award_id_fain="FAIN-5",
+            recipient_name="PERSON BORROWER",
+            recipient_zip_code="02048",
+            business_types_code="P",
+            business_types_description="",
+        ),
+        _assistance_row(
+            assistance_transaction_unique_key="T10",
+            assistance_award_unique_key="A5",
+            award_id_fain="FAIN-5",
+            recipient_name="EXAMPLE LLC",
+            recipient_zip_code="02048",
+            business_types_code="Q",
+            business_types_description="FOR-PROFIT ORGANIZATION",
+            modification_number="1",
+        ),
     ]
     body = _zip_csv(rows)
     sel = _selection(body, family="assistance", fiscal_year=2026)
@@ -250,6 +286,8 @@ def test_summarize_distinguishes_missing_from_conflict_and_guards_redacted_zip(t
     assert by_award["A2"]["naics_code"] is None
 
     assert by_award["A3"]["recipient_zip"] is None
+    assert by_award["A4"]["recipient_zip"] is None
+    assert by_award["A5"]["recipient_zip"] is None
 
 
 @pytest.mark.parametrize(
@@ -265,6 +303,17 @@ def test_summarize_distinguishes_missing_from_conflict_and_guards_redacted_zip(t
         ("20481234", "USA", "MA", "020481234"),
         ("5011234", "USA", "NY", "005011234"),
         ("2048-1234", "USA", "MA", "02048-1234"),
+        ("501-1234", "USA", "NY", "00501-1234"),
+        # Truncated / leading-zero / invalid-prefix / Unicode-digit negative controls remain untouched!
+        ("07030123", "USA", "NJ", "07030123"),
+        ("02048123", "USA", "MA", "02048123"),
+        ("0703", "USA", "NJ", "0703"),
+        ("0703-1234", "USA", "NJ", "0703-1234"),
+        ("2000112", "USA", "DC", "2000112"),
+        ("100", "USA", "NY", "100"),
+        ("100-1234", "USA", "NY", "100-1234"),
+        ("000", "USA", "NY", "000"),
+        ("²⁰⁴⁸", "USA", "MA", "²⁰⁴⁸"),
         # Foreign postal codes and ambiguous blank-country/blank-state codes remain untouched!
         ("8001", "CHE", "", "8001"),
         ("2000", "AUS", "", "2000"),
@@ -279,6 +328,43 @@ def test_normalize_postal_code_restores_us_leading_zeros_only(
     raw_zip: str, country: str, state: str, expected: str | None
 ) -> None:
     assert _normalize_postal_code(raw_zip, country=country, state=state) == expected
+
+
+def test_whitespace_country_code_does_not_mask_foreign_country_name(tmp_path: Path) -> None:
+    tx_body = _zip_csv(
+        [
+            _assistance_row(
+                recipient_country_code="   ",
+                recipient_country_name="AUSTRALIA",
+                recipient_state_code="WA",
+                recipient_zip_code="6000",
+            )
+        ]
+    )
+    sub_body = _zip_csv(
+        [
+            _subaward_row(
+                subawardee_country_code="   ",
+                subawardee_country_name="AUSTRALIA",
+                subawardee_state_code="WA",
+                subawardee_zip_code="6000",
+            )
+        ]
+    )
+    tx_sel = _selection(tx_body, family="assistance", fiscal_year=2026)
+    sub_sel = _selection(sub_body, family="sub_assistance", fiscal_year=2026)
+    streams = {tx_sel["archive"]["sha256"]: tx_body, sub_sel["archive"]["sha256"]: sub_body}
+    from contextlib import nullcontext
+
+    tx_path, _, _, sub_path = build_year(
+        [tx_sel, sub_sel],
+        tmp_path,
+        open_archive=lambda s: nullcontext(
+            ArchiveStream(io.BytesIO(streams[s["archive"]["sha256"]]), s["archive"]["sha256"], s["award_family"])
+        ),
+    )
+    assert pq.read_table(tx_path).to_pylist()[0]["recipient_zip"] == "6000"
+    assert pq.read_table(sub_path).to_pylist()[0]["subawardee_zip"] == "6000"
 
 
 def test_fiscal_year_bounds_accept_fy2008_through_fy2027_and_reject_out_of_range(tmp_path: Path) -> None:
@@ -389,7 +475,7 @@ def test_subaward_cross_year_join_and_high_match_sam_joins(tmp_path: Path) -> No
         res = checker.measure(con, sub_join, paths.__getitem__)
         assert res["keys"] == 2 and res["missing"] == 0
         assert res["max_parent_multiplicity"] == 2
-        assert res["status"] == "UNBASELINED"
+        assert res["status"] == "OK"
 
         # Negative control: declaring expected_cardinality="one" fails closed as MULTIPLICITY.
         from dataclasses import replace
@@ -400,7 +486,7 @@ def test_subaward_cross_year_join_and_high_match_sam_joins(tmp_path: Path) -> No
         for name, expected_keys in ((awards_sam_name, 2), (sub_sam_name, 1)):
             sam_res = checker.measure(con, by_name[name], paths.__getitem__)
             assert sam_res["keys"] == expected_keys and sam_res["missing"] == 0
-            assert sam_res["status"] == "UNBASELINED"
+            assert sam_res["status"] == "OK"
 
 
 def test_open_payments_hospital_filter_and_sam_fec_fanout_removed(tmp_path: Path) -> None:
@@ -442,3 +528,47 @@ def test_open_payments_hospital_filter_and_sam_fec_fanout_removed(tmp_path: Path
         res = checker.measure(con, op_join, paths.__getitem__)
     assert res["keys"] == 1 and res["missing"] == 0 and res["child_input_rows"] == 1
     assert res["status"] == "OK"
+
+
+def test_ddk_federation_authorizes_prior_open_payments_when_recipient_type_link_id(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    import types
+
+    from spicy_regs import ddk_federation
+
+    old_link = (
+        "urn:spicy-regs:rel:cms_open_payments_summaries:native_id:to:hospital_cost_reports:ccn:when:recipient_type"
+    )
+    assert old_link in table_joins.REISSUED_LINK_IDS
+    calls: list[set[str] | None] = []
+
+    def fake_refresh(_url, _out, *, storage=None, allowed_origins=None, allow_removed_joins=None):
+        calls.append(set(allow_removed_joins) if allow_removed_joins is not None else None)
+        if allow_removed_joins is None:
+            raise ValueError(f"Unreviewed removal of published relationship {old_link!r}")
+        return {"status": "updated"}
+
+    monkeypatch.setattr(
+        ddk_federation,
+        "import_module",
+        lambda _name: types.SimpleNamespace(refresh_published_federation=fake_refresh),
+    )
+    ddk_federation.main(["--output", str(tmp_path / "fed")])
+    assert calls == [None, {old_link}]
+
+    # Negative control: an unreviewed link ID still refuses on the first attempt without retry.
+    unreviewed_calls: list[set[str] | None] = []
+
+    def fake_unreviewed(_url, _out, *, storage=None, allowed_origins=None, allow_removed_joins=None):
+        unreviewed_calls.append(allow_removed_joins)
+        raise ValueError("Unreviewed removal of published relationship 'urn:spicy-regs:rel:bogus:a:to:b:c'")
+
+    monkeypatch.setattr(
+        ddk_federation,
+        "import_module",
+        lambda _name: types.SimpleNamespace(refresh_published_federation=fake_unreviewed),
+    )
+    with pytest.raises(ValueError, match="bogus"):
+        ddk_federation.main(["--output", str(tmp_path / "fed-bad")])
+    assert unreviewed_calls == [None]

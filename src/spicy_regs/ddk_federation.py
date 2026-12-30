@@ -8,7 +8,14 @@ from pathlib import Path
 import sys
 
 from spicy_regs.ddk_bridge import Boto3BridgeStorageAdapter, FEDERATION_PREFIX, FEDERATION_URL
-from spicy_regs.table_joins import NOT_IN_CATALOG, REISSUED_JOINS, REMOVED_JOINS, catalog_link_id, contract_link_id
+from spicy_regs.table_joins import (
+    NOT_IN_CATALOG,
+    REISSUED_JOINS,
+    REISSUED_LINK_IDS,
+    REMOVED_JOINS,
+    catalog_link_id,
+    contract_link_id,
+)
 
 #: Cross-catalog derived linksets reviewed for removal after a peer catalog declared explicit relationships.
 REVIEWED_DERIVED_JOINS = {
@@ -52,6 +59,7 @@ def main(argv: Sequence[str] | None = None) -> None:
         reviewed = {
             *map(catalog_link_id, (*REMOVED_JOINS, *REISSUED_JOINS, *NOT_IN_CATALOG)),
             *map(contract_link_id, NOT_IN_CATALOG),
+            *REISSUED_LINK_IDS,
             *REVIEWED_DERIVED_JOINS,
         }
         removed = {link for link in reviewed if repr(link) in str(refusal)}
