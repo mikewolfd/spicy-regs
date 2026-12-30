@@ -28,8 +28,12 @@ def apply_terms(records: list[dict[str, Any]]) -> dict[str, Any]:
     for record in records:
         alias = record["target"]["dataset"]
         source = reviewed.get(f"urn:spicy-regs:dataset:{alias}")
-        if "terms" in record and (source is None or record["terms"] != source.get("terms")):
+        if "terms" in record and (source is None or "terms" not in source or record["terms"] != source["terms"]):
             raise ValueError(f"Conflicting publisher terms for {alias}")
+        if "unknowns" in record and source is not None and (
+            "unknowns" not in source or record["unknowns"] != source["unknowns"]
+        ):
+            raise ValueError(f"Conflicting publisher unknowns for {alias}")
         if source is None:
             # Tables added after review inherit the restrictive default.
             if record.get("publishers") or record.keys() - {"target", "publishers"}:
@@ -37,7 +41,9 @@ def apply_terms(records: list[dict[str, Any]]) -> dict[str, Any]:
             continue
         if source["publishers"] != record.get("publishers"):
             raise ValueError(f"Publishers changed for {alias}. Review the terms before use.")
-        target = {**record["target"], **source["target"]}
+        target = dict(record["target"])
+        if "datasetId" in target and target["datasetId"] != source["target"]["datasetId"]:
+            raise ValueError(f"Conflicting publisher target for {alias}")
         selected.append({**source, **record, "target": target})
     return {**review, "records": selected}
 

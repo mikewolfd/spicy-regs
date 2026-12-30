@@ -48,6 +48,7 @@ _HISTORICAL_DISBURSEMENT_FAMILIES = frozenset({"senate-disbursements", *DISBURSE
 #: (docs/court-receipt-archive.md). uscode-editions has none: each edition is added by an explicit decision, after
 #: an independent audit of its original (docs/uscode-editions.md).
 LOCAL_FAMILIES = frozenset({
+    "accountability-wave-b1",
     "gsa-iolp",
     "cbo-data",
     "census-acs",
@@ -119,6 +120,9 @@ def _family_schemas(family: str) -> Mapping | None:
     if summary_tables := DISBURSEMENT_SUMMARY_FAMILIES.get(family):
         from spicy_regs.schemas.disbursement_summaries import SCHEMAS
         return {table: SCHEMAS[table] for table in summary_tables}
+    if family == "accountability-wave-b1":
+        from spicy_regs.schemas.accountability_wave_b1 import SCHEMAS
+        return SCHEMAS
     if family == "amendment-cosponsors":
         from spicy_regs.transforms.build_amendment_cosponsors import SCHEMA, TABLE
         return {TABLE: SCHEMA}

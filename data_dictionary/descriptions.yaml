@@ -21509,3 +21509,456 @@ tables:
       source_sha256: Exact SHA-256 digest (sha256:<hex>) of the verified local CT town bridge Parquet input file.
       raw_source_sha256: Exact SHA-256 digest (sha256:<hex>) of the upstream Census rel2020 cd119-cousub national text file.
       geography_authority: RefSpec geography authority resource identifier governing the GEOID composition rules.
+  house_cpf_earmarks:
+    label: House Community Project Funding requests and awards (FY 2027)
+    subject: spending
+    identity_columns:
+    - source_sha256
+    - source_member
+    - source_sheet
+    - record_number
+    summary: FY 2027 House Appropriations Community Project Funding requests and House bill awards from the consolidated spreadsheets, with `kind` distinguishing requests from awards and withheld personal contact fields omitted.
+    coverage: Not a range. Consolidated FY 2027 House Community Project Funding requests and House bill award workbooks from the pinned archive manifest. Does not include Senate congressionally directed spending.
+    measured_on: '2026-12-29'
+    grain: One FY 2027 Community Project Funding request or House bill award worksheet row.
+    technical_notes: Parsed from the two pinned FY 2027 House Appropriations Excel workbooks via `spicy_docs.sources.house_earmarks`. Reader-withheld fields (such as individual contact details or redacted recipient entries) are recorded by name in `withheld_fields`.
+    columns:
+      source_sha256: SHA-256 digest of the complete original source file, including any archive wrapper.
+      source_url: Official publisher download URL for the original file.
+      source_member: Archive member or filename inside the original source package.
+      record_number: One-based logical row within the source member or worksheet. Header rows count as row one where present.
+      tier: Release classification recorded by the archive manifest (`public_release_clean` or `public_release_after_pii_filter`).
+      source_sheet: Worksheet name inside the original Excel workbook.
+      kind: 'Record kind: `requests` for member requests or `awards` for House bill awards.'
+      member: Requesting House member name(s) as printed in the workbook.
+      party: Party label as printed in the workbook.
+      district_raw: Original congressional district string before normalization.
+      state_abbr: Two-letter state or territory postal abbreviation when validated against RefSpec `state-abbr`.
+      cd_code: Two-digit congressional district code within `state_abbr` when parsed from `district_raw`.
+      agency_name: Federal agency label reported in the award workbook (NULL on request rows).
+      recipient_name: Recipient organization label; NULL when withheld by the reader.
+      project: Project title or description as printed in the workbook.
+      location: Project state or location text from the award workbook.
+      subcommittee: House Appropriations subcommittee from the request workbook.
+      bill: Appropriations bill label from the award workbook.
+      account: Appropriations account label from the award workbook.
+      withheld_fields: Comma-separated source field names withheld by the reader, in reader order.
+      fiscal_year: Federal fiscal year for the workbook (`2027`).
+      amount: Requested or House bill award dollar amount as a fixed-precision decimal.
+  openfema_disasters:
+    label: OpenFEMA disaster declarations by designated area
+    subject: spending
+    identity_columns:
+    - source_sha256
+    - source_member
+    - record_number
+    summary: Federal disaster declarations from OpenFEMA `DisasterDeclarationsSummaries` with one row per designated area. Raw state and county codes are preserved while statewide, missing, and historical codes leave the five-digit county FIPS join key null.
+    coverage: Not a range. Pinned OpenFEMA `DisasterDeclarationsSummaries` v2 Parquet snapshot from the Wave B-1 archive manifest.
+    measured_on: '2026-12-29'
+    grain: One designated area per disaster declaration row. Disaster numbers repeat across areas.
+    technical_notes: Parsed from the pinned OpenFEMA v2 Parquet snapshot via `spicy_docs.sources.openfema`. Only codes valid under Census 2022 county FIPS populate `county_fips`.
+    columns:
+      source_sha256: SHA-256 digest of the complete original source file, including any archive wrapper.
+      source_url: Official publisher download URL for the original file.
+      source_member: Archive member or filename inside the original source package.
+      record_number: One-based logical row within the source member or worksheet. Header rows count as row one where present.
+      tier: Release classification recorded by the archive manifest (`public_release_clean` or `public_release_after_pii_filter`).
+      disaster_number: FEMA disaster number as text. Repeats across designated areas.
+      state_raw: State or territory code as reported by OpenFEMA.
+      state_abbr: Validated two-letter state or territory postal abbreviation.
+      state_fips_raw: Original state FIPS code string from OpenFEMA.
+      county_code_raw: Original county code string from OpenFEMA (`0` for statewide designations).
+      county_fips: Five-character RefSpec `county-fips-2022` join key, or NULL for statewide, missing, or historical codes.
+      declaration_date: Disaster declaration date string as reported by OpenFEMA.
+      incident_type: Incident category label such as Flood, Fire, or Hurricane.
+      designated_area: Designated county, tribal area, or statewide label reported by OpenFEMA.
+      withheld_fields: Comma-separated source field names withheld by the reader, in reader order.
+  openfema_public_assistance:
+    label: OpenFEMA Public Assistance funded project details
+    subject: spending
+    identity_columns:
+    - source_sha256
+    - source_member
+    - record_number
+    summary: Funded Public Assistance project details from OpenFEMA `PublicAssistanceFundedProjectsDetails`. Preserves original state, county, and territory codes (including FEMA codes `1001` for MP and `1003` for AS) while leaving non-FIPS county FIPS join keys null.
+    coverage: Not a range. Pinned OpenFEMA `PublicAssistanceFundedProjectsDetails` v2 Parquet snapshot from the Wave B-1 archive manifest.
+    measured_on: '2026-12-29'
+    grain: One funded Public Assistance project detail as reported by FEMA.
+    technical_notes: FEMA snapshot territory codes `1001` (MP) and `1003` (AS) are passed as null to the strict county validator and restored verbatim in `state_fips_raw`; all other invalid geographic codes still fail ingestion.
+    columns:
+      source_sha256: SHA-256 digest of the complete original source file, including any archive wrapper.
+      source_url: Official publisher download URL for the original file.
+      source_member: Archive member or filename inside the original source package.
+      record_number: One-based logical row within the source member or worksheet. Header rows count as row one where present.
+      tier: Release classification recorded by the archive manifest (`public_release_clean` or `public_release_after_pii_filter`).
+      disaster_number: FEMA disaster number as text.
+      applicant_id: FEMA Public Assistance applicant identifier as text.
+      state_raw: State or territory abbreviation as reported by OpenFEMA.
+      state_abbr: Validated two-letter state or territory postal abbreviation.
+      state_fips_raw: Original FEMA `stateNumberCode` string, preserving territory codes `1001` (MP) and `1003` (AS).
+      county_code_raw: Original FEMA `countyCode` string.
+      county_fips: Five-character RefSpec `county-fips-2022` join key, or NULL when non-FIPS, statewide, missing, or historical.
+      pw_number: FEMA project worksheet number as text.
+      project_status: Project status label reported by FEMA.
+      project_amount: Estimated eligible project cost in dollars reported by FEMA.
+      federal_share_obligated: Federal share obligated in dollars reported by FEMA.
+      total_obligated: Total obligated amount in dollars reported by FEMA.
+  openfema_mission_assignments:
+    label: OpenFEMA mission assignments and amendments
+    subject: spending
+    identity_columns:
+    - source_sha256
+    - source_member
+    - record_number
+    summary: Federal interagency disaster mission assignments and amendments from OpenFEMA `MissionAssignments`, preserving missing disaster numbers and negative de-obligation adjustments verbatim.
+    coverage: Not a range. Pinned OpenFEMA `MissionAssignments` v3 Parquet snapshot from the Wave B-1 archive manifest.
+    measured_on: '2026-12-29'
+    grain: One mission assignment or amendment row. Some assignments lack a disaster number.
+    technical_notes: Parsed from the pinned OpenFEMA v3 Parquet snapshot via `spicy_docs.sources.openfema`.
+    columns:
+      source_sha256: SHA-256 digest of the complete original source file, including any archive wrapper.
+      source_url: Official publisher download URL for the original file.
+      source_member: Archive member or filename inside the original source package.
+      record_number: One-based logical row within the source member or worksheet. Header rows count as row one where present.
+      tier: Release classification recorded by the archive manifest (`public_release_clean` or `public_release_after_pii_filter`).
+      disaster_number: FEMA disaster number as text; NULL on assignments without a linked disaster.
+      ma_id: FEMA mission assignment identifier as text.
+      agency_id: Short agency code reported by OpenFEMA.
+      state_raw: State or territory code as reported by OpenFEMA (`stt`).
+      state_abbr: Validated two-letter state or territory postal abbreviation.
+      ma_amend_number: Mission assignment amendment number as text.
+      date_obligated: Obligation date string as reported by OpenFEMA.
+      agency_name: Executing federal agency label reported by OpenFEMA.
+      withheld_fields: Comma-separated source field names withheld by the reader, in reader order.
+      obligation_amount: Obligated dollar amount reported by OpenFEMA; may be negative for de-obligations or adjustments.
+  census_gov_units:
+    label: Census 2022 Census of Governments units
+    subject: reference
+    identity_columns:
+    - source_sha256
+    - source_member
+    - source_sheet
+    - record_number
+    summary: 2022 Census of Governments directory of general-purpose, special-district, and school-district government units across all workbook sheets, including inactive units.
+    coverage: Not a range. Complete pinned 2022 Census Bureau `govt_units_2022.ZIP` workbook snapshot from the Wave B-1 archive manifest.
+    measured_on: '2026-12-29'
+    grain: One 2022 government unit worksheet row, including inactive units.
+    technical_notes: Parsed via `spicy_docs.sources.census_gov_units`. Use `source_sheet` to distinguish government unit sheets and `is_active` to filter active versus inactive units.
+    columns:
+      source_sha256: SHA-256 digest of the complete original source file, including any archive wrapper.
+      source_url: Official publisher download URL for the original file.
+      source_member: Archive member or filename inside the original source package.
+      record_number: One-based logical row within the source member or worksheet. Header rows count as row one where present.
+      tier: Release classification recorded by the archive manifest (`public_release_clean` or `public_release_after_pii_filter`).
+      source_sheet: Worksheet name inside `Govt_Units_2022_Final.xlsx`.
+      census_id_pid6: Six-character Census PID6 government unit identifier as text.
+      census_id_gidid: Census GIDID government unit identifier as text.
+      unit_name: Official government unit name from the workbook.
+      state_raw: State postal abbreviation as printed in the workbook.
+      state_abbr: Validated two-letter state or territory postal abbreviation.
+      state_fips_raw: Original state FIPS code string from the workbook.
+      county_code_raw: Original county FIPS code string from the workbook.
+      county_fips: Five-character RefSpec `county-fips-2022` join key, or NULL when statewide or unmapped.
+      is_active: Source active-status flag (for example `Y` for active).
+      county_area_name: County or equivalent area name reported by Census.
+      unit_type: Government unit type label reported by Census.
+      fips_place: Five-digit FIPS place code as text when reported.
+      population: Source population figure preserved as text.
+      population_year: Reference year for `population` preserved as text.
+      function_name: Special district function label when reported.
+      enrollment: School district enrollment figure preserved as text.
+      enrollment_year: Reference year for `enrollment` preserved as text.
+      school_level_description: School level description when reported.
+      withheld_fields: Comma-separated source field names withheld by the reader, in reader order.
+  college_scorecard_institutions:
+    label: U.S. Department of Education College Scorecard institutions
+    subject: reference
+    identity_columns:
+    - source_sha256
+    - source_member
+    - record_number
+    summary: Institution-level snapshot from the Department of Education College Scorecard (May 2025 most recent institution cohorts release), keeping literal `NULL` and `PrivacySuppressed` strings and leading zeroes intact.
+    coverage: Not a range. Pinned College Scorecard institution cohorts ZIP (`Most-Recent-Cohorts-Institution_05192025.zip`) from the Wave B-1 archive manifest.
+    measured_on: '2026-12-29'
+    grain: One institution or branch row in the pinned College Scorecard institution CSV.
+    technical_notes: Parsed via `spicy_docs.sources.college_scorecard`. Values outside the RefSpec pattern for `ipeds_unitid`, `opeid`, or 5-digit postal `zip5` leave the normalized join key null while retaining the raw source string.
+    columns:
+      source_sha256: SHA-256 digest of the complete original source file, including any archive wrapper.
+      source_url: Official publisher download URL for the original file.
+      source_member: Archive member or filename inside the original source package.
+      record_number: One-based logical row within the source member or worksheet. Header rows count as row one where present.
+      tier: Release classification recorded by the archive manifest (`public_release_clean` or `public_release_after_pii_filter`).
+      unitid_raw: Original `UNITID` string from the Scorecard CSV (may include branch suffixes).
+      ipeds_unitid: Validated RefSpec `ipeds-unitid` identifier, or NULL when `unitid_raw` does not match the pattern.
+      opeid_raw: Original `OPEID` string from the Scorecard CSV, preserving leading zeroes and literal `NULL`.
+      opeid: Validated RefSpec `opeid` identifier, or NULL when `opeid_raw` does not match the pattern.
+      institution_name: Institution name (`INSTNM`) as reported by the Department of Education.
+      state_raw: State or territory abbreviation (`STABBR`) as reported in the CSV.
+      state_abbr: Validated two-letter state or territory postal abbreviation.
+      zip_raw: Original `ZIP` string from the Scorecard CSV (may include ZIP+4 or literal `NULL`).
+      zip5: Five-digit postal ZIP extracted from `zip_raw`, excluding summary codes `00000` and `99999`.
+      city: City name (`CITY`) as reported in the CSV.
+      st_fips: State FIPS code (`ST_FIPS`) as text.
+      control: 'Institution control code (`CONTROL`: public, private nonprofit, or private for-profit) preserved as text.'
+      ugds: Undergraduate enrollment (`UGDS`) preserved as text, keeping `NULL` and `PrivacySuppressed` verbatim.
+      costt4_a: Average annual cost of attendance for academic-year institutions (`COSTT4_A`) preserved as text.
+      costt4_p: Average annual cost of attendance for program-year institutions (`COSTT4_P`) preserved as text.
+      tuitionfee_in: In-state tuition and fees (`TUITIONFEE_IN`) preserved as text.
+      tuitionfee_out: Out-of-state tuition and fees (`TUITIONFEE_OUT`) preserved as text.
+      npt4_pub: Average net price for public institutions (`NPT4_PUB`) preserved as text.
+      npt4_priv: Average net price for private institutions (`NPT4_PRIV`) preserved as text.
+      debt_mdn: Median student debt (`DEBT_MDN`) preserved as text, keeping `NULL` and `PrivacySuppressed` verbatim.
+      grad_debt_mdn: Median student debt for graduates (`GRAD_DEBT_MDN`) preserved as text.
+      md_earn_wne_p10: Median earnings 10 years after entry (`MD_EARN_WNE_P10`) preserved as text.
+      withheld_fields: Comma-separated source field names withheld by the reader, in reader order.
+  irs_soi_zip_agi:
+    label: IRS Statistics of Income by ZIP code and AGI bracket (2022)
+    subject: reference
+    identity_columns:
+    - source_sha256
+    - source_member
+    - record_number
+    summary: Tax Year 2022 IRS Statistics of Income individual tax return aggregates by five-digit ZIP code (or summary codes `00000` and `99999`) and adjusted gross income bracket, keeping all 161 SOI measures in original IRS units.
+    coverage: Not a range. Pinned IRS Tax Year 2022 all-states ZIP code CSV (`22zpallagi.csv`) from the Wave B-1 archive manifest.
+    measured_on: '2026-12-29'
+    grain: One Tax Year 2022 state, ZIP or summary code, and AGI bracket row.
+    technical_notes: Parsed strictly against the Tax Year 2022 IRS `22zpallagi.csv` header layout. Summary codes `00000` and `99999` remain in `zip_raw` with `zip5 = NULL`. IRS suppresses small cells; dollar amounts (`a*`) are in thousands of dollars per IRS convention. Exact line-item definitions for coded SOI columns live in the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`).
+    columns:
+      source_sha256: SHA-256 digest of the complete original source file, including any archive wrapper.
+      source_url: Official publisher download URL for the original file.
+      source_member: Archive member or filename inside the original source package.
+      record_number: One-based logical row within the source member or worksheet. Header rows count as row one where present.
+      tier: Release classification recorded by the archive manifest (`public_release_clean` or `public_release_after_pii_filter`).
+      state_fips: Two-digit validated state FIPS code.
+      state_abbr: Two-letter validated state postal abbreviation.
+      zip_raw: Five-character ZIP or IRS summary code (`00000` statewide total, `99999` suppressed/other) as reported.
+      zip5: Five-digit postal ZIP code, excluding summary codes `00000` and `99999`. Does not identify a Census ZCTA.
+      agi_stub: IRS adjusted gross income bracket code (`1` through `6`).
+      tax_year: Tax year (`2022`).
+      n1: Number of individual income tax returns filed in this ZIP code and AGI bracket.
+      mars1: Number of returns with single filing status.
+      mars2: Number of returns with married filing jointly status.
+      mars4: Number of returns with head of household filing status.
+      elf: IRS 2022 SOI field; see 22zpdoc.docx.
+      cprep: IRS 2022 SOI field; see 22zpdoc.docx.
+      prep: IRS 2022 SOI field; see 22zpdoc.docx.
+      dir_dep: IRS 2022 SOI field; see 22zpdoc.docx.
+      vrtcrind: IRS 2022 SOI field; see 22zpdoc.docx.
+      n2: IRS return count; see 22zpdoc.docx.
+      total_vita: IRS 2022 SOI field; see 22zpdoc.docx.
+      vita: IRS 2022 SOI field; see 22zpdoc.docx.
+      tce: IRS 2022 SOI field; see 22zpdoc.docx.
+      vita_eic: IRS 2022 SOI field; see 22zpdoc.docx.
+      rac: IRS 2022 SOI field; see 22zpdoc.docx.
+      elderly: IRS 2022 SOI field; see 22zpdoc.docx.
+      a00100: Adjusted gross income amount in thousands of dollars.
+      n02650: IRS return count; see 22zpdoc.docx.
+      a02650: IRS amount ($ thousands); see 22zpdoc.docx.
+      n00200: IRS return count; see 22zpdoc.docx.
+      a00200: IRS amount ($ thousands); see 22zpdoc.docx.
+      n00300: IRS return count; see 22zpdoc.docx.
+      a00300: IRS amount ($ thousands); see 22zpdoc.docx.
+      n00400: IRS return count; see 22zpdoc.docx.
+      a00400: IRS amount ($ thousands); see 22zpdoc.docx.
+      n00600: IRS return count; see 22zpdoc.docx.
+      a00600: IRS amount ($ thousands); see 22zpdoc.docx.
+      n00650: IRS return count; see 22zpdoc.docx.
+      a00650: IRS amount ($ thousands); see 22zpdoc.docx.
+      n00700: IRS return count; see 22zpdoc.docx.
+      a00700: IRS amount ($ thousands); see 22zpdoc.docx.
+      n00900: IRS return count; see 22zpdoc.docx.
+      a00900: IRS amount ($ thousands); see 22zpdoc.docx.
+      n01000: IRS return count; see 22zpdoc.docx.
+      a01000: IRS amount ($ thousands); see 22zpdoc.docx.
+      n01400: IRS return count; see 22zpdoc.docx.
+      a01400: IRS amount ($ thousands); see 22zpdoc.docx.
+      n01700: IRS return count; see 22zpdoc.docx.
+      a01700: IRS amount ($ thousands); see 22zpdoc.docx.
+      schf: IRS 2022 SOI field; see 22zpdoc.docx.
+      n02300: IRS return count; see 22zpdoc.docx.
+      a02300: IRS amount ($ thousands); see 22zpdoc.docx.
+      n02500: IRS return count; see 22zpdoc.docx.
+      a02500: IRS amount ($ thousands); see 22zpdoc.docx.
+      n26270: IRS return count; see 22zpdoc.docx.
+      a26270: IRS amount ($ thousands); see 22zpdoc.docx.
+      n25870: IRS return count; see 22zpdoc.docx.
+      a25870: IRS amount ($ thousands); see 22zpdoc.docx.
+      n02900: IRS return count; see 22zpdoc.docx.
+      a02900: IRS amount ($ thousands); see 22zpdoc.docx.
+      n03220: IRS return count; see 22zpdoc.docx.
+      a03220: IRS amount ($ thousands); see 22zpdoc.docx.
+      n03300: IRS return count; see 22zpdoc.docx.
+      a03300: IRS amount ($ thousands); see 22zpdoc.docx.
+      n03270: IRS return count; see 22zpdoc.docx.
+      a03270: IRS amount ($ thousands); see 22zpdoc.docx.
+      n03150: IRS return count; see 22zpdoc.docx.
+      a03150: IRS amount ($ thousands); see 22zpdoc.docx.
+      n03210: IRS return count; see 22zpdoc.docx.
+      a03210: IRS amount ($ thousands); see 22zpdoc.docx.
+      n04450: IRS return count; see 22zpdoc.docx.
+      a04450: IRS amount ($ thousands); see 22zpdoc.docx.
+      n04100: IRS return count; see 22zpdoc.docx.
+      a04100: IRS amount ($ thousands); see 22zpdoc.docx.
+      n04200: IRS return count; see 22zpdoc.docx.
+      a04200: IRS amount ($ thousands); see 22zpdoc.docx.
+      n04470: IRS return count; see 22zpdoc.docx.
+      a04470: IRS amount ($ thousands); see 22zpdoc.docx.
+      a00101: IRS amount ($ thousands); see 22zpdoc.docx.
+      n17000: IRS return count; see 22zpdoc.docx.
+      a17000: IRS amount ($ thousands); see 22zpdoc.docx.
+      n18425: IRS return count; see 22zpdoc.docx.
+      a18425: IRS amount ($ thousands); see 22zpdoc.docx.
+      n18450: IRS return count; see 22zpdoc.docx.
+      a18450: IRS amount ($ thousands); see 22zpdoc.docx.
+      n18500: IRS return count; see 22zpdoc.docx.
+      a18500: IRS amount ($ thousands); see 22zpdoc.docx.
+      n18800: IRS return count; see 22zpdoc.docx.
+      a18800: IRS amount ($ thousands); see 22zpdoc.docx.
+      n18460: IRS return count; see 22zpdoc.docx.
+      a18460: IRS amount ($ thousands); see 22zpdoc.docx.
+      n18300: IRS return count; see 22zpdoc.docx.
+      a18300: IRS amount ($ thousands); see 22zpdoc.docx.
+      n19300: IRS return count; see 22zpdoc.docx.
+      a19300: IRS amount ($ thousands); see 22zpdoc.docx.
+      n19500: IRS return count; see 22zpdoc.docx.
+      a19500: IRS amount ($ thousands); see 22zpdoc.docx.
+      n19530: IRS return count; see 22zpdoc.docx.
+      a19530: IRS amount ($ thousands); see 22zpdoc.docx.
+      n19570: IRS return count; see 22zpdoc.docx.
+      a19570: IRS amount ($ thousands); see 22zpdoc.docx.
+      n19700: IRS return count; see 22zpdoc.docx.
+      a19700: IRS amount ($ thousands); see 22zpdoc.docx.
+      n20950: IRS return count; see 22zpdoc.docx.
+      a20950: IRS amount ($ thousands); see 22zpdoc.docx.
+      n04475: IRS return count; see 22zpdoc.docx.
+      a04475: IRS amount ($ thousands); see 22zpdoc.docx.
+      n04800: IRS return count; see 22zpdoc.docx.
+      a04800: IRS amount ($ thousands); see 22zpdoc.docx.
+      n05800: IRS return count; see 22zpdoc.docx.
+      a05800: IRS amount ($ thousands); see 22zpdoc.docx.
+      n09600: IRS return count; see 22zpdoc.docx.
+      a09600: IRS amount ($ thousands); see 22zpdoc.docx.
+      n05780: IRS return count; see 22zpdoc.docx.
+      a05780: IRS amount ($ thousands); see 22zpdoc.docx.
+      n07100: IRS return count; see 22zpdoc.docx.
+      a07100: IRS amount ($ thousands); see 22zpdoc.docx.
+      n07300: IRS return count; see 22zpdoc.docx.
+      a07300: IRS amount ($ thousands); see 22zpdoc.docx.
+      n07180: IRS return count; see 22zpdoc.docx.
+      a07180: IRS amount ($ thousands); see 22zpdoc.docx.
+      n07230: IRS return count; see 22zpdoc.docx.
+      a07230: IRS amount ($ thousands); see 22zpdoc.docx.
+      n07240: IRS return count; see 22zpdoc.docx.
+      a07240: IRS amount ($ thousands); see 22zpdoc.docx.
+      n07225: IRS return count; see 22zpdoc.docx.
+      a07225: IRS amount ($ thousands); see 22zpdoc.docx.
+      n07260: IRS return count; see 22zpdoc.docx.
+      a07260: IRS amount ($ thousands); see 22zpdoc.docx.
+      n09400: IRS return count; see 22zpdoc.docx.
+      a09400: IRS amount ($ thousands); see 22zpdoc.docx.
+      n85770: IRS return count; see 22zpdoc.docx.
+      a85770: IRS amount ($ thousands); see 22zpdoc.docx.
+      n85775: IRS return count; see 22zpdoc.docx.
+      a85775: IRS amount ($ thousands); see 22zpdoc.docx.
+      n10600: IRS return count; see 22zpdoc.docx.
+      a10600: IRS amount ($ thousands); see 22zpdoc.docx.
+      n59660: IRS return count; see 22zpdoc.docx.
+      a59660: IRS amount ($ thousands); see 22zpdoc.docx.
+      n59661: IRS return count; see 22zpdoc.docx.
+      a59661: IRS amount ($ thousands); see 22zpdoc.docx.
+      n59662: IRS return count; see 22zpdoc.docx.
+      a59662: IRS amount ($ thousands); see 22zpdoc.docx.
+      n59663: IRS return count; see 22zpdoc.docx.
+      a59663: IRS amount ($ thousands); see 22zpdoc.docx.
+      n59664: IRS return count; see 22zpdoc.docx.
+      a59664: IRS amount ($ thousands); see 22zpdoc.docx.
+      n59720: IRS return count; see 22zpdoc.docx.
+      a59720: IRS amount ($ thousands); see 22zpdoc.docx.
+      n11070: IRS return count; see 22zpdoc.docx.
+      a11070: IRS amount ($ thousands); see 22zpdoc.docx.
+      n10960: IRS return count; see 22zpdoc.docx.
+      a10960: IRS amount ($ thousands); see 22zpdoc.docx.
+      n11560: IRS return count; see 22zpdoc.docx.
+      a11560: IRS amount ($ thousands); see 22zpdoc.docx.
+      n06500: IRS return count; see 22zpdoc.docx.
+      a06500: IRS amount ($ thousands); see 22zpdoc.docx.
+      n10300: IRS return count; see 22zpdoc.docx.
+      a10300: IRS amount ($ thousands); see 22zpdoc.docx.
+      n85530: IRS return count; see 22zpdoc.docx.
+      a85530: IRS amount ($ thousands); see 22zpdoc.docx.
+      n85300: IRS return count; see 22zpdoc.docx.
+      a85300: IRS amount ($ thousands); see 22zpdoc.docx.
+      n11901: IRS return count; see 22zpdoc.docx.
+      a11901: IRS amount ($ thousands); see 22zpdoc.docx.
+      n11900: IRS return count; see 22zpdoc.docx.
+      a11900: IRS amount ($ thousands); see 22zpdoc.docx.
+      n11902: IRS return count; see 22zpdoc.docx.
+      a11902: IRS amount ($ thousands); see 22zpdoc.docx.
+      n12000: IRS return count; see 22zpdoc.docx.
+      a12000: Amount of overpayment credited to next year's estimated tax in thousands of dollars.
+  fjc_idb_cases:
+    label: Federal Judicial Center Integrated Database cases (PII-filtered)
+    subject: courts
+    identity_columns:
+    - source_sha256
+    - source_member
+    - record_number
+    summary: Filtered civil, criminal, and appellate case records from the Federal Judicial Center Integrated Database. Raw case archives stay private; only approved columns and PII-redacted party labels enter the published table.
+    coverage: Not a range. Pinned civil, criminal, and appellate FJC Integrated Database snapshots from the Wave B-1 archive manifest, filtered prior to Parquet creation.
+    measured_on: '2026-12-29'
+    grain: One filtered civil, criminal, or appellate FJC Integrated Database record. Multiple records may describe the same case.
+    technical_notes: Filtered from `cv88on_0.zip`, `cr96on_0.zip`, and `ap08on.zip` through `spicy_docs.sources.fjc_idb` before writing Parquet (`tier = public_release_after_pii_filter`). Individual party names and flagged free-text cells are replaced with `[INDIVIDUAL_REDACTED]`; criminal defendant `NAME`, counsel fields, docket numbers, and unreviewed columns are excluded completely. Raw FJC ZIP archives are never placed in public evidence.
+    columns:
+      source_sha256: SHA-256 digest of the complete original source file, including any archive wrapper.
+      source_url: Official publisher download URL for the original file.
+      source_member: Archive member or filename inside the original source package.
+      record_number: One-based logical row within the source member or worksheet. Header rows count as row one where present.
+      tier: Release classification recorded by the archive manifest (`public_release_clean` or `public_release_after_pii_filter`).
+      case_type: 'Case docket family: `civil`, `criminal`, or `appellate`.'
+      plaintiff_name: Approved civil plaintiff label after PII filtering (`[INDIVIDUAL_REDACTED]` for redacted individuals).
+      defendant_name: Approved civil defendant label after PII filtering (`[INDIVIDUAL_REDACTED]` for redacted individuals). Left NULL on criminal records.
+      appellant_name: Approved appellate appellant label after PII filtering (`[INDIVIDUAL_REDACTED]` for redacted individuals).
+      appellee_name: Approved appellate appellee label after PII filtering (`[INDIVIDUAL_REDACTED]` for redacted individuals).
+      circuit: Federal judicial circuit code as reported by the FJC Integrated Database.
+      district: Federal judicial district code as reported by the FJC Integrated Database.
+      office: District court divisional office code as reported by the FJC Integrated Database.
+      origin: Civil case origin code as reported by the FJC Integrated Database.
+      nature_of_suit: Nature of suit code as reported by the FJC Integrated Database.
+      jurisdiction: Basis of federal jurisdiction code as reported by the FJC Integrated Database.
+      filing_judge_code: Court-assigned filing judge code from the filtered source record (or `[INDIVIDUAL_REDACTED]` if flagged by the PII filter).
+      filing_magistrate_code: Court-assigned filing magistrate judge code from the filtered source record.
+      termination_judge_code: Court-assigned termination judge code from the filtered source record (or `[INDIVIDUAL_REDACTED]` if flagged by the PII filter).
+      termination_magistrate_code: Court-assigned termination magistrate judge code from the filtered source record.
+      district_judge_code: Lower district court judge code on appellate records from the filtered source record.
+      judge_code_1: First appellate panel judge code from the filtered source record.
+      judge_code_2: Second appellate panel judge code from the filtered source record.
+      judge_code_3: Third appellate panel judge code from the filtered source record.
+      lower_circuit: Originating lower-court circuit code on appellate records.
+      lower_district: Originating lower-court district code on appellate records.
+      lower_office: Originating lower-court divisional office code on appellate records.
+      status_code: Case status code as reported by the FJC Integrated Database.
+      disposition: Disposition code as reported by the FJC Integrated Database.
+      judgment: Civil judgment code as reported by the FJC Integrated Database.
+      outcome: Appellate outcome code as reported by the FJC Integrated Database.
+      tape_year: FJC statistical tape year reported on the record.
+      fiscal_year: Fiscal year reported on criminal records.
+      proceeding_code: Criminal proceeding code as reported by the FJC Integrated Database.
+      appeal_type: Appellate case type code as reported by the FJC Integrated Database.
+      disposition_1: Criminal disposition code slot 1 as reported by the FJC Integrated Database.
+      disposition_2: Criminal disposition code slot 2 as reported by the FJC Integrated Database.
+      disposition_3: Criminal disposition code slot 3 as reported by the FJC Integrated Database.
+      disposition_4: Criminal disposition code slot 4 as reported by the FJC Integrated Database.
+      disposition_5: Criminal disposition code slot 5 as reported by the FJC Integrated Database.
+      filing_date: Filing date string preserved in original source format (or `[INDIVIDUAL_REDACTED]` if flagged by the PII filter).
+      termination_date: Termination date string preserved in original source format.
+      proceeding_date: Criminal proceeding date string preserved in original source format.
+      disposition_date: Disposition date string preserved in original source format.
+      sentencing_date: Criminal sentencing date string preserved in original source format.
+      docket_date: Appellate docketing date string preserved in original source format.
+      appeal_date: Appeal date string preserved in original source format.
+      hearing_date: Appellate hearing date string preserved in original source format.
+      judgment_date: Judgment date string preserved in original source format.
+      lower_docket_date: Lower-court docketing date string preserved in original source format.
+      transfer_date: Case transfer date string preserved in original source format.
+      trial_start_date: Trial start date string preserved in original source format.
+      trial_end_date: Trial end date string preserved in original source format.

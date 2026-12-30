@@ -25,7 +25,7 @@
       "logicalType": "object",
       "physicalType": "parquet",
       "businessName": "Senators' trade reports",
-      "description": "Reports of stock and other trades filed with the Senate. Covers a single filing year. Paper reports are listed but can't be read. Yearly financial reports aren't included.",
+      "description": "Reports of stock and other trades filed with the Senate in 2025 and 2026. Paper reports are listed but can't be read. Yearly financial reports aren't included.",
       "properties": [
         {
           "name": "filing_year",
@@ -392,7 +392,7 @@
         {
           "vendor": "spicy-regs",
           "property": "technicalNotes",
-          "value": "One row per native filing UUID, retaining original and amended observations separately."
+          "value": "One row per native filing UUID, retaining original and amended observations separately. Under 5 U.S.C. 13107(c), Senate disclosure data may not be used for unlawful purposes, fundraising, credit ratings, or commercial use except news media informing the public."
         },
         {
           "vendor": "ddk",
@@ -411,7 +411,7 @@
       "logicalType": "object",
       "physicalType": "parquet",
       "businessName": "Trades reported by senators",
-      "description": "Stock and other trades listed in reports filed electronically with the Senate. Covers a single filing year. A trade can repeat in an amended report. Trades on paper reports are missing.",
+      "description": "Stock and other trades listed in reports filed electronically with the Senate in 2025 and 2026. A trade can repeat in an amended report. Trades on paper reports are missing.",
       "properties": [
         {
           "name": "filing_year",
@@ -806,7 +806,7 @@
         {
           "vendor": "spicy-regs",
           "property": "technicalNotes",
-          "value": "One row per native transaction within one electronic filing; amendments remain separate report observations."
+          "value": "One row per native transaction within one electronic filing; amendments remain separate report observations. Under 5 U.S.C. 13107(c), Senate disclosure data may not be used for unlawful purposes, fundraising, credit ratings, or commercial use except news media informing the public."
         },
         {
           "vendor": "ddk",
@@ -851,7 +851,7 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "d1306edfceb0cea7d70ce3d45c4641083d56e1086e8b8a9c4164be7622b0d77b"
+      "value": "c80cb5f3abefe44681d75a862c1903b079ec6c3fc8af7f8f9e80c68065c650cb"
     },
     {
       "vendor": "spicy-regs",
