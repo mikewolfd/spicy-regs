@@ -57,10 +57,16 @@ def test_bridge_matches_reviewed_notices_and_grant() -> None:
     for source in expected["records"]:
         alias = source["target"]["datasetId"].rsplit(":", 1)[1]
         row = by_alias.pop(alias)
-        # DDK consumes the selection alias and refreshes only the staged definition fingerprint.
-        assert row["target"].pop("dataset") == alias
-        assert row == source, alias
+        # Preserve only the caller's selection target so DDK binds datasetId and definition once post-rebind.
+        assert row["target"] == {"kind": "dataset", "dataset": alias}
+        assert "definition" not in row["target"] and "datasetId" not in row["target"]
+        assert {k: v for k, v in row.items() if k != "target"} == {
+            k: v for k, v in source.items() if k != "target"
+        }, alias
     assert all("terms" not in row for row in by_alias.values())
+    # Dropping pre-rebind target.definition keeps > 100 KiB headroom below the 512 KiB discovery limit.
+    estimated_bytes = len(json.dumps(actual)) + 350 * len(actual["records"])
+    assert 512 * 1024 - estimated_bytes > 100 * 1024
 
 
 def test_restricted_material_stays_on_hold() -> None:
@@ -74,8 +80,9 @@ def test_restricted_material_stays_on_hold() -> None:
 
 def test_existing_guidance_survives_and_cannot_override_a_hold() -> None:
     record = next(r for r in _discovery()["records"] if r["target"]["dataset"] == _HELD)
+    target = {"kind": "dataset", "dataset": _HELD}
     native = {
-        "target": {"kind": "dataset", "dataset": _HELD},
+        "target": target,
         "publishers": record["publishers"],
         "cautions": [{"summary": "Read the source", "details": "Check before reuse."}],
         "coverage": {"geography": "United States"},
@@ -85,8 +92,42 @@ def test_existing_guidance_survives_and_cannot_override_a_hold() -> None:
     [enriched] = publisher_terms.apply_terms([native])["records"]
     assert all(enriched[k] == native[k] for k in ("publishers", "cautions", "coverage", "topics", "citation"))
     assert enriched["terms"] == record["terms"]
+    assert enriched["unknowns"] == record["unknowns"]
+    assert enriched["target"] == target and enriched["target"] is not target
+    assert "definition" not in enriched["target"] and "datasetId" not in enriched["target"]
     with pytest.raises(ValueError, match="Conflicting publisher terms"):
         publisher_terms.apply_terms([{**native, "terms": []}])
+    with pytest.raises(ValueError, match="Conflicting publisher unknowns"):
+        publisher_terms.apply_terms([{**native, "unknowns": []}])
+    with pytest.raises(ValueError, match="Conflicting publisher unknowns"):
+        publisher_terms.apply_terms([{**native, "unknowns": [{"fact": "Other", "reason": "Altered"}]}])
+    [matched] = publisher_terms.apply_terms([{**native, "unknowns": record["unknowns"]}])["records"]
+    assert matched["unknowns"] == record["unknowns"]
+    with pytest.raises(ValueError, match="Conflicting publisher target"):
+        publisher_terms.apply_terms(
+            [{**native, "target": {"kind": "dataset", "dataset": _HELD, "datasetId": "urn:spicy-regs:dataset:other"}}]
+        )
+    review_without_unknowns = next(
+        r for r in json.loads((_ASSETS / _DISCOVERY).read_bytes())["records"] if "unknowns" not in r
+    )
+    clean_alias = review_without_unknowns["target"]["datasetId"].rsplit(":", 1)[1]
+    with pytest.raises(ValueError, match="Conflicting publisher unknowns"):
+        publisher_terms.apply_terms(
+            [
+                {
+                    "target": {"kind": "dataset", "dataset": clean_alias},
+                    "publishers": review_without_unknowns["publishers"],
+                    "unknowns": [{"fact": "Unexpected", "reason": "Not in D36 review"}],
+                }
+            ]
+        )
+    unreviewed = {
+        "target": {"kind": "dataset", "dataset": "new-unreviewed-table"},
+        "publishers": [{"name": "Federal agency", "url": "https://www.example.gov/"}],
+        "unknowns": [{"fact": "PII filter", "reason": "Filtered before publication."}],
+    }
+    [kept_unreviewed] = publisher_terms.apply_terms([unreviewed])["records"]
+    assert kept_unreviewed == unreviewed and "terms" not in kept_unreviewed
 
 
 def test_lost_restriction_cannot_inherit_default(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

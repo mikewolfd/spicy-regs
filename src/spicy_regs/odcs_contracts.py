@@ -93,6 +93,16 @@ PILOT_FAMILIES: tuple[str, ...] = (
 #: Canonical family -> sorted table names registry for deterministic offline export across the full catalog.
 #: Includes all 92 publication.v2.json families, the materialized rulemaking snapshot, and supported local families.
 FAMILY_TABLES: dict[str, tuple[str, ...]] = {
+    "accountability-wave-b1": (
+        "census_gov_units",
+        "college_scorecard_institutions",
+        "fjc_idb_cases",
+        "house_cpf_earmarks",
+        "irs_soi_zip_agi",
+        "openfema_disasters",
+        "openfema_mission_assignments",
+        "openfema_public_assistance",
+    ),
     "administration-policy": ("administration_policy_bill_links", "administration_policy_statements"),
     "agency-monthly-volume": ("agency_monthly_volume",),
     "agency-stats": ("agency_stats",),
@@ -509,6 +519,7 @@ FAMILY_DOMAIN_ASSIGNMENTS: dict[str, tuple[str, tuple[str, ...]]] = {
     "usac-erate": ("SpicyEntities", ("spicygov",)),
     "usaspending-recipients": ("SpicyEntities", ("spicygov",)),
     # Regulatory / executive / courts / campaign finance / spending -> spicygov
+    "accountability-wave-b1": ("spicygov", ("spicycongress", "RefSpec", "SpicyEntities")),
     "administration-policy": ("spicygov", ("spicycongress",)),
     "agency-monthly-volume": ("spicygov", ()),
     "agency-stats": ("spicygov", ()),

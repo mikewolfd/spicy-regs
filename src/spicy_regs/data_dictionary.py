@@ -663,6 +663,14 @@ TABLES: tuple[str, ...] = (
     "epa_tri_facilities",
     "epa_tri_releases",
     "opm_plum_positions",
+    "house_cpf_earmarks",
+    "openfema_disasters",
+    "openfema_public_assistance",
+    "openfema_mission_assignments",
+    "census_gov_units",
+    "college_scorecard_institutions",
+    "irs_soi_zip_agi",
+    "fjc_idb_cases",
     "state_business_charters",
     "state_corporate_managers",
     "state_statutory_agent_stoplist",
@@ -910,6 +918,14 @@ MCP_QUERYABLE: frozenset[str] = frozenset(
         "epa_tri_facilities",
         "epa_tri_releases",
         "opm_plum_positions",
+        "house_cpf_earmarks",
+        "openfema_disasters",
+        "openfema_public_assistance",
+        "openfema_mission_assignments",
+        "census_gov_units",
+        "college_scorecard_institutions",
+        "irs_soi_zip_agi",
+        "fjc_idb_cases",
         "state_business_charters",
         "state_corporate_managers",
         "state_statutory_agent_stoplist",
@@ -1301,6 +1317,7 @@ def expected_schemas(*, native: bool = True) -> dict[str, list[tuple[str, str]]]
     from spicy_regs.transforms.build_usac_erate import SCHEMAS as USAC_ERATE_SCHEMAS
     from spicy_regs.transforms.build_epa_tri import SCHEMAS as EPA_TRI_SCHEMAS
     from spicy_regs.transforms.build_opm_plumbook import SCHEMAS as OPM_PLUMBOOK_SCHEMAS
+    from spicy_regs.schemas.accountability_wave_b1 import SCHEMAS as WAVE_B1_SCHEMAS
     from spicy_regs.transforms.build_state_charters import SCHEMAS as STATE_CHARTERS_SCHEMAS
     from spicy_regs.transforms.build_geo_crosswalks import SCHEMAS as GEO_CROSSWALKS_SCHEMAS
     from spicy_regs.transforms.build_hospital_cost_reports import SCHEMAS as HOSPITAL_SCHEMAS
@@ -1471,6 +1488,7 @@ def expected_schemas(*, native: bool = True) -> dict[str, list[tuple[str, str]]]
         **USAC_ERATE_SCHEMAS,
         **EPA_TRI_SCHEMAS,
         **OPM_PLUMBOOK_SCHEMAS,
+        **WAVE_B1_SCHEMAS,
         **STATE_CHARTERS_SCHEMAS,
         **GEO_CROSSWALKS_SCHEMAS,
         "house_district_members": HOUSE_DISTRICT_MEMBER_SCHEMA,

@@ -30609,6 +30609,1895 @@
       "position_record_id"
     ]
   },
+  "house_cpf_earmarks": {
+    "table": "house_cpf_earmarks",
+    "label": "House Community Project Funding requests and awards (FY 2027)",
+    "summary": "FY 2027 House Appropriations Community Project Funding requests and House bill awards from the consolidated spreadsheets, with `kind` distinguishing requests from awards and withheld personal contact fields omitted.",
+    "grain": "One FY 2027 Community Project Funding request or House bill award worksheet row.",
+    "technical_notes": "Parsed from the two pinned FY 2027 House Appropriations Excel workbooks via `spicy_docs.sources.house_earmarks`. Reader-withheld fields (such as individual contact details or redacted recipient entries) are recorded by name in `withheld_fields`.",
+    "coverage": "Not a range. Consolidated FY 2027 House Community Project Funding requests and House bill award workbooks from the pinned archive manifest. Does not include Senate congressionally directed spending.",
+    "kind": "not_a_range",
+    "measured_on": "2026-12-29",
+    "data_quality": null,
+    "columns": [
+      {
+        "column_name": "source_sha256",
+        "column_type": "VARCHAR",
+        "description": "SHA-256 digest of the complete original source file, including any archive wrapper."
+      },
+      {
+        "column_name": "source_url",
+        "column_type": "VARCHAR",
+        "description": "Official publisher download URL for the original file."
+      },
+      {
+        "column_name": "source_member",
+        "column_type": "VARCHAR",
+        "description": "Archive member or filename inside the original source package."
+      },
+      {
+        "column_name": "record_number",
+        "column_type": "BIGINT",
+        "description": "One-based logical row within the source member or worksheet. Header rows count as row one where present."
+      },
+      {
+        "column_name": "tier",
+        "column_type": "VARCHAR",
+        "description": "Release classification recorded by the archive manifest (`public_release_clean` or `public_release_after_pii_filter`)."
+      },
+      {
+        "column_name": "source_sheet",
+        "column_type": "VARCHAR",
+        "description": "Worksheet name inside the original Excel workbook."
+      },
+      {
+        "column_name": "kind",
+        "column_type": "VARCHAR",
+        "description": "Record kind: `requests` for member requests or `awards` for House bill awards."
+      },
+      {
+        "column_name": "member",
+        "column_type": "VARCHAR",
+        "description": "Requesting House member name(s) as printed in the workbook."
+      },
+      {
+        "column_name": "party",
+        "column_type": "VARCHAR",
+        "description": "Party label as printed in the workbook."
+      },
+      {
+        "column_name": "district_raw",
+        "column_type": "VARCHAR",
+        "description": "Original congressional district string before normalization."
+      },
+      {
+        "column_name": "state_abbr",
+        "column_type": "VARCHAR",
+        "description": "Two-letter state or territory postal abbreviation when validated against RefSpec `state-abbr`."
+      },
+      {
+        "column_name": "cd_code",
+        "column_type": "VARCHAR",
+        "description": "Two-digit congressional district code within `state_abbr` when parsed from `district_raw`."
+      },
+      {
+        "column_name": "agency_name",
+        "column_type": "VARCHAR",
+        "description": "Federal agency label reported in the award workbook (NULL on request rows)."
+      },
+      {
+        "column_name": "recipient_name",
+        "column_type": "VARCHAR",
+        "description": "Recipient organization label; NULL when withheld by the reader."
+      },
+      {
+        "column_name": "project",
+        "column_type": "VARCHAR",
+        "description": "Project title or description as printed in the workbook."
+      },
+      {
+        "column_name": "location",
+        "column_type": "VARCHAR",
+        "description": "Project state or location text from the award workbook."
+      },
+      {
+        "column_name": "subcommittee",
+        "column_type": "VARCHAR",
+        "description": "House Appropriations subcommittee from the request workbook."
+      },
+      {
+        "column_name": "bill",
+        "column_type": "VARCHAR",
+        "description": "Appropriations bill label from the award workbook."
+      },
+      {
+        "column_name": "account",
+        "column_type": "VARCHAR",
+        "description": "Appropriations account label from the award workbook."
+      },
+      {
+        "column_name": "withheld_fields",
+        "column_type": "VARCHAR",
+        "description": "Comma-separated source field names withheld by the reader, in reader order."
+      },
+      {
+        "column_name": "fiscal_year",
+        "column_type": "INTEGER",
+        "description": "Federal fiscal year for the workbook (`2027`)."
+      },
+      {
+        "column_name": "amount",
+        "column_type": "DECIMAL(24,2)",
+        "description": "Requested or House bill award dollar amount as a fixed-precision decimal."
+      }
+    ],
+    "subject": "spending",
+    "identity_columns": [
+      "source_sha256",
+      "source_member",
+      "source_sheet",
+      "record_number"
+    ]
+  },
+  "openfema_disasters": {
+    "table": "openfema_disasters",
+    "label": "OpenFEMA disaster declarations by designated area",
+    "summary": "Federal disaster declarations from OpenFEMA `DisasterDeclarationsSummaries` with one row per designated area. Raw state and county codes are preserved while statewide, missing, and historical codes leave `county_fips` null.",
+    "grain": "One designated area per disaster declaration row. Disaster numbers repeat across areas.",
+    "technical_notes": "Parsed from the pinned OpenFEMA v2 Parquet snapshot via `spicy_docs.sources.openfema`. Only codes valid under Census 2022 county FIPS populate `county_fips`.",
+    "coverage": "Not a range. Pinned OpenFEMA `DisasterDeclarationsSummaries` v2 Parquet snapshot from the Wave B-1 archive manifest.",
+    "kind": "not_a_range",
+    "measured_on": "2026-12-29",
+    "data_quality": null,
+    "columns": [
+      {
+        "column_name": "source_sha256",
+        "column_type": "VARCHAR",
+        "description": "SHA-256 digest of the complete original source file, including any archive wrapper."
+      },
+      {
+        "column_name": "source_url",
+        "column_type": "VARCHAR",
+        "description": "Official publisher download URL for the original file."
+      },
+      {
+        "column_name": "source_member",
+        "column_type": "VARCHAR",
+        "description": "Archive member or filename inside the original source package."
+      },
+      {
+        "column_name": "record_number",
+        "column_type": "BIGINT",
+        "description": "One-based logical row within the source member or worksheet. Header rows count as row one where present."
+      },
+      {
+        "column_name": "tier",
+        "column_type": "VARCHAR",
+        "description": "Release classification recorded by the archive manifest (`public_release_clean` or `public_release_after_pii_filter`)."
+      },
+      {
+        "column_name": "disaster_number",
+        "column_type": "VARCHAR",
+        "description": "FEMA disaster number as text. Repeats across designated areas."
+      },
+      {
+        "column_name": "state_raw",
+        "column_type": "VARCHAR",
+        "description": "State or territory code as reported by OpenFEMA."
+      },
+      {
+        "column_name": "state_abbr",
+        "column_type": "VARCHAR",
+        "description": "Validated two-letter state or territory postal abbreviation."
+      },
+      {
+        "column_name": "state_fips_raw",
+        "column_type": "VARCHAR",
+        "description": "Original state FIPS code string from OpenFEMA."
+      },
+      {
+        "column_name": "county_code_raw",
+        "column_type": "VARCHAR",
+        "description": "Original county code string from OpenFEMA (`0` for statewide designations)."
+      },
+      {
+        "column_name": "county_fips",
+        "column_type": "VARCHAR",
+        "description": "Five-character RefSpec `county-fips-2022` join key, or NULL for statewide, missing, or historical codes."
+      },
+      {
+        "column_name": "declaration_date",
+        "column_type": "VARCHAR",
+        "description": "Disaster declaration date string as reported by OpenFEMA."
+      },
+      {
+        "column_name": "incident_type",
+        "column_type": "VARCHAR",
+        "description": "Incident category label such as Flood, Fire, or Hurricane."
+      },
+      {
+        "column_name": "designated_area",
+        "column_type": "VARCHAR",
+        "description": "Designated county, tribal area, or statewide label reported by OpenFEMA."
+      },
+      {
+        "column_name": "withheld_fields",
+        "column_type": "VARCHAR",
+        "description": "Comma-separated source field names withheld by the reader, in reader order."
+      }
+    ],
+    "subject": "spending",
+    "identity_columns": [
+      "source_sha256",
+      "source_member",
+      "record_number"
+    ]
+  },
+  "openfema_public_assistance": {
+    "table": "openfema_public_assistance",
+    "label": "OpenFEMA Public Assistance funded project details",
+    "summary": "Funded Public Assistance project details from OpenFEMA `PublicAssistanceFundedProjectsDetails`. Preserves original state, county, and territory codes (including FEMA codes `1001` for MP and `1003` for AS) while leaving non-FIPS `county_fips` null.",
+    "grain": "One funded Public Assistance project detail as reported by FEMA.",
+    "technical_notes": "FEMA snapshot territory codes `1001` (MP) and `1003` (AS) are passed as null to the strict county validator and restored verbatim in `state_fips_raw`; all other invalid geographic codes still fail ingestion.",
+    "coverage": "Not a range. Pinned OpenFEMA `PublicAssistanceFundedProjectsDetails` v2 Parquet snapshot from the Wave B-1 archive manifest.",
+    "kind": "not_a_range",
+    "measured_on": "2026-12-29",
+    "data_quality": null,
+    "columns": [
+      {
+        "column_name": "source_sha256",
+        "column_type": "VARCHAR",
+        "description": "SHA-256 digest of the complete original source file, including any archive wrapper."
+      },
+      {
+        "column_name": "source_url",
+        "column_type": "VARCHAR",
+        "description": "Official publisher download URL for the original file."
+      },
+      {
+        "column_name": "source_member",
+        "column_type": "VARCHAR",
+        "description": "Archive member or filename inside the original source package."
+      },
+      {
+        "column_name": "record_number",
+        "column_type": "BIGINT",
+        "description": "One-based logical row within the source member or worksheet. Header rows count as row one where present."
+      },
+      {
+        "column_name": "tier",
+        "column_type": "VARCHAR",
+        "description": "Release classification recorded by the archive manifest (`public_release_clean` or `public_release_after_pii_filter`)."
+      },
+      {
+        "column_name": "disaster_number",
+        "column_type": "VARCHAR",
+        "description": "FEMA disaster number as text."
+      },
+      {
+        "column_name": "applicant_id",
+        "column_type": "VARCHAR",
+        "description": "FEMA Public Assistance applicant identifier as text."
+      },
+      {
+        "column_name": "state_raw",
+        "column_type": "VARCHAR",
+        "description": "State or territory abbreviation as reported by OpenFEMA."
+      },
+      {
+        "column_name": "state_abbr",
+        "column_type": "VARCHAR",
+        "description": "Validated two-letter state or territory postal abbreviation."
+      },
+      {
+        "column_name": "state_fips_raw",
+        "column_type": "VARCHAR",
+        "description": "Original FEMA `stateNumberCode` string, preserving territory codes `1001` (MP) and `1003` (AS)."
+      },
+      {
+        "column_name": "county_code_raw",
+        "column_type": "VARCHAR",
+        "description": "Original FEMA `countyCode` string."
+      },
+      {
+        "column_name": "county_fips",
+        "column_type": "VARCHAR",
+        "description": "Five-character RefSpec `county-fips-2022` join key, or NULL when non-FIPS, statewide, missing, or historical."
+      },
+      {
+        "column_name": "pw_number",
+        "column_type": "VARCHAR",
+        "description": "FEMA project worksheet number as text."
+      },
+      {
+        "column_name": "project_status",
+        "column_type": "VARCHAR",
+        "description": "Project status label reported by FEMA."
+      },
+      {
+        "column_name": "project_amount",
+        "column_type": "DOUBLE",
+        "description": "Estimated eligible project cost in dollars reported by FEMA."
+      },
+      {
+        "column_name": "federal_share_obligated",
+        "column_type": "DOUBLE",
+        "description": "Federal share obligated in dollars reported by FEMA."
+      },
+      {
+        "column_name": "total_obligated",
+        "column_type": "DOUBLE",
+        "description": "Total obligated amount in dollars reported by FEMA."
+      }
+    ],
+    "subject": "spending",
+    "identity_columns": [
+      "source_sha256",
+      "source_member",
+      "record_number"
+    ]
+  },
+  "openfema_mission_assignments": {
+    "table": "openfema_mission_assignments",
+    "label": "OpenFEMA mission assignments and amendments",
+    "summary": "Federal interagency disaster mission assignments and amendments from OpenFEMA `MissionAssignments`, preserving missing disaster numbers and negative de-obligation adjustments verbatim.",
+    "grain": "One mission assignment or amendment row. Some assignments lack a disaster number.",
+    "technical_notes": "Parsed from the pinned OpenFEMA v3 Parquet snapshot via `spicy_docs.sources.openfema`.",
+    "coverage": "Not a range. Pinned OpenFEMA `MissionAssignments` v3 Parquet snapshot from the Wave B-1 archive manifest.",
+    "kind": "not_a_range",
+    "measured_on": "2026-12-29",
+    "data_quality": null,
+    "columns": [
+      {
+        "column_name": "source_sha256",
+        "column_type": "VARCHAR",
+        "description": "SHA-256 digest of the complete original source file, including any archive wrapper."
+      },
+      {
+        "column_name": "source_url",
+        "column_type": "VARCHAR",
+        "description": "Official publisher download URL for the original file."
+      },
+      {
+        "column_name": "source_member",
+        "column_type": "VARCHAR",
+        "description": "Archive member or filename inside the original source package."
+      },
+      {
+        "column_name": "record_number",
+        "column_type": "BIGINT",
+        "description": "One-based logical row within the source member or worksheet. Header rows count as row one where present."
+      },
+      {
+        "column_name": "tier",
+        "column_type": "VARCHAR",
+        "description": "Release classification recorded by the archive manifest (`public_release_clean` or `public_release_after_pii_filter`)."
+      },
+      {
+        "column_name": "disaster_number",
+        "column_type": "VARCHAR",
+        "description": "FEMA disaster number as text; NULL on assignments without a linked disaster."
+      },
+      {
+        "column_name": "ma_id",
+        "column_type": "VARCHAR",
+        "description": "FEMA mission assignment identifier as text."
+      },
+      {
+        "column_name": "agency_id",
+        "column_type": "VARCHAR",
+        "description": "Short agency code reported by OpenFEMA."
+      },
+      {
+        "column_name": "state_raw",
+        "column_type": "VARCHAR",
+        "description": "State or territory code as reported by OpenFEMA (`stt`)."
+      },
+      {
+        "column_name": "state_abbr",
+        "column_type": "VARCHAR",
+        "description": "Validated two-letter state or territory postal abbreviation."
+      },
+      {
+        "column_name": "ma_amend_number",
+        "column_type": "VARCHAR",
+        "description": "Mission assignment amendment number as text."
+      },
+      {
+        "column_name": "date_obligated",
+        "column_type": "VARCHAR",
+        "description": "Obligation date string as reported by OpenFEMA."
+      },
+      {
+        "column_name": "agency_name",
+        "column_type": "VARCHAR",
+        "description": "Executing federal agency label reported by OpenFEMA."
+      },
+      {
+        "column_name": "withheld_fields",
+        "column_type": "VARCHAR",
+        "description": "Comma-separated source field names withheld by the reader, in reader order."
+      },
+      {
+        "column_name": "obligation_amount",
+        "column_type": "DOUBLE",
+        "description": "Obligated dollar amount reported by OpenFEMA; may be negative for de-obligations or adjustments."
+      }
+    ],
+    "subject": "spending",
+    "identity_columns": [
+      "source_sha256",
+      "source_member",
+      "record_number"
+    ]
+  },
+  "census_gov_units": {
+    "table": "census_gov_units",
+    "label": "Census 2022 Census of Governments units",
+    "summary": "2022 Census of Governments directory of general-purpose, special-district, and school-district government units across all workbook sheets, including inactive units.",
+    "grain": "One 2022 government unit worksheet row, including inactive units.",
+    "technical_notes": "Parsed via `spicy_docs.sources.census_gov_units`. Use `source_sheet` to distinguish government unit sheets and `is_active` to filter active versus inactive units.",
+    "coverage": "Not a range. Complete pinned 2022 Census Bureau `govt_units_2022.ZIP` workbook snapshot from the Wave B-1 archive manifest.",
+    "kind": "not_a_range",
+    "measured_on": "2026-12-29",
+    "data_quality": null,
+    "columns": [
+      {
+        "column_name": "source_sha256",
+        "column_type": "VARCHAR",
+        "description": "SHA-256 digest of the complete original source file, including any archive wrapper."
+      },
+      {
+        "column_name": "source_url",
+        "column_type": "VARCHAR",
+        "description": "Official publisher download URL for the original file."
+      },
+      {
+        "column_name": "source_member",
+        "column_type": "VARCHAR",
+        "description": "Archive member or filename inside the original source package."
+      },
+      {
+        "column_name": "record_number",
+        "column_type": "BIGINT",
+        "description": "One-based logical row within the source member or worksheet. Header rows count as row one where present."
+      },
+      {
+        "column_name": "tier",
+        "column_type": "VARCHAR",
+        "description": "Release classification recorded by the archive manifest (`public_release_clean` or `public_release_after_pii_filter`)."
+      },
+      {
+        "column_name": "source_sheet",
+        "column_type": "VARCHAR",
+        "description": "Worksheet name inside `Govt_Units_2022_Final.xlsx`."
+      },
+      {
+        "column_name": "census_id_pid6",
+        "column_type": "VARCHAR",
+        "description": "Six-character Census PID6 government unit identifier as text."
+      },
+      {
+        "column_name": "census_id_gidid",
+        "column_type": "VARCHAR",
+        "description": "Census GIDID government unit identifier as text."
+      },
+      {
+        "column_name": "unit_name",
+        "column_type": "VARCHAR",
+        "description": "Official government unit name from the workbook."
+      },
+      {
+        "column_name": "state_raw",
+        "column_type": "VARCHAR",
+        "description": "State postal abbreviation as printed in the workbook."
+      },
+      {
+        "column_name": "state_abbr",
+        "column_type": "VARCHAR",
+        "description": "Validated two-letter state or territory postal abbreviation."
+      },
+      {
+        "column_name": "state_fips_raw",
+        "column_type": "VARCHAR",
+        "description": "Original state FIPS code string from the workbook."
+      },
+      {
+        "column_name": "county_code_raw",
+        "column_type": "VARCHAR",
+        "description": "Original county FIPS code string from the workbook."
+      },
+      {
+        "column_name": "county_fips",
+        "column_type": "VARCHAR",
+        "description": "Five-character RefSpec `county-fips-2022` join key, or NULL when statewide or unmapped."
+      },
+      {
+        "column_name": "is_active",
+        "column_type": "VARCHAR",
+        "description": "Source active-status flag (for example `Y` for active)."
+      },
+      {
+        "column_name": "county_area_name",
+        "column_type": "VARCHAR",
+        "description": "County or equivalent area name reported by Census."
+      },
+      {
+        "column_name": "unit_type",
+        "column_type": "VARCHAR",
+        "description": "Government unit type label reported by Census."
+      },
+      {
+        "column_name": "fips_place",
+        "column_type": "VARCHAR",
+        "description": "Five-digit FIPS place code as text when reported."
+      },
+      {
+        "column_name": "population",
+        "column_type": "VARCHAR",
+        "description": "Source population figure preserved as text."
+      },
+      {
+        "column_name": "population_year",
+        "column_type": "VARCHAR",
+        "description": "Reference year for `population` preserved as text."
+      },
+      {
+        "column_name": "function_name",
+        "column_type": "VARCHAR",
+        "description": "Special district function label when reported."
+      },
+      {
+        "column_name": "enrollment",
+        "column_type": "VARCHAR",
+        "description": "School district enrollment figure preserved as text."
+      },
+      {
+        "column_name": "enrollment_year",
+        "column_type": "VARCHAR",
+        "description": "Reference year for `enrollment` preserved as text."
+      },
+      {
+        "column_name": "school_level_description",
+        "column_type": "VARCHAR",
+        "description": "School level description when reported."
+      },
+      {
+        "column_name": "withheld_fields",
+        "column_type": "VARCHAR",
+        "description": "Comma-separated source field names withheld by the reader, in reader order."
+      }
+    ],
+    "subject": "reference",
+    "identity_columns": [
+      "source_sha256",
+      "source_member",
+      "source_sheet",
+      "record_number"
+    ]
+  },
+  "college_scorecard_institutions": {
+    "table": "college_scorecard_institutions",
+    "label": "U.S. Department of Education College Scorecard institutions",
+    "summary": "Institution-level snapshot from the Department of Education College Scorecard (`Most-Recent-Cohorts-Institution_05192025.zip`), keeping literal `NULL` and `PrivacySuppressed` strings and leading zeroes intact.",
+    "grain": "One institution or branch row in the pinned College Scorecard institution CSV.",
+    "technical_notes": "Parsed via `spicy_docs.sources.college_scorecard`. Values outside the RefSpec pattern for `ipeds_unitid`, `opeid`, or 5-digit postal `zip5` leave the normalized join key null while retaining the raw source string.",
+    "coverage": "Not a range. Pinned College Scorecard institution cohorts ZIP (`Most-Recent-Cohorts-Institution_05192025.zip`) from the Wave B-1 archive manifest.",
+    "kind": "not_a_range",
+    "measured_on": "2026-12-29",
+    "data_quality": null,
+    "columns": [
+      {
+        "column_name": "source_sha256",
+        "column_type": "VARCHAR",
+        "description": "SHA-256 digest of the complete original source file, including any archive wrapper."
+      },
+      {
+        "column_name": "source_url",
+        "column_type": "VARCHAR",
+        "description": "Official publisher download URL for the original file."
+      },
+      {
+        "column_name": "source_member",
+        "column_type": "VARCHAR",
+        "description": "Archive member or filename inside the original source package."
+      },
+      {
+        "column_name": "record_number",
+        "column_type": "BIGINT",
+        "description": "One-based logical row within the source member or worksheet. Header rows count as row one where present."
+      },
+      {
+        "column_name": "tier",
+        "column_type": "VARCHAR",
+        "description": "Release classification recorded by the archive manifest (`public_release_clean` or `public_release_after_pii_filter`)."
+      },
+      {
+        "column_name": "unitid_raw",
+        "column_type": "VARCHAR",
+        "description": "Original `UNITID` string from the Scorecard CSV (may include branch suffixes)."
+      },
+      {
+        "column_name": "ipeds_unitid",
+        "column_type": "VARCHAR",
+        "description": "Validated RefSpec `ipeds-unitid` identifier, or NULL when `unitid_raw` does not match the pattern."
+      },
+      {
+        "column_name": "opeid_raw",
+        "column_type": "VARCHAR",
+        "description": "Original `OPEID` string from the Scorecard CSV, preserving leading zeroes and literal `NULL`."
+      },
+      {
+        "column_name": "opeid",
+        "column_type": "VARCHAR",
+        "description": "Validated RefSpec `opeid` identifier, or NULL when `opeid_raw` does not match the pattern."
+      },
+      {
+        "column_name": "institution_name",
+        "column_type": "VARCHAR",
+        "description": "Institution name (`INSTNM`) as reported by the Department of Education."
+      },
+      {
+        "column_name": "state_raw",
+        "column_type": "VARCHAR",
+        "description": "State or territory abbreviation (`STABBR`) as reported in the CSV."
+      },
+      {
+        "column_name": "state_abbr",
+        "column_type": "VARCHAR",
+        "description": "Validated two-letter state or territory postal abbreviation."
+      },
+      {
+        "column_name": "zip_raw",
+        "column_type": "VARCHAR",
+        "description": "Original `ZIP` string from the Scorecard CSV (may include ZIP+4 or literal `NULL`)."
+      },
+      {
+        "column_name": "zip5",
+        "column_type": "VARCHAR",
+        "description": "Five-digit postal ZIP extracted from `zip_raw`, excluding summary codes `00000` and `99999`."
+      },
+      {
+        "column_name": "city",
+        "column_type": "VARCHAR",
+        "description": "City name (`CITY`) as reported in the CSV."
+      },
+      {
+        "column_name": "st_fips",
+        "column_type": "VARCHAR",
+        "description": "State FIPS code (`ST_FIPS`) as text."
+      },
+      {
+        "column_name": "control",
+        "column_type": "VARCHAR",
+        "description": "Institution control code (`CONTROL`: public, private nonprofit, or private for-profit) preserved as text."
+      },
+      {
+        "column_name": "ugds",
+        "column_type": "VARCHAR",
+        "description": "Undergraduate enrollment (`UGDS`) preserved as text, keeping `NULL` and `PrivacySuppressed` verbatim."
+      },
+      {
+        "column_name": "costt4_a",
+        "column_type": "VARCHAR",
+        "description": "Average annual cost of attendance for academic-year institutions (`COSTT4_A`) preserved as text."
+      },
+      {
+        "column_name": "costt4_p",
+        "column_type": "VARCHAR",
+        "description": "Average annual cost of attendance for program-year institutions (`COSTT4_P`) preserved as text."
+      },
+      {
+        "column_name": "tuitionfee_in",
+        "column_type": "VARCHAR",
+        "description": "In-state tuition and fees (`TUITIONFEE_IN`) preserved as text."
+      },
+      {
+        "column_name": "tuitionfee_out",
+        "column_type": "VARCHAR",
+        "description": "Out-of-state tuition and fees (`TUITIONFEE_OUT`) preserved as text."
+      },
+      {
+        "column_name": "npt4_pub",
+        "column_type": "VARCHAR",
+        "description": "Average net price for public institutions (`NPT4_PUB`) preserved as text."
+      },
+      {
+        "column_name": "npt4_priv",
+        "column_type": "VARCHAR",
+        "description": "Average net price for private institutions (`NPT4_PRIV`) preserved as text."
+      },
+      {
+        "column_name": "debt_mdn",
+        "column_type": "VARCHAR",
+        "description": "Median student debt (`DEBT_MDN`) preserved as text, keeping `NULL` and `PrivacySuppressed` verbatim."
+      },
+      {
+        "column_name": "grad_debt_mdn",
+        "column_type": "VARCHAR",
+        "description": "Median student debt for graduates (`GRAD_DEBT_MDN`) preserved as text."
+      },
+      {
+        "column_name": "md_earn_wne_p10",
+        "column_type": "VARCHAR",
+        "description": "Median earnings 10 years after entry (`MD_EARN_WNE_P10`) preserved as text."
+      },
+      {
+        "column_name": "withheld_fields",
+        "column_type": "VARCHAR",
+        "description": "Comma-separated source field names withheld by the reader, in reader order."
+      }
+    ],
+    "subject": "reference",
+    "identity_columns": [
+      "source_sha256",
+      "source_member",
+      "record_number"
+    ]
+  },
+  "irs_soi_zip_agi": {
+    "table": "irs_soi_zip_agi",
+    "label": "IRS Statistics of Income by ZIP code and AGI bracket (2022)",
+    "summary": "Tax Year 2022 IRS Statistics of Income individual tax return aggregates by five-digit ZIP code (or summary codes `00000` and `99999`) and adjusted gross income bracket, keeping all 161 SOI measures in original IRS units.",
+    "grain": "One Tax Year 2022 state, ZIP or summary code, and AGI bracket row.",
+    "technical_notes": "Parsed strictly against the Tax Year 2022 IRS `22zpallagi.csv` header layout. Summary codes `00000` and `99999` remain in `zip_raw` with `zip5 = NULL`. IRS suppresses small cells; dollar amounts (`a*`) are in thousands of dollars per IRS convention.",
+    "coverage": "Not a range. Pinned IRS Tax Year 2022 all-states ZIP code CSV (`22zpallagi.csv`) from the Wave B-1 archive manifest.",
+    "kind": "not_a_range",
+    "measured_on": "2026-12-29",
+    "data_quality": null,
+    "columns": [
+      {
+        "column_name": "source_sha256",
+        "column_type": "VARCHAR",
+        "description": "SHA-256 digest of the complete original source file, including any archive wrapper."
+      },
+      {
+        "column_name": "source_url",
+        "column_type": "VARCHAR",
+        "description": "Official publisher download URL for the original file."
+      },
+      {
+        "column_name": "source_member",
+        "column_type": "VARCHAR",
+        "description": "Archive member or filename inside the original source package."
+      },
+      {
+        "column_name": "record_number",
+        "column_type": "BIGINT",
+        "description": "One-based logical row within the source member or worksheet. Header rows count as row one where present."
+      },
+      {
+        "column_name": "tier",
+        "column_type": "VARCHAR",
+        "description": "Release classification recorded by the archive manifest (`public_release_clean` or `public_release_after_pii_filter`)."
+      },
+      {
+        "column_name": "state_fips",
+        "column_type": "VARCHAR",
+        "description": "Two-digit validated state FIPS code."
+      },
+      {
+        "column_name": "state_abbr",
+        "column_type": "VARCHAR",
+        "description": "Two-letter validated state postal abbreviation."
+      },
+      {
+        "column_name": "zip_raw",
+        "column_type": "VARCHAR",
+        "description": "Five-character ZIP or IRS summary code (`00000` statewide total, `99999` suppressed/other) as reported."
+      },
+      {
+        "column_name": "zip5",
+        "column_type": "VARCHAR",
+        "description": "Five-digit postal ZIP code, excluding summary codes `00000` and `99999`. Does not identify a Census ZCTA."
+      },
+      {
+        "column_name": "agi_stub",
+        "column_type": "VARCHAR",
+        "description": "IRS adjusted gross income bracket code (`1` through `6`)."
+      },
+      {
+        "column_name": "tax_year",
+        "column_type": "INTEGER",
+        "description": "Tax year (`2022`)."
+      },
+      {
+        "column_name": "n1",
+        "column_type": "DECIMAL(22,4)",
+        "description": "Number of individual income tax returns filed in this ZIP code and AGI bracket."
+      },
+      {
+        "column_name": "mars1",
+        "column_type": "DECIMAL(22,4)",
+        "description": "Number of returns with single filing status."
+      },
+      {
+        "column_name": "mars2",
+        "column_type": "DECIMAL(22,4)",
+        "description": "Number of returns with married filing jointly status."
+      },
+      {
+        "column_name": "mars4",
+        "column_type": "DECIMAL(22,4)",
+        "description": "Number of returns with head of household filing status."
+      },
+      {
+        "column_name": "elf",
+        "column_type": "DECIMAL(22,4)",
+        "description": "Tax Year 2022 IRS SOI field `elf` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+      },
+      {
+        "column_name": "cprep",
+        "column_type": "DECIMAL(22,4)",
+        "description": "Tax Year 2022 IRS SOI field `cprep` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+      },
+      {
+        "column_name": "prep",
+        "column_type": "DECIMAL(22,4)",
+        "description": "Tax Year 2022 IRS SOI field `prep` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+      },
+      {
+        "column_name": "dir_dep",
+        "column_type": "DECIMAL(22,4)",
+        "description": "Tax Year 2022 IRS SOI field `dir_dep` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+      },
+      {
+        "column_name": "vrtcrind",
+        "column_type": "DECIMAL(22,4)",
+        "description": "Tax Year 2022 IRS SOI field `vrtcrind` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+      },
+      {
+        "column_name": "n2",
+        "column_type": "DECIMAL(22,4)",
+        "description": "Tax Year 2022 IRS SOI return-count field `n2` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+      },
+      {
+        "column_name": "total_vita",
+        "column_type": "DECIMAL(22,4)",
+        "description": "Tax Year 2022 IRS SOI field `total_vita` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+      },
+      {
+        "column_name": "vita",
+        "column_type": "DECIMAL(22,4)",
+        "description": "Tax Year 2022 IRS SOI field `vita` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+      },
+      {
+        "column_name": "tce",
+        "column_type": "DECIMAL(22,4)",
+        "description": "Tax Year 2022 IRS SOI field `tce` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+      },
+      {
+        "column_name": "vita_eic",
+        "column_type": "DECIMAL(22,4)",
+        "description": "Tax Year 2022 IRS SOI field `vita_eic` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+      },
+      {
+        "column_name": "rac",
+        "column_type": "DECIMAL(22,4)",
+        "description": "Tax Year 2022 IRS SOI field `rac` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+      },
+      {
+        "column_name": "elderly",
+        "column_type": "DECIMAL(22,4)",
+        "description": "Tax Year 2022 IRS SOI field `elderly` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+      },
+      {
+        "column_name": "a00100",
+        "column_type": "DECIMAL(22,4)",
+        "description": "Adjusted gross income amount in thousands of dollars."
+      },
+      {
+        "column_name": "n02650",
+        "column_type": "DECIMAL(22,4)",
+        "description": "Tax Year 2022 IRS SOI return-count field `n02650` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+      },
+      {
+        "column_name": "a02650",
+        "column_type": "DECIMAL(22,4)",
+        "description": "Tax Year 2022 IRS SOI amount field `a02650` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+      },
+      {
+        "column_name": "n00200",
+        "column_type": "DECIMAL(22,4)",
+        "description": "Tax Year 2022 IRS SOI return-count field `n00200` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+      },
+      {
+        "column_name": "a00200",
+        "column_type": "DECIMAL(22,4)",
+        "description": "Tax Year 2022 IRS SOI amount field `a00200` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+      },
+      {
+        "column_name": "n00300",
+        "column_type": "DECIMAL(22,4)",
+        "description": "Tax Year 2022 IRS SOI return-count field `n00300` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+      },
+      {
+        "column_name": "a00300",
+        "column_type": "DECIMAL(22,4)",
+        "description": "Tax Year 2022 IRS SOI amount field `a00300` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+      },
+      {
+        "column_name": "n00400",
+        "column_type": "DECIMAL(22,4)",
+        "description": "Tax Year 2022 IRS SOI return-count field `n00400` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+      },
+      {
+        "column_name": "a00400",
+        "column_type": "DECIMAL(22,4)",
+        "description": "Tax Year 2022 IRS SOI amount field `a00400` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+      },
+      {
+        "column_name": "n00600",
+        "column_type": "DECIMAL(22,4)",
+        "description": "Tax Year 2022 IRS SOI return-count field `n00600` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+      },
+      {
+        "column_name": "a00600",
+        "column_type": "DECIMAL(22,4)",
+        "description": "Tax Year 2022 IRS SOI amount field `a00600` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+      },
+      {
+        "column_name": "n00650",
+        "column_type": "DECIMAL(22,4)",
+        "description": "Tax Year 2022 IRS SOI return-count field `n00650` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+      },
+      {
+        "column_name": "a00650",
+        "column_type": "DECIMAL(22,4)",
+        "description": "Tax Year 2022 IRS SOI amount field `a00650` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+      },
+      {
+        "column_name": "n00700",
+        "column_type": "DECIMAL(22,4)",
+        "description": "Tax Year 2022 IRS SOI return-count field `n00700` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+      },
+      {
+        "column_name": "a00700",
+        "column_type": "DECIMAL(22,4)",
+        "description": "Tax Year 2022 IRS SOI amount field `a00700` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+      },
+      {
+        "column_name": "n00900",
+        "column_type": "DECIMAL(22,4)",
+        "description": "Tax Year 2022 IRS SOI return-count field `n00900` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+      },
+      {
+        "column_name": "a00900",
+        "column_type": "DECIMAL(22,4)",
+        "description": "Tax Year 2022 IRS SOI amount field `a00900` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+      },
+      {
+        "column_name": "n01000",
+        "column_type": "DECIMAL(22,4)",
+        "description": "Tax Year 2022 IRS SOI return-count field `n01000` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+      },
+      {
+        "column_name": "a01000",
+        "column_type": "DECIMAL(22,4)",
+        "description": "Tax Year 2022 IRS SOI amount field `a01000` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+      },
+      {
+        "column_name": "n01400",
+        "column_type": "DECIMAL(22,4)",
+        "description": "Tax Year 2022 IRS SOI return-count field `n01400` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+      },
+      {
+        "column_name": "a01400",
+        "column_type": "DECIMAL(22,4)",
+        "description": "Tax Year 2022 IRS SOI amount field `a01400` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+      },
+      {
+        "column_name": "n01700",
+        "column_type": "DECIMAL(22,4)",
+        "description": "Tax Year 2022 IRS SOI return-count field `n01700` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+      },
+      {
+        "column_name": "a01700",
+        "column_type": "DECIMAL(22,4)",
+        "description": "Tax Year 2022 IRS SOI amount field `a01700` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+      },
+      {
+        "column_name": "schf",
+        "column_type": "DECIMAL(22,4)",
+        "description": "Tax Year 2022 IRS SOI field `schf` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+      },
+      {
+        "column_name": "n02300",
+        "column_type": "DECIMAL(22,4)",
+        "description": "Tax Year 2022 IRS SOI return-count field `n02300` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+      },
+      {
+        "column_name": "a02300",
+        "column_type": "DECIMAL(22,4)",
+        "description": "Tax Year 2022 IRS SOI amount field `a02300` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+      },
+      {
+        "column_name": "n02500",
+        "column_type": "DECIMAL(22,4)",
+        "description": "Tax Year 2022 IRS SOI return-count field `n02500` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+      },
+      {
+        "column_name": "a02500",
+        "column_type": "DECIMAL(22,4)",
+        "description": "Tax Year 2022 IRS SOI amount field `a02500` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+      },
+      {
+        "column_name": "n26270",
+        "column_type": "DECIMAL(22,4)",
+        "description": "Tax Year 2022 IRS SOI return-count field `n26270` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+      },
+      {
+        "column_name": "a26270",
+        "column_type": "DECIMAL(22,4)",
+        "description": "Tax Year 2022 IRS SOI amount field `a26270` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+      },
+      {
+        "column_name": "n25870",
+        "column_type": "DECIMAL(22,4)",
+        "description": "Tax Year 2022 IRS SOI return-count field `n25870` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+      },
+      {
+        "column_name": "a25870",
+        "column_type": "DECIMAL(22,4)",
+        "description": "Tax Year 2022 IRS SOI amount field `a25870` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+      },
+      {
+        "column_name": "n02900",
+        "column_type": "DECIMAL(22,4)",
+        "description": "Tax Year 2022 IRS SOI return-count field `n02900` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+      },
+      {
+        "column_name": "a02900",
+        "column_type": "DECIMAL(22,4)",
+        "description": "Tax Year 2022 IRS SOI amount field `a02900` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+      },
+      {
+        "column_name": "n03220",
+        "column_type": "DECIMAL(22,4)",
+        "description": "Tax Year 2022 IRS SOI return-count field `n03220` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+      },
+      {
+        "column_name": "a03220",
+        "column_type": "DECIMAL(22,4)",
+        "description": "Tax Year 2022 IRS SOI amount field `a03220` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+      },
+      {
+        "column_name": "n03300",
+        "column_type": "DECIMAL(22,4)",
+        "description": "Tax Year 2022 IRS SOI return-count field `n03300` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+      },
+      {
+        "column_name": "a03300",
+        "column_type": "DECIMAL(22,4)",
+        "description": "Tax Year 2022 IRS SOI amount field `a03300` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+      },
+      {
+        "column_name": "n03270",
+        "column_type": "DECIMAL(22,4)",
+        "description": "Tax Year 2022 IRS SOI return-count field `n03270` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+      },
+      {
+        "column_name": "a03270",
+        "column_type": "DECIMAL(22,4)",
+        "description": "Tax Year 2022 IRS SOI amount field `a03270` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+      },
+      {
+        "column_name": "n03150",
+        "column_type": "DECIMAL(22,4)",
+        "description": "Tax Year 2022 IRS SOI return-count field `n03150` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+      },
+      {
+        "column_name": "a03150",
+        "column_type": "DECIMAL(22,4)",
+        "description": "Tax Year 2022 IRS SOI amount field `a03150` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+      },
+      {
+        "column_name": "n03210",
+        "column_type": "DECIMAL(22,4)",
+        "description": "Tax Year 2022 IRS SOI return-count field `n03210` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+      },
+      {
+        "column_name": "a03210",
+        "column_type": "DECIMAL(22,4)",
+        "description": "Tax Year 2022 IRS SOI amount field `a03210` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+      },
+      {
+        "column_name": "n04450",
+        "column_type": "DECIMAL(22,4)",
+        "description": "Tax Year 2022 IRS SOI return-count field `n04450` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+      },
+      {
+        "column_name": "a04450",
+        "column_type": "DECIMAL(22,4)",
+        "description": "Tax Year 2022 IRS SOI amount field `a04450` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+      },
+      {
+        "column_name": "n04100",
+        "column_type": "DECIMAL(22,4)",
+        "description": "Tax Year 2022 IRS SOI return-count field `n04100` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+      },
+      {
+        "column_name": "a04100",
+        "column_type": "DECIMAL(22,4)",
+        "description": "Tax Year 2022 IRS SOI amount field `a04100` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+      },
+      {
+        "column_name": "n04200",
+        "column_type": "DECIMAL(22,4)",
+        "description": "Tax Year 2022 IRS SOI return-count field `n04200` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+      },
+      {
+        "column_name": "a04200",
+        "column_type": "DECIMAL(22,4)",
+        "description": "Tax Year 2022 IRS SOI amount field `a04200` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+      },
+      {
+        "column_name": "n04470",
+        "column_type": "DECIMAL(22,4)",
+        "description": "Tax Year 2022 IRS SOI return-count field `n04470` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+      },
+      {
+        "column_name": "a04470",
+        "column_type": "DECIMAL(22,4)",
+        "description": "Tax Year 2022 IRS SOI amount field `a04470` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+      },
+      {
+        "column_name": "a00101",
+        "column_type": "DECIMAL(22,4)",
+        "description": "Tax Year 2022 IRS SOI amount field `a00101` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+      },
+      {
+        "column_name": "n17000",
+        "column_type": "DECIMAL(22,4)",
+        "description": "Tax Year 2022 IRS SOI return-count field `n17000` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+      },
+      {
+        "column_name": "a17000",
+        "column_type": "DECIMAL(22,4)",
+        "description": "Tax Year 2022 IRS SOI amount field `a17000` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+      },
+      {
+        "column_name": "n18425",
+        "column_type": "DECIMAL(22,4)",
+        "description": "Tax Year 2022 IRS SOI return-count field `n18425` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+      },
+      {
+        "column_name": "a18425",
+        "column_type": "DECIMAL(22,4)",
+        "description": "Tax Year 2022 IRS SOI amount field `a18425` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+      },
+      {
+        "column_name": "n18450",
+        "column_type": "DECIMAL(22,4)",
+        "description": "Tax Year 2022 IRS SOI return-count field `n18450` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+      },
+      {
+        "column_name": "a18450",
+        "column_type": "DECIMAL(22,4)",
+        "description": "Tax Year 2022 IRS SOI amount field `a18450` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+      },
+      {
+        "column_name": "n18500",
+        "column_type": "DECIMAL(22,4)",
+        "description": "Tax Year 2022 IRS SOI return-count field `n18500` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+      },
+      {
+        "column_name": "a18500",
+        "column_type": "DECIMAL(22,4)",
+        "description": "Tax Year 2022 IRS SOI amount field `a18500` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+      },
+      {
+        "column_name": "n18800",
+        "column_type": "DECIMAL(22,4)",
+        "description": "Tax Year 2022 IRS SOI return-count field `n18800` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+      },
+      {
+        "column_name": "a18800",
+        "column_type": "DECIMAL(22,4)",
+        "description": "Tax Year 2022 IRS SOI amount field `a18800` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+      },
+      {
+        "column_name": "n18460",
+        "column_type": "DECIMAL(22,4)",
+        "description": "Tax Year 2022 IRS SOI return-count field `n18460` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+      },
+      {
+        "column_name": "a18460",
+        "column_type": "DECIMAL(22,4)",
+        "description": "Tax Year 2022 IRS SOI amount field `a18460` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+      },
+      {
+        "column_name": "n18300",
+        "column_type": "DECIMAL(22,4)",
+        "description": "Tax Year 2022 IRS SOI return-count field `n18300` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+      },
+      {
+        "column_name": "a18300",
+        "column_type": "DECIMAL(22,4)",
+        "description": "Tax Year 2022 IRS SOI amount field `a18300` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+      },
+      {
+        "column_name": "n19300",
+        "column_type": "DECIMAL(22,4)",
+        "description": "Tax Year 2022 IRS SOI return-count field `n19300` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+      },
+      {
+        "column_name": "a19300",
+        "column_type": "DECIMAL(22,4)",
+        "description": "Tax Year 2022 IRS SOI amount field `a19300` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+      },
+      {
+        "column_name": "n19500",
+        "column_type": "DECIMAL(22,4)",
+        "description": "Tax Year 2022 IRS SOI return-count field `n19500` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+      },
+      {
+        "column_name": "a19500",
+        "column_type": "DECIMAL(22,4)",
+        "description": "Tax Year 2022 IRS SOI amount field `a19500` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+      },
+      {
+        "column_name": "n19530",
+        "column_type": "DECIMAL(22,4)",
+        "description": "Tax Year 2022 IRS SOI return-count field `n19530` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+      },
+      {
+        "column_name": "a19530",
+        "column_type": "DECIMAL(22,4)",
+        "description": "Tax Year 2022 IRS SOI amount field `a19530` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+      },
+      {
+        "column_name": "n19570",
+        "column_type": "DECIMAL(22,4)",
+        "description": "Tax Year 2022 IRS SOI return-count field `n19570` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+      },
+      {
+        "column_name": "a19570",
+        "column_type": "DECIMAL(22,4)",
+        "description": "Tax Year 2022 IRS SOI amount field `a19570` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+      },
+      {
+        "column_name": "n19700",
+        "column_type": "DECIMAL(22,4)",
+        "description": "Tax Year 2022 IRS SOI return-count field `n19700` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+      },
+      {
+        "column_name": "a19700",
+        "column_type": "DECIMAL(22,4)",
+        "description": "Tax Year 2022 IRS SOI amount field `a19700` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+      },
+      {
+        "column_name": "n20950",
+        "column_type": "DECIMAL(22,4)",
+        "description": "Tax Year 2022 IRS SOI return-count field `n20950` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+      },
+      {
+        "column_name": "a20950",
+        "column_type": "DECIMAL(22,4)",
+        "description": "Tax Year 2022 IRS SOI amount field `a20950` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+      },
+      {
+        "column_name": "n04475",
+        "column_type": "DECIMAL(22,4)",
+        "description": "Tax Year 2022 IRS SOI return-count field `n04475` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+      },
+      {
+        "column_name": "a04475",
+        "column_type": "DECIMAL(22,4)",
+        "description": "Tax Year 2022 IRS SOI amount field `a04475` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+      },
+      {
+        "column_name": "n04800",
+        "column_type": "DECIMAL(22,4)",
+        "description": "Tax Year 2022 IRS SOI return-count field `n04800` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+      },
+      {
+        "column_name": "a04800",
+        "column_type": "DECIMAL(22,4)",
+        "description": "Tax Year 2022 IRS SOI amount field `a04800` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+      },
+      {
+        "column_name": "n05800",
+        "column_type": "DECIMAL(22,4)",
+        "description": "Tax Year 2022 IRS SOI return-count field `n05800` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+      },
+      {
+        "column_name": "a05800",
+        "column_type": "DECIMAL(22,4)",
+        "description": "Tax Year 2022 IRS SOI amount field `a05800` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+      },
+      {
+        "column_name": "n09600",
+        "column_type": "DECIMAL(22,4)",
+        "description": "Tax Year 2022 IRS SOI return-count field `n09600` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+      },
+      {
+        "column_name": "a09600",
+        "column_type": "DECIMAL(22,4)",
+        "description": "Tax Year 2022 IRS SOI amount field `a09600` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+      },
+      {
+        "column_name": "n05780",
+        "column_type": "DECIMAL(22,4)",
+        "description": "Tax Year 2022 IRS SOI return-count field `n05780` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+      },
+      {
+        "column_name": "a05780",
+        "column_type": "DECIMAL(22,4)",
+        "description": "Tax Year 2022 IRS SOI amount field `a05780` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+      },
+      {
+        "column_name": "n07100",
+        "column_type": "DECIMAL(22,4)",
+        "description": "Tax Year 2022 IRS SOI return-count field `n07100` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+      },
+      {
+        "column_name": "a07100",
+        "column_type": "DECIMAL(22,4)",
+        "description": "Tax Year 2022 IRS SOI amount field `a07100` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+      },
+      {
+        "column_name": "n07300",
+        "column_type": "DECIMAL(22,4)",
+        "description": "Tax Year 2022 IRS SOI return-count field `n07300` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+      },
+      {
+        "column_name": "a07300",
+        "column_type": "DECIMAL(22,4)",
+        "description": "Tax Year 2022 IRS SOI amount field `a07300` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+      },
+      {
+        "column_name": "n07180",
+        "column_type": "DECIMAL(22,4)",
+        "description": "Tax Year 2022 IRS SOI return-count field `n07180` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+      },
+      {
+        "column_name": "a07180",
+        "column_type": "DECIMAL(22,4)",
+        "description": "Tax Year 2022 IRS SOI amount field `a07180` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+      },
+      {
+        "column_name": "n07230",
+        "column_type": "DECIMAL(22,4)",
+        "description": "Tax Year 2022 IRS SOI return-count field `n07230` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+      },
+      {
+        "column_name": "a07230",
+        "column_type": "DECIMAL(22,4)",
+        "description": "Tax Year 2022 IRS SOI amount field `a07230` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+      },
+      {
+        "column_name": "n07240",
+        "column_type": "DECIMAL(22,4)",
+        "description": "Tax Year 2022 IRS SOI return-count field `n07240` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+      },
+      {
+        "column_name": "a07240",
+        "column_type": "DECIMAL(22,4)",
+        "description": "Tax Year 2022 IRS SOI amount field `a07240` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+      },
+      {
+        "column_name": "n07225",
+        "column_type": "DECIMAL(22,4)",
+        "description": "Tax Year 2022 IRS SOI return-count field `n07225` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+      },
+      {
+        "column_name": "a07225",
+        "column_type": "DECIMAL(22,4)",
+        "description": "Tax Year 2022 IRS SOI amount field `a07225` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+      },
+      {
+        "column_name": "n07260",
+        "column_type": "DECIMAL(22,4)",
+        "description": "Tax Year 2022 IRS SOI return-count field `n07260` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+      },
+      {
+        "column_name": "a07260",
+        "column_type": "DECIMAL(22,4)",
+        "description": "Tax Year 2022 IRS SOI amount field `a07260` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+      },
+      {
+        "column_name": "n09400",
+        "column_type": "DECIMAL(22,4)",
+        "description": "Tax Year 2022 IRS SOI return-count field `n09400` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+      },
+      {
+        "column_name": "a09400",
+        "column_type": "DECIMAL(22,4)",
+        "description": "Tax Year 2022 IRS SOI amount field `a09400` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+      },
+      {
+        "column_name": "n85770",
+        "column_type": "DECIMAL(22,4)",
+        "description": "Tax Year 2022 IRS SOI return-count field `n85770` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+      },
+      {
+        "column_name": "a85770",
+        "column_type": "DECIMAL(22,4)",
+        "description": "Tax Year 2022 IRS SOI amount field `a85770` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+      },
+      {
+        "column_name": "n85775",
+        "column_type": "DECIMAL(22,4)",
+        "description": "Tax Year 2022 IRS SOI return-count field `n85775` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+      },
+      {
+        "column_name": "a85775",
+        "column_type": "DECIMAL(22,4)",
+        "description": "Tax Year 2022 IRS SOI amount field `a85775` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+      },
+      {
+        "column_name": "n10600",
+        "column_type": "DECIMAL(22,4)",
+        "description": "Tax Year 2022 IRS SOI return-count field `n10600` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+      },
+      {
+        "column_name": "a10600",
+        "column_type": "DECIMAL(22,4)",
+        "description": "Tax Year 2022 IRS SOI amount field `a10600` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+      },
+      {
+        "column_name": "n59660",
+        "column_type": "DECIMAL(22,4)",
+        "description": "Tax Year 2022 IRS SOI return-count field `n59660` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+      },
+      {
+        "column_name": "a59660",
+        "column_type": "DECIMAL(22,4)",
+        "description": "Tax Year 2022 IRS SOI amount field `a59660` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+      },
+      {
+        "column_name": "n59661",
+        "column_type": "DECIMAL(22,4)",
+        "description": "Tax Year 2022 IRS SOI return-count field `n59661` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+      },
+      {
+        "column_name": "a59661",
+        "column_type": "DECIMAL(22,4)",
+        "description": "Tax Year 2022 IRS SOI amount field `a59661` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+      },
+      {
+        "column_name": "n59662",
+        "column_type": "DECIMAL(22,4)",
+        "description": "Tax Year 2022 IRS SOI return-count field `n59662` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+      },
+      {
+        "column_name": "a59662",
+        "column_type": "DECIMAL(22,4)",
+        "description": "Tax Year 2022 IRS SOI amount field `a59662` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+      },
+      {
+        "column_name": "n59663",
+        "column_type": "DECIMAL(22,4)",
+        "description": "Tax Year 2022 IRS SOI return-count field `n59663` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+      },
+      {
+        "column_name": "a59663",
+        "column_type": "DECIMAL(22,4)",
+        "description": "Tax Year 2022 IRS SOI amount field `a59663` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+      },
+      {
+        "column_name": "n59664",
+        "column_type": "DECIMAL(22,4)",
+        "description": "Tax Year 2022 IRS SOI return-count field `n59664` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+      },
+      {
+        "column_name": "a59664",
+        "column_type": "DECIMAL(22,4)",
+        "description": "Tax Year 2022 IRS SOI amount field `a59664` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+      },
+      {
+        "column_name": "n59720",
+        "column_type": "DECIMAL(22,4)",
+        "description": "Tax Year 2022 IRS SOI return-count field `n59720` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+      },
+      {
+        "column_name": "a59720",
+        "column_type": "DECIMAL(22,4)",
+        "description": "Tax Year 2022 IRS SOI amount field `a59720` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+      },
+      {
+        "column_name": "n11070",
+        "column_type": "DECIMAL(22,4)",
+        "description": "Tax Year 2022 IRS SOI return-count field `n11070` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+      },
+      {
+        "column_name": "a11070",
+        "column_type": "DECIMAL(22,4)",
+        "description": "Tax Year 2022 IRS SOI amount field `a11070` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+      },
+      {
+        "column_name": "n10960",
+        "column_type": "DECIMAL(22,4)",
+        "description": "Tax Year 2022 IRS SOI return-count field `n10960` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+      },
+      {
+        "column_name": "a10960",
+        "column_type": "DECIMAL(22,4)",
+        "description": "Tax Year 2022 IRS SOI amount field `a10960` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+      },
+      {
+        "column_name": "n11560",
+        "column_type": "DECIMAL(22,4)",
+        "description": "Tax Year 2022 IRS SOI return-count field `n11560` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+      },
+      {
+        "column_name": "a11560",
+        "column_type": "DECIMAL(22,4)",
+        "description": "Tax Year 2022 IRS SOI amount field `a11560` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+      },
+      {
+        "column_name": "n06500",
+        "column_type": "DECIMAL(22,4)",
+        "description": "Tax Year 2022 IRS SOI return-count field `n06500` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+      },
+      {
+        "column_name": "a06500",
+        "column_type": "DECIMAL(22,4)",
+        "description": "Tax Year 2022 IRS SOI amount field `a06500` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+      },
+      {
+        "column_name": "n10300",
+        "column_type": "DECIMAL(22,4)",
+        "description": "Tax Year 2022 IRS SOI return-count field `n10300` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+      },
+      {
+        "column_name": "a10300",
+        "column_type": "DECIMAL(22,4)",
+        "description": "Tax Year 2022 IRS SOI amount field `a10300` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+      },
+      {
+        "column_name": "n85530",
+        "column_type": "DECIMAL(22,4)",
+        "description": "Tax Year 2022 IRS SOI return-count field `n85530` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+      },
+      {
+        "column_name": "a85530",
+        "column_type": "DECIMAL(22,4)",
+        "description": "Tax Year 2022 IRS SOI amount field `a85530` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+      },
+      {
+        "column_name": "n85300",
+        "column_type": "DECIMAL(22,4)",
+        "description": "Tax Year 2022 IRS SOI return-count field `n85300` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+      },
+      {
+        "column_name": "a85300",
+        "column_type": "DECIMAL(22,4)",
+        "description": "Tax Year 2022 IRS SOI amount field `a85300` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+      },
+      {
+        "column_name": "n11901",
+        "column_type": "DECIMAL(22,4)",
+        "description": "Tax Year 2022 IRS SOI return-count field `n11901` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+      },
+      {
+        "column_name": "a11901",
+        "column_type": "DECIMAL(22,4)",
+        "description": "Tax Year 2022 IRS SOI amount field `a11901` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+      },
+      {
+        "column_name": "n11900",
+        "column_type": "DECIMAL(22,4)",
+        "description": "Tax Year 2022 IRS SOI return-count field `n11900` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+      },
+      {
+        "column_name": "a11900",
+        "column_type": "DECIMAL(22,4)",
+        "description": "Tax Year 2022 IRS SOI amount field `a11900` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+      },
+      {
+        "column_name": "n11902",
+        "column_type": "DECIMAL(22,4)",
+        "description": "Tax Year 2022 IRS SOI return-count field `n11902` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+      },
+      {
+        "column_name": "a11902",
+        "column_type": "DECIMAL(22,4)",
+        "description": "Tax Year 2022 IRS SOI amount field `a11902` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+      },
+      {
+        "column_name": "n12000",
+        "column_type": "DECIMAL(22,4)",
+        "description": "Tax Year 2022 IRS SOI return-count field `n12000` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+      },
+      {
+        "column_name": "a12000",
+        "column_type": "DECIMAL(22,4)",
+        "description": "Amount of overpayment credited to next year's estimated tax in thousands of dollars."
+      }
+    ],
+    "subject": "reference",
+    "identity_columns": [
+      "source_sha256",
+      "source_member",
+      "record_number"
+    ]
+  },
+  "fjc_idb_cases": {
+    "table": "fjc_idb_cases",
+    "label": "Federal Judicial Center Integrated Database cases (PII-filtered)",
+    "summary": "Filtered civil, criminal, and appellate case records from the Federal Judicial Center Integrated Database (`cv88on_0.zip`, `cr96on_0.zip`, `ap08on.zip`). Raw case archives stay private; only approved columns and PII-redacted party labels enter Parquet (`tier = public_release_after_pii_filter`).",
+    "grain": "One filtered civil, criminal, or appellate FJC Integrated Database record. Multiple records may describe the same case.",
+    "technical_notes": "Filtered through `spicy_docs.sources.fjc_idb` before writing Parquet. Individual party names and flagged free-text cells are replaced with `[INDIVIDUAL_REDACTED]`; criminal defendant `NAME`, counsel fields, docket numbers, and unreviewed columns are excluded completely. Raw FJC ZIP archives are never placed in public evidence.",
+    "coverage": "Not a range. Pinned civil, criminal, and appellate FJC Integrated Database snapshots from the Wave B-1 archive manifest, filtered prior to Parquet creation.",
+    "kind": "not_a_range",
+    "measured_on": "2026-12-29",
+    "data_quality": null,
+    "columns": [
+      {
+        "column_name": "source_sha256",
+        "column_type": "VARCHAR",
+        "description": "SHA-256 digest of the complete original source file, including any archive wrapper."
+      },
+      {
+        "column_name": "source_url",
+        "column_type": "VARCHAR",
+        "description": "Official publisher download URL for the original file."
+      },
+      {
+        "column_name": "source_member",
+        "column_type": "VARCHAR",
+        "description": "Archive member or filename inside the original source package."
+      },
+      {
+        "column_name": "record_number",
+        "column_type": "BIGINT",
+        "description": "One-based logical row within the source member or worksheet. Header rows count as row one where present."
+      },
+      {
+        "column_name": "tier",
+        "column_type": "VARCHAR",
+        "description": "Release classification recorded by the archive manifest (`public_release_clean` or `public_release_after_pii_filter`)."
+      },
+      {
+        "column_name": "case_type",
+        "column_type": "VARCHAR",
+        "description": "Case docket family: `civil`, `criminal`, or `appellate`."
+      },
+      {
+        "column_name": "plaintiff_name",
+        "column_type": "VARCHAR",
+        "description": "Approved civil plaintiff label after PII filtering (`[INDIVIDUAL_REDACTED]` for redacted individuals)."
+      },
+      {
+        "column_name": "defendant_name",
+        "column_type": "VARCHAR",
+        "description": "Approved civil defendant label after PII filtering (`[INDIVIDUAL_REDACTED]` for redacted individuals). Always NULL for criminal records."
+      },
+      {
+        "column_name": "appellant_name",
+        "column_type": "VARCHAR",
+        "description": "Approved appellate appellant label after PII filtering (`[INDIVIDUAL_REDACTED]` for redacted individuals)."
+      },
+      {
+        "column_name": "appellee_name",
+        "column_type": "VARCHAR",
+        "description": "Approved appellate appellee label after PII filtering (`[INDIVIDUAL_REDACTED]` for redacted individuals)."
+      },
+      {
+        "column_name": "circuit",
+        "column_type": "VARCHAR",
+        "description": "Federal judicial circuit code as reported by the FJC Integrated Database."
+      },
+      {
+        "column_name": "district",
+        "column_type": "VARCHAR",
+        "description": "Federal judicial district code as reported by the FJC Integrated Database."
+      },
+      {
+        "column_name": "office",
+        "column_type": "VARCHAR",
+        "description": "District court divisional office code as reported by the FJC Integrated Database."
+      },
+      {
+        "column_name": "origin",
+        "column_type": "VARCHAR",
+        "description": "Civil case origin code as reported by the FJC Integrated Database."
+      },
+      {
+        "column_name": "nature_of_suit",
+        "column_type": "VARCHAR",
+        "description": "Nature of suit code as reported by the FJC Integrated Database."
+      },
+      {
+        "column_name": "jurisdiction",
+        "column_type": "VARCHAR",
+        "description": "Basis of federal jurisdiction code as reported by the FJC Integrated Database."
+      },
+      {
+        "column_name": "filing_judge_code",
+        "column_type": "VARCHAR",
+        "description": "Court-assigned filing judge code from the filtered source record (or `[INDIVIDUAL_REDACTED]` if flagged by the PII filter)."
+      },
+      {
+        "column_name": "filing_magistrate_code",
+        "column_type": "VARCHAR",
+        "description": "Court-assigned filing magistrate judge code from the filtered source record."
+      },
+      {
+        "column_name": "termination_judge_code",
+        "column_type": "VARCHAR",
+        "description": "Court-assigned termination judge code from the filtered source record (or `[INDIVIDUAL_REDACTED]` if flagged by the PII filter)."
+      },
+      {
+        "column_name": "termination_magistrate_code",
+        "column_type": "VARCHAR",
+        "description": "Court-assigned termination magistrate judge code from the filtered source record."
+      },
+      {
+        "column_name": "district_judge_code",
+        "column_type": "VARCHAR",
+        "description": "Lower district court judge code on appellate records from the filtered source record."
+      },
+      {
+        "column_name": "judge_code_1",
+        "column_type": "VARCHAR",
+        "description": "First appellate panel judge code from the filtered source record."
+      },
+      {
+        "column_name": "judge_code_2",
+        "column_type": "VARCHAR",
+        "description": "Second appellate panel judge code from the filtered source record."
+      },
+      {
+        "column_name": "judge_code_3",
+        "column_type": "VARCHAR",
+        "description": "Third appellate panel judge code from the filtered source record."
+      },
+      {
+        "column_name": "lower_circuit",
+        "column_type": "VARCHAR",
+        "description": "Originating lower-court circuit code on appellate records."
+      },
+      {
+        "column_name": "lower_district",
+        "column_type": "VARCHAR",
+        "description": "Originating lower-court district code on appellate records."
+      },
+      {
+        "column_name": "lower_office",
+        "column_type": "VARCHAR",
+        "description": "Originating lower-court divisional office code on appellate records."
+      },
+      {
+        "column_name": "status_code",
+        "column_type": "VARCHAR",
+        "description": "Case status code as reported by the FJC Integrated Database."
+      },
+      {
+        "column_name": "disposition",
+        "column_type": "VARCHAR",
+        "description": "Disposition code as reported by the FJC Integrated Database."
+      },
+      {
+        "column_name": "judgment",
+        "column_type": "VARCHAR",
+        "description": "Civil judgment code as reported by the FJC Integrated Database."
+      },
+      {
+        "column_name": "outcome",
+        "column_type": "VARCHAR",
+        "description": "Appellate outcome code as reported by the FJC Integrated Database."
+      },
+      {
+        "column_name": "tape_year",
+        "column_type": "VARCHAR",
+        "description": "FJC statistical tape year reported on the record."
+      },
+      {
+        "column_name": "fiscal_year",
+        "column_type": "VARCHAR",
+        "description": "Fiscal year reported on criminal records."
+      },
+      {
+        "column_name": "proceeding_code",
+        "column_type": "VARCHAR",
+        "description": "Criminal proceeding code as reported by the FJC Integrated Database."
+      },
+      {
+        "column_name": "appeal_type",
+        "column_type": "VARCHAR",
+        "description": "Appellate case type code as reported by the FJC Integrated Database."
+      },
+      {
+        "column_name": "disposition_1",
+        "column_type": "VARCHAR",
+        "description": "Criminal disposition code slot 1 as reported by the FJC Integrated Database."
+      },
+      {
+        "column_name": "disposition_2",
+        "column_type": "VARCHAR",
+        "description": "Criminal disposition code slot 2 as reported by the FJC Integrated Database."
+      },
+      {
+        "column_name": "disposition_3",
+        "column_type": "VARCHAR",
+        "description": "Criminal disposition code slot 3 as reported by the FJC Integrated Database."
+      },
+      {
+        "column_name": "disposition_4",
+        "column_type": "VARCHAR",
+        "description": "Criminal disposition code slot 4 as reported by the FJC Integrated Database."
+      },
+      {
+        "column_name": "disposition_5",
+        "column_type": "VARCHAR",
+        "description": "Criminal disposition code slot 5 as reported by the FJC Integrated Database."
+      },
+      {
+        "column_name": "filing_date",
+        "column_type": "VARCHAR",
+        "description": "Filing date string preserved in original source format (or `[INDIVIDUAL_REDACTED]` if flagged by the PII filter)."
+      },
+      {
+        "column_name": "termination_date",
+        "column_type": "VARCHAR",
+        "description": "Termination date string preserved in original source format."
+      },
+      {
+        "column_name": "proceeding_date",
+        "column_type": "VARCHAR",
+        "description": "Criminal proceeding date string preserved in original source format."
+      },
+      {
+        "column_name": "disposition_date",
+        "column_type": "VARCHAR",
+        "description": "Disposition date string preserved in original source format."
+      },
+      {
+        "column_name": "sentencing_date",
+        "column_type": "VARCHAR",
+        "description": "Criminal sentencing date string preserved in original source format."
+      },
+      {
+        "column_name": "docket_date",
+        "column_type": "VARCHAR",
+        "description": "Appellate docketing date string preserved in original source format."
+      },
+      {
+        "column_name": "appeal_date",
+        "column_type": "VARCHAR",
+        "description": "Appeal date string preserved in original source format."
+      },
+      {
+        "column_name": "hearing_date",
+        "column_type": "VARCHAR",
+        "description": "Appellate hearing date string preserved in original source format."
+      },
+      {
+        "column_name": "judgment_date",
+        "column_type": "VARCHAR",
+        "description": "Judgment date string preserved in original source format."
+      },
+      {
+        "column_name": "lower_docket_date",
+        "column_type": "VARCHAR",
+        "description": "Lower-court docketing date string preserved in original source format."
+      },
+      {
+        "column_name": "transfer_date",
+        "column_type": "VARCHAR",
+        "description": "Case transfer date string preserved in original source format."
+      },
+      {
+        "column_name": "trial_start_date",
+        "column_type": "VARCHAR",
+        "description": "Trial start date string preserved in original source format."
+      },
+      {
+        "column_name": "trial_end_date",
+        "column_type": "VARCHAR",
+        "description": "Trial end date string preserved in original source format."
+      }
+    ],
+    "subject": "courts",
+    "identity_columns": [
+      "source_sha256",
+      "source_member",
+      "record_number"
+    ]
+  },
   "state_business_charters": {
     "table": "state_business_charters",
     "label": "U.S. state business charters",

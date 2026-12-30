@@ -1,0 +1,5050 @@
+{
+  "apiVersion": "v3.2.0",
+  "kind": "DataContract",
+  "id": "urn:spicy-regs:odcs:family:accountability-wave-b1",
+  "version": "1.0.0",
+  "name": "spicy-regs accountability-wave-b1",
+  "status": "active",
+  "domain": "spicygov",
+  "dataProduct": "spicygov",
+  "description": {
+    "purpose": "Deterministic ODCS v3.2.0 DataContract for spicy-regs publication family 'accountability-wave-b1' (8 table(s)), targeting DDK domain 'spicygov'.",
+    "usage": "Verify Parquet Arrow schema parity before publishing or consuming generations."
+  },
+  "tags": [
+    "ddk-domain:spicygov",
+    "ddk-secondary-domain:spicycongress",
+    "ddk-secondary-domain:RefSpec",
+    "ddk-secondary-domain:SpicyEntities",
+    "family:accountability-wave-b1",
+    "subject:courts",
+    "subject:reference",
+    "subject:spending"
+  ],
+  "schema": [
+    {
+      "id": "census_gov_units",
+      "name": "census_gov_units",
+      "physicalName": "census_gov_units.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "Census 2022 Census of Governments units",
+      "description": "2022 Census of Governments directory of general-purpose, special-district, and school-district government units across all workbook sheets, including inactive units.",
+      "properties": [
+        {
+          "name": "source_sha256",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "SHA-256 digest of the complete original source file, including any archive wrapper."
+        },
+        {
+          "name": "source_url",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Official publisher download URL for the original file."
+        },
+        {
+          "name": "source_member",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 2,
+          "description": "Archive member or filename inside the original source package."
+        },
+        {
+          "name": "record_number",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 4,
+          "description": "One-based logical row within the source member or worksheet. Header rows count as row one where present."
+        },
+        {
+          "name": "tier",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Release classification recorded by the archive manifest (`public_release_clean` or `public_release_after_pii_filter`)."
+        },
+        {
+          "name": "source_sheet",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 3,
+          "description": "Worksheet name inside `Govt_Units_2022_Final.xlsx`."
+        },
+        {
+          "name": "census_id_pid6",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Six-character Census PID6 government unit identifier as text."
+        },
+        {
+          "name": "census_id_gidid",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Census GIDID government unit identifier as text."
+        },
+        {
+          "name": "unit_name",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Official government unit name from the workbook."
+        },
+        {
+          "name": "state_raw",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "State postal abbreviation as printed in the workbook."
+        },
+        {
+          "name": "state_abbr",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Validated two-letter state or territory postal abbreviation."
+        },
+        {
+          "name": "state_fips_raw",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Original state FIPS code string from the workbook."
+        },
+        {
+          "name": "county_code_raw",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Original county FIPS code string from the workbook."
+        },
+        {
+          "name": "county_fips",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Five-character RefSpec `county-fips-2022` join key, or NULL when statewide or unmapped."
+        },
+        {
+          "name": "is_active",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Source active-status flag (for example `Y` for active)."
+        },
+        {
+          "name": "county_area_name",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "County or equivalent area name reported by Census."
+        },
+        {
+          "name": "unit_type",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Government unit type label reported by Census."
+        },
+        {
+          "name": "fips_place",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Five-digit FIPS place code as text when reported."
+        },
+        {
+          "name": "population",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Source population figure preserved as text."
+        },
+        {
+          "name": "population_year",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Reference year for `population` preserved as text."
+        },
+        {
+          "name": "function_name",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Special district function label when reported."
+        },
+        {
+          "name": "enrollment",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "School district enrollment figure preserved as text."
+        },
+        {
+          "name": "enrollment_year",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Reference year for `enrollment` preserved as text."
+        },
+        {
+          "name": "school_level_description",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "School level description when reported."
+        },
+        {
+          "name": "withheld_fields",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Comma-separated source field names withheld by the reader, in reader order."
+        }
+      ],
+      "dataGranularityDescription": "One 2022 government unit worksheet row, including inactive units.",
+      "tags": [
+        "subject:reference",
+        "coverage:not_a_range"
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "9662d19fcf8223e8f67960bc94c5b0b8c093f8bac43a137774a5a9a23e1bb29b"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Parsed via `spicy_docs.sources.census_gov_units`. Use `source_sheet` to distinguish government unit sheets and `is_active` to filter active versus inactive units."
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "source_sha256",
+            "source_member",
+            "source_sheet",
+            "record_number"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "college_scorecard_institutions",
+      "name": "college_scorecard_institutions",
+      "physicalName": "college_scorecard_institutions.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "U.S. Department of Education College Scorecard institutions",
+      "description": "Institution-level snapshot from the Department of Education College Scorecard (`Most-Recent-Cohorts-Institution_05192025.zip`), keeping literal `NULL` and `PrivacySuppressed` strings and leading zeroes intact.",
+      "properties": [
+        {
+          "name": "source_sha256",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "SHA-256 digest of the complete original source file, including any archive wrapper."
+        },
+        {
+          "name": "source_url",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Official publisher download URL for the original file."
+        },
+        {
+          "name": "source_member",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 2,
+          "description": "Archive member or filename inside the original source package."
+        },
+        {
+          "name": "record_number",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 3,
+          "description": "One-based logical row within the source member or worksheet. Header rows count as row one where present."
+        },
+        {
+          "name": "tier",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Release classification recorded by the archive manifest (`public_release_clean` or `public_release_after_pii_filter`)."
+        },
+        {
+          "name": "unitid_raw",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Original `UNITID` string from the Scorecard CSV (may include branch suffixes)."
+        },
+        {
+          "name": "ipeds_unitid",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Validated RefSpec `ipeds-unitid` identifier, or NULL when `unitid_raw` does not match the pattern."
+        },
+        {
+          "name": "opeid_raw",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Original `OPEID` string from the Scorecard CSV, preserving leading zeroes and literal `NULL`."
+        },
+        {
+          "name": "opeid",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Validated RefSpec `opeid` identifier, or NULL when `opeid_raw` does not match the pattern."
+        },
+        {
+          "name": "institution_name",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Institution name (`INSTNM`) as reported by the Department of Education."
+        },
+        {
+          "name": "state_raw",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "State or territory abbreviation (`STABBR`) as reported in the CSV."
+        },
+        {
+          "name": "state_abbr",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Validated two-letter state or territory postal abbreviation."
+        },
+        {
+          "name": "zip_raw",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Original `ZIP` string from the Scorecard CSV (may include ZIP+4 or literal `NULL`)."
+        },
+        {
+          "name": "zip5",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Five-digit postal ZIP extracted from `zip_raw`, excluding summary codes `00000` and `99999`."
+        },
+        {
+          "name": "city",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "City name (`CITY`) as reported in the CSV."
+        },
+        {
+          "name": "st_fips",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "State FIPS code (`ST_FIPS`) as text."
+        },
+        {
+          "name": "control",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Institution control code (`CONTROL`: public, private nonprofit, or private for-profit) preserved as text."
+        },
+        {
+          "name": "ugds",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Undergraduate enrollment (`UGDS`) preserved as text, keeping `NULL` and `PrivacySuppressed` verbatim."
+        },
+        {
+          "name": "costt4_a",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Average annual cost of attendance for academic-year institutions (`COSTT4_A`) preserved as text."
+        },
+        {
+          "name": "costt4_p",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Average annual cost of attendance for program-year institutions (`COSTT4_P`) preserved as text."
+        },
+        {
+          "name": "tuitionfee_in",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "In-state tuition and fees (`TUITIONFEE_IN`) preserved as text."
+        },
+        {
+          "name": "tuitionfee_out",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Out-of-state tuition and fees (`TUITIONFEE_OUT`) preserved as text."
+        },
+        {
+          "name": "npt4_pub",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Average net price for public institutions (`NPT4_PUB`) preserved as text."
+        },
+        {
+          "name": "npt4_priv",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Average net price for private institutions (`NPT4_PRIV`) preserved as text."
+        },
+        {
+          "name": "debt_mdn",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Median student debt (`DEBT_MDN`) preserved as text, keeping `NULL` and `PrivacySuppressed` verbatim."
+        },
+        {
+          "name": "grad_debt_mdn",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Median student debt for graduates (`GRAD_DEBT_MDN`) preserved as text."
+        },
+        {
+          "name": "md_earn_wne_p10",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Median earnings 10 years after entry (`MD_EARN_WNE_P10`) preserved as text."
+        },
+        {
+          "name": "withheld_fields",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Comma-separated source field names withheld by the reader, in reader order."
+        }
+      ],
+      "dataGranularityDescription": "One institution or branch row in the pinned College Scorecard institution CSV.",
+      "tags": [
+        "subject:reference",
+        "coverage:not_a_range"
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "bdb225115ea512e50e92b8b423c45ba76a1cef659f85831f768d417757ad0640"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Parsed via `spicy_docs.sources.college_scorecard`. Values outside the RefSpec pattern for `ipeds_unitid`, `opeid`, or 5-digit postal `zip5` leave the normalized join key null while retaining the raw source string."
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "source_sha256",
+            "source_member",
+            "record_number"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "fjc_idb_cases",
+      "name": "fjc_idb_cases",
+      "physicalName": "fjc_idb_cases.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "Federal Judicial Center Integrated Database cases (PII-filtered)",
+      "description": "Filtered civil, criminal, and appellate case records from the Federal Judicial Center Integrated Database (`cv88on_0.zip`, `cr96on_0.zip`, `ap08on.zip`). Raw case archives stay private; only approved columns and PII-redacted party labels enter Parquet (`tier = public_release_after_pii_filter`).",
+      "properties": [
+        {
+          "name": "source_sha256",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "SHA-256 digest of the complete original source file, including any archive wrapper."
+        },
+        {
+          "name": "source_url",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Official publisher download URL for the original file."
+        },
+        {
+          "name": "source_member",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 2,
+          "description": "Archive member or filename inside the original source package."
+        },
+        {
+          "name": "record_number",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 3,
+          "description": "One-based logical row within the source member or worksheet. Header rows count as row one where present."
+        },
+        {
+          "name": "tier",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Release classification recorded by the archive manifest (`public_release_clean` or `public_release_after_pii_filter`)."
+        },
+        {
+          "name": "case_type",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Case docket family: `civil`, `criminal`, or `appellate`."
+        },
+        {
+          "name": "plaintiff_name",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Approved civil plaintiff label after PII filtering (`[INDIVIDUAL_REDACTED]` for redacted individuals)."
+        },
+        {
+          "name": "defendant_name",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Approved civil defendant label after PII filtering (`[INDIVIDUAL_REDACTED]` for redacted individuals). Always NULL for criminal records."
+        },
+        {
+          "name": "appellant_name",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Approved appellate appellant label after PII filtering (`[INDIVIDUAL_REDACTED]` for redacted individuals)."
+        },
+        {
+          "name": "appellee_name",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Approved appellate appellee label after PII filtering (`[INDIVIDUAL_REDACTED]` for redacted individuals)."
+        },
+        {
+          "name": "circuit",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Federal judicial circuit code as reported by the FJC Integrated Database."
+        },
+        {
+          "name": "district",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Federal judicial district code as reported by the FJC Integrated Database."
+        },
+        {
+          "name": "office",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "District court divisional office code as reported by the FJC Integrated Database."
+        },
+        {
+          "name": "origin",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Civil case origin code as reported by the FJC Integrated Database."
+        },
+        {
+          "name": "nature_of_suit",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Nature of suit code as reported by the FJC Integrated Database."
+        },
+        {
+          "name": "jurisdiction",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Basis of federal jurisdiction code as reported by the FJC Integrated Database."
+        },
+        {
+          "name": "filing_judge_code",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Court-assigned filing judge code from the filtered source record (or `[INDIVIDUAL_REDACTED]` if flagged by the PII filter)."
+        },
+        {
+          "name": "filing_magistrate_code",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Court-assigned filing magistrate judge code from the filtered source record."
+        },
+        {
+          "name": "termination_judge_code",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Court-assigned termination judge code from the filtered source record (or `[INDIVIDUAL_REDACTED]` if flagged by the PII filter)."
+        },
+        {
+          "name": "termination_magistrate_code",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Court-assigned termination magistrate judge code from the filtered source record."
+        },
+        {
+          "name": "district_judge_code",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Lower district court judge code on appellate records from the filtered source record."
+        },
+        {
+          "name": "judge_code_1",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "First appellate panel judge code from the filtered source record."
+        },
+        {
+          "name": "judge_code_2",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Second appellate panel judge code from the filtered source record."
+        },
+        {
+          "name": "judge_code_3",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Third appellate panel judge code from the filtered source record."
+        },
+        {
+          "name": "lower_circuit",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Originating lower-court circuit code on appellate records."
+        },
+        {
+          "name": "lower_district",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Originating lower-court district code on appellate records."
+        },
+        {
+          "name": "lower_office",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Originating lower-court divisional office code on appellate records."
+        },
+        {
+          "name": "status_code",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Case status code as reported by the FJC Integrated Database."
+        },
+        {
+          "name": "disposition",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Disposition code as reported by the FJC Integrated Database."
+        },
+        {
+          "name": "judgment",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Civil judgment code as reported by the FJC Integrated Database."
+        },
+        {
+          "name": "outcome",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Appellate outcome code as reported by the FJC Integrated Database."
+        },
+        {
+          "name": "tape_year",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "FJC statistical tape year reported on the record."
+        },
+        {
+          "name": "fiscal_year",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Fiscal year reported on criminal records."
+        },
+        {
+          "name": "proceeding_code",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Criminal proceeding code as reported by the FJC Integrated Database."
+        },
+        {
+          "name": "appeal_type",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Appellate case type code as reported by the FJC Integrated Database."
+        },
+        {
+          "name": "disposition_1",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Criminal disposition code slot 1 as reported by the FJC Integrated Database."
+        },
+        {
+          "name": "disposition_2",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Criminal disposition code slot 2 as reported by the FJC Integrated Database."
+        },
+        {
+          "name": "disposition_3",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Criminal disposition code slot 3 as reported by the FJC Integrated Database."
+        },
+        {
+          "name": "disposition_4",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Criminal disposition code slot 4 as reported by the FJC Integrated Database."
+        },
+        {
+          "name": "disposition_5",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Criminal disposition code slot 5 as reported by the FJC Integrated Database."
+        },
+        {
+          "name": "filing_date",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Filing date string preserved in original source format (or `[INDIVIDUAL_REDACTED]` if flagged by the PII filter)."
+        },
+        {
+          "name": "termination_date",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Termination date string preserved in original source format."
+        },
+        {
+          "name": "proceeding_date",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Criminal proceeding date string preserved in original source format."
+        },
+        {
+          "name": "disposition_date",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Disposition date string preserved in original source format."
+        },
+        {
+          "name": "sentencing_date",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Criminal sentencing date string preserved in original source format."
+        },
+        {
+          "name": "docket_date",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Appellate docketing date string preserved in original source format."
+        },
+        {
+          "name": "appeal_date",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Appeal date string preserved in original source format."
+        },
+        {
+          "name": "hearing_date",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Appellate hearing date string preserved in original source format."
+        },
+        {
+          "name": "judgment_date",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Judgment date string preserved in original source format."
+        },
+        {
+          "name": "lower_docket_date",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Lower-court docketing date string preserved in original source format."
+        },
+        {
+          "name": "transfer_date",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Case transfer date string preserved in original source format."
+        },
+        {
+          "name": "trial_start_date",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Trial start date string preserved in original source format."
+        },
+        {
+          "name": "trial_end_date",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Trial end date string preserved in original source format."
+        }
+      ],
+      "dataGranularityDescription": "One filtered civil, criminal, or appellate FJC Integrated Database record. Multiple records may describe the same case.",
+      "tags": [
+        "subject:courts",
+        "coverage:not_a_range"
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "e7c9b78d70c63d2f989b468a445f0248a9eb08bb2e0a51e8e801a60d72a35abb"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Filtered through `spicy_docs.sources.fjc_idb` before writing Parquet. Individual party names and flagged free-text cells are replaced with `[INDIVIDUAL_REDACTED]`; criminal defendant `NAME`, counsel fields, docket numbers, and unreviewed columns are excluded completely. Raw FJC ZIP archives are never placed in public evidence."
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "source_sha256",
+            "source_member",
+            "record_number"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "house_cpf_earmarks",
+      "name": "house_cpf_earmarks",
+      "physicalName": "house_cpf_earmarks.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "House Community Project Funding requests and awards (FY 2027)",
+      "description": "FY 2027 House Appropriations Community Project Funding requests and House bill awards from the consolidated spreadsheets, with `kind` distinguishing requests from awards and withheld personal contact fields omitted.",
+      "properties": [
+        {
+          "name": "source_sha256",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "SHA-256 digest of the complete original source file, including any archive wrapper."
+        },
+        {
+          "name": "source_url",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Official publisher download URL for the original file."
+        },
+        {
+          "name": "source_member",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 2,
+          "description": "Archive member or filename inside the original source package."
+        },
+        {
+          "name": "record_number",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 4,
+          "description": "One-based logical row within the source member or worksheet. Header rows count as row one where present."
+        },
+        {
+          "name": "tier",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Release classification recorded by the archive manifest (`public_release_clean` or `public_release_after_pii_filter`)."
+        },
+        {
+          "name": "source_sheet",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 3,
+          "description": "Worksheet name inside the original Excel workbook."
+        },
+        {
+          "name": "kind",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Record kind: `requests` for member requests or `awards` for House bill awards."
+        },
+        {
+          "name": "member",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Requesting House member name(s) as printed in the workbook."
+        },
+        {
+          "name": "party",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Party label as printed in the workbook."
+        },
+        {
+          "name": "district_raw",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Original congressional district string before normalization."
+        },
+        {
+          "name": "state_abbr",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Two-letter state or territory postal abbreviation when validated against RefSpec `state-abbr`."
+        },
+        {
+          "name": "cd_code",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Two-digit congressional district code within `state_abbr` when parsed from `district_raw`."
+        },
+        {
+          "name": "agency_name",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Federal agency label reported in the award workbook (NULL on request rows)."
+        },
+        {
+          "name": "recipient_name",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Recipient organization label; NULL when withheld by the reader."
+        },
+        {
+          "name": "project",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Project title or description as printed in the workbook."
+        },
+        {
+          "name": "location",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Project state or location text from the award workbook."
+        },
+        {
+          "name": "subcommittee",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "House Appropriations subcommittee from the request workbook."
+        },
+        {
+          "name": "bill",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Appropriations bill label from the award workbook."
+        },
+        {
+          "name": "account",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Appropriations account label from the award workbook."
+        },
+        {
+          "name": "withheld_fields",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Comma-separated source field names withheld by the reader, in reader order."
+        },
+        {
+          "name": "fiscal_year",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i32"
+          },
+          "physicalType": "Int32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "INTEGER"
+            }
+          ],
+          "description": "Federal fiscal year for the workbook (`2027`)."
+        },
+        {
+          "name": "amount",
+          "logicalType": "number",
+          "physicalType": "decimal128(24,2)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(24,2)"
+            }
+          ],
+          "description": "Requested or House bill award dollar amount as a fixed-precision decimal."
+        }
+      ],
+      "dataGranularityDescription": "One FY 2027 Community Project Funding request or House bill award worksheet row.",
+      "tags": [
+        "subject:spending",
+        "coverage:not_a_range"
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "343b94f3d65fa1c96dc0e833c26f53539dbc59b953565e56476a8e7bf5356397"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Parsed from the two pinned FY 2027 House Appropriations Excel workbooks via `spicy_docs.sources.house_earmarks`. Reader-withheld fields (such as individual contact details or redacted recipient entries) are recorded by name in `withheld_fields`."
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "source_sha256",
+            "source_member",
+            "source_sheet",
+            "record_number"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "irs_soi_zip_agi",
+      "name": "irs_soi_zip_agi",
+      "physicalName": "irs_soi_zip_agi.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "IRS Statistics of Income by ZIP code and AGI bracket (2022)",
+      "description": "Tax Year 2022 IRS Statistics of Income individual tax return aggregates by five-digit ZIP code (or summary codes `00000` and `99999`) and adjusted gross income bracket, keeping all 161 SOI measures in original IRS units.",
+      "properties": [
+        {
+          "name": "source_sha256",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "SHA-256 digest of the complete original source file, including any archive wrapper."
+        },
+        {
+          "name": "source_url",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Official publisher download URL for the original file."
+        },
+        {
+          "name": "source_member",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 2,
+          "description": "Archive member or filename inside the original source package."
+        },
+        {
+          "name": "record_number",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 3,
+          "description": "One-based logical row within the source member or worksheet. Header rows count as row one where present."
+        },
+        {
+          "name": "tier",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Release classification recorded by the archive manifest (`public_release_clean` or `public_release_after_pii_filter`)."
+        },
+        {
+          "name": "state_fips",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Two-digit validated state FIPS code."
+        },
+        {
+          "name": "state_abbr",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Two-letter validated state postal abbreviation."
+        },
+        {
+          "name": "zip_raw",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Five-character ZIP or IRS summary code (`00000` statewide total, `99999` suppressed/other) as reported."
+        },
+        {
+          "name": "zip5",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Five-digit postal ZIP code, excluding summary codes `00000` and `99999`. Does not identify a Census ZCTA."
+        },
+        {
+          "name": "agi_stub",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "IRS adjusted gross income bracket code (`1` through `6`)."
+        },
+        {
+          "name": "tax_year",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i32"
+          },
+          "physicalType": "Int32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "INTEGER"
+            }
+          ],
+          "description": "Tax year (`2022`)."
+        },
+        {
+          "name": "n1",
+          "logicalType": "number",
+          "physicalType": "decimal128(22,4)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(22,4)"
+            }
+          ],
+          "description": "Number of individual income tax returns filed in this ZIP code and AGI bracket."
+        },
+        {
+          "name": "mars1",
+          "logicalType": "number",
+          "physicalType": "decimal128(22,4)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(22,4)"
+            }
+          ],
+          "description": "Number of returns with single filing status."
+        },
+        {
+          "name": "mars2",
+          "logicalType": "number",
+          "physicalType": "decimal128(22,4)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(22,4)"
+            }
+          ],
+          "description": "Number of returns with married filing jointly status."
+        },
+        {
+          "name": "mars4",
+          "logicalType": "number",
+          "physicalType": "decimal128(22,4)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(22,4)"
+            }
+          ],
+          "description": "Number of returns with head of household filing status."
+        },
+        {
+          "name": "elf",
+          "logicalType": "number",
+          "physicalType": "decimal128(22,4)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(22,4)"
+            }
+          ],
+          "description": "Tax Year 2022 IRS SOI field `elf` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+        },
+        {
+          "name": "cprep",
+          "logicalType": "number",
+          "physicalType": "decimal128(22,4)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(22,4)"
+            }
+          ],
+          "description": "Tax Year 2022 IRS SOI field `cprep` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+        },
+        {
+          "name": "prep",
+          "logicalType": "number",
+          "physicalType": "decimal128(22,4)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(22,4)"
+            }
+          ],
+          "description": "Tax Year 2022 IRS SOI field `prep` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+        },
+        {
+          "name": "dir_dep",
+          "logicalType": "number",
+          "physicalType": "decimal128(22,4)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(22,4)"
+            }
+          ],
+          "description": "Tax Year 2022 IRS SOI field `dir_dep` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+        },
+        {
+          "name": "vrtcrind",
+          "logicalType": "number",
+          "physicalType": "decimal128(22,4)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(22,4)"
+            }
+          ],
+          "description": "Tax Year 2022 IRS SOI field `vrtcrind` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+        },
+        {
+          "name": "n2",
+          "logicalType": "number",
+          "physicalType": "decimal128(22,4)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(22,4)"
+            }
+          ],
+          "description": "Tax Year 2022 IRS SOI return-count field `n2` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+        },
+        {
+          "name": "total_vita",
+          "logicalType": "number",
+          "physicalType": "decimal128(22,4)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(22,4)"
+            }
+          ],
+          "description": "Tax Year 2022 IRS SOI field `total_vita` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+        },
+        {
+          "name": "vita",
+          "logicalType": "number",
+          "physicalType": "decimal128(22,4)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(22,4)"
+            }
+          ],
+          "description": "Tax Year 2022 IRS SOI field `vita` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+        },
+        {
+          "name": "tce",
+          "logicalType": "number",
+          "physicalType": "decimal128(22,4)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(22,4)"
+            }
+          ],
+          "description": "Tax Year 2022 IRS SOI field `tce` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+        },
+        {
+          "name": "vita_eic",
+          "logicalType": "number",
+          "physicalType": "decimal128(22,4)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(22,4)"
+            }
+          ],
+          "description": "Tax Year 2022 IRS SOI field `vita_eic` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+        },
+        {
+          "name": "rac",
+          "logicalType": "number",
+          "physicalType": "decimal128(22,4)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(22,4)"
+            }
+          ],
+          "description": "Tax Year 2022 IRS SOI field `rac` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+        },
+        {
+          "name": "elderly",
+          "logicalType": "number",
+          "physicalType": "decimal128(22,4)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(22,4)"
+            }
+          ],
+          "description": "Tax Year 2022 IRS SOI field `elderly` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+        },
+        {
+          "name": "a00100",
+          "logicalType": "number",
+          "physicalType": "decimal128(22,4)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(22,4)"
+            }
+          ],
+          "description": "Adjusted gross income amount in thousands of dollars."
+        },
+        {
+          "name": "n02650",
+          "logicalType": "number",
+          "physicalType": "decimal128(22,4)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(22,4)"
+            }
+          ],
+          "description": "Tax Year 2022 IRS SOI return-count field `n02650` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+        },
+        {
+          "name": "a02650",
+          "logicalType": "number",
+          "physicalType": "decimal128(22,4)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(22,4)"
+            }
+          ],
+          "description": "Tax Year 2022 IRS SOI amount field `a02650` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+        },
+        {
+          "name": "n00200",
+          "logicalType": "number",
+          "physicalType": "decimal128(22,4)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(22,4)"
+            }
+          ],
+          "description": "Tax Year 2022 IRS SOI return-count field `n00200` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+        },
+        {
+          "name": "a00200",
+          "logicalType": "number",
+          "physicalType": "decimal128(22,4)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(22,4)"
+            }
+          ],
+          "description": "Tax Year 2022 IRS SOI amount field `a00200` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+        },
+        {
+          "name": "n00300",
+          "logicalType": "number",
+          "physicalType": "decimal128(22,4)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(22,4)"
+            }
+          ],
+          "description": "Tax Year 2022 IRS SOI return-count field `n00300` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+        },
+        {
+          "name": "a00300",
+          "logicalType": "number",
+          "physicalType": "decimal128(22,4)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(22,4)"
+            }
+          ],
+          "description": "Tax Year 2022 IRS SOI amount field `a00300` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+        },
+        {
+          "name": "n00400",
+          "logicalType": "number",
+          "physicalType": "decimal128(22,4)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(22,4)"
+            }
+          ],
+          "description": "Tax Year 2022 IRS SOI return-count field `n00400` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+        },
+        {
+          "name": "a00400",
+          "logicalType": "number",
+          "physicalType": "decimal128(22,4)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(22,4)"
+            }
+          ],
+          "description": "Tax Year 2022 IRS SOI amount field `a00400` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+        },
+        {
+          "name": "n00600",
+          "logicalType": "number",
+          "physicalType": "decimal128(22,4)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(22,4)"
+            }
+          ],
+          "description": "Tax Year 2022 IRS SOI return-count field `n00600` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+        },
+        {
+          "name": "a00600",
+          "logicalType": "number",
+          "physicalType": "decimal128(22,4)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(22,4)"
+            }
+          ],
+          "description": "Tax Year 2022 IRS SOI amount field `a00600` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+        },
+        {
+          "name": "n00650",
+          "logicalType": "number",
+          "physicalType": "decimal128(22,4)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(22,4)"
+            }
+          ],
+          "description": "Tax Year 2022 IRS SOI return-count field `n00650` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+        },
+        {
+          "name": "a00650",
+          "logicalType": "number",
+          "physicalType": "decimal128(22,4)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(22,4)"
+            }
+          ],
+          "description": "Tax Year 2022 IRS SOI amount field `a00650` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+        },
+        {
+          "name": "n00700",
+          "logicalType": "number",
+          "physicalType": "decimal128(22,4)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(22,4)"
+            }
+          ],
+          "description": "Tax Year 2022 IRS SOI return-count field `n00700` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+        },
+        {
+          "name": "a00700",
+          "logicalType": "number",
+          "physicalType": "decimal128(22,4)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(22,4)"
+            }
+          ],
+          "description": "Tax Year 2022 IRS SOI amount field `a00700` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+        },
+        {
+          "name": "n00900",
+          "logicalType": "number",
+          "physicalType": "decimal128(22,4)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(22,4)"
+            }
+          ],
+          "description": "Tax Year 2022 IRS SOI return-count field `n00900` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+        },
+        {
+          "name": "a00900",
+          "logicalType": "number",
+          "physicalType": "decimal128(22,4)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(22,4)"
+            }
+          ],
+          "description": "Tax Year 2022 IRS SOI amount field `a00900` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+        },
+        {
+          "name": "n01000",
+          "logicalType": "number",
+          "physicalType": "decimal128(22,4)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(22,4)"
+            }
+          ],
+          "description": "Tax Year 2022 IRS SOI return-count field `n01000` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+        },
+        {
+          "name": "a01000",
+          "logicalType": "number",
+          "physicalType": "decimal128(22,4)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(22,4)"
+            }
+          ],
+          "description": "Tax Year 2022 IRS SOI amount field `a01000` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+        },
+        {
+          "name": "n01400",
+          "logicalType": "number",
+          "physicalType": "decimal128(22,4)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(22,4)"
+            }
+          ],
+          "description": "Tax Year 2022 IRS SOI return-count field `n01400` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+        },
+        {
+          "name": "a01400",
+          "logicalType": "number",
+          "physicalType": "decimal128(22,4)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(22,4)"
+            }
+          ],
+          "description": "Tax Year 2022 IRS SOI amount field `a01400` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+        },
+        {
+          "name": "n01700",
+          "logicalType": "number",
+          "physicalType": "decimal128(22,4)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(22,4)"
+            }
+          ],
+          "description": "Tax Year 2022 IRS SOI return-count field `n01700` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+        },
+        {
+          "name": "a01700",
+          "logicalType": "number",
+          "physicalType": "decimal128(22,4)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(22,4)"
+            }
+          ],
+          "description": "Tax Year 2022 IRS SOI amount field `a01700` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+        },
+        {
+          "name": "schf",
+          "logicalType": "number",
+          "physicalType": "decimal128(22,4)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(22,4)"
+            }
+          ],
+          "description": "Tax Year 2022 IRS SOI field `schf` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+        },
+        {
+          "name": "n02300",
+          "logicalType": "number",
+          "physicalType": "decimal128(22,4)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(22,4)"
+            }
+          ],
+          "description": "Tax Year 2022 IRS SOI return-count field `n02300` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+        },
+        {
+          "name": "a02300",
+          "logicalType": "number",
+          "physicalType": "decimal128(22,4)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(22,4)"
+            }
+          ],
+          "description": "Tax Year 2022 IRS SOI amount field `a02300` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+        },
+        {
+          "name": "n02500",
+          "logicalType": "number",
+          "physicalType": "decimal128(22,4)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(22,4)"
+            }
+          ],
+          "description": "Tax Year 2022 IRS SOI return-count field `n02500` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+        },
+        {
+          "name": "a02500",
+          "logicalType": "number",
+          "physicalType": "decimal128(22,4)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(22,4)"
+            }
+          ],
+          "description": "Tax Year 2022 IRS SOI amount field `a02500` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+        },
+        {
+          "name": "n26270",
+          "logicalType": "number",
+          "physicalType": "decimal128(22,4)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(22,4)"
+            }
+          ],
+          "description": "Tax Year 2022 IRS SOI return-count field `n26270` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+        },
+        {
+          "name": "a26270",
+          "logicalType": "number",
+          "physicalType": "decimal128(22,4)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(22,4)"
+            }
+          ],
+          "description": "Tax Year 2022 IRS SOI amount field `a26270` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+        },
+        {
+          "name": "n25870",
+          "logicalType": "number",
+          "physicalType": "decimal128(22,4)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(22,4)"
+            }
+          ],
+          "description": "Tax Year 2022 IRS SOI return-count field `n25870` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+        },
+        {
+          "name": "a25870",
+          "logicalType": "number",
+          "physicalType": "decimal128(22,4)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(22,4)"
+            }
+          ],
+          "description": "Tax Year 2022 IRS SOI amount field `a25870` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+        },
+        {
+          "name": "n02900",
+          "logicalType": "number",
+          "physicalType": "decimal128(22,4)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(22,4)"
+            }
+          ],
+          "description": "Tax Year 2022 IRS SOI return-count field `n02900` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+        },
+        {
+          "name": "a02900",
+          "logicalType": "number",
+          "physicalType": "decimal128(22,4)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(22,4)"
+            }
+          ],
+          "description": "Tax Year 2022 IRS SOI amount field `a02900` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+        },
+        {
+          "name": "n03220",
+          "logicalType": "number",
+          "physicalType": "decimal128(22,4)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(22,4)"
+            }
+          ],
+          "description": "Tax Year 2022 IRS SOI return-count field `n03220` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+        },
+        {
+          "name": "a03220",
+          "logicalType": "number",
+          "physicalType": "decimal128(22,4)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(22,4)"
+            }
+          ],
+          "description": "Tax Year 2022 IRS SOI amount field `a03220` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+        },
+        {
+          "name": "n03300",
+          "logicalType": "number",
+          "physicalType": "decimal128(22,4)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(22,4)"
+            }
+          ],
+          "description": "Tax Year 2022 IRS SOI return-count field `n03300` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+        },
+        {
+          "name": "a03300",
+          "logicalType": "number",
+          "physicalType": "decimal128(22,4)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(22,4)"
+            }
+          ],
+          "description": "Tax Year 2022 IRS SOI amount field `a03300` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+        },
+        {
+          "name": "n03270",
+          "logicalType": "number",
+          "physicalType": "decimal128(22,4)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(22,4)"
+            }
+          ],
+          "description": "Tax Year 2022 IRS SOI return-count field `n03270` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+        },
+        {
+          "name": "a03270",
+          "logicalType": "number",
+          "physicalType": "decimal128(22,4)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(22,4)"
+            }
+          ],
+          "description": "Tax Year 2022 IRS SOI amount field `a03270` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+        },
+        {
+          "name": "n03150",
+          "logicalType": "number",
+          "physicalType": "decimal128(22,4)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(22,4)"
+            }
+          ],
+          "description": "Tax Year 2022 IRS SOI return-count field `n03150` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+        },
+        {
+          "name": "a03150",
+          "logicalType": "number",
+          "physicalType": "decimal128(22,4)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(22,4)"
+            }
+          ],
+          "description": "Tax Year 2022 IRS SOI amount field `a03150` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+        },
+        {
+          "name": "n03210",
+          "logicalType": "number",
+          "physicalType": "decimal128(22,4)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(22,4)"
+            }
+          ],
+          "description": "Tax Year 2022 IRS SOI return-count field `n03210` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+        },
+        {
+          "name": "a03210",
+          "logicalType": "number",
+          "physicalType": "decimal128(22,4)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(22,4)"
+            }
+          ],
+          "description": "Tax Year 2022 IRS SOI amount field `a03210` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+        },
+        {
+          "name": "n04450",
+          "logicalType": "number",
+          "physicalType": "decimal128(22,4)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(22,4)"
+            }
+          ],
+          "description": "Tax Year 2022 IRS SOI return-count field `n04450` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+        },
+        {
+          "name": "a04450",
+          "logicalType": "number",
+          "physicalType": "decimal128(22,4)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(22,4)"
+            }
+          ],
+          "description": "Tax Year 2022 IRS SOI amount field `a04450` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+        },
+        {
+          "name": "n04100",
+          "logicalType": "number",
+          "physicalType": "decimal128(22,4)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(22,4)"
+            }
+          ],
+          "description": "Tax Year 2022 IRS SOI return-count field `n04100` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+        },
+        {
+          "name": "a04100",
+          "logicalType": "number",
+          "physicalType": "decimal128(22,4)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(22,4)"
+            }
+          ],
+          "description": "Tax Year 2022 IRS SOI amount field `a04100` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+        },
+        {
+          "name": "n04200",
+          "logicalType": "number",
+          "physicalType": "decimal128(22,4)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(22,4)"
+            }
+          ],
+          "description": "Tax Year 2022 IRS SOI return-count field `n04200` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+        },
+        {
+          "name": "a04200",
+          "logicalType": "number",
+          "physicalType": "decimal128(22,4)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(22,4)"
+            }
+          ],
+          "description": "Tax Year 2022 IRS SOI amount field `a04200` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+        },
+        {
+          "name": "n04470",
+          "logicalType": "number",
+          "physicalType": "decimal128(22,4)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(22,4)"
+            }
+          ],
+          "description": "Tax Year 2022 IRS SOI return-count field `n04470` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+        },
+        {
+          "name": "a04470",
+          "logicalType": "number",
+          "physicalType": "decimal128(22,4)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(22,4)"
+            }
+          ],
+          "description": "Tax Year 2022 IRS SOI amount field `a04470` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+        },
+        {
+          "name": "a00101",
+          "logicalType": "number",
+          "physicalType": "decimal128(22,4)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(22,4)"
+            }
+          ],
+          "description": "Tax Year 2022 IRS SOI amount field `a00101` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+        },
+        {
+          "name": "n17000",
+          "logicalType": "number",
+          "physicalType": "decimal128(22,4)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(22,4)"
+            }
+          ],
+          "description": "Tax Year 2022 IRS SOI return-count field `n17000` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+        },
+        {
+          "name": "a17000",
+          "logicalType": "number",
+          "physicalType": "decimal128(22,4)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(22,4)"
+            }
+          ],
+          "description": "Tax Year 2022 IRS SOI amount field `a17000` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+        },
+        {
+          "name": "n18425",
+          "logicalType": "number",
+          "physicalType": "decimal128(22,4)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(22,4)"
+            }
+          ],
+          "description": "Tax Year 2022 IRS SOI return-count field `n18425` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+        },
+        {
+          "name": "a18425",
+          "logicalType": "number",
+          "physicalType": "decimal128(22,4)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(22,4)"
+            }
+          ],
+          "description": "Tax Year 2022 IRS SOI amount field `a18425` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+        },
+        {
+          "name": "n18450",
+          "logicalType": "number",
+          "physicalType": "decimal128(22,4)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(22,4)"
+            }
+          ],
+          "description": "Tax Year 2022 IRS SOI return-count field `n18450` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+        },
+        {
+          "name": "a18450",
+          "logicalType": "number",
+          "physicalType": "decimal128(22,4)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(22,4)"
+            }
+          ],
+          "description": "Tax Year 2022 IRS SOI amount field `a18450` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+        },
+        {
+          "name": "n18500",
+          "logicalType": "number",
+          "physicalType": "decimal128(22,4)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(22,4)"
+            }
+          ],
+          "description": "Tax Year 2022 IRS SOI return-count field `n18500` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+        },
+        {
+          "name": "a18500",
+          "logicalType": "number",
+          "physicalType": "decimal128(22,4)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(22,4)"
+            }
+          ],
+          "description": "Tax Year 2022 IRS SOI amount field `a18500` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+        },
+        {
+          "name": "n18800",
+          "logicalType": "number",
+          "physicalType": "decimal128(22,4)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(22,4)"
+            }
+          ],
+          "description": "Tax Year 2022 IRS SOI return-count field `n18800` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+        },
+        {
+          "name": "a18800",
+          "logicalType": "number",
+          "physicalType": "decimal128(22,4)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(22,4)"
+            }
+          ],
+          "description": "Tax Year 2022 IRS SOI amount field `a18800` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+        },
+        {
+          "name": "n18460",
+          "logicalType": "number",
+          "physicalType": "decimal128(22,4)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(22,4)"
+            }
+          ],
+          "description": "Tax Year 2022 IRS SOI return-count field `n18460` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+        },
+        {
+          "name": "a18460",
+          "logicalType": "number",
+          "physicalType": "decimal128(22,4)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(22,4)"
+            }
+          ],
+          "description": "Tax Year 2022 IRS SOI amount field `a18460` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+        },
+        {
+          "name": "n18300",
+          "logicalType": "number",
+          "physicalType": "decimal128(22,4)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(22,4)"
+            }
+          ],
+          "description": "Tax Year 2022 IRS SOI return-count field `n18300` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+        },
+        {
+          "name": "a18300",
+          "logicalType": "number",
+          "physicalType": "decimal128(22,4)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(22,4)"
+            }
+          ],
+          "description": "Tax Year 2022 IRS SOI amount field `a18300` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+        },
+        {
+          "name": "n19300",
+          "logicalType": "number",
+          "physicalType": "decimal128(22,4)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(22,4)"
+            }
+          ],
+          "description": "Tax Year 2022 IRS SOI return-count field `n19300` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+        },
+        {
+          "name": "a19300",
+          "logicalType": "number",
+          "physicalType": "decimal128(22,4)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(22,4)"
+            }
+          ],
+          "description": "Tax Year 2022 IRS SOI amount field `a19300` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+        },
+        {
+          "name": "n19500",
+          "logicalType": "number",
+          "physicalType": "decimal128(22,4)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(22,4)"
+            }
+          ],
+          "description": "Tax Year 2022 IRS SOI return-count field `n19500` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+        },
+        {
+          "name": "a19500",
+          "logicalType": "number",
+          "physicalType": "decimal128(22,4)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(22,4)"
+            }
+          ],
+          "description": "Tax Year 2022 IRS SOI amount field `a19500` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+        },
+        {
+          "name": "n19530",
+          "logicalType": "number",
+          "physicalType": "decimal128(22,4)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(22,4)"
+            }
+          ],
+          "description": "Tax Year 2022 IRS SOI return-count field `n19530` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+        },
+        {
+          "name": "a19530",
+          "logicalType": "number",
+          "physicalType": "decimal128(22,4)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(22,4)"
+            }
+          ],
+          "description": "Tax Year 2022 IRS SOI amount field `a19530` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+        },
+        {
+          "name": "n19570",
+          "logicalType": "number",
+          "physicalType": "decimal128(22,4)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(22,4)"
+            }
+          ],
+          "description": "Tax Year 2022 IRS SOI return-count field `n19570` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+        },
+        {
+          "name": "a19570",
+          "logicalType": "number",
+          "physicalType": "decimal128(22,4)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(22,4)"
+            }
+          ],
+          "description": "Tax Year 2022 IRS SOI amount field `a19570` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+        },
+        {
+          "name": "n19700",
+          "logicalType": "number",
+          "physicalType": "decimal128(22,4)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(22,4)"
+            }
+          ],
+          "description": "Tax Year 2022 IRS SOI return-count field `n19700` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+        },
+        {
+          "name": "a19700",
+          "logicalType": "number",
+          "physicalType": "decimal128(22,4)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(22,4)"
+            }
+          ],
+          "description": "Tax Year 2022 IRS SOI amount field `a19700` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+        },
+        {
+          "name": "n20950",
+          "logicalType": "number",
+          "physicalType": "decimal128(22,4)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(22,4)"
+            }
+          ],
+          "description": "Tax Year 2022 IRS SOI return-count field `n20950` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+        },
+        {
+          "name": "a20950",
+          "logicalType": "number",
+          "physicalType": "decimal128(22,4)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(22,4)"
+            }
+          ],
+          "description": "Tax Year 2022 IRS SOI amount field `a20950` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+        },
+        {
+          "name": "n04475",
+          "logicalType": "number",
+          "physicalType": "decimal128(22,4)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(22,4)"
+            }
+          ],
+          "description": "Tax Year 2022 IRS SOI return-count field `n04475` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+        },
+        {
+          "name": "a04475",
+          "logicalType": "number",
+          "physicalType": "decimal128(22,4)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(22,4)"
+            }
+          ],
+          "description": "Tax Year 2022 IRS SOI amount field `a04475` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+        },
+        {
+          "name": "n04800",
+          "logicalType": "number",
+          "physicalType": "decimal128(22,4)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(22,4)"
+            }
+          ],
+          "description": "Tax Year 2022 IRS SOI return-count field `n04800` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+        },
+        {
+          "name": "a04800",
+          "logicalType": "number",
+          "physicalType": "decimal128(22,4)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(22,4)"
+            }
+          ],
+          "description": "Tax Year 2022 IRS SOI amount field `a04800` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+        },
+        {
+          "name": "n05800",
+          "logicalType": "number",
+          "physicalType": "decimal128(22,4)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(22,4)"
+            }
+          ],
+          "description": "Tax Year 2022 IRS SOI return-count field `n05800` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+        },
+        {
+          "name": "a05800",
+          "logicalType": "number",
+          "physicalType": "decimal128(22,4)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(22,4)"
+            }
+          ],
+          "description": "Tax Year 2022 IRS SOI amount field `a05800` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+        },
+        {
+          "name": "n09600",
+          "logicalType": "number",
+          "physicalType": "decimal128(22,4)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(22,4)"
+            }
+          ],
+          "description": "Tax Year 2022 IRS SOI return-count field `n09600` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+        },
+        {
+          "name": "a09600",
+          "logicalType": "number",
+          "physicalType": "decimal128(22,4)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(22,4)"
+            }
+          ],
+          "description": "Tax Year 2022 IRS SOI amount field `a09600` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+        },
+        {
+          "name": "n05780",
+          "logicalType": "number",
+          "physicalType": "decimal128(22,4)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(22,4)"
+            }
+          ],
+          "description": "Tax Year 2022 IRS SOI return-count field `n05780` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+        },
+        {
+          "name": "a05780",
+          "logicalType": "number",
+          "physicalType": "decimal128(22,4)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(22,4)"
+            }
+          ],
+          "description": "Tax Year 2022 IRS SOI amount field `a05780` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+        },
+        {
+          "name": "n07100",
+          "logicalType": "number",
+          "physicalType": "decimal128(22,4)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(22,4)"
+            }
+          ],
+          "description": "Tax Year 2022 IRS SOI return-count field `n07100` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+        },
+        {
+          "name": "a07100",
+          "logicalType": "number",
+          "physicalType": "decimal128(22,4)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(22,4)"
+            }
+          ],
+          "description": "Tax Year 2022 IRS SOI amount field `a07100` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+        },
+        {
+          "name": "n07300",
+          "logicalType": "number",
+          "physicalType": "decimal128(22,4)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(22,4)"
+            }
+          ],
+          "description": "Tax Year 2022 IRS SOI return-count field `n07300` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+        },
+        {
+          "name": "a07300",
+          "logicalType": "number",
+          "physicalType": "decimal128(22,4)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(22,4)"
+            }
+          ],
+          "description": "Tax Year 2022 IRS SOI amount field `a07300` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+        },
+        {
+          "name": "n07180",
+          "logicalType": "number",
+          "physicalType": "decimal128(22,4)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(22,4)"
+            }
+          ],
+          "description": "Tax Year 2022 IRS SOI return-count field `n07180` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+        },
+        {
+          "name": "a07180",
+          "logicalType": "number",
+          "physicalType": "decimal128(22,4)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(22,4)"
+            }
+          ],
+          "description": "Tax Year 2022 IRS SOI amount field `a07180` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+        },
+        {
+          "name": "n07230",
+          "logicalType": "number",
+          "physicalType": "decimal128(22,4)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(22,4)"
+            }
+          ],
+          "description": "Tax Year 2022 IRS SOI return-count field `n07230` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+        },
+        {
+          "name": "a07230",
+          "logicalType": "number",
+          "physicalType": "decimal128(22,4)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(22,4)"
+            }
+          ],
+          "description": "Tax Year 2022 IRS SOI amount field `a07230` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+        },
+        {
+          "name": "n07240",
+          "logicalType": "number",
+          "physicalType": "decimal128(22,4)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(22,4)"
+            }
+          ],
+          "description": "Tax Year 2022 IRS SOI return-count field `n07240` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+        },
+        {
+          "name": "a07240",
+          "logicalType": "number",
+          "physicalType": "decimal128(22,4)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(22,4)"
+            }
+          ],
+          "description": "Tax Year 2022 IRS SOI amount field `a07240` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+        },
+        {
+          "name": "n07225",
+          "logicalType": "number",
+          "physicalType": "decimal128(22,4)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(22,4)"
+            }
+          ],
+          "description": "Tax Year 2022 IRS SOI return-count field `n07225` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+        },
+        {
+          "name": "a07225",
+          "logicalType": "number",
+          "physicalType": "decimal128(22,4)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(22,4)"
+            }
+          ],
+          "description": "Tax Year 2022 IRS SOI amount field `a07225` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+        },
+        {
+          "name": "n07260",
+          "logicalType": "number",
+          "physicalType": "decimal128(22,4)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(22,4)"
+            }
+          ],
+          "description": "Tax Year 2022 IRS SOI return-count field `n07260` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+        },
+        {
+          "name": "a07260",
+          "logicalType": "number",
+          "physicalType": "decimal128(22,4)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(22,4)"
+            }
+          ],
+          "description": "Tax Year 2022 IRS SOI amount field `a07260` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+        },
+        {
+          "name": "n09400",
+          "logicalType": "number",
+          "physicalType": "decimal128(22,4)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(22,4)"
+            }
+          ],
+          "description": "Tax Year 2022 IRS SOI return-count field `n09400` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+        },
+        {
+          "name": "a09400",
+          "logicalType": "number",
+          "physicalType": "decimal128(22,4)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(22,4)"
+            }
+          ],
+          "description": "Tax Year 2022 IRS SOI amount field `a09400` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+        },
+        {
+          "name": "n85770",
+          "logicalType": "number",
+          "physicalType": "decimal128(22,4)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(22,4)"
+            }
+          ],
+          "description": "Tax Year 2022 IRS SOI return-count field `n85770` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+        },
+        {
+          "name": "a85770",
+          "logicalType": "number",
+          "physicalType": "decimal128(22,4)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(22,4)"
+            }
+          ],
+          "description": "Tax Year 2022 IRS SOI amount field `a85770` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+        },
+        {
+          "name": "n85775",
+          "logicalType": "number",
+          "physicalType": "decimal128(22,4)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(22,4)"
+            }
+          ],
+          "description": "Tax Year 2022 IRS SOI return-count field `n85775` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+        },
+        {
+          "name": "a85775",
+          "logicalType": "number",
+          "physicalType": "decimal128(22,4)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(22,4)"
+            }
+          ],
+          "description": "Tax Year 2022 IRS SOI amount field `a85775` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+        },
+        {
+          "name": "n10600",
+          "logicalType": "number",
+          "physicalType": "decimal128(22,4)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(22,4)"
+            }
+          ],
+          "description": "Tax Year 2022 IRS SOI return-count field `n10600` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+        },
+        {
+          "name": "a10600",
+          "logicalType": "number",
+          "physicalType": "decimal128(22,4)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(22,4)"
+            }
+          ],
+          "description": "Tax Year 2022 IRS SOI amount field `a10600` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+        },
+        {
+          "name": "n59660",
+          "logicalType": "number",
+          "physicalType": "decimal128(22,4)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(22,4)"
+            }
+          ],
+          "description": "Tax Year 2022 IRS SOI return-count field `n59660` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+        },
+        {
+          "name": "a59660",
+          "logicalType": "number",
+          "physicalType": "decimal128(22,4)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(22,4)"
+            }
+          ],
+          "description": "Tax Year 2022 IRS SOI amount field `a59660` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+        },
+        {
+          "name": "n59661",
+          "logicalType": "number",
+          "physicalType": "decimal128(22,4)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(22,4)"
+            }
+          ],
+          "description": "Tax Year 2022 IRS SOI return-count field `n59661` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+        },
+        {
+          "name": "a59661",
+          "logicalType": "number",
+          "physicalType": "decimal128(22,4)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(22,4)"
+            }
+          ],
+          "description": "Tax Year 2022 IRS SOI amount field `a59661` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+        },
+        {
+          "name": "n59662",
+          "logicalType": "number",
+          "physicalType": "decimal128(22,4)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(22,4)"
+            }
+          ],
+          "description": "Tax Year 2022 IRS SOI return-count field `n59662` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+        },
+        {
+          "name": "a59662",
+          "logicalType": "number",
+          "physicalType": "decimal128(22,4)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(22,4)"
+            }
+          ],
+          "description": "Tax Year 2022 IRS SOI amount field `a59662` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+        },
+        {
+          "name": "n59663",
+          "logicalType": "number",
+          "physicalType": "decimal128(22,4)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(22,4)"
+            }
+          ],
+          "description": "Tax Year 2022 IRS SOI return-count field `n59663` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+        },
+        {
+          "name": "a59663",
+          "logicalType": "number",
+          "physicalType": "decimal128(22,4)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(22,4)"
+            }
+          ],
+          "description": "Tax Year 2022 IRS SOI amount field `a59663` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+        },
+        {
+          "name": "n59664",
+          "logicalType": "number",
+          "physicalType": "decimal128(22,4)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(22,4)"
+            }
+          ],
+          "description": "Tax Year 2022 IRS SOI return-count field `n59664` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+        },
+        {
+          "name": "a59664",
+          "logicalType": "number",
+          "physicalType": "decimal128(22,4)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(22,4)"
+            }
+          ],
+          "description": "Tax Year 2022 IRS SOI amount field `a59664` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+        },
+        {
+          "name": "n59720",
+          "logicalType": "number",
+          "physicalType": "decimal128(22,4)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(22,4)"
+            }
+          ],
+          "description": "Tax Year 2022 IRS SOI return-count field `n59720` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+        },
+        {
+          "name": "a59720",
+          "logicalType": "number",
+          "physicalType": "decimal128(22,4)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(22,4)"
+            }
+          ],
+          "description": "Tax Year 2022 IRS SOI amount field `a59720` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+        },
+        {
+          "name": "n11070",
+          "logicalType": "number",
+          "physicalType": "decimal128(22,4)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(22,4)"
+            }
+          ],
+          "description": "Tax Year 2022 IRS SOI return-count field `n11070` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+        },
+        {
+          "name": "a11070",
+          "logicalType": "number",
+          "physicalType": "decimal128(22,4)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(22,4)"
+            }
+          ],
+          "description": "Tax Year 2022 IRS SOI amount field `a11070` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+        },
+        {
+          "name": "n10960",
+          "logicalType": "number",
+          "physicalType": "decimal128(22,4)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(22,4)"
+            }
+          ],
+          "description": "Tax Year 2022 IRS SOI return-count field `n10960` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+        },
+        {
+          "name": "a10960",
+          "logicalType": "number",
+          "physicalType": "decimal128(22,4)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(22,4)"
+            }
+          ],
+          "description": "Tax Year 2022 IRS SOI amount field `a10960` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+        },
+        {
+          "name": "n11560",
+          "logicalType": "number",
+          "physicalType": "decimal128(22,4)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(22,4)"
+            }
+          ],
+          "description": "Tax Year 2022 IRS SOI return-count field `n11560` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+        },
+        {
+          "name": "a11560",
+          "logicalType": "number",
+          "physicalType": "decimal128(22,4)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(22,4)"
+            }
+          ],
+          "description": "Tax Year 2022 IRS SOI amount field `a11560` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+        },
+        {
+          "name": "n06500",
+          "logicalType": "number",
+          "physicalType": "decimal128(22,4)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(22,4)"
+            }
+          ],
+          "description": "Tax Year 2022 IRS SOI return-count field `n06500` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+        },
+        {
+          "name": "a06500",
+          "logicalType": "number",
+          "physicalType": "decimal128(22,4)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(22,4)"
+            }
+          ],
+          "description": "Tax Year 2022 IRS SOI amount field `a06500` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+        },
+        {
+          "name": "n10300",
+          "logicalType": "number",
+          "physicalType": "decimal128(22,4)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(22,4)"
+            }
+          ],
+          "description": "Tax Year 2022 IRS SOI return-count field `n10300` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+        },
+        {
+          "name": "a10300",
+          "logicalType": "number",
+          "physicalType": "decimal128(22,4)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(22,4)"
+            }
+          ],
+          "description": "Tax Year 2022 IRS SOI amount field `a10300` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+        },
+        {
+          "name": "n85530",
+          "logicalType": "number",
+          "physicalType": "decimal128(22,4)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(22,4)"
+            }
+          ],
+          "description": "Tax Year 2022 IRS SOI return-count field `n85530` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+        },
+        {
+          "name": "a85530",
+          "logicalType": "number",
+          "physicalType": "decimal128(22,4)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(22,4)"
+            }
+          ],
+          "description": "Tax Year 2022 IRS SOI amount field `a85530` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+        },
+        {
+          "name": "n85300",
+          "logicalType": "number",
+          "physicalType": "decimal128(22,4)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(22,4)"
+            }
+          ],
+          "description": "Tax Year 2022 IRS SOI return-count field `n85300` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+        },
+        {
+          "name": "a85300",
+          "logicalType": "number",
+          "physicalType": "decimal128(22,4)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(22,4)"
+            }
+          ],
+          "description": "Tax Year 2022 IRS SOI amount field `a85300` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+        },
+        {
+          "name": "n11901",
+          "logicalType": "number",
+          "physicalType": "decimal128(22,4)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(22,4)"
+            }
+          ],
+          "description": "Tax Year 2022 IRS SOI return-count field `n11901` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+        },
+        {
+          "name": "a11901",
+          "logicalType": "number",
+          "physicalType": "decimal128(22,4)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(22,4)"
+            }
+          ],
+          "description": "Tax Year 2022 IRS SOI amount field `a11901` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+        },
+        {
+          "name": "n11900",
+          "logicalType": "number",
+          "physicalType": "decimal128(22,4)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(22,4)"
+            }
+          ],
+          "description": "Tax Year 2022 IRS SOI return-count field `n11900` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+        },
+        {
+          "name": "a11900",
+          "logicalType": "number",
+          "physicalType": "decimal128(22,4)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(22,4)"
+            }
+          ],
+          "description": "Tax Year 2022 IRS SOI amount field `a11900` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+        },
+        {
+          "name": "n11902",
+          "logicalType": "number",
+          "physicalType": "decimal128(22,4)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(22,4)"
+            }
+          ],
+          "description": "Tax Year 2022 IRS SOI return-count field `n11902` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+        },
+        {
+          "name": "a11902",
+          "logicalType": "number",
+          "physicalType": "decimal128(22,4)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(22,4)"
+            }
+          ],
+          "description": "Tax Year 2022 IRS SOI amount field `a11902` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+        },
+        {
+          "name": "n12000",
+          "logicalType": "number",
+          "physicalType": "decimal128(22,4)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(22,4)"
+            }
+          ],
+          "description": "Tax Year 2022 IRS SOI return-count field `n12000` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition."
+        },
+        {
+          "name": "a12000",
+          "logicalType": "number",
+          "physicalType": "decimal128(22,4)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(22,4)"
+            }
+          ],
+          "description": "Amount of overpayment credited to next year's estimated tax in thousands of dollars."
+        }
+      ],
+      "dataGranularityDescription": "One Tax Year 2022 state, ZIP or summary code, and AGI bracket row.",
+      "tags": [
+        "subject:reference",
+        "coverage:not_a_range"
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "ea18c1cd697612516fc47c28f907c90bfd548efd2e2295e806b2f711cf84d374"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Parsed strictly against the Tax Year 2022 IRS `22zpallagi.csv` header layout. Summary codes `00000` and `99999` remain in `zip_raw` with `zip5 = NULL`. IRS suppresses small cells; dollar amounts (`a*`) are in thousands of dollars per IRS convention."
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "source_sha256",
+            "source_member",
+            "record_number"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "openfema_disasters",
+      "name": "openfema_disasters",
+      "physicalName": "openfema_disasters.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "OpenFEMA disaster declarations by designated area",
+      "description": "Federal disaster declarations from OpenFEMA `DisasterDeclarationsSummaries` with one row per designated area. Raw state and county codes are preserved while statewide, missing, and historical codes leave `county_fips` null.",
+      "properties": [
+        {
+          "name": "source_sha256",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "SHA-256 digest of the complete original source file, including any archive wrapper."
+        },
+        {
+          "name": "source_url",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Official publisher download URL for the original file."
+        },
+        {
+          "name": "source_member",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 2,
+          "description": "Archive member or filename inside the original source package."
+        },
+        {
+          "name": "record_number",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 3,
+          "description": "One-based logical row within the source member or worksheet. Header rows count as row one where present."
+        },
+        {
+          "name": "tier",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Release classification recorded by the archive manifest (`public_release_clean` or `public_release_after_pii_filter`)."
+        },
+        {
+          "name": "disaster_number",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "FEMA disaster number as text. Repeats across designated areas."
+        },
+        {
+          "name": "state_raw",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "State or territory code as reported by OpenFEMA."
+        },
+        {
+          "name": "state_abbr",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Validated two-letter state or territory postal abbreviation."
+        },
+        {
+          "name": "state_fips_raw",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Original state FIPS code string from OpenFEMA."
+        },
+        {
+          "name": "county_code_raw",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Original county code string from OpenFEMA (`0` for statewide designations)."
+        },
+        {
+          "name": "county_fips",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Five-character RefSpec `county-fips-2022` join key, or NULL for statewide, missing, or historical codes."
+        },
+        {
+          "name": "declaration_date",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Disaster declaration date string as reported by OpenFEMA."
+        },
+        {
+          "name": "incident_type",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Incident category label such as Flood, Fire, or Hurricane."
+        },
+        {
+          "name": "designated_area",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Designated county, tribal area, or statewide label reported by OpenFEMA."
+        },
+        {
+          "name": "withheld_fields",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Comma-separated source field names withheld by the reader, in reader order."
+        }
+      ],
+      "dataGranularityDescription": "One designated area per disaster declaration row. Disaster numbers repeat across areas.",
+      "tags": [
+        "subject:spending",
+        "coverage:not_a_range"
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "972b9842ca73565c4fcd2045af6ff0456cefca9b0e2ac17a95230309eae28d12"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Parsed from the pinned OpenFEMA v2 Parquet snapshot via `spicy_docs.sources.openfema`. Only codes valid under Census 2022 county FIPS populate `county_fips`."
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "source_sha256",
+            "source_member",
+            "record_number"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "openfema_mission_assignments",
+      "name": "openfema_mission_assignments",
+      "physicalName": "openfema_mission_assignments.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "OpenFEMA mission assignments and amendments",
+      "description": "Federal interagency disaster mission assignments and amendments from OpenFEMA `MissionAssignments`, preserving missing disaster numbers and negative de-obligation adjustments verbatim.",
+      "properties": [
+        {
+          "name": "source_sha256",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "SHA-256 digest of the complete original source file, including any archive wrapper."
+        },
+        {
+          "name": "source_url",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Official publisher download URL for the original file."
+        },
+        {
+          "name": "source_member",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 2,
+          "description": "Archive member or filename inside the original source package."
+        },
+        {
+          "name": "record_number",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 3,
+          "description": "One-based logical row within the source member or worksheet. Header rows count as row one where present."
+        },
+        {
+          "name": "tier",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Release classification recorded by the archive manifest (`public_release_clean` or `public_release_after_pii_filter`)."
+        },
+        {
+          "name": "disaster_number",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "FEMA disaster number as text; NULL on assignments without a linked disaster."
+        },
+        {
+          "name": "ma_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "FEMA mission assignment identifier as text."
+        },
+        {
+          "name": "agency_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Short agency code reported by OpenFEMA."
+        },
+        {
+          "name": "state_raw",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "State or territory code as reported by OpenFEMA (`stt`)."
+        },
+        {
+          "name": "state_abbr",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Validated two-letter state or territory postal abbreviation."
+        },
+        {
+          "name": "ma_amend_number",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Mission assignment amendment number as text."
+        },
+        {
+          "name": "date_obligated",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Obligation date string as reported by OpenFEMA."
+        },
+        {
+          "name": "agency_name",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Executing federal agency label reported by OpenFEMA."
+        },
+        {
+          "name": "withheld_fields",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Comma-separated source field names withheld by the reader, in reader order."
+        },
+        {
+          "name": "obligation_amount",
+          "logicalType": "number",
+          "logicalTypeOptions": {
+            "format": "f64"
+          },
+          "physicalType": "Float64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DOUBLE"
+            }
+          ],
+          "description": "Obligated dollar amount reported by OpenFEMA; may be negative for de-obligations or adjustments."
+        }
+      ],
+      "dataGranularityDescription": "One mission assignment or amendment row. Some assignments lack a disaster number.",
+      "tags": [
+        "subject:spending",
+        "coverage:not_a_range"
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "0389675386efa2d3c6b5b9716ec8c99834588ea73d1933d3ea04d037f6f615d3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "Parsed from the pinned OpenFEMA v3 Parquet snapshot via `spicy_docs.sources.openfema`."
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "source_sha256",
+            "source_member",
+            "record_number"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "openfema_public_assistance",
+      "name": "openfema_public_assistance",
+      "physicalName": "openfema_public_assistance.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "OpenFEMA Public Assistance funded project details",
+      "description": "Funded Public Assistance project details from OpenFEMA `PublicAssistanceFundedProjectsDetails`. Preserves original state, county, and territory codes (including FEMA codes `1001` for MP and `1003` for AS) while leaving non-FIPS `county_fips` null.",
+      "properties": [
+        {
+          "name": "source_sha256",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "SHA-256 digest of the complete original source file, including any archive wrapper."
+        },
+        {
+          "name": "source_url",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Official publisher download URL for the original file."
+        },
+        {
+          "name": "source_member",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 2,
+          "description": "Archive member or filename inside the original source package."
+        },
+        {
+          "name": "record_number",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 3,
+          "description": "One-based logical row within the source member or worksheet. Header rows count as row one where present."
+        },
+        {
+          "name": "tier",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Release classification recorded by the archive manifest (`public_release_clean` or `public_release_after_pii_filter`)."
+        },
+        {
+          "name": "disaster_number",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "FEMA disaster number as text."
+        },
+        {
+          "name": "applicant_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "FEMA Public Assistance applicant identifier as text."
+        },
+        {
+          "name": "state_raw",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "State or territory abbreviation as reported by OpenFEMA."
+        },
+        {
+          "name": "state_abbr",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Validated two-letter state or territory postal abbreviation."
+        },
+        {
+          "name": "state_fips_raw",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Original FEMA `stateNumberCode` string, preserving territory codes `1001` (MP) and `1003` (AS)."
+        },
+        {
+          "name": "county_code_raw",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Original FEMA `countyCode` string."
+        },
+        {
+          "name": "county_fips",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Five-character RefSpec `county-fips-2022` join key, or NULL when non-FIPS, statewide, missing, or historical."
+        },
+        {
+          "name": "pw_number",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "FEMA project worksheet number as text."
+        },
+        {
+          "name": "project_status",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Project status label reported by FEMA."
+        },
+        {
+          "name": "project_amount",
+          "logicalType": "number",
+          "logicalTypeOptions": {
+            "format": "f64"
+          },
+          "physicalType": "Float64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DOUBLE"
+            }
+          ],
+          "description": "Estimated eligible project cost in dollars reported by FEMA."
+        },
+        {
+          "name": "federal_share_obligated",
+          "logicalType": "number",
+          "logicalTypeOptions": {
+            "format": "f64"
+          },
+          "physicalType": "Float64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DOUBLE"
+            }
+          ],
+          "description": "Federal share obligated in dollars reported by FEMA."
+        },
+        {
+          "name": "total_obligated",
+          "logicalType": "number",
+          "logicalTypeOptions": {
+            "format": "f64"
+          },
+          "physicalType": "Float64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DOUBLE"
+            }
+          ],
+          "description": "Total obligated amount in dollars reported by FEMA."
+        }
+      ],
+      "dataGranularityDescription": "One funded Public Assistance project detail as reported by FEMA.",
+      "tags": [
+        "subject:spending",
+        "coverage:not_a_range"
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "d600a1a3719c9e7b33ff4be9e244474f561cbd28199034aa53e5447f45ef9a3e"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "technicalNotes",
+          "value": "FEMA snapshot territory codes `1001` (MP) and `1003` (AS) are passed as null to the strict county validator and restored verbatim in `state_fips_raw`; all other invalid geographic codes still fail ingestion."
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "source_sha256",
+            "source_member",
+            "record_number"
+          ]
+        }
+      ]
+    }
+  ],
+  "customProperties": [
+    {
+      "vendor": "ddk",
+      "property": "targetDomain",
+      "value": "spicygov"
+    },
+    {
+      "vendor": "ddk",
+      "property": "secondaryDomains",
+      "value": [
+        "spicycongress",
+        "RefSpec",
+        "SpicyEntities"
+      ]
+    },
+    {
+      "vendor": "ddk",
+      "property": "arrowSchemaProfile",
+      "value": "urn:ddk:odcs:arrow-declaration:3"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "family",
+      "value": "accountability-wave-b1"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "pilotWave",
+      "value": false
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "tableMetadataSha256",
+      "value": "a1bcfea4ae6f0aa62674858d01e9d10ab07b74ca11441fa766738b85d07fc89f"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "tableJoinsSha256",
+      "value": "59ab7c3f204ed4cfec99ff5ed632d4ec0e088ad33344b474b82972a6fe2ccc37"
+    }
+  ]
+}

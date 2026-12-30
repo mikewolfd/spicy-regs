@@ -624,6 +624,48 @@
       "url": "https://github.com/mikewolfd/spicy-regs/blob/main/docs/tables/person_identity_decisions.md",
       "kind": "community",
       "note": "Closed log of reviewed matches between hearing witnesses and lobbyists."
+    },
+    "house-cpf-fy27": {
+      "id": "house-cpf-fy27",
+      "name": "U.S. House Committee on Appropriations FY 2027 Community Project Funding tables",
+      "url": "https://appropriations.house.gov/",
+      "kind": "government",
+      "note": "Consolidated FY 2027 Community Project Funding requests and House bill awards workbooks; reader-withheld contact fields are excluded."
+    },
+    "openfema": {
+      "id": "openfema",
+      "name": "FEMA OpenFEMA datasets",
+      "url": "https://www.fema.gov/about/openfema/data-sets",
+      "kind": "government",
+      "note": "DisasterDeclarationsSummaries v2, PublicAssistanceFundedProjectsDetails v2, and MissionAssignments v3 Parquet snapshots."
+    },
+    "census-gov-units": {
+      "id": "census-gov-units",
+      "name": "U.S. Census Bureau 2022 Census of Governments unit files",
+      "url": "https://www2.census.gov/programs-surveys/gus/datasets/2022/govt_units_2022.ZIP",
+      "kind": "government",
+      "note": "2022 Census of Governments workbook archive (govt_units_2022.ZIP)."
+    },
+    "college-scorecard": {
+      "id": "college-scorecard",
+      "name": "U.S. Department of Education College Scorecard",
+      "url": "https://ed-public-download.scorecard.network/downloads/Most-Recent-Cohorts-Institution_05192025.zip",
+      "kind": "government",
+      "note": "Institution cohorts ZIP snapshot preserving literal NULL and PrivacySuppressed markers."
+    },
+    "irs-soi-zip": {
+      "id": "irs-soi-zip",
+      "name": "IRS Statistics of Income ZIP Code data",
+      "url": "https://www.irs.gov/statistics/soi-tax-stats-individual-income-tax-statistics-zip-code-data-soi",
+      "kind": "government",
+      "note": "Tax Year 2022 all-states ZIP code and AGI bracket CSV (22zpallagi.csv)."
+    },
+    "fjc-idb": {
+      "id": "fjc-idb",
+      "name": "Federal Judicial Center Integrated Database (PII-filtered)",
+      "url": "https://www.fjc.gov/sites/default/files/idb/textfiles/",
+      "kind": "government",
+      "note": "Raw civil, criminal, and appellate archives remain private; published table keeps only approved columns and PII-redacted party labels."
     }
   },
   "families": {
@@ -1367,6 +1409,17 @@
     "person-identity-decisions": {
       "sources": ["person-identity-reviews", "lobbying"],
       "evidence": "src/spicy_regs/pipelines/rollups/person_identity_decisions.py"
+    },
+    "accountability-wave-b1": {
+      "sources": [
+        "house-cpf-fy27",
+        "openfema",
+        "census-gov-units",
+        "college-scorecard",
+        "irs-soi-zip",
+        "fjc-idb"
+      ],
+      "evidence": "src/spicy_regs/pipelines/accountability_wave_b1.py"
     }
   },
   "tables": {
@@ -2398,6 +2451,46 @@
     "geo_cd119_ct_town_bridge": {
       "sources": [
         "census-rel2020-cd119"
+      ]
+    },
+    "house_cpf_earmarks": {
+      "sources": [
+        "house-cpf-fy27"
+      ]
+    },
+    "openfema_disasters": {
+      "sources": [
+        "openfema"
+      ]
+    },
+    "openfema_public_assistance": {
+      "sources": [
+        "openfema"
+      ]
+    },
+    "openfema_mission_assignments": {
+      "sources": [
+        "openfema"
+      ]
+    },
+    "census_gov_units": {
+      "sources": [
+        "census-gov-units"
+      ]
+    },
+    "college_scorecard_institutions": {
+      "sources": [
+        "college-scorecard"
+      ]
+    },
+    "irs_soi_zip_agi": {
+      "sources": [
+        "irs-soi-zip"
+      ]
+    },
+    "fjc_idb_cases": {
+      "sources": [
+        "fjc-idb"
       ]
     }
   }

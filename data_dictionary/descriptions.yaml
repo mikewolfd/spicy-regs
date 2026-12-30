@@ -21507,3 +21507,456 @@ tables:
       source_sha256: Exact SHA-256 digest (sha256:<hex>) of the verified local CT town bridge Parquet input file.
       raw_source_sha256: Exact SHA-256 digest (sha256:<hex>) of the upstream Census rel2020 cd119-cousub national text file.
       geography_authority: RefSpec geography authority resource identifier governing the GEOID composition rules.
+  house_cpf_earmarks:
+    label: House Community Project Funding requests and awards (FY 2027)
+    subject: spending
+    identity_columns:
+    - source_sha256
+    - source_member
+    - source_sheet
+    - record_number
+    summary: FY 2027 House Appropriations Community Project Funding requests and House bill awards from the consolidated spreadsheets, with `kind` distinguishing requests from awards and withheld personal contact fields omitted.
+    coverage: Not a range. Consolidated FY 2027 House Community Project Funding requests and House bill award workbooks from the pinned archive manifest. Does not include Senate congressionally directed spending.
+    measured_on: '2026-12-29'
+    grain: One FY 2027 Community Project Funding request or House bill award worksheet row.
+    technical_notes: Parsed from the two pinned FY 2027 House Appropriations Excel workbooks via `spicy_docs.sources.house_earmarks`. Reader-withheld fields (such as individual contact details or redacted recipient entries) are recorded by name in `withheld_fields`.
+    columns:
+      source_sha256: SHA-256 digest of the complete original source file, including any archive wrapper.
+      source_url: Official publisher download URL for the original file.
+      source_member: Archive member or filename inside the original source package.
+      record_number: One-based logical row within the source member or worksheet. Header rows count as row one where present.
+      tier: Release classification recorded by the archive manifest (`public_release_clean` or `public_release_after_pii_filter`).
+      source_sheet: Worksheet name inside the original Excel workbook.
+      kind: 'Record kind: `requests` for member requests or `awards` for House bill awards.'
+      member: Requesting House member name(s) as printed in the workbook.
+      party: Party label as printed in the workbook.
+      district_raw: Original congressional district string before normalization.
+      state_abbr: Two-letter state or territory postal abbreviation when validated against RefSpec `state-abbr`.
+      cd_code: Two-digit congressional district code within `state_abbr` when parsed from `district_raw`.
+      agency_name: Federal agency label reported in the award workbook (NULL on request rows).
+      recipient_name: Recipient organization label; NULL when withheld by the reader.
+      project: Project title or description as printed in the workbook.
+      location: Project state or location text from the award workbook.
+      subcommittee: House Appropriations subcommittee from the request workbook.
+      bill: Appropriations bill label from the award workbook.
+      account: Appropriations account label from the award workbook.
+      withheld_fields: Comma-separated source field names withheld by the reader, in reader order.
+      fiscal_year: Federal fiscal year for the workbook (`2027`).
+      amount: Requested or House bill award dollar amount as a fixed-precision decimal.
+  openfema_disasters:
+    label: OpenFEMA disaster declarations by designated area
+    subject: spending
+    identity_columns:
+    - source_sha256
+    - source_member
+    - record_number
+    summary: Federal disaster declarations from OpenFEMA `DisasterDeclarationsSummaries` with one row per designated area. Raw state and county codes are preserved while statewide, missing, and historical codes leave `county_fips` null.
+    coverage: Not a range. Pinned OpenFEMA `DisasterDeclarationsSummaries` v2 Parquet snapshot from the Wave B-1 archive manifest.
+    measured_on: '2026-12-29'
+    grain: One designated area per disaster declaration row. Disaster numbers repeat across areas.
+    technical_notes: Parsed from the pinned OpenFEMA v2 Parquet snapshot via `spicy_docs.sources.openfema`. Only codes valid under Census 2022 county FIPS populate `county_fips`.
+    columns:
+      source_sha256: SHA-256 digest of the complete original source file, including any archive wrapper.
+      source_url: Official publisher download URL for the original file.
+      source_member: Archive member or filename inside the original source package.
+      record_number: One-based logical row within the source member or worksheet. Header rows count as row one where present.
+      tier: Release classification recorded by the archive manifest (`public_release_clean` or `public_release_after_pii_filter`).
+      disaster_number: FEMA disaster number as text. Repeats across designated areas.
+      state_raw: State or territory code as reported by OpenFEMA.
+      state_abbr: Validated two-letter state or territory postal abbreviation.
+      state_fips_raw: Original state FIPS code string from OpenFEMA.
+      county_code_raw: Original county code string from OpenFEMA (`0` for statewide designations).
+      county_fips: Five-character RefSpec `county-fips-2022` join key, or NULL for statewide, missing, or historical codes.
+      declaration_date: Disaster declaration date string as reported by OpenFEMA.
+      incident_type: Incident category label such as Flood, Fire, or Hurricane.
+      designated_area: Designated county, tribal area, or statewide label reported by OpenFEMA.
+      withheld_fields: Comma-separated source field names withheld by the reader, in reader order.
+  openfema_public_assistance:
+    label: OpenFEMA Public Assistance funded project details
+    subject: spending
+    identity_columns:
+    - source_sha256
+    - source_member
+    - record_number
+    summary: Funded Public Assistance project details from OpenFEMA `PublicAssistanceFundedProjectsDetails`. Preserves original state, county, and territory codes (including FEMA codes `1001` for MP and `1003` for AS) while leaving non-FIPS `county_fips` null.
+    coverage: Not a range. Pinned OpenFEMA `PublicAssistanceFundedProjectsDetails` v2 Parquet snapshot from the Wave B-1 archive manifest.
+    measured_on: '2026-12-29'
+    grain: One funded Public Assistance project detail as reported by FEMA.
+    technical_notes: FEMA snapshot territory codes `1001` (MP) and `1003` (AS) are passed as null to the strict county validator and restored verbatim in `state_fips_raw`; all other invalid geographic codes still fail ingestion.
+    columns:
+      source_sha256: SHA-256 digest of the complete original source file, including any archive wrapper.
+      source_url: Official publisher download URL for the original file.
+      source_member: Archive member or filename inside the original source package.
+      record_number: One-based logical row within the source member or worksheet. Header rows count as row one where present.
+      tier: Release classification recorded by the archive manifest (`public_release_clean` or `public_release_after_pii_filter`).
+      disaster_number: FEMA disaster number as text.
+      applicant_id: FEMA Public Assistance applicant identifier as text.
+      state_raw: State or territory abbreviation as reported by OpenFEMA.
+      state_abbr: Validated two-letter state or territory postal abbreviation.
+      state_fips_raw: Original FEMA `stateNumberCode` string, preserving territory codes `1001` (MP) and `1003` (AS).
+      county_code_raw: Original FEMA `countyCode` string.
+      county_fips: Five-character RefSpec `county-fips-2022` join key, or NULL when non-FIPS, statewide, missing, or historical.
+      pw_number: FEMA project worksheet number as text.
+      project_status: Project status label reported by FEMA.
+      project_amount: Estimated eligible project cost in dollars reported by FEMA.
+      federal_share_obligated: Federal share obligated in dollars reported by FEMA.
+      total_obligated: Total obligated amount in dollars reported by FEMA.
+  openfema_mission_assignments:
+    label: OpenFEMA mission assignments and amendments
+    subject: spending
+    identity_columns:
+    - source_sha256
+    - source_member
+    - record_number
+    summary: Federal interagency disaster mission assignments and amendments from OpenFEMA `MissionAssignments`, preserving missing disaster numbers and negative de-obligation adjustments verbatim.
+    coverage: Not a range. Pinned OpenFEMA `MissionAssignments` v3 Parquet snapshot from the Wave B-1 archive manifest.
+    measured_on: '2026-12-29'
+    grain: One mission assignment or amendment row. Some assignments lack a disaster number.
+    technical_notes: Parsed from the pinned OpenFEMA v3 Parquet snapshot via `spicy_docs.sources.openfema`.
+    columns:
+      source_sha256: SHA-256 digest of the complete original source file, including any archive wrapper.
+      source_url: Official publisher download URL for the original file.
+      source_member: Archive member or filename inside the original source package.
+      record_number: One-based logical row within the source member or worksheet. Header rows count as row one where present.
+      tier: Release classification recorded by the archive manifest (`public_release_clean` or `public_release_after_pii_filter`).
+      disaster_number: FEMA disaster number as text; NULL on assignments without a linked disaster.
+      ma_id: FEMA mission assignment identifier as text.
+      agency_id: Short agency code reported by OpenFEMA.
+      state_raw: State or territory code as reported by OpenFEMA (`stt`).
+      state_abbr: Validated two-letter state or territory postal abbreviation.
+      ma_amend_number: Mission assignment amendment number as text.
+      date_obligated: Obligation date string as reported by OpenFEMA.
+      agency_name: Executing federal agency label reported by OpenFEMA.
+      withheld_fields: Comma-separated source field names withheld by the reader, in reader order.
+      obligation_amount: Obligated dollar amount reported by OpenFEMA; may be negative for de-obligations or adjustments.
+  census_gov_units:
+    label: Census 2022 Census of Governments units
+    subject: reference
+    identity_columns:
+    - source_sha256
+    - source_member
+    - source_sheet
+    - record_number
+    summary: 2022 Census of Governments directory of general-purpose, special-district, and school-district government units across all workbook sheets, including inactive units.
+    coverage: Not a range. Complete pinned 2022 Census Bureau `govt_units_2022.ZIP` workbook snapshot from the Wave B-1 archive manifest.
+    measured_on: '2026-12-29'
+    grain: One 2022 government unit worksheet row, including inactive units.
+    technical_notes: Parsed via `spicy_docs.sources.census_gov_units`. Use `source_sheet` to distinguish government unit sheets and `is_active` to filter active versus inactive units.
+    columns:
+      source_sha256: SHA-256 digest of the complete original source file, including any archive wrapper.
+      source_url: Official publisher download URL for the original file.
+      source_member: Archive member or filename inside the original source package.
+      record_number: One-based logical row within the source member or worksheet. Header rows count as row one where present.
+      tier: Release classification recorded by the archive manifest (`public_release_clean` or `public_release_after_pii_filter`).
+      source_sheet: Worksheet name inside `Govt_Units_2022_Final.xlsx`.
+      census_id_pid6: Six-character Census PID6 government unit identifier as text.
+      census_id_gidid: Census GIDID government unit identifier as text.
+      unit_name: Official government unit name from the workbook.
+      state_raw: State postal abbreviation as printed in the workbook.
+      state_abbr: Validated two-letter state or territory postal abbreviation.
+      state_fips_raw: Original state FIPS code string from the workbook.
+      county_code_raw: Original county FIPS code string from the workbook.
+      county_fips: Five-character RefSpec `county-fips-2022` join key, or NULL when statewide or unmapped.
+      is_active: Source active-status flag (for example `Y` for active).
+      county_area_name: County or equivalent area name reported by Census.
+      unit_type: Government unit type label reported by Census.
+      fips_place: Five-digit FIPS place code as text when reported.
+      population: Source population figure preserved as text.
+      population_year: Reference year for `population` preserved as text.
+      function_name: Special district function label when reported.
+      enrollment: School district enrollment figure preserved as text.
+      enrollment_year: Reference year for `enrollment` preserved as text.
+      school_level_description: School level description when reported.
+      withheld_fields: Comma-separated source field names withheld by the reader, in reader order.
+  college_scorecard_institutions:
+    label: U.S. Department of Education College Scorecard institutions
+    subject: reference
+    identity_columns:
+    - source_sha256
+    - source_member
+    - record_number
+    summary: Institution-level snapshot from the Department of Education College Scorecard (`Most-Recent-Cohorts-Institution_05192025.zip`), keeping literal `NULL` and `PrivacySuppressed` strings and leading zeroes intact.
+    coverage: Not a range. Pinned College Scorecard institution cohorts ZIP (`Most-Recent-Cohorts-Institution_05192025.zip`) from the Wave B-1 archive manifest.
+    measured_on: '2026-12-29'
+    grain: One institution or branch row in the pinned College Scorecard institution CSV.
+    technical_notes: Parsed via `spicy_docs.sources.college_scorecard`. Values outside the RefSpec pattern for `ipeds_unitid`, `opeid`, or 5-digit postal `zip5` leave the normalized join key null while retaining the raw source string.
+    columns:
+      source_sha256: SHA-256 digest of the complete original source file, including any archive wrapper.
+      source_url: Official publisher download URL for the original file.
+      source_member: Archive member or filename inside the original source package.
+      record_number: One-based logical row within the source member or worksheet. Header rows count as row one where present.
+      tier: Release classification recorded by the archive manifest (`public_release_clean` or `public_release_after_pii_filter`).
+      unitid_raw: Original `UNITID` string from the Scorecard CSV (may include branch suffixes).
+      ipeds_unitid: Validated RefSpec `ipeds-unitid` identifier, or NULL when `unitid_raw` does not match the pattern.
+      opeid_raw: Original `OPEID` string from the Scorecard CSV, preserving leading zeroes and literal `NULL`.
+      opeid: Validated RefSpec `opeid` identifier, or NULL when `opeid_raw` does not match the pattern.
+      institution_name: Institution name (`INSTNM`) as reported by the Department of Education.
+      state_raw: State or territory abbreviation (`STABBR`) as reported in the CSV.
+      state_abbr: Validated two-letter state or territory postal abbreviation.
+      zip_raw: Original `ZIP` string from the Scorecard CSV (may include ZIP+4 or literal `NULL`).
+      zip5: Five-digit postal ZIP extracted from `zip_raw`, excluding summary codes `00000` and `99999`.
+      city: City name (`CITY`) as reported in the CSV.
+      st_fips: State FIPS code (`ST_FIPS`) as text.
+      control: 'Institution control code (`CONTROL`: public, private nonprofit, or private for-profit) preserved as text.'
+      ugds: Undergraduate enrollment (`UGDS`) preserved as text, keeping `NULL` and `PrivacySuppressed` verbatim.
+      costt4_a: Average annual cost of attendance for academic-year institutions (`COSTT4_A`) preserved as text.
+      costt4_p: Average annual cost of attendance for program-year institutions (`COSTT4_P`) preserved as text.
+      tuitionfee_in: In-state tuition and fees (`TUITIONFEE_IN`) preserved as text.
+      tuitionfee_out: Out-of-state tuition and fees (`TUITIONFEE_OUT`) preserved as text.
+      npt4_pub: Average net price for public institutions (`NPT4_PUB`) preserved as text.
+      npt4_priv: Average net price for private institutions (`NPT4_PRIV`) preserved as text.
+      debt_mdn: Median student debt (`DEBT_MDN`) preserved as text, keeping `NULL` and `PrivacySuppressed` verbatim.
+      grad_debt_mdn: Median student debt for graduates (`GRAD_DEBT_MDN`) preserved as text.
+      md_earn_wne_p10: Median earnings 10 years after entry (`MD_EARN_WNE_P10`) preserved as text.
+      withheld_fields: Comma-separated source field names withheld by the reader, in reader order.
+  irs_soi_zip_agi:
+    label: IRS Statistics of Income by ZIP code and AGI bracket (2022)
+    subject: reference
+    identity_columns:
+    - source_sha256
+    - source_member
+    - record_number
+    summary: Tax Year 2022 IRS Statistics of Income individual tax return aggregates by five-digit ZIP code (or summary codes `00000` and `99999`) and adjusted gross income bracket, keeping all 161 SOI measures in original IRS units.
+    coverage: Not a range. Pinned IRS Tax Year 2022 all-states ZIP code CSV (`22zpallagi.csv`) from the Wave B-1 archive manifest.
+    measured_on: '2026-12-29'
+    grain: One Tax Year 2022 state, ZIP or summary code, and AGI bracket row.
+    technical_notes: Parsed strictly against the Tax Year 2022 IRS `22zpallagi.csv` header layout. Summary codes `00000` and `99999` remain in `zip_raw` with `zip5 = NULL`. IRS suppresses small cells; dollar amounts (`a*`) are in thousands of dollars per IRS convention.
+    columns:
+      source_sha256: SHA-256 digest of the complete original source file, including any archive wrapper.
+      source_url: Official publisher download URL for the original file.
+      source_member: Archive member or filename inside the original source package.
+      record_number: One-based logical row within the source member or worksheet. Header rows count as row one where present.
+      tier: Release classification recorded by the archive manifest (`public_release_clean` or `public_release_after_pii_filter`).
+      state_fips: Two-digit validated state FIPS code.
+      state_abbr: Two-letter validated state postal abbreviation.
+      zip_raw: Five-character ZIP or IRS summary code (`00000` statewide total, `99999` suppressed/other) as reported.
+      zip5: Five-digit postal ZIP code, excluding summary codes `00000` and `99999`. Does not identify a Census ZCTA.
+      agi_stub: IRS adjusted gross income bracket code (`1` through `6`).
+      tax_year: Tax year (`2022`).
+      n1: Number of individual income tax returns filed in this ZIP code and AGI bracket.
+      mars1: Number of returns with single filing status.
+      mars2: Number of returns with married filing jointly status.
+      mars4: Number of returns with head of household filing status.
+      elf: Tax Year 2022 IRS SOI field `elf` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
+      cprep: Tax Year 2022 IRS SOI field `cprep` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
+      prep: Tax Year 2022 IRS SOI field `prep` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
+      dir_dep: Tax Year 2022 IRS SOI field `dir_dep` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
+      vrtcrind: Tax Year 2022 IRS SOI field `vrtcrind` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
+      n2: Tax Year 2022 IRS SOI return-count field `n2` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
+      total_vita: Tax Year 2022 IRS SOI field `total_vita` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
+      vita: Tax Year 2022 IRS SOI field `vita` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
+      tce: Tax Year 2022 IRS SOI field `tce` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
+      vita_eic: Tax Year 2022 IRS SOI field `vita_eic` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
+      rac: Tax Year 2022 IRS SOI field `rac` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
+      elderly: Tax Year 2022 IRS SOI field `elderly` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
+      a00100: Adjusted gross income amount in thousands of dollars.
+      n02650: Tax Year 2022 IRS SOI return-count field `n02650` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
+      a02650: Tax Year 2022 IRS SOI amount field `a02650` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
+      n00200: Tax Year 2022 IRS SOI return-count field `n00200` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
+      a00200: Tax Year 2022 IRS SOI amount field `a00200` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
+      n00300: Tax Year 2022 IRS SOI return-count field `n00300` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
+      a00300: Tax Year 2022 IRS SOI amount field `a00300` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
+      n00400: Tax Year 2022 IRS SOI return-count field `n00400` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
+      a00400: Tax Year 2022 IRS SOI amount field `a00400` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
+      n00600: Tax Year 2022 IRS SOI return-count field `n00600` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
+      a00600: Tax Year 2022 IRS SOI amount field `a00600` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
+      n00650: Tax Year 2022 IRS SOI return-count field `n00650` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
+      a00650: Tax Year 2022 IRS SOI amount field `a00650` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
+      n00700: Tax Year 2022 IRS SOI return-count field `n00700` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
+      a00700: Tax Year 2022 IRS SOI amount field `a00700` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
+      n00900: Tax Year 2022 IRS SOI return-count field `n00900` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
+      a00900: Tax Year 2022 IRS SOI amount field `a00900` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
+      n01000: Tax Year 2022 IRS SOI return-count field `n01000` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
+      a01000: Tax Year 2022 IRS SOI amount field `a01000` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
+      n01400: Tax Year 2022 IRS SOI return-count field `n01400` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
+      a01400: Tax Year 2022 IRS SOI amount field `a01400` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
+      n01700: Tax Year 2022 IRS SOI return-count field `n01700` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
+      a01700: Tax Year 2022 IRS SOI amount field `a01700` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
+      schf: Tax Year 2022 IRS SOI field `schf` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
+      n02300: Tax Year 2022 IRS SOI return-count field `n02300` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
+      a02300: Tax Year 2022 IRS SOI amount field `a02300` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
+      n02500: Tax Year 2022 IRS SOI return-count field `n02500` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
+      a02500: Tax Year 2022 IRS SOI amount field `a02500` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
+      n26270: Tax Year 2022 IRS SOI return-count field `n26270` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
+      a26270: Tax Year 2022 IRS SOI amount field `a26270` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
+      n25870: Tax Year 2022 IRS SOI return-count field `n25870` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
+      a25870: Tax Year 2022 IRS SOI amount field `a25870` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
+      n02900: Tax Year 2022 IRS SOI return-count field `n02900` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
+      a02900: Tax Year 2022 IRS SOI amount field `a02900` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
+      n03220: Tax Year 2022 IRS SOI return-count field `n03220` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
+      a03220: Tax Year 2022 IRS SOI amount field `a03220` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
+      n03300: Tax Year 2022 IRS SOI return-count field `n03300` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
+      a03300: Tax Year 2022 IRS SOI amount field `a03300` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
+      n03270: Tax Year 2022 IRS SOI return-count field `n03270` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
+      a03270: Tax Year 2022 IRS SOI amount field `a03270` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
+      n03150: Tax Year 2022 IRS SOI return-count field `n03150` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
+      a03150: Tax Year 2022 IRS SOI amount field `a03150` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
+      n03210: Tax Year 2022 IRS SOI return-count field `n03210` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
+      a03210: Tax Year 2022 IRS SOI amount field `a03210` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
+      n04450: Tax Year 2022 IRS SOI return-count field `n04450` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
+      a04450: Tax Year 2022 IRS SOI amount field `a04450` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
+      n04100: Tax Year 2022 IRS SOI return-count field `n04100` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
+      a04100: Tax Year 2022 IRS SOI amount field `a04100` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
+      n04200: Tax Year 2022 IRS SOI return-count field `n04200` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
+      a04200: Tax Year 2022 IRS SOI amount field `a04200` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
+      n04470: Tax Year 2022 IRS SOI return-count field `n04470` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
+      a04470: Tax Year 2022 IRS SOI amount field `a04470` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
+      a00101: Tax Year 2022 IRS SOI amount field `a00101` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
+      n17000: Tax Year 2022 IRS SOI return-count field `n17000` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
+      a17000: Tax Year 2022 IRS SOI amount field `a17000` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
+      n18425: Tax Year 2022 IRS SOI return-count field `n18425` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
+      a18425: Tax Year 2022 IRS SOI amount field `a18425` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
+      n18450: Tax Year 2022 IRS SOI return-count field `n18450` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
+      a18450: Tax Year 2022 IRS SOI amount field `a18450` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
+      n18500: Tax Year 2022 IRS SOI return-count field `n18500` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
+      a18500: Tax Year 2022 IRS SOI amount field `a18500` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
+      n18800: Tax Year 2022 IRS SOI return-count field `n18800` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
+      a18800: Tax Year 2022 IRS SOI amount field `a18800` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
+      n18460: Tax Year 2022 IRS SOI return-count field `n18460` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
+      a18460: Tax Year 2022 IRS SOI amount field `a18460` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
+      n18300: Tax Year 2022 IRS SOI return-count field `n18300` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
+      a18300: Tax Year 2022 IRS SOI amount field `a18300` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
+      n19300: Tax Year 2022 IRS SOI return-count field `n19300` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
+      a19300: Tax Year 2022 IRS SOI amount field `a19300` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
+      n19500: Tax Year 2022 IRS SOI return-count field `n19500` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
+      a19500: Tax Year 2022 IRS SOI amount field `a19500` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
+      n19530: Tax Year 2022 IRS SOI return-count field `n19530` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
+      a19530: Tax Year 2022 IRS SOI amount field `a19530` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
+      n19570: Tax Year 2022 IRS SOI return-count field `n19570` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
+      a19570: Tax Year 2022 IRS SOI amount field `a19570` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
+      n19700: Tax Year 2022 IRS SOI return-count field `n19700` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
+      a19700: Tax Year 2022 IRS SOI amount field `a19700` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
+      n20950: Tax Year 2022 IRS SOI return-count field `n20950` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
+      a20950: Tax Year 2022 IRS SOI amount field `a20950` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
+      n04475: Tax Year 2022 IRS SOI return-count field `n04475` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
+      a04475: Tax Year 2022 IRS SOI amount field `a04475` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
+      n04800: Tax Year 2022 IRS SOI return-count field `n04800` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
+      a04800: Tax Year 2022 IRS SOI amount field `a04800` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
+      n05800: Tax Year 2022 IRS SOI return-count field `n05800` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
+      a05800: Tax Year 2022 IRS SOI amount field `a05800` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
+      n09600: Tax Year 2022 IRS SOI return-count field `n09600` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
+      a09600: Tax Year 2022 IRS SOI amount field `a09600` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
+      n05780: Tax Year 2022 IRS SOI return-count field `n05780` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
+      a05780: Tax Year 2022 IRS SOI amount field `a05780` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
+      n07100: Tax Year 2022 IRS SOI return-count field `n07100` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
+      a07100: Tax Year 2022 IRS SOI amount field `a07100` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
+      n07300: Tax Year 2022 IRS SOI return-count field `n07300` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
+      a07300: Tax Year 2022 IRS SOI amount field `a07300` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
+      n07180: Tax Year 2022 IRS SOI return-count field `n07180` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
+      a07180: Tax Year 2022 IRS SOI amount field `a07180` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
+      n07230: Tax Year 2022 IRS SOI return-count field `n07230` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
+      a07230: Tax Year 2022 IRS SOI amount field `a07230` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
+      n07240: Tax Year 2022 IRS SOI return-count field `n07240` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
+      a07240: Tax Year 2022 IRS SOI amount field `a07240` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
+      n07225: Tax Year 2022 IRS SOI return-count field `n07225` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
+      a07225: Tax Year 2022 IRS SOI amount field `a07225` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
+      n07260: Tax Year 2022 IRS SOI return-count field `n07260` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
+      a07260: Tax Year 2022 IRS SOI amount field `a07260` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
+      n09400: Tax Year 2022 IRS SOI return-count field `n09400` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
+      a09400: Tax Year 2022 IRS SOI amount field `a09400` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
+      n85770: Tax Year 2022 IRS SOI return-count field `n85770` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
+      a85770: Tax Year 2022 IRS SOI amount field `a85770` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
+      n85775: Tax Year 2022 IRS SOI return-count field `n85775` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
+      a85775: Tax Year 2022 IRS SOI amount field `a85775` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
+      n10600: Tax Year 2022 IRS SOI return-count field `n10600` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
+      a10600: Tax Year 2022 IRS SOI amount field `a10600` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
+      n59660: Tax Year 2022 IRS SOI return-count field `n59660` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
+      a59660: Tax Year 2022 IRS SOI amount field `a59660` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
+      n59661: Tax Year 2022 IRS SOI return-count field `n59661` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
+      a59661: Tax Year 2022 IRS SOI amount field `a59661` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
+      n59662: Tax Year 2022 IRS SOI return-count field `n59662` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
+      a59662: Tax Year 2022 IRS SOI amount field `a59662` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
+      n59663: Tax Year 2022 IRS SOI return-count field `n59663` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
+      a59663: Tax Year 2022 IRS SOI amount field `a59663` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
+      n59664: Tax Year 2022 IRS SOI return-count field `n59664` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
+      a59664: Tax Year 2022 IRS SOI amount field `a59664` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
+      n59720: Tax Year 2022 IRS SOI return-count field `n59720` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
+      a59720: Tax Year 2022 IRS SOI amount field `a59720` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
+      n11070: Tax Year 2022 IRS SOI return-count field `n11070` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
+      a11070: Tax Year 2022 IRS SOI amount field `a11070` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
+      n10960: Tax Year 2022 IRS SOI return-count field `n10960` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
+      a10960: Tax Year 2022 IRS SOI amount field `a10960` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
+      n11560: Tax Year 2022 IRS SOI return-count field `n11560` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
+      a11560: Tax Year 2022 IRS SOI amount field `a11560` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
+      n06500: Tax Year 2022 IRS SOI return-count field `n06500` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
+      a06500: Tax Year 2022 IRS SOI amount field `a06500` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
+      n10300: Tax Year 2022 IRS SOI return-count field `n10300` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
+      a10300: Tax Year 2022 IRS SOI amount field `a10300` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
+      n85530: Tax Year 2022 IRS SOI return-count field `n85530` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
+      a85530: Tax Year 2022 IRS SOI amount field `a85530` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
+      n85300: Tax Year 2022 IRS SOI return-count field `n85300` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
+      a85300: Tax Year 2022 IRS SOI amount field `a85300` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
+      n11901: Tax Year 2022 IRS SOI return-count field `n11901` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
+      a11901: Tax Year 2022 IRS SOI amount field `a11901` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
+      n11900: Tax Year 2022 IRS SOI return-count field `n11900` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
+      a11900: Tax Year 2022 IRS SOI amount field `a11900` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
+      n11902: Tax Year 2022 IRS SOI return-count field `n11902` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
+      a11902: Tax Year 2022 IRS SOI amount field `a11902` in original IRS units (thousands of dollars); see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
+      n12000: Tax Year 2022 IRS SOI return-count field `n12000` in original IRS units; see the official 2022 IRS SOI ZIP Code documentation (`22zpdoc.docx`) for the exact line-item definition.
+      a12000: Amount of overpayment credited to next year's estimated tax in thousands of dollars.
+  fjc_idb_cases:
+    label: Federal Judicial Center Integrated Database cases (PII-filtered)
+    subject: courts
+    identity_columns:
+    - source_sha256
+    - source_member
+    - record_number
+    summary: Filtered civil, criminal, and appellate case records from the Federal Judicial Center Integrated Database (`cv88on_0.zip`, `cr96on_0.zip`, `ap08on.zip`). Raw case archives stay private; only approved columns and PII-redacted party labels enter Parquet (`tier = public_release_after_pii_filter`).
+    coverage: Not a range. Pinned civil, criminal, and appellate FJC Integrated Database snapshots from the Wave B-1 archive manifest, filtered prior to Parquet creation.
+    measured_on: '2026-12-29'
+    grain: One filtered civil, criminal, or appellate FJC Integrated Database record. Multiple records may describe the same case.
+    technical_notes: Filtered through `spicy_docs.sources.fjc_idb` before writing Parquet. Individual party names and flagged free-text cells are replaced with `[INDIVIDUAL_REDACTED]`; criminal defendant `NAME`, counsel fields, docket numbers, and unreviewed columns are excluded completely. Raw FJC ZIP archives are never placed in public evidence.
+    columns:
+      source_sha256: SHA-256 digest of the complete original source file, including any archive wrapper.
+      source_url: Official publisher download URL for the original file.
+      source_member: Archive member or filename inside the original source package.
+      record_number: One-based logical row within the source member or worksheet. Header rows count as row one where present.
+      tier: Release classification recorded by the archive manifest (`public_release_clean` or `public_release_after_pii_filter`).
+      case_type: 'Case docket family: `civil`, `criminal`, or `appellate`.'
+      plaintiff_name: Approved civil plaintiff label after PII filtering (`[INDIVIDUAL_REDACTED]` for redacted individuals).
+      defendant_name: Approved civil defendant label after PII filtering (`[INDIVIDUAL_REDACTED]` for redacted individuals). Always NULL for criminal records.
+      appellant_name: Approved appellate appellant label after PII filtering (`[INDIVIDUAL_REDACTED]` for redacted individuals).
+      appellee_name: Approved appellate appellee label after PII filtering (`[INDIVIDUAL_REDACTED]` for redacted individuals).
+      circuit: Federal judicial circuit code as reported by the FJC Integrated Database.
+      district: Federal judicial district code as reported by the FJC Integrated Database.
+      office: District court divisional office code as reported by the FJC Integrated Database.
+      origin: Civil case origin code as reported by the FJC Integrated Database.
+      nature_of_suit: Nature of suit code as reported by the FJC Integrated Database.
+      jurisdiction: Basis of federal jurisdiction code as reported by the FJC Integrated Database.
+      filing_judge_code: Court-assigned filing judge code from the filtered source record (or `[INDIVIDUAL_REDACTED]` if flagged by the PII filter).
+      filing_magistrate_code: Court-assigned filing magistrate judge code from the filtered source record.
+      termination_judge_code: Court-assigned termination judge code from the filtered source record (or `[INDIVIDUAL_REDACTED]` if flagged by the PII filter).
+      termination_magistrate_code: Court-assigned termination magistrate judge code from the filtered source record.
+      district_judge_code: Lower district court judge code on appellate records from the filtered source record.
+      judge_code_1: First appellate panel judge code from the filtered source record.
+      judge_code_2: Second appellate panel judge code from the filtered source record.
+      judge_code_3: Third appellate panel judge code from the filtered source record.
+      lower_circuit: Originating lower-court circuit code on appellate records.
+      lower_district: Originating lower-court district code on appellate records.
+      lower_office: Originating lower-court divisional office code on appellate records.
+      status_code: Case status code as reported by the FJC Integrated Database.
+      disposition: Disposition code as reported by the FJC Integrated Database.
+      judgment: Civil judgment code as reported by the FJC Integrated Database.
+      outcome: Appellate outcome code as reported by the FJC Integrated Database.
+      tape_year: FJC statistical tape year reported on the record.
+      fiscal_year: Fiscal year reported on criminal records.
+      proceeding_code: Criminal proceeding code as reported by the FJC Integrated Database.
+      appeal_type: Appellate case type code as reported by the FJC Integrated Database.
+      disposition_1: Criminal disposition code slot 1 as reported by the FJC Integrated Database.
+      disposition_2: Criminal disposition code slot 2 as reported by the FJC Integrated Database.
+      disposition_3: Criminal disposition code slot 3 as reported by the FJC Integrated Database.
+      disposition_4: Criminal disposition code slot 4 as reported by the FJC Integrated Database.
+      disposition_5: Criminal disposition code slot 5 as reported by the FJC Integrated Database.
+      filing_date: Filing date string preserved in original source format (or `[INDIVIDUAL_REDACTED]` if flagged by the PII filter).
+      termination_date: Termination date string preserved in original source format.
+      proceeding_date: Criminal proceeding date string preserved in original source format.
+      disposition_date: Disposition date string preserved in original source format.
+      sentencing_date: Criminal sentencing date string preserved in original source format.
+      docket_date: Appellate docketing date string preserved in original source format.
+      appeal_date: Appeal date string preserved in original source format.
+      hearing_date: Appellate hearing date string preserved in original source format.
+      judgment_date: Judgment date string preserved in original source format.
+      lower_docket_date: Lower-court docketing date string preserved in original source format.
+      transfer_date: Case transfer date string preserved in original source format.
+      trial_start_date: Trial start date string preserved in original source format.
+      trial_end_date: Trial end date string preserved in original source format.
