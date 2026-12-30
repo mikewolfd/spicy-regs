@@ -39,6 +39,7 @@ from spicy_regs.enclave_sidecar import EnclaveParquetWriter, validate_enclave_di
 from spicy_regs.generations import build_generation
 from spicy_regs.source_evidence import CaptureEvidence
 from spicy_regs.transforms.build_usaspending_awards import (
+    DEFAULT_MAX_PART_BYTES,
     ENCLAVE_FILENAME,
     ENCLAVE_SCHEMA,
     MEMBERS,
@@ -48,6 +49,7 @@ from spicy_regs.transforms.build_usaspending_awards import (
     ArchiveStream,
     build_tables,
     build_year,
+    is_all_agency,
 )
 
 FAMILY = "usaspending-awards"
@@ -76,7 +78,9 @@ class Inventory:
         if self.award_family.startswith("sub_") and not any(a.full_or_delta == "full" for a in self.plan.archives):
             # A separate, potentially expensive job. Discovery never submits one.
             url, body = subaward_download_request(
-                fiscal_year=self.fiscal_year, award_type=self.award_family, agency=self.agency
+                fiscal_year=self.fiscal_year,
+                award_type=self.award_family,
+                agency=None if is_all_agency(self.agency.toptier_code) else self.agency,
             )
             result["custom_export_request"] = {"url": url, "body": body}
         return result
@@ -91,10 +95,22 @@ def discover(
         raise ValueError("Select fiscal years from 2017 through 2026")
     if not families or not set(families) <= set(MONTHLY_AWARD_TYPES):
         raise ValueError("Select a supported USAspending award family")
+    requested = None if agency_codes is None else tuple(agency_codes)
+    if requested is not None and any(is_all_agency(c) for c in requested):
+        if len(requested) != 1:
+            raise ValueError("Select either 'all' alone or distinct top-tier agency codes")
+        all_agency = AwardAgency("All", 0, "All")
+        for year in years:
+            for family in families:
+                plan = reader.discover(agency="all", fiscal_year=year, award_type=family)
+                if evidence is not None:
+                    evidence.capture(plan.capture, stage="usaspending-inventory", dataset_id=DATASET)
+                yield Inventory(all_agency, year, family, plan)
+        return
     directory = reader.agencies()
     if evidence is not None:
         evidence.capture(directory.capture, stage="usaspending-agencies", dataset_id=DATASET)
-    agencies = directory.agencies if agency_codes is None else tuple(directory.by_code(c) for c in agency_codes)
+    agencies = directory.agencies if requested is None else tuple(directory.by_code(c) for c in requested)
     if not agencies or any(len(set(group)) != len(group) for group in (agencies, years, families)):
         raise ValueError("Select nonempty, distinct agencies, years and families")
     for agency in agencies:
@@ -165,18 +181,23 @@ def _retain_zip(evidence, archive, transport):
 
 def capture(evidence, *, agency_id, agency_code, fiscal_year, award_family, file_name, transport=None):
     """Retain one reviewed full ZIP directly in the raw store. No automatic choice among revisions."""
+    all_selected = agency_id == "all"
+    if all_selected != is_all_agency(agency_code):
+        raise ValueError("All-agency ID and agency code must agree")
+    descriptor_code = "All" if all_selected else agency_code
+    canonical_code = "all" if all_selected else agency_code
     observed = evidence.transport(transport, stage="usaspending-inventory", max_bytes=MONTHLY_FILES_MAX_BYTES)
     with UsaspendingBulkReader(transport=observed) as reader:
         plan = reader.discover(agency=agency_id, fiscal_year=fiscal_year, award_type=award_family)
     descriptor = next((a for a in plan.archives if a.file_name == file_name), None)
-    if descriptor is None or descriptor.full_or_delta != "full" or descriptor.agency_code != agency_code:
+    if descriptor is None or descriptor.full_or_delta != "full" or descriptor.agency_code != descriptor_code:
         raise ValueError("Select the exact agency and fiscal-year full archive offered by the inventory")
     item = next(row for row in json.loads(plan.capture.body)["monthly_files"] if row["file_name"] == file_name)
     selection: dict[str, Any] = {
         "schema": SELECTION,
         "snapshot_kind": "full",
         "agency_id": agency_id,
-        "agency_code": agency_code,
+        "agency_code": canonical_code,
         "fiscal_year": fiscal_year,
         "award_family": award_family,
         "archive": {**item, **_retain_zip(evidence, descriptor, transport)},
@@ -247,6 +268,9 @@ def capture_subawards(evidence, *, directory: AgencyDirectory, agency_code: str,
 
 def _monthly_capture(selection, store):
     pin, inv = selection["archive"], selection["inventory"]
+    all_selected = selection["agency_id"] == "all"
+    if all_selected != is_all_agency(selection["agency_code"]):
+        raise ValueError("All-agency ID and agency code must agree")
     _, expected = monthly_files_request(
         agency=selection["agency_id"], fiscal_year=selection["fiscal_year"], type=selection["award_family"]
     )
@@ -265,7 +289,7 @@ def _monthly_capture(selection, store):
         "full",
         pin["updated_date"],
         selection["fiscal_year"],
-        selection["agency_code"],
+        "All" if all_selected else selection["agency_code"],
         capture.sha256,
     )
     return capture
@@ -329,7 +353,7 @@ def _open_archive(selection, *, evidence, expected, used):
 def _scope(selection):
     return {
         "awarding_agency_database_id": selection["agency_id"],
-        "awarding_agency_code": selection["agency_code"],
+        "awarding_agency_code": "all" if is_all_agency(selection["agency_code"]) else selection["agency_code"],
         "fiscal_year": selection["fiscal_year"],
         "award_family": selection["award_family"],
         "geographic_filter": None,
@@ -342,22 +366,45 @@ def _cohort(selections):
     if not selections:
         raise ValueError("Select at least one full archive")
     seen, codes, ids = set(), {}, {}
+    by_year_family: dict[tuple[int, str], set[str]] = {}
     for selected in selections:
         code, agency_id = selected["agency_code"], selected["agency_id"]
-        key = (selected["fiscal_year"], code, selected["award_family"])
+        norm_code = "all" if is_all_agency(code) else code
+        if (agency_id == "all") != (norm_code == "all"):
+            raise ValueError("All-agency ID and agency code must agree")
+        key = (selected["fiscal_year"], norm_code, selected["award_family"])
         if key in seen:
             raise ValueError("Repeated agency/year/family. Select only one full revision")
-        if (
-            agency_id == "all"
-            or codes.setdefault(code, agency_id) != agency_id
-            or ids.setdefault(agency_id, code) != code
+        if norm_code != "all" and (
+            codes.setdefault(norm_code, agency_id) != agency_id or ids.setdefault(agency_id, norm_code) != norm_code
         ):
             raise ValueError("Select distinct top-tier agencies by directory ID and agency code")
+        group = by_year_family.setdefault((selected["fiscal_year"], selected["award_family"]), set())
+        group.add(norm_code)
+        if "all" in group and len(group) > 1:
+            raise ValueError(
+                "Cannot mix an all-agency archive with a specific agency archive for the same fiscal year and award family"
+            )
         seen.add(key)
-    return sorted(selections, key=lambda s: (s["fiscal_year"], s["agency_code"], s["award_family"]))
+    return sorted(
+        selections,
+        key=lambda s: (
+            s["fiscal_year"],
+            "all" if is_all_agency(s["agency_code"]) else s["agency_code"],
+            s["award_family"],
+        ),
+    )
 
 
-def _build_cohort(selections, root, evidence, *, split, enclave_writer: EnclaveParquetWriter | None = None):
+def _build_cohort(
+    selections,
+    root,
+    evidence,
+    *,
+    split,
+    enclave_writer: EnclaveParquetWriter | None = None,
+    max_part_bytes: int = DEFAULT_MAX_PART_BYTES,
+):
     counts, used = Counter(), []
     scopes = [_scope(item) for item in selections]
     scope: dict[str, Any] = {"archives": scopes} if split else scopes[0].copy()
@@ -367,22 +414,37 @@ def _build_cohort(selections, root, evidence, *, split, enclave_writer: EnclaveP
         expected = Counter()
         open_archive = partial(_open_archive, evidence=evidence, expected=expected, used=used)
         if split:
-            tables = build_year(selected, root, open_archive=open_archive, enclave_writer=enclave_writer)
+            year_root = root / f"_year_{year}"
+            tables = build_year(
+                selected,
+                year_root,
+                open_archive=open_archive,
+                enclave_writer=enclave_writer,
+                sharded=True,
+                max_part_bytes=max_part_bytes,
+            )
+            rows = {
+                path.name: sum(pq.read_metadata(part).num_rows for part in sorted(path.glob("part-*.parquet")))
+                for path in tables
+            }
         else:
             with open_archive(selected[0]) as archive:
                 if enclave_writer is not None:
                     tables = build_tables(archive, root, selection=selected[0], enclave_writer=enclave_writer)
                 else:
                     tables = build_tables(archive, root, selection=selected[0])
-        rows = {path.stem: pq.read_metadata(path).num_rows for path in tables}
+            rows = {path.stem: pq.read_metadata(path).num_rows for path in tables}
         if any(rows[name] != expected[name] for name in (TRANSACTIONS, SUBAWARDS, MEMBERS)):
             raise ValueError("Full cohort build must retain every original record and CSV member")
         counts.update(rows)
         if split:
             for path in tables:
-                directory = root / path.stem / f"fiscal_year={year}"
+                directory = root / path.name / f"fiscal_year={year}"
                 directory.mkdir(parents=True)
-                path.rename(directory / "part-000000.parquet")
+                for part in sorted(path.glob("part-*.parquet")):
+                    part.rename(directory / part.name)
+                path.rmdir()
+            year_root.rmdir()
     requested = Counter((s["archive"]["url"], s["archive"]["sha256"]) for s in selections)
     observed = Counter((item["location"], item["sha256"]) for item in used if item["asset_kind"] == "zip")
     if requested != observed:
@@ -399,8 +461,17 @@ def _build_cohort(selections, root, evidence, *, split, enclave_writer: EnclaveP
     return tuple(root / name for name in SCHEMAS) if split else tables
 
 
-def build(selection, output_dir: Path, *, archive_root: Path | None = None, enclave_dir: Path | None = None):
+def build(
+    selection,
+    output_dir: Path,
+    *,
+    archive_root: Path | None = None,
+    enclave_dir: Path | None = None,
+    max_part_bytes: int = DEFAULT_MAX_PART_BYTES,
+):
     """Replay a list as fiscal-year partitions. Preserve flat filenames for a single legacy selection object."""
+    if type(max_part_bytes) is not int or max_part_bytes <= 0:
+        raise ValueError("max_part_bytes must be a positive integer")
     output_dir = Path(output_dir)
     if enclave_dir is not None:
         validate_enclave_dir(enclave_dir, (output_dir, output_dir / "generation"))
@@ -421,7 +492,14 @@ def build(selection, output_dir: Path, *, archive_root: Path | None = None, encl
     )
     try:
         with TemporaryDirectory(dir=output_dir) as scratch, enclave_ctx as active_enclave:
-            files = _build_cohort(selections, Path(scratch), evidence, split=split, enclave_writer=active_enclave)
+            files = _build_cohort(
+                selections,
+                Path(scratch),
+                evidence,
+                split=split,
+                enclave_writer=active_enclave,
+                max_part_bytes=max_part_bytes,
+            )
             keys = tuple(f"{name}.parquet" for name in SCHEMAS)
             artifact = build_generation(
                 output_dir / "generation",
@@ -457,13 +535,24 @@ def main():
         default=None,
         help="Optional private 0o700 dir for redacted individual and business-address enclave Parquet",
     )
+    parser.add_argument(
+        "--max-part-bytes",
+        type=int,
+        default=DEFAULT_MAX_PART_BYTES,
+        help="Target compressed byte size per fiscal-year Parquet shard (default: 300 MiB)",
+    )
     args = parser.parse_args()
     if not args.discover and (args.agency_code or args.fiscal_year or args.award_family):
         parser.error("Filters apply only to --discover. A retained selection already fixes the population.")
     if not args.selection and args.enclave_output is not None:
         parser.error("--enclave-output applies only to --selection builds.")
     if args.selection:
-        artifact, _ = build(json.loads(args.selection.read_text()), args.output, enclave_dir=args.enclave_output)
+        artifact, _ = build(
+            json.loads(args.selection.read_text()),
+            args.output,
+            enclave_dir=args.enclave_output,
+            max_part_bytes=args.max_part_bytes,
+        )
         print(json.dumps({"generation": artifact.pin.as_dict()}, indent=2))
         return
     args.output.mkdir(parents=True, exist_ok=True)
