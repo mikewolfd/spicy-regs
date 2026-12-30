@@ -422,21 +422,25 @@ def test_multi_shard_emission_row_conservation_stats_omission_and_determinism(tm
 
     # Verify exact row conservation, zero duplicates, and deterministic content across replays.
     with duckdb.connect() as db:
-        count, distinct_keys, sum_obl = db.execute(
+        tx_summary = db.execute(
             "SELECT count(*), count(DISTINCT transaction_key), sum(federal_action_obligation) "
             "FROM read_parquet(?, hive_partitioning=false)",
             [[str(p) for p in tx_parts1]],
         ).fetchone()
+        assert tx_summary is not None
+        count, distinct_keys, sum_obl = tx_summary
         assert count == distinct_keys == total
         expected_sum = sum(Decimal(f"{i + 1}.25") for i in range(total))
         assert sum_obl == expected_sum
 
         award_parts = sorted((root1 / "usaspending_awards/fiscal_year=2026").glob("part-*.parquet"))
         assert len(award_parts) >= 2
-        award_count, award_sum = db.execute(
+        award_summary = db.execute(
             "SELECT count(*), sum(selected_fy_obligations) FROM read_parquet(?, hive_partitioning=false)",
             [[str(p) for p in award_parts]],
         ).fetchone()
+        assert award_summary is not None
+        award_count, award_sum = award_summary
         assert award_count == total
         assert award_sum == expected_sum
 
@@ -446,9 +450,9 @@ def test_multi_shard_emission_row_conservation_stats_omission_and_determinism(tm
 
 def test_streaming_reader_never_reads_whole_archive_into_ram(tmp_path: Path) -> None:
     class BoundedStream(io.BytesIO):
-        def read(self, size: int = -1) -> bytes:
+        def read(self, size: int | None = -1, /) -> bytes:
             remaining = len(self.getbuffer()) - self.tell()
-            requested = remaining if size < 0 else size
+            requested = remaining if size is None or size < 0 else size
             assert requested <= 64 * 1024**2
             return super().read(size)
 
@@ -476,3 +480,66 @@ def test_streaming_reader_never_reads_whole_archive_into_ram(tmp_path: Path) -> 
 def test_invalid_max_part_bytes_fails_closed(tmp_path: Path, bad_size) -> None:
     with pytest.raises(ValueError, match="max_part_bytes"):
         build([], tmp_path, max_part_bytes=bad_size)
+
+
+def test_sharded_subawards_coalesce_into_single_coarse_row_group(tmp_path: Path) -> None:
+    raw = tmp_path / "raw"
+    evidence = CaptureEvidence(tmp_path / "acquire", FAMILY, archive_root=raw)
+    total = 1_500
+    sub_rows = [
+        {
+            **BASE_SUB,
+            "subaward_sam_report_id": f"R-{i:04d}",
+            "subaward_number": f"{i:04d}",
+            "prime_award_awarding_agency_code": "073" if i % 2 == 0 else "097",
+        }
+        for i in range(total)
+    ]
+    sel = _retain(evidence, sub_rows, "sub_assistance", 2026)
+    evidence.finish()
+    artifact, _ = build([sel], tmp_path / "sub-out", archive_root=raw)
+    root = tmp_path / "sub-out/generation"
+    verify_generation(root, expected_pin=artifact.pin, verify_pages=True)
+    part = root / "usaspending_subawards/fiscal_year=2026/part-000000.parquet"
+    with pq.ParquetFile(part) as pf:
+        assert pf.metadata.num_rows == total
+        assert pf.metadata.num_row_groups == 1
+
+
+def test_discover_accepts_single_use_generators_and_scope_canonicalizes_all(monkeypatch) -> None:
+    from spicy_regs.pipelines.usaspending_awards import _scope
+
+    def handler(request):
+        if request.url.path.endswith("list_agencies/"):
+            return _json_resp(
+                {
+                    "agencies": {
+                        "cfo_agencies": [
+                            {"name": "Small Business Administration", "toptier_code": "073", "toptier_agency_id": 73}
+                        ],
+                        "other_agencies": [],
+                    },
+                    "sub_agencies": [],
+                }
+            )
+        return _json_resp({"monthly_files": []})
+
+    with UsaspendingBulkReader(transport=httpx.MockTransport(handler)) as reader:
+        monkeypatch.setattr(reader._http, "min_request_interval_seconds", 0)
+        all_cells = list(
+            discover(reader, agency_codes=(c for c in ["all"]), fiscal_years=[2026], award_families=["contracts"])
+        )
+        single_cells = list(
+            discover(reader, agency_codes=(c for c in ["073"]), fiscal_years=[2026], award_families=["contracts"])
+        )
+    assert len(all_cells) == 1 and all_cells[0].agency.toptier_code == "All"
+    assert len(single_cells) == 1 and single_cells[0].agency.toptier_code == "073"
+
+    base_sel = {
+        "agency_id": "all",
+        "fiscal_year": 2026,
+        "award_family": "assistance",
+        "archive": {"sha256": "sha256:" + "0" * 64, "updated_date": "2026-11-06"},
+    }
+    assert _scope({**base_sel, "agency_code": "All"}) == _scope({**base_sel, "agency_code": "all"})
+    assert _scope({**base_sel, "agency_code": "All"})["awarding_agency_code"] == "all"

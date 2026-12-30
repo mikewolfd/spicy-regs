@@ -95,8 +95,8 @@ def discover(
         raise ValueError("Select fiscal years from 2017 through 2026")
     if not families or not set(families) <= set(MONTHLY_AWARD_TYPES):
         raise ValueError("Select a supported USAspending award family")
-    if agency_codes is not None and any(is_all_agency(c) for c in agency_codes):
-        requested = tuple(agency_codes)
+    requested = None if agency_codes is None else tuple(agency_codes)
+    if requested is not None and any(is_all_agency(c) for c in requested):
         if len(requested) != 1:
             raise ValueError("Select either 'all' alone or distinct top-tier agency codes")
         all_agency = AwardAgency("All", 0, "All")
@@ -110,7 +110,7 @@ def discover(
     directory = reader.agencies()
     if evidence is not None:
         evidence.capture(directory.capture, stage="usaspending-agencies", dataset_id=DATASET)
-    agencies = directory.agencies if agency_codes is None else tuple(directory.by_code(c) for c in agency_codes)
+    agencies = directory.agencies if requested is None else tuple(directory.by_code(c) for c in requested)
     if not agencies or any(len(set(group)) != len(group) for group in (agencies, years, families)):
         raise ValueError("Select nonempty, distinct agencies, years and families")
     for agency in agencies:
@@ -353,7 +353,7 @@ def _open_archive(selection, *, evidence, expected, used):
 def _scope(selection):
     return {
         "awarding_agency_database_id": selection["agency_id"],
-        "awarding_agency_code": selection["agency_code"],
+        "awarding_agency_code": "all" if is_all_agency(selection["agency_code"]) else selection["agency_code"],
         "fiscal_year": selection["fiscal_year"],
         "award_family": selection["award_family"],
         "geographic_filter": None,

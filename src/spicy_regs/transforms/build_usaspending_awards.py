@@ -18,7 +18,7 @@ import duckdb
 import pyarrow as pa
 
 from spicy_regs.enclave_sidecar import EnclaveParquetWriter, validate_enclave_dir
-from spicy_regs.parquet_layout import ROW_GROUP_BYTES, BufferedParquetWriter, ParquetWriter, TableLayoutPolicy
+from spicy_regs.parquet_layout import ROW_GROUP_BYTES, BufferedParquetWriter, TableLayoutPolicy
 from spicy_regs.parquet_rows import write_rows
 from spicy_regs.transforms.government_source_shapes import write_duckdb_native
 
@@ -582,7 +582,6 @@ def _write_sharded_tables(
         raise ValueError("max_part_bytes must be a positive integer")
     out_dir.mkdir(parents=True, exist_ok=True)
     rg_max_bytes = min(ROW_GROUP_BYTES, max(1, max_part_bytes))
-    writer_cls = BufferedParquetWriter if layout else ParquetWriter
     paths: list[Path] = []
     part_index = 0
     part_rows = 0
@@ -590,7 +589,7 @@ def _write_sharded_tables(
     def open_part(idx: int):
         path = out_dir / f"part-{idx:06d}.parquet"
         handle = path.open("wb")
-        writer = writer_cls(handle, schema, compression="zstd", max_bytes=rg_max_bytes, layout=layout)
+        writer = BufferedParquetWriter(handle, schema, compression="zstd", max_bytes=rg_max_bytes, layout=layout)
         return path, handle, writer
 
     path, handle, writer = open_part(part_index)
