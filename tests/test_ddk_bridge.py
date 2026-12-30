@@ -3467,6 +3467,26 @@ def test_each_federal_register_refresh_rebuilds_the_approvals_that_read_it() -> 
         assert job["with"]["approvals_if_changed"] is True and job["with"]["resume_mode"] == "off"
 
 
+def test_each_refresh_that_feeds_the_rulemaking_tables_rebuilds_them() -> None:
+    """The catalog refuses rulemaking tables built from older inputs, so each input's own refresh rebuilds them."""
+    import yaml
+
+    from spicy_regs.pipelines.rulemaking_dataset import RulemakingDatasetPipeline
+
+    # The daily sweep writes dockets and documents, then rebuilds the tables itself.
+    writers = {"dockets.parquet": ("_regulations-refresh", "derived"),
+               "documents.parquet": ("_regulations-refresh", "derived"),
+               "federal_register.parquet": ("rollup-federal-register", "docket-links"),
+               "fr_docket_links.parquet": ("rollup-federal-register", "docket-links"),
+               "unified_agenda.parquet": ("rollup-unified-agenda", "run")}
+    assert writers.keys() == set(RulemakingDatasetPipeline.source_inputs)
+    workflows = Path(__file__).resolve().parents[1] / ".github/workflows"
+    for name, after in set(writers.values()):
+        job = yaml.safe_load((workflows / f"{name}.yml").read_text())["jobs"]["rulemaking"]
+        assert job["needs"] == after and "!inputs.skip_upload" in job["if"]
+        assert job["uses"] == "./.github/workflows/materialize-rulemaking.yml"
+
+
 def test_scheduled_ddk_waits_for_successful_consumer_refresh() -> None:
     import yaml
 

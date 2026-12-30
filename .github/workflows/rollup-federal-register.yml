@@ -82,3 +82,10 @@ jobs:
       # A failed attempt may have saved a build of older inputs.
       resume_mode: 'off'
       timeout_minutes: 30
+
+  # The rulemaking tables read this table and the docket links built from it, and the catalog refuses older copies too.
+  rulemaking:
+    needs: docket-links
+    if: ${{ !inputs.skip_upload }}
+    uses: ./.github/workflows/materialize-rulemaking.yml
+    secrets: inherit
