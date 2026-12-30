@@ -16,6 +16,7 @@ from typing import BinaryIO
 import duckdb
 import pyarrow as pa
 
+from spicy_regs.enclave_sidecar import EnclaveParquetWriter, validate_enclave_dir
 from spicy_regs.parquet_layout import BufferedParquetWriter, TableLayoutPolicy
 from spicy_regs.parquet_rows import write_rows
 from spicy_regs.transforms.government_source_shapes import write_duckdb_native
@@ -26,6 +27,31 @@ TRANSACTIONS = "usaspending_transactions"
 AWARDS = "usaspending_awards"
 MEMBERS = "usaspending_archive_members"
 SUBAWARDS = "usaspending_subawards"
+ENCLAVE_FILENAME = "usaspending_individual_enclave.parquet"
+ENCLAVE_SCHEMA = pa.schema(
+    [
+        ("record_kind", TEXT),
+        ("transaction_key", TEXT),
+        ("subaward_number", TEXT),
+        ("award_key", TEXT),
+        ("fiscal_year", pa.int32()),
+        ("awarding_agency_code", TEXT),
+        ("award_family", TEXT),
+        ("action_date", pa.date32()),
+        ("federal_action_obligation", MONEY),
+        ("recipient_uei", TEXT),
+        ("raw_recipient_name", TEXT),
+        ("raw_recipient_dba", TEXT),
+        ("raw_address_line_1", TEXT),
+        ("raw_address_line_2", TEXT),
+        ("raw_city", TEXT),
+        ("raw_state", TEXT),
+        ("raw_zip", TEXT),
+        ("business_types_code", TEXT),
+        ("business_types_description", TEXT),
+        ("record_type_code", TEXT),
+    ]
+)
 COMMON = [
     ("archive_sha256", TEXT),
     ("archive_url", TEXT),
@@ -190,6 +216,15 @@ def _is_individual_business_type_code(value: str) -> bool:
     )
 
 
+def _prefer_unredacted_name(raw: Mapping[str, str]) -> str | None:
+    primary = raw.get("recipient_name")
+    fallback = raw.get("recipient_name_raw")
+    for candidate in (primary, fallback):
+        if candidate and REDACTED_RECIPIENT_NAME not in candidate.upper():
+            return candidate
+    return primary or fallback
+
+
 def _is_individual_recipient(raw: Mapping[str, str], *, assistance: bool) -> bool:
     """Fail-closed screen identifying individual-person recipients and publisher PII redactions."""
     if any(
@@ -334,7 +369,7 @@ def _contract_type(raw):
     raise ValueError("Inconsistent contract flag, award type or IDV type")
 
 
-def _transaction(raw, base):
+def _transaction(raw, base, *, enclave_writer: EnclaveParquetWriter | None = None):
     from spicy_docs.sources.usaspending_awards import pii_filtered_fields
 
     assistance = base["award_family"] == "assistance"
@@ -361,7 +396,41 @@ def _transaction(raw, base):
         raise ValueError("Unknown assistance record type")
     elif not raw["award_id_fain" if assistance else "award_id_piid"].strip():
         raise ValueError("Missing PIID or FAIN identity")
+    action_date = _action(raw, base, sub=False)
+    obligation = money(raw["federal_action_obligation"], required=obligation_required)
     is_individual = _is_individual_recipient(raw, assistance=assistance)
+    raw_zip = raw.get("recipient_zip_code" if assistance else "recipient_zip_4_code")
+    if enclave_writer is not None:
+        addr1 = raw.get("recipient_address_line_1")
+        addr2 = raw.get("recipient_address_line_2")
+        has_street = bool((addr1 or "").strip() or (addr2 or "").strip())
+        if is_individual or has_street:
+            enclave_writer.write_row(
+                {
+                    "record_kind": "prime_individual" if is_individual else "prime_business_address",
+                    "transaction_key": key,
+                    "subaward_number": None,
+                    "award_key": award,
+                    "fiscal_year": base["fiscal_year"],
+                    "awarding_agency_code": base["awarding_agency_code"],
+                    "award_family": base["award_family"],
+                    "action_date": action_date,
+                    "federal_action_obligation": obligation,
+                    "recipient_uei": raw["recipient_uei"],
+                    "raw_recipient_name": _prefer_unredacted_name(raw),
+                    "raw_recipient_dba": raw.get("recipient_doing_business_as_name"),
+                    "raw_address_line_1": addr1,
+                    "raw_address_line_2": addr2,
+                    "raw_city": raw.get("recipient_city_name"),
+                    "raw_state": raw.get("recipient_state_code"),
+                    "raw_zip": raw_zip,
+                    "business_types_code": raw.get("business_types_code"),
+                    "business_types_description": (
+                        raw.get("business_types_description") if assistance else raw.get("organizational_type")
+                    ),
+                    "record_type_code": raw.get("record_type_code"),
+                }
+            )
     raw_cells = pii_filtered_fields(raw)
     if is_individual:
         # Defense in depth if the upstream column allowlist ever expands to include names or addresses.
@@ -370,8 +439,8 @@ def _transaction(raw, base):
         **base,
         "transaction_key": key,
         "award_key": award,
-        "action_date": _action(raw, base, sub=False),
-        "federal_action_obligation": money(raw["federal_action_obligation"], required=obligation_required),
+        "action_date": action_date,
+        "federal_action_obligation": obligation,
         "publisher_overall_award_obligated_amount": money(
             raw["total_obligated_amount" if assistance else "total_dollars_obligated"]
         ),
@@ -380,9 +449,7 @@ def _transaction(raw, base):
         "recipient_uei": raw["recipient_uei"],
         "recipient_name": REDACTED_RECIPIENT_NAME if is_individual else raw["recipient_name"],
         "recipient_state_code": raw["recipient_state_code"],
-        "recipient_zip": (
-            None if is_individual else raw.get("recipient_zip_code" if assistance else "recipient_zip_4_code")
-        ),
+        "recipient_zip": None if is_individual else raw_zip,
         "place_of_performance_state_name": raw["primary_place_of_performance_state_name"],
         "place_of_performance_cd": raw.get("prime_award_transaction_place_of_performance_cd_current"),
         "funding_agency_code": raw["funding_agency_code"],
@@ -396,10 +463,37 @@ def _transaction(raw, base):
     }
 
 
-def _subaward(raw, base):
+def _subaward(raw, base, *, enclave_writer: EnclaveParquetWriter | None = None):
     if not raw["prime_award_unique_key"].strip():
         raise ValueError("Missing parent award key")
+    action_date = _action(raw, base, sub=True)
+    amount = money(raw["subaward_amount"])
     is_individual = _is_individual_subawardee(raw)
+    if enclave_writer is not None and is_individual:
+        enclave_writer.write_row(
+            {
+                "record_kind": "subaward_individual",
+                "transaction_key": None,
+                "subaward_number": raw.get("subaward_number"),
+                "award_key": raw["prime_award_unique_key"],
+                "fiscal_year": base["fiscal_year"],
+                "awarding_agency_code": base["awarding_agency_code"],
+                "award_family": base["award_family"],
+                "action_date": action_date,
+                "federal_action_obligation": amount,
+                "recipient_uei": raw.get("subawardee_uei"),
+                "raw_recipient_name": raw.get("subawardee_name"),
+                "raw_recipient_dba": raw.get("subawardee_dba_name"),
+                "raw_address_line_1": raw.get("subawardee_address_line_1"),
+                "raw_address_line_2": None,
+                "raw_city": raw.get("subawardee_city_name"),
+                "raw_state": raw.get("subawardee_state_code"),
+                "raw_zip": raw.get("subawardee_zip_code"),
+                "business_types_code": None,
+                "business_types_description": raw.get("subawardee_business_types"),
+                "record_type_code": None,
+            }
+        )
     return {
         **base,
         "parent_award_key": raw["prime_award_unique_key"],
@@ -410,15 +504,15 @@ def _subaward(raw, base):
         "prime_award_naics_code": raw.get("prime_award_naics_code"),
         "subaward_sam_report_id": raw["subaward_sam_report_id"],
         "subaward_number": raw["subaward_number"],
-        "subaward_action_date": _action(raw, base, sub=True),
-        "subaward_amount": money(raw["subaward_amount"]),
+        "subaward_action_date": action_date,
+        "subaward_amount": amount,
         "subawardee_uei": raw.get("subawardee_uei"),
         "subawardee_zip": None if is_individual else raw.get("subawardee_zip_code"),
         "place_of_performance_cd": raw.get("subaward_place_of_performance_cd_current"),
     }
 
 
-def _records(archive, base, members):
+def _records(archive, base, members, *, enclave_writer: EnclaveParquetWriter | None = None):
     from spicy_docs.sources.usaspending_awards import AwardMember
 
     family = archive.award_family
@@ -444,7 +538,7 @@ def _records(archive, base, members):
             continue
         members[-1]["row_count"] += 1
         yield {
-            **convert(member.fields(event), base),
+            **convert(member.fields(event), base, enclave_writer=enclave_writer),
             "source_member": member.name,
             "source_member_sha256": member.sha256,
             "record_number": event.record_number,
@@ -519,26 +613,43 @@ def _base(archive, selection):
     }
 
 
-def _detail_rows(selections, open_archive, member_writer):
+def _detail_rows(selections, open_archive, member_writer, *, enclave_writer: EnclaveParquetWriter | None = None):
     for selection in selections:
         with open_archive(selection) as archive:
             members = []
-            yield from _records(archive, _base(archive, selection), members)
+            yield from _records(archive, _base(archive, selection), members, enclave_writer=enclave_writer)
             if not members:
                 raise ValueError("Expected at least one CSV member")
             member_writer.write_table(pa.Table.from_pylist(members, schema=SCHEMAS[MEMBERS]))
 
 
-def build_year(selections, output: Path, *, open_archive) -> tuple[Path, ...]:
+def build_year(
+    selections,
+    output: Path,
+    *,
+    open_archive,
+    enclave_dir: Path | None = None,
+    enclave_writer: EnclaveParquetWriter | None = None,
+) -> tuple[Path, ...]:
     """Write one part per table for the year, opening one ZIP at a time. Discard all tables on error."""
+    if enclave_dir is not None and enclave_writer is not None:
+        raise ValueError("Pass either enclave_dir or enclave_writer, not both")
     selections = tuple(selections)
     if len({s["fiscal_year"] for s in selections}) != 1:
         raise ValueError("A partition needs exactly one fiscal year")
+    output = Path(output)
+    if enclave_dir is not None:
+        validate_enclave_dir(enclave_dir, (output,))
     output.mkdir(parents=True, exist_ok=True)
     paths = tuple(output / f"{name}.parquet" for name in SCHEMAS)
     if any(path.exists() for path in paths):
         raise ValueError("Use a fresh candidate directory")
-    with TemporaryDirectory(dir=output) as scratch:
+    enclave_ctx = (
+        EnclaveParquetWriter(enclave_dir, ENCLAVE_FILENAME, ENCLAVE_SCHEMA, public_dirs=(output,))
+        if enclave_dir is not None
+        else nullcontext(enclave_writer)
+    )
+    with TemporaryDirectory(dir=output) as scratch, enclave_ctx as active_enclave:
         staged = {name: Path(scratch) / f"{name}.parquet" for name in SCHEMAS}
         with BufferedParquetWriter(staged[MEMBERS], SCHEMAS[MEMBERS], compression="zstd") as member_writer:
             for detail in (TRANSACTIONS, SUBAWARDS):
@@ -549,7 +660,7 @@ def build_year(selections, output: Path, *, open_archive) -> tuple[Path, ...]:
                     else None
                 )
                 write_rows(
-                    _detail_rows(group, open_archive, member_writer),
+                    _detail_rows(group, open_archive, member_writer, enclave_writer=active_enclave),
                     staged[detail],
                     SCHEMAS[detail],
                     batch_size=512,
@@ -561,6 +672,19 @@ def build_year(selections, output: Path, *, open_archive) -> tuple[Path, ...]:
     return paths
 
 
-def build_tables(archive, output: Path, *, selection: dict) -> tuple[Path, ...]:
+def build_tables(
+    archive,
+    output: Path,
+    *,
+    selection: dict,
+    enclave_dir: Path | None = None,
+    enclave_writer: EnclaveParquetWriter | None = None,
+) -> tuple[Path, ...]:
     """Single-archive adapter for retained streams and the wheel's small TransactionArchive."""
-    return build_year([selection], output, open_archive=lambda _: nullcontext(archive))
+    return build_year(
+        [selection],
+        output,
+        open_archive=lambda _: nullcontext(archive),
+        enclave_dir=enclave_dir,
+        enclave_writer=enclave_writer,
+    )

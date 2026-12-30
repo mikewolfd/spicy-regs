@@ -1211,3 +1211,177 @@ def test_individual_screen_code_delimiters_label_wrappers_and_raw_key_strip(monk
         assert forbidden not in raw_cells
     assert raw_cells["awarding_agency_name"] == "Small Business Administration"
     assert raw_cells["cfda_number"] == "59.008"
+
+
+def test_enclave_sidecar_emits_private_individual_and_shared_address_rows(tmp_path):
+    """ss-hcmb: public outputs stay #622-redacted while 0o600 enclave captures raw SBA & shared-address fields."""
+    import stat
+    from pathlib import Path
+
+    from spicy_regs.transforms.build_usaspending_awards import ENCLAVE_FILENAME, REDACTED_RECIPIENT_NAME
+
+    raw = tmp_path / "raw"
+    evidence = CaptureEvidence(tmp_path / "acquire", "usaspending-awards", archive_root=raw)
+    sba_rows = [
+        # Two awards to the same redacted SBA individual (one with redacted primary + real raw name)
+        {
+            **ROW,
+            "assistance_transaction_unique_key": "SBA-IND-1",
+            "assistance_award_unique_key": "A-SBA-1",
+            "award_id_fain": "EIDL-001",
+            "awarding_agency_code": "073",
+            "funding_agency_code": "073",
+            "recipient_name": "REDACTED DUE TO PII",
+            "recipient_name_raw": "Jordan A. Borrower",
+            "recipient_doing_business_as_name": "Jordan Consulting",
+            "recipient_address_line_1": "500 Oak Lane",
+            "recipient_address_line_2": "Apt 2",
+            "recipient_city_name": "Tacoma",
+            "recipient_state_code": "WA",
+            "recipient_zip_code": "984021234",
+            "business_types_code": "P",
+            "business_types_description": "INDIVIDUAL",
+        },
+        {
+            **ROW,
+            "assistance_transaction_unique_key": "SBA-IND-2",
+            "assistance_award_unique_key": "A-SBA-2",
+            "award_id_fain": "EIDL-002",
+            "awarding_agency_code": "073",
+            "funding_agency_code": "073",
+            "recipient_name": "Jordan A. Borrower",
+            "recipient_address_line_1": "500 Oak Lane",
+            "recipient_city_name": "Tacoma",
+            "recipient_state_code": "WA",
+            "recipient_zip_code": "984021234",
+            "business_types_code": "P",
+            "business_types_description": "INDIVIDUAL",
+        },
+        # Two non-individual LLCs sharing one business address
+        {
+            **ROW,
+            "assistance_transaction_unique_key": "LLC-1",
+            "assistance_award_unique_key": "A-LLC-1",
+            "award_id_fain": "LLC-FAIN-1",
+            "awarding_agency_code": "073",
+            "funding_agency_code": "073",
+            "recipient_uei": "LLCUEI000001",
+            "recipient_name": "SHELL ALPHA LLC",
+            "recipient_address_line_1": "1209 Orange St",
+            "recipient_city_name": "Wilmington",
+            "recipient_state_code": "DE",
+            "recipient_zip_code": "198011120",
+            "business_types_code": "Q",
+            "business_types_description": "FOR-PROFIT ORGANIZATION",
+        },
+        {
+            **ROW,
+            "assistance_transaction_unique_key": "LLC-2",
+            "assistance_award_unique_key": "A-LLC-2",
+            "award_id_fain": "LLC-FAIN-2",
+            "awarding_agency_code": "073",
+            "funding_agency_code": "073",
+            "recipient_uei": "LLCUEI000002",
+            "recipient_name": "SHELL BETA LLC",
+            "recipient_address_line_1": "1209 Orange St",
+            "recipient_city_name": "Wilmington",
+            "recipient_state_code": "DE",
+            "recipient_zip_code": "198011120",
+            "business_types_code": "Q",
+            "business_types_description": "FOR-PROFIT ORGANIZATION",
+        },
+        # Non-individual without street address -> not written to enclave
+        {
+            **ROW,
+            "assistance_transaction_unique_key": "NO-ADDR",
+            "assistance_award_unique_key": "A-NO-ADDR",
+            "award_id_fain": "NOADDR-1",
+            "awarding_agency_code": "073",
+            "funding_agency_code": "073",
+            "recipient_uei": "ORGUEI000003",
+            "recipient_name": "RURAL CO-OP INC",
+            "recipient_address_line_1": "",
+            "recipient_address_line_2": "",
+            "recipient_zip_code": "995010001",
+            "business_types_code": "Q",
+            "business_types_description": "FOR-PROFIT ORGANIZATION",
+        },
+    ]
+    sub_rows = [
+        {
+            **_report(assistance=True),
+            "prime_award_awarding_agency_code": "073",
+            "subaward_action_date": "2025-02-01",
+            "subaward_action_date_fiscal_year": "2025",
+            "subawardee_name": "Morgan Subperson",
+            "subawardee_address_line_1": "88 Pine St",
+            "subawardee_city_name": "Boise",
+            "subawardee_state_code": "ID",
+            "subawardee_zip_code": "837020001",
+            "subawardee_business_types": "Individual",
+        },
+    ]
+    selections = [
+        _retain(evidence, sba_rows, "assistance", 2025, "073"),
+        _retain(evidence, sub_rows, "sub_assistance", 2025, "073"),
+    ]
+    evidence.finish()
+
+    pub_dir = tmp_path / "public"
+    enclave_dir = tmp_path / "enclave"
+    build(selections, pub_dir, archive_root=raw, enclave_dir=enclave_dir)
+
+    # Public outputs keep #622 redactions 100% intact
+    tx_rows = {
+        r["transaction_key"]: r
+        for r in pq.ParquetFile(
+            pub_dir / "generation/usaspending_transactions/fiscal_year=2025/part-000000.parquet"
+        ).read().to_pylist()
+    }
+    for key in ("SBA-IND-1", "SBA-IND-2"):
+        assert tx_rows[key]["recipient_name"] == REDACTED_RECIPIENT_NAME
+        assert tx_rows[key]["recipient_zip"] is None
+        assert "Jordan" not in tx_rows[key]["raw_cells_json"]
+        assert "500 Oak Lane" not in tx_rows[key]["raw_cells_json"]
+    sub_pub = pq.ParquetFile(
+        pub_dir / "generation/usaspending_subawards/fiscal_year=2025/part-000000.parquet"
+    ).read().to_pylist()[0]
+    assert sub_pub["subawardee_zip"] is None
+    assert tx_rows["LLC-1"]["recipient_name"] == "SHELL ALPHA LLC"
+    assert tx_rows["LLC-1"]["recipient_zip"] == "198011120"
+
+    # Private enclave dir is 0o700 and Parquet sidecar is 0o600
+    assert stat.S_IMODE(enclave_dir.stat().st_mode) == 0o700
+    enclave_path = enclave_dir / ENCLAVE_FILENAME
+    assert stat.S_IMODE(enclave_path.stat().st_mode) == 0o600
+    enclave_rows = pq.read_table(enclave_path).to_pylist()
+    assert len(enclave_rows) == 5
+    by_kind = {}
+    for row in enclave_rows:
+        by_kind.setdefault(row["record_kind"], []).append(row)
+    assert len(by_kind["prime_individual"]) == 2
+    assert {r["raw_recipient_name"] for r in by_kind["prime_individual"]} == {"Jordan A. Borrower"}
+    assert {r["raw_address_line_1"] for r in by_kind["prime_individual"]} == {"500 Oak Lane"}
+    assert {r["award_key"] for r in by_kind["prime_individual"]} == {"A-SBA-1", "A-SBA-2"}
+    assert len(by_kind["prime_business_address"]) == 2
+    assert {r["raw_recipient_name"] for r in by_kind["prime_business_address"]} == {"SHELL ALPHA LLC", "SHELL BETA LLC"}
+    assert {r["raw_address_line_1"] for r in by_kind["prime_business_address"]} == {"1209 Orange St"}
+    assert len(by_kind["subaward_individual"]) == 1
+    assert by_kind["subaward_individual"][0]["raw_recipient_name"] == "Morgan Subperson"
+    assert by_kind["subaward_individual"][0]["raw_zip"] == "837020001"
+
+    # Default enclave_dir=None emits no enclave sidecar
+    pub_default = tmp_path / "public-default"
+    build(selections, pub_default, archive_root=raw)
+    assert not list(pub_default.rglob(f"*{ENCLAVE_FILENAME}*"))
+
+    # Overlapping / nested / relative / symlink enclave_dir fails closed without leaking host paths
+    for bad in (pub_dir, pub_dir / "inside", pub_dir / "generation", Path("relative/enclave")):
+        with pytest.raises(ValueError) as exc_info:
+            build(selections, tmp_path / "pub-bad", archive_root=raw, enclave_dir=bad) if bad != pub_dir and not str(bad).startswith(str(pub_dir)) else build(selections, pub_dir, archive_root=raw, enclave_dir=bad)
+        assert str(Path.home()) not in str(exc_info.value) and str(pub_dir) not in str(exc_info.value)
+
+    sym_escape = tmp_path / "sym-enclave"
+    sym_escape.symlink_to(tmp_path / "real-enclave")
+    with pytest.raises(ValueError, match="symlink"):
+        build(selections, tmp_path / "pub-sym", archive_root=raw, enclave_dir=sym_escape)

@@ -20557,11 +20557,12 @@ tables:
     identity_columns:
     - filing_id
     - entry_ordinal
-    summary: Reported payment groups, including references to attached statements. Future approvals stay
-      separate. Each source path preserves the original evidence without inferring a recipient identity.
+    summary: Grants paid by private foundations, showing verified organization recipients, locations,
+      and stated purposes while withholding individual and unclear recipients. Future approvals stay
+      separate.
     coverage: Window. Local review covers the retained 2023_TEOS_XML_01A archive. Annual coverage depends
       on the selected forms and qualified versions. Missing groups cannot establish zero activity.
-    measured_on: '2026-12-20'
+    measured_on: '2026-12-30'
     grain: One GrantOrContributionPdDurYrGrp under SupplementaryInformationGrp.
     columns:
       filing_id: IRS OBJECT_ID of the parent return. Amendments keep separate IDs.
@@ -20570,7 +20571,23 @@ tables:
       source_element: Local IRS name of this direct XML item.
       source_locator_json: Same archive, XML member and index evidence as the parent.
       recipient_name_field: Name of the XML field used by the filer, or NULL if missing. A business field
-        can refer to a person or attachment. No recipient names, addresses or narrative appear here.
+        can refer to a person or attachment.
+      privacy_segregation: Classification separating verified organizations (public_org) from withheld
+        individual grants (individual_recipient_withheld) and unclear entries (unknown_withheld).
+      grantee_organization_name: Organization grantee name lines for verified public_org rows only;
+        NULL for individual or unclear entries.
+      grantee_city: Reported city for verified public_org rows only; NULL for individual or unclear
+        entries.
+      grantee_state: Reported state or province for verified public_org rows only; NULL for individual
+        or unclear entries.
+      grantee_country: US or reported foreign country code for verified public_org rows only; NULL for
+        individual or unclear entries.
+      grantee_relationship: Reported relationship text for verified public_org rows only; NULL for
+        individual or unclear entries.
+      grantee_foundation_status: Reported IRS foundation status code for verified public_org rows only;
+        NULL for individual or unclear entries.
+      grant_purpose: Stated grant purpose for verified public_org rows with emails and phone numbers
+        scrubbed; NULL for individual or unclear entries.
       paid_raw: Original text of Amt in the paid group.
       paid_status: Exact values have status exact. Other states are absent or empty.
       submission_year: IRS archive year partition, distinct from the filing period.

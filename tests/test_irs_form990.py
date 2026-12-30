@@ -4262,3 +4262,317 @@ def test_wave3c_parser_version_and_return_types_cache_invalidation_and_2yr_canar
     assert bump_sum["years"]["2023"]["mode"] == "built"
     assert bump_sum["years"]["2024"]["mode"] == "built"
     assert bump_sum["rows"] == canary_sum["rows"]
+
+
+def test_pf_grants_segregates_public_orgs_and_routes_individuals_to_private_enclave(tmp_path):
+    """ss-ayvz: verified org grantees appear publicly while individuals/unknowns go to 0o600 enclave."""
+    import stat
+
+    pf_xml = _selected_xml(
+        "990PF",
+        (
+            "<SupplementaryInformationGrp>"
+            # 1: Verified 501(c)(3) org with email/phone in purpose and street address withheld publicly
+            "<GrantOrContributionPdDurYrGrp>"
+            "<RecipientBusinessName><BusinessNameLine1Txt>Example Community Foundation</BusinessNameLine1Txt>"
+            "<BusinessNameLine2Txt>Grantmaking Division</BusinessNameLine2Txt></RecipientBusinessName>"
+            "<RecipientUSAddress><AddressLine1Txt>100 Civic Plaza</AddressLine1Txt><CityNm>Boston</CityNm>"
+            "<StateAbbreviationCd>MA</StateAbbreviationCd><ZIPCd>02108</ZIPCd></RecipientUSAddress>"
+            "<RecipientRelationshipTxt>NONE</RecipientRelationshipTxt>"
+            "<RecipientFoundationStatusTxt>PC</RecipientFoundationStatusTxt>"
+            "<GrantOrContributionPurposeTxt>General support contact grants@example.org 617-555-0199</GrantOrContributionPurposeTxt>"
+            "<Amt>25000</Amt>"
+            "</GrantOrContributionPdDurYrGrp>"
+            # 2: Foreign university with organization status
+            "<GrantOrContributionPdDurYrGrp>"
+            "<RecipientBusinessName><BusinessNameLine1Txt>Oxford University</BusinessNameLine1Txt></RecipientBusinessName>"
+            "<RecipientForeignAddress><CityNm>Oxford</CityNm><CountryCd>UK</CountryCd></RecipientForeignAddress>"
+            "<RecipientRelationshipTxt>N/A</RecipientRelationshipTxt>"
+            "<RecipientFoundationStatusTxt>501(c)(3)</RecipientFoundationStatusTxt>"
+            "<GrantOrContributionPurposeTxt>Research fellowship</GrantOrContributionPurposeTxt>"
+            "<Amt>50000</Amt>"
+            "</GrantOrContributionPdDurYrGrp>"
+            # 3: Natural-person grant via RecipientPersonNm with residential street address
+            "<GrantOrContributionPdDurYrGrp>"
+            "<RecipientPersonNm>Jane Q. Student</RecipientPersonNm>"
+            "<RecipientUSAddress><AddressLine1Txt>742 Evergreen Terrace</AddressLine1Txt><CityNm>Springfield</CityNm>"
+            "<StateAbbreviationCd>IL</StateAbbreviationCd><ZIPCd>62704</ZIPCd></RecipientUSAddress>"
+            "<RecipientRelationshipTxt>NONE</RecipientRelationshipTxt>"
+            "<RecipientFoundationStatusTxt>I</RecipientFoundationStatusTxt>"
+            "<GrantOrContributionPurposeTxt>College tuition for Jane</GrantOrContributionPurposeTxt>"
+            "<Amt>5000</Amt>"
+            "</GrantOrContributionPdDurYrGrp>"
+            # 4: Individual disguised in RecipientBusinessName with status I
+            "<GrantOrContributionPdDurYrGrp>"
+            "<RecipientBusinessName><BusinessNameLine1Txt>Alex Smith</BusinessNameLine1Txt></RecipientBusinessName>"
+            "<RecipientFoundationStatusTxt>I</RecipientFoundationStatusTxt>"
+            "<GrantOrContributionPurposeTxt>Individual hardship</GrantOrContributionPurposeTxt>"
+            "<Amt>1200</Amt>"
+            "</GrantOrContributionPdDurYrGrp>"
+            # 5: Personal relationship overrides PC status fail-closed
+            "<GrantOrContributionPdDurYrGrp>"
+            "<RecipientBusinessName><BusinessNameLine1Txt>Family Scholarship Fund</BusinessNameLine1Txt></RecipientBusinessName>"
+            "<RecipientRelationshipTxt>SON OF TRUSTEE</RecipientRelationshipTxt>"
+            "<RecipientFoundationStatusTxt>PC</RecipientFoundationStatusTxt>"
+            "<Amt>9000</Amt>"
+            "</GrantOrContributionPdDurYrGrp>"
+            # 6: Ambiguous status/scholarship phrasing fails closed
+            "<GrantOrContributionPdDurYrGrp>"
+            "<RecipientBusinessName><BusinessNameLine1Txt>Smith Scholarship Fund</BusinessNameLine1Txt></RecipientBusinessName>"
+            "<RecipientFoundationStatusTxt>SCHOLARSHIP TO INDIVIDUAL</RecipientFoundationStatusTxt>"
+            "<Amt>3000</Amt>"
+            "</GrantOrContributionPdDurYrGrp>"
+            # 7: Placeholder attachment reference -> unknown_withheld
+            "<GrantOrContributionPdDurYrGrp>"
+            "<RecipientBusinessName><BusinessNameLine1Txt>See Attached Statement</BusinessNameLine1Txt></RecipientBusinessName>"
+            "<RecipientFoundationStatusTxt>PC</RecipientFoundationStatusTxt>"
+            "<Amt>4000</Amt>"
+            "</GrantOrContributionPdDurYrGrp>"
+            "</SupplementaryInformationGrp>"
+        ),
+    )
+    rec = record(pf_xml, streaming=True, oid=OID, index_row={**INDEX, "RETURN_TYPE": "990PF", "OBJECT_ID": OID})
+    pub_dir = tmp_path / "public"
+    enclave_dir = tmp_path / "enclave"
+    summary = transform.build_irs_form990_year(2023, [rec], pub_dir, enclave_dir=enclave_dir)
+    pf_rows = pq.ParquetFile(pub_dir / summary["partition_files"][transform.PF_GRANTS]).read().to_pylist()
+    assert len(pf_rows) == 7
+
+    org1, org2, person, biz_ind, rel_ind, schol_ind, attach = pf_rows
+    assert org1["privacy_segregation"] == "public_org"
+    assert org1["grantee_organization_name"] == "Example Community Foundation Grantmaking Division"
+    assert (org1["grantee_city"], org1["grantee_state"], org1["grantee_country"]) == ("Boston", "MA", "US")
+    assert org1["grantee_foundation_status"] == "PC"
+    assert org1["grant_purpose"] == "General support contact [redacted] [redacted]"
+    assert "100 Civic Plaza" not in json.dumps(pf_rows, default=str)
+    assert "02108" not in json.dumps(pf_rows, default=str)
+    assert "grants@example.org" not in json.dumps(pf_rows, default=str)
+    assert "617-555-0199" not in json.dumps(pf_rows, default=str)
+
+    assert org2["privacy_segregation"] == "public_org"
+    assert org2["grantee_organization_name"] == "Oxford University"
+    assert (org2["grantee_city"], org2["grantee_state"], org2["grantee_country"]) == ("Oxford", None, "UK")
+    assert org2["grant_purpose"] == "Research fellowship"
+
+    for row, expected_seg in (
+        (person, "individual_recipient_withheld"),
+        (biz_ind, "individual_recipient_withheld"),
+        (rel_ind, "individual_recipient_withheld"),
+        (schol_ind, "individual_recipient_withheld"),
+        (attach, "unknown_withheld"),
+    ):
+        assert row["privacy_segregation"] == expected_seg
+        for col in (
+            "grantee_organization_name",
+            "grantee_city",
+            "grantee_state",
+            "grantee_country",
+            "grantee_relationship",
+            "grantee_foundation_status",
+            "grant_purpose",
+        ):
+            assert row[col] is None
+
+    pub_blob = json.dumps(pf_rows, default=str)
+    for secret in ("Jane Q. Student", "742 Evergreen Terrace", "62704", "Alex Smith", "SON OF TRUSTEE", "College tuition"):
+        assert secret not in pub_blob
+
+    # Verify private enclave permissions (0o700 dir / 0o600 file) and routed rows
+    assert stat.S_IMODE(enclave_dir.stat().st_mode) == 0o700
+    enclave_path = enclave_dir / transform.PF_GRANTS_ENCLAVE_FILE
+    assert stat.S_IMODE(enclave_path.stat().st_mode) == 0o600
+    enclave_rows = pq.read_table(enclave_path).to_pylist()
+    assert len(enclave_rows) == 5
+    by_ord = {r["entry_ordinal"]: r for r in enclave_rows}
+    assert by_ord[3]["raw_recipient_name"] == "Jane Q. Student"
+    assert by_ord[3]["raw_recipient_address"] == "742 Evergreen Terrace"
+    assert (by_ord[3]["raw_city"], by_ord[3]["raw_state"], by_ord[3]["raw_zip"]) == ("Springfield", "IL", "62704")
+    assert by_ord[3]["privacy_segregation"] == "individual_recipient_withheld"
+    assert by_ord[7]["privacy_segregation"] == "unknown_withheld"
+
+    # Overlapping/relative/symlink enclave_dir must fail closed with ValueError and no host paths
+    for target_pub, bad_enclave in (
+        (pub_dir, pub_dir),
+        (pub_dir, pub_dir / "nested"),
+        (tmp_path / "pub2", Path("relative/enclave")),
+    ):
+        with pytest.raises(ValueError) as exc_info:
+            transform.build_irs_form990_year(2023, [rec], target_pub, enclave_dir=bad_enclave)
+        assert str(Path.home()) not in str(exc_info.value) and str(target_pub) not in str(exc_info.value)
+
+    sym_dir = tmp_path / "sym-enclave"
+    sym_dir.symlink_to(tmp_path / "target-enclave")
+    with pytest.raises(ValueError, match="symlink"):
+        transform.build_irs_form990_year(2023, [rec], tmp_path / "pub3", enclave_dir=sym_dir)
+
+    # Canary guard rejects non-null org fields on a non-public_org row even without forbidden column names
+    gen_root = tmp_path / "bad-seg-gen"
+    (gen_root / transform.PF_GRANTS / "submission_year=2023").mkdir(parents=True)
+    pf_bad = pq.ParquetFile(pub_dir / summary["partition_files"][transform.PF_GRANTS]).read()
+    leaked_cities = ["Boston", "Oxford", "Springfield", None, None, None, None]
+    pf_bad = pf_bad.set_column(pf_bad.schema.get_field_index("grantee_city"), "grantee_city", pa.array(leaked_cities))
+    pq.write_table(pf_bad, gen_root / summary["partition_files"][transform.PF_GRANTS])
+    for name in transform.SCHEMAS:
+        if name != transform.PF_GRANTS:
+            target = gen_root / name / "submission_year=2023"
+            target.mkdir(parents=True, exist_ok=True)
+            pq.write_table(pa.Table.from_pylist([], schema=transform.SCHEMAS[name]), target / "part-000000.parquet")
+        target2 = gen_root / name / "submission_year=2024"
+        target2.mkdir(parents=True, exist_ok=True)
+        pq.write_table(pa.Table.from_pylist([], schema=transform.SCHEMAS[name]), target2 / "part-000000.parquet")
+    fake_sum = {
+        "return_types": list(pipeline.ALL_RETURN_TYPES),
+        "submission_years": [2023, 2024],
+        "truncated": False,
+        "rows": {name: 1 for name in transform.SCHEMAS},
+    }
+    with pytest.raises(ValueError, match="exposed grantee_city on non-public_org row"):
+        pipeline.validate_two_year_canary(fake_sum, gen_root, expected_years=[2023, 2024])
+
+    # Canary guard also rejects non-null grantee_foundation_status on a non-public_org row
+    pf_bad_status = pq.ParquetFile(pub_dir / summary["partition_files"][transform.PF_GRANTS]).read()
+    leaked_statuses = ["PC", "501(c)(3)", "I", None, None, None, None]
+    pf_bad_status = pf_bad_status.set_column(
+        pf_bad_status.schema.get_field_index("grantee_foundation_status"),
+        "grantee_foundation_status",
+        pa.array(leaked_statuses),
+    )
+    pq.write_table(pf_bad_status, gen_root / summary["partition_files"][transform.PF_GRANTS])
+    with pytest.raises(ValueError, match="exposed grantee_foundation_status on non-public_org row"):
+        pipeline.validate_two_year_canary(fake_sum, gen_root, expected_years=[2023, 2024])
+
+
+@pytest.mark.parametrize(
+    ("name", "status", "purpose", "expected"),
+    [
+        # [P0-2] Adversarial individual/fail-closed negative controls
+        ("John Smith", "PC", "General support", "individual_recipient_withheld"),
+        ("Jane Q. Doe", "501(c)(3)", "General support", "individual_recipient_withheld"),
+        ("John Smith, Jr.", "PC", "General support", "individual_recipient_withheld"),
+        ("Jane Q. Doe Scholarship", "PC", "General support", "individual_recipient_withheld"),
+        ("Estate of Jane Doe", "PC", "General support", "individual_recipient_withheld"),
+        ("Employee Assistance", "PC", "General support", "individual_recipient_withheld"),
+        ("Jane Doe (Daughter)", "PC", "General support", "individual_recipient_withheld"),
+        ("John Smith", "COLLEGE SCHOLARSHIP", "General support", "individual_recipient_withheld"),
+        ("John Smith", "SCHOLARSHIP - 501(C)(3)", "General support", "individual_recipient_withheld"),
+        ("Harvard University FBO Jane Doe", "PC", "General support", "individual_recipient_withheld"),
+        ("Jane Doe c/o Stanford University", "PC", "General support", "individual_recipient_withheld"),
+        ("John & Jane Smith Living Trust", "PC", "General support", "individual_recipient_withheld"),
+        ("Smith Family Scholarship Fund", "PC", "General support", "individual_recipient_withheld"),
+        ("John Smith", "PC", "College tuition scholarship for John Smith", "individual_recipient_withheld"),
+        ("Acme Relief Fund", "PC", "Employee assistance grant", "individual_recipient_withheld"),
+        ("Mary Church", None, "General support", "unknown_withheld"),
+        ("Shirley Temple", None, "General support", "unknown_withheld"),
+        ("Robert Parish", None, "General support", "unknown_withheld"),
+        ("Gabrielle Union", None, "General support", "unknown_withheld"),
+        ("Acme University", "NC", "General support", "unknown_withheld"),
+        ("Acme Org", "SCHOOL", "General support", "unknown_withheld"),
+        ("Acme Org", "GROUP", "General support", "unknown_withheld"),
+        ("Acme Org", "FS", "General support", "unknown_withheld"),
+        # Round-2 [P0-1] ALL-CAPS, couple, honorific, inverted-name, 4-token person, and 2-word surname controls
+        ("JOHN SMITH", "PC", "General support", "individual_recipient_withheld"),
+        ("JANE Q DOE", "PC", "General support", "individual_recipient_withheld"),
+        ("JANE Q. DOE", "501(c)(3)", "General support", "individual_recipient_withheld"),
+        ("JOHN & JANE DOE", "PC", "General support", "individual_recipient_withheld"),
+        ("John & Jane Doe", "PC", "General support", "individual_recipient_withheld"),
+        ("John and Jane Doe", "PC", "General support", "individual_recipient_withheld"),
+        ("Dr. John Smith", "PC", "General support", "individual_recipient_withheld"),
+        ("MR. JOHN SMITH", "501(c)(3)", "General support", "individual_recipient_withheld"),
+        ("SMITH, JOHN", "PC", "General support", "individual_recipient_withheld"),
+        ("Smith, John", "501(c)(3)", "General support", "individual_recipient_withheld"),
+        ("Maria Elena Garcia Lopez", "PC", "General support", "individual_recipient_withheld"),
+        ("Mary Church", "PC", "General support", "individual_recipient_withheld"),
+        ("MARY CHURCH", "PC", "General support", "individual_recipient_withheld"),
+        ("Robert Parish", "PC", "General support", "individual_recipient_withheld"),
+        ("Shirley Temple", "501(c)(3)", "General support", "individual_recipient_withheld"),
+        ("Gabrielle Union", "PC", "General support", "individual_recipient_withheld"),
+        # Round-3 narrow edge-case controls
+        ("JOHN SMITH AND JANE DOE", "PC", "General support", "individual_recipient_withheld"),
+        ("JOHN SMITH & JANE DOE", "PC", "General support", "individual_recipient_withheld"),
+        ("SMITH, JOHN & JANE", "PC", "General support", "individual_recipient_withheld"),
+        ("SMITH, JOHN AND JANE", "PC", "General support", "individual_recipient_withheld"),
+        ("DR. MARY CHURCH", "PC", "General support", "individual_recipient_withheld"),
+        ("REV. ROBERT PARISH", "PC", "General support", "individual_recipient_withheld"),
+        ("MARY SMITH TRUST", None, "General support", "unknown_withheld"),
+        ("JANE DOE - DAUGHTER", "PC", "General support", "individual_recipient_withheld"),
+        # Positive public organization controls (incl. Round-2 [P1-1] rescued charities & Round-3 checks)
+        ("BOYS & GIRLS CLUB", "PC", "Youth programs", "public_org"),
+        ("NATIONAL TRUST FOR HISTORIC PRESERVATION", "PC", "Historic preservation", "public_org"),
+        ("MARY SMITH CHARITABLE TRUST", "PF", "Grants", "public_org"),
+        ("Dr. Martin Luther King Foundation", "PC", "Civil rights", "public_org"),
+        ("American Red Cross", "PC", "Disaster relief", "public_org"),
+        ("AMERICAN RED CROSS", "PC", "Disaster relief", "public_org"),
+        ("Harvard University", "PC", "Research grant", "public_org"),
+        ("Sierra Club", "PC", "Conservation work", "public_org"),
+        ("AT&T Foundation", "PF", "STEM education", "public_org"),
+        ("AT&T FOUNDATION", "PF", "STEM education", "public_org"),
+        ("NAACP", "PC", "Civil rights", "public_org"),
+        ("NAACP Legal Defense Fund", "PC", "Civil rights litigation", "public_org"),
+        ("First Baptist Church", "PC", "Community food pantry", "public_org"),
+        ("FIRST BAPTIST CHURCH", "PC", "Community food pantry", "public_org"),
+        ("First Baptist Church", None, "Community food pantry", "public_org"),
+        ("ST. JUDE CHILDREN'S RESEARCH HOSPITAL", "PC", "Pediatric research", "public_org"),
+        ("BOSTON CHILDREN'S HOSPITAL", "PC", "Pediatric care", "public_org"),
+        ("SAVE THE CHILDREN", "PC", "Global relief", "public_org"),
+        ("WALTON FAMILY FOUNDATION", "PF", "Education grants", "public_org"),
+        ("FEEDING AMERICA", "PC", "Food security", "public_org"),
+        ("BILL & MELINDA GATES FOUNDATION", "PF", "Global health", "public_org"),
+    ],
+)
+def test_pf_grant_classifier_adversarial_controls(name, status, purpose, expected):
+    ns = transform._IRS_NAMESPACE
+    children = [
+        {
+            "tag": ns + "RecipientBusinessName",
+            "text": None,
+            "children": [{"tag": ns + "BusinessNameLine1Txt", "text": name, "children": []}],
+        }
+    ]
+    if status is not None:
+        children.append({"tag": ns + "RecipientFoundationStatusTxt", "text": status, "children": []})
+    if purpose is not None:
+        children.append({"tag": ns + "GrantOrContributionPurposeTxt", "text": purpose, "children": []})
+    seg, _ = transform._classify_pf_grant({"tag": ns + "GrantOrContributionPdDurYrGrp", "text": None, "children": children})
+    assert seg == expected
+
+
+def test_enclave_sidecar_refuses_insecure_dir_and_cleans_up_writer_failures(tmp_path, monkeypatch):
+    import stat
+
+    import pyarrow.parquet as pq
+
+    from spicy_regs.enclave_sidecar import EnclaveParquetWriter, open_private_dir_fd
+
+    # [P2-1] Pre-existing 0o755 dir is refused instead of silently fchmod'd
+    shared_dir = tmp_path / "shared-755"
+    shared_dir.mkdir(mode=0o755)
+    shared_dir.chmod(0o755)
+    with pytest.raises(ValueError, match="already have mode 0o700"):
+        open_private_dir_fd(shared_dir)
+    assert stat.S_IMODE(shared_dir.stat().st_mode) == 0o755
+
+    # [P2-1] Home directory is refused
+    with pytest.raises(ValueError, match="home or root"):
+        open_private_dir_fd(Path.home())
+
+    # [P1-2] ParquetWriter constructor failure cleans up temp file and leaks nothing
+    enc_dir = tmp_path / "enclave-fail"
+    schema = pa.schema([("id", pa.string())])
+
+    def boom(*_args, **_kwargs):
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(pq, "ParquetWriter", boom)
+    with pytest.raises(RuntimeError, match="boom"):
+        with EnclaveParquetWriter(enc_dir, "sidecar.parquet", schema):
+            pass
+    assert list(enc_dir.iterdir()) == []
+
+    # [P2-2] Existing target file is refused cleanly without overwriting
+    monkeypatch.undo()
+    with EnclaveParquetWriter(enc_dir, "sidecar.parquet", schema) as w:
+        w.write_row({"id": "first"})
+    with pytest.raises(ValueError, match="fresh enclave output path"):
+        with EnclaveParquetWriter(enc_dir, "sidecar.parquet", schema) as w2:
+            w2.write_row({"id": "second"})
+    assert pq.read_table(enc_dir / "sidecar.parquet").to_pylist() == [{"id": "first"}]

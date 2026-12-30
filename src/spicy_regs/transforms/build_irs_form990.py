@@ -5,6 +5,7 @@ from __future__ import annotations
 
 from collections import Counter, defaultdict
 from collections.abc import Callable, Iterable, Mapping, Sequence
+from contextlib import nullcontext
 from dataclasses import dataclass
 from decimal import Decimal
 import gc
@@ -16,6 +17,7 @@ from typing import TYPE_CHECKING, Any
 
 import pyarrow as pa
 
+from spicy_regs.enclave_sidecar import EnclaveParquetWriter
 from spicy_regs.parquet_layout import ParquetWriter
 from spicy_regs.parquet_rows import write_rows
 
@@ -31,6 +33,7 @@ SCHEDULE_C = "irs990_schedule_c"
 SCHEDULE_F = "irs990_schedule_f"
 SCHEDULE_J = "irs990_schedule_j"
 PF_GRANTS = "irs990_pf_grants"
+PF_GRANTS_ENCLAVE_FILE = "irs990_pf_individual_grants_enclave.parquet"
 ADDITIONAL_TABLES = (SCHEDULE_C, SCHEDULE_F, SCHEDULE_J, PF_GRANTS)
 CHILD_TABLES = (OFFICERS, GRANTS, SCHEDULE_R, *ADDITIONAL_TABLES)
 PARTITION_COLUMNS = ("submission_year",)
@@ -222,7 +225,11 @@ SCHEMAS: dict[str, pa.Schema] = {
     SCHEDULE_J: _detail_schema(
         "person_name business_name title native_entry_json", "filing_compensation", "related_compensation",
     ),
-    PF_GRANTS: _detail_schema("recipient_name_field", "paid"),
+    PF_GRANTS: _detail_schema(
+        "recipient_name_field privacy_segregation grantee_organization_name grantee_city grantee_state "
+        "grantee_country grantee_relationship grantee_foundation_status grant_purpose",
+        "paid",
+    ),
     SCHEDULE_R: _schema(
         """filing_id ein source_xpath part source_element organization_name related_ein_raw related_ein_status
         exempt_code_section_raw direct_controller_name direct_controller_na_raw controlled_organization_raw
@@ -237,6 +244,236 @@ SCHEMAS: dict[str, pa.Schema] = {
         ],
     ),
 }
+
+PF_GRANTS_ENCLAVE_SCHEMA = pa.schema([
+    ("filing_id", pa.string()),
+    ("ein", pa.string()),
+    ("submission_year", pa.int32()),
+    ("entry_ordinal", pa.int32()),
+    ("recipient_name_field", pa.string()),
+    ("raw_recipient_name", pa.string()),
+    ("raw_recipient_address", pa.string()),
+    ("raw_city", pa.string()),
+    ("raw_state", pa.string()),
+    ("raw_zip", pa.string()),
+    ("grantee_relationship", pa.string()),
+    ("grantee_foundation_status", pa.string()),
+    ("grant_purpose", pa.string()),
+    ("paid_usd", MONEY),
+    ("source_xpath", pa.string()),
+    ("privacy_segregation", pa.string()),
+])
+
+_PF_SAFE_RELATIONSHIPS = frozenset({
+    "NONE", "N/A", "NA", "NO", "NO RELATIONSHIP", "NOT APPLICABLE", "UNRELATED",
+    "NONPROFIT", "PUBLIC CHARITY", "EXEMPT", "GRANTEE", "CHARITY", "ORGANIZATION",
+    "AFFILIATE", "RELATED ORG", "RELATED ORGANIZATION", "SUPPORTING ORG",
+    "SUPPORTING ORGANIZATION", "SUBSIDIARY", "COMMON CONTROL",
+})
+_PF_PERSONAL_RELATIONSHIP_RE = re.compile(
+    r"\b(?:SELF|EMPLOYEE|EMPLOYEES|SON|DAUGHTER|SPOUSE|HUSBAND|WIFE|MOTHER|FATHER|BROTHER|SISTER|"
+    r"RELATIVE|RELATIVES|FAMILY|CHILD|CHILDREN|PARENT|PARENTS|FRIEND|INDIVIDUAL|TRUSTEE|DIRECTOR|"
+    r"OFFICER|FOUNDER|CREATOR|DONOR|GRANTOR|DISQUALIFIED|MANAGER|GRANDCHILD|GRANDSON|GRANDDAUGHTER|"
+    r"NIECE|NEPHEW|AUNT|UNCLE|COUSIN|IN-LAW)\b",
+    re.IGNORECASE,
+)
+_PF_PLACEHOLDER_NAME_RE = re.compile(
+    r"^(?:SEE\s+(?:ATTACH(?:ED|MENT)?|STATEMENT|SCHEDULE|LIST)\b|ATTACHED\b|VARIOUS\b|MULTIPLE\b|"
+    r"SCHEDULE\b|STATEMENT\b|LIST\s+ON\s+FILE\b|AVAILABLE\s+UPON\s+REQUEST\b|CONFIDENTIAL\b|"
+    r"ANONYMOUS\b|REDACTED\b|PRIVATE\s+RECIPIENT\b|N/?A\b|NONE\b|UNKNOWN\b|UNDISCLOSED\b)",
+    re.IGNORECASE,
+)
+_PF_INDIVIDUAL_NAME_RE = re.compile(
+    r"^(?:INDIVIDUALS?(?:\s+(?:RECIPIENTS?|AWARDEES?|GRANTS?|GRANTEES?|SCHOLARSHIPS?))?|"
+    r"(?:SCHOLARSHIP|GRANT|FELLOWSHIP|STUDENT)\s+(?:RECIPIENTS?|AWARDEES?)|"
+    r"NATURAL\s+PERSON)$",
+    re.IGNORECASE,
+)
+_PF_BIZ_INDIVIDUAL_CUE_RE = re.compile(
+    r"(?:\b(?:FBO|FOR\s+BENEFIT\s+OF|CARE\s+OF|ESTATE\s+OF|SCHOLARSHIPS?|FELLOWSHIPS?)\b|"
+    r"\bATTN\s*:|"
+    r"(?:^|[\s,(])C/O(?:[\s,):]|$)|"
+    r"\b(?:LIVING|REVOCABLE|IRREVOCABLE|FAMILY)\s+TRUST\b|"
+    r"(?:,\s*|\s+)(?:JR|SR|II|III|IV|M\.?D|D\.?O|D\.?D\.?S|PH\.?D|ESQ)\.?$)",
+    re.IGNORECASE,
+)
+_PF_BIZ_PERSONAL_RELATIONSHIP_RE = re.compile(
+    r"(?:\(\s*(?:SELF|EMPLOYEE|SON|DAUGHTER|SPOUSE|HUSBAND|WIFE|MOTHER|FATHER|BROTHER|SISTER|"
+    r"RELATIVE|FAMILY|CHILD|PARENT|FRIEND|INDIVIDUAL|TRUSTEE|DIRECTOR|OFFICER|FOUNDER|DONOR|"
+    r"GRANTOR|MANAGER|GRANDCHILD|GRANDSON|GRANDDAUGHTER|NIECE|NEPHEW|AUNT|UNCLE|COUSIN|"
+    r"IN-LAW)\b[^)]*\)|"
+    r"\b(?:EMPLOYEE|INDIVIDUAL|HARDSHIP)\s+(?:ASSISTANCE|HARDSHIP|RELIEF|AID)\b|"
+    r"(?:[-–,]\s*(?:SON|DAUGHTER|SPOUSE|HUSBAND|WIFE|EMPLOYEE|RELATIVE|GRANDCHILD|GRANDSON|"
+    r"GRANDDAUGHTER|NIECE|NEPHEW|COUSIN|IN-LAW)\b)$)",
+    re.IGNORECASE,
+)
+_PF_HONORIFIC_RE = re.compile(r"^(?:MR|MRS|MS|MISS|DR|REV|PROF)\.?\s+", re.IGNORECASE)
+_PF_INVERTED_NAME_RE = re.compile(
+    r"^[A-Za-z'’-]+,\s+[A-Za-z'’-]+(?:\s+(?:(?:&|AND)\s+[A-Za-z'’-]+|[A-Za-z]\.?))?$",
+    re.IGNORECASE,
+)
+_PF_COUPLE_NAME_RE = re.compile(
+    r"^[A-Za-z'’-]+(?:\s+[A-Za-z'’-]+)?\s+(?:&|AND)\s+[A-Za-z'’-]+(?:\s+[A-Za-z'’-]+)?$",
+    re.IGNORECASE,
+)
+_PF_INDIVIDUAL_PURPOSE_RE = re.compile(
+    r"(?:\b(?:individual|employee|hardship)\s+(?:assistance|hardship|relief|grant|aid|support|recipient|scholarships?)\b|"
+    r"\b(?:tuition|scholarship|fellowship|medical\s+expenses|rent|mortgage|funeral)\s+for\s+[A-Za-z])",
+    re.IGNORECASE,
+)
+_PF_INDIVIDUAL_STATUS_RE = re.compile(
+    r"^(?:I|IND\.?|INDIV\.?|INDIVIDUALS?|NATURAL\s+PERSON|PERSON|SCHOLARSHIPS?|FELLOWSHIPS?|STUDENTS?)$",
+    re.IGNORECASE,
+)
+_PF_NONCHARITABLE_STATUS_RE = re.compile(
+    r"\b(?:NC|NON[\s-]?CHARITABLE|NON[\s-]?EXEMPT)\b",
+    re.IGNORECASE,
+)
+_PF_ORG_STATUS_RE = re.compile(
+    r"(?:\b(?:PC|PF|POF|EO|GOV|GOVT|GOVERNMENT|MUNICIPAL|PUBLIC\s+CHARITY|PRIVATE\s+FOUNDATION|"
+    r"OPERATING\s+FOUNDATION|SUPPORTING\s+ORG(?:ANIZATION)?|TYPE\s+(?:I|II|III)|"
+    r"SO(?:\s*[- ]\s*(?:I|II|III|DP|TYP)(?:\s+(?:FI|NFI))?)?|NONPROFIT|NFP|EXEMPT|"
+    r"FOREIGN\s+(?:ORG|GOV|CHARITY))\b|"
+    r"501\s*\(?C\)?\s*\(?\s*\d+\s*\)?|509\s*\(?A\)?\s*\(?\s*[123]\s*\)?)",
+    re.IGNORECASE,
+)
+_PF_STRONG_ORG_NAME_RE = re.compile(
+    r"\b(?:INC|INCORPORATED|CORP|CORPORATION|LLC|LLP|LTD|LIMITED|FOUNDATION|UNIVERSITY|COLLEGE|"
+    r"SCHOOL|ACADEMY|INSTITUTE|HOSPITAL|MEDICAL\s+CENTER|CLINIC|SYNAGOGUE|MOSQUE|MINISTRIES|"
+    r"MINISTRY|DIOCESE|ASSOCIATION|SOCIETY|COUNCIL|COALITION|CENTER|CENTRE|MUSEUM|LIBRARY|"
+    r"THEATRE|THEATER|SYMPHONY|ORCHESTRA|OPERA|ENDOWMENT|CHARITY|CHARITIES|FEDERATION|"
+    r"ALLIANCE|NETWORK|PROJECT|PARTNERSHIP|INITIATIVE|CONSERVANCY|SANCTUARY|ZOO|COMMITTEE|"
+    r"COMMISSION|AUTHORITY|DEPARTMENT|CITY\s+OF|COUNTY\s+OF|STATE\s+OF|TOWN\s+OF|VILLAGE\s+OF|"
+    r"BOARD\s+OF|REGENTS|CLUB|LEAGUE|SERVICES|RESCUE|SHELTER|YMCA|YWCA|RED\s+CROSS|"
+    r"UNITED\s+WAY|SALVATION\s+ARMY|COMMUNITY|PLANNED\s+PARENTHOOD|ORGANIZATION|"
+    r"AMERICA|AMERICAN|NATIONAL|HUMANITY|FEEDING|HABITAT|GOODWILL|AUDUBON|GREENPEACE|"
+    r"OXFAM|UNICEF|AMNESTY|SCOUTS|HUMANE|WILDLIFE|NATURE|PLANNED|PARENTHOOD|SALVATION|"
+    r"ARMY|SIERRA\s+CLUB|MAYO\s+CLINIC|DOCTORS\s+WITHOUT\s+BORDERS|INDUSTRIES|"
+    r"SAVE\s+THE\s+CHILDREN|NAACP|ACLU|PBS|NPR|CHARITABLE\s+TRUST)\b",
+    re.IGNORECASE,
+)
+_PF_CONTEXT_ORG_NAME_RE = re.compile(
+    r"\b(?:CHURCH|TEMPLE|PARISH|UNION|GARDEN|CHAMBER|MISSION|FUND)\b",
+    re.IGNORECASE,
+)
+_PF_ORG_PREP_RE = re.compile(r"\b(?:OF|FOR|THE|WITHOUT|IN|ON|TO)\b", re.IGNORECASE)
+_PF_PERSON_TOKEN_RE = re.compile(
+    r"^(?:[A-Z]\.?|[A-Z][a-z]+(?:['’-][A-Z]?[a-z]+)*|[A-Z]{2,}(?:['’-][A-Z]{2,})*)$"
+)
+_EMAIL_RE = re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b")
+_PHONE_RE = re.compile(r"(?<!\d)(?:\+?1[-.\s]?)?(?:\(\d{3}\)|\d{3})[-.\s]\d{3}[-.\s]\d{4}(?!\d)")
+
+
+def _clean_text(value: str | None) -> str | None:
+    if value is None:
+        return None
+    collapsed = " ".join(value.split())
+    return collapsed or None
+
+
+def _scrub_grant_purpose(value: str | None) -> str | None:
+    cleaned = _clean_text(value)
+    if cleaned is None:
+        return None
+    cleaned = _EMAIL_RE.sub("[redacted]", cleaned)
+    cleaned = _PHONE_RE.sub("[redacted]", cleaned)
+    return cleaned
+
+
+def _has_org_name_indicator(business_name: str, *, require_multiword_context: bool) -> bool:
+    if _PF_STRONG_ORG_NAME_RE.search(business_name):
+        return True
+    if _PF_CONTEXT_ORG_NAME_RE.search(business_name):
+        if not require_multiword_context or len(business_name.split()) >= 3:
+            return True
+    return False
+
+
+def _is_bare_person_shaped_name(business_name: str) -> bool:
+    if _has_org_name_indicator(business_name, require_multiword_context=True):
+        return False
+    if _PF_ORG_PREP_RE.search(business_name):
+        return False
+    tokens = business_name.split()
+    if not 2 <= len(tokens) <= 4:
+        return False
+    return all(_PF_PERSON_TOKEN_RE.fullmatch(tok) for tok in tokens)
+
+
+def _classify_pf_grant(node: Mapping[str, Any]) -> tuple[str, dict[str, Any]]:
+    """Classify a 990-PF GrantOrContributionPdDurYrGrp strictly fail-closed."""
+    business_name = _clean_text(_name(_child(node, "RecipientBusinessName")))
+    person_name = _clean_text(_text(node, "RecipientPersonNm"))
+    us_addr = _child(node, "RecipientUSAddress")
+    foreign_addr = _child(node, "RecipientForeignAddress")
+    addr_node = us_addr if us_addr is not None else foreign_addr
+    raw_addr = _clean_text(" ".join(
+        p for p in (_text(addr_node, "AddressLine1Txt"), _text(addr_node, "AddressLine2Txt")) if p
+    ))
+    raw_city = _clean_text(_text(us_addr, "CityNm") or _text(foreign_addr, "CityNm"))
+    raw_state = _clean_text(_text(us_addr, "StateAbbreviationCd") or _text(foreign_addr, "ProvinceOrStateNm"))
+    raw_zip = _clean_text(_text(us_addr, "ZIPCd") or _text(foreign_addr, "ForeignPostalCd"))
+    raw_country = "US" if us_addr is not None else _clean_text(_text(foreign_addr, "CountryCd"))
+    relationship = _clean_text(_text(node, "RecipientRelationshipTxt"))
+    status = _clean_text(_text(node, "RecipientFoundationStatusTxt"))
+    purpose = _clean_text(_text(node, "GrantOrContributionPurposeTxt"))
+
+    raw = {
+        "raw_recipient_name": person_name or business_name,
+        "raw_recipient_address": raw_addr,
+        "raw_city": raw_city,
+        "raw_state": raw_state,
+        "raw_zip": raw_zip,
+        "raw_country": raw_country,
+        "grantee_relationship": relationship,
+        "grantee_foundation_status": status,
+        "grant_purpose": purpose,
+    }
+    if person_name is not None:
+        return "individual_recipient_withheld", raw
+    if business_name is None:
+        return "unknown_withheld", raw
+    if _PF_PLACEHOLDER_NAME_RE.search(business_name):
+        return "unknown_withheld", raw
+    has_org_indicator = _has_org_name_indicator(business_name, require_multiword_context=True)
+    has_strong_org = _PF_STRONG_ORG_NAME_RE.search(business_name) is not None
+    if (
+        _PF_INDIVIDUAL_NAME_RE.fullmatch(business_name)
+        or _PF_BIZ_INDIVIDUAL_CUE_RE.search(business_name)
+        or _PF_BIZ_PERSONAL_RELATIONSHIP_RE.search(business_name)
+        or (not has_strong_org and _PF_HONORIFIC_RE.search(business_name))
+        or (
+            not has_org_indicator
+            and (
+                _PF_INVERTED_NAME_RE.fullmatch(business_name)
+                or _PF_COUPLE_NAME_RE.fullmatch(business_name)
+            )
+        )
+    ):
+        return "individual_recipient_withheld", raw
+    if purpose is not None and _PF_INDIVIDUAL_PURPOSE_RE.search(purpose):
+        return "individual_recipient_withheld", raw
+    if relationship is not None:
+        rel_norm = relationship.upper().rstrip(".")
+        if rel_norm not in _PF_SAFE_RELATIONSHIPS:
+            if _PF_PERSONAL_RELATIONSHIP_RE.search(relationship):
+                return "individual_recipient_withheld", raw
+            return "unknown_withheld", raw
+    if status is not None:
+        if _PF_INDIVIDUAL_STATUS_RE.fullmatch(status) or re.search(
+            r"\b(?:INDIVIDUALS?|NATURAL\s+PERSON|SCHOLARSHIPS?|FELLOWSHIPS?)\b", status, re.IGNORECASE
+        ):
+            return "individual_recipient_withheld", raw
+        if _PF_NONCHARITABLE_STATUS_RE.search(status):
+            return "unknown_withheld", raw
+        if _PF_ORG_STATUS_RE.search(status):
+            if _is_bare_person_shaped_name(business_name):
+                return "individual_recipient_withheld", raw
+            return "public_org", raw
+        return "unknown_withheld", raw
+    if _has_org_name_indicator(business_name, require_multiword_context=True):
+        return "public_org", raw
+    return "unknown_withheld", raw
 
 
 def _json(value: Any) -> str:
@@ -467,14 +704,60 @@ def _additional_document(record: Mapping[str, Any], table: str) -> Mapping[str, 
     return _child(parent, name)
 
 
-def _detail_fields(table: str, item: dict[str, Any], node: Mapping[str, Any]) -> None:
+def _detail_fields(
+    table: str,
+    item: dict[str, Any],
+    node: Mapping[str, Any],
+    *,
+    pf_enclave_rows: list[dict[str, Any]] | None = None,
+) -> None:
     if table == PF_GRANTS:
-        # The source uses RecipientBusinessName for individuals and
-        # references to attachments too. Keep the field choice and the
-        # exact locator without emitting names, personal addresses or prose.
+        # Segregate verified organization grantees from individual/unknown recipients fail-closed.
         fields = ("RecipientBusinessName", "RecipientPersonNm")
-        item["recipient_name_field"] = ",".join(key for key in fields if _child(node, key) is not None) or None
-        _money_from_node(item, "paid", node, "Amt")
+        field_label = ",".join(key for key in fields if _child(node, key) is not None) or None
+        segregation, raw = _classify_pf_grant(node)
+        paid_usd = _money_from_node(item, "paid", node, "Amt")
+        item["recipient_name_field"] = field_label
+        item["privacy_segregation"] = segregation
+        if segregation == "public_org":
+            item.update(
+                grantee_organization_name=raw["raw_recipient_name"],
+                grantee_city=raw["raw_city"],
+                grantee_state=raw["raw_state"],
+                grantee_country=raw["raw_country"],
+                grantee_relationship=raw["grantee_relationship"],
+                grantee_foundation_status=raw["grantee_foundation_status"],
+                grant_purpose=_scrub_grant_purpose(raw["grant_purpose"]),
+            )
+        else:
+            item.update(
+                grantee_organization_name=None,
+                grantee_city=None,
+                grantee_state=None,
+                grantee_country=None,
+                grantee_relationship=None,
+                grantee_foundation_status=None,
+                grant_purpose=None,
+            )
+            if pf_enclave_rows is not None:
+                pf_enclave_rows.append({
+                    "filing_id": item["filing_id"],
+                    "ein": item["ein"],
+                    "submission_year": item["submission_year"],
+                    "entry_ordinal": item["entry_ordinal"],
+                    "recipient_name_field": field_label,
+                    "raw_recipient_name": raw["raw_recipient_name"],
+                    "raw_recipient_address": raw["raw_recipient_address"],
+                    "raw_city": raw["raw_city"],
+                    "raw_state": raw["raw_state"],
+                    "raw_zip": raw["raw_zip"],
+                    "grantee_relationship": raw["grantee_relationship"],
+                    "grantee_foundation_status": raw["grantee_foundation_status"],
+                    "grant_purpose": raw["grant_purpose"],
+                    "paid_usd": paid_usd,
+                    "source_xpath": item["source_xpath"],
+                    "privacy_segregation": segregation,
+                })
         return
     item["native_entry_json"] = _json(node)
     if table == SCHEDULE_C:
@@ -514,7 +797,10 @@ _DETAIL_ELEMENTS = {
 
 
 def _additional_details(
-    record: Mapping[str, Any], filing: Mapping[str, Any],
+    record: Mapping[str, Any],
+    filing: Mapping[str, Any],
+    *,
+    pf_enclave_rows: list[dict[str, Any]] | None = None,
 ) -> tuple[dict[str, str], dict[str, list[dict[str, Any]]]]:
     """Record schedule presence independently of whether the document has in-scope items."""
     statuses: dict[str, str] = {}
@@ -540,7 +826,7 @@ def _additional_details(
                 continue
             item = {key: filing[key] for key in ("filing_id", "ein", "submission_year", "source_locator_json")}
             item.update(entry_ordinal=ordinal, source_element=name, source_xpath=node["source_xpath"])
-            _detail_fields(table, item, node)
+            _detail_fields(table, item, node, pf_enclave_rows=pf_enclave_rows)
             rows.append(item)
         statuses[table] = "with_items" if rows else "without_items" if doc["children"] else "empty"
     return statuses, items
@@ -787,6 +1073,8 @@ def build_irs_form990_year(
     quarantined_out: Path | None = None,
     read_exclusion_hashes: Callable[[Sequence[XMLOnlyExclusion]], Mapping[XMLOnlyExclusion, str]] | None = None,
     reviewed_reposts: Reviewed2020Reposts | None = None,
+    enclave_dir: Path | None = None,
+    enclave_writer: EnclaveParquetWriter | None = None,
 ) -> dict[str, Any]:
     """Stream one submission year of Form 990 returns directly into partitioned Zstd Parquet files.
 
@@ -812,7 +1100,13 @@ def build_irs_form990_year(
     ):
         raise ValueError("max_quarantined_ratio must be between 0.0 and 1.0")
 
+    if enclave_dir is not None and enclave_writer is not None:
+        raise ValueError("Pass either enclave_dir or enclave_writer, not both")
     output_dir = Path(output_dir)
+    if enclave_dir is not None:
+        from spicy_regs.enclave_sidecar import validate_enclave_dir
+
+        validate_enclave_dir(enclave_dir, (output_dir,))
     output_dir.mkdir(parents=True, exist_ok=True)
     destinations = {
         name: output_dir / name / f"submission_year={submission_year}" / "part-000000.parquet"
@@ -899,7 +1193,18 @@ def build_irs_form990_year(
             # Refuse the scratch build even if the first filing has already been flushed.
             raise ValueError(f"IRS Form 990 submission_year={submission_year} conflicting_duplicate_oid: {detail}")
 
-    with TemporaryDirectory(dir=output_dir, prefix=f".irs990-{submission_year}-") as scratch:
+    enclave_ctx = (
+        EnclaveParquetWriter(
+            enclave_dir,
+            PF_GRANTS_ENCLAVE_FILE,
+            PF_GRANTS_ENCLAVE_SCHEMA,
+            public_dirs=(output_dir,),
+            batch_size=batch_size,
+        )
+        if enclave_dir is not None
+        else nullcontext(enclave_writer)
+    )
+    with TemporaryDirectory(dir=output_dir, prefix=f".irs990-{submission_year}-") as scratch, enclave_ctx as active_enclave:
         scratch_dir = Path(scratch)
         scratch_files = {name: scratch_dir / f"{name}.parquet" for name in SCHEMAS}
         writers = {
@@ -1010,7 +1315,8 @@ def build_irs_form990_year(
                 try:
                     filing, officers, grants = interpret(record)
                     schedule_r_status, schedule_r = interpret_schedule_r(record, filing)
-                    statuses, details = _additional_details(record, filing)
+                    pf_enclave_rows: list[dict[str, Any]] | None = [] if active_enclave is not None else None
+                    statuses, details = _additional_details(record, filing, pf_enclave_rows=pf_enclave_rows)
                 except UnsupportedReturnVersionError as error:
                     if strict_versions:
                         raise
@@ -1062,6 +1368,9 @@ def build_irs_form990_year(
                     for entry in entries:
                         append_row(table_name, entry)
                     row_counts[table_name] += len(entries)
+                if active_enclave is not None and pf_enclave_rows:
+                    for enclave_row in pf_enclave_rows:
+                        active_enclave.write_row(enclave_row)
                 schedule_r_status_counts[schedule_r_status] += 1
                 if schedule_r_status == "present" and not schedule_r:
                     schedule_r_no_items[_uncovered_schedule_parts(record)] += 1
@@ -1220,13 +1529,23 @@ def build_irs_form990_year(
         return summary
 
 
-def build_irs_form990(records: Iterable[Mapping[str, Any]], output_dir: Path) -> list[Path]:
+def build_irs_form990(
+    records: Iterable[Mapping[str, Any]],
+    output_dir: Path,
+    *,
+    enclave_dir: Path | None = None,
+) -> list[Path]:
     """Validate all selected filings before replacing any maintained flat table output."""
     output_dir = Path(output_dir)
+    if enclave_dir is not None:
+        from spicy_regs.enclave_sidecar import validate_enclave_dir
+
+        validate_enclave_dir(enclave_dir, (output_dir,))
     output_dir.mkdir(parents=True, exist_ok=True)
     if any((output_dir / (name + ".parquet")).exists() for name in SCHEMAS):
         raise ValueError("Use fresh output paths for each IRS generation")
     rows: dict[str, list[dict[str, Any]]] = {name: [] for name in SCHEMAS}
+    enclave_rows: list[dict[str, Any]] | None = [] if enclave_dir is not None else None
     seen: set[str] = set()
     for record in records:
         filing, officers, grants = interpret(record)
@@ -1237,14 +1556,27 @@ def build_irs_form990(records: Iterable[Mapping[str, Any]], output_dir: Path) ->
         rows[OFFICERS].extend(officers)
         rows[GRANTS].extend(grants)
         rows[SCHEDULE_R].extend(interpret_schedule_r(record, filing)[1])
-        for table, details in _additional_details(record, filing)[1].items():
+        for table, details in _additional_details(record, filing, pf_enclave_rows=enclave_rows)[1].items():
             rows[table].extend(details)
     if not seen:
         raise ValueError("IRS filing slice must contain an explicitly selected return")
-    with TemporaryDirectory(dir=output_dir) as scratch:
+    enclave_ctx = (
+        EnclaveParquetWriter(
+            enclave_dir,
+            PF_GRANTS_ENCLAVE_FILE,
+            PF_GRANTS_ENCLAVE_SCHEMA,
+            public_dirs=(output_dir,),
+        )
+        if enclave_dir is not None
+        else nullcontext(None)
+    )
+    with TemporaryDirectory(dir=output_dir) as scratch, enclave_ctx as active_enclave:
         built = [
             write_rows(rows[name], Path(scratch) / (name + ".parquet"), schema) for name, schema in SCHEMAS.items()
         ]
+        if active_enclave is not None and enclave_rows:
+            for enclave_row in enclave_rows:
+                active_enclave.write_row(enclave_row)
         outputs = [(path, output_dir / path.name) for path in built]
         try:
             for source, destination in outputs:

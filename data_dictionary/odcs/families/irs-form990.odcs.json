@@ -1232,7 +1232,7 @@
       "logicalType": "object",
       "physicalType": "parquet",
       "businessName": "IRS Form 990-PF grants paid",
-      "description": "Reported payment groups, including references to attached statements. Future approvals stay separate. Each source path preserves the original evidence without inferring a recipient identity.",
+      "description": "Grants paid by private foundations, showing verified organization recipients, locations, and stated purposes while withholding individual and unclear recipients. Future approvals stay separate.",
       "properties": [
         {
           "name": "filing_id",
@@ -1335,7 +1335,111 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Name of the XML field used by the filer, or NULL if missing. A business field can refer to a person or attachment. No recipient names, addresses or narrative appear here."
+          "description": "Name of the XML field used by the filer, or NULL if missing. A business field can refer to a person or attachment."
+        },
+        {
+          "name": "privacy_segregation",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Classification separating verified organizations (public_org) from withheld individual grants (individual_recipient_withheld) and unclear entries (unknown_withheld)."
+        },
+        {
+          "name": "grantee_organization_name",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Organization grantee name lines for verified public_org rows only; NULL for individual or unclear entries."
+        },
+        {
+          "name": "grantee_city",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Reported city for verified public_org rows only; NULL for individual or unclear entries."
+        },
+        {
+          "name": "grantee_state",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Reported state or province for verified public_org rows only; NULL for individual or unclear entries."
+        },
+        {
+          "name": "grantee_country",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "US or reported foreign country code for verified public_org rows only; NULL for individual or unclear entries."
+        },
+        {
+          "name": "grantee_relationship",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Reported relationship text for verified public_org rows only; NULL for individual or unclear entries."
+        },
+        {
+          "name": "grantee_foundation_status",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Reported IRS foundation status code for verified public_org rows only; NULL for individual or unclear entries."
+        },
+        {
+          "name": "grant_purpose",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Stated grant purpose for verified public_org rows with emails and phone numbers scrubbed; NULL for individual or unclear entries."
         },
         {
           "name": "paid_raw",
@@ -1471,7 +1575,7 @@
         {
           "vendor": "spicy-regs",
           "property": "arrowSchemaSha256",
-          "value": "2aadb619817391d817c5ec8ba3f68a4a9f8de90cb802cad6e83ec84a79afab25"
+          "value": "169af828553e615c427f087f0e2001224198cd8ed51ba62471cd74fda5c0457a"
         },
         {
           "vendor": "spicy-regs",
@@ -3027,7 +3131,7 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "c80cb5f3abefe44681d75a862c1903b079ec6c3fc8af7f8f9e80c68065c650cb"
+      "value": "0ec1910c140a04978a6763ef3888162c03f47d4020007e10f7f0e2e0a28ca9f9"
     },
     {
       "vendor": "spicy-regs",
