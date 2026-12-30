@@ -1306,3 +1306,38 @@ def test_write_rows_default_layout_coalesces_small_batches_and_preserves_metadat
         assert cols["row_id"].is_stats_set and not _has_dict(cols["row_id"])
         assert _has_dict(cols["agency_code"])
         assert not cols["body_text"].is_stats_set and not _has_dict(cols["body_text"])
+
+
+def test_buffered_parquet_writer_mid_table_byte_split_and_eager_oversized_flush(tmp_path):
+    """Mid-table max_bytes splitting packs room_bytes cleanly and flushes indivisible oversized rows eagerly."""
+    schema = pa.schema([("id", pa.int64()), ("text_content", pa.string())])
+
+    # Mid-table byte split: 4 rows of 64B buffered, then a 12-row batch arrives pushing past max_bytes.
+    # Head fits room_bytes and flushes without exceeding max_bytes; remainder keeps exact order.
+    split_path = tmp_path / "byte_split.parquet"
+    seed = pa.table({"id": [0, 1, 2, 3], "text_content": ["a" * 64] * 4}, schema=schema)
+    more = pa.table({"id": list(range(4, 16)), "text_content": ["b" * 64] * 12}, schema=schema)
+    cap = seed.nbytes + more.slice(0, 2).nbytes
+    with parquet_layout.BufferedParquetWriter(split_path, schema, max_bytes=cap, compression="zstd") as writer:
+        writer.write_table(seed)
+        writer.write_table(more)
+    with pq.ParquetFile(split_path) as file:
+        counts = [file.metadata.row_group(i).num_rows for i in range(file.num_row_groups)]
+        assert len(counts) >= 3
+        assert counts[0] == 6
+        assert file.read()["id"].to_pylist() == list(range(16))
+
+    # Indivisible oversized single row queued after a small row flushes eagerly once written.
+    oversized_path = tmp_path / "eager_oversized.parquet"
+    small_before = pa.table({"id": [1], "text_content": ["ok"]}, schema=schema)
+    giant = pa.table({"id": [2], "text_content": ["x" * 4096]}, schema=schema)
+    small_after = pa.table({"id": [3], "text_content": ["tail"]}, schema=schema)
+    with parquet_layout.BufferedParquetWriter(oversized_path, schema, max_bytes=512, compression="zstd") as writer:
+        writer.write_table(small_before)
+        writer.write_table(giant)
+        # Eager flush on self._bytes >= self._max_bytes clears giant immediately before small_after arrives.
+        assert writer._parts == []
+        writer.write_table(small_after)
+    with pq.ParquetFile(oversized_path) as file:
+        assert [file.metadata.row_group(i).num_rows for i in range(file.num_row_groups)] == [1, 1, 1]
+        assert file.read()["id"].to_pylist() == [1, 2, 3]

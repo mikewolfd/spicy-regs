@@ -141,7 +141,7 @@ ROW_CHANGE_BUDGETS = {"usaspending_recipients": 14}
 SKIPPED = {
     "hearing_bill_links": "derived cover links; recall unmeasured, no daily watermark",
     "cbo_cost_estimates": "sparse publication index; no daily publication guarantee",
-    "committee_report_reads": "processing receipts; integrity checked, no source-date age rule",
+    "committee_report_reads": "processing receipts; no source-date age rule (integrity checked only with --all-tables)",
     "unified_agenda": "semiannual edition, not a daily date watermark",
     "oira_meetings": "reginfo.gov bulk meeting XML covers 2024 only; no daily watermark",
     "sam_entities": "registration_date does not change when an existing entity is refreshed",
@@ -343,8 +343,8 @@ def _connect_public_duckdb() -> duckdb.DuckDBPyConnection:
     return con
 
 
-def _columns_digest(columns: object) -> str:
-    return hashlib.sha256(json.dumps(columns, separators=(",", ":")).encode()).hexdigest()
+def _json_sha256(value: object) -> str:
+    return hashlib.sha256(json.dumps(value, separators=(",", ":")).encode()).hexdigest()
 
 
 def _select_freshness_tables(
@@ -378,9 +378,10 @@ def read_freshness_rows(
     """Measure selected members; a broken managed target never falls back.
 
     Default mode scans only tables with declared date checks, row-count budgets, or
-    input-pin checks (skipping no-cadence published tables before any footer read).
-    Pass ``include_unmonitored=True`` (CLI ``--all-tables``) to also scan schema and
-    row counts for every published Parquet table.
+    input-pin checks (skipping unmonitored published tables before any footer read;
+    periodic/finite ``FAMILY_CADENCE`` families still have ``publishedAt`` checked by
+    :func:`evaluate_family_ages`). Pass ``include_unmonitored=True`` (CLI ``--all-tables``)
+    to also scan schema and row counts for every published Parquet table.
     """
     rows: list[FreshnessRow] = []
     next_verified: dict[str, dict[str, str]] = {}
@@ -391,18 +392,24 @@ def read_freshness_rows(
             return rows
         con = _connect_public_duckdb()
         try:
+            normalized_base = base_url.rstrip("/")
             for table in tables:
                 descriptor = publication.table_descriptor(active_index, f"{table}.parquet")
-                keys = [member.path for member in publication.table_members(active_index, f"{table}.parquet")]
-                target = [f"{base_url.rstrip('/')}/{key}" for key in keys]
+                keys = [
+                    member.path
+                    for member in publication.table_members(active_index, f"{table}.parquet", base_url=base_url)
+                ]
+                target = [f"{normalized_base}/{key}" for key in keys]
                 cache_entry: dict[str, str] | None = None
                 if descriptor is not None:
                     family = next(
                         entry for entry in active_index["families"].values() if f"{table}.parquet" in entry["tables"]
                     )
                     cache_entry = {
+                        "baseUrl": normalized_base,
                         "artifactDigest": family["artifactDigest"],
-                        "columnsSha256": _columns_digest(descriptor["columns"]),
+                        "columnsSha256": _json_sha256(descriptor["columns"]),
+                        "membersSha256": _json_sha256(keys),
                     }
                     if verified_digests is not None and verified_digests.get(table) == cache_entry:
                         print(

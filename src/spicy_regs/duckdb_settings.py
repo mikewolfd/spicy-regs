@@ -22,7 +22,7 @@ def memory_limit(raw: str, source: str) -> str:
 
 def max_temp_directory_size(raw: str | None = None, source: str = MAX_TEMP_DIRECTORY_SIZE_ENV) -> str:
     """Return a validated DuckDB ``max_temp_directory_size`` value (explicit -> env -> default)."""
-    candidate = raw if raw is not None else os.environ.get(source, "").strip()
+    candidate = (raw if raw is not None else os.environ.get(source, "")).strip()
     if not candidate:
         return DEFAULT_MAX_TEMP_DIRECTORY_SIZE
     return memory_limit(candidate, source)
@@ -93,15 +93,16 @@ class ExportResources:
             con.execute("SET max_temp_directory_size = ?", [self.max_spill])
         else:
             env_value = os.environ.get(MAX_TEMP_DIRECTORY_SIZE_ENV, "").strip()
+            target_spill = memory_limit(env_value, MAX_TEMP_DIRECTORY_SIZE_ENV) if env_value else DEFAULT_MAX_TEMP_DIRECTORY_SIZE
             row = con.execute(
                 "SELECT value FROM duckdb_settings() WHERE name = 'max_temp_directory_size'"
             ).fetchone()
             if row is not None:
                 current = str(row[0] or "").strip().lower()
                 # Preserve an explicit byte limit set earlier on the connection; only replace
-                # DuckDB's unbounded percentage-of-disk default (or apply an explicit env override).
-                if env_value or not current or "available disk space" in current or "%" in current:
-                    con.execute("SET max_temp_directory_size = ?", [max_temp_directory_size(env_value or None)])
+                # DuckDB's unbounded percentage-of-disk default so we never widen a tighter cap.
+                if not current or "available disk space" in current or "%" in current:
+                    con.execute("SET max_temp_directory_size = ?", [target_spill])
         spill_dir.mkdir(parents=True, exist_ok=True)
         for name, value in (
             ("memory_limit", self.memory), ("threads", self.threads),

@@ -129,8 +129,9 @@ def test_export_resources_configure_sets_max_temp_directory_size(tmp_path, monke
             "SELECT current_setting('max_temp_directory_size') = format_bytes(1000000000)"
         ).fetchone() == (True,)
 
-    # Preserve a caller's pre-existing tighter cap instead of widening it to the default.
+    # Preserve a caller's pre-existing tighter cap instead of widening it to default or a wider env override.
     monkeypatch.delenv(MAX_TEMP_DIRECTORY_SIZE_ENV, raising=False)
+    assert max_temp_directory_size("   ") == "32GB"
     with duckdb.connect() as con:
         con.execute("SET max_temp_directory_size = '32MB'")
         ExportResources(memory="256MB", threads=1).configure(con, tmp_path / "spill-preset")
@@ -138,9 +139,21 @@ def test_export_resources_configure_sets_max_temp_directory_size(tmp_path, monke
             "SELECT current_setting('max_temp_directory_size') = format_bytes(32000000)"
         ).fetchone() == (True,)
 
+    monkeypatch.setenv(MAX_TEMP_DIRECTORY_SIZE_ENV, "64GB")
+    with duckdb.connect() as con:
+        con.execute("SET max_temp_directory_size = '32MB'")
+        ExportResources(memory="256MB", threads=1).configure(con, tmp_path / "spill-preset-env")
+        assert con.execute(
+            "SELECT current_setting('max_temp_directory_size') = format_bytes(32000000)"
+        ).fetchone() == (True,)
+
     monkeypatch.setenv(MAX_TEMP_DIRECTORY_SIZE_ENV, "not-a-size")
     with pytest.raises(RuntimeError, match=MAX_TEMP_DIRECTORY_SIZE_ENV):
         max_temp_directory_size()
+    with duckdb.connect() as con:
+        con.execute("SET max_temp_directory_size = '32MB'")
+        with pytest.raises(RuntimeError, match=MAX_TEMP_DIRECTORY_SIZE_ENV):
+            ExportResources(memory="256MB", threads=1).configure(con, tmp_path / "spill-invalid-env")
 
     # Older/custom DuckDB configs lacking max_temp_directory_size do not crash on default fallback.
     monkeypatch.delenv(MAX_TEMP_DIRECTORY_SIZE_ENV, raising=False)

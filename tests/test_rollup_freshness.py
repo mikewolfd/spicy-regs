@@ -823,3 +823,25 @@ def test_default_mode_skips_no_cadence_tables_and_caches_unchanged_schema_digest
     )
     assert freshness.main() == 1
     assert "frozen_archive.parquet" in capsys.readouterr().err
+
+    # Passing index= directly without an outer snapshot still forwards base_url to table_members.
+    seen_base_urls: list[str | None] = []
+    real_table_members = publication.table_members
+
+    def spy_table_members(idx, key, *, base_url=None, **kwargs):
+        seen_base_urls.append(base_url)
+        return real_table_members(idx, key, base_url=base_url, **kwargs)
+
+    monkeypatch.setattr(publication, "table_members", spy_table_members)
+    cached_state = json.loads(state_file.read_text())["_verified_digests"]
+    assert cached_state["congress_bills"]["baseUrl"] == str(root)
+    assert "membersSha256" in cached_state["congress_bills"]
+    freshness.read_freshness_rows(str(root), ["congress_bills"], index=index, verified_digests=cached_state)
+    assert seen_base_urls == [str(root)]
+
+    # Cross-endpoint cache entry (different baseUrl) invalidates the cached DESCRIBE check.
+    cached_state["congress_bills"]["baseUrl"] = "https://other.example"
+    executed_sql.clear()
+    freshness.read_freshness_rows(str(root), ["congress_bills"], index=index, verified_digests=cached_state)
+    assert sum(1 for sql in executed_sql if sql.lstrip().startswith("DESCRIBE")) == 1
+    assert cached_state["congress_bills"]["baseUrl"] == str(root)

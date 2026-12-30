@@ -364,7 +364,7 @@ class BufferedParquetWriter(ParquetWriter):
                 self._rows += remaining.num_rows
                 self._bytes += size
                 offset += remaining.num_rows
-                if self._rows == limit:
+                if self._rows >= limit or self._bytes >= self._max_bytes:
                     self._flush()
 
     def write_batch(self, batch: pa.RecordBatch, row_group_size: int | None = None) -> None:
