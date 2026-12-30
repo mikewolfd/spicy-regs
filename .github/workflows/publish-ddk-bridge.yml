@@ -51,7 +51,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ github.ref == 'refs/heads/main' && 'main' || '' }}
           filter: blob:none
+
+      - name: Record checked-out commit
+        run: |
+          SHA="$(git rev-parse HEAD)"
+          echo "Checked-out commit: $SHA"
+          echo "- **Checked-out commit:** \`$SHA\`" >> "$GITHUB_STEP_SUMMARY"
 
       - uses: actions/setup-python@v5
         with:
