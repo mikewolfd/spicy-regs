@@ -1193,7 +1193,7 @@ def _keep_spool(state: str, cause: str | None) -> bool:
 
 def _write_part(work: Path, rows: list[tuple]) -> str:
     import pyarrow as pa
-    import pyarrow.parquet as pq
+    from spicy_regs.parquet_layout import write_table
 
     directory = work / "text"
     directory.mkdir(exist_ok=True)
@@ -1201,7 +1201,7 @@ def _write_part(work: Path, rows: list[tuple]) -> str:
     schema = pa.schema([(column, getattr(pa, kind)()) for column, kind in _PART_SCHEMA_FIELDS])
     table = pa.Table.from_arrays([pa.array(column, type=schema.field(i).type) for i, column in enumerate(zip(*rows, strict=True))], schema=schema)
     partial = directory / (name + ".partial")
-    pq.write_table(table, partial, compression="zstd")
+    write_table(table, partial, compression="zstd")
     partial.rename(directory / name)
     return name
 
@@ -1377,6 +1377,7 @@ def drop_superseded_pages(work: Path, db: sqlite3.Connection) -> int:
     """
     import pyarrow as pa
     import pyarrow.parquet as pq
+    from spicy_regs.parquet_layout import write_table
 
     text_dir = work / "text"
     if not text_dir.is_dir():
@@ -1414,11 +1415,11 @@ def drop_superseded_pages(work: Path, db: sqlite3.Connection) -> int:
         q_index = len(list(quarantine_dir.glob("superseded-*.parquet")))
         q_name = f"superseded-{q_index:05d}-{path.name}"
         q_partial = quarantine_dir / (q_name + ".partial")
-        pq.write_table(dropped, q_partial, compression="zstd")
+        write_table(dropped, q_partial, compression="zstd")
         q_partial.rename(quarantine_dir / q_name)
         removed += dropped.num_rows
         partial = path.with_suffix(".partial")
-        pq.write_table(kept, partial, compression="zstd")
+        write_table(kept, partial, compression="zstd")
         partial.rename(path)
     return removed
 
@@ -1426,7 +1427,7 @@ def drop_superseded_pages(work: Path, db: sqlite3.Connection) -> int:
 def report(work: Path) -> dict:
     """One outcome per format, position and post, written beside a summary that must reconcile with the inventory."""
     import pyarrow as pa
-    import pyarrow.parquet as pq
+    from spicy_regs.parquet_layout import write_table
 
     if not (work / "work.sqlite").is_file():
         raise ValueError("work database is missing; run inventory before report")
@@ -1445,7 +1446,7 @@ def report(work: Path) -> dict:
                 names = [column[0] for column in cursor.description]
                 rows = cursor.fetchall()
                 table = pa.Table.from_pydict({column: [row[i] for row in rows] for i, column in enumerate(names)})
-                pq.write_table(table, work / name, compression="zstd")
+                write_table(table, work / name, compression="zstd")
                 return len(rows)
 
             def counts(sql: str) -> list[dict]:

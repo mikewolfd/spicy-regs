@@ -46,14 +46,34 @@ _TABLE_LAYOUTS = {
         page_index=False,
     ),
     "sec_insider_trades": TableLayoutPolicy(4_000, ("trade_number", "filing_url"), page_index=False),
-    "documents": TableLayoutPolicy(8_000, ("source_sha256",), bound_dictionary=True),
+    "documents": TableLayoutPolicy(
+        8_000,
+        (
+            "source_sha256",
+            "text_content",
+            "title",
+            "reason_withdrawn",
+            "file_url",
+            "attachments.list.element.url",
+            "attachment_records.list.element.title",
+            "attachment_records.list.element.file_formats.list.element.url",
+            "pdf_extraction_results_json",
+        ),
+        bound_dictionary=True,
+    ),
     "federal_register": TableLayoutPolicy(
         8_000,
         ("abstract", "title", "html_url", "pdf_url", "body_html_url", "document_number", "docket_ids.list.element"),
         bound_dictionary=True,
     ),
     "court_opinion_clusters": TableLayoutPolicy(
-        50_000, ("case_name", "case_name_full", "absolute_url", "slug"),
+        50_000,
+        (
+            "case_name", "case_name_full", "absolute_url", "slug",
+            "procedural_history", "attorneys.list.element", "posture", "syllabus",
+            "headnotes", "summary", "disposition", "history", "other_dates",
+            "cross_reference", "correction", "arguments", "headmatter", "judges",
+        ),
         omit_statistics=(
             "case_name_full", "procedural_history", "attorneys.list.element", "posture", "syllabus",
             "headnotes", "disposition", "history", "other_dates", "cross_reference", "correction",
@@ -105,7 +125,8 @@ _DICT_LOW_CARD_SUFFIXES = (
 )
 _DICT_PAYLOAD = re.compile(
     r"(?:^|_)(?:json|text|body|content|comment|description|abstract|summary|html|markdown|raw|blob|"
-    r"url|uri|xml|narrative|snippet|notes|note|payload|heading)(?:_|$)"
+    r"url|uri|xml|narrative|snippet|notes|note|payload|heading|"
+    r"syllabus|headnotes|headmatter|procedural_history|posture|disposition|arguments|cross_reference|correction)(?:_|$)"
 )
 _DICT_HIGH_CARD = re.compile(
     r"(?:^|_)(?:id|ids|uuid|guid|hash|sha1|sha256|sha512|md5|digest|etag|checksum|"

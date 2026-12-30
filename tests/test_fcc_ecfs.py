@@ -296,3 +296,119 @@ def test_build_fcc_proceedings_matches_receipt_route_without_writing_receipts(tm
     # One row per docket name, the original document over a re-created one, staff spacing stripped, blank as NULL.
     assert [(row["name"], row["id_proceeding"], row["rule_section"]) for row in actual.to_pylist()] == [
         ("17-108", "301759", "Part 8"), ("23-320", "9001", None), ("96-82", "308877", "PART 80 AND 87")]
+
+
+def test_filings_first_run_days_covers_prior_backfill_gap_and_validates_params(tmp_path, monkeypatch):
+    from datetime import date, timedelta
+
+    from spicy_regs.sources import r2
+    from spicy_regs.transforms import build_fcc_ecfs as fcc
+
+    assert fcc.FILINGS_FIRST_RUN_DAYS >= 180
+    monkeypatch.setattr(r2, "download", lambda *args, **kwargs: False)
+
+    seen_calls: list[dict] = []
+
+    def fake_fetch(endpoint, *, since=None, until=None, proceedings=(), transport=None):
+        seen_calls.append({"endpoint": endpoint, "since": since, "until": until, "proceedings": proceedings})
+        yield _RAW_FILING
+
+    monkeypatch.setattr(fcc, "_fetch_fcc", fake_fetch)
+    default_dir = tmp_path / "default_run"
+    default_dir.mkdir()
+    fcc.build_fcc_filings(default_dir)
+    assert seen_calls[-1]["since"] == date.today() - timedelta(days=fcc.FILINGS_FIRST_RUN_DAYS)
+    assert seen_calls[-1]["until"] is None
+
+    bounded_dir = tmp_path / "bounded_run"
+    bounded_dir.mkdir()
+    fcc.build_fcc_filings(
+        bounded_dir,
+        since=date(2026, 6, 30),
+        until=date(2026, 8, 24),
+        first_run_days=90,
+    )
+    assert seen_calls[-1]["since"] == date(2026, 6, 30)
+    assert seen_calls[-1]["until"] == date(2026, 8, 24)
+
+    for bad_days in (0, -5, False, "90"):
+        with pytest.raises(ValueError, match="first_run_days must be a positive integer"):
+            fcc.build_fcc_filings(tmp_path / "bad_run", first_run_days=bad_days)  # type: ignore[arg-type]  # ty: ignore[invalid-argument-type]
+
+
+def test_build_fcc_filings_validates_since_and_until_before_download_and_evidence(tmp_path, monkeypatch):
+    from datetime import date, datetime
+    from types import SimpleNamespace
+
+    from spicy_regs.sources import r2
+    from spicy_regs.transforms import build_fcc_ecfs as fcc
+
+    downloads: list[str] = []
+    events: list[tuple[str, dict]] = []
+    evidence = SimpleNamespace(
+        credential="",
+        event=lambda name, **fields: events.append((name, fields)),
+        transport=lambda **kwargs: None,
+    )
+
+    def fail_download(key, path):
+        downloads.append(key)
+        raise AssertionError("r2.download must not run when date arguments are invalid")
+
+    monkeypatch.setattr(r2, "download", fail_download)
+    for kwargs in (
+        {"until": "2026-08-24"},
+        {"until": datetime(2026, 8, 24, 12, 0)},
+        {"since": "2026-06-30"},
+        {"since": datetime(2026, 6, 30, 12, 0)},
+        {"since": date(2026, 9, 1), "until": date(2026, 8, 24)},
+    ):
+        with pytest.raises(ValueError, match="datetime\\.date|must not follow until"):
+            fcc.build_fcc_filings(tmp_path / "bad_dates", evidence=evidence, **kwargs)  # type: ignore[arg-type]  # ty: ignore[invalid-argument-type]
+    assert downloads == []
+    assert events == []
+
+    # Inferred since from prior max date > explicit until raises BEFORE emitting selection event or fetching.
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+
+    inferred_dir = tmp_path / "inferred_gt_until"
+    inferred_dir.mkdir()
+    prior_path = inferred_dir / "_fcc_filings_prior.parquet"
+    prior_row = _shape_filing({**_RAW_FILING, "date_received": "2026-09-20T12:00:00.000Z"})
+    pq.write_table(pa.Table.from_pylist([prior_row], schema=fcc._FILING_SCHEMA), prior_path)
+    monkeypatch.setattr(fcc, "_fetch_fcc", lambda *a, **kw: pytest.fail("_fetch_fcc must not run"))
+    with pytest.raises(ValueError, match="must not follow until"):
+        fcc.build_fcc_filings(inferred_dir, evidence=evidence, until=date(2026, 9, 1))  # type: ignore[arg-type]  # ty: ignore[invalid-argument-type]
+    assert events == []
+
+
+def test_fcc_date_closed_sentinel_scrubbed_in_structured_fields_and_kept_in_raw_json():
+    from spicy_regs.transforms.government_source_shapes import map_subject
+
+    # 1. fcc_proceedings keeps raw sentinel verbatim in _shape_proceeding, normalizes to None in map_subject
+    #    (including leading/trailing whitespace).
+    for sentinel in ("2099-12-31T23:59:59.999Z", " 2099-12-31T23:59:59.999Z "):
+        proc_row = _shape_proceeding({**_RAW_PROCEEDING, "date_closed": sentinel})
+        assert proc_row["date_closed"] == sentinel
+        assert map_subject("fcc_proceedings", proc_row)["date_closed"] is None
+
+    real_proc = _shape_proceeding({**_RAW_PROCEEDING, "date_closed": "2026-09-09T00:00:00Z"})
+    assert map_subject("fcc_proceedings", real_proc)["date_closed"] == "2026-09-09T00:00:00Z"
+
+    # 2. fcc_filings preserves raw sentinel verbatim in native_fields_json while scrubbing proceedings[].date_closed.
+    raw_filing = {
+        **_RAW_FILING,
+        "proceedings": [
+            {"name": "17-108", "id_proceeding": 301759, "date_closed": "2099-12-31T23:59:59.999Z"},
+            {"name": "23-320", "id_proceeding": 9001, "date_closed": "2026-09-09T00:00:00Z"},
+            None,
+        ],
+    }
+    shaped_filing = _shape_filing(raw_filing)
+    raw_native = json.loads(shaped_filing["native_fields_json"])
+    assert raw_native["proceedings"][0]["date_closed"] == "2099-12-31T23:59:59.999Z"
+    subject_filing = map_subject("fcc_filings", shaped_filing)
+    assert subject_filing["proceedings"][0]["date_closed"] is None
+    assert subject_filing["proceedings"][1]["date_closed"] == "2026-09-09T00:00:00Z"
+    assert subject_filing["proceedings"][2] is None

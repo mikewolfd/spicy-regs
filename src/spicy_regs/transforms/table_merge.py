@@ -431,11 +431,10 @@ def _prior_file(paths: Sequence[Path], into: Path) -> None:
         _link(paths[0], into)
         return
     listed = ", ".join("'" + str(path).replace("'", "''") + "'" for path in paths)
-    target = str(into).replace("'", "''")
     con = _duckdb_session(into.parent)
     try:
-        con.execute(f"COPY (SELECT * FROM read_parquet([{listed}], hive_partitioning = false, union_by_name = true)) "
-                    f"TO '{target}' (FORMAT PARQUET, COMPRESSION ZSTD)")
+        relation = con.sql(f"SELECT * FROM read_parquet([{listed}], hive_partitioning = false, union_by_name = true)")
+        write_query(relation, into)
     finally:
         con.close()
 
@@ -940,7 +939,7 @@ def _duckdb_session(output_dir: Path):
     con.execute("SET memory_limit='12GB'")
     con.execute("SET preserve_insertion_order=false")
     con.execute("SET threads=2")
-    con.execute(f"SET temp_directory='{spill_dir}'")
+    con.execute("SET temp_directory=?", [str(spill_dir)])
     return con
 
 
@@ -1116,8 +1115,6 @@ def retire_prior_rows(prior_file: Path, **scope: str) -> int:
     prior table; values are bound as parameters, and an empty scope or a
     non-snake_case column refuses.
     """
-    import duckdb
-
     if not scope:
         raise ValueError("retire_prior_rows needs at least one scope column")
     for column in scope:
@@ -1126,14 +1123,18 @@ def retire_prior_rows(prior_file: Path, **scope: str) -> int:
     where = " AND ".join(f"{column} = ?" for column in scope)
     values = list(scope.values())
     kept_file = prior_file.with_name(prior_file.stem + "_kept.parquet")
-    con = duckdb.connect()
-    retired = con.execute(f"SELECT count(*) FROM read_parquet('{prior_file}') WHERE {where}", values).fetchone()
-    con.execute(
-        f"COPY (SELECT * FROM read_parquet('{prior_file}') WHERE NOT ({where}) OR ({' OR '.join(f'{c} IS NULL' for c in scope)}))"
-        f" TO '{kept_file}' (FORMAT PARQUET, COMPRESSION ZSTD)",
-        values,
-    )
-    con.close()
+    con = _duckdb_session(prior_file.parent)
+    try:
+        params = [str(prior_file), *values]
+        retired = con.execute(f"SELECT count(*) FROM read_parquet(?) WHERE {where}", params).fetchone()
+        relation = con.sql(
+            f"SELECT * FROM read_parquet(?) WHERE NOT ({where}) OR "
+            f"({' OR '.join(f'{c} IS NULL' for c in scope)})",
+            params=params,
+        )
+        write_query(relation, kept_file)
+    finally:
+        con.close()
     kept_file.replace(prior_file)
     count = int(retired[0]) if retired else 0
     logger.info("{}: retired {:,} prior row(s) for {}", prior_file.name, count, scope)

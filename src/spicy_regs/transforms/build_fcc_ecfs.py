@@ -32,6 +32,7 @@ import hashlib
 from collections.abc import Generator, Hashable, Iterable, Iterator, Mapping
 from contextlib import closing
 from datetime import UTC, date, datetime, timedelta
+from datetime import date as _CalendarDate
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from uuid import uuid4
@@ -67,8 +68,10 @@ FILINGS_OUTPUT = "fcc_filings.parquet"
 OVERLAP_DAYS = 7
 
 # A filings run with no prior table and no explicit since covers this many
-# trailing days instead of walking the (enormous) full archive.
-FILINGS_FIRST_RUN_DAYS = 30
+# trailing days instead of walking the (enormous) full archive. Raised from 30
+# to 180 after the 30-day default silently started a fresh run on 2026-08-24
+# and missed 77,359 rows back to 2026-06-30.
+FILINGS_FIRST_RUN_DAYS = 180
 
 PROCEEDING_COLUMNS = LEGACY_COLUMNS["fcc_proceedings"]
 _PROCEEDING_SCHEMA = pa.schema([(c, pa.string()) for c in PROCEEDING_COLUMNS])
@@ -612,16 +615,29 @@ def build_fcc_filings(
     *,
     evidence: CaptureEvidence | None = None,
     since: date | None = None,
+    until: date | None = None,
+    first_run_days: int = FILINGS_FIRST_RUN_DAYS,
     proceedings: tuple[str, ...] = (),
     generation_id: str | None = None,
 ) -> Path:
     """Build ``fcc_filings.parquet`` (incremental merge with the prior table).
 
-    ``proceedings`` scopes the fetch to specific proceeding names — used for
-    targeted backfills of big dockets without walking all of ECFS. With
-    ``evidence``, every ECFS response the reader receives is retained, without
-    the key, so a generation can be replayed from its own captures.
+    ``since`` / ``until`` bound the fetch window for backfills or date slices.
+    ``first_run_days`` sets the trailing lookback when there is neither a prior
+    table nor an explicit ``since``. ``proceedings`` scopes the fetch to
+    specific proceeding names — used for targeted backfills of big dockets
+    without walking all of ECFS. With ``evidence``, every ECFS response the
+    reader receives is retained, without the key, so a generation can be
+    replayed from its own captures.
     """
+    if isinstance(first_run_days, bool) or not isinstance(first_run_days, int) or first_run_days < 1:
+        raise ValueError("first_run_days must be a positive integer")
+    if since is not None and (not isinstance(since, _CalendarDate) or isinstance(since, datetime)):
+        raise ValueError("since must be a datetime.date (not datetime)")
+    if until is not None and (not isinstance(until, _CalendarDate) or isinstance(until, datetime)):
+        raise ValueError("until must be a datetime.date (not datetime)")
+    if since is not None and until is not None and since > until:
+        raise ValueError(f"FCC filings selection start ({since}) must not follow until ({until})")
     generation_id = generation_id or uuid4().hex
     prior_file = output_dir / "_fcc_filings_prior.parquet"
     prior_native = output_dir / ".fcc_filings_prior_native.parquet"
@@ -637,23 +653,44 @@ def build_fcc_filings(
             if prior_max:
                 since = prior_max - timedelta(days=OVERLAP_DAYS)
             else:
-                since = date.today() - timedelta(days=FILINGS_FIRST_RUN_DAYS)
+                since = date.today() - timedelta(days=first_run_days)
                 logger.warning(
                     "FCC filings: no prior table — bounding the first run to the last {} days "
                     "(since {}). Pass FCC_SINCE / FCC_PROCEEDINGS for a deeper, scoped backfill.",
-                    FILINGS_FIRST_RUN_DAYS,
+                    first_run_days,
                     since,
                 )
-        logger.info("FCC filings: fetching filings received since {} (proceedings={})", since, proceedings or "all")
+        if until is not None and since > until:
+            raise ValueError(f"FCC filings selection start ({since}) must not follow until ({until})")
+        logger.info(
+            "FCC filings: fetching filings received since {} until {} (proceedings={})",
+            since,
+            until or "today",
+            proceedings or "all",
+        )
 
         transport = None
         if evidence is not None:
             evidence.credential = _resolve_api_key() or ""
-            evidence.event("selection", stage="fcc-filings", since=since.isoformat(), proceedings=list(proceedings))
+            event_fields: dict[str, Any] = {
+                "stage": "fcc-filings",
+                "since": since.isoformat(),
+                "proceedings": list(proceedings),
+            }
+            if until is not None:
+                event_fields["until"] = until.isoformat()
+            evidence.event("selection", **event_fields)
             transport = evidence.transport(
                 stage="fcc-filings-response", max_bytes=MAX_PAGE_BYTES, response_header_names=("total",)
             )
-        with closing(_fetch_fcc("filings", since=since, proceedings=proceedings, transport=transport)) as source:
+        fetch_kwargs: dict[str, Any] = {
+            "since": since,
+            "proceedings": proceedings,
+            "transport": transport,
+        }
+        if until is not None:
+            fetch_kwargs["until"] = until
+        with closing(_fetch_fcc("filings", **fetch_kwargs)) as source:
             out = _merge_incremental(
                 output_dir,
                 output=FILINGS_OUTPUT,

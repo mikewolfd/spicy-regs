@@ -79,6 +79,8 @@ OPINION_BLOCK_WIDTH = 150_000
 SPILL_WIDTH = 50_000
 #: Uncompressed Markdown bytes per subject row group at most.
 ROW_GROUP_TEXT_BYTES = 8 << 20
+#: Target shard size ceiling (240 MiB, safely under the 280 MiB edge cap) when splitting oversized opinion blocks.
+TARGET_SHARD_BYTES = 240 * 1024 * 1024
 #: Uncompressed CSV piece size passed to ``CourtListenerLocalDump`` (halves rolling piece disk vs 256 MiB default).
 PIECE_BYTES = 128 << 20
 #: Default zstd compression level for Phase 1 spill files (trades small CPU overhead for ~25% smaller peak spill).
@@ -384,6 +386,7 @@ def build_court_opinion_texts(
     spill_compression_level: int = DEFAULT_SPILL_COMPRESSION_LEVEL,
     phase2_workers: int = 1,
     compression_level: int = DEFAULT_COMPRESSION_LEVEL,
+    max_shard_bytes: int | None = None,
 ) -> dict[str, Any]:
     """Write ``output_dir/court_opinion_texts/`` (receipts-free); return the run summary.
 
@@ -415,6 +418,10 @@ def build_court_opinion_texts(
         raise ValueError("piece_bytes must be a positive integer")
     if type(row_group_text_bytes) is not int or row_group_text_bytes < 1:
         raise ValueError("row_group_text_bytes must be a positive integer")
+    if max_shard_bytes is not None and (
+        isinstance(max_shard_bytes, bool) or not isinstance(max_shard_bytes, int) or max_shard_bytes < 1
+    ):
+        raise ValueError("max_shard_bytes must be a positive integer")
 
     export_sha256 = _validate_sha256(source_sha256) if source_sha256 is not None else _file_sha256(local_file)
     resolved_source_id = source_id or local_file.name
@@ -455,13 +462,14 @@ def build_court_opinion_texts(
         )
 
     phase2 = time.perf_counter()
-    rows_written, blocks = _write_members(
+    rows_written, blocks, member_count = _write_members(
         spill,
         spill_dir,
         table_dir,
         row_group_text_bytes,
         phase2_workers=phase2_workers,
         compression_level=compression_level,
+        max_shard_bytes=max_shard_bytes,
     )
     if spill["counts"]["refused"] > 0:
         staged_exceptions = spill_dir / _SPILL_EXCEPTIONS
@@ -501,8 +509,9 @@ def build_court_opinion_texts(
         "completed_read": spill["completed_read"],
         **counts,
         "rows_written": rows_written,
-        "members": len(blocks),
+        "members": member_count,
         "opinion_blocks": blocks,
+        "max_shard_bytes": max_shard_bytes,
         "exceptions_file": _EXCEPTIONS if spill["counts"]["refused"] > 0 else None,
         "rows_by_text_source": spill["rows_by_text_source"],
         "refused_by_text_source": spill["refused_by_text_source"],
@@ -786,69 +795,123 @@ def _write_block(
     table_dir: Path,
     row_group_text_bytes: int,
     compression_level: int,
+    *,
+    max_shard_bytes: int | None = None,
 ) -> int:
-    """Sort one ``opinion_block``'s spill buckets, assert ID uniqueness, commit atomically, and unlink buckets."""
-    member_path = table_dir / f"opinion_block={block}" / "part-000000.parquet"
-    pending = member_path.with_name(f".{member_path.name}.tmp")
-    if member_path.exists():
-        # Block already committed in an earlier attempt before interruption; clean any leftover spill buckets.
-        pending.unlink(missing_ok=True)
-        for bucket in buckets:
-            bucket.unlink(missing_ok=True)
-        return pq.ParquetFile(member_path).metadata.num_rows
+    """Sort one ``opinion_block``'s spill buckets, assert ID uniqueness, commit atomically, and unlink buckets.
+
+    All ``part-NNNNNN.parquet`` files for the block are written into a sibling ``.opinion_block=<k>.staging``
+    directory, closed, and committed via one POSIX directory rename into ``opinion_block=<k>`` before spill
+    buckets are deleted. A ``SIGKILL`` before the rename leaves ``opinion_block=<k>`` absent with spill
+    buckets intact; a ``SIGKILL`` after the rename leaves every part committed. No dotfiles remain inside
+    ``opinion_block=<k>`` so ``generations._copy_split`` accepts the directory unchanged.
+
+    When ``max_shard_bytes`` is set, roll to ``part-000001.parquet``, ``part-000002.parquet``, ...
+    whenever a staged part reaches ``max_shard_bytes``, preserving ``opinion_block = opinion_id // 150_000``
+    Hive partition pruning while keeping individual shards under the edge byte ceiling.
+    """
+    block_dir = table_dir / f"opinion_block={block}"
+    staging_dir = table_dir / f".opinion_block={block}.staging"
+    if block_dir.is_dir():
+        existing_parts = sorted(block_dir.glob("part-*.parquet"))
+        leftover_tmps = list(block_dir.glob(".part-*.tmp"))
+        if existing_parts and not leftover_tmps:
+            # Block already committed atomically before interruption; clean any stale staging/spill leftovers.
+            if staging_dir.exists():
+                shutil.rmtree(staging_dir)
+            for bucket in buckets:
+                bucket.unlink(missing_ok=True)
+            return sum(pq.ParquetFile(part).metadata.num_rows for part in existing_parts)
+        # Pre-patch partial commit (empty dir or leftover .part-*.tmp): drop incomplete dir and rebuild from spill.
+        shutil.rmtree(block_dir)
 
     if not buckets:
         raise FileNotFoundError(f"{DATASET}: missing spill buckets for uncommitted opinion_block={block}")
 
-    member_path.parent.mkdir(parents=True, exist_ok=True)
-    pending.unlink(missing_ok=True)
+    table_dir.mkdir(parents=True, exist_ok=True)
+    if staging_dir.exists():
+        shutil.rmtree(staging_dir)
+    staging_dir.mkdir(parents=True, exist_ok=True)
     written = 0
     previous_max_id: int | None = None
+    part_index = 0
+    member: pq.ParquetWriter | None = None
+    current_path: Path | None = None
+
+    def open_next_part() -> None:
+        nonlocal member, current_path, part_index
+        part_path = staging_dir / f"part-{part_index:06d}.parquet"
+        member = _member_writer(part_path, compression_level=compression_level)
+        current_path = part_path
+        part_index += 1
+
+    def close_current_part() -> None:
+        nonlocal member, current_path
+        if member is not None:
+            member.close()
+            member = None
+            current_path = None
+
     try:
-        with _member_writer(pending, compression_level=compression_level) as member:
-            for bucket in buckets:
-                table = pq.read_table(bucket)
-                if table.num_rows == 0:
-                    continue
-                ids = pc.cast(table["opinion_id"], pa.int64())
-                if ids.null_count:
-                    raise ValueError(f"{DATASET}: null opinion_id in opinion_block={block}")
-                order = pc.call_function("sort_indices", [ids])
-                sorted_ids = ids.take(order)
-                if sorted_ids.length() > 1:
-                    dup_mask = pc.call_function(
-                        "equal", [sorted_ids.slice(0, sorted_ids.length() - 1), sorted_ids.slice(1)]
-                    )
-                    if pc.call_function("any", [dup_mask]).as_py():
-                        dup_indices = pc.call_function("indices_nonzero", [dup_mask]).to_pylist()[:5]
-                        examples = [str(sorted_ids[i].as_py()) for i in dup_indices]
-                        raise ValueError(
-                            f"{DATASET}: duplicate opinion_id in opinion_block={block}, for example {examples}"
-                        )
-                first_id = int(sorted_ids[0].as_py())
-                last_id = int(sorted_ids[sorted_ids.length() - 1].as_py())
-                if previous_max_id is not None and first_id <= previous_max_id:
-                    raise ValueError(
-                        f"{DATASET}: duplicate or out-of-order opinion_id {first_id} in opinion_block={block}"
-                    )
-                previous_max_id = last_id
-                # Slice ``order`` into row-group-sized chunks BEFORE ``table.take`` so dense buckets never
-                # concatenate > 2 GiB of ``pa.string()`` bytes into one contiguous Arrow array.
-                raw_sizes = pc.fill_null(
-                    pc.call_function("binary_length", [table["markdown"].cast(pa.binary())]), 0
+        open_next_part()
+        for bucket in buckets:
+            table = pq.read_table(bucket)
+            if table.num_rows == 0:
+                continue
+            ids = pc.cast(table["opinion_id"], pa.int64())
+            if ids.null_count:
+                raise ValueError(f"{DATASET}: null opinion_id in opinion_block={block}")
+            order = pc.call_function("sort_indices", [ids])
+            sorted_ids = ids.take(order)
+            if sorted_ids.length() > 1:
+                dup_mask = pc.call_function(
+                    "equal", [sorted_ids.slice(0, sorted_ids.length() - 1), sorted_ids.slice(1)]
                 )
-                ordered_sizes = raw_sizes.take(order).to_pylist()
-                projected = table.select(SCHEMA.names)
-                del table, ids, sorted_ids, raw_sizes
-                for start, length in _ordered_segment_slices(ordered_sizes, row_group_text_bytes):
-                    segment = projected.take(order.slice(start, length)).cast(SCHEMA)
-                    member.write_table(segment)
-                    written += segment.num_rows
-                    del segment
-                del projected, order, ordered_sizes
-        pending.replace(member_path)
+                if pc.call_function("any", [dup_mask]).as_py():
+                    dup_indices = pc.call_function("indices_nonzero", [dup_mask]).to_pylist()[:5]
+                    examples = [str(sorted_ids[i].as_py()) for i in dup_indices]
+                    raise ValueError(
+                        f"{DATASET}: duplicate opinion_id in opinion_block={block}, for example {examples}"
+                    )
+            first_id = int(sorted_ids[0].as_py())
+            last_id = int(sorted_ids[sorted_ids.length() - 1].as_py())
+            if previous_max_id is not None and first_id <= previous_max_id:
+                raise ValueError(
+                    f"{DATASET}: duplicate or out-of-order opinion_id {first_id} in opinion_block={block}"
+                )
+            previous_max_id = last_id
+            # Slice ``order`` into row-group-sized chunks BEFORE ``table.take`` so dense buckets never
+            # concatenate > 2 GiB of ``pa.string()`` bytes into one contiguous Arrow array.
+            raw_sizes = pc.fill_null(
+                pc.call_function("binary_length", [table["markdown"].cast(pa.binary())]), 0
+            )
+            ordered_sizes = raw_sizes.take(order).to_pylist()
+            projected = table.select(SCHEMA.names)
+            del table, ids, sorted_ids, raw_sizes
+            for start, length in _ordered_segment_slices(ordered_sizes, row_group_text_bytes):
+                if member is None:
+                    open_next_part()
+                assert member is not None
+                segment = projected.take(order.slice(start, length)).cast(SCHEMA)
+                member.write_table(segment)
+                written += segment.num_rows
+                del segment
+                if (
+                    max_shard_bytes is not None
+                    and current_path is not None
+                    and current_path.exists()
+                    and current_path.stat().st_size >= max_shard_bytes
+                ):
+                    close_current_part()
+            del projected, order, ordered_sizes
+        close_current_part()
+        staging_dir.replace(block_dir)
     except BaseException:
-        pending.unlink(missing_ok=True)
+        try:
+            close_current_part()
+        finally:
+            if staging_dir.exists():
+                shutil.rmtree(staging_dir, ignore_errors=True)
         raise
 
     for bucket in buckets:
@@ -864,8 +927,9 @@ def _write_members(
     *,
     phase2_workers: int = 1,
     compression_level: int = DEFAULT_COMPRESSION_LEVEL,
-) -> tuple[int, list[int]]:
-    """Phase 2: sort each block's buckets by numeric id into its member; delete buckets immediately after commit."""
+    max_shard_bytes: int | None = None,
+) -> tuple[int, list[int], int]:
+    """Phase 2: sort each block's buckets by numeric id into its member(s); delete buckets after commit."""
     buckets_by_block: dict[int, list[Path]] = {}
     for bucket in spill_dir.glob(f"{_BUCKET}=*.parquet"):
         number = int(bucket.stem.partition("=")[2])
@@ -878,23 +942,39 @@ def _write_members(
 
     if phase2_workers == 1 or len(work_items) <= 1:
         total_written = sum(
-            _write_block(block, buckets, table_dir, row_group_text_bytes, compression_level)
+            _write_block(
+                block,
+                buckets,
+                table_dir,
+                row_group_text_bytes,
+                compression_level,
+                max_shard_bytes=max_shard_bytes,
+            )
             for block, buckets in work_items
         )
     else:
         with ThreadPoolExecutor(max_workers=min(phase2_workers, len(work_items))) as pool:
             futures = [
-                pool.submit(_write_block, block, buckets, table_dir, row_group_text_bytes, compression_level)
+                pool.submit(
+                    _write_block,
+                    block,
+                    buckets,
+                    table_dir,
+                    row_group_text_bytes,
+                    compression_level,
+                    max_shard_bytes=max_shard_bytes,
+                )
                 for block, buckets in work_items
             ]
             total_written = sum(future.result() for future in futures)
 
+    total_members = sum(len(list((table_dir / f"opinion_block={block}").glob("part-*.parquet"))) for block in blocks)
     expected_written = int(spill["counts"]["rows_read"]) - int(spill["counts"]["refused"])
     if total_written != expected_written:
         raise RuntimeError(
             f"{DATASET}: Phase 2 wrote {total_written:,} rows, expected {expected_written:,}"
         )
-    return total_written, blocks
+    return total_written, blocks, total_members
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -910,6 +990,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--spill-compression-level", type=int, default=DEFAULT_SPILL_COMPRESSION_LEVEL)
     parser.add_argument("--phase2-workers", type=int, default=1)
     parser.add_argument("--compression-level", type=int, default=DEFAULT_COMPRESSION_LEVEL)
+    parser.add_argument("--max-shard-bytes", type=int)
     parser.add_argument("--source-id", help="the publisher's file name, when the export is a raw archive object")
     args = parser.parse_args(argv)
     run = build_court_opinion_texts(
@@ -925,6 +1006,7 @@ def main(argv: list[str] | None = None) -> int:
         spill_compression_level=args.spill_compression_level,
         phase2_workers=args.phase2_workers,
         compression_level=args.compression_level,
+        max_shard_bytes=args.max_shard_bytes,
     )
     print(json.dumps(run, indent=2, sort_keys=True, default=str))
     return 0

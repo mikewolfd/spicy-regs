@@ -115,6 +115,7 @@ def build_court_opinion_texts_generation(
     spill_compression_level: int = DEFAULT_SPILL_COMPRESSION_LEVEL,
     phase2_workers: int = 1,
     compression_level: int = DEFAULT_COMPRESSION_LEVEL,
+    max_shard_bytes: int | None = None,
     convert: Converter | None = None,
     read_index: Path | None = None,
     disk_usage: Callable[[Path], Any] | None = None,
@@ -123,6 +124,10 @@ def build_court_opinion_texts_generation(
     is_canary = max_rows is not None
     if is_canary and (type(max_rows) is not int or max_rows < 1):
         raise ValueError("max_rows must be a positive integer")
+    if max_shard_bytes is not None and (
+        isinstance(max_shard_bytes, bool) or not isinstance(max_shard_bytes, int) or max_shard_bytes < 1
+    ):
+        raise ValueError("max_shard_bytes must be a positive integer")
     if is_canary and archive_root is None and not os.environ.get(RAW_ROOT_ENV):
         raise ValueError(
             f"Bounded {FAMILY} canaries (--max-rows) must pass --archive-root or set {RAW_ROOT_ENV} "
@@ -196,6 +201,7 @@ def build_court_opinion_texts_generation(
             spill_compression_level=spill_compression_level,
             phase2_workers=phase2_workers,
             compression_level=compression_level,
+            max_shard_bytes=max_shard_bytes,
         )
 
         run_path = build_dir / f"{DATASET}-run.json"
@@ -305,6 +311,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--spill-compression-level", type=int, default=DEFAULT_SPILL_COMPRESSION_LEVEL)
     parser.add_argument("--phase2-workers", type=int, default=3)
     parser.add_argument("--compression-level", type=int, default=DEFAULT_COMPRESSION_LEVEL)
+    parser.add_argument(
+        "--max-shard-bytes",
+        type=int,
+        help="Optional shard byte ceiling for rolling oversized opinion_block directories into multiple part files",
+    )
     parser.add_argument("--read-index", type=Path, help=READ_INDEX_HELP)
     args = parser.parse_args(argv)
 
@@ -324,6 +335,7 @@ def main(argv: list[str] | None = None) -> int:
         spill_compression_level=args.spill_compression_level,
         phase2_workers=args.phase2_workers,
         compression_level=args.compression_level,
+        max_shard_bytes=args.max_shard_bytes,
         read_index=args.read_index,
     )
     summary = {

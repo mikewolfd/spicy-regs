@@ -624,6 +624,18 @@ def list_value(name: str, source: Any) -> list | None:
     return None if values is None else [_text(v) for v in values]
 
 
+#: FCC ECFS encodes "open / no close date" as ``2099-12-31*`` in ``date_closed``.
+#: Raw JSON / retained HTTP captures keep the sentinel verbatim; structured subject
+#: fields normalize it to NULL.
+FCC_OPEN_DATE_SENTINEL_PREFIX = "2099-12-31"
+
+
+def _normalize_fcc_date_closed(value: Any) -> Any:
+    if isinstance(value, str) and value.strip().startswith(FCC_OPEN_DATE_SENTINEL_PREFIX):
+        return None
+    return value
+
+
 def _fcc_arrays(row: Mapping[str, Any]) -> dict[str, Any]:
     literal = row.get("native_fields_json")
     native = _json(literal, dict)
@@ -639,7 +651,12 @@ def _fcc_arrays(row: Mapping[str, Any]) -> dict[str, Any]:
             values = _json(row.get(old), list)
             if field != "documents" and values is not None:
                 values = [None if name is None else {"name": _text(name)} for name in values]
-        result[field] = _structs(values, FCC_ARRAYS[field])
+        parsed = _structs(values, FCC_ARRAYS[field])
+        if field == "proceedings" and parsed is not None:
+            for item in parsed:
+                if item is not None:
+                    item["date_closed"] = _normalize_fcc_date_closed(item.get("date_closed"))
+        result[field] = parsed
     return result
 
 
@@ -741,6 +758,8 @@ def map_subject(dataset: str, row: Mapping[str, Any], *, generation_id: str | No
             value = _text(value)
             if value is not None and name in STRIPPED_TEXT.get(dataset, ()):
                 value = value.strip(EDGE_WHITESPACE) or None
+            if dataset == "fcc_proceedings" and name == "date_closed":
+                value = _normalize_fcc_date_closed(value)
         subject[name] = value
     if subject.get(IDENTITY_FIELDS[dataset][0]) in (None, ""):
         raise GovernmentShapeError(f"{dataset}: missing stable identity")
