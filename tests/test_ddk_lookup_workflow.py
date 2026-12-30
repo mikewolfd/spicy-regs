@@ -112,3 +112,39 @@ def test_survey_requires_release_on_automatic_calls_and_reports_failures(tmp_pat
     assert job["env"]["SAMPLE_KEY"].startswith(restore["with"]["restore-keys"])
     assert restore["continue-on-error"] and save["continue-on-error"] and "!cancelled()" in save["if"]
     assert artifact["if"] == "always()" and artifact["with"]["path"] == "${{ runner.temp }}/ddk-lookups.json"
+
+
+def test_late_ddk_workflows_checkout_current_main_without_etl_artifacts():
+    expected_ref = "${{ github.ref == 'refs/heads/main' && 'main' || '' }}"
+    refresh = yaml.safe_load((WORKFLOWS / "refresh-ddk-federation.yml").read_text())
+    key_indexes = yaml.safe_load((WORKFLOWS / "publish-key-indexes.yml").read_text())
+
+    for wf_name, wf, job_names in (
+        ("publish-ddk-bridge.yml", BRIDGE, ("publish",)),
+        ("refresh-ddk-federation.yml", refresh, ("refresh", "view-indexes")),
+        ("check-ddk-lookups.yml", SURVEY, ("survey",)),
+    ):
+        for job_name in job_names:
+            steps = wf["jobs"][job_name]["steps"]
+            checkout = next(step for step in steps if step.get("uses", "").startswith("actions/checkout@"))
+            assert checkout["with"]["ref"] == expected_ref, f"{wf_name}:{job_name}"
+            for step in steps:
+                if step.get("uses", "").startswith("actions/download-artifact@"):
+                    # Only refresh-ddk-federation's trial path downloads its own same-run artifact.
+                    assert (wf_name, job_name) == ("refresh-ddk-federation.yml", "view-indexes")
+                    assert step["with"]["pattern"] == "federation-trial-${{ github.run_id }}-*"
+
+    # publish-ddk logs the exact checked-out SHA before execution so summaries record the contract revision.
+    publish_steps = BRIDGE["jobs"]["publish"]["steps"]
+    checkout_idx = next(i for i, s in enumerate(publish_steps) if s.get("uses", "").startswith("actions/checkout@"))
+    record_idx = next(i for i, s in enumerate(publish_steps) if s.get("name") == "Record checked-out commit")
+    exec_idx = next(i for i, s in enumerate(publish_steps) if s.get("name") == "Execute DDK catalog bridge")
+    assert checkout_idx < record_idx < exec_idx
+    assert "git rev-parse HEAD" in publish_steps[record_idx]["run"]
+    assert "GITHUB_STEP_SUMMARY" in publish_steps[record_idx]["run"]
+
+    # publish-key-indexes gates on CI for context.sha, so it must stay pinned to the starting revision.
+    ki_checkout = next(
+        step for step in key_indexes["jobs"]["publish"]["steps"] if step.get("uses", "").startswith("actions/checkout@")
+    )
+    assert "ref" not in ki_checkout.get("with", {})
