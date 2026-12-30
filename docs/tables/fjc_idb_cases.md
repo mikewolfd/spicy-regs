@@ -8,7 +8,7 @@ Filtered civil, criminal, and appellate case records from the Federal Judicial C
 
 **One row.** One filtered civil, criminal, or appellate FJC Integrated Database record. Multiple records may describe the same case.
 
-**Technical notes.** Filtered from `cv88on_0.zip`, `cr96on_0.zip`, and `ap08on.zip` through `spicy_docs.sources.fjc_idb` before writing Parquet (`tier = public_release_after_pii_filter`). Individual party names and flagged free-text cells are replaced with `[INDIVIDUAL_REDACTED]`; criminal defendant `NAME`, counsel fields, docket numbers, and unreviewed columns are excluded completely. Raw FJC ZIP archives are never placed in public evidence.
+**Technical notes.** Filtered from `cv88on_0.zip`, `cr96on_0.zip`, and `ap08on.zip` through `spicy_docs.sources.fjc_idb` before writing Parquet (`tier = public_release_after_pii_filter`). Individual party names and flagged free-text cells are replaced with `[INDIVIDUAL_REDACTED]`; public `docket` identifiers pass a strict regex filter (`[INDIVIDUAL_REDACTED]` if flagged); criminal defendant `NAME`, counsel fields, and unreviewed columns are excluded completely. Raw FJC ZIP archives are never placed in public evidence.
 
 **Coverage.** Not a range. Pinned civil, criminal, and appellate FJC Integrated Database snapshots from the Wave B-1 archive manifest, filtered prior to Parquet creation. *(measured 2026-12-29)*
 
@@ -29,6 +29,7 @@ Filtered civil, criminal, and appellate case records from the Federal Judicial C
 | `defendant_name` | `VARCHAR` | Approved civil defendant label after PII filtering (`[INDIVIDUAL_REDACTED]` for redacted individuals). Left NULL on criminal records. |
 | `appellant_name` | `VARCHAR` | Approved appellate appellant label after PII filtering (`[INDIVIDUAL_REDACTED]` for redacted individuals). |
 | `appellee_name` | `VARCHAR` | Approved appellate appellee label after PII filtering (`[INDIVIDUAL_REDACTED]` for redacted individuals). |
+| `docket` | `VARCHAR` | Regex-filtered court docket identifier (`[INDIVIDUAL_REDACTED]` if flagged by the PII filter). |
 | `circuit` | `VARCHAR` | Federal judicial circuit code as reported by the FJC Integrated Database. |
 | `district` | `VARCHAR` | Federal judicial district code as reported by the FJC Integrated Database. |
 | `office` | `VARCHAR` | District court divisional office code as reported by the FJC Integrated Database. |

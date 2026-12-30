@@ -577,9 +577,9 @@ def test_every_non_circuit_cell_in_the_full_j2_court_layouts_is_filtered(tmp_pat
     rows = pq.read_table(path).to_pylist()
     assert [(r["case_type"], r["circuit"]) for r in rows] == [("civil", "01"), ("criminal", "01"), ("appellate", "01")]
     assert PERSON not in str(rows) and PERSON.encode() not in path.read_bytes()
-    assert rows[0]["plaintiff_name"] == rows[0]["defendant_name"] == REDACTED
-    assert rows[1]["defendant_name"] is None
-    assert rows[2]["appellant_name"] == rows[2]["appellee_name"] == REDACTED
+    assert rows[0]["plaintiff_name"] == rows[0]["defendant_name"] == rows[0]["docket"] == REDACTED
+    assert rows[1]["defendant_name"] is None and rows[1]["docket"] == REDACTED
+    assert rows[2]["appellant_name"] == rows[2]["appellee_name"] == rows[2]["docket"] == REDACTED
 
 
 def test_requests_and_awards_preserve_worksheet_positions_and_withholding(tables):
@@ -639,17 +639,43 @@ def test_filtered_case_rows_retain_only_approved_parties_and_case_facts(tables):
         "ap08on.txt",
     ]
     assert [r["record_number"] for r in (civil, mixed, criminal, appeal)] == [2, 3, 2, 2]
-    assert (civil["plaintiff_name"], civil["defendant_name"]) == (REDACTED, "Bay Transit LLC")
+    assert (civil["plaintiff_name"], civil["defendant_name"], civil["docket"]) == (
+        REDACTED,
+        "Bay Transit LLC",
+        REDACTED,
+    )
     assert (civil["circuit"], civil["district"], civil["office"], civil["nature_of_suit"]) == ("01", "02", "3", "440")
     assert (civil["filing_date"], civil["termination_date"], civil["disposition"]) == ("01/02/2022", "02/03/2023", "2")
     assert mixed["plaintiff_name"] == "United States"
     assert mixed["defendant_name"] == mixed["filing_date"] == mixed["filing_judge_code"] == REDACTED
-    assert criminal["defendant_name"] is None and criminal["case_type"] == "criminal"
+    assert mixed["docket"] == "A1"
+    assert criminal["defendant_name"] is None and criminal["docket"] is None and criminal["case_type"] == "criminal"
     assert (criminal["filing_judge_code"], criminal["termination_judge_code"]) == ("0043", "0052")
     assert (criminal["disposition_1"], criminal["disposition_5"]) == ("9", "5")
-    assert (appeal["appellant_name"], appeal["appellee_name"]) == (REDACTED, "Department of Justice")
+    assert (appeal["appellant_name"], appeal["appellee_name"], appeal["docket"]) == (
+        REDACTED,
+        "Department of Justice",
+        None,
+    )
     assert (appeal["district_judge_code"], appeal["judge_code_3"], appeal["outcome"]) == ("0053", "J6", "2")
-    assert not {"name", "docket", "fcounsel", "tcounsel", "extra", "raw_fields_json"} & civil.keys()
+    assert not {"name", "fcounsel", "tcounsel", "defno", "address", "extra", "raw_fields_json"} & civil.keys()
+
+
+@pytest.mark.parametrize("bad_col", ["NAME", "FCOUNSEL", "TCOUNSEL", "DEFNO", "ADDRESS", "EXTRA", "docket"])
+def test_fjc_rows_rejects_unexpected_or_lowercase_columns(monkeypatch, bad_col):
+    entry = {
+        "filename": "cv88on_0.zip",
+        "tier": fjc_idb.classification,
+        "requires_pii_filter": True,
+    }
+    monkeypatch.setattr(
+        fjc_idb,
+        "iter_zip",
+        lambda _stream: iter([{"CIRCUIT": "01", "DOCKET": "2:22-cv-00123", bad_col: "bad"}]),
+    )
+    stream = io.BytesIO(_zip({"cv88on.txt": "CIRCUIT\tDOCKET\n01\t2:22-cv-00123\n"}))
+    with pytest.raises(ValueError, match="Unexpected filtered FJC IDB columns"):
+        list(builder._fjc_rows(entry, stream))
 
 
 @pytest.mark.parametrize("member", ["xl/workbook.xml", "xl/worksheets/sheet1.xml", "_rels/.rels"])

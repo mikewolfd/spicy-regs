@@ -30,6 +30,7 @@ FJC_FIELDS = {
     "DEF": "defendant_name",
     "APPELLAN": "appellant_name",
     "APPELLEE": "appellee_name",
+    "DOCKET": "docket",
     "CIRCUIT": "circuit",
     "DISTRICT": "district",
     "OFFICE": "office",
@@ -165,6 +166,7 @@ _DESCRIPTIONS = {
     "agency_name": "Source label for agency matching against RefSpec. No identity inferred.",
     "recipient_name": "Source recipient label for spicyentities matching. No identity inferred.",
     "withheld_fields": "Source field names withheld by the reader, in reader order.",
+    "docket": "Regex-filtered court docket identifier (`[INDIVIDUAL_REDACTED]` if flagged by the PII filter).",
     "n1": "Number of returns.",
     "a00100": "Adjusted gross income in thousands of dollars.",
 }

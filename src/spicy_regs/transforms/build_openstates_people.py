@@ -26,6 +26,9 @@ PEOPLE_SCHEMA = pa.schema(
         ("primary_party", pa.string()),
         ("other_names_json", pa.string()),
         ("external_ids_json", pa.string()),
+        ("offices_json", pa.string()),
+        ("links_json", pa.string()),
+        ("sources_json", pa.string()),
         ("state_code", pa.string()),
         ("record_status", pa.string()),
         ("role_bucket", pa.string()),
@@ -71,8 +74,30 @@ SCHEMAS = {
 }
 
 
+_OFFICE_KEYS = frozenset({"classification", "name", "address", "voice", "fax"})
+_LINK_KEYS = frozenset({"url", "note"})
+
+
 def _json_str(value: Any) -> str:
     return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False)
+
+
+def _validated_contact_list(
+    value: Any, *, field_name: str, allowed_keys: frozenset[str]
+) -> list[Mapping[str, Any]]:
+    if value is None:
+        return []
+    if not isinstance(value, (list, tuple)):
+        raise ValueError(f"{field_name} must be a list or None, got {type(value).__name__}")
+    validated: list[Mapping[str, Any]] = []
+    for item in value:
+        if not isinstance(item, Mapping):
+            raise ValueError(f"{field_name} entries must be mappings")
+        extra = set(item.keys()) - allowed_keys
+        if extra:
+            raise ValueError(f"{field_name} contains unexpected keys: {sorted(extra)}")
+        validated.append(item)
+    return validated
 
 
 def _role_id(*parts: object) -> str:
@@ -81,7 +106,12 @@ def _role_id(*parts: object) -> str:
 
 def build_openstates_people(records: Iterable[Mapping[str, Any]], output_dir: Path) -> tuple[Path, Path, Path]:
     """Write PII-stripped OpenStates people, organizations, and legislative/committee role tables."""
-    from spicy_docs.sources.openstates_people import OCD_ORG_RE, OCD_PERSON_RE
+    from spicy_docs.sources.openstates_people import (
+        OCD_ORG_RE,
+        OCD_PERSON_RE,
+        _extract_official_offices,
+        _extract_safe_links,
+    )
 
     people_rows: list[dict[str, Any]] = []
     org_rows: list[dict[str, Any]] = []
@@ -117,6 +147,27 @@ def build_openstates_people(records: Iterable[Mapping[str, Any]], output_dir: Pa
                     "primary_party": rec.get("primary_party"),
                     "other_names_json": _json_str(rec.get("other_names") or []),
                     "external_ids_json": _json_str(rec.get("external_ids") or {}),
+                    "offices_json": _json_str(
+                        _extract_official_offices(
+                            {
+                                "offices": _validated_contact_list(
+                                    rec.get("offices"), field_name="offices", allowed_keys=_OFFICE_KEYS
+                                )
+                            }
+                        )
+                    ),
+                    "links_json": _json_str(
+                        _extract_safe_links(
+                            _validated_contact_list(rec.get("links"), field_name="links", allowed_keys=_LINK_KEYS)
+                        )
+                    ),
+                    "sources_json": _json_str(
+                        _extract_safe_links(
+                            _validated_contact_list(
+                                rec.get("sources"), field_name="sources", allowed_keys=_LINK_KEYS
+                            )
+                        )
+                    ),
                     "state_code": rec.get("state_code"),
                     "record_status": str(rec.get("record_status") or "active"),
                     "role_bucket": str(rec.get("role_bucket") or "legislature"),
