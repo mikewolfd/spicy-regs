@@ -1780,7 +1780,21 @@ def build(selection, output_dir, *, archive_root=None, read_index=None, enclave_
         raise ValueError("Use a fresh output directory for each IRS generation")
     store = CentralRawArchiveStore(archive_root or default_raw_archive_root(), create=False)
     evidence = CaptureEvidence(output_dir, FAMILY, archive_root=archive_root)
+    enclave_stack = ExitStack()
+    active_enclave = None
     try:
+        if enclave_dir is not None:
+            from spicy_regs.enclave_sidecar import EnclaveParquetWriter
+            from spicy_regs.transforms.build_irs_form990 import PF_GRANTS_ENCLAVE_FILE, PF_GRANTS_ENCLAVE_SCHEMA
+
+            active_enclave = enclave_stack.enter_context(
+                EnclaveParquetWriter(
+                    enclave_dir,
+                    PF_GRANTS_ENCLAVE_FILE,
+                    PF_GRANTS_ENCLAVE_SCHEMA,
+                    public_dirs=(output_dir, output_dir / "generation"),
+                )
+            )
         records, originals = load_records(selection, store)
         read_snapshot = inherit_read_index(evidence, read_index)
         evidence.retain_bytes(json.dumps(selection, sort_keys=True).encode(), stage="irs-selection")
@@ -1805,7 +1819,7 @@ def build(selection, output_dir, *, archive_root=None, read_index=None, enclave_
             max_quarantined_rows=0,
             strict_versions=True,
             summary_out=summary_path,
-            enclave_dir=enclave_dir,
+            enclave_writer=active_enclave,
         )
         evidence.retain_control(summary_path, stage="irs990-population-summary")
         evidence.declare_used_inputs(
@@ -1841,8 +1855,10 @@ def build(selection, output_dir, *, archive_root=None, read_index=None, enclave_
             owned_output_root=output_dir,
         )
     except BaseException as error:
+        enclave_stack.__exit__(type(error), error, error.__traceback__)
         evidence.finish(error)
         raise
+    enclave_stack.close()
     evidence.finish()
     return artifact, evidence.artifact_dir
 
@@ -1895,9 +1911,7 @@ def validate_two_year_canary(
             )
 
     # Confirm EVERY irs990_pf_grants partition file withholds personal recipient name/address fields
-    # and clears org/city/state/country/relationship/purpose whenever privacy_segregation != "public_org".
-    import pyarrow.compute as pc
-
+    # and clears all 7 public org/location/relationship/status/purpose columns when privacy_segregation != "public_org".
     pf_parts = sorted((gen / PF_GRANTS).glob("submission_year=*/*.parquet"))
     if not pf_parts:
         raise ValueError("IRS 990 ss-ff6a canary missing irs990_pf_grants Parquet partition")
@@ -1910,42 +1924,34 @@ def validate_two_year_canary(
         "grantee_zip",
         "recipient_zip",
     }
-    required_pf_cols = {"recipient_name_field", "privacy_segregation", "grantee_organization_name", "grantee_city"}
+    public_org_cols = (
+        "grantee_organization_name",
+        "grantee_city",
+        "grantee_state",
+        "grantee_country",
+        "grantee_relationship",
+        "grantee_foundation_status",
+        "grant_purpose",
+    )
+    required_pf_cols = {"recipient_name_field", "privacy_segregation", *public_org_cols}
     for pf_part in pf_parts:
-        pf_cols = set(pq.read_schema(pf_part).names)
+        pf_file = pq.ParquetFile(pf_part)
+        pf_cols = set(pf_file.schema_arrow.names)
         if leaked := sorted(pf_cols & forbidden_pf_cols):
             raise ValueError(f"irs990_pf_grants ({pf_part.parent.name}) leaked personal recipient column(s): {leaked}")
         if missing := sorted(required_pf_cols - pf_cols):
             raise ValueError(f"irs990_pf_grants ({pf_part.parent.name}) missing required column(s): {missing}")
-        pf_table = pq.ParquetFile(pf_part).read(
-            columns=[
-                "privacy_segregation",
-                "grantee_organization_name",
-                "grantee_city",
-                "grantee_state",
-                "grantee_country",
-                "grantee_relationship",
-                "grant_purpose",
-            ],
-        )
-        non_org = pc.or_(
-            pc.is_null(pf_table["privacy_segregation"]),
-            pc.not_equal(pf_table["privacy_segregation"], "public_org"),
-        )
-        restricted = pf_table.filter(non_org)
-        if restricted.num_rows > 0:
-            for col in (
-                "grantee_organization_name",
-                "grantee_city",
-                "grantee_state",
-                "grantee_country",
-                "grantee_relationship",
-                "grant_purpose",
-            ):
-                if pc.any(pc.is_valid(restricted[col])).as_py():
-                    raise ValueError(
-                        f"irs990_pf_grants ({pf_part.parent.name}) exposed {col} on non-public_org row"
-                    )
+        for batch in pf_file.iter_batches(columns=["privacy_segregation", *public_org_cols]):
+            segs = batch.column(0).to_pylist()
+            cols = [batch.column(idx + 1).to_pylist() for idx in range(len(public_org_cols))]
+            for row_idx, seg in enumerate(segs):
+                if seg == "public_org":
+                    continue
+                for col_name, values in zip(public_org_cols, cols, strict=True):
+                    if values[row_idx] is not None:
+                        raise ValueError(
+                            f"irs990_pf_grants ({pf_part.parent.name}) exposed {col_name} on non-public_org row"
+                        )
 
     rows = summary.get("rows") or {}
     for required_table in (FILINGS, OFFICERS, PF_GRANTS, SCHEDULE_C, SCHEDULE_F, SCHEDULE_J, SCHEDULE_R):

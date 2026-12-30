@@ -370,8 +370,10 @@ def _build_cohort(selections, root, evidence, *, split, enclave_writer: EnclaveP
             tables = build_year(selected, root, open_archive=open_archive, enclave_writer=enclave_writer)
         else:
             with open_archive(selected[0]) as archive:
-                extra = {"enclave_writer": enclave_writer} if enclave_writer is not None else {}
-                tables = build_tables(archive, root, selection=selected[0], **extra)
+                if enclave_writer is not None:
+                    tables = build_tables(archive, root, selection=selected[0], enclave_writer=enclave_writer)
+                else:
+                    tables = build_tables(archive, root, selection=selected[0])
         rows = {path.stem: pq.read_metadata(path).num_rows for path in tables}
         if any(rows[name] != expected[name] for name in (TRANSACTIONS, SUBAWARDS, MEMBERS)):
             raise ValueError("Full cohort build must retain every original record and CSV member")

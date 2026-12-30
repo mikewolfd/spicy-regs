@@ -57,19 +57,28 @@ def validate_enclave_dir(enclave_dir: Path | str, public_dirs: Sequence[Path | s
 
 
 def open_private_dir_fd(enclave_dir: Path | str, public_dirs: Sequence[Path | str] = ()) -> tuple[Path, int]:
-    """Ensure ``enclave_dir`` exists with mode 0o700 owned by the current user and return its dir_fd."""
+    """Ensure ``enclave_dir`` is a private mode-0o700 directory owned by the current user."""
     resolved = validate_enclave_dir(enclave_dir, public_dirs)
-    resolved.mkdir(parents=True, mode=0o700, exist_ok=True)
+    home_resolved = Path.home().resolve()
+    if resolved == home_resolved or resolved == Path("/"):
+        raise ValueError("Enclave output directory must not be the home or root directory")
+    existed = resolved.exists()
+    if not existed:
+        resolved.mkdir(parents=True, mode=0o700, exist_ok=True)
     fd = os.open(resolved, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
     try:
         info = os.fstat(fd)
         if info.st_uid != os.geteuid():
             raise ValueError("Enclave output directory is not owned by the current user")
-        if stat.S_IMODE(info.st_mode) != 0o700:
+        mode = stat.S_IMODE(info.st_mode)
+        if existed:
+            if mode != 0o700:
+                raise ValueError("Pre-existing enclave output directory must already have mode 0o700")
+        elif mode != 0o700:
             os.fchmod(fd, 0o700)
-        info = os.fstat(fd)
-        if stat.S_IMODE(info.st_mode) != 0o700:
-            raise ValueError("Enclave output directory permissions could not be locked to 0o700")
+            info = os.fstat(fd)
+            if stat.S_IMODE(info.st_mode) != 0o700:
+                raise ValueError("Enclave output directory permissions could not be locked to 0o700")
     except BaseException:
         os.close(fd)
         raise
@@ -135,14 +144,19 @@ class EnclaveParquetWriter:
                 0o600,
                 dir_fd=dir_fd,
             )
+            handle = None
             try:
                 os.fchmod(file_fd, 0o600)
                 handle = os.fdopen(file_fd, "wb")
+                file_fd = -1
+                writer = pq.ParquetWriter(handle, self._schema, compression=self._compression)
             except BaseException:
-                os.close(file_fd)
+                if handle is not None:
+                    handle.close()
+                elif file_fd >= 0:
+                    os.close(file_fd)
                 os.unlink(tmp_name, dir_fd=dir_fd)
                 raise
-            writer = pq.ParquetWriter(handle, self._schema, compression=self._compression)
         except BaseException:
             os.close(dir_fd)
             raise
@@ -205,12 +219,10 @@ class EnclaveParquetWriter:
             self._handle.close()
             self._handle = None
             try:
-                os.lstat(self._filename, dir_fd=self._dir_fd)
-            except FileNotFoundError:
-                pass
-            else:
-                raise ValueError("Use a fresh enclave output path")
-            os.replace(self._tmp_name, self._filename, src_dir_fd=self._dir_fd, dst_dir_fd=self._dir_fd)
+                os.link(self._tmp_name, self._filename, src_dir_fd=self._dir_fd, dst_dir_fd=self._dir_fd)
+            except FileExistsError:
+                raise ValueError("Use a fresh enclave output path") from None
+            os.unlink(self._tmp_name, dir_fd=self._dir_fd)
             self._tmp_name = None
             final_stat = os.lstat(self._filename, dir_fd=self._dir_fd)
             if stat.S_ISLNK(final_stat.st_mode) or stat.S_IMODE(final_stat.st_mode) != 0o600:

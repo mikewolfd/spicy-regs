@@ -289,29 +289,51 @@ _PF_INDIVIDUAL_NAME_RE = re.compile(
     r"NATURAL\s+PERSON)$",
     re.IGNORECASE,
 )
+_PF_BIZ_INDIVIDUAL_CUE_RE = re.compile(
+    r"(?:\b(?:FBO|FOR\s+BENEFIT\s+OF|CARE\s+OF|ESTATE\s+OF|SCHOLARSHIPS?|FELLOWSHIPS?)\b|"
+    r"\bATTN\s*:|"
+    r"(?:^|[\s,(])C/O(?:[\s,):]|$)|"
+    r"\b(?:LIVING|REVOCABLE|IRREVOCABLE|FAMILY)\s+TRUST\b|"
+    r"(?:,\s*|\s+)(?:JR|SR|II|III|IV|M\.?D|D\.?O|D\.?D\.?S|PH\.?D|ESQ)\.?$)",
+    re.IGNORECASE,
+)
+_PF_INDIVIDUAL_PURPOSE_RE = re.compile(
+    r"(?:\b(?:individual|employee|hardship)\s+(?:assistance|hardship|relief|grant|aid|support|recipient|scholarships?)\b|"
+    r"\b(?:tuition|scholarship|fellowship|medical\s+expenses|rent|mortgage|funeral)\s+for\s+[A-Za-z])",
+    re.IGNORECASE,
+)
 _PF_INDIVIDUAL_STATUS_RE = re.compile(
-    r"^(?:I|IND\.?|INDIV\.?|INDIVIDUALS?|NATURAL\s+PERSON|PERSON|SCHOLARSHIPS?|STUDENTS?)$",
+    r"^(?:I|IND\.?|INDIV\.?|INDIVIDUALS?|NATURAL\s+PERSON|PERSON|SCHOLARSHIPS?|FELLOWSHIPS?|STUDENTS?)$",
+    re.IGNORECASE,
+)
+_PF_NONCHARITABLE_STATUS_RE = re.compile(
+    r"\b(?:NC|NON[\s-]?CHARITABLE|NON[\s-]?EXEMPT)\b",
     re.IGNORECASE,
 )
 _PF_ORG_STATUS_RE = re.compile(
     r"(?:\b(?:PC|PF|POF|EO|GOV|GOVT|GOVERNMENT|MUNICIPAL|PUBLIC\s+CHARITY|PRIVATE\s+FOUNDATION|"
     r"OPERATING\s+FOUNDATION|SUPPORTING\s+ORG(?:ANIZATION)?|TYPE\s+(?:I|II|III)|"
-    r"SO(?:\s*[- ]\s*(?:I|II|III|DP|TYP)(?:\s+(?:FI|NFI))?)?|CHURCH|SCHOOL|COLLEGE|UNIVERSITY|"
-    r"HOSPITAL|EDUCATIONAL|NONPROFIT|NFP|EXEMPT|FOREIGN\s+(?:ORG|GOV|CHARITY)|FS|GROUP)\b|"
+    r"SO(?:\s*[- ]\s*(?:I|II|III|DP|TYP)(?:\s+(?:FI|NFI))?)?|NONPROFIT|NFP|EXEMPT|"
+    r"FOREIGN\s+(?:ORG|GOV|CHARITY))\b|"
     r"501\s*\(?C\)?\s*\(?\s*\d+\s*\)?|509\s*\(?A\)?\s*\(?\s*[123]\s*\)?)",
     re.IGNORECASE,
 )
-_PF_ORG_NAME_RE = re.compile(
+_PF_STRONG_ORG_NAME_RE = re.compile(
     r"\b(?:INC|INCORPORATED|CORP|CORPORATION|LLC|LLP|LTD|LIMITED|FOUNDATION|UNIVERSITY|COLLEGE|"
-    r"SCHOOL|ACADEMY|INSTITUTE|HOSPITAL|MEDICAL\s+CENTER|CLINIC|CHURCH|SYNAGOGUE|MOSQUE|TEMPLE|"
-    r"MINISTRIES|MINISTRY|DIOCESE|PARISH|ASSOCIATION|SOCIETY|COUNCIL|COALITION|CENTER|CENTRE|"
-    r"MUSEUM|LIBRARY|THEATRE|THEATER|SYMPHONY|ORCHESTRA|OPERA|FUND|TRUST|ENDOWMENT|CHARITY|"
-    r"CHARITIES|FEDERATION|ALLIANCE|NETWORK|PROJECT|PARTNERSHIP|INITIATIVE|CONSERVANCY|"
-    r"SANCTUARY|ZOO|GARDEN|COMMITTEE|COMMISSION|AUTHORITY|DEPARTMENT|CITY\s+OF|COUNTY\s+OF|"
-    r"STATE\s+OF|TOWN\s+OF|VILLAGE\s+OF|BOARD\s+OF|REGENTS|LEAGUE|UNION|CHAMBER|SERVICES|"
-    r"MISSION|RESCUE|SHELTER|YMCA|YWCA|RED\s+CROSS|UNITED\s+WAY|SALVATION\s+ARMY|COMMUNITY)\b",
+    r"SCHOOL|ACADEMY|INSTITUTE|HOSPITAL|MEDICAL\s+CENTER|CLINIC|SYNAGOGUE|MOSQUE|MINISTRIES|"
+    r"MINISTRY|DIOCESE|ASSOCIATION|SOCIETY|COUNCIL|COALITION|CENTER|CENTRE|MUSEUM|LIBRARY|"
+    r"THEATRE|THEATER|SYMPHONY|ORCHESTRA|OPERA|ENDOWMENT|CHARITY|CHARITIES|FEDERATION|"
+    r"ALLIANCE|NETWORK|PROJECT|PARTNERSHIP|INITIATIVE|CONSERVANCY|SANCTUARY|ZOO|COMMITTEE|"
+    r"COMMISSION|AUTHORITY|DEPARTMENT|CITY\s+OF|COUNTY\s+OF|STATE\s+OF|TOWN\s+OF|VILLAGE\s+OF|"
+    r"BOARD\s+OF|REGENTS|CLUB|LEAGUE|SERVICES|RESCUE|SHELTER|YMCA|YWCA|RED\s+CROSS|"
+    r"UNITED\s+WAY|SALVATION\s+ARMY|COMMUNITY|PLANNED\s+PARENTHOOD|ORGANIZATION)\b",
     re.IGNORECASE,
 )
+_PF_CONTEXT_ORG_NAME_RE = re.compile(
+    r"\b(?:CHURCH|TEMPLE|PARISH|UNION|GARDEN|CHAMBER|MISSION|TRUST|FUND)\b",
+    re.IGNORECASE,
+)
+_PF_PERSON_TOKEN_RE = re.compile(r"^(?:[A-Z]\.?|[A-Z][a-z]+(?:['’-][A-Z]?[a-z]+)*)$")
 _EMAIL_RE = re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b")
 _PHONE_RE = re.compile(r"(?<!\d)(?:\+?1[-.\s]?)?(?:\(\d{3}\)|\d{3})[-.\s]\d{3}[-.\s]\d{4}(?!\d)")
 
@@ -330,6 +352,24 @@ def _scrub_grant_purpose(value: str | None) -> str | None:
     cleaned = _EMAIL_RE.sub("[redacted]", cleaned)
     cleaned = _PHONE_RE.sub("[redacted]", cleaned)
     return cleaned
+
+
+def _has_org_name_indicator(business_name: str, *, require_multiword_context: bool) -> bool:
+    if _PF_STRONG_ORG_NAME_RE.search(business_name):
+        return True
+    if _PF_CONTEXT_ORG_NAME_RE.search(business_name):
+        if not require_multiword_context or len(business_name.split()) >= 3:
+            return True
+    return False
+
+
+def _is_bare_person_shaped_name(business_name: str) -> bool:
+    tokens = business_name.split()
+    if not 2 <= len(tokens) <= 3:
+        return False
+    if _has_org_name_indicator(business_name, require_multiword_context=False):
+        return False
+    return all(_PF_PERSON_TOKEN_RE.fullmatch(tok) for tok in tokens)
 
 
 def _classify_pf_grant(node: Mapping[str, Any]) -> tuple[str, dict[str, Any]]:
@@ -367,7 +407,13 @@ def _classify_pf_grant(node: Mapping[str, Any]) -> tuple[str, dict[str, Any]]:
         return "unknown_withheld", raw
     if _PF_PLACEHOLDER_NAME_RE.search(business_name):
         return "unknown_withheld", raw
-    if _PF_INDIVIDUAL_NAME_RE.fullmatch(business_name):
+    if (
+        _PF_INDIVIDUAL_NAME_RE.fullmatch(business_name)
+        or _PF_BIZ_INDIVIDUAL_CUE_RE.search(business_name)
+        or _PF_PERSONAL_RELATIONSHIP_RE.search(business_name)
+    ):
+        return "individual_recipient_withheld", raw
+    if purpose is not None and _PF_INDIVIDUAL_PURPOSE_RE.search(purpose):
         return "individual_recipient_withheld", raw
     if relationship is not None:
         rel_norm = relationship.upper().rstrip(".")
@@ -376,16 +422,18 @@ def _classify_pf_grant(node: Mapping[str, Any]) -> tuple[str, dict[str, Any]]:
                 return "individual_recipient_withheld", raw
             return "unknown_withheld", raw
     if status is not None:
-        if _PF_INDIVIDUAL_STATUS_RE.fullmatch(status):
-            return "individual_recipient_withheld", raw
-        if re.search(r"\b(?:INDIVIDUALS?|NATURAL\s+PERSON)\b", status, re.IGNORECASE) or (
-            re.search(r"\bSCHOLARSHIP\b", status, re.IGNORECASE) and not _PF_ORG_STATUS_RE.search(status)
+        if _PF_INDIVIDUAL_STATUS_RE.fullmatch(status) or re.search(
+            r"\b(?:INDIVIDUALS?|NATURAL\s+PERSON|SCHOLARSHIPS?|FELLOWSHIPS?)\b", status, re.IGNORECASE
         ):
             return "individual_recipient_withheld", raw
-        if _PF_ORG_STATUS_RE.search(status) or _PF_ORG_NAME_RE.search(business_name):
+        if _PF_NONCHARITABLE_STATUS_RE.search(status):
+            return "unknown_withheld", raw
+        if _PF_ORG_STATUS_RE.search(status):
+            if _is_bare_person_shaped_name(business_name):
+                return "individual_recipient_withheld", raw
             return "public_org", raw
         return "unknown_withheld", raw
-    if _PF_ORG_NAME_RE.search(business_name):
+    if _has_org_name_indicator(business_name, require_multiword_context=True):
         return "public_org", raw
     return "unknown_withheld", raw
 

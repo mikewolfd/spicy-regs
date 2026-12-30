@@ -4428,3 +4428,111 @@ def test_pf_grants_segregates_public_orgs_and_routes_individuals_to_private_encl
     }
     with pytest.raises(ValueError, match="exposed grantee_city on non-public_org row"):
         pipeline.validate_two_year_canary(fake_sum, gen_root, expected_years=[2023, 2024])
+
+    # Canary guard also rejects non-null grantee_foundation_status on a non-public_org row
+    pf_bad_status = pq.ParquetFile(pub_dir / summary["partition_files"][transform.PF_GRANTS]).read()
+    leaked_statuses = ["PC", "501(c)(3)", "I", None, None, None, None]
+    pf_bad_status = pf_bad_status.set_column(
+        pf_bad_status.schema.get_field_index("grantee_foundation_status"),
+        "grantee_foundation_status",
+        pa.array(leaked_statuses),
+    )
+    pq.write_table(pf_bad_status, gen_root / summary["partition_files"][transform.PF_GRANTS])
+    with pytest.raises(ValueError, match="exposed grantee_foundation_status on non-public_org row"):
+        pipeline.validate_two_year_canary(fake_sum, gen_root, expected_years=[2023, 2024])
+
+
+@pytest.mark.parametrize(
+    ("name", "status", "purpose", "expected"),
+    [
+        # [P0-2] Adversarial individual/fail-closed negative controls
+        ("John Smith", "PC", "General support", "individual_recipient_withheld"),
+        ("Jane Q. Doe", "501(c)(3)", "General support", "individual_recipient_withheld"),
+        ("John Smith, Jr.", "PC", "General support", "individual_recipient_withheld"),
+        ("Jane Q. Doe Scholarship", "PC", "General support", "individual_recipient_withheld"),
+        ("Estate of Jane Doe", "PC", "General support", "individual_recipient_withheld"),
+        ("Employee Assistance", "PC", "General support", "individual_recipient_withheld"),
+        ("Jane Doe (Daughter)", "PC", "General support", "individual_recipient_withheld"),
+        ("John Smith", "COLLEGE SCHOLARSHIP", "General support", "individual_recipient_withheld"),
+        ("John Smith", "SCHOLARSHIP - 501(C)(3)", "General support", "individual_recipient_withheld"),
+        ("Harvard University FBO Jane Doe", "PC", "General support", "individual_recipient_withheld"),
+        ("Jane Doe c/o Stanford University", "PC", "General support", "individual_recipient_withheld"),
+        ("John & Jane Smith Living Trust", "PC", "General support", "individual_recipient_withheld"),
+        ("Smith Family Scholarship Fund", "PC", "General support", "individual_recipient_withheld"),
+        ("John Smith", "PC", "College tuition scholarship for John Smith", "individual_recipient_withheld"),
+        ("Acme Relief Fund", "PC", "Employee assistance grant", "individual_recipient_withheld"),
+        ("Mary Church", None, "General support", "unknown_withheld"),
+        ("Shirley Temple", None, "General support", "unknown_withheld"),
+        ("Robert Parish", None, "General support", "unknown_withheld"),
+        ("Gabrielle Union", None, "General support", "unknown_withheld"),
+        ("Acme University", "NC", "General support", "unknown_withheld"),
+        ("Acme Org", "SCHOOL", "General support", "unknown_withheld"),
+        ("Acme Org", "GROUP", "General support", "unknown_withheld"),
+        ("Acme Org", "FS", "General support", "unknown_withheld"),
+        # Positive public organization controls
+        ("American Red Cross", "PC", "Disaster relief", "public_org"),
+        ("Harvard University", "PC", "Research grant", "public_org"),
+        ("Sierra Club", "PC", "Conservation work", "public_org"),
+        ("AT&T Foundation", "PF", "STEM education", "public_org"),
+        ("NAACP Legal Defense Fund", "PC", "Civil rights litigation", "public_org"),
+        ("First Baptist Church", "PC", "Community food pantry", "public_org"),
+        ("First Baptist Church", None, "Community food pantry", "public_org"),
+    ],
+)
+def test_pf_grant_classifier_adversarial_controls(name, status, purpose, expected):
+    ns = transform._IRS_NAMESPACE
+    children = [
+        {
+            "tag": ns + "RecipientBusinessName",
+            "text": None,
+            "children": [{"tag": ns + "BusinessNameLine1Txt", "text": name, "children": []}],
+        }
+    ]
+    if status is not None:
+        children.append({"tag": ns + "RecipientFoundationStatusTxt", "text": status, "children": []})
+    if purpose is not None:
+        children.append({"tag": ns + "GrantOrContributionPurposeTxt", "text": purpose, "children": []})
+    seg, _ = transform._classify_pf_grant({"tag": ns + "GrantOrContributionPdDurYrGrp", "text": None, "children": children})
+    assert seg == expected
+
+
+def test_enclave_sidecar_refuses_insecure_dir_and_cleans_up_writer_failures(tmp_path, monkeypatch):
+    import stat
+
+    import pyarrow.parquet as pq
+
+    from spicy_regs.enclave_sidecar import EnclaveParquetWriter, open_private_dir_fd
+
+    # [P2-1] Pre-existing 0o755 dir is refused instead of silently fchmod'd
+    shared_dir = tmp_path / "shared-755"
+    shared_dir.mkdir(mode=0o755)
+    shared_dir.chmod(0o755)
+    with pytest.raises(ValueError, match="already have mode 0o700"):
+        open_private_dir_fd(shared_dir)
+    assert stat.S_IMODE(shared_dir.stat().st_mode) == 0o755
+
+    # [P2-1] Home directory is refused
+    with pytest.raises(ValueError, match="home or root"):
+        open_private_dir_fd(Path.home())
+
+    # [P1-2] ParquetWriter constructor failure cleans up temp file and leaks nothing
+    enc_dir = tmp_path / "enclave-fail"
+    schema = pa.schema([("id", pa.string())])
+
+    def boom(*_args, **_kwargs):
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(pq, "ParquetWriter", boom)
+    with pytest.raises(RuntimeError, match="boom"):
+        with EnclaveParquetWriter(enc_dir, "sidecar.parquet", schema):
+            pass
+    assert list(enc_dir.iterdir()) == []
+
+    # [P2-2] Existing target file is refused cleanly without overwriting
+    monkeypatch.undo()
+    with EnclaveParquetWriter(enc_dir, "sidecar.parquet", schema) as w:
+        w.write_row({"id": "first"})
+    with pytest.raises(ValueError, match="fresh enclave output path"):
+        with EnclaveParquetWriter(enc_dir, "sidecar.parquet", schema) as w2:
+            w2.write_row({"id": "second"})
+    assert pq.read_table(enc_dir / "sidecar.parquet").to_pylist() == [{"id": "first"}]

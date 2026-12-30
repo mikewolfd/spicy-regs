@@ -216,6 +216,15 @@ def _is_individual_business_type_code(value: str) -> bool:
     )
 
 
+def _prefer_unredacted_name(raw: Mapping[str, str]) -> str | None:
+    primary = raw.get("recipient_name")
+    fallback = raw.get("recipient_name_raw")
+    for candidate in (primary, fallback):
+        if candidate and REDACTED_RECIPIENT_NAME not in candidate.upper():
+            return candidate
+    return primary or fallback
+
+
 def _is_individual_recipient(raw: Mapping[str, str], *, assistance: bool) -> bool:
     """Fail-closed screen identifying individual-person recipients and publisher PII redactions."""
     if any(
@@ -408,7 +417,7 @@ def _transaction(raw, base, *, enclave_writer: EnclaveParquetWriter | None = Non
                     "action_date": action_date,
                     "federal_action_obligation": obligation,
                     "recipient_uei": raw["recipient_uei"],
-                    "raw_recipient_name": raw.get("recipient_name") or raw.get("recipient_name_raw"),
+                    "raw_recipient_name": _prefer_unredacted_name(raw),
                     "raw_recipient_dba": raw.get("recipient_doing_business_as_name"),
                     "raw_address_line_1": addr1,
                     "raw_address_line_2": addr2,

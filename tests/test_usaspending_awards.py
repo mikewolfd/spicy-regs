@@ -1223,7 +1223,7 @@ def test_enclave_sidecar_emits_private_individual_and_shared_address_rows(tmp_pa
     raw = tmp_path / "raw"
     evidence = CaptureEvidence(tmp_path / "acquire", "usaspending-awards", archive_root=raw)
     sba_rows = [
-        # Two awards to the same redacted SBA individual
+        # Two awards to the same redacted SBA individual (one with redacted primary + real raw name)
         {
             **ROW,
             "assistance_transaction_unique_key": "SBA-IND-1",
@@ -1231,7 +1231,8 @@ def test_enclave_sidecar_emits_private_individual_and_shared_address_rows(tmp_pa
             "award_id_fain": "EIDL-001",
             "awarding_agency_code": "073",
             "funding_agency_code": "073",
-            "recipient_name": "Jordan A. Borrower",
+            "recipient_name": "REDACTED DUE TO PII",
+            "recipient_name_raw": "Jordan A. Borrower",
             "recipient_doing_business_as_name": "Jordan Consulting",
             "recipient_address_line_1": "500 Oak Lane",
             "recipient_address_line_2": "Apt 2",
