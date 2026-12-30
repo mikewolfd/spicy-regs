@@ -307,7 +307,7 @@ dependencies = [
     { name = "referencing" },
 ]
 wheels = [
-    { filename = "data_design_kit-0.3.4-py3-none-any.whl", hash = "sha256:5756357eea9e7ff31f44e6dcfb912971bcd335b643dc7a1c6858eb81587c9178" },
+    { filename = "data_design_kit-0.3.4-py3-none-any.whl", hash = "sha256:6ddc6917bb7de970335ce70e1570407f6d7f0c2a7d1db1b6798cb2e501afa7f8" },
 ]
 
 [package.optional-dependencies]
@@ -325,7 +325,7 @@ requires-dist = [
     { name = "duckdb", marker = "extra == 'conformance'", specifier = ">=2.0" },
     { name = "duckdb", marker = "extra == 'federation'", specifier = ">=2.0" },
     { name = "duckdb", marker = "extra == 'quality-cli'", specifier = ">=2.0" },
-    { name = "ibis-framework", marker = "extra == 'quality-cli'", specifier = ">=9.0" },
+    { name = "ibis-framework", extras = ["duckdb"], marker = "extra == 'quality-cli'", specifier = ">=9.0" },
     { name = "jsonschema", specifier = ">=4.23" },
     { name = "mcp", marker = "extra == 'all'", specifier = ">=1.2" },
     { name = "mcp", marker = "extra == 'conformance'", specifier = ">=1.2" },
