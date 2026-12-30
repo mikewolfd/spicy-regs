@@ -7,7 +7,7 @@ from tempfile import TemporaryDirectory
 
 import pyarrow as pa
 
-from spicy_regs.parquet_layout import ROW_GROUP_BYTES, BufferedParquetWriter, ParquetWriter, TableLayoutPolicy
+from spicy_regs.parquet_layout import ROW_GROUP_BYTES, BufferedParquetWriter as ParquetWriter, TableLayoutPolicy
 
 
 def write_rows(
@@ -22,7 +22,8 @@ def write_rows(
     """Write ``records`` through ``schema`` in ``batch_size`` batches, replacing ``destination`` only when consumed.
 
     A non-integer or non-positive ``batch_size`` or ``max_bytes`` raises ValueError.
-    When ``layout`` specifies ``row_group_rows``, batches coalesce through ``BufferedParquetWriter``.
+    Batches always coalesce through ``BufferedParquetWriter`` up to the layout's
+    ``row_group_rows`` (or ``ROW_GROUP_ROWS`` when ``layout`` is omitted) and ``max_bytes``.
     """
     if type(batch_size) is not int or batch_size <= 0:
         raise ValueError("batch_size must be a positive integer")
@@ -30,10 +31,9 @@ def write_rows(
         raise ValueError("max_bytes must be a positive integer")
     from spicy_regs.native_types import extra_field_checker
     rows = iter(records)
-    writer_cls = BufferedParquetWriter if layout else ParquetWriter
     with TemporaryDirectory(dir=destination.parent) as scratch:
         temporary = Path(scratch) / "rows.parquet"
-        with writer_cls(temporary, schema, compression="zstd", max_bytes=max_bytes, layout=layout) as writer:
+        with ParquetWriter(temporary, schema, compression="zstd", max_bytes=max_bytes, layout=layout) as writer:
             check_fields = extra_field_checker(schema)
             while batch := list(islice(rows, batch_size)):
                 for row in batch:

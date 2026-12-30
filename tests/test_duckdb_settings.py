@@ -99,3 +99,61 @@ def test_duckdb_retries_a_429_on_the_documented_schedule_and_the_lock_keeps_it(t
     throttled_requests = [method for _, method in requests[: retries["http_retries"] + 1]]
     assert throttled_requests == ["HEAD"] * (retries["http_retries"] + 1)
     assert elapsed >= (0 + 0.02 + 0.04 + 0.08 + 0.16) * 0.9  # the backoff was waited, not skipped
+
+
+def test_export_resources_configure_sets_max_temp_directory_size(tmp_path, monkeypatch):
+    """ExportResources.configure bounds max_temp_directory_size by explicit arg, env var, or default."""
+    from spicy_regs.duckdb_settings import (
+        MAX_TEMP_DIRECTORY_SIZE_ENV,
+        ExportResources,
+        max_temp_directory_size,
+    )
+
+    monkeypatch.delenv(MAX_TEMP_DIRECTORY_SIZE_ENV, raising=False)
+    with duckdb.connect() as con:
+        ExportResources(memory="256MB", threads=1).configure(con, tmp_path / "spill-default")
+        assert con.execute(
+            "SELECT current_setting('max_temp_directory_size') = format_bytes(32000000000)"
+        ).fetchone() == (True,)
+
+    monkeypatch.setenv(MAX_TEMP_DIRECTORY_SIZE_ENV, "512MB")
+    with duckdb.connect() as con:
+        ExportResources(memory="256MB", threads=1).configure(con, tmp_path / "spill-env")
+        assert con.execute(
+            "SELECT current_setting('max_temp_directory_size') = format_bytes(512000000)"
+        ).fetchone() == (True,)
+
+    with duckdb.connect() as con:
+        ExportResources(memory="256MB", threads=1, max_spill="1GB").configure(con, tmp_path / "spill-explicit")
+        assert con.execute(
+            "SELECT current_setting('max_temp_directory_size') = format_bytes(1000000000)"
+        ).fetchone() == (True,)
+
+    # Preserve a caller's pre-existing tighter cap instead of widening it to the default.
+    monkeypatch.delenv(MAX_TEMP_DIRECTORY_SIZE_ENV, raising=False)
+    with duckdb.connect() as con:
+        con.execute("SET max_temp_directory_size = '32MB'")
+        ExportResources(memory="256MB", threads=1).configure(con, tmp_path / "spill-preset")
+        assert con.execute(
+            "SELECT current_setting('max_temp_directory_size') = format_bytes(32000000)"
+        ).fetchone() == (True,)
+
+    monkeypatch.setenv(MAX_TEMP_DIRECTORY_SIZE_ENV, "not-a-size")
+    with pytest.raises(RuntimeError, match=MAX_TEMP_DIRECTORY_SIZE_ENV):
+        max_temp_directory_size()
+
+    # Older/custom DuckDB configs lacking max_temp_directory_size do not crash on default fallback.
+    monkeypatch.delenv(MAX_TEMP_DIRECTORY_SIZE_ENV, raising=False)
+    executed: list[tuple[str, list]] = []
+
+    class FakeResult:
+        def fetchone(self):
+            return None
+
+    class FakeCon:
+        def execute(self, sql, params=None):
+            executed.append((sql, list(params or [])))
+            return FakeResult()
+
+    ExportResources(memory="256MB", threads=1).configure(FakeCon(), tmp_path / "spill-legacy")
+    assert all(not sql.startswith("SET max_temp_directory_size") for sql, _ in executed)

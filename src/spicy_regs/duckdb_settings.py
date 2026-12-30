@@ -1,5 +1,6 @@
 """Validated DuckDB settings shared by the MCP server and the merge transforms."""
 
+import os
 import re
 from dataclasses import dataclass
 from pathlib import Path
@@ -7,6 +8,8 @@ from pathlib import Path
 #: A size with a unit, as DuckDB 1.5 parses it (``4GB``, ``2048MB``, ``16GiB``, ``1.5 GB``).
 #: DuckDB refuses a percentage at ``SET``, and reads a bare number as bytes.
 _MEMORY_LIMIT = re.compile(r"\d+(\.\d+)?\s*[KMGT]i?B", re.IGNORECASE)
+MAX_TEMP_DIRECTORY_SIZE_ENV = "SPICY_REGS_MAX_TEMP_DIRECTORY_SIZE"
+DEFAULT_MAX_TEMP_DIRECTORY_SIZE = "32GB"
 
 
 def memory_limit(raw: str, source: str) -> str:
@@ -15,6 +18,14 @@ def memory_limit(raw: str, source: str) -> str:
     if not _MEMORY_LIMIT.fullmatch(value):
         raise RuntimeError(f"{source} is not a valid size: {raw!r}")
     return value
+
+
+def max_temp_directory_size(raw: str | None = None, source: str = MAX_TEMP_DIRECTORY_SIZE_ENV) -> str:
+    """Return a validated DuckDB ``max_temp_directory_size`` value (explicit -> env -> default)."""
+    candidate = raw if raw is not None else os.environ.get(source, "").strip()
+    if not candidate:
+        return DEFAULT_MAX_TEMP_DIRECTORY_SIZE
+    return memory_limit(candidate, source)
 
 
 #: Patient retries for batch reads of the public r2.dev endpoint, which answers 429 under load
@@ -80,6 +91,17 @@ class ExportResources:
     def configure(self, con, spill_dir: Path) -> None:
         if self.max_spill is not None:
             con.execute("SET max_temp_directory_size = ?", [self.max_spill])
+        else:
+            env_value = os.environ.get(MAX_TEMP_DIRECTORY_SIZE_ENV, "").strip()
+            row = con.execute(
+                "SELECT value FROM duckdb_settings() WHERE name = 'max_temp_directory_size'"
+            ).fetchone()
+            if row is not None:
+                current = str(row[0] or "").strip().lower()
+                # Preserve an explicit byte limit set earlier on the connection; only replace
+                # DuckDB's unbounded percentage-of-disk default (or apply an explicit env override).
+                if env_value or not current or "available disk space" in current or "%" in current:
+                    con.execute("SET max_temp_directory_size = ?", [max_temp_directory_size(env_value or None)])
         spill_dir.mkdir(parents=True, exist_ok=True)
         for name, value in (
             ("memory_limit", self.memory), ("threads", self.threads),
