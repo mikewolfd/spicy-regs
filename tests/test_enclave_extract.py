@@ -259,6 +259,28 @@ def test_enclave_extract_rejects_excessive_header_and_unsafe_archives_cleanly(tm
     assert not list(dtd_dir.iterdir())
 
 
+def test_enclave_extract_scrubs_unreadable_input_paths_and_tightens_sheet_parsing(tmp_path: Path) -> None:
+    assert enclave_extract._parse_sheet("0") == 0
+    assert enclave_extract._parse_sheet(2) == 2
+    assert enclave_extract._parse_sheet("²") == "²"
+    with pytest.raises(ValueError, match="sheet selector"):
+        enclave_extract._parse_sheet(True)
+
+    if os.geteuid() != 0:
+        unreadable = tmp_path / "unreadable_sba.csv"
+        unreadable.write_text("LoanNumber,BorrowerName\n1,Hidden\n", encoding="utf-8")
+        os.chmod(unreadable, 0o000)
+        out_dir = tmp_path / "unreadable-out"
+        try:
+            with pytest.raises(ValueError, match="Could not open enclave input file") as exc:
+                enclave_extract.extract_sba_enclave(unreadable, out_dir)
+            assert str(tmp_path) not in str(exc.value)
+            assert str(Path.home()) not in str(exc.value)
+            assert not list(out_dir.iterdir())
+        finally:
+            os.chmod(unreadable, 0o600)
+
+
 def test_enclave_extract_cli_help_has_no_formatting_errors() -> None:
     for sub in ([], ["sba"], ["fmcsa"]):
         proc = subprocess.run(

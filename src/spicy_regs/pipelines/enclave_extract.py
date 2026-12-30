@@ -6,7 +6,7 @@ import argparse
 import json
 from collections.abc import Callable, Iterator, Sequence
 from pathlib import Path
-from typing import Any
+from typing import Any, BinaryIO
 
 import pyarrow as pa
 
@@ -50,16 +50,29 @@ class _SbaEnclaveWorkbookPolicy:
 
 
 def _parse_sheet(raw: str | int) -> str | int:
+    if isinstance(raw, bool):
+        raise ValueError("XLSX sheet selector must be an integer index or worksheet name")
     if isinstance(raw, int):
         return raw
-    return int(raw) if raw.isdigit() else raw
+    return int(raw) if raw.isascii() and raw.isdigit() else raw
 
 
 def _require_input_file(input_path: Path) -> Path:
     path = Path(input_path)
-    if not path.is_file():
+    try:
+        is_file = path.is_file()
+    except OSError:
+        raise ValueError("Could not inspect enclave input file") from None
+    if not is_file:
         raise ValueError("Input path does not exist or is not a regular file")
     return path
+
+
+def _open_input_binary(input_path: Path) -> BinaryIO:
+    try:
+        return input_path.open("rb")
+    except OSError:
+        raise ValueError("Could not open enclave input file") from None
 
 
 def _iter_sba_rows(
@@ -73,11 +86,11 @@ def _iter_sba_rows(
 
     suffix = input_path.suffix.lower()
     if suffix == ".csv":
-        with input_path.open("rb") as stream:
+        with _open_input_binary(input_path) as stream:
             yield from sba_loans.iter_sba_enclave_rows(stream, encoding=encoding)
         return
     if suffix == ".zip":
-        with input_path.open("rb") as stream:
+        with _open_input_binary(input_path) as stream:
             with sba_loans.archive_tables(stream) as (archive, entries):
                 if any(not name.endswith(".CSV") for name in entries):
                     raise ValueError("unrecognized SBA archive member")
@@ -86,7 +99,7 @@ def _iter_sba_rows(
                         yield from sba_loans.iter_sba_enclave_rows(member, encoding=encoding)
         return
     if suffix == ".xlsx":
-        with input_path.open("rb") as stream:
+        with _open_input_binary(input_path) as stream:
             yield from sba_loans.workbook_rows(
                 stream,
                 _SbaEnclaveWorkbookPolicy(),
@@ -102,7 +115,7 @@ def _iter_fmcsa_rows(input_path: Path, *, encoding: str = "utf-8-sig") -> Iterat
 
     if input_path.suffix.lower() != ".csv":
         raise ValueError("FMCSA enclave input must be a .csv file")
-    with input_path.open("rb") as stream:
+    with _open_input_binary(input_path) as stream:
         yield from dot_epa_filtered.iter_fmcsa_enclave_officers(stream, encoding=encoding)
 
 

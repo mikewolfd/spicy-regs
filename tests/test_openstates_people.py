@@ -202,3 +202,76 @@ def test_openstates_transform_rejects_non_list_contact_fields(tmp_path: Path) ->
         }
         with pytest.raises(ValueError, match=f"{field} must be a list or None"):
             build_openstates_people([rec], tmp_path / field)
+
+
+def test_openstates_transform_screens_direct_caller_records_and_rejects_extra_keys(tmp_path: Path) -> None:
+    pid = "ocd-person/00018a08-3a14-4d62-9214-2d845f5080f1"
+    unscreened = {
+        "record_kind": "person",
+        "ocd_person_id": pid,
+        "name": "Maria Alvarez",
+        "offices": [
+            {
+                "classification": "capitol",
+                "name": "Capitol Office",
+                "address": "1100 Congress Ave",
+                "voice": "512-555-0101",
+            },
+            {
+                "classification": "home",
+                "address": "42 Private Ln",
+                "voice": "512-555-0199",
+            },
+            {
+                "classification": "district",
+                "name": "Cell (cell)",
+                "voice": "512-555-0177",
+            },
+            {
+                "classification": "district",
+                "address": "300 Civic Blvd",
+                "voice": "leak@example.org",
+            },
+        ],
+        "links": [
+            {"url": "https://house.texas.gov/profile", "note": "Official"},
+            {"url": "https://user:secret@house.texas.gov/private", "note": "Creds"},
+            {"url": "javascript:alert(1)", "note": "Bad scheme"},
+        ],
+        "sources": [
+            {"url": "http://capitol.texas.gov/roster", "note": "Roster"},
+            {"url": "mailto:private@example.org", "note": "Mail"},
+        ],
+    }
+    people_path, _, _ = build_openstates_people([unscreened], tmp_path / "direct")
+    rows = pq.read_table(people_path).to_pylist()
+    assert json.loads(rows[0]["offices_json"]) == [
+        {
+            "address": "1100 Congress Ave",
+            "classification": "capitol",
+            "fax": None,
+            "name": "Capitol Office",
+            "voice": "512-555-0101",
+        },
+        {
+            "address": "300 Civic Blvd",
+            "classification": "district",
+            "fax": None,
+            "name": None,
+            "voice": None,
+        },
+    ]
+    assert json.loads(rows[0]["links_json"]) == [{"note": "Official", "url": "https://house.texas.gov/profile"}]
+    assert json.loads(rows[0]["sources_json"]) == [{"note": "Roster", "url": "http://capitol.texas.gov/roster"}]
+    serialized = json.dumps(rows)
+    for leaked in ("42 Private Ln", "512-555-0199", "512-555-0177", "leak@example.org", "user:secret@", "javascript:", "mailto:"):
+        assert leaked not in serialized
+
+    for bad_field, bad_value in (
+        ("offices", [{"classification": "capitol", "personal_cell": "512-555-0123"}]),
+        ("links", [{"url": "https://house.texas.gov", "email": "leak@example.org"}]),
+        ("sources", ["not-a-mapping"]),
+    ):
+        bad_rec = {"record_kind": "person", "ocd_person_id": pid, "name": "Maria Alvarez", bad_field: bad_value}
+        with pytest.raises(ValueError, match="unexpected keys|must be mappings"):
+            build_openstates_people([bad_rec], tmp_path / f"bad-{bad_field}")
