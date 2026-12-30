@@ -136,3 +136,43 @@ def test_unknown_fields_and_invalid_source_values_refuse():
     for row in ({"report_id": "g", "topics_json": "[3]"}, {"report_id": "g", "published_date": "2026-02-31"}):
         with pytest.raises(GovernmentShapeError):
             map_subject("gao_reports", row)
+
+
+def test_write_native_table_stores_detail_witnesses_once_outside_arrow_schema(tmp_path):
+    import base64
+
+    from spicy_regs.transforms.government_source_shapes import (
+        CRS_DETAIL_WITNESSES_METADATA,
+        CRS_SOURCE_SCHEMA,
+        encode_kv_json,
+        native_to_legacy_rows,
+        write_native_table,
+    )
+
+    stamp = "2026-01-01T00:00:00Z"
+    witness = json.dumps([{"sha256": "sha256:" + "a" * 64, "note": "w" * 200}])
+    witness_map = {f"R{i}@{stamp}": witness for i in range(50)}
+    subject = map_subject("crs_reports", {"report_id": "R0", "update_date": stamp})
+    subject["detail_version"] = None
+    out = tmp_path / "crs_reports.parquet"
+    write_native_table(
+        [subject],
+        out,
+        CRS_SOURCE_SCHEMA,
+        metadata={CRS_DETAIL_WITNESSES_METADATA: encode_kv_json(witness_map)},
+    )
+    with pq.ParquetFile(out) as reader:
+        kv = reader.metadata.metadata
+    assert CRS_DETAIL_WITNESSES_METADATA in kv
+    decoded_arrow = base64.b64decode(kv[b"ARROW:schema"])
+    assert CRS_DETAIL_WITNESSES_METADATA not in decoded_arrow
+    assert kv[CRS_DETAIL_WITNESSES_METADATA][:32] not in decoded_arrow
+    assert pq.read_schema(out).metadata == {b"government_etl_policy": b"1"}
+    [legacy] = native_to_legacy_rows("crs_reports", out)
+    assert legacy["detail_witness_json"] == witness
+
+    empty_out = tmp_path / "crs_empty.parquet"
+    write_native_table([], empty_out, CRS_SOURCE_SCHEMA, metadata={CRS_DETAIL_WITNESSES_METADATA: encode_kv_json({})})
+    with pq.ParquetFile(empty_out) as reader:
+        assert CRS_DETAIL_WITNESSES_METADATA in reader.metadata.metadata
+    assert native_to_legacy_rows("crs_reports", empty_out) == []

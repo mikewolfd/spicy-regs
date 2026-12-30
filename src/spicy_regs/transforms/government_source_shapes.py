@@ -22,7 +22,7 @@ from typing import Any, Mapping
 
 import pyarrow as pa
 
-from spicy_regs.parquet_layout import ParquetWriter, write_table
+from spicy_regs.parquet_layout import ParquetWriter
 from spicy_regs.gao_citation_keys import citation_product_id
 from spicy_regs.crs_report_detail import DETAIL_ARRAYS, DETAIL_COLUMNS, DETAIL_VERSION, RECEIPT_COLUMNS, detail_array
 
@@ -803,13 +803,19 @@ def write_native_table(
     metadata: Mapping[bytes, bytes] | None = None,
     row_group_size: int = 50_000,
 ) -> Path:
-    """Atomically write ``rows`` to ``out_file`` under exact Arrow ``schema`` and optional extra KV metadata."""
+    """Atomically write ``rows`` to ``out_file`` under exact Arrow ``schema`` and optional extra KV metadata.
 
-    target = schema.with_metadata({**(schema.metadata or {}), **(metadata or {})}) if metadata else schema
+    Extra ``metadata`` is stored once in Parquet file-level key-value metadata via
+    ``add_key_value_metadata`` rather than duplicated inside ``ARROW:schema``.
+    """
+
     staged = out_file.with_name("." + out_file.name + ".partial")
     try:
-        table = pa.Table.from_pylist(rows, schema=target) if rows else target.empty_table()
-        write_table(table, staged, compression="zstd", row_group_size=row_group_size)
+        table = pa.Table.from_pylist(rows, schema=schema) if rows else schema.empty_table()
+        with ParquetWriter(staged, schema, compression="zstd") as writer:
+            if metadata:
+                writer.add_key_value_metadata(metadata)
+            writer.write_table(table, row_group_size=row_group_size)
         staged.replace(out_file)
     except BaseException:
         staged.unlink(missing_ok=True)
@@ -880,8 +886,10 @@ def native_to_legacy_rows(dataset: str, path: Path) -> list[dict[str, Any]]:
         raise ValueError(f"{dataset}: native_to_legacy_rows does not support non-1:1 dataset")
     if not is_native_table(path, dataset):
         return pq.read_table(path).to_pylist()
-    table = pq.read_table(path)
-    meta = table.schema.metadata or {}
+    with pq.ParquetFile(path) as reader:
+        table = reader.read()
+        parquet_meta = reader.metadata.metadata or {}
+    meta = {**parquet_meta, **(table.schema.metadata or {})}
     readings = decode_kv_json(meta.get(GAO_READINGS_METADATA)) if dataset == "gao_reports" else None
     if readings is not None and not isinstance(readings, dict):
         raise GovernmentShapeError("gao_reports: corrupt readings metadata")

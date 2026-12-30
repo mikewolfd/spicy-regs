@@ -3,8 +3,14 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
+import re
+from datetime import UTC, datetime
 from pathlib import Path
+from tempfile import TemporaryDirectory
+
+import httpx
 
 from spicy_regs.contract_types import described_schema
 from spicy_regs.generations import build_generation
@@ -20,6 +26,73 @@ from spicy_regs.transforms.build_opm_plumbook import (
 )
 
 FAMILY = "opm-plumbook"
+ESCS_DOWNLOAD_URL = "https://escs.opm.gov/escs-net/api/pbpub/download-data"
+ESCS_REQUEST_BODY = b"{}"
+_HTML_SNIFF_RE = re.compile(rb"^\s*(?:<!doctype\s+html|<html\b)", re.IGNORECASE)
+_JSON_SNIFF_RE = re.compile(rb"^\s*[\[{]")
+
+
+def acquire_escs_csv(
+    output_path: Path,
+    *,
+    url: str = ESCS_DOWNLOAD_URL,
+    max_bytes: int | None = None,
+    timeout: float = 60.0,
+    transport: httpx.BaseTransport | None = None,
+) -> dict[str, object]:
+    """Download the live OPM ESCS Plum Book CSV via POST and write it atomically to ``output_path``."""
+    from spicy_docs.sources.opm_plumbook import MAX_PAYLOAD_BYTES, USER_AGENT, official_url
+
+    official_url(url)
+    if max_bytes is None:
+        limit = MAX_PAYLOAD_BYTES
+    elif isinstance(max_bytes, bool) or not isinstance(max_bytes, int) or max_bytes < 1:
+        raise ValueError("OPM ESCS byte limit must be a positive integer")
+    else:
+        limit = min(max_bytes, MAX_PAYLOAD_BYTES)
+    output_path = Path(output_path)
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    headers = {"Content-Type": "application/json", "Accept": "text/csv", "User-Agent": USER_AGENT}
+    hasher = hashlib.sha256()
+    size = 0
+    prefix = bytearray()
+    with (
+        httpx.Client(timeout=timeout, follow_redirects=False, transport=transport) as client,
+        client.stream("POST", url, content=ESCS_REQUEST_BODY, headers=headers) as response,
+    ):
+        if response.status_code != 200:
+            raise ValueError(f"OPM ESCS download returned HTTP {response.status_code}")
+        content_type = response.headers.get("content-type", "").lower()
+        if "text/html" in content_type or "application/json" in content_type:
+            raise ValueError(f"OPM ESCS download returned unexpected content-type {content_type!r} instead of CSV")
+        with TemporaryDirectory(dir=output_path.parent) as scratch:
+            staged = Path(scratch) / "escs-plum.csv"
+            with staged.open("wb") as handle:
+                for chunk in response.iter_bytes():
+                    if not chunk:
+                        continue
+                    size += len(chunk)
+                    if size > limit:
+                        raise ValueError("OPM ESCS CSV exceeds the declared byte limit")
+                    if len(prefix) < 256:
+                        prefix.extend(chunk[: 256 - len(prefix)])
+                    hasher.update(chunk)
+                    handle.write(chunk)
+            if size == 0:
+                raise ValueError("OPM ESCS download returned an empty body")
+            sniffed = bytes(prefix).removeprefix(b"\xef\xbb\xbf")
+            if _HTML_SNIFF_RE.match(sniffed):
+                raise ValueError("OPM ESCS download body contains HTML instead of CSV")
+            if _JSON_SNIFF_RE.match(sniffed):
+                raise ValueError("OPM ESCS download body contains JSON instead of CSV")
+            staged.replace(output_path)
+    return {
+        "request_url": url,
+        "response_sha256": "sha256:" + hasher.hexdigest(),
+        "byte_size": size,
+        "observed_at": datetime.now(UTC).isoformat().replace("+00:00", "Z"),
+        "source_format": "opm_spa_csv",
+    }
 
 
 def build(
@@ -122,14 +195,19 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument(
         "--source",
         type=Path,
-        required=True,
+        default=None,
         help="One source file, or a directory of GPO-PLUMBOOK-YYYY.pdf files for govinfo_editions",
+    )
+    parser.add_argument(
+        "--fetch-escs",
+        action="store_true",
+        help=f"Fetch the live OPM ESCS CSV via POST {ESCS_DOWNLOAD_URL} before building",
     )
     parser.add_argument("--source-url", help="Official URL for a single source file")
     parser.add_argument(
-        "--source-format", required=True, choices=("opm_spa_csv", "opm_spa_json", "govinfo_pdf", "govinfo_editions")
+        "--source-format", default=None, choices=("opm_spa_csv", "opm_spa_json", "govinfo_pdf", "govinfo_editions")
     )
-    parser.add_argument("--observed-at", required=True)
+    parser.add_argument("--observed-at", default=None)
     parser.add_argument(
         "--publication-date", help="Required for OPM exports. Printed books default to their issue date."
     )
@@ -143,17 +221,43 @@ def main(argv: list[str] | None = None) -> None:
     )
     parser.add_argument("--output-dir", type=Path, required=True)
     args = parser.parse_args(argv)
-    artifact, evidence_dir = build(
-        args.source,
-        args.output_dir,
-        source_url=args.source_url,
-        source_format=args.source_format,
-        observed_at=args.observed_at,
-        publication_date=args.publication_date,
-        crosscheck_pdf_path=args.crosscheck_pdf,
-        crosscheck_pdf_url=args.crosscheck_pdf_url,
-        published_table=args.published_table,
-    )
+    if args.fetch_escs:
+        if args.source is not None:
+            parser.error("--fetch-escs cannot be combined with --source")
+        if args.source_format not in (None, "opm_spa_csv"):
+            parser.error("--fetch-escs only supports --source-format opm_spa_csv")
+        if (args.output_dir / "generation").exists():
+            raise ValueError("Use a fresh output directory for each OPM Plum Book generation")
+        args.output_dir.mkdir(parents=True, exist_ok=True)
+        with TemporaryDirectory(dir=args.output_dir) as scratch:
+            fetched = Path(scratch) / "escs-plum.csv"
+            descriptor = acquire_escs_csv(fetched, url=args.source_url or ESCS_DOWNLOAD_URL)
+            observed_at = args.observed_at or str(descriptor["observed_at"])
+            artifact, evidence_dir = build(
+                fetched,
+                args.output_dir,
+                source_url=str(descriptor["request_url"]),
+                source_format=args.source_format or "opm_spa_csv",
+                observed_at=observed_at,
+                publication_date=args.publication_date or observed_at[:10],
+                crosscheck_pdf_path=args.crosscheck_pdf,
+                crosscheck_pdf_url=args.crosscheck_pdf_url,
+                published_table=args.published_table,
+            )
+    else:
+        if args.source is None or args.source_format is None or args.observed_at is None:
+            parser.error("--source, --source-format, and --observed-at are required unless --fetch-escs is set")
+        artifact, evidence_dir = build(
+            args.source,
+            args.output_dir,
+            source_url=args.source_url,
+            source_format=args.source_format,
+            observed_at=args.observed_at,
+            publication_date=args.publication_date,
+            crosscheck_pdf_path=args.crosscheck_pdf,
+            crosscheck_pdf_url=args.crosscheck_pdf_url,
+            published_table=args.published_table,
+        )
     print(
         json.dumps(
             {

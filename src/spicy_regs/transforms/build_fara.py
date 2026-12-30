@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from collections import defaultdict
 from datetime import datetime
 from pathlib import Path
@@ -113,6 +114,17 @@ def _source_record_id(row: dict) -> str:
     return f"fara:{row['kind']}:{row['source_locator']['response_sha256']}:{row['ordinal']}"
 
 
+_SHORT_FORM_REDACTED_KEYS = frozenset({"address_1", "address_2"})
+
+
+def _redact_short_form_native_fields(native_fields: dict) -> dict:
+    """Redact residential street lines from individual short-form raw JSON while preserving city/state/ZIP."""
+    return {
+        key: (None if re.sub(r"[^a-z0-9]+", "_", str(key).lower()).strip("_") in _SHORT_FORM_REDACTED_KEYS else value)
+        for key, value in native_fields.items()
+    }
+
+
 def _write_tables(selected: dict[str, list[tuple[str, dict, str | None]]], snapshots: list[dict], output_dir: Path, *,
                   documents: dict | None):
     from spicy_docs.sources.fara import HEADERS, PUBLIC_OFFICE_DOCUMENT
@@ -121,12 +133,12 @@ def _write_tables(selected: dict[str, list[tuple[str, dict, str | None]]], snaps
         raise ValueError("FARA needs registrants, foreign principals, filing metadata and short-form exports")
     documents = dict(documents or {})
 
-    def common(record_id: str, row: dict, release_digest: str | None) -> dict:
+    def common(record_id: str, row: dict, release_digest: str | None, *, raw_fields: dict | None = None) -> dict:
         return {
             "source_record_id": record_id,
             "source_release_digest": release_digest,
             "source_locator_json": _json(row["source_locator"]),
-            "raw_fields_json": _json(row["native_fields"]),
+            "raw_fields_json": _json(row["native_fields"] if raw_fields is None else raw_fields),
         }
 
     registrants, principals, filings, short_forms = [], [], [], []
@@ -227,8 +239,8 @@ def _write_tables(selected: dict[str, list[tuple[str, dict, str | None]]], snaps
             "short_form_date": sf_date[0],
             "termination_date": term_date[0],
             "short_form_status": _status(fields["Short Form Termination Date"]),
-            "address_1": fields["Address 1"],
-            "address_2": fields["Address 2"],
+            "address_1": None,
+            "address_2": None,
             "city": fields["City"],
             "state": fields["State"],
             "zip": fields["Zip"],
@@ -237,7 +249,12 @@ def _write_tables(selected: dict[str, list[tuple[str, dict, str | None]]], snaps
                 "short_form": sf_date[1],
                 "termination": term_date[1],
             }),
-            **common(record_id, row, release_digest),
+            **common(
+                record_id,
+                row,
+                release_digest,
+                raw_fields=_redact_short_form_native_fields(row["native_fields"]),
+            ),
         })
 
     if used_documents != set(documents):
