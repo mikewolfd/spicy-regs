@@ -10,7 +10,12 @@ import pyarrow.parquet as pq
 import pytest
 
 from spicy_regs.pipelines.openstates_people import build as build_openstates_pipeline
-from spicy_regs.transforms.build_openstates_people import ORGS_TABLE, PEOPLE_TABLE, ROLES_TABLE
+from spicy_regs.transforms.build_openstates_people import (
+    ORGS_TABLE,
+    PEOPLE_TABLE,
+    ROLES_TABLE,
+    build_openstates_people,
+)
 
 SOURCE_URL = "https://github.com/openstates/people/archive/0123456789abcdef.zip"
 OBSERVED_AT = "2026-12-23T12:00:00Z"
@@ -28,10 +33,56 @@ def test_openstates_pipeline_builds_three_tables_without_personal_pii(
             b"name: Maria Alvarez\n"
             b"birth_date: 1974-08-19\n"
             b"email: private@home.example\n"
+            b"contact_details:\n"
+            b"  - type: voice\n"
+            b"    value: 512-555-0188\n"
+            b"image: https://example.org/private-headshot.jpg\n"
             b"offices:\n"
+            b"  - classification: capitol\n"
+            b"    name: Capitol Office\n"
+            b"    address: 1100 Congress Ave, Room E2.100, Austin, TX 78701\n"
+            b"    voice: 512-555-0101\n"
+            b"    fax: 512-555-0102\n"
+            b"  - classification: district\n"
+            b"    name: District Office\n"
+            b"    address: 200 Main St, Suite 4, San Marcos, TX 78666\n"
+            b"    voice: 512-555-0103\n"
+            b"  - classification: primary\n"
+            b"    name: State House Office\n"
+            b"    address: 1100 Congress Ave, Room E2.104, Austin, TX 78701\n"
             b"  - classification: home\n"
             b"    address: 42 Private Ln\n"
             b"    voice: 512-555-0199\n"
+            b"  - classification: district\n"
+            b"    name: Maria (cell)\n"
+            b"    voice: 512-555-0177\n"
+            b"  - classification: capitol\n"
+            b"    name: Personal (home) line\n"
+            b"    voice: 512-555-0166\n"
+            b"  - classification: campaign\n"
+            b"    address: 99 Campaign Way\n"
+            b"    voice: 512-555-0155\n"
+            b"  - classification: residential\n"
+            b"    address: 77 Residence Rd\n"
+            b"  - classification: district\n"
+            b"    address: 300 Civic Blvd, Room 12\n"
+            b"    voice: leak@office.example\n"
+            b"links:\n"
+            b"  - url: https://house.texas.gov/members/member-page/?district=45\n"
+            b"    note: Official profile\n"
+            b"  - url: https://user:secret@house.texas.gov/private\n"
+            b"    note: Credentialed\n"
+            b"  - url: mailto:maria@example.org\n"
+            b"    note: Email link\n"
+            b"  - url: ftp://house.texas.gov/files\n"
+            b"    note: Non-HTTP\n"
+            b"sources:\n"
+            b"  - url: http://capitol.texas.gov/Members/MemberInfo.aspx?Leg=89\n"
+            b"    note: Legislature roster\n"
+            b"  - url: https://capitol.texas.gov/leak\n"
+            b"    note: Contact maria@example.org\n"
+            b"  - url: javascript:alert(1)\n"
+            b"    note: Script URL\n"
             b"party:\n"
             b"  - name: Democratic\n"
             b"roles:\n"
@@ -73,12 +124,81 @@ def test_openstates_pipeline_builds_three_tables_without_personal_pii(
     assert len(people) == 1
     assert people[0]["birth_year"] == 1974
     assert json.loads(people[0]["external_ids_json"]) == {"bioguide": ["A000371"]}
+    assert json.loads(people[0]["offices_json"]) == [
+        {
+            "address": "1100 Congress Ave, Room E2.100, Austin, TX 78701",
+            "classification": "capitol",
+            "fax": "512-555-0102",
+            "name": "Capitol Office",
+            "voice": "512-555-0101",
+        },
+        {
+            "address": "200 Main St, Suite 4, San Marcos, TX 78666",
+            "classification": "district",
+            "fax": None,
+            "name": "District Office",
+            "voice": "512-555-0103",
+        },
+        {
+            "address": "1100 Congress Ave, Room E2.104, Austin, TX 78701",
+            "classification": "primary",
+            "fax": None,
+            "name": "State House Office",
+            "voice": None,
+        },
+        {
+            "address": "300 Civic Blvd, Room 12",
+            "classification": "district",
+            "fax": None,
+            "name": None,
+            "voice": None,
+        },
+    ]
+    assert json.loads(people[0]["links_json"]) == [
+        {"note": "Official profile", "url": "https://house.texas.gov/members/member-page/?district=45"}
+    ]
+    assert json.loads(people[0]["sources_json"]) == [
+        {"note": "Legislature roster", "url": "http://capitol.texas.gov/Members/MemberInfo.aspx?Leg=89"}
+    ]
     assert len(orgs) == 2
     assert len(roles) == 2
     by_kind = {r["role_kind"]: r for r in roles}
+    assert by_kind["legislator_role"]["ocd_person_id"] == people[0]["ocd_person_id"]
     assert by_kind["legislator_role"]["ocd_organization_id"] == "ocd-organization/11112222-3333-4444-8555-666677778888"
     assert by_kind["committee_member"]["ocd_organization_id"] == "ocd-organization/01234567-89ab-4cde-8f01-23456789abcd"
 
     serialized = json.dumps([people, orgs, roles])
-    for pii in ("private@home.example", "42 Private Ln", "512-555-0199", "1974-08-19"):
+    for pii in (
+        "private@home.example",
+        "512-555-0188",
+        "private-headshot.jpg",
+        "42 Private Ln",
+        "512-555-0199",
+        "512-555-0177",
+        "(cell)",
+        "512-555-0166",
+        "(home)",
+        "99 Campaign Way",
+        "512-555-0155",
+        "77 Residence Rd",
+        "leak@office.example",
+        "user:secret@",
+        "mailto:",
+        "ftp://",
+        "maria@example.org",
+        "javascript:",
+        "1974-08-19",
+    ):
         assert pii not in serialized
+
+
+def test_openstates_transform_rejects_non_list_contact_fields(tmp_path: Path) -> None:
+    for field in ("offices", "links", "sources"):
+        rec = {
+            "record_kind": "person",
+            "ocd_person_id": "ocd-person/00018a08-3a14-4d62-9214-2d845f5080f1",
+            "name": "Maria Alvarez",
+            field: {"unexpected": "mapping"},
+        }
+        with pytest.raises(ValueError, match=f"{field} must be a list or None"):
+            build_openstates_people([rec], tmp_path / field)

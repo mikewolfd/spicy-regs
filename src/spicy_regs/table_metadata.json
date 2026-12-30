@@ -29986,10 +29986,10 @@
   "openstates_people": {
     "table": "openstates_people",
     "label": "OpenStates 50-state legislators",
-    "summary": "CC0-1.0 state legislators across all 50 states, DC, and PR keyed by ocd-person UUID with personal phone/email/residential addresses and full birth dates stripped.",
+    "summary": "CC0-1.0 state legislators across all 50 states, DC, and PR keyed by ocd-person UUID with official capitol and district offices plus credential-free HTTP(S) links and sources, and personal phone/email/residential addresses and full birth dates stripped.",
     "grain": "One state legislator record keyed by ocd_person_id.",
     "technical_notes": null,
-    "coverage": "Not a range. Pinned CC0-1.0 snapshot of github.com/openstates/people across all 50 states, DC, and Puerto Rico; personal phone, email, residential addresses, and full birth dates stripped.",
+    "coverage": "Not a range. Pinned CC0-1.0 snapshot of github.com/openstates/people across all 50 states, DC, and Puerto Rico; retains official capitol/district offices and credential-free HTTP(S) links/sources while stripping personal/home/campaign/cell offices, email, contact_details, image, and full birth dates.",
     "kind": "not_a_range",
     "measured_on": "2026-12-23",
     "data_quality": null,
@@ -30033,6 +30033,21 @@
         "column_name": "external_ids_json",
         "column_type": "VARCHAR",
         "description": "JSON object of publisher-stated external identifiers (bioguide, wikidata, votesmart, ballotpedia)."
+      },
+      {
+        "column_name": "offices_json",
+        "column_type": "VARCHAR",
+        "description": "JSON array of official capitol or district legislative offices (classification, name, address, voice, fax) with personal, home, residential, campaign, cell, and email entries stripped."
+      },
+      {
+        "column_name": "links_json",
+        "column_type": "VARCHAR",
+        "description": "JSON array of credential-free HTTP(S) external profile links (url, note) with emails stripped."
+      },
+      {
+        "column_name": "sources_json",
+        "column_type": "VARCHAR",
+        "description": "JSON array of credential-free HTTP(S) source URLs (url, note) with emails stripped."
       },
       {
         "column_name": "state_code",
@@ -32219,7 +32234,7 @@
     "label": "Federal Judicial Center Integrated Database cases (PII-filtered)",
     "summary": "Filtered civil, criminal, and appellate case records from the Federal Judicial Center Integrated Database. Raw case archives stay private; only approved columns and PII-redacted party labels enter the published table.",
     "grain": "One filtered civil, criminal, or appellate FJC Integrated Database record. Multiple records may describe the same case.",
-    "technical_notes": "Filtered from `cv88on_0.zip`, `cr96on_0.zip`, and `ap08on.zip` through `spicy_docs.sources.fjc_idb` before writing Parquet (`tier = public_release_after_pii_filter`). Individual party names and flagged free-text cells are replaced with `[INDIVIDUAL_REDACTED]`; criminal defendant `NAME`, counsel fields, docket numbers, and unreviewed columns are excluded completely. Raw FJC ZIP archives are never placed in public evidence.",
+    "technical_notes": "Filtered from `cv88on_0.zip`, `cr96on_0.zip`, and `ap08on.zip` through `spicy_docs.sources.fjc_idb` before writing Parquet (`tier = public_release_after_pii_filter`). Individual party names and flagged free-text cells are replaced with `[INDIVIDUAL_REDACTED]`; public `docket` identifiers pass a strict regex filter (`[INDIVIDUAL_REDACTED]` if flagged); criminal defendant `NAME`, counsel fields, and unreviewed columns are excluded completely. Raw FJC ZIP archives are never placed in public evidence.",
     "coverage": "Not a range. Pinned civil, criminal, and appellate FJC Integrated Database snapshots from the Wave B-1 archive manifest, filtered prior to Parquet creation.",
     "kind": "not_a_range",
     "measured_on": "2026-12-29",
@@ -32274,6 +32289,11 @@
         "column_name": "appellee_name",
         "column_type": "VARCHAR",
         "description": "Approved appellate appellee label after PII filtering (`[INDIVIDUAL_REDACTED]` for redacted individuals)."
+      },
+      {
+        "column_name": "docket",
+        "column_type": "VARCHAR",
+        "description": "Regex-filtered court docket identifier (`[INDIVIDUAL_REDACTED]` if flagged by the PII filter)."
       },
       {
         "column_name": "circuit",

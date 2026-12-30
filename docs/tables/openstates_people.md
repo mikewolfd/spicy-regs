@@ -4,11 +4,11 @@
 
 **OpenStates 50-state legislators**
 
-CC0-1.0 state legislators across all 50 states, DC, and PR keyed by ocd-person UUID with personal phone/email/residential addresses and full birth dates stripped.
+CC0-1.0 state legislators across all 50 states, DC, and PR keyed by ocd-person UUID with official capitol and district offices plus credential-free HTTP(S) links and sources, and personal phone/email/residential addresses and full birth dates stripped.
 
 **One row.** One state legislator record keyed by ocd_person_id.
 
-**Coverage.** Not a range. Pinned CC0-1.0 snapshot of github.com/openstates/people across all 50 states, DC, and Puerto Rico; personal phone, email, residential addresses, and full birth dates stripped. *(measured 2026-12-23)*
+**Coverage.** Not a range. Pinned CC0-1.0 snapshot of github.com/openstates/people across all 50 states, DC, and Puerto Rico; retains official capitol/district offices and credential-free HTTP(S) links/sources while stripping personal/home/campaign/cell offices, email, contact_details, image, and full birth dates. *(measured 2026-12-23)*
 
 - **Parquet file:** `openstates_people.parquet`
 - **MCP `query_sql` support:** Configured; requires an available artifact.
@@ -25,6 +25,9 @@ CC0-1.0 state legislators across all 50 states, DC, and PR keyed by ocd-person U
 | `primary_party` | `VARCHAR` | Primary political party affiliation. |
 | `other_names_json` | `VARCHAR` | JSON array of alternate names or former spellings. |
 | `external_ids_json` | `VARCHAR` | JSON object of publisher-stated external identifiers (bioguide, wikidata, votesmart, ballotpedia). |
+| `offices_json` | `VARCHAR` | JSON array of official capitol or district legislative offices (classification, name, address, voice, fax) with personal, home, residential, campaign, cell, and email entries stripped. |
+| `links_json` | `VARCHAR` | JSON array of credential-free HTTP(S) external profile links (url, note) with emails stripped. |
+| `sources_json` | `VARCHAR` | JSON array of credential-free HTTP(S) source URLs (url, note) with emails stripped. |
 | `state_code` | `VARCHAR` | Two-letter US state or territory postal code. |
 | `record_status` | `VARCHAR` | OpenStates directory bucket status (current or retired). |
 | `role_bucket` | `VARCHAR` | Normalized legislative role category. |

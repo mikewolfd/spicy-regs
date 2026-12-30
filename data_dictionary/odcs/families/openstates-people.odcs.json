@@ -172,7 +172,7 @@
       "logicalType": "object",
       "physicalType": "parquet",
       "businessName": "OpenStates 50-state legislators",
-      "description": "CC0-1.0 state legislators across all 50 states, DC, and PR keyed by ocd-person UUID with personal phone/email/residential addresses and full birth dates stripped.",
+      "description": "CC0-1.0 state legislators across all 50 states, DC, and PR keyed by ocd-person UUID with official capitol and district offices plus credential-free HTTP(S) links and sources, and personal phone/email/residential addresses and full birth dates stripped.",
       "properties": [
         {
           "name": "ocd_person_id",
@@ -284,6 +284,45 @@
           "description": "JSON object of publisher-stated external identifiers (bioguide, wikidata, votesmart, ballotpedia)."
         },
         {
+          "name": "offices_json",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "JSON array of official capitol or district legislative offices (classification, name, address, voice, fax) with personal, home, residential, campaign, cell, and email entries stripped."
+        },
+        {
+          "name": "links_json",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "JSON array of credential-free HTTP(S) external profile links (url, note) with emails stripped."
+        },
+        {
+          "name": "sources_json",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "JSON array of credential-free HTTP(S) source URLs (url, note) with emails stripped."
+        },
+        {
           "name": "state_code",
           "logicalType": "string",
           "physicalType": "Utf8",
@@ -350,7 +389,7 @@
         {
           "vendor": "spicy-regs",
           "property": "arrowSchemaSha256",
-          "value": "a18e8b1f3f0c748ab1414dca01d0d39a9371e5895d19905c97f9ce34bb3a35bf"
+          "value": "dcf4054a1174bbc094628df492c0d6efdd4eef2a5fb63a89d5dc59616a70f165"
         },
         {
           "vendor": "spicy-regs",
@@ -698,7 +737,7 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "0ec1910c140a04978a6763ef3888162c03f47d4020007e10f7f0e2e0a28ca9f9"
+      "value": "a59522d27a6bb87c308f2387d07cc08491c53ce0217b1e51e6a62f7e91c47a62"
     },
     {
       "vendor": "spicy-regs",

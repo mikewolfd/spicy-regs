@@ -168,6 +168,7 @@ spicy-regs-dict = "spicy_regs.data_dictionary:main"
 export-odcs-contracts = "spicy_regs.odcs_contracts:main"
 publish-ddk-bridge = "spicy_regs.ddk_bridge:main"
 raw-copies = "spicy_regs.raw_copies:main"
+extract-civic-enclave = "spicy_regs.pipelines.enclave_extract:main"
 
 [build-system]
 requires = ["uv_build>=0.7.19,<0.12"]

@@ -26,6 +26,9 @@ PEOPLE_SCHEMA = pa.schema(
         ("primary_party", pa.string()),
         ("other_names_json", pa.string()),
         ("external_ids_json", pa.string()),
+        ("offices_json", pa.string()),
+        ("links_json", pa.string()),
+        ("sources_json", pa.string()),
         ("state_code", pa.string()),
         ("record_status", pa.string()),
         ("role_bucket", pa.string()),
@@ -75,6 +78,14 @@ def _json_str(value: Any) -> str:
     return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False)
 
 
+def _json_list_str(value: Any, *, field_name: str) -> str:
+    if value is None:
+        return "[]"
+    if not isinstance(value, (list, tuple)):
+        raise ValueError(f"{field_name} must be a list or None, got {type(value).__name__}")
+    return _json_str(list(value))
+
+
 def _role_id(*parts: object) -> str:
     return "osr-" + hashlib.sha256(_json_str(list(parts)).encode("utf-8")).hexdigest()[:16]
 
@@ -117,6 +128,9 @@ def build_openstates_people(records: Iterable[Mapping[str, Any]], output_dir: Pa
                     "primary_party": rec.get("primary_party"),
                     "other_names_json": _json_str(rec.get("other_names") or []),
                     "external_ids_json": _json_str(rec.get("external_ids") or {}),
+                    "offices_json": _json_list_str(rec.get("offices"), field_name="offices"),
+                    "links_json": _json_list_str(rec.get("links"), field_name="links"),
+                    "sources_json": _json_list_str(rec.get("sources"), field_name="sources"),
                     "state_code": rec.get("state_code"),
                     "record_status": str(rec.get("record_status") or "active"),
                     "role_bucket": str(rec.get("role_bucket") or "legislature"),

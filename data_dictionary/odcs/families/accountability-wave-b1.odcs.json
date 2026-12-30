@@ -975,6 +975,19 @@
           "description": "Approved appellate appellee label after PII filtering (`[INDIVIDUAL_REDACTED]` for redacted individuals)."
         },
         {
+          "name": "docket",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Regex-filtered court docket identifier (`[INDIVIDUAL_REDACTED]` if flagged by the PII filter)."
+        },
+        {
           "name": "circuit",
           "logicalType": "string",
           "physicalType": "Utf8",
@@ -1548,7 +1561,7 @@
         {
           "vendor": "spicy-regs",
           "property": "arrowSchemaSha256",
-          "value": "e7c9b78d70c63d2f989b468a445f0248a9eb08bb2e0a51e8e801a60d72a35abb"
+          "value": "20f6ce8ed6a34408d44aa27d0f7004a3e2ea6fed4fa2ee4655e86f1a55d4410c"
         },
         {
           "vendor": "spicy-regs",
@@ -1558,7 +1571,7 @@
         {
           "vendor": "spicy-regs",
           "property": "technicalNotes",
-          "value": "Filtered from `cv88on_0.zip`, `cr96on_0.zip`, and `ap08on.zip` through `spicy_docs.sources.fjc_idb` before writing Parquet (`tier = public_release_after_pii_filter`). Individual party names and flagged free-text cells are replaced with `[INDIVIDUAL_REDACTED]`; criminal defendant `NAME`, counsel fields, docket numbers, and unreviewed columns are excluded completely. Raw FJC ZIP archives are never placed in public evidence."
+          "value": "Filtered from `cv88on_0.zip`, `cr96on_0.zip`, and `ap08on.zip` through `spicy_docs.sources.fjc_idb` before writing Parquet (`tier = public_release_after_pii_filter`). Individual party names and flagged free-text cells are replaced with `[INDIVIDUAL_REDACTED]`; public `docket` identifiers pass a strict regex filter (`[INDIVIDUAL_REDACTED]` if flagged); criminal defendant `NAME`, counsel fields, and unreviewed columns are excluded completely. Raw FJC ZIP archives are never placed in public evidence."
         },
         {
           "vendor": "ddk",
@@ -5039,7 +5052,7 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "0ec1910c140a04978a6763ef3888162c03f47d4020007e10f7f0e2e0a28ca9f9"
+      "value": "a59522d27a6bb87c308f2387d07cc08491c53ce0217b1e51e6a62f7e91c47a62"
     },
     {
       "vendor": "spicy-regs",
