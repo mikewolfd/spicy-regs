@@ -4486,7 +4486,20 @@ def test_pf_grants_segregates_public_orgs_and_routes_individuals_to_private_encl
         ("Robert Parish", "PC", "General support", "individual_recipient_withheld"),
         ("Shirley Temple", "501(c)(3)", "General support", "individual_recipient_withheld"),
         ("Gabrielle Union", "PC", "General support", "individual_recipient_withheld"),
-        # Positive public organization controls (incl. Round-2 [P1-1] rescued charities)
+        # Round-3 narrow edge-case controls
+        ("JOHN SMITH AND JANE DOE", "PC", "General support", "individual_recipient_withheld"),
+        ("JOHN SMITH & JANE DOE", "PC", "General support", "individual_recipient_withheld"),
+        ("SMITH, JOHN & JANE", "PC", "General support", "individual_recipient_withheld"),
+        ("SMITH, JOHN AND JANE", "PC", "General support", "individual_recipient_withheld"),
+        ("DR. MARY CHURCH", "PC", "General support", "individual_recipient_withheld"),
+        ("REV. ROBERT PARISH", "PC", "General support", "individual_recipient_withheld"),
+        ("MARY SMITH TRUST", None, "General support", "unknown_withheld"),
+        ("JANE DOE - DAUGHTER", "PC", "General support", "individual_recipient_withheld"),
+        # Positive public organization controls (incl. Round-2 [P1-1] rescued charities & Round-3 checks)
+        ("BOYS & GIRLS CLUB", "PC", "Youth programs", "public_org"),
+        ("NATIONAL TRUST FOR HISTORIC PRESERVATION", "PC", "Historic preservation", "public_org"),
+        ("MARY SMITH CHARITABLE TRUST", "PF", "Grants", "public_org"),
+        ("Dr. Martin Luther King Foundation", "PC", "Civil rights", "public_org"),
         ("American Red Cross", "PC", "Disaster relief", "public_org"),
         ("AMERICAN RED CROSS", "PC", "Disaster relief", "public_org"),
         ("Harvard University", "PC", "Research grant", "public_org"),

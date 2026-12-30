@@ -302,13 +302,18 @@ _PF_BIZ_PERSONAL_RELATIONSHIP_RE = re.compile(
     r"RELATIVE|FAMILY|CHILD|PARENT|FRIEND|INDIVIDUAL|TRUSTEE|DIRECTOR|OFFICER|FOUNDER|DONOR|"
     r"GRANTOR|MANAGER|GRANDCHILD|GRANDSON|GRANDDAUGHTER|NIECE|NEPHEW|AUNT|UNCLE|COUSIN|"
     r"IN-LAW)\b[^)]*\)|"
-    r"\b(?:EMPLOYEE|INDIVIDUAL|HARDSHIP)\s+(?:ASSISTANCE|HARDSHIP|RELIEF|AID)\b)",
+    r"\b(?:EMPLOYEE|INDIVIDUAL|HARDSHIP)\s+(?:ASSISTANCE|HARDSHIP|RELIEF|AID)\b|"
+    r"(?:[-–,]\s*(?:SON|DAUGHTER|SPOUSE|HUSBAND|WIFE|EMPLOYEE|RELATIVE|GRANDCHILD|GRANDSON|"
+    r"GRANDDAUGHTER|NIECE|NEPHEW|COUSIN|IN-LAW)\b)$)",
     re.IGNORECASE,
 )
 _PF_HONORIFIC_RE = re.compile(r"^(?:MR|MRS|MS|MISS|DR|REV|PROF)\.?\s+", re.IGNORECASE)
-_PF_INVERTED_NAME_RE = re.compile(r"^[A-Za-z'’-]+,\s+[A-Za-z'’-]+(?:\s+[A-Za-z]\.?)?$")
+_PF_INVERTED_NAME_RE = re.compile(
+    r"^[A-Za-z'’-]+,\s+[A-Za-z'’-]+(?:\s+(?:(?:&|AND)\s+[A-Za-z'’-]+|[A-Za-z]\.?))?$",
+    re.IGNORECASE,
+)
 _PF_COUPLE_NAME_RE = re.compile(
-    r"^[A-Za-z'’-]+\s+(?:&|AND)\s+[A-Za-z'’-]+(?:\s+[A-Za-z'’-]+)?$",
+    r"^[A-Za-z'’-]+(?:\s+[A-Za-z'’-]+)?\s+(?:&|AND)\s+[A-Za-z'’-]+(?:\s+[A-Za-z'’-]+)?$",
     re.IGNORECASE,
 )
 _PF_INDIVIDUAL_PURPOSE_RE = re.compile(
@@ -344,11 +349,11 @@ _PF_STRONG_ORG_NAME_RE = re.compile(
     r"AMERICA|AMERICAN|NATIONAL|HUMANITY|FEEDING|HABITAT|GOODWILL|AUDUBON|GREENPEACE|"
     r"OXFAM|UNICEF|AMNESTY|SCOUTS|HUMANE|WILDLIFE|NATURE|PLANNED|PARENTHOOD|SALVATION|"
     r"ARMY|SIERRA\s+CLUB|MAYO\s+CLINIC|DOCTORS\s+WITHOUT\s+BORDERS|INDUSTRIES|"
-    r"SAVE\s+THE\s+CHILDREN|NAACP|ACLU|PBS|NPR)\b",
+    r"SAVE\s+THE\s+CHILDREN|NAACP|ACLU|PBS|NPR|CHARITABLE\s+TRUST)\b",
     re.IGNORECASE,
 )
 _PF_CONTEXT_ORG_NAME_RE = re.compile(
-    r"\b(?:CHURCH|TEMPLE|PARISH|UNION|GARDEN|CHAMBER|MISSION|TRUST|FUND)\b",
+    r"\b(?:CHURCH|TEMPLE|PARISH|UNION|GARDEN|CHAMBER|MISSION|FUND)\b",
     re.IGNORECASE,
 )
 _PF_ORG_PREP_RE = re.compile(r"\b(?:OF|FOR|THE|WITHOUT|IN|ON|TO)\b", re.IGNORECASE)
@@ -431,15 +436,16 @@ def _classify_pf_grant(node: Mapping[str, Any]) -> tuple[str, dict[str, Any]]:
     if _PF_PLACEHOLDER_NAME_RE.search(business_name):
         return "unknown_withheld", raw
     has_org_indicator = _has_org_name_indicator(business_name, require_multiword_context=True)
+    has_strong_org = _PF_STRONG_ORG_NAME_RE.search(business_name) is not None
     if (
         _PF_INDIVIDUAL_NAME_RE.fullmatch(business_name)
         or _PF_BIZ_INDIVIDUAL_CUE_RE.search(business_name)
         or _PF_BIZ_PERSONAL_RELATIONSHIP_RE.search(business_name)
+        or (not has_strong_org and _PF_HONORIFIC_RE.search(business_name))
         or (
             not has_org_indicator
             and (
-                _PF_HONORIFIC_RE.search(business_name)
-                or _PF_INVERTED_NAME_RE.fullmatch(business_name)
+                _PF_INVERTED_NAME_RE.fullmatch(business_name)
                 or _PF_COUPLE_NAME_RE.fullmatch(business_name)
             )
         )
