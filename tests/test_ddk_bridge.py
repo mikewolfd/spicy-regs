@@ -895,6 +895,8 @@ def test_derivations_and_read_presets_reference_known_tables_and_columns() -> No
         ("irs_eo_bmf", ("zip_code",)),
         ("sam_entities", ("zip_code",)),
         ("sam_opportunity_observations", ("naics_code_raw",)),
+        ("usaspending_transactions", ("recipient_state_code",)),
+        ("usaspending_transactions", ("recipient_uei",)),
     } <= set(key_index.SECOND_KEYS)
     for table, key_columns in key_index.SECOND_KEYS:
         family = odcs_contracts.family_for_table(table)
