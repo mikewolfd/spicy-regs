@@ -77,6 +77,24 @@ def _text(value):
     return value
 
 
+def clean_fec_id(value):
+    """Strip leading/trailing whitespace on FEC committee/candidate IDs; blank becomes None."""
+    if not isinstance(value, str):
+        return value
+    cleaned = value.strip()
+    return cleaned or None
+
+
+def normalize_memo_indicator(value):
+    """Collapse blank/whitespace memo sentinels to None and normalize lowercase 'x' to 'X'."""
+    if value is None or not isinstance(value, str):
+        return value
+    cleaned = value.strip()
+    if not cleaned:
+        return None
+    return "X" if cleaned == "x" else cleaned
+
+
 def exact_amount(raw):
     """Return an exact DECIMAL(38,9) value and explicit missing/refusal status.
 
@@ -342,7 +360,7 @@ def bulk_receipt(row, selection: CollectionSelection):
         **common,
         mapping_status="partial" if refusals else "mapped",
         mapping_reason_json=_json({"field_refusals": refusals, "uninterpreted_native_fields": unknown}),
-        reporting_committee_id=native["CMTE_ID"],
+        reporting_committee_id=clean_fec_id(native["CMTE_ID"]),
         contributor_name=native["NAME"],
         contributor_type=native["ENTITY_TP"],
         contributor_city=native["CITY"],
@@ -367,9 +385,9 @@ def bulk_receipt(row, selection: CollectionSelection):
         report_type=native["RPT_TP"],
         image_number=native["IMAGE_NUM"],
         amendment_indicator=native["AMNDT_IND"],
-        memo_indicator=native["MEMO_CD"],
+        memo_indicator=normalize_memo_indicator(native["MEMO_CD"]),
         memo_text=native["MEMO_TEXT"],
-        other_native_id=native["OTHER_ID"],
+        other_native_id=clean_fec_id(native["OTHER_ID"]),
         transaction_election=native["TRANSACTION_PGI"],
     )
     return result, record_evidence("fec_receipts", result["record_id"], row, selection.source_generation_pin)

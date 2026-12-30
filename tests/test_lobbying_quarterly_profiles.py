@@ -248,3 +248,154 @@ def test_generation_binding_publication_and_ordinary_mcp(tmp_path, monkeypatch):
             assert call(client, "query_sql", {"sql": "DELETE FROM lobbying_quarterly_profiles"})["isError"] is True
     with pytest.raises(ValueError, match="source generation"):
         pipeline.build(selected | {"source_table_generation": "sha256:" + "0" * 64}, source, tmp_path / "wrong-source")
+
+
+def test_refresh_published_skips_unchanged_and_publishes_with_fresh_index(tmp_path):
+    from pathlib import Path
+    import yaml
+
+    from spicy_regs.contract_types import described_schema
+    from spicy_regs.generations import build_generation
+    from spicy_regs.pipelines import lobbying_quarterly_profiles as pipeline
+    from spicy_regs.sources import publication
+    from spicy_regs.transforms.build_lobbying_filings import SUBJECT_SCHEMAS, map_subject
+
+    source_file = tmp_path / "lobbying_filings.parquet"
+    schema = SUBJECT_SCHEMAS["lobbying_filings"]
+    native = [map_subject("lobbying_filings", row | {"lobbying_activities_json": "null", "government_entities_json": "null"})
+              for row in [filing(), amended()]]
+    pq.write_table(pa.Table.from_pylist(native, schema=schema), source_file)
+    root = build_generation(tmp_path / "src-gen", family="lobbying-filings", files=(source_file,),
+                            expected_keys=(source_file.name,), schemas={"lobbying_filings": described_schema(schema)})
+    src_sha = m.digest_file(tmp_path / "src-gen" / source_file.name)
+    src_digest = root.pin.artifact_digest
+
+    index = {
+        "version": 2,
+        "families": {
+            "lobbying-filings": {
+                "artifactDigest": src_digest,
+                "prefix": "generations/lobbying-filings/abc",
+                "tables": {"lobbying_filings.parquet": {"sha256": src_sha, "byteSize": source_file.stat().st_size, "rows": 2}},
+            }
+        },
+    }
+
+    # Unchanged live binding skips fetch and publish entirely.
+    skipped = pipeline.refresh_published(
+        tmp_path / "skip",
+        public_url="https://data.example.dev",
+        filing_year=2025,
+        publish=True,
+        load_index_fn=lambda _url: index,
+        current_binding_fn=lambda _url, _idx: (src_digest, src_sha, 2025),
+        fetch_member_fn=lambda *a, **kw: (_ for _ in ()).throw(AssertionError("should not fetch")),
+        publish_generation_fn=lambda *a, **kw: (_ for _ in ()).throw(AssertionError("should not publish")),
+    )
+    assert skipped["status"] == "unchanged"
+
+    # Changed binding downloads artifact.json + parquet, builds, re-reads index, and publishes.
+    index_calls = []
+    publish_calls = []
+
+    def fake_fetch(_base, member, dest, label=None):
+        name = Path(member.path).name
+        dest.write_bytes((tmp_path / "src-gen" / name).read_bytes())
+        return True
+
+    def fake_publish(gen_dir, **kwargs):
+        publish_calls.append((gen_dir, kwargs["prior_index"]))
+
+    result = pipeline.refresh_published(
+        tmp_path / "refresh",
+        public_url="https://data.example.dev",
+        filing_year=2025,
+        cutoff="2026-11-13T00:00:00+00:00",
+        publish=True,
+        client=object(),
+        bucket="fixture",
+        load_index_fn=lambda url: (index_calls.append(url), index)[1],
+        current_binding_fn=lambda _url, _idx: None,
+        fetch_member_fn=fake_fetch,
+        publish_generation_fn=fake_publish,
+    )
+    assert result["status"] == "published"
+    assert len(index_calls) == 2  # re-read live index immediately before publish
+    assert len(publish_calls) == 1
+    assert publish_calls[0][1] is index  # preserve original CAS baseline, not fresh_index
+    assert isinstance(publication.Member("x", None, None, None), tuple)
+
+    # Planted negative control 1: lobbying-filings advanced mid-build -> refuse publish.
+    stale_filings_index = {
+        "version": 2,
+        "families": {
+            "lobbying-filings": {
+                "artifactDigest": "sha256:" + "9" * 64,
+                "prefix": "generations/lobbying-filings/xyz",
+                "tables": {"lobbying_filings.parquet": {"sha256": src_sha, "byteSize": source_file.stat().st_size, "rows": 2}},
+            }
+        },
+    }
+    responses = iter([index, stale_filings_index])
+    with pytest.raises(publication.PublicationError, match="lobbying-filings advanced mid-build"):
+        pipeline.refresh_published(
+            tmp_path / "drift-filings",
+            public_url="https://data.example.dev",
+            filing_year=2025,
+            cutoff="2026-11-13T00:00:00+00:00",
+            publish=True,
+            client=object(),
+            bucket="fixture",
+            load_index_fn=lambda _url: next(responses),
+            current_binding_fn=lambda _url, _idx: None,
+            fetch_member_fn=fake_fetch,
+            publish_generation_fn=lambda *a, **kw: (_ for _ in ()).throw(AssertionError("must not publish")),
+        )
+
+    # Planted negative control 2: lobbying-quarterly-profiles changed mid-build -> refuse publish.
+    concurrent_profiles_index = {
+        "version": 2,
+        "families": {
+            **index["families"],
+            pipeline.FAMILY: {"artifactDigest": "sha256:" + "8" * 64},
+        },
+    }
+    responses = iter([index, concurrent_profiles_index])
+    with pytest.raises(publication.PublicationError, match="lobbying-quarterly-profiles changed mid-build"):
+        pipeline.refresh_published(
+            tmp_path / "drift-profiles",
+            public_url="https://data.example.dev",
+            filing_year=2025,
+            cutoff="2026-11-13T00:00:00+00:00",
+            publish=True,
+            client=object(),
+            bucket="fixture",
+            load_index_fn=lambda _url: next(responses),
+            current_binding_fn=lambda _url, _idx: None,
+            fetch_member_fn=fake_fetch,
+            publish_generation_fn=lambda *a, **kw: (_ for _ in ()).throw(AssertionError("must not publish")),
+        )
+
+    # Explicit cutoff or custom periods must bypass the unchanged short-circuit.
+    for label, custom_cutoff, custom_periods in (
+        ("custom-cutoff", "2026-11-13T00:00:00+00:00", None),
+        ("custom-periods", None, ["first_quarter"]),
+    ):
+        custom = pipeline.refresh_published(
+            tmp_path / label,
+            public_url="https://data.example.dev",
+            filing_year=2025,
+            cutoff=custom_cutoff,
+            periods=custom_periods,
+            publish=False,
+            load_index_fn=lambda _url: index,
+            current_binding_fn=lambda _url, _idx: (src_digest, src_sha, 2025),
+            fetch_member_fn=fake_fetch,
+        )
+        assert custom["status"] == "built"
+
+    workflow = yaml.safe_load((Path(__file__).resolve().parents[1] / ".github/workflows/rollup-lobbying-filings.yml").read_text())
+    assert workflow["concurrency"]["cancel-in-progress"] is False
+    assert workflow["jobs"]["quarterly_profiles"]["needs"] == "run"
+    assert workflow["jobs"]["sector_comparisons"]["needs"] == ["run", "quarterly_profiles"]
+    assert workflow["jobs"]["sector_comparisons"]["with"]["command"] == "run-rollup-sector-comparisons"

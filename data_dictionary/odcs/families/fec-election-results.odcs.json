@@ -281,7 +281,7 @@
               "value": "Federal Election Commission identifier for a candidate."
             }
           ],
-          "description": "Native FEC candidate ID where supplied; trimmed when matching an office-specific FEC ID pattern."
+          "description": "Native FEC candidate ID where supplied; trimmed, with placeholder tokens (`n/a`, `none`, `na`, `null`, `-`, `--`, blank) mapped to null while literal source cells remain in fec_election_workbook_rows."
         },
         {
           "name": "candidate_id_status",
@@ -294,7 +294,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Office-matched source_id or not_resolved, including write-ins, aggregates, and 2024 Presidential matrix rows lacking published IDs."
+          "description": "Office-matched source_id or not_resolved, including placeholders mapped to null, cross-office IDs, write-ins, aggregates, and 2024 Presidential matrix rows lacking published IDs."
         },
         {
           "name": "candidate_name",
@@ -346,7 +346,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Exact nonnegative integer, missing value, or nonnumeric source text."
+          "description": "Exact nonnegative integer (`exact`), integer with trailing asterisk footnote marker(s) preserved in votes_raw (`footnoted`), missing value (`missing`), or nonnumeric source text (`source_text`)."
         },
         {
           "name": "percentage_raw",
@@ -479,7 +479,7 @@
               "value": "BIGINT"
             }
           ],
-          "description": "Exact integer votes where supplied; zero survives and missing or annotated nonnumeric text stays null."
+          "description": "Exact integer votes where supplied, including footnoted integers whose trailing asterisk marker(s) remain in votes_raw; zero survives and missing or nonnumeric annotated text stays null."
         }
       ],
       "dataGranularityDescription": "One candidate's votes of one kind in one contest.",
@@ -924,7 +924,7 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "a59522d27a6bb87c308f2387d07cc08491c53ce0217b1e51e6a62f7e91c47a62"
+      "value": "d3a7ceff05dceb2a277b0629b623a9f537efca014885ba25390b74e98113d628"
     },
     {
       "vendor": "spicy-regs",

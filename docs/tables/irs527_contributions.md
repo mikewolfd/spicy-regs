@@ -45,3 +45,4 @@ Contributions that political organizations (527 groups) reported to the IRS, wit
 | `source_sha256` | `VARCHAR` | SHA-256 of the retained PolOrgsFullData.zip archive. |
 | `source_url` | `VARCHAR` | Official IRS Section 527 fullData download URL. |
 | `observed_at` | `VARCHAR` | UTC timestamp when PolOrgsFullData.zip was captured. |
+| `is_latest_amendment` | `BOOLEAN` | Propagated from irs527_form8872 joined on trimmed form_id_number. True for Schedule A lines belonging to the latest filing in each (ein, period_begin_date, period_end_date) group; False for superseded filings (kept verbatim); null for orphan lines without a matching Form 8872 header. Filter WHERE is_latest_amendment before summing. |

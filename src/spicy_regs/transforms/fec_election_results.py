@@ -72,7 +72,9 @@ _RCV_COLS_2020_PRES: tuple[tuple[str, str], ...] = (
 )
 _STATE_RE = re.compile(r"^[A-Z]{2}$")
 _INT_RE = re.compile(r"^[0-9]+$")
+_FOOTNOTED_INT_RE = re.compile(r"^([0-9]+)(\*+)$")
 _HOUSE_DISTRICT_RE = re.compile(r"^([0-9]{1,2})(?:\s*-\s*(FULL TERM|UNEXPIRED TERM))?$", re.I)
+_PLACEHOLDER_CANDIDATE_IDS = frozenset({"", "n/a", "na", "none", "null", "n.a.", "-", "--"})
 
 # Visually verified FEC source-publication discrepancy confirmed in both
 # federalelections2020.xlsx (sheet '9. 2020 Pres General Results', rows 569-583)
@@ -98,11 +100,19 @@ def _id(value: Any) -> str:
 def _parse_vote(raw: Any) -> tuple[int | None, str]:
     if raw is None:
         return None, "missing"
-    if isinstance(raw, str) and _INT_RE.fullmatch(raw):
-        votes = int(raw)
-        if votes > 2**63 - 1:
-            raise ValueError("Vote count exceeds the exact output range")
-        return votes, "exact"
+    if isinstance(raw, str):
+        stripped = raw.strip()
+        if _INT_RE.fullmatch(stripped):
+            votes = int(stripped)
+            if votes > 2**63 - 1:
+                raise ValueError("Vote count exceeds the exact output range")
+            return votes, "exact"
+        footnoted = _FOOTNOTED_INT_RE.fullmatch(stripped)
+        if footnoted:
+            votes = int(footnoted.group(1))
+            if votes > 2**63 - 1:
+                raise ValueError("Vote count exceeds the exact output range")
+            return votes, "footnoted"
     return None, "source_text"
 
 
@@ -110,9 +120,11 @@ def _candidate_id_fields(raw_cid: Any, office: str) -> tuple[str | None, str]:
     prefix = _OFFICE_ID_PREFIX[office]
     if isinstance(raw_cid, str):
         cleaned = raw_cid.strip()
+        if cleaned.lower() in _PLACEHOLDER_CANDIDATE_IDS:
+            return None, "not_resolved"
         if re.fullmatch(rf"{prefix}[A-Z0-9]{{8}}", cleaned):
             return cleaned, "source_id"
-        return raw_cid, "not_resolved"
+        return cleaned, "not_resolved"
     return None, "not_resolved"
 
 

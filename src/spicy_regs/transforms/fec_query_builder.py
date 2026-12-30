@@ -152,7 +152,9 @@ from spicy_regs.transforms.fec_query import (
     _digest,
     _json,
     bulk_receipt,
+    clean_fec_id,
     legacy_observation_id,
+    normalize_memo_indicator,
 )
 from spicy_regs.transforms.fec_repaired_builder import qualify_retained_mur_documents
 from spicy_regs.transforms.fec_summaries import (
@@ -477,8 +479,9 @@ class StreamingTableWriter:
         return self
 
     def _align_row(self, row: Mapping[str, Any]) -> dict[str, Any]:
-        # Reject unknown fields (typed_batch checks too), pad absent union fields with None.
-        return {name: row.get(name) for name in self.schema.names}
+        # Reject unknown fields (checked by append/typed_batch), pad absent union fields
+        # with None, and apply the shared FEC sentinel/ID normalization before writing.
+        return _align_to_schema(row, self.schema)
 
     def append(self, row: Mapping[str, Any]) -> None:
         if self._closed:
@@ -944,8 +947,30 @@ class _StageRecorder:
         return False
 
 
+_FEC_ID_COLUMNS = frozenset({
+    "committee_id",
+    "candidate_id",
+    "committee_native_id",
+    "candidate_native_id",
+    "other_native_id",
+})
+
+
 def _align_to_schema(row: Mapping[str, Any], schema: pa.Schema) -> dict[str, Any]:
-    return {name: row.get(name) for name in schema.names}
+    """Align ``row`` to ``schema`` while normalizing memo sentinels and FEC ID whitespace.
+
+    Applied before ``_stream_with_filing_associations`` and inside ``StreamingTableWriter``
+    so filing-key matching and Parquet output always observe identical trimmed IDs.
+    """
+    aligned: dict[str, Any] = {}
+    for name in schema.names:
+        value = row.get(name)
+        if name == "memo_indicator":
+            value = normalize_memo_indicator(value)
+        elif name in _FEC_ID_COLUMNS or name.endswith(("_committee_id", "_candidate_id")):
+            value = clean_fec_id(value)
+        aligned[name] = value
+    return aligned
 
 
 def _hydrate_collection_row(collection: Mapping[str, Any]) -> dict[str, Any]:
@@ -1607,9 +1632,10 @@ def build_fec_query_from_inputs(
                 if writer is None:
                     path = raw_stage_dir / f"{table}.mapped.parquet"
                     staged_files[table] = path
-                    writer = stage_stack.enter_context(ParquetWriter(path, schemas[table], compression="zstd"))
+                    writer = stage_stack.enter_context(BufferedParquetWriter(path, schemas[table], compression="zstd"))
                     stage_writers[table] = writer
-                writer.write_batch(typed_batch(buf, schemas[table]))
+                batch = typed_batch(buf, schemas[table])
+                writer.write_table(pa.Table.from_batches([batch], schema=schemas[table]))
                 buf.clear()
 
             def _pre_append(table: str, row: dict[str, Any]) -> None:
@@ -1696,9 +1722,10 @@ def build_fec_query_from_inputs(
                 if writer is None:
                     raw_stage_dir.mkdir(parents=True, exist_ok=True)
                     path = raw_stage_dir / f"bulk_other_{table}.mapped.parquet"
-                    writer = bulk_other_stack.enter_context(ParquetWriter(path, schemas[table], compression="zstd"))
+                    writer = bulk_other_stack.enter_context(BufferedParquetWriter(path, schemas[table], compression="zstd"))
                     other_writers[table] = writer
-                writer.write_batch(typed_batch(buf, schemas[table]))
+                batch = typed_batch(buf, schemas[table])
+                writer.write_table(pa.Table.from_batches([batch], schema=schemas[table]))
                 buf.clear()
 
             def _iter_intercommittee() -> Iterator[dict[str, Any]]:

@@ -21973,7 +21973,7 @@
     "coverage": "Derived, and bounded by a small input. Name matches between commenter organizations and FEC committees, reachable only for the small share of comments that carry an `organization` value at all, so absence of a link is not evidence that a commenter has none. A candidate's committee or a leadership PAC is never linked.",
     "kind": "derived",
     "measured_on": "2026-10-03",
-    "data_quality": "These are heuristic name matches, not source-reported affiliations. `confidence` grades the matching rule alone, not a measured probability: it does not look at whether the committee still files or at the sponsor FEC states. Links to a candidate's committee (FEC committee type `H`, `S` or `P`) or a member's leadership PAC (designation `D`) are left out, because such a committee is never an organization's own (25 of 25 sampled were false, 2026-10-03). `connected_organization_name` and `sponsor_name_match` add FEC's own statement of each committee's sponsor beside the grade: in a seeded sample of 45 `high` links (2026-10-03, judged from FEC's committee records), 15 of 15 that agree, 13 of 15 that differ and 12 of 15 with no stated sponsor were the commenting organization's own committee or filing. Whether a committee has terminated is in `fec_committees`, one join away on `committee_id`: `filing_frequency` `T` (terminated) or `A` (administratively terminated), and `last_file_date`. A link to a terminated committee can still be right, for a comment filed while the committee was active.",
+    "data_quality": "These are heuristic name matches, not source-reported affiliations. `confidence` grades the matching rule and degrades to `low` whenever FEC's stated `connected_organization_name` contradicts the matched organization (`sponsor_name_match = 'differs'`), but does not check whether the committee still files. Links to a candidate's committee (FEC committee type `H`, `S` or `P`) or a member's leadership PAC (designation `D`) are left out, because such a committee is never an organization's own (25 of 25 sampled were false, 2026-10-03). `connected_organization_name` and `sponsor_name_match` add FEC's own statement of each committee's sponsor beside the grade: in a seeded sample of 45 `high` links (2026-10-03, judged from FEC's committee records), 15 of 15 that agree, 13 of 15 that differ and 12 of 15 with no stated sponsor were the commenting organization's own committee or filing. Whether a committee has terminated is in `fec_committees`, one join away on `committee_id`: `filing_frequency` `T` (terminated) or `A` (administratively terminated), and `last_file_date`. A link to a terminated committee can still be right, for a comment filed while the committee was active.",
     "columns": [
       {
         "column_name": "organization",
@@ -37648,6 +37648,16 @@
         "column_name": "observed_at",
         "column_type": "VARCHAR",
         "description": "UTC timestamp when PolOrgsFullData.zip was captured."
+      },
+      {
+        "column_name": "is_latest_amendment",
+        "column_type": "BOOLEAN",
+        "description": "True for the single latest authoritative Form 8872 filing per (ein, period_begin_date, period_end_date) ordered by insert_datetime_raw, amended_report_indicator, numeric form_id_number, and line_number; False on superseded filings. Rows missing ein or parsed period bounds remain standalone (True). Filter WHERE is_latest_amendment before summing totals."
+      },
+      {
+        "column_name": "superseded_by_form_id",
+        "column_type": "VARCHAR",
+        "description": "form_id_number of the latest authoritative Form 8872 filing superseding this row within the same (ein, period_begin_date, period_end_date) group; null on the latest or standalone filing."
       }
     ],
     "subject": "campaign_finance",
@@ -38050,6 +38060,11 @@
         "column_name": "observed_at",
         "column_type": "VARCHAR",
         "description": "UTC timestamp when PolOrgsFullData.zip was captured."
+      },
+      {
+        "column_name": "is_latest_amendment",
+        "column_type": "BOOLEAN",
+        "description": "Propagated from irs527_form8872 joined on trimmed form_id_number. True for Schedule A lines belonging to the latest filing in each (ein, period_begin_date, period_end_date) group; False for superseded filings (kept verbatim); null for orphan lines without a matching Form 8872 header. Filter WHERE is_latest_amendment before summing."
       }
     ],
     "subject": "campaign_finance",
@@ -38188,6 +38203,11 @@
         "column_name": "observed_at",
         "column_type": "VARCHAR",
         "description": "UTC timestamp when PolOrgsFullData.zip was captured."
+      },
+      {
+        "column_name": "is_latest_amendment",
+        "column_type": "BOOLEAN",
+        "description": "Propagated from irs527_form8872 joined on trimmed form_id_number. True for Schedule B lines belonging to the latest filing in each (ein, period_begin_date, period_end_date) group; False for superseded filings (kept verbatim); null for orphan lines without a matching Form 8872 header. Filter WHERE is_latest_amendment before summing."
       }
     ],
     "subject": "campaign_finance",
@@ -46217,12 +46237,12 @@
       {
         "column_name": "candidate_id",
         "column_type": "VARCHAR",
-        "description": "Native FEC candidate ID where supplied; trimmed when matching an office-specific FEC ID pattern."
+        "description": "Native FEC candidate ID where supplied; trimmed, with placeholder tokens (`n/a`, `none`, `na`, `null`, `-`, `--`, blank) mapped to null while literal source cells remain in fec_election_workbook_rows."
       },
       {
         "column_name": "candidate_id_status",
         "column_type": "VARCHAR",
-        "description": "Office-matched source_id or not_resolved, including write-ins, aggregates, and 2024 Presidential matrix rows lacking published IDs."
+        "description": "Office-matched source_id or not_resolved, including placeholders mapped to null, cross-office IDs, write-ins, aggregates, and 2024 Presidential matrix rows lacking published IDs."
       },
       {
         "column_name": "candidate_name",
@@ -46242,7 +46262,7 @@
       {
         "column_name": "votes_status",
         "column_type": "VARCHAR",
-        "description": "Exact nonnegative integer, missing value, or nonnumeric source text."
+        "description": "Exact nonnegative integer (`exact`), integer with trailing asterisk footnote marker(s) preserved in votes_raw (`footnoted`), missing value (`missing`), or nonnumeric source text (`source_text`)."
       },
       {
         "column_name": "percentage_raw",
@@ -46287,7 +46307,7 @@
       {
         "column_name": "votes",
         "column_type": "BIGINT",
-        "description": "Exact integer votes where supplied; zero survives and missing or annotated nonnumeric text stays null."
+        "description": "Exact integer votes where supplied, including footnoted integers whose trailing asterisk marker(s) remain in votes_raw; zero survives and missing or nonnumeric annotated text stays null."
       }
     ],
     "subject": "campaign_finance",

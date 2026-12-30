@@ -24,7 +24,9 @@ which would be ~1.3B comparisons).
 many committees is usually a real affiliate network (*Planned Parenthood* hits
 ~90 state affiliate committees, SEIU ~16 locals, IBEW ~15), so rows are never
 truncated: each carries ``committee_match_count`` and a ``confidence`` that
-degrades with fan-out. ``confidence`` grades the match rule alone.
+degrades with fan-out and is downgraded to ``low`` whenever FEC's stated
+``connected_organization_name`` contradicts the matched organization
+(``sponsor_name_match = 'differs'``).
 
 **Committees that are never an organization's own.** A candidate's committee
 (type H, S or P) or a leadership PAC (designation D) is matched and counted in
@@ -37,7 +39,7 @@ verbatim; FEC's placeholders (``NONE``, ``N/A``, ``BLANK``, ...) state none, as
 spicy-docs' one predicate reads them (``is_placeholder_name``, which the build
 registers as a DuckDB function of the same name). ``sponsor_name_match``
 compares it with the organization string, both read by the same
-normalization, and is evidence beside the grade, never part of it.
+normalization; contradicting links (``differs``) are never graded ``high``.
 
 **Junk guards.** A core must be ≥ :data:`MIN_CORE_LENGTH` chars and ≥
 :data:`MIN_CORE_TOKENS` tokens (which also blocks bare acronyms like ``NRDC``),
@@ -353,7 +355,7 @@ def build_query(comments_source: str, committees_file: str, history_file: str) -
         ),
         committees_normed AS (
             SELECT
-                f.committee_id,
+                trim(f.committee_id) AS committee_id,
                 f.name AS committee_name,
                 f.committee_type_full,
                 f.designation_full,
@@ -366,7 +368,7 @@ def build_query(comments_source: str, committees_file: str, history_file: str) -
                     AND coalesce(f.designation, '') <> {_sql_str(LEADERSHIP_PAC_DESIGNATION)} AS can_be_own,
                 {cm_norm} AS committee_norm
             FROM read_parquet('{committees_file}') f
-            WHERE f.committee_id IS NOT NULL AND f.name IS NOT NULL
+            WHERE f.committee_id IS NOT NULL AND trim(f.committee_id) <> '' AND f.name IS NOT NULL
         ),
         committees AS (
             SELECT n.*, {cm_core} AS committee_core
@@ -412,58 +414,85 @@ def build_query(comments_source: str, committees_file: str, history_file: str) -
         -- The connected organization each committee last stated, in its latest filing year that states one; FEC's
         -- placeholders (NONE, N/A, BLANK, ...) are not a statement.
         sponsors AS (
-            SELECT h.committee_id, h.connected_organization_name,
+            SELECT trim(h.committee_id) AS committee_id, h.connected_organization_name,
                    {sponsor_keys[0]} AS sponsor_key, {sponsor_keys[1]} AS sponsor_peeled_key
             FROM (
                 SELECT f.*, {_normalize("f.connected_organization_name")} AS sponsor_norm
                 FROM read_parquet('{history_file}') f
-                WHERE f.connected_organization_name IS NOT NULL
+                WHERE f.committee_id IS NOT NULL
+                  AND trim(f.committee_id) <> ''
+                  AND f.connected_organization_name IS NOT NULL
                   AND NOT is_placeholder_name(f.connected_organization_name)
                 QUALIFY ROW_NUMBER() OVER (
-                    PARTITION BY f.committee_id ORDER BY TRY_CAST(f.cycle AS INTEGER) DESC NULLS LAST
+                    PARTITION BY trim(f.committee_id) ORDER BY TRY_CAST(f.cycle AS INTEGER) DESC NULLS LAST
                 ) = 1
             ) h
+        ),
+        scored AS (
+            SELECT
+                o.organization::VARCHAR AS organization,
+                o.organization_norm::VARCHAR AS organization_norm,
+                o.organization_core::VARCHAR AS organization_core,
+                {_sql_str(NAME_SOURCE_ORGANIZATION_FIELD)}::VARCHAR AS name_source,
+                c.committee_id::VARCHAR AS committee_id,
+                c.committee_name::VARCHAR AS committee_name,
+                c.committee_type_full::VARCHAR AS committee_type_full,
+                c.designation_full::VARCHAR AS designation_full,
+                c.party_full::VARCHAR AS party_full,
+                c.organization_type_full::VARCHAR AS organization_type_full,
+                c.committee_state::VARCHAR AS committee_state,
+                m.match_method::VARCHAR AS match_method,
+                m.committee_match_count::BIGINT AS committee_match_count,
+                o.comment_count::BIGINT AS comment_count,
+                o.docket_count::BIGINT AS docket_count,
+                o.agency_codes_json::VARCHAR AS agency_codes_json,
+                o.first_comment_date::VARCHAR AS first_comment_date,
+                o.last_comment_date::VARCHAR AS last_comment_date,
+                s.connected_organization_name::VARCHAR AS connected_organization_name,
+                CASE
+                    WHEN s.committee_id IS NULL THEN 'not_stated'
+                    WHEN replace(o.organization_core, ' ', '') IN (s.sponsor_key, s.sponsor_peeled_key) THEN 'agrees'
+                    ELSE 'differs'
+                END::VARCHAR AS sponsor_name_match
+            FROM counted m
+            JOIN orgs_eligible o ON o.organization = m.organization
+            JOIN committees c ON c.committee_id = m.committee_id
+            LEFT JOIN sponsors s ON s.committee_id = m.committee_id
+            WHERE c.can_be_own
         )
         -- Every column is cast explicitly so the published schema is pinned by
         -- this query rather than inherited from the input parquet (an all-null
         -- passthrough column would otherwise read back as INTEGER).
         SELECT
-            o.organization::VARCHAR AS organization,
-            o.organization_norm::VARCHAR AS organization_norm,
-            o.organization_core::VARCHAR AS organization_core,
-            {_sql_str(NAME_SOURCE_ORGANIZATION_FIELD)}::VARCHAR AS name_source,
-            c.committee_id::VARCHAR AS committee_id,
-            c.committee_name::VARCHAR AS committee_name,
-            c.committee_type_full::VARCHAR AS committee_type_full,
-            c.designation_full::VARCHAR AS designation_full,
-            c.party_full::VARCHAR AS party_full,
-            c.organization_type_full::VARCHAR AS organization_type_full,
-            c.committee_state::VARCHAR AS committee_state,
-            m.match_method::VARCHAR AS match_method,
+            organization,
+            organization_norm,
+            organization_core,
+            name_source,
+            committee_id,
+            committee_name,
+            committee_type_full,
+            designation_full,
+            party_full,
+            organization_type_full,
+            committee_state,
+            match_method,
             CASE
-                WHEN m.match_method IN ('exact', 'core') THEN 'high'
-                WHEN m.committee_match_count <= {PREFIX_FANOUT_MEDIUM_MAX} THEN 'medium'
+                WHEN sponsor_name_match = 'differs' THEN 'low'
+                WHEN match_method IN ('exact', 'core') THEN 'high'
+                WHEN committee_match_count <= {PREFIX_FANOUT_MEDIUM_MAX} THEN 'medium'
                 ELSE 'low'
             END::VARCHAR AS confidence,
-            m.committee_match_count::BIGINT AS committee_match_count,
-            o.comment_count::BIGINT AS comment_count,
-            o.docket_count::BIGINT AS docket_count,
-            o.agency_codes_json::VARCHAR AS agency_codes_json,
-            o.first_comment_date::VARCHAR AS first_comment_date,
-            o.last_comment_date::VARCHAR AS last_comment_date,
-            s.connected_organization_name::VARCHAR AS connected_organization_name,
-            CASE
-                WHEN s.committee_id IS NULL THEN 'not_stated'
-                WHEN replace(o.organization_core, ' ', '') IN (s.sponsor_key, s.sponsor_peeled_key) THEN 'agrees'
-                ELSE 'differs'
-            END::VARCHAR AS sponsor_name_match
-        FROM counted m
-        JOIN orgs_eligible o ON o.organization = m.organization
-        JOIN committees c ON c.committee_id = m.committee_id
-        LEFT JOIN sponsors s ON s.committee_id = m.committee_id
-        WHERE c.can_be_own
+            committee_match_count,
+            comment_count,
+            docket_count,
+            agency_codes_json,
+            first_comment_date,
+            last_comment_date,
+            connected_organization_name,
+            sponsor_name_match
+        FROM scored
         -- Sorted by organization so `WHERE organization = ?` prunes row groups.
-        ORDER BY o.organization, m.match_method, c.committee_id
+        ORDER BY organization, match_method, committee_id
     """
 
 

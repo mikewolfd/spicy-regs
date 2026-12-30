@@ -143,7 +143,7 @@ def test_receipt_raw_values_survive_missing_empty_and_refused_conversion(
     typed, _ = bulk_receipt(row, selection())
     assert typed["amount_raw"] == raw_amount and typed["transaction_date_raw"] == raw_date
     assert typed["amount_status"] == amount_status and typed["transaction_date_status"] == date_status
-    assert typed["memo_indicator"] == "" and typed["amendment_indicator"] == "A"
+    assert typed["memo_indicator"] is None and typed["amendment_indicator"] == "A"
     if amount_status != "exact":
         assert typed["amount"] is None and typed["transaction_date"] is None
 
@@ -279,3 +279,88 @@ def test_derived_evidence_equals_stored_oracle_without_losing_multiplicity(defin
 def test_derived_evidence_requires_an_explicit_source_pin():
     with pytest.raises(ValueError, match="selected source-generation pin"):
         typed_record_evidence("fec_receipts", "latest")
+
+
+def test_fec_id_whitespace_and_memo_sentinel_normalization(tmp_path):
+    from spicy_regs.transforms.fec_query import clean_fec_id, normalize_memo_indicator
+    from spicy_regs.transforms.fec_query_builder import StreamingTableWriter
+
+    assert clean_fec_id("C00410803 ") == "C00410803"
+    assert clean_fec_id("  S0UT00165\t") == "S0UT00165"
+    assert clean_fec_id("") is None
+    assert clean_fec_id("   ") is None
+    assert clean_fec_id(None) is None
+
+    assert normalize_memo_indicator("X") == "X"
+    assert normalize_memo_indicator("x") == "X"
+    assert normalize_memo_indicator(" X ") == "X"
+    assert normalize_memo_indicator("") is None
+    assert normalize_memo_indicator("   ") is None
+    assert normalize_memo_indicator(None) is None
+    assert normalize_memo_indicator("Y") == "Y"
+
+    row = source_row()
+    native = json.loads(row["metadata_json"])
+    native.update(CMTE_ID="C00410803 ", MEMO_CD=" ", OTHER_ID=" C00999999 ")
+    row["metadata_json"] = json.dumps(native)
+    typed, _ = bulk_receipt(row, selection())
+    assert typed["reporting_committee_id"] == "C00410803"
+    assert typed["other_native_id"] == "C00999999"
+    assert typed["memo_indicator"] is None
+
+    schema = pa.schema([
+        ("committee_id", pa.string()),
+        ("candidate_id", pa.string()),
+        ("donor_committee_id", pa.string()),
+        ("committee_native_id", pa.string()),
+        ("candidate_native_id", pa.string()),
+        ("other_native_id", pa.string()),
+        ("memo_indicator", pa.string()),
+    ])
+    with StreamingTableWriter(
+        table="fec_norm_check",
+        schema=schema,
+        tables_dir=tmp_path / "tables",
+        checkpoints_dir=tmp_path / "ckpt",
+        source_generation_pin=PIN,
+    ) as writer:
+        writer.append({
+            "committee_id": "C00410803 ",
+            "candidate_id": " S0UT00165 ",
+            "donor_committee_id": "   ",
+            "committee_native_id": " C00410803 ",
+            "candidate_native_id": " S0UT00165 ",
+            "other_native_id": " C00111111 ",
+            "memo_indicator": " ",
+        })
+        writer.append({
+            "committee_id": "C00000001",
+            "candidate_id": None,
+            "donor_committee_id": "C00000002 ",
+            "committee_native_id": "",
+            "candidate_native_id": "   ",
+            "other_native_id": " ",
+            "memo_indicator": " x ",
+        })
+        ck = writer.finish()
+    rows = pq.read_table(ck.output_path).to_pylist()
+    assert rows == [
+        {
+            "committee_id": "C00410803",
+            "candidate_id": "S0UT00165",
+            "donor_committee_id": None,
+            "committee_native_id": "C00410803",
+            "candidate_native_id": "S0UT00165",
+            "other_native_id": "C00111111",
+            "memo_indicator": None,
+        },
+        {
+            "committee_id": "C00000001",
+            "candidate_id": None,
+            "donor_committee_id": "C00000002",
+            "committee_native_id": None,
+            "candidate_native_id": None,
+            "other_native_id": None,
+            "memo_indicator": "X",
+        },
+    ]

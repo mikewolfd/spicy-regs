@@ -175,6 +175,8 @@ FORM8872_SCHEMA = pa.schema([
     ("total_sched_b_status", pa.string()),
     ("insert_datetime_raw", pa.string()),
     *_PROVENANCE_FIELDS,
+    ("is_latest_amendment", pa.bool_()),
+    ("superseded_by_form_id", pa.string()),
 ])
 
 DIRECTORS_SCHEMA = pa.schema([
@@ -244,6 +246,7 @@ CONTRIBUTIONS_SCHEMA = pa.schema([
     ("contribution_date", pa.date32()),
     ("contribution_date_status", pa.string()),
     *_PROVENANCE_FIELDS,
+    ("is_latest_amendment", pa.bool_()),
 ])
 
 EXPENDITURES_SCHEMA = pa.schema([
@@ -270,6 +273,7 @@ EXPENDITURES_SCHEMA = pa.schema([
     ("expenditure_date_status", pa.string()),
     ("expenditure_purpose", pa.string()),
     *_PROVENANCE_FIELDS,
+    ("is_latest_amendment", pa.bool_()),
 ])
 
 SCHEMAS = {
@@ -439,6 +443,143 @@ def _is_publisher_truncated(record) -> bool:
     return record.record_type in _QUARANTINEABLE_TYPES and "is malformed or truncated" in record.reason
 
 
+_RAW_SCHEMAS: dict[str, pa.Schema] = {
+    name: pa.schema(
+        [
+            field
+            for field in schema
+            if field.name not in {"is_latest_amendment", "superseded_by_form_id"}
+        ]
+    )
+    for name, schema in SCHEMAS.items()
+}
+
+
+def _sql_quote(path: Path) -> str:
+    return "'" + str(path).replace("'", "''") + "'"
+
+
+def _write_duckdb_table(con, query: str, dest: Path, schema: pa.Schema, *, batch_size: int) -> None:
+    """Stream a DuckDB query into Parquet with the exact declared Arrow schema."""
+    with ParquetWriter(dest, schema, compression="zstd") as writer:
+        reader = con.execute(query).to_arrow_reader(batch_size=batch_size)
+        for batch in reader:
+            writer.write_table(pa.Table.from_batches([batch]).cast(schema))
+
+
+def _apply_amendment_flags(scratch_dir: Path, *, batch_size: int) -> None:
+    """Flag latest IRS Form 8872 filings and propagate ``is_latest_amendment`` to A/B schedules.
+
+    Rule 1 (show what was filed): superseded original filings and their schedule lines are
+    never deleted. Each ``(ein, period_begin_date, period_end_date)`` group marks its single
+    authoritative filing ``is_latest_amendment = TRUE`` and records ``superseded_by_form_id``
+    on superseded filings. Rows missing ``ein`` or parsed period bounds remain standalone
+    (``is_latest_amendment = TRUE``). Orphan Schedule A/B lines without a matching Form 8872
+    header receive ``NULL``.
+    """
+    import duckdb
+    from spicy_regs.duckdb_settings import max_temp_directory_size
+
+    tmp_dir = scratch_dir / "duckdb_tmp"
+    tmp_dir.mkdir(exist_ok=True)
+    raw_8872 = scratch_dir / f"{FORM8872}.raw.parquet"
+    raw_contrib = scratch_dir / f"{CONTRIBUTIONS}.raw.parquet"
+    raw_exp = scratch_dir / f"{EXPENDITURES}.raw.parquet"
+
+    raw_8872_cols = ", ".join(f'"{name}"' for name in _RAW_SCHEMAS[FORM8872].names)
+    raw_contrib_cols = ", ".join(f'r."{name}"' for name in _RAW_SCHEMAS[CONTRIBUTIONS].names)
+    raw_exp_cols = ", ".join(f'r."{name}"' for name in _RAW_SCHEMAS[EXPENDITURES].names)
+
+    with duckdb.connect() as con:
+        con.execute("SET memory_limit='2GB'")
+        con.execute("SET threads=2")
+        con.execute("SET preserve_insertion_order=false")
+        con.execute("SET temp_directory=?", [str(tmp_dir)])
+        con.execute("SET max_temp_directory_size = ?", [max_temp_directory_size()])
+        con.execute(f"""
+            CREATE TEMP TABLE form8872_flagged AS
+            SELECT
+                {raw_8872_cols},
+                (_rn = 1)::BOOLEAN AS is_latest_amendment,
+                CASE WHEN _rn = 1 THEN NULL ELSE _latest_form_id END::VARCHAR AS superseded_by_form_id
+            FROM (
+                SELECT
+                    {raw_8872_cols},
+                    ROW_NUMBER() OVER w AS _rn,
+                    FIRST_VALUE(NULLIF(trim(form_id_number), '')) OVER w AS _latest_form_id
+                FROM read_parquet({_sql_quote(raw_8872)})
+                WINDOW w AS (
+                    PARTITION BY
+                        CASE
+                            WHEN NULLIF(trim(ein), '') IS NOT NULL
+                                 AND period_begin_date IS NOT NULL
+                                 AND period_end_date IS NOT NULL
+                            THEN 0 ELSE 1
+                        END,
+                        NULLIF(trim(ein), ''),
+                        period_begin_date,
+                        period_end_date,
+                        CASE
+                            WHEN NULLIF(trim(ein), '') IS NOT NULL
+                                 AND period_begin_date IS NOT NULL
+                                 AND period_end_date IS NOT NULL
+                            THEN ''
+                            ELSE concat_ws('|', coalesce(form_id_number, ''), CAST(line_number AS VARCHAR))
+                        END
+                    ORDER BY
+                        TRY_CAST(NULLIF(trim(insert_datetime_raw), '') AS TIMESTAMP) DESC NULLS LAST,
+                        CASE
+                            WHEN upper(trim(coalesce(amended_report_indicator, ''))) IN ('1', 'Y', 'TRUE')
+                            THEN 1 ELSE 0
+                        END DESC,
+                        TRY_CAST(NULLIF(trim(form_id_number), '') AS HUGEINT) DESC NULLS LAST,
+                        form_id_number DESC NULLS LAST,
+                        line_number DESC NULLS LAST
+                )
+            )
+        """)
+        _write_duckdb_table(
+            con,
+            f"SELECT {raw_8872_cols}, is_latest_amendment, superseded_by_form_id "
+            f"FROM form8872_flagged ORDER BY line_number",
+            scratch_dir / f"{FORM8872}.parquet",
+            FORM8872_SCHEMA,
+            batch_size=batch_size,
+        )
+        # Deduplicate by trimmed form_id_number so the schedule LEFT JOIN can never fan out.
+        con.execute("""
+            CREATE TEMP TABLE form8872_lookup AS
+            SELECT
+                NULLIF(trim(form_id_number), '') AS form_id_key,
+                bool_or(is_latest_amendment) AS is_latest_amendment
+            FROM form8872_flagged
+            WHERE NULLIF(trim(form_id_number), '') IS NOT NULL
+            GROUP BY 1
+        """)
+        con.execute("DROP TABLE form8872_flagged")
+        _write_duckdb_table(
+            con,
+            f"SELECT {raw_contrib_cols}, l.is_latest_amendment "
+            f"FROM read_parquet({_sql_quote(raw_contrib)}) r "
+            f"LEFT JOIN form8872_lookup l ON NULLIF(trim(r.form_id_number), '') = l.form_id_key",
+            scratch_dir / f"{CONTRIBUTIONS}.parquet",
+            CONTRIBUTIONS_SCHEMA,
+            batch_size=batch_size,
+        )
+        _write_duckdb_table(
+            con,
+            f"SELECT {raw_exp_cols}, l.is_latest_amendment "
+            f"FROM read_parquet({_sql_quote(raw_exp)}) r "
+            f"LEFT JOIN form8872_lookup l ON NULLIF(trim(r.form_id_number), '') = l.form_id_key",
+            scratch_dir / f"{EXPENDITURES}.parquet",
+            EXPENDITURES_SCHEMA,
+            batch_size=batch_size,
+        )
+
+    for raw_file in (raw_8872, raw_contrib, raw_exp):
+        raw_file.unlink(missing_ok=True)
+
+
 def build_irs_527(
     archive_source: Path | str | BinaryIO | bytes,
     output_dir: Path,
@@ -477,17 +618,22 @@ def build_irs_527(
     data_records = 0
     malformed_rows: list[dict] = []
 
+    flagged_tables = {FORM8872, CONTRIBUTIONS, EXPENDITURES}
     with TemporaryDirectory(dir=output_dir) as scratch:
         scratch_dir = Path(scratch)
         writers = {
-            name: ParquetWriter(scratch_dir / f"{name}.parquet", schema, compression="zstd")
-            for name, schema in SCHEMAS.items()
+            name: ParquetWriter(
+                scratch_dir / (f"{name}.raw.parquet" if name in flagged_tables else f"{name}.parquet"),
+                _RAW_SCHEMAS[name],
+                compression="zstd",
+            )
+            for name in SCHEMAS
         }
         buffers: dict[str, list[dict]] = {name: [] for name in SCHEMAS}
         try:
             def flush(name: str) -> None:
                 if buffers[name]:
-                    writers[name].write_table(pa.Table.from_pylist(buffers[name], schema=SCHEMAS[name]))
+                    writers[name].write_table(pa.Table.from_pylist(buffers[name], schema=_RAW_SCHEMAS[name]))
                     buffers[name].clear()
 
             on_malformed = "yield_error" if max_malformed_rows > 0 else "raise"
@@ -554,6 +700,8 @@ def build_irs_527(
         finally:
             for writer in writers.values():
                 writer.close()
+
+        _apply_amendment_flags(scratch_dir, batch_size=batch_size)
 
         if malformed_out is not None and malformed_rows:
             by_type: dict[str, int] = {}

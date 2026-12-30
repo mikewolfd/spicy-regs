@@ -36,12 +36,12 @@ Official votes for president (2016 to 2024) and for Senate and House (2016 to 20
 | `round` | `VARCHAR` | Reported column, combined-party witness, explicit ranked-choice round (rcv_1 through rcv_8; separate printed final-round summary excerpts in 2020 AK/KS Presidential primaries use rcv_8_final_summary / rcv_4_final_summary so single-round queries never double-count), or electoral_vote for Presidential electoral votes. |
 | `vote_basis` | `VARCHAR` | Ballot line, combined-party witness, ranked-choice round, electoral_vote, or reported_total. These bases overlap or measure distinct quantities and must never be summed together. |
 | `row_kind` | `VARCHAR` | Candidate, party_total, contest_total, state_total, or national_total; summary totals are not additional candidate votes. In 2024 Presidential matrix Total rows, national_total covers both grand national totals (candidate_name IS NULL, cols B and AE) and per-candidate national subtotals (candidate_name IS NOT NULL, cols C, D, and E-AD); filter candidate_name IS NULL for grand national totals. |
-| `candidate_id` | `VARCHAR` | Native FEC candidate ID where supplied; trimmed when matching an office-specific FEC ID pattern. |
-| `candidate_id_status` | `VARCHAR` | Office-matched source_id or not_resolved, including write-ins, aggregates, and 2024 Presidential matrix rows lacking published IDs. |
+| `candidate_id` | `VARCHAR` | Native FEC candidate ID where supplied; trimmed, with placeholder tokens (`n/a`, `none`, `na`, `null`, `-`, `--`, blank) mapped to null while literal source cells remain in fec_election_workbook_rows. |
+| `candidate_id_status` | `VARCHAR` | Office-matched source_id or not_resolved, including placeholders mapped to null, cross-office IDs, write-ins, aggregates, and 2024 Presidential matrix rows lacking published IDs. |
 | `candidate_name` | `VARCHAR` | Literal source candidate label, independent of identifier resolution. |
 | `party` | `VARCHAR` | Literal party ballot-line label; several party lines do not create several candidates. |
 | `votes_raw` | `VARCHAR` | Literal source vote cell, retaining zero, null, asterisk, bracketed witnesses, faithless-elector notes, and Unopposed. |
-| `votes_status` | `VARCHAR` | Exact nonnegative integer, missing value, or nonnumeric source text. |
+| `votes_status` | `VARCHAR` | Exact nonnegative integer (`exact`), integer with trailing asterisk footnote marker(s) preserved in votes_raw (`footnoted`), missing value (`missing`), or nonnumeric source text (`source_text`). |
 | `percentage_raw` | `VARCHAR` | Literal source fractional percentage; not recomputed or used to infer votes. |
 | `footnotes` | `VARCHAR` | Literal source row or table footnotes, including ranked-choice, faithless-elector, and nomination-method qualifications. |
 | `primary_winner_raw` | `VARCHAR` | Literal primary winner indicator. |
@@ -50,4 +50,4 @@ Official votes for president (2016 to 2024) and for Senate and House (2016 to 20
 | `overlap_note` | `VARCHAR` | Repeated combined-party totals, distinct rounds (including rcv_N_final_summary excerpts), electoral votes, 2024 grand vs per-candidate national_total rows (filter candidate_name IS NULL for grand totals), and appendix overlap limits. |
 | `source_row` | `INTEGER` | One-based native worksheet row, including source totals, notes and blanks. |
 | `source_cycle` | `INTEGER` | Selected two-year FEC cycle or completed result edition. |
-| `votes` | `BIGINT` | Exact integer votes where supplied; zero survives and missing or annotated nonnumeric text stays null. |
+| `votes` | `BIGINT` | Exact integer votes where supplied, including footnoted integers whose trailing asterisk marker(s) remain in votes_raw; zero survives and missing or nonnumeric annotated text stays null. |

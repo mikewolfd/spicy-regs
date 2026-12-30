@@ -1,7 +1,9 @@
 """Build an explicit quarterly comparison from one pinned native LDA table; no source fetch or publication."""
 
 import argparse
+from datetime import UTC, datetime
 import json
+import os
 from pathlib import Path
 
 from rulespec_artifacts import LocalMemberSource, admit_artifact, iter_member_descriptors
@@ -9,9 +11,18 @@ from rulespec_artifacts import LocalMemberSource, admit_artifact, iter_member_de
 from spicy_regs.contract_types import described_schema
 from spicy_regs.generations import build_generation
 from spicy_regs.source_evidence import CaptureEvidence
-from spicy_regs.transforms.build_lobbying_quarterly_profiles import OUTPUT, SCHEMA, TABLE, build_profiles, json_bytes
+from spicy_regs.sources import publication, r2
+from spicy_regs.transforms.build_lobbying_quarterly_profiles import (
+    OUTPUT,
+    PERIODS,
+    SCHEMA,
+    TABLE,
+    build_profiles,
+    json_bytes,
+)
 
 FAMILY = "lobbying-quarterly-profiles"
+DEFAULT_FILING_YEAR = 2025
 
 
 def source_pin(selection, source):
@@ -29,15 +40,14 @@ def source_pin(selection, source):
     return artifact
 
 
-def build(selection, source, output_dir):
+def _build_with_root(selection, source, output_dir, artifact_root):
     output_dir = Path(output_dir).resolve()
     if (output_dir / "generation").exists():
         raise ValueError("Use a fresh quarterly profile build directory")
     output_dir.mkdir(parents=True, exist_ok=True)
     evidence = CaptureEvidence(output_dir, FAMILY)
     try:
-        artifact = source_pin(selection, source)
-        evidence.retain_bytes(json_bytes(artifact.root), stage="quarterly-source-root")
+        evidence.retain_bytes(json_bytes(artifact_root), stage="quarterly-source-root")
         evidence.retain_bytes(json_bytes(selection), stage="quarterly-selection")
         summary = build_profiles(selection, Path(source), output_dir / OUTPUT)
         evidence.event("selected-native-table", stage="quarterly-input", table="lobbying_filings",
@@ -57,12 +67,178 @@ def build(selection, source, output_dir):
     return artifact, evidence.artifact_dir, summary
 
 
+def build(selection, source, output_dir):
+    artifact = source_pin(selection, source)
+    return _build_with_root(selection, source, output_dir, artifact.root)
+
+
+def _current_source_binding(public_url: str, index: dict) -> tuple[str, str, int] | None:
+    """Return ``(generation_digest, table_sha256, filing_year)`` held by live quarterly profiles, if readable."""
+    entry = index.get("families", {}).get(FAMILY)
+    table_meta = (entry or {}).get("tables", {}).get(OUTPUT)
+    if not entry or not table_meta:
+        return None
+    import duckdb
+    from spicy_regs.duckdb_settings import load_public_http
+
+    url = f"{public_url.rstrip('/')}/{entry['prefix']}/{OUTPUT}".replace("'", "''")
+    try:
+        with duckdb.connect() as con:
+            load_public_http(con)
+            row = con.execute(
+                f"SELECT source_table_generation, source_table_sha256, filing_year "
+                f"FROM read_parquet('{url}') LIMIT 1"
+            ).fetchone()
+    except Exception:
+        return None
+    if row is None:
+        return None
+    return (str(row[0]), str(row[1]), int(row[2]))
+
+
+def refresh_published(
+    output_dir: Path,
+    *,
+    public_url: str,
+    filing_year: int = DEFAULT_FILING_YEAR,
+    periods: list[str] | None = None,
+    cutoff: str | None = None,
+    publish: bool = False,
+    client=None,
+    bucket: str | None = None,
+    load_index_fn=publication.load_index,
+    fetch_member_fn=publication.fetch_member,
+    publish_generation_fn=publication.publish_generation,
+    current_binding_fn=_current_source_binding,
+) -> dict:
+    """Refresh quarterly profiles from the live ``lobbying-filings`` generation.
+
+    Re-reads the live publication index before building and again immediately
+    before publishing, skipping cleanly when the live quarterly profiles already
+    derive from the exact current ``lobbying_filings.parquet`` bytes and year.
+    """
+    output_dir = Path(output_dir).resolve()
+    base_url = public_url.rstrip("/")
+    index = load_index_fn(base_url)
+    filings_entry = index.get("families", {}).get("lobbying-filings")
+    if not filings_entry:
+        raise ValueError("Live publication index lacks the lobbying-filings family")
+    table_meta = filings_entry.get("tables", {}).get("lobbying_filings.parquet")
+    if not table_meta:
+        raise ValueError("Live lobbying-filings entry lacks lobbying_filings.parquet")
+    source_gen = filings_entry["artifactDigest"]
+    source_sha = table_meta["sha256"]
+
+    is_default_selection = cutoff is None and (periods is None or set(periods) == set(PERIODS))
+    if is_default_selection:
+        current = current_binding_fn(base_url, index)
+        if current == (source_gen, source_sha, filing_year):
+            return {
+                "status": "unchanged",
+                "filing_year": filing_year,
+                "source_table_generation": source_gen,
+                "source_table_sha256": source_sha,
+            }
+
+    source_dir = output_dir / "source-generation"
+    source_dir.mkdir(parents=True, exist_ok=True)
+    prefix = filings_entry["prefix"]
+    got_artifact = fetch_member_fn(
+        base_url,
+        publication.Member(f"{prefix}/artifact.json", None, None, None),
+        source_dir / "artifact.json",
+        label="lobbying-filings/artifact.json",
+    )
+    if got_artifact is False:
+        raise ValueError("Live lobbying-filings generation lacks artifact.json")
+    source_file = source_dir / "lobbying_filings.parquet"
+    got_table = fetch_member_fn(
+        base_url,
+        publication.Member(
+            f"{prefix}/lobbying_filings.parquet",
+            source_sha,
+            table_meta.get("byteSize"),
+            table_meta.get("rows"),
+        ),
+        source_file,
+        label="lobbying-filings/lobbying_filings.parquet",
+    )
+    if got_table is False:
+        raise ValueError("Live lobbying-filings generation lacks lobbying_filings.parquet")
+
+    artifact_root = json.loads((source_dir / "artifact.json").read_text(encoding="utf-8"))
+    if (
+        artifact_root.get("spec", {}).get("family") != "lobbying-filings"
+        or artifact_root.get("artifactDigest") != source_gen
+    ):
+        raise ValueError("Downloaded lobbying-filings artifact.json differs from live index pin")
+    selection = {
+        "filing_year": filing_year,
+        "periods": list(periods) if periods is not None else list(PERIODS),
+        "cutoff": cutoff or datetime.now(UTC).isoformat(),
+        "registrant_ids": [],
+        "source_table_generation": source_gen,
+        "source_table_sha256": source_sha,
+    }
+    build_dir = output_dir / "build"
+    artifact, evidence, summary = _build_with_root(selection, source_file, build_dir, artifact_root)
+    result = {
+        "status": "built",
+        "generation": artifact.pin.artifact_digest,
+        "evidence": str(evidence),
+        "population": summary,
+        "source_table_generation": source_gen,
+        "source_table_sha256": source_sha,
+    }
+    if publish:
+        r2_client = client if client is not None else r2.get_r2_client()
+        target_bucket = bucket or os.getenv("R2_BUCKET_NAME", "spicy-regs")
+        fresh_index = load_index_fn(base_url)
+        fresh_families = fresh_index.get("families", {})
+        fresh_filings = fresh_families.get("lobbying-filings")
+        fresh_sha = (fresh_filings or {}).get("tables", {}).get("lobbying_filings.parquet", {}).get("sha256")
+        if not fresh_filings or fresh_filings.get("artifactDigest") != source_gen or fresh_sha != source_sha:
+            raise publication.PublicationError(
+                "Live lobbying-filings advanced mid-build; refusing to publish stale quarterly profiles"
+            )
+        if fresh_families.get(FAMILY) != index.get("families", {}).get(FAMILY):
+            raise publication.PublicationError(
+                "Live lobbying-quarterly-profiles changed mid-build; refusing to overwrite concurrent publish"
+            )
+        publish_generation_fn(
+            build_dir / "generation",
+            client=r2_client,
+            bucket=target_bucket,
+            prior_index=index,
+            evidence_directories=(evidence,),
+        )
+        result["status"] = "published"
+    return result
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--selection", type=Path, required=True)
-    parser.add_argument("--source", type=Path, required=True, help="The exact native lobbying_filings.parquet named by selection")
+    parser.add_argument("--selection", type=Path)
+    parser.add_argument("--source", type=Path, help="The exact native lobbying_filings.parquet named by selection")
     parser.add_argument("--output-dir", type=Path, required=True)
+    parser.add_argument("--refresh-published", action="store_true", help="Refresh from live published lobbying-filings")
+    parser.add_argument("--public-url", default=os.getenv("R2_PUBLIC_URL", r2.VERIFIED_PUBLIC_URL))
+    parser.add_argument("--filing-year", type=int, default=DEFAULT_FILING_YEAR)
+    parser.add_argument("--cutoff", default=None)
+    parser.add_argument("--publish", action="store_true", help="Publish built generation to R2 with fresh index CAS")
     args = parser.parse_args(argv)
+    if args.refresh_published:
+        result = refresh_published(
+            args.output_dir,
+            public_url=args.public_url,
+            filing_year=args.filing_year,
+            cutoff=args.cutoff,
+            publish=args.publish,
+        )
+        print(json.dumps(result))
+        return
+    if args.selection is None or args.source is None:
+        parser.error("--selection and --source are required unless --refresh-published is set")
     artifact, evidence, summary = build(json.loads(args.selection.read_text()), args.source, args.output_dir)
     print(json.dumps({"generation": artifact.pin.artifact_digest, "evidence": str(evidence), "population": summary}))
 
