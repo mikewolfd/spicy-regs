@@ -4,13 +4,13 @@
 
 **Federal contract and assistance actions**
 
-See what a federal agency committed to a recipient, including cuts and zero-dollar changes. Check the recipient ZIP and the district where the work takes place separately.
+See what a federal agency committed to a recipient, including cuts and zero-dollar changes. Covers 7 of 112 federal agencies in FY2025 and FY2026 so far, not the whole government. Check the recipient ZIP and the district where the work takes place separately.
 
 **One row.** One prime action in a selected fiscal-year archive.
 
 **Technical notes.** Use archive_sha256 and award_key together to find the matching award summary. Only federal_action_obligation measures this action.
 
-**Coverage.** Sampled. Only the selected full agency, fiscal year and award family files contribute. Check the archive members for coverage. All-year deltas require separate reconciliation. *(measured 2026-12-29)*
+**Coverage.** Sampled. Covers 7 of 112 USAspending awarding agencies (DOJ, Treasury, VA, EPA, DHS, Energy, and Denali Commission) in full FY2025 and FY2026 contracts and assistance files only. Check the archive members for coverage. All-year deltas require separate reconciliation. *(measured 2026-12-30)*
 
 - **Parquet file:** `usaspending_transactions.parquet`
 - **MCP `query_sql` support:** Configured; requires an available artifact.
